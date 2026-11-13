@@ -3,7 +3,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 // Pieces Week and Month share: the store's undoable actions with the web's messages, a task's menu, long words broken
-// calmly, the card a dragged task becomes, and the small square controls of the web's rows and headers.
+// calmly, the card a dragged task becomes, the small square controls of the web's rows and headers, and — on iPhone,
+// where new tasks are written in the bar at the bottom — the words that say which day they go to.
 
 /// What Week and Month do with a task: the store's actions, each one undoable, with the web's message and Undo.
 @MainActor
@@ -46,6 +47,16 @@ struct PlannerActions {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         return store.createAtTop(title: String(t.prefix(TaskItem.titleMax)), date: day, after: after)
+    }
+
+    /// iPhone, from the bar at the bottom: a new task after the last of its day's open tasks, so a run of them lands
+    /// in the order written (as in Day).
+    @discardableResult
+    func createAtEnd(_ title: String, on day: DayKey) -> TaskItem? {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return nil }
+        let last = store.openInOrder(on: day).last
+        return store.create(title: String(t.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil))
     }
 
     private func announce(_ notice: TaskStore.Notice?) {
@@ -203,25 +214,105 @@ struct PlusTile: View {
     }
 }
 
-/// "+" in a day's header: a 24-point tile with an edge, answering in a 44-point square.
+/// "+" in a day's header: a 24-point tile with an edge, answering in a 44-point square. On iPhone, where it picks the
+/// day the bar at the bottom writes to, the picked day's tile is filled.
 struct DayPlusButton: View {
     let label: String
+    /// The day new tasks go to (iPhone's Week).
+    var chosen = false
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
+        let tile = RoundedRectangle(cornerRadius: 7, style: .continuous)
         Button(action: action) {
             Image(systemName: Icon.plus)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.ink2)
+                .font(.system(size: 11, weight: chosen ? .semibold : .medium))
+                .foregroundStyle(chosen ? Color.onPrimary : .ink2)
                 .frame(width: 24, height: 24)
-                .background(.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.line2, lineWidth: 1))
+                .background(chosen ? Color.primaryFill : .surface, in: tile)
+                .overlay(tile.strokeBorder(chosen ? Color.primaryFill : .line2, lineWidth: 1))
                 .padding(10)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
         .padding(-10)
+        .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: chosen)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// While a task's title is edited in place, this takes the place of "…": a check that finishes the edit (Return, a
+/// tap on another task and dragging the list do too). The same mark as in Day's rows.
+struct EditDoneButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.onPrimary)
+                .frame(width: 28, height: 28)
+                .background(.primaryFill, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel("Done editing")
+        .accessibilityIdentifier("task.editDone")
+    }
+}
+
+/// iPhone: the task just written in the bar at the bottom, to bring into view above the keyboard. Return takes the
+/// on-screen keyboard away for a moment and brings it back; a list asked to show a row in between lines it up with the
+/// room it has just then — where the keyboard is about to be. So the task is shown at once and, when the keyboard comes
+/// back within a moment, again.
+@MainActor
+final class JustWritten {
+    private var id: String?
+    private var at = Date.distantPast
+
+    func note(_ id: String) {
+        self.id = id
+        at = .now
+    }
+
+    /// The task written within the last second, if there is one.
+    var task: String? { Date.now.timeIntervalSince(at) < 1 ? id : nil }
+}
+
+/// iPhone: which day the bar at the bottom writes to, said in its empty field where the page shows more than one day
+/// (Week, Month): "New task · Today", "· Tomorrow", "· Tuesday" for a day of the week on screen, "· Nov 20" otherwise.
+/// The day is the word that matters, so it is never the one cut off: on a narrow phone the weekday is short ("· Tue"),
+/// and at larger text sizes the field says the day alone ("Tuesday").
+enum ComposerPlace {
+    /// How much the field has room for.
+    enum Room {
+        /// "New task · Tuesday"
+        case full
+        /// "New task · Tue"
+        case tight
+        /// "Tuesday"
+        case least
+
+        /// `width`: the page's; `typeSize`: the text size in use.
+        init(width: CGFloat, typeSize: DynamicTypeSize) {
+            self = typeSize > .large ? .least : width < 390 ? .tight : .full
+        }
+    }
+
+    /// `week`: the days on screen, where a weekday's name is enough to tell which day is meant.
+    static func placeholder(for day: DayKey, today: DayKey, week: ClosedRange<DayKey>? = nil, room: Room = .full) -> String {
+        let name = name(day, today: today, week: week, short: room == .tight)
+        return room == .least ? name : "New task · " + name
+    }
+
+    static func name(_ day: DayKey, today: DayKey, week: ClosedRange<DayKey>? = nil, short: Bool = false) -> String {
+        if let relative = Dates.relative(day, today: today) { return relative }
+        if let week, week.contains(day) { return short ? Dates.dayShort(day) : Dates.dayName(day) }
+        return Dates.short(day) + (day.year != today.year ? ", \(day.year)" : "")
     }
 }
 

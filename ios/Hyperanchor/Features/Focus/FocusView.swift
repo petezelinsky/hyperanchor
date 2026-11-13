@@ -113,6 +113,10 @@ struct FocusView: View {
                     .padding(.horizontal, regular ? 40 : 16)
                     .padding(.bottom, 40)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                    // A tap anywhere above the line while a thought is being written puts the keyboard away (what's
+                    // written stays).
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { if capturing { capturing = false } })
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -384,7 +388,9 @@ private struct QuietButtonStyle: ButtonStyle {
 }
 
 /// The line at the foot: a thought that comes up on the way is written down here and kept for later, without leaving.
-/// When it's kept, the line says so itself for a moment.
+/// Return keeps it — or the arrow that shows at the line's end once there are words, as in the bar where new tasks are
+/// written — and the keyboard goes; Return on an empty line just puts the keyboard away. When the thought is kept, the
+/// line says so itself for a moment.
 private struct ThoughtLine: View {
     @Binding var text: String
     var capturing: FocusState<Bool>.Binding
@@ -394,9 +400,18 @@ private struct ThoughtLine: View {
 
     @Environment(\.showsKeyHints) private var keyHints
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    /// How far past the line's own padding the arrow sits, so it ends up as far from the line's end as from its top
+    /// and bottom: 7 points in the 44-point capsule of glass, 5 in the 40-point quiet line.
+    private var arrowOutset: CGFloat {
+        if #available(iOS 26.0, *), !reduceTransparency { return 5 }
+        return 3
+    }
 
     var body: some View {
         let focused = capturing.wrappedValue
+        let hasWords = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         HStack(spacing: 10) {
             ZStack {
                 if kept {
@@ -414,7 +429,8 @@ private struct ThoughtLine: View {
             TextField("", text: $text)
                 .focused(capturing)
                 .foregroundStyle(.ink)
-                .submitLabel(.done)
+                // A plain Return (the "done" key is bright blue from iOS 26 on, the one color on this page).
+                .submitLabel(.return)
                 .onSubmit(submit)
                 // Esc while typing leaves the line, not focus (as on the web).
                 .onKeyPress(.escape) {
@@ -438,6 +454,28 @@ private struct ThoughtLine: View {
                 }
                 .font(regular ? .footnote : .callout)
             if keyHints, !focused { KeyHint(key: "N") }
+            if hasWords {
+                Button {
+                    submit()
+                    // Kept: back to the task, as after Return.
+                    capturing.wrappedValue = false
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.onPrimary)
+                        .frame(width: 30, height: 30)
+                        .background(.primaryFill, in: Circle())
+                        // A 44-point target around the 30-point disc, without taking room.
+                        .padding(7)
+                        .contentShape(Rectangle())
+                        .padding(-7)
+                }
+                .buttonStyle(PressScaleStyle())
+                .padding(.trailing, -arrowOutset)
+                .accessibilityLabel("Add for later")
+                .accessibilityIdentifier("focus.capture.add")
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            }
         }
         .foregroundStyle(focused ? Color.ink2 : Color.ink3)
         .modifier(ThoughtSurface(focused: focused))
@@ -446,6 +484,7 @@ private struct ThoughtLine: View {
         .padding(.horizontal, 12)
         .animation(Motion.out(Tokens.Motion.fast), value: focused)
         .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: kept)
+        .animation(reduceMotion ? Motion.reduced : .snappy(duration: Tokens.Motion.fast), value: hasWords)
     }
 }
 

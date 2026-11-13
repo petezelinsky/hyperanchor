@@ -11,6 +11,7 @@ struct FocusTimer: View {
 
     @Environment(Preferences.self) private var prefs
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     /// When the running timer is up; nil while it rests.
     @State private var end: Date?
     /// The time just ran out: the bar says so for ten seconds.
@@ -18,6 +19,8 @@ struct FocusTimer: View {
 
     private var minutes: Int { prefs.focusMinutes }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous) }
+    /// The frame's height: 36 points on iPhone, as the controls of the bar on top of the other pages are; 32 on iPad.
+    private var frameHeight: CGFloat { sizeClass == .compact ? 36 : 32 }
 
     var body: some View {
         Group {
@@ -29,15 +32,15 @@ struct FocusTimer: View {
                     // Narrow phones: a little smaller rather than cut off.
                     .minimumScaleFactor(0.75)
                     .padding(.horizontal, 4)
-                    .frame(minHeight: 32)
+                    .frame(minHeight: frameHeight)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)).combined(with: .offset(y: -3)))
             } else {
                 HStack(spacing: 0) {
                     if let end { running(until: end) } else { resting }
                 }
-                // The frame is 32 points tall; its taps reach 44.
-                .background { shape.fill(.surface).frame(height: 32) }
-                .overlay { shape.strokeBorder(.line2, lineWidth: 1).frame(height: 32) }
+                // The frame is 36 points tall (32 on iPad); its taps reach 44.
+                .background { shape.fill(.surface).frame(height: frameHeight) }
+                .overlay { shape.strokeBorder(.line2, lineWidth: 1).frame(height: frameHeight) }
                 .fixedSize()
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Timer")
@@ -82,7 +85,7 @@ struct FocusTimer: View {
             .accessibilityIdentifier("focus.timer")
             Rectangle()
                 .fill(.line2)
-                .frame(width: 1, height: 32)
+                .frame(width: 1, height: frameHeight)
             Menu {
                 Section("Timer") {
                     ForEach(Self.lengths, id: \.self) { length in
@@ -93,9 +96,15 @@ struct FocusTimer: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.ink2)
-                    .frame(width: 28)
+                    .frame(width: sizeClass == .compact ? 32 : 28)
                     .frame(minHeight: 44)
+                    // The cell is narrow; its taps reach 44 points across: past the frame to the edge of the screen,
+                    // and a little over the line that parts it from the time.
+                    .padding(.leading, 4)
+                    .padding(.trailing, sizeClass == .compact ? 8 : 12)
                     .contentShape(Rectangle())
+                    .padding(.leading, -4)
+                    .padding(.trailing, sizeClass == .compact ? -8 : -12)
             }
             .menuOrder(.fixed)
             .accessibilityLabel("Timer length: \(minutes) minutes. Change")

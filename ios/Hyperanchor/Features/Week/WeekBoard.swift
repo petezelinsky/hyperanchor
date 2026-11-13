@@ -236,7 +236,7 @@ private struct LaneCard: View {
                         .foregroundStyle(.ink)
                         .lineLimit(1...8)
                         .focused(work.focus, equals: .title(task.id))
-                        .submitLabel(.done)
+                        .submitLabel(.return)
                         .onSubmit { work.focus.wrappedValue = nil }
                         .accessibilityIdentifier("task.title.field")
                 } else {
@@ -336,7 +336,7 @@ private struct LaneComposer: View {
             .font(.token(Tokens.Typography.footnote))
             .lineLimit(2...6)
             .focused(work.focus, equals: .composer(day))
-            .submitLabel(.done)
+            .submitLabel(.return)
             .onSubmit { work.submitComposer() }
             .onKeyPress(.escape) {
                 work.cancelComposer()

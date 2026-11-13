@@ -127,6 +127,12 @@ private struct SpeakScreen: View {
                 .padding(.top, 8)
                 .padding(.bottom, wide ? 24 : 16)
                 .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                // A tap on the page beside the box puts the keyboard away (what's typed stays).
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { if typingFocused { typingFocused = false } }
+                }
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -184,10 +190,16 @@ private struct SpeakScreen: View {
                 .font(.callout)
                 .lineLimit(4...12)
                 .padding(14)
-                .background(Color.surface2, in: RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
+                // The whole box takes the tap, its edges too, not just the lines of text.
+                .background {
+                    RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous)
+                        .fill(Color.surface2)
+                        .onTapGesture { typingFocused = true }
+                }
                 .overlay {
                     RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous)
                         .strokeBorder(typingFocused ? Color.line2 : .line, lineWidth: 1)
+                        .allowsHitTesting(false)
                 }
                 .focused($typingFocused)
                 // Under the window it can't take the keyboard back ("Type more" gives it back).
@@ -253,10 +265,7 @@ private struct SpeakScreen: View {
     }
 
     private var speakAgain: some View {
-        HStack(spacing: 8) {
-            Orb(size: 20)
-            Text("Speak again")
-        }
+        OrbLabel(text: "Speak again")
     }
 
     // MARK: Adding
