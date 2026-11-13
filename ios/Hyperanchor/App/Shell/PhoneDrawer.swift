@@ -72,6 +72,7 @@ struct DrawerLayer: View {
                     .frame(width: width)
                     .offset(x: reduceMotion ? 0 : -(1 - shown) * (width + 24))
                     .opacity(reduceMotion ? Double(shown) : 1)
+                    .allowsHitTesting(router.showDrawer)
                     // To VoiceOver the open panel is all there is (the page waits behind it); closed, it isn't there.
                     .accessibilityElement(children: .contain)
                     .accessibilityAddTraits(.isModal)
