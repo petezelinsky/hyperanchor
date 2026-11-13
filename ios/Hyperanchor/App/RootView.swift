@@ -38,7 +38,6 @@ struct RootView: View {
         .environment(model.clock)
         .environment(model.prefs)
         .environment(model.toaster)
-        .environment(\.palette, Palette(model.prefs.accent))
         .tint(.ink)
         .onChange(of: model.prefs.appearance, initial: true) { _, appearance in
             WindowAppearance.apply(appearance)

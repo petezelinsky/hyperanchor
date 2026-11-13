@@ -48,8 +48,10 @@ struct EditableTaskRow: View {
                 .frame(height: firstLine)
             words(picked: picked, editing: editing, padding: (wide ? 13 : 14) * scale)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            more(wide: wide)
-                .frame(height: firstLine)
+            Group {
+                if editing { finish } else { more(wide: wide) }
+            }
+            .frame(height: firstLine)
         }
         .padding(.leading, wide ? 12 : 16)
         .padding(.trailing, wide ? 4 : 0)
@@ -64,7 +66,7 @@ struct EditableTaskRow: View {
             Button(action: toggle) {
                 Label(task.done ? "Open" : "Done", systemImage: "checkmark")
             }
-            .tint(palette.choice == .graphite ? SwipeTint.neutral : palette.accentSolid)
+            .tint(SwipeTint.neutral)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if task.date != actions.tomorrow {
@@ -92,7 +94,7 @@ struct EditableTaskRow: View {
                     .font(title)
                     .foregroundStyle(.ink)
                     .focused(focus, equals: .title(task.id))
-                    .submitLabel(.done)
+                    .submitLabel(.return)
                     .onKeyPress(.escape) { cancel() }
                     .onKeyPress(.tab) {
                         focus.wrappedValue = .notes(task.id)
@@ -182,6 +184,26 @@ struct EditableTaskRow: View {
         .accessibilityIdentifier("task.more")
     }
 
+    /// While the task is being edited, a check takes the place of "…": it finishes the edit (Return in the title, a
+    /// tap elsewhere and dragging the list do too).
+    private var finish: some View {
+        Button {
+            focus.wrappedValue = nil
+        } label: {
+            Image(systemName: "checkmark")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.onPrimary)
+                .frame(width: 28, height: 28)
+                .background(.primaryFill, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel("Done editing")
+        .accessibilityIdentifier("task.editDone")
+        .transition(.scale(scale: 0.6).combined(with: .opacity))
+    }
+
     private var menuItems: some View {
         TaskMenuItems(task: task, actions: actions, toggle: toggle, edit: edit, order: order,
                       nudge: { actions.nudge(task, by: $0) },
@@ -213,6 +235,11 @@ struct EditableTaskRow: View {
 
     /// The first tap picks the task (and shows it whole); a tap on the picked task edits it.
     private func tap() {
+        // While a new task is being written, a tap on the list only puts the keyboard away.
+        if focus.wrappedValue == .newTitle, sizeClass != .regular {
+            focus.wrappedValue = nil
+            return
+        }
         if router.selectedTask == task.id {
             edit()
         } else {

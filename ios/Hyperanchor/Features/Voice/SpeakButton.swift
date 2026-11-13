@@ -14,13 +14,16 @@ struct SpeakButton: View {
     }
 
     private let form: Form
+    /// The round button's width and height (compact): 44 points, or as tall as the bar it sits in.
+    private let size: CGFloat
     @Environment(Router.self) private var router
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private let offer = AIOffer.shared
 
-    init(_ form: Form = .compact) {
+    init(_ form: Form = .compact, size: CGFloat = 44) {
         self.form = form
+        self.size = size
     }
 
     /// Whether speaking tasks is offered by a server that answered `usage`: it is unless the server says it has no
@@ -57,9 +60,9 @@ struct SpeakButton: View {
             }
             .buttonStyle(ChipStyle())
         case .compact:
-            let sphere = Orb(size: 22)
+            let sphere = Orb(size: (size * 0.5).rounded())
                 .foregroundStyle(Color.ink)
-                .frame(width: 44, height: 44)
+                .frame(width: size, height: size)
                 .contentShape(Circle())
             if #available(iOS 26.0, *), !reduceTransparency {
                 Button(action: open) { sphere.glassEffect(.regular.interactive(), in: .circle) }

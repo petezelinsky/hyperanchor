@@ -38,7 +38,7 @@ xcodebuild -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -destination '
 
 The app accepts launch arguments for working without a server: `-demo` (signed in, sample tasks, in-memory
 backend) and `-uitest` (the same, reset on every launch; used by the UI tests), plus `-signedOut`, `-offline`,
-`-today YYYY-MM-DD`, `-appearance light|dark`, `-accent …`, `-tab …` (see `ios/README.md`).
+`-today YYYY-MM-DD`, `-appearance light|dark`, `-tab …` (see `ios/README.md`).
 
 The Xcode project uses folders synchronized with disk: add files under `ios/Hyperanchor/` (or the test / widget
 folders) and they're part of the target, no project edits needed.

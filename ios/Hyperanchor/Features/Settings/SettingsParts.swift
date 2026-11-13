@@ -194,37 +194,6 @@ struct SettingsPick<Value: Hashable>: View {
     }
 }
 
-/// The accent, as four swatches (iOS keeps a choice of accent; the web is graphite only): the picked one ringed.
-struct AccentSwatches: View {
-    @Binding var selection: AccentChoice
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(AccentChoice.allCases) { choice in
-                let on = choice == selection
-                Button {
-                    selection = choice
-                } label: {
-                    Circle()
-                        .fill(choice.palette.accent.color)
-                        .frame(width: 22, height: 22)
-                        .overlay(Circle().strokeBorder(.line2, lineWidth: 1).opacity(choice == .graphite ? 1 : 0))
-                        .padding(3)
-                        .overlay(Circle().strokeBorder(.ink, lineWidth: 1.5).opacity(on ? 1 : 0))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle())
-                .accessibilityLabel(choice.label)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .sensoryFeedback(.selection, trigger: selection)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Accent")
-    }
-}
-
 /// The languages speech can be heard in, and the guess when none is named (dictation.ts): the device's own languages
 /// first, then other widely spoken ones; the guess reads the script of the person's latest tasks.
 enum SpokenLanguages {

@@ -114,10 +114,6 @@ final class Preferences {
         didSet { defaults.set(appearance?.rawValue, forKey: "appearance") }
     }
 
-    var accent: AccentChoice {
-        didSet { defaults.set(accent.rawValue, forKey: "accent") }
-    }
-
     /// Whether the Day view's Done fold is open.
     var completedExpanded: Bool {
         didSet { defaults.set(completedExpanded, forKey: "completedExpanded") }
@@ -171,7 +167,6 @@ final class Preferences {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "")
-        accent = AccentChoice(rawValue: defaults.string(forKey: "accent") ?? "") ?? .default
         completedExpanded = defaults.object(forKey: "completedExpanded") as? Bool ?? true
         showBadge = defaults.bool(forKey: "showBadge")
         weekStart = defaults.object(forKey: "weekStart") as? Int == 0 ? 0 : 1

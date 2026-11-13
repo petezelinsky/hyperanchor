@@ -116,7 +116,7 @@ struct MainView: View {
 
     /// What the Today widget shows; rewritten (and the widget reloaded) when it changes.
     private var widgetSnapshot: WidgetSnapshot {
-        let palette = prefs.accent.palette
+        let palette = AccentChoice.default.palette
         let hex = { (c: RGBA) in UInt32((c.red * 255).rounded()) << 16 | UInt32((c.green * 255).rounded()) << 8 | UInt32((c.blue * 255).rounded()) }
         return WidgetSnapshot(
             day: clock.today.description,

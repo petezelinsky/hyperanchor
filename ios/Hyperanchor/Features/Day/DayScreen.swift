@@ -92,7 +92,8 @@ struct DayScreen: View {
             .contentMargins(.top, wide ? 12 : 4, for: .scrollContent)
             .contentMargins(.bottom, wide ? 64 : 24, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
-            .keyboardDoneButton(focus: $focus)
+            // A tap anywhere outside what's being written puts the keyboard away (what's written stays).
+            .simultaneousGesture(TapGesture().onEnded { if focus == .newTitle { focus = nil } }, including: wide ? .subviews : .all)
             .modifier(ListKeyboard(tab: .day, ids: visible, editor: editor, focus: $focus, actions: actions, proxy: proxy))
             .onChange(of: router.composeRequest) { _, _ in
                 if router.tab == .day { openComposer(proxy) }
@@ -100,11 +101,22 @@ struct DayScreen: View {
             // Each day is a list of its own (it starts at the top, and rows never shuffle over from the day before).
             .id(day)
             // iPhone: new tasks are written at the bottom, where the thumb is; the list scrolls under the bar.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !wide {
-                    DayComposerBar(text: $draft, focus: $focus, speaks: speaks) { addAtEnd(proxy) }
+            // While a task in the list is being edited the bar steps aside, so the keyboard sits right under the list.
+            .bottomBar {
+                if !wide && !editingInList {
+                    ComposerBar(text: $draft, focus: $focus, speaks: speaks) { addAtEnd(proxy) }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .animation(TaskActions.motion(Motion.out(Tokens.Motion.fast)), value: editingInList)
+        }
+    }
+
+    /// A task's title or notes are being edited in place.
+    private var editingInList: Bool {
+        switch focus {
+        case .title, .notes: true
+        default: false
         }
     }
 

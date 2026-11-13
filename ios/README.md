@@ -24,7 +24,7 @@ xcodebuild -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -destination '
 | `-signedOut` | вместе с `-demo`/`-uitest`: экран входа с кнопками-заглушками |
 | `-offline` | демо-сервер «без сети»: изменения копятся в очереди |
 | `-today 2026-10-22` | фиксирует «сегодня» (скриншоты, тесты) |
-| `-appearance light\|dark`, `-accent graphite\|blue\|orange\|green`, `-tab day\|week\|month\|analytics\|goals\|agent` | внешний вид и страница при запуске |
+| `-appearance light\|dark`, `-tab day\|week\|month\|analytics\|goals\|agent` | внешний вид и страница при запуске |
 
 Скриншоты всех экранов в светлой и тёмной теме (для проверки дизайна и для App Store) снимает `ScreenshotTour`;
 по умолчанию он пропускается:
@@ -60,8 +60,7 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
 - **Панель аккаунта** (аватар на iPhone, строка аккаунта в сайдбаре на iPad): кто вошёл, «Tokens left today» с полосой
   (только если сервер предлагает AI, `GET /api/usage`), на iPhone — страницы с точкой у текущей и Search (на телефоне
   нет клавиатуры для ⌘K и `/`), Settings, на iPad — Keyboard shortcuts, последней строкой — Sign out.
-- **Settings** — лист (iPhone) / окно (iPad): General — Appearance, Accent (в iOS остаётся выбор: Graphite по умолчанию,
-  Blue, Orange, Green), Week starts on, Task order, Sounds, бейдж на иконке, Keyboard shortcuts (iPad); Voice — язык речи
+- **Settings** — лист (iPhone) / окно (iPad): General — Appearance, Week starts on, Task order, Sounds, бейдж на иконке, Keyboard shortcuts (iPad); Voice — язык речи
   (Automatic или конкретный; раздел есть, только если сервер предлагает голос); Your data — выгрузка всех задач в CSV
   (`GET /api/export` → «Сохранить в Файлы»); Account — уровнем ниже: имя, почта, чем вошли, и в самом конце удаление
   аккаунта в два шага. Внизу Privacy · Terms · Support и Sign out (не влезают в строку — Sign out под ссылками; при
@@ -78,7 +77,7 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
 
 Идентификаторы для UI-тестов: `viewSwitch`, `periodSwitch`, `bar.title`, `bar.back`, `bar.count`, `focus`,
 `syncStatus`, `account`, `sidebar.hide`, `sidebar.show`, `page.home|progress|goals|agent`, `settings` (строка в панели),
-`account.tokens`, `account.shortcuts`, `account.signOut`, `dayPicker`, `day.YYYY-MM-DD`, `settings.close|appearance|accent|
+`account.tokens`, `account.shortcuts`, `account.signOut`, `dayPicker`, `day.YYYY-MM-DD`, `settings.close|appearance|
 weekStart|order|sounds|badge|shortcuts|language|export|account|version|signOut|privacy|terms|support|delete|delete.cancel|
 delete.confirm|delete.error`, `search.field|cancel|result|note`, `toast`, `toast.action`, `signin.apple|google|error`.
 

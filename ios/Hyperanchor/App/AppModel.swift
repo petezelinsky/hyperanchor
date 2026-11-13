@@ -22,7 +22,7 @@ enum AppConfig {
 
 /// Launch arguments for working without a server: `-demo` (sample data, signed in), `-uitest` (the same,
 /// with fresh preferences), plus `-signedOut`, `-offline`, `-today YYYY-MM-DD`, `-appearance light|dark`,
-/// `-accent graphite|blue|orange|green` and `-tab day|week|month|analytics|goals|agent` for tests and screenshots.
+/// and `-tab day|week|month|analytics|timeline|goals|agent` for tests and screenshots.
 struct LaunchOptions {
     let demo: Bool
     let uiTest: Bool
@@ -30,7 +30,6 @@ struct LaunchOptions {
     let offline: Bool
     let today: DayKey?
     let appearance: Preferences.Appearance?
-    let accent: AccentChoice?
     let tab: Router.Tab?
 
     init(_ arguments: [String]) {
@@ -44,7 +43,6 @@ struct LaunchOptions {
         offline = arguments.contains("-offline")
         today = value("-today").flatMap(DayKey.init)
         appearance = value("-appearance").flatMap(Preferences.Appearance.init)
-        accent = value("-accent").flatMap(AccentChoice.init)
         tab = value("-tab").flatMap(Router.Tab.init)
     }
 }
@@ -82,7 +80,6 @@ final class AppModel {
         }
         prefs = Preferences(defaults: defaults)
         if let a = launch.appearance { prefs.appearance = a }
-        if let a = launch.accent { prefs.accent = a }
         router = Router(today: clock.today, tab: launch.tab ?? .day)
 
         accountChanged()

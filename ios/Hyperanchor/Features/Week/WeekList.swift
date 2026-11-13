@@ -271,10 +271,10 @@ private struct BandRow: View {
         .accessibilityIdentifier("task.\(task.title)")
     }
 
-    /// Swiping right finishes the task on the accent; graphite's accent turns light in dark mode, where the white label
-    /// would vanish, so it stays dark there.
+    /// Swiping right finishes the task on the accent; it turns light in dark mode, where the white label would vanish,
+    /// so the tile stays dark there.
     private var doneTint: Color {
-        palette.choice == .graphite && scheme == .dark ? Color(white: 0.3) : palette.accentSolid
+        scheme == .dark ? Color(white: 0.3) : palette.accentSolid
     }
 
     /// Swiping left moves the task to tomorrow, on black (a dark gray in dark mode, under a white label).
