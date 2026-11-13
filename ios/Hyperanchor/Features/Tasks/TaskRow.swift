@@ -189,6 +189,8 @@ struct EditableTaskRow: View {
     private var finish: some View {
         Button {
             focus.wrappedValue = nil
+            // The edit ends here even where the keyboard never came to the row (leaving a field is what ends it otherwise).
+            editor.finishEditing(store: actions.store)
         } label: {
             Image(systemName: "checkmark")
                 .font(.system(size: 13, weight: .semibold))
@@ -235,7 +237,8 @@ struct EditableTaskRow: View {
 
     /// The first tap picks the task (and shows it whole); a tap on the picked task edits it.
     private func tap() {
-        // While a new task is being written, a tap on the list only puts the keyboard away.
+        // While a new task is being written, a tap on a task's words only puts the keyboard away (its box and its
+        // "…" still do what they do).
         if focus.wrappedValue == .newTitle, sizeClass != .regular {
             focus.wrappedValue = nil
             return

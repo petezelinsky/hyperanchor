@@ -107,9 +107,9 @@ final class FlowTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
         waitFor(button("menu.search"))
-        // Dragging it to the left closes it.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)))
+        // Dragging it to the left closes it (from the panel's free space under its rows, on any iPhone).
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.62)))
         XCTAssertTrue(button("menu.search").waitForNonExistence(timeout: 3))
         button("menu").tap()
         // Search and the account are in it.
@@ -218,6 +218,60 @@ final class FlowTests: XCTestCase {
         waitFor(button("Mark “Buy oat milk” as open"))
         // The day's count in the bar.
         waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.count' AND label == '3 of 7 done'")).firstMatch)
+    }
+
+    /// iPhone's bar at the bottom: Return adds the task wherever the cursor is, tasks typed in one go land one by one,
+    /// and Return with nothing written puts the keyboard away.
+    func testTheBarAddsOnReturn() throws {
+        try XCTSkipIf(pad, "iPad writes new tasks in the row at the top")
+        app.launch()
+        waitForTitle("Today")
+        let field = app.textFields["composer.title"]
+        waitFor(field)
+        field.tap()
+        // While a task is being written, Focus steps aside.
+        XCTAssertTrue(button("focus").waitForNonExistence(timeout: 3))
+        field.typeText("Buy oat milk")
+        // The cursor goes in among the words: Return still adds them whole.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
+        app.typeText("\n")
+        waitFor(button("Mark “Buy oat milk” as done"))
+        XCTAssertEqual(field.value as? String, "New task")
+        // Typed faster than the page keeps up: each Return still ends its own task.
+        app.typeText("Second\nThird\n")
+        waitFor(button("Mark “Second” as done"))
+        waitFor(button("Mark “Third” as done"))
+        XCTAssertEqual(field.value as? String, "New task")
+        // Return with nothing written: the keyboard goes, and Focus is back.
+        app.typeText("\n")
+        waitFor(button("focus"))
+    }
+
+    /// iPhone: what's written in the bar and not added yet stays in it from page to page.
+    func testWhatIsWrittenStaysFromPageToPage() throws {
+        try XCTSkipIf(pad, "iPad writes new tasks in the row at the top")
+        app.launch()
+        waitForTitle("Today")
+        let field = app.textFields["composer.title"]
+        waitFor(field)
+        field.tap()
+        field.typeText("Dentist")
+        segment("Week").tap()
+        waitForTitle("This week")
+        XCTAssertEqual(field.value as? String, "Dentist")
+        segment("Month").tap()
+        waitForTitle("October")
+        XCTAssertEqual(field.value as? String, "Dentist")
+        page("progress").tap()
+        waitForTitle("Progress")
+        page("home").tap()
+        waitForTitle("October")
+        XCTAssertEqual(field.value as? String, "Dentist")
+        segment("Day").tap()
+        waitForTitle("Today")
+        button("composer.add").tap()
+        waitFor(button("Mark “Dentist” as done"))
+        XCTAssertEqual(field.value as? String, "New task")
     }
 
     func testDeleteFromTheMenuAndUndo() {

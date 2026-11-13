@@ -62,10 +62,11 @@ struct WeekList: View {
             }
             .bottomBar {
                 if phone, !editing {
-                    ComposerBar(text: Binding(get: { work.state.draft }, set: { work.state.draft = $0 }), focus: work.bar,
+                    ComposerBar(focus: work.bar,
                                 placeholder: ComposerPlace.placeholder(for: work.router.selected, today: work.today, week: work.week,
                                                                        room: .init(width: width, typeSize: typeSize)),
-                                speaks: AIOffer.shared.offered) { work.addFromBar(proxy) }
+                                spoken: ComposerPlace.spoken(for: work.router.selected, today: work.today, week: work.week),
+                                speaks: AIOffer.shared.offered) { work.addFromBar($0, proxy) }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -219,12 +220,11 @@ private struct BandComposer: View {
                 .frame(width: 18, height: 18)
                 .frame(width: 30, height: 22, alignment: .leading)
                 .accessibilityHidden(true)
-            TextField("New task", text: $state.composerText.returnSubmits { work.submitComposer() }, axis: .vertical)
+            TitleField("New task", text: $state.composerText) { work.submitComposer() }
                 .font(.token(Tokens.Typography.callout))
                 .lineLimit(1...4)
                 .focused(work.focus, equals: .composer(day))
                 .submitLabel(.return)
-                .onSubmit { work.submitComposer() }
                 .onKeyPress(.escape) {
                     work.cancelComposer()
                     return .handled
@@ -267,13 +267,12 @@ private struct BandRow: View {
                 .frame(width: 30, height: 22, alignment: .leading)
             Group {
                 if editing {
-                    TextField("Task title", text: work.titleBinding(task.id).returnSubmits { work.endEditing() }, axis: .vertical)
+                    TitleField("Task title", text: work.titleBinding(task.id)) { work.endEditing() }
                         .font(.token(Tokens.Typography.callout))
                         .foregroundStyle(.ink)
                         .lineLimit(1...8)
                         .focused(work.focus, equals: .title(task.id))
                         .submitLabel(.return)
-                        .onSubmit { work.endEditing() }
                         .accessibilityLabel("Task title")
                         .accessibilityIdentifier("task.title.field")
                 } else {

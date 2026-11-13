@@ -5,16 +5,18 @@ import SwiftUI
 /// task and the field stays for the next one. Before anything is typed, the round button after it is Speak; with words
 /// in the field it becomes the arrow that adds them. While writing, the bar rides on top of the keyboard and Focus
 /// steps aside. The keyboard goes away the usual ways: drag the list down, tap anywhere outside, or Return on an empty
-/// field. (Liquid Glass on iOS 26 and later; a material before, and solid with Reduce Transparency. iPad keeps the
-/// web's "New task" row at the top of the list and Focus in the bar on top.)
+/// field. What's written and not yet added stays in the field from page to page (`Router.draft`). (Liquid Glass on
+/// iOS 26 and later; a material before, and solid with Reduce Transparency. iPad keeps the web's "New task" row at the
+/// top of the list and Focus in the bar on top.)
 struct ComposerBar: View {
-    @Binding var text: String
     var focus: FocusState<TaskField?>.Binding
     var placeholder = "New task"
+    /// What VoiceOver calls the field: where the page shows several days, it says which one the task goes to.
+    var spoken = "New task"
     /// The server offers speaking tasks: Speak shows while the field is empty.
     let speaks: Bool
-    /// Adds what's written (the caller clears `text`).
-    let add: () -> Void
+    /// Adds a task with these words (trimmed, never empty).
+    let add: (String) -> Void
 
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
@@ -29,7 +31,8 @@ struct ComposerBar: View {
     @FocusState private var fieldFocused: Bool
 
     private var writing: Bool { fieldFocused }
-    private var hasWords: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var words: String { router.draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var hasWords: Bool { !words.isEmpty }
 
     var body: some View {
         Group {
@@ -61,20 +64,26 @@ struct ComposerBar: View {
         .padding(.bottom, 8)
         // What scrolls toward the bar fades into the page before it reaches the field, and never shows behind or below it.
         .background {
-            VStack(spacing: 0) {
-                LinearGradient(colors: [Color.surface.opacity(0), .surface], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 32)
-                Color.surface
+            ZStack {
+                // The fade starts above the bar, over the end of the list: there the list keeps its taps.
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [Color.surface.opacity(0), .surface], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 32)
+                    Color.surface
+                }
+                .padding(.top, -24)
+                .allowsHitTesting(false)
+                // Within the bar nothing behind it answers: a tap beside a button never reaches a row it can't see.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                    .accessibilityHidden(true)
             }
-            .padding(.top, -24)
             .ignoresSafeArea(edges: .bottom)
-            .allowsHitTesting(false)
         }
         .animation(Motion.choose(.snappy(duration: Tokens.Motion.fast), reduceMotion: reduceMotion), value: hasWords)
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: writing)
         .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.7), trigger: added)
-        // Like the system's bars it grows with the text only so far (the round buttons would crowd the field out).
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .onChange(of: fieldFocused) { _, has in
             if has {
                 if focus.wrappedValue != .newTitle { focus.wrappedValue = .newTitle }
@@ -105,23 +114,23 @@ struct ComposerBar: View {
             }
             .frame(width: 20, height: 20)
             .accessibilityHidden(true)
-            // A field that grows with a long title. Such a field takes Return as a line break instead of giving the
-            // keyboard up, which is what keeps the keyboard in place from one task to the next (a one-line field lets
-            // go of it for a moment on every Return, and the list then can't tell where its visible end is).
-            TextField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(.ink3), axis: .vertical)
+            // A field that grows with a long title. Such a field takes the on-screen keyboard's Return as a line break
+            // instead of giving the keyboard up, which is what keeps the keyboard in place from one task to the next
+            // (a one-line field lets go of it for a moment on every Return, and the list then can't tell where its
+            // visible end is).
+            TitleField(placeholder, text: draft, prompt: Text(placeholder).foregroundStyle(.ink3)) { submit() }
                 .font(.token(Tokens.Typography.callout))
                 .foregroundStyle(.ink)
                 .lineLimit(1...4)
                 .focused(focus, equals: .newTitle)
                 .focused($fieldFocused)
                 .submitLabel(.return)
-                .onChange(of: text) { _, next in typed(next) }
                 .onKeyPress(.escape) {
-                    text = ""
+                    router.draft = ""
                     fieldFocused = false
                     return .handled
                 }
-                .accessibilityLabel("New task")
+                .accessibilityLabel(spoken)
                 .accessibilityHint("Return adds the task and keeps the field for the next one")
                 .accessibilityIdentifier("composer.title")
         }
@@ -137,27 +146,22 @@ struct ComposerBar: View {
     /// The field's outline: a capsule while it is one line; the same corners once a long title wraps.
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: height / 2, style: .continuous) }
 
-    /// What the keyboard just did to the text. A line break at the end is Return: the task is added (or, with nothing
-    /// written, the keyboard put away). Line breaks elsewhere come from pasting and become spaces: a title is one line.
-    private func typed(_ next: String) {
-        guard next.contains(where: \.isNewline) else {
-            if next.count > TaskItem.titleMax { text = String(next.prefix(TaskItem.titleMax)) }
-            return
-        }
-        let returned = next.last?.isNewline == true
-        let line = next.split(whereSeparator: \.isNewline).joined(separator: " ")
-        text = String(line.prefix(TaskItem.titleMax))
-        if returned { submit() }
+    /// What's written: the router keeps it, so it stays in the field from page to page.
+    private var draft: Binding<String> {
+        let router = router
+        return Binding(get: { router.draft }, set: { router.draft = $0 })
     }
 
-    /// Return: adds and keeps the keyboard for the next task; on an empty field it puts the keyboard away.
+    /// Return — wherever the cursor is — or the arrow: the task is added and the field stays, with the keyboard, for
+    /// the next one. With nothing written, Return puts the keyboard away.
     private func submit() {
-        guard hasWords else {
-            text = ""
+        let title = words
+        router.draft = ""
+        guard !title.isEmpty else {
             fieldFocused = false
             return
         }
-        add()
+        add(String(title.prefix(TaskItem.titleMax)))
         added += 1
         fieldFocused = true
     }
@@ -181,6 +185,7 @@ struct ComposerBar: View {
         .disabled(!hasOpen)
         .accessibilityLabel("Focus")
         .accessibilityHint("One task at a time")
+        .accessibilityShowsLargeContentViewer { Label("Focus", systemImage: Icon.focus) }
         .accessibilityIdentifier("focus")
         .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
     }
@@ -192,8 +197,7 @@ struct ComposerBar: View {
         if hasWords || !speaks {
             Button {
                 guard hasWords else { return fieldFocused = true }
-                add()
-                added += 1
+                submit()
             } label: {
                 Image(systemName: "arrow.up")
                     .font(.system(size: (height * 0.36).rounded(), weight: .semibold))
@@ -204,6 +208,7 @@ struct ComposerBar: View {
             }
             .buttonStyle(PressScaleStyle())
             .accessibilityLabel("Add task")
+            .accessibilityShowsLargeContentViewer { Label("Add task", systemImage: "arrow.up") }
             .accessibilityIdentifier("composer.add")
             .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
         } else {
@@ -245,7 +250,11 @@ struct PressScaleStyle: ButtonStyle {
 extension View {
     /// A bar of the page's own at the bottom, over the end of what scrolls (the bar fades the page under itself).
     /// A plain inset on purpose: iOS 26's `safeAreaBar` loses track of a text field's focus inside it (26.3).
+    /// Like the system's bars it grows with the text only so far: past the largest of the standard sizes its round
+    /// buttons would crowd the field out. (Said here, around the bar, so the bar's own measures follow it too.)
     func bottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0, content: bar)
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            bar().dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        }
     }
 }

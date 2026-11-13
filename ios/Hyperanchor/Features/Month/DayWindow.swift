@@ -113,12 +113,11 @@ struct MonthNewTaskLine: View {
         HStack(alignment: .top, spacing: 0) {
             PlusTile()
                 .frame(width: 30, height: 22, alignment: .leading)
-            TextField("New task", text: $title.returnSubmits { add() }, axis: .vertical)
+            TitleField("New task", text: $title) { add() }
                 .font(.token(Tokens.Typography.body))
                 .lineLimit(1...4)
                 .focused($focused)
                 .submitLabel(.return)
-                .onSubmit(add)
                 .accessibilityLabel("New task on \(Dates.long(day))")
                 .accessibilityIdentifier("daysheet.new")
         }

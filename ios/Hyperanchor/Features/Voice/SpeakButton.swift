@@ -64,13 +64,17 @@ struct SpeakButton: View {
                 .foregroundStyle(Color.ink)
                 .frame(width: size, height: size)
                 .contentShape(Circle())
-            if #available(iOS 26.0, *), !reduceTransparency {
-                Button(action: open) { sphere.glassEffect(.regular.interactive(), in: .circle) }
-                    .buttonStyle(.plain)
-            } else {
-                Button(action: open) { sphere }
-                    .buttonStyle(RoundStyle(solid: reduceTransparency))
+            Group {
+                if #available(iOS 26.0, *), !reduceTransparency {
+                    Button(action: open) { sphere.glassEffect(.regular.interactive(), in: .circle) }
+                        .buttonStyle(.plain)
+                } else {
+                    Button(action: open) { sphere }
+                        .buttonStyle(RoundStyle(solid: reduceTransparency))
+                }
             }
+            // The bar it sits in stops growing with the text; held, the button shows large what it is.
+            .accessibilityShowsLargeContentViewer { Label("Speak", systemImage: "waveform") }
         }
     }
 

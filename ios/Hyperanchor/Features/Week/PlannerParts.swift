@@ -309,33 +309,14 @@ enum ComposerPlace {
         return room == .least ? name : "New task · " + name
     }
 
+    /// The field's name for VoiceOver, which always has room for the day: "New task, Tuesday".
+    static func spoken(for day: DayKey, today: DayKey, week: ClosedRange<DayKey>? = nil) -> String {
+        "New task, " + name(day, today: today, week: week)
+    }
+
     static func name(_ day: DayKey, today: DayKey, week: ClosedRange<DayKey>? = nil, short: Bool = false) -> String {
         if let relative = Dates.relative(day, today: today) { return relative }
         if let week, week.contains(day) { return short ? Dates.dayShort(day) : Dates.dayName(day) }
         return Dates.short(day) + (day.year != today.year ? ", \(day.year)" : "")
-    }
-}
-
-extension Binding where Value == String {
-    /// A field where Return means "add" or "done" (a text field that grows takes Return as a new line): a line break
-    /// typed on its own runs `onReturn`; pasted line breaks become spaces. Titles stay within what the server takes.
-    @MainActor
-    func returnSubmits(_ onReturn: @escaping @MainActor () -> Void) -> Binding<String> {
-        let base = self
-        return Binding(
-            get: { base.wrappedValue },
-            set: { next in
-                guard next.contains("\n") else {
-                    base.wrappedValue = String(next.prefix(TaskItem.titleMax))
-                    return
-                }
-                let old = base.wrappedValue
-                if next.count == old.count + 1, next.replacingOccurrences(of: "\n", with: "") == old {
-                    onReturn()
-                } else {
-                    base.wrappedValue = String(next.replacingOccurrences(of: "\n", with: " ").prefix(TaskItem.titleMax))
-                }
-            }
-        )
     }
 }

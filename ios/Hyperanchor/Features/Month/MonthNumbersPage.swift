@@ -17,8 +17,6 @@ struct MonthNumbersPage: View {
 
     /// The page's width (what the bar's field has room to say depends on it).
     @State private var width: CGFloat = 390
-    /// What's being written in the bar at the bottom.
-    @State private var draft = ""
     @FocusState private var focus: TaskField?
     /// When a day was last picked: that tap keeps the keyboard.
     @State private var picked = PickedDay()
@@ -74,9 +72,10 @@ struct MonthNumbersPage: View {
                 }
             }
             .bottomBar {
-                ComposerBar(text: $draft, focus: $focus,
+                ComposerBar(focus: $focus,
                             placeholder: ComposerPlace.placeholder(for: selected, today: clock.today, room: .init(width: width, typeSize: typeSize)),
-                            speaks: AIOffer.shared.offered) { add(proxy) }
+                            spoken: ComposerPlace.spoken(for: selected, today: clock.today),
+                            speaks: AIOffer.shared.offered) { add($0, proxy) }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -92,9 +91,7 @@ struct MonthNumbersPage: View {
 
     /// Return or the arrow in the bar: the task joins the end of the chosen day's open tasks (a run keeps the order it
     /// was written in) and comes into view just above the bar; the field stays for the next one.
-    private func add(_ proxy: ScrollViewProxy) {
-        let title = draft
-        draft = ""
+    private func add(_ title: String, _ proxy: ScrollViewProxy) {
         let motion = { (animation: Animation) in Motion.choose(animation, reduceMotion: reduceMotion) }
         let actions = PlannerActions(store: store, toaster: toaster, today: clock.today)
         guard let added = withAnimation(motion(Motion.out()), { actions.createAtEnd(title, on: router.selected) }) else { return }
@@ -229,7 +226,7 @@ private struct MonthDayHead: View {
         HStack(spacing: 12) {
             Button {
                 // While a new task is being written a tap here only puts the keyboard away, as a tap on a task does in
-                // Day and Week (leaving the page would lose what's written).
+                // Day and Week.
                 guard !writing else { return }
                 router.open(day)
             } label: {

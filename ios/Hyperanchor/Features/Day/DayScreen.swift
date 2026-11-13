@@ -24,8 +24,6 @@ struct DayScreen: View {
     /// Speak is offered only where the server can sort speech into tasks (the app's one figure for the AI).
     private var speaks: Bool { AIOffer.shared.offered }
     @State private var width: CGFloat = 0
-    /// iPhone: what's being written in the bar at the bottom.
-    @State private var draft = ""
     @FocusState private var focus: TaskField?
 
     private var today: DayKey { clock.today }
@@ -104,7 +102,7 @@ struct DayScreen: View {
             // While a task in the list is being edited the bar steps aside, so the keyboard sits right under the list.
             .bottomBar {
                 if !wide && !editingInList {
-                    ComposerBar(text: $draft, focus: $focus, speaks: speaks) { addAtEnd(proxy) }
+                    ComposerBar(focus: $focus, speaks: speaks) { addAtEnd($0, proxy) }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -215,13 +213,10 @@ struct DayScreen: View {
 
     /// iPhone: Return in the bar adds the task at the end of the day's open tasks (a run keeps the order it was written
     /// in) and brings it into view just above the bar; the field stays open for the next one.
-    private func addAtEnd(_ proxy: ScrollViewProxy) {
-        let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft = ""
-        guard !title.isEmpty else { return }
+    private func addAtEnd(_ title: String, _ proxy: ScrollViewProxy) {
         let last = store.openInOrder(on: day).last
         let added = withAnimation(TaskActions.motion(Motion.out())) {
-            store.create(title: String(title.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil))
+            store.create(title: title, date: day, position: TaskSorting.placeBetween(last, nil))
         }
         Task {
             try? await Task.sleep(for: .milliseconds(60))

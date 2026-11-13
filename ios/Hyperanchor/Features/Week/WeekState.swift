@@ -42,8 +42,6 @@ struct LaneDropSpot: Equatable {
 @MainActor
 @Observable
 final class WeekState {
-    /// iPhone: what's being written in the bar at the bottom.
-    var draft = ""
     /// iPhone: when a day's + last picked the day the bar writes to (that tap keeps the keyboard).
     @ObservationIgnored var pickedDayAt = Date.distantPast
     /// iPhone: the task the bar added a moment ago (shown again once the keyboard is back).
@@ -184,8 +182,8 @@ struct WeekWork {
     func submitComposer() {
         guard let day = state.composerDay else { return }
         let text = state.composerText
-        // Return reaches a growing field either as a line break or as a submit (it depends on the system); the second
-        // of the pair, on the field just emptied, is not a Return on an empty field.
+        // A second Return right behind the one that added a task (a key that repeats, a system that sends it twice),
+        // on the field just emptied, is not a Return on an empty field.
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, Date.now.timeIntervalSince(state.lastSubmit) < 0.5 { return }
         state.lastSubmit = .now
         state.composerText = ""
@@ -215,9 +213,7 @@ struct WeekWork {
 
     /// iPhone: Return or the arrow in the bar adds the task at the end of the picked day's open tasks (a run keeps
     /// the order it was written in) and brings it into view just above the bar; the field stays for the next one.
-    func addFromBar(_ proxy: ScrollViewProxy) {
-        let title = state.draft
-        state.draft = ""
+    func addFromBar(_ title: String, _ proxy: ScrollViewProxy) {
         var created: TaskItem?
         animate(Motion.out()) { created = actions.createAtEnd(title, on: router.selected) }
         guard let created else { return }
