@@ -312,7 +312,9 @@ struct SummaryPanel: View {
     }
 }
 
-/// Black (white in dark mode) to ask for a summary; a quiet outlined one once it's written and up to date.
+/// Black (white in dark mode) to ask for a summary; a quiet outlined one once it's written and up to date. Across the
+/// panel on a phone it is a button for the thumb: 48 points tall, in the size and corners of the app's wide buttons;
+/// beside the words (iPad) the web's 34 points, with taps that reach 44.
 private struct SummaryButtonStyle: ButtonStyle {
     let quiet: Bool
     /// The whole width (phones).
@@ -320,21 +322,22 @@ private struct SummaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: fill ? Tokens.Radius.lg : Tokens.Radius.sm, style: .continuous)
         configuration.label
-            .type(Tokens.Typography.footnote, weight: .medium)
+            .type(fill ? Tokens.Typography.callout : Tokens.Typography.footnote, weight: .medium)
             .foregroundStyle(quiet ? Color.ink : .onPrimary)
             .padding(.horizontal, 14)
-            .frame(maxWidth: fill ? .infinity : nil, minHeight: 34)
-            .background(quiet ? (configuration.isPressed ? Color.surface3 : .surface) : .primaryFill, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
+            .frame(maxWidth: fill ? .infinity : nil, minHeight: fill ? 48 : 34)
+            .background(quiet ? (configuration.isPressed ? Color.surface3 : .surface) : .primaryFill, in: shape)
             .overlay {
-                if quiet { RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1) }
+                if quiet { shape.strokeBorder(.line2, lineWidth: 1) }
             }
             .opacity(isEnabled ? 1 : 0.4)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
-            .padding(.vertical, 5)
+            .padding(.vertical, fill ? 0 : 5)
             .contentShape(Rectangle())
-            .padding(.vertical, -5)
+            .padding(.vertical, fill ? 0 : -5)
     }
 }
 

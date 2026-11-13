@@ -126,6 +126,22 @@ extension VoiceButton where Label == Text {
     }
 }
 
+/// The sphere and a button's words ("Speak more"); the words alone where both don't fit on one line — two buttons side
+/// by side on a narrow phone — so a button never grows a second line beside a button of one.
+struct OrbLabel: View {
+    let text: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Orb(size: 20)
+                Text(text).lineLimit(1)
+            }
+            Text(text)
+        }
+    }
+}
+
 /// The web's small square icon button (`IconButton`): an icon in 28 or 32 points, plain or with a hairline ring, in a
 /// 44-point tap target.
 struct VoiceIconButton: View {

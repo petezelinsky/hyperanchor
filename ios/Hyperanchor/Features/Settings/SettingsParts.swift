@@ -141,7 +141,8 @@ extension SettingsGoRow where Lead == EmptyView {
 }
 
 /// A choice among several (the web's Pick): a framed button showing the current one; it opens the list, the current one
-/// ticked. Native menu, the web's look.
+/// ticked. Native menu, the web's look. On iPhone it is 36 points tall, as the switches beside the other settings are
+/// (32 on iPad); its taps reach 44.
 struct SettingsPick<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, label: String)]
@@ -151,6 +152,7 @@ struct SettingsPick<Value: Hashable>: View {
     /// A divider after the first option (the language list: Automatic, then the languages).
     var dividerAfterFirst = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         Menu {
@@ -183,10 +185,11 @@ struct SettingsPick<Value: Hashable>: View {
             // 176 points beside the row's title; at accessibility sizes, under it, the row's whole width.
             .frame(width: typeSize.isAccessibilitySize ? nil : 176)
             .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
-            .frame(minHeight: 32)
+            .frame(minHeight: sizeClass == .compact ? 36 : 32)
             .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-            .contentShape(TallerShape(by: 6))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .menuOrder(.fixed)
         .accessibilityLabel(label)

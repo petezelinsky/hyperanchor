@@ -184,7 +184,8 @@ private struct ChartLegend: View {
     }
 }
 
-/// Nothing to measure yet: a sentence where the numbers go, with the way to plan (or back to now).
+/// Nothing to measure yet: a sentence where the numbers go, with the way to plan (or back to now). The whole panel takes
+/// the tap, not just the underlined words.
 private struct EmptyNote: View {
     let report: Stats.Report
     let plan: () -> Void
@@ -213,6 +214,9 @@ private struct EmptyNote: View {
                 report.current ? plan() : back()
                 return .handled
             })
+            .contentShape(Rectangle())
+            .onTapGesture { report.current ? plan() : back() }
+            .accessibilityAction(named: action) { report.current ? plan() : back() }
     }
 }
 

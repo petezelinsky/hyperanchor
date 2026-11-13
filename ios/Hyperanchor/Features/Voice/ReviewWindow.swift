@@ -3,7 +3,8 @@ import SwiftUI
 /// The window with the tasks: up as soon as sorting starts, with lines filling in while it works, then the tasks, each
 /// one editable in place (its title, and its note when it has one), movable to another day, or left out; no
 /// checkboxes. Add them, speak (or type) more, or leave, which asks first while tasks are in hand. A card at the foot
-/// of the screen on iPhone, in the middle on iPad.
+/// of the screen on iPhone, in the middle on iPad. While a task is being reworded, Return ends the edit, and so does a
+/// tap beside the field — on the window or outside it (that tap doesn't ask to leave).
 struct ReviewWindow: View {
     @Bindable var model: SpeakModel
     let wide: Bool
@@ -17,13 +18,18 @@ struct ReviewWindow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var listHeight: CGFloat = 0
     @State private var risen = false
+    /// The task being reworded: its title or its note has the keyboard.
+    @FocusState private var field: DraftField?
 
     var body: some View {
         ZStack(alignment: wide ? .center : .bottom) {
             Color.scrim
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                .onTapGesture { model.discard() }
+                .onTapGesture {
+                    // While a task is being reworded, a tap outside only ends the edit.
+                    if field != nil { field = nil } else { model.discard() }
+                }
                 .accessibilityHidden(true)
             card
                 .frame(maxWidth: 560)
@@ -50,7 +56,11 @@ struct ReviewWindow: View {
             .scrollDismissesKeyboard(.interactively)
             footer
         }
-        .background(Color.elevated, in: shape)
+        .background {
+            // A tap on the window beside the fields ends an edit.
+            shape.fill(Color.elevated)
+                .onTapGesture { if field != nil { field = nil } }
+        }
         .clipShape(shape)
         .contentShape(shape)
         .elevation(Tokens.Shadow.float, in: shape)
@@ -87,7 +97,8 @@ struct ReviewWindow: View {
         let items = model.drafts.items
         return VStack(spacing: 0) {
             ForEach(items) { draft in
-                DraftRow(model: model, draft: draft, today: today, last: draft.id == items.last?.id && !model.busy && model.problem == nil)
+                DraftRow(model: model, draft: draft, today: today, last: draft.id == items.last?.id && !model.busy && model.problem == nil,
+                         field: $field, editing: field?.draft == draft.id, noting: field == .note(draft.id))
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
             }
             // While it sorts: lines where the tasks will be.
@@ -154,9 +165,10 @@ struct ReviewWindow: View {
                 .accessibilityIdentifier("speak.retry")
         } else {
             VoiceButton(variant: .secondary, fill: !wide, wide: wide, action: model.more) {
-                HStack(spacing: 8) {
-                    if !model.typing { Orb(size: 20) }
-                    Text(model.typing ? "Type more" : n > 0 ? "Speak more" : "Speak again")
+                if model.typing {
+                    Text("Type more")
+                } else {
+                    OrbLabel(text: n > 0 ? "Speak more" : "Speak again")
                 }
             }
             .disabled(model.busy || model.spent)
@@ -175,6 +187,18 @@ struct ReviewWindow: View {
     }
 }
 
+/// Which of the window's fields has the keyboard: a task's title or its note.
+enum DraftField: Hashable {
+    case title(UUID)
+    case note(UUID)
+
+    var draft: UUID {
+        switch self {
+        case .title(let id), .note(let id): id
+        }
+    }
+}
+
 /// One task to add: its title (and note) to reword in place, its day, and a way to leave it out.
 private struct DraftRow: View {
     let model: SpeakModel
@@ -182,12 +206,13 @@ private struct DraftRow: View {
     let today: DayKey
     /// The last line of the list: the footer's own line is under it.
     let last: Bool
+    var field: FocusState<DraftField?>.Binding
+    /// Its title or its note is being reworded; its note is.
+    let editing: Bool
+    let noting: Bool
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    @FocusState private var field: Field?
     @State private var picking = false
-
-    private enum Field: Hashable { case title, note }
 
     var body: some View {
         Group {
@@ -221,21 +246,21 @@ private struct DraftRow: View {
 
     /// The title, and the note under it when there is one (or while it's being written).
     private var words: some View {
-        let editing = field != nil
-        return VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
             TextField("Task", text: titleBinding, axis: .vertical)
                 .font(.callout)
                 .foregroundStyle(Color.ink)
-                .submitLabel(.done)
-                .focused($field, equals: .title)
+                // A plain Return (the "done" key is bright blue from iOS 26 on); it ends the edit.
+                .submitLabel(.return)
+                .focused(field, equals: .title(draft.id))
                 .accessibilityLabel("Task")
                 .accessibilityIdentifier("draft.title")
-            if !draft.notes.isEmpty || field == .note {
+            if !draft.notes.isEmpty || noting {
                 TextField("Note", text: Binding(get: { draft.notes }, set: { model.drafts.setNotes(draft.id, $0) }), axis: .vertical)
                     .font(.subheadline)
                     .foregroundStyle(Color.ink2)
                     .lineLimit(1...6)
-                    .focused($field, equals: .note)
+                    .focused(field, equals: .note(draft.id))
                     .accessibilityLabel("Note")
                     .accessibilityIdentifier("draft.note")
             }
@@ -252,7 +277,13 @@ private struct DraftRow: View {
                 }
         }
         .padding(.leading, -8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: typeSize.isAccessibilitySize ? nil : 52, alignment: .leading)
+        // The whole of the line beside the day takes the tap, not just the words: it edits the title.
+        .background {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { field.wrappedValue = .title(draft.id) }
+        }
         .animation(.easeOut(duration: Tokens.Motion.fast), value: editing)
     }
 
@@ -261,7 +292,7 @@ private struct DraftRow: View {
         Binding(get: { draft.title }, set: { value in
             let breaks = value.filter(\.isNewline).count
             if breaks == 1, value.count == draft.title.count + 1 {
-                field = nil
+                field.wrappedValue = nil
                 model.drafts.setTitle(draft.id, value.filter { !$0.isNewline })
             } else {
                 model.drafts.setTitle(draft.id, value)
