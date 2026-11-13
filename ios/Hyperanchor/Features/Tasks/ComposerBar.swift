@@ -24,8 +24,11 @@ struct ComposerBar: View {
     @ScaledMetric(relativeTo: .callout) private var height: CGFloat = 50
     /// Counts the tasks added from here: each one is felt under the finger.
     @State private var added = 0
+    /// The field has the keyboard. Kept here, beside the field, and passed on to the page's own focus (`focus`), which
+    /// the page also uses to ask for the keyboard (N, a "+", the welcome note).
+    @FocusState private var fieldFocused: Bool
 
-    private var writing: Bool { focus.wrappedValue == .newTitle }
+    private var writing: Bool { fieldFocused }
     private var hasWords: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
@@ -55,17 +58,27 @@ struct ComposerBar: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 8)
-        // What scrolls under the bar fades into the page before it reaches the field, and never shows below it.
+        // What scrolls toward the bar fades into the page before it reaches the field, and never shows behind or below it.
         .background {
-            LinearGradient(stops: [.init(color: Color.surface.opacity(0), location: 0), .init(color: .surface, location: 0.55)],
-                           startPoint: .top, endPoint: .bottom)
-                .padding(.top, -12)
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
+            VStack(spacing: 0) {
+                LinearGradient(colors: [Color.surface.opacity(0), .surface], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 32)
+                Color.surface
+            }
+            .padding(.top, -24)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
         }
         .animation(Motion.choose(.snappy(duration: Tokens.Motion.fast), reduceMotion: reduceMotion), value: hasWords)
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: writing)
         .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.7), trigger: added)
+        .onChange(of: fieldFocused) { _, has in
+            if has {
+                if focus.wrappedValue != .newTitle { focus.wrappedValue = .newTitle }
+            } else if focus.wrappedValue == .newTitle {
+                focus.wrappedValue = nil
+            }
+        }
         // Toasts float just above the bar, not over it.
         .toastInset(height + 16 + 8)
     }
@@ -93,6 +106,7 @@ struct ComposerBar: View {
                 .font(.token(Tokens.Typography.callout))
                 .foregroundStyle(.ink)
                 .focused(focus, equals: .newTitle)
+                .focused($fieldFocused)
                 .submitLabel(.return)
                 .onSubmit(submit)
                 .onChange(of: text) { _, next in
@@ -100,7 +114,7 @@ struct ComposerBar: View {
                 }
                 .onKeyPress(.escape) {
                     text = ""
-                    focus.wrappedValue = nil
+                    fieldFocused = false
                     return .handled
                 }
                 .accessibilityLabel("New task")
@@ -112,19 +126,19 @@ struct ComposerBar: View {
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
         .contentShape(Capsule())
         // The whole capsule takes the tap, not just the line of text.
-        .onTapGesture { focus.wrappedValue = .newTitle }
+        .onTapGesture { fieldFocused = true }
     }
 
     /// Return: adds and keeps the keyboard for the next task; on an empty field it puts the keyboard away.
     private func submit() {
         guard hasWords else {
             text = ""
-            focus.wrappedValue = nil
+            fieldFocused = false
             return
         }
         add()
         added += 1
-        focus.wrappedValue = .newTitle
+        fieldFocused = true
     }
 
     // MARK: Focus
@@ -156,11 +170,9 @@ struct ComposerBar: View {
     private var trailing: some View {
         if hasWords || !speaks {
             Button {
-                guard hasWords else { return focus.wrappedValue = .newTitle }
+                guard hasWords else { return fieldFocused = true }
                 add()
                 added += 1
-                // Adding with the arrow keeps the keyboard, as Return does.
-                if writing { focus.wrappedValue = .newTitle }
             } label: {
                 Image(systemName: "arrow.up")
                     .font(.system(size: (height * 0.36).rounded(), weight: .semibold))
@@ -176,7 +188,7 @@ struct ComposerBar: View {
         } else {
             SpeakButton(.compact, size: height)
                 // Speaking takes over from the keyboard.
-                .simultaneousGesture(TapGesture().onEnded { focus.wrappedValue = nil })
+                .simultaneousGesture(TapGesture().onEnded { fieldFocused = false })
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
         }
     }
@@ -210,14 +222,9 @@ struct PressScaleStyle: ButtonStyle {
 }
 
 extension View {
-    /// A bar of the page's own at the bottom, over the end of what scrolls. On iOS 26 and later it is a real bar to the
-    /// system: what scrolls under it softens (the scroll edge effect), so glass controls stay readable. Before, an inset.
-    @ViewBuilder
+    /// A bar of the page's own at the bottom, over the end of what scrolls (the bar fades the page under itself).
+    /// A plain inset on purpose: iOS 26's `safeAreaBar` loses track of a text field's focus inside it (26.3).
     func bottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
-        if #available(iOS 26.0, *) {
-            safeAreaBar(edge: .bottom, spacing: 0, content: bar)
-        } else {
-            safeAreaInset(edge: .bottom, spacing: 0, content: bar)
-        }
+        safeAreaInset(edge: .bottom, spacing: 0, content: bar)
     }
 }
