@@ -103,6 +103,11 @@ struct MainView: View {
         }
         // A new page starts with its bar in place.
         .onChange(of: router.tab) { _, _ in scrolled = 0 }
+        // A window that changes width (iPad: Split View, Slide Over) keeps nothing open that its new layout has no
+        // way to show, or to close: the side panel is the narrow layout's, the account's panel the wide one's.
+        .onChange(of: sizeClass) { _, now in
+            if now == .regular { router.closeDrawer() } else { router.showAccount = false }
+        }
         // An open Today follows midnight (and a change of time zone).
         .onChange(of: clock.today) { old, new in
             if router.selected == old { router.select(new) }

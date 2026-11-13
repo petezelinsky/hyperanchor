@@ -50,6 +50,8 @@ struct DrawerLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// While a finger drags the panel: how far it is out, 0…1. Nil at rest.
     @State private var dragged: CGFloat?
+    /// A finger is dragging the open panel. (It goes back to false by itself, also when the drag is called off.)
+    @GestureState private var dragging = false
 
     static func width(in total: CGFloat) -> CGFloat { min(320, (total * 0.84).rounded()) }
 
@@ -67,21 +69,28 @@ struct DrawerLayer: View {
                     .accessibilityElement()
                     .accessibilityLabel("Close menu")
                     .accessibilityAddTraits(.isButton)
+                    // Said outright: the middle of the dimmed page, where VoiceOver would tap, lies under the panel.
+                    .accessibilityAction { router.closeDrawer() }
                     .accessibilityHidden(!router.showDrawer)
                 PhoneDrawer(user: user)
                     .frame(width: width)
                     .offset(x: reduceMotion ? 0 : -(1 - shown) * (width + 24))
                     .opacity(reduceMotion ? Double(shown) : 1)
                     .allowsHitTesting(router.showDrawer)
-                    // To VoiceOver the open panel is all there is (the page waits behind it); closed, it isn't there.
+                    // VoiceOver reads the panel first, then the way out of it.
                     .accessibilityElement(children: .contain)
-                    .accessibilityAddTraits(.isModal)
-                    .accessibilityAction(.escape) { router.closeDrawer() }
-                    .accessibilityHidden(!router.showDrawer)
+                    .accessibilitySortPriority(1)
             }
+            // To VoiceOver the open panel, with the way to close it, is all there is (the page waits behind it);
+            // closed, it isn't there.
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(router.showDrawer ? .isModal : [])
+            .accessibilityAction(.escape) { router.closeDrawer() }
+            .accessibilityHidden(!router.showDrawer)
             // Dragging the open panel (or the dimmed page) to the left closes it.
             .gesture(
                 DragGesture(minimumDistance: 12)
+                    .updating($dragging) { _, dragging, _ in dragging = true }
                     .onChanged { value in
                         guard router.showDrawer, abs(value.translation.width) > abs(value.translation.height) || dragged != nil else { return }
                         dragged = max(0, min(1, 1 + value.translation.width / width))
@@ -93,6 +102,15 @@ struct DrawerLayer: View {
                     },
                 including: router.showDrawer ? .all : .subviews
             )
+            // A drag that is called off (a second finger, a call coming in) ends without a word: the panel then settles
+            // to whichever side it is nearer, rather than staying where the finger left it.
+            .onChange(of: dragging) { _, dragging in
+                guard !dragging else { return }
+                Task { @MainActor in
+                    guard let dragged, !self.dragging else { return }
+                    settle(open: dragged > 0.5)
+                }
+            }
             // A swipe in from the left edge opens it, following the finger.
             .background {
                 EdgePan(enabled: !router.showDrawer && !router.covered) { translation in
