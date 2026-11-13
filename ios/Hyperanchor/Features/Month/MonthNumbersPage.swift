@@ -56,6 +56,7 @@ struct MonthNumbersPage: View {
             .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             .contentMargins(.bottom, 24, for: .scrollContent)
+            .pageTopMargin()
             .scrollDismissesKeyboard(.interactively)
             // A tap anywhere outside what's being written puts the keyboard away (what's written stays) — except a tap
             // on a day, which only changes where the task will go. (The two can arrive in either order.)

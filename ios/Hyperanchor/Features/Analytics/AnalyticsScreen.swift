@@ -45,6 +45,7 @@ struct AnalyticsScreen: View {
             .lensContent(lens)
         }
         // The page's gray, with the panels on it; the lens plays over all of it.
+        .pageTopMargin()
         .background(.canvas)
         .lensSurface(lens)
         .environment(\.progressLayout, layout)

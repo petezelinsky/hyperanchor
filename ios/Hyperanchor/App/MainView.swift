@@ -19,7 +19,7 @@ struct MainView: View {
     @State private var sync = SyncState()
     /// iPhone: how far the page has scrolled; the bar's second row goes up with it.
     @State private var scrolled: CGFloat = 0
-    @State private var dateBarHeight: CGFloat = 48
+    @State private var dateBarHeight: CGFloat = 50
     @State private var askUndo = false
 
     var body: some View {
@@ -36,16 +36,22 @@ struct MainView: View {
                 }
                 // iPhone: both rows sit on the page, so it scrolls on under them. The second slides up under the first;
                 // where the first turns to glass (iOS 26), the second fades as it goes, so only the page shows through.
+                // The second row lies over the top of the page, which leaves it room as a margin of what scrolls
+                // (`pageTopMargin`): were that room a safe-area inset, the rows that scroll into it would stop
+                // answering taps (iOS 26 and 27 keep what is under a top inset out of reach).
                 let slide = min(max(scrolled, 0), dateBarHeight)
                 let glass = PhoneTopBar.usesGlass(reduceTransparency: reduceTransparency)
                 PageContent(user: user)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .safeAreaInset(edge: .top, spacing: 0) {
+                    .environment(\.pageTopInset, wide ? 0 : dateBarHeight)
+                    .overlay(alignment: .top) {
                         if !wide {
                             PhoneDateBar()
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dateBarHeight = $0 }
                                 .offset(y: -slide)
                                 .opacity(glass ? 1 - slide / max(dateBarHeight, 1) : 1)
+                                // Tucked away under the first row, it is out of the finger's way too.
+                                .allowsHitTesting(slide < dateBarHeight - 1)
                         }
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {

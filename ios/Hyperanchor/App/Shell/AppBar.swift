@@ -402,3 +402,25 @@ extension Router {
         if hasOpen { focus = true }
     }
 }
+
+extension EnvironmentValues {
+    /// iPhone: the height of the bar's second row, which lies over the top of the page and scrolls away with it. A page
+    /// leaves that much room at the top of what it scrolls (`pageTopMargin`). Zero on iPad.
+    @Entry var pageTopInset: CGFloat = 0
+}
+
+extension View {
+    /// On a page's scroll view or list: room at the top for the bar's second row (iPhone), plus `extra` of the page's own.
+    func pageTopMargin(_ extra: CGFloat = 0) -> some View {
+        modifier(PageTopMargin(extra: extra))
+    }
+}
+
+private struct PageTopMargin: ViewModifier {
+    let extra: CGFloat
+    @Environment(\.pageTopInset) private var inset
+
+    func body(content: Content) -> some View {
+        content.contentMargins(.top, extra + inset, for: .scrollContent)
+    }
+}

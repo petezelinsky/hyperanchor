@@ -89,7 +89,7 @@ struct DayScreen: View {
             .scrollContentBackground(.hidden)
             // iPad: a column in the middle, as wide as the web's (744 points of rows, 24 at least on each side).
             .contentMargins(.horizontal, wide ? max(24, (width - Self.column) / 2) : 0, for: .scrollContent)
-            .contentMargins(.top, wide ? 12 : 4, for: .scrollContent)
+            .pageTopMargin(wide ? 12 : 4)
             .contentMargins(.bottom, wide ? 64 : 24, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             // A tap anywhere outside what's being written puts the keyboard away (what's written stays).

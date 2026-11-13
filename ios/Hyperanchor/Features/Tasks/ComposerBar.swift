@@ -35,20 +35,21 @@ struct ComposerBar: View {
         Group {
             if #available(iOS 26.0, *), !reduceTransparency {
                 GlassEffectContainer(spacing: 10) {
-                    HStack(spacing: 10) {
+                    // The round buttons stay level with the field's last line when a long title wraps.
+                    HStack(alignment: .bottom, spacing: 10) {
                         if !writing { focusButton }
-                        field.glassEffect(.regular.interactive(), in: .capsule)
+                        field.glassEffect(.regular.interactive(), in: shape)
                         trailing
                     }
                 }
             } else {
-                HStack(spacing: 10) {
+                HStack(alignment: .bottom, spacing: 10) {
                     if !writing { focusButton }
                     field.background {
                         if reduceTransparency {
-                            Capsule().fill(.surface).strokeBorder(.line2, lineWidth: 1)
+                            shape.fill(.surface).strokeBorder(.line2, lineWidth: 1)
                         } else {
-                            Capsule().fill(.bar)
+                            shape.fill(.bar)
                         }
                     }
                     trailing
@@ -104,16 +105,17 @@ struct ComposerBar: View {
             }
             .frame(width: 20, height: 20)
             .accessibilityHidden(true)
-            TextField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(.ink3))
+            // A field that grows with a long title. Such a field takes Return as a line break instead of giving the
+            // keyboard up, which is what keeps the keyboard in place from one task to the next (a one-line field lets
+            // go of it for a moment on every Return, and the list then can't tell where its visible end is).
+            TextField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(.ink3), axis: .vertical)
                 .font(.token(Tokens.Typography.callout))
                 .foregroundStyle(.ink)
+                .lineLimit(1...4)
                 .focused(focus, equals: .newTitle)
                 .focused($fieldFocused)
                 .submitLabel(.return)
-                .onSubmit(submit)
-                .onChange(of: text) { _, next in
-                    if next.count > TaskItem.titleMax { text = String(next.prefix(TaskItem.titleMax)) }
-                }
+                .onChange(of: text) { _, next in typed(next) }
                 .onKeyPress(.escape) {
                     text = ""
                     fieldFocused = false
@@ -125,10 +127,27 @@ struct ComposerBar: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, 18)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-        .contentShape(Capsule())
-        // The whole capsule takes the tap, not just the line of text.
+        .contentShape(shape)
+        // The whole field takes the tap, not just the line of text.
         .onTapGesture { fieldFocused = true }
+    }
+
+    /// The field's outline: a capsule while it is one line; the same corners once a long title wraps.
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: height / 2, style: .continuous) }
+
+    /// What the keyboard just did to the text. A line break at the end is Return: the task is added (or, with nothing
+    /// written, the keyboard put away). Line breaks elsewhere come from pasting and become spaces: a title is one line.
+    private func typed(_ next: String) {
+        guard next.contains(where: \.isNewline) else {
+            if next.count > TaskItem.titleMax { text = String(next.prefix(TaskItem.titleMax)) }
+            return
+        }
+        let returned = next.last?.isNewline == true
+        let line = next.split(whereSeparator: \.isNewline).joined(separator: " ")
+        text = String(line.prefix(TaskItem.titleMax))
+        if returned { submit() }
     }
 
     /// Return: adds and keeps the keyboard for the next task; on an empty field it puts the keyboard away.

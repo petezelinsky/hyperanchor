@@ -40,6 +40,7 @@ struct WeekList: View {
             .scrollContentBackground(.hidden)
             .background(.surface)
             .contentMargins(.bottom, 24, for: .scrollContent)
+            .pageTopMargin()
             .scrollDismissesKeyboard(.interactively)
             // A tap anywhere outside what's being written puts the keyboard away (what's written stays).
             .simultaneousGesture(TapGesture().onEnded { work.tapOutside() }, including: phone ? .all : .subviews)
