@@ -107,10 +107,13 @@ final class FlowTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
         waitFor(button("menu.search"))
-        // Dragging it to the left closes it (from the panel's free space under its rows, on any iPhone).
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.62)))
+        // Dragging it to the left closes it — started on one of its rows too, and the row is not taken as tapped.
+        let search = button("menu.search")
+        search.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: search.coordinate(withNormalizedOffset: CGVector(dx: -0.02, dy: 0.5)))
         XCTAssertTrue(button("menu.search").waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.textFields["search.field"].exists)
+        waitForTitle("Today")
         button("menu").tap()
         // Search and the account are in it.
         button("menu.search").tap()
@@ -170,10 +173,20 @@ final class FlowTests: XCTestCase {
 
     // MARK: Search
 
+    /// Search: ⌘K on iPad's keyboard; on iPhone, its line in the side panel (a simulator may have no hardware keyboard).
+    private func openSearch() {
+        if pad {
+            app.typeKey("k", modifierFlags: .command)
+        } else {
+            button("menu").tap()
+            button("menu.search").tap()
+        }
+    }
+
     func testSearchOpensTheFoundTasksDay() {
         app.launch()
         waitForTitle("Today")
-        app.typeKey("k", modifierFlags: .command)
+        openSearch()
         let field = app.textFields["search.field"]
         waitFor(field)
         waitFor(app.staticTexts["Find any task by its title or notes, on any day."])
@@ -187,7 +200,8 @@ final class FlowTests: XCTestCase {
 
     func testSearchWithNothingFound() {
         app.launch()
-        app.typeKey("k", modifierFlags: .command)
+        waitForTitle("Today")
+        openSearch()
         let field = app.textFields["search.field"]
         waitFor(field)
         field.typeText("zebra")
@@ -272,6 +286,31 @@ final class FlowTests: XCTestCase {
         button("composer.add").tap()
         waitFor(button("Mark “Dentist” as done"))
         XCTAssertEqual(field.value as? String, "New task")
+    }
+
+    /// iPad: a new task written at the top of a day in Week — Return adds it once and leaves the field empty for the
+    /// next one (with the on-screen keyboard its words used to stay in the field, to be added again).
+    func testWeekAddsOnReturnOnIPad() throws {
+        try XCTSkipUnless(pad, "iPhone writes new tasks in the bar at the bottom")
+        app.launch()
+        waitForTitle("Today")
+        segment("Week").tap()
+        waitForTitle("This week")
+        button("New task on Thursday, October 22").tap()
+        let field = app.textFields["composer.title"]
+        waitFor(field)
+        field.typeText("Alpha\n")
+        let alpha = app.buttons.matching(NSPredicate(format: "label == %@", "Mark “Alpha” as done"))
+        waitFor(alpha.firstMatch)
+        XCTAssertEqual(field.value as? String, "New task")
+        app.typeText("Beta\n")
+        waitFor(button("Mark “Beta” as done"))
+        XCTAssertEqual(field.value as? String, "New task")
+        // Return with nothing written closes the field, and nothing was added twice on the way.
+        app.typeText("\n")
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(alpha.count, 1)
+        XCTAssertFalse(button("Mark “AlphaBeta” as done").exists)
     }
 
     func testDeleteFromTheMenuAndUndo() {

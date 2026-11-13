@@ -50,8 +50,6 @@ struct DrawerLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// While a finger drags the panel: how far it is out, 0…1. Nil at rest.
     @State private var dragged: CGFloat?
-    /// A finger is dragging the open panel. (It goes back to false by itself, also when the drag is called off.)
-    @GestureState private var dragging = false
 
     static func width(in total: CGFloat) -> CGFloat { min(320, (total * 0.84).rounded()) }
 
@@ -87,36 +85,13 @@ struct DrawerLayer: View {
             .accessibilityAddTraits(router.showDrawer ? .isModal : [])
             .accessibilityAction(.escape) { router.closeDrawer() }
             .accessibilityHidden(!router.showDrawer)
-            // Dragging the open panel (or the dimmed page) to the left closes it.
-            .gesture(
-                DragGesture(minimumDistance: 12)
-                    .updating($dragging) { _, dragging, _ in dragging = true }
-                    .onChanged { value in
-                        guard router.showDrawer, abs(value.translation.width) > abs(value.translation.height) || dragged != nil else { return }
-                        dragged = max(0, min(1, 1 + value.translation.width / width))
-                    }
-                    .onEnded { value in
-                        guard dragged != nil else { return }
-                        let closing = value.predictedEndTranslation.width < -width * 0.4
-                        settle(open: !closing)
-                    },
-                including: router.showDrawer ? .all : .subviews
-            )
-            // A drag that is called off (a second finger, a call coming in) ends without a word: the panel then settles
-            // to whichever side it is nearer, rather than staying where the finger left it.
-            .onChange(of: dragging) { _, dragging in
-                guard !dragging else { return }
-                Task { @MainActor in
-                    guard let dragged, !self.dragging else { return }
-                    settle(open: dragged > 0.5)
-                }
-            }
-            // A swipe in from the left edge opens it, following the finger.
+            // A swipe in from the left edge opens it, and a drag to the left closes it — started anywhere, on a row of
+            // the panel too. Either way the panel follows the finger.
             .background {
-                EdgePan(enabled: !router.showDrawer && !router.covered) { translation in
-                    dragged = max(0, min(1, translation / width))
-                } ended: { translation, velocity in
-                    settle(open: translation + velocity * 0.15 > width * 0.4)
+                PanelDrags(open: router.showDrawer, free: !router.covered, width: width) { shown in
+                    dragged = shown
+                } settled: { open in
+                    settle(open: open)
                 }
             }
             .animation(dragged == nil ? Motion.choose(.spring(duration: 0.32, bounce: 0), reduceMotion: reduceMotion) : nil, value: router.showDrawer)
@@ -294,14 +269,21 @@ extension Router {
     }
 }
 
-// MARK: - The swipe in from the left edge
+// MARK: - The drags that open and close it
 
-/// A swipe in from the screen's left edge, as the system recognizes it (it starts only at the very edge, and other
-/// drags — scrolling, a row's swipe — wait for it to fail, which it does at once anywhere else).
-private struct EdgePan: UIViewRepresentable {
-    let enabled: Bool
-    let changed: (CGFloat) -> Void
-    let ended: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
+/// The panel's two drags, as the system recognizes them on the window: a swipe in from the screen's left edge while
+/// the panel is in (it starts only at the very edge, and scrolling or a row's swipe wait for it to fail, which it does
+/// at once anywhere else), and a drag to the left while it is out. The second is the system's own too, not a SwiftUI
+/// gesture, for the sake of the rows: a finger that starts on one of them and moves along it never leaves the row, so
+/// the row would take the drag for a tap — a recognizer on the window takes the touch away from the row as it begins.
+/// `moved`: how far out the panel is, 0…1; `settled`: let go, and whether it comes to rest out.
+private struct PanelDrags: UIViewRepresentable {
+    let open: Bool
+    /// Nothing is open over the page (a sheet, Focus, Speak).
+    let free: Bool
+    let width: CGFloat
+    let moved: (CGFloat) -> Void
+    let settled: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -313,16 +295,18 @@ private struct EdgePan: UIViewRepresentable {
     }
 
     func updateUIView(_ view: Anchor, context: Context) {
-        context.coordinator.enabled = enabled
-        context.coordinator.changed = changed
-        context.coordinator.ended = ended
+        context.coordinator.open = open
+        context.coordinator.free = free
+        context.coordinator.width = width
+        context.coordinator.moved = moved
+        context.coordinator.settled = settled
     }
 
     static func dismantleUIView(_ view: Anchor, coordinator: Coordinator) {
         coordinator.detach()
     }
 
-    /// Sits in the page; once it's in a window, the recognizer goes on that window, where every touch passes.
+    /// Sits in the page; once it's in a window, the recognizers go on that window, where every touch passes.
     final class Anchor: UIView {
         weak var coordinator: Coordinator?
 
@@ -334,45 +318,74 @@ private struct EdgePan: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var enabled = true
-        var changed: (CGFloat) -> Void = { _ in }
-        var ended: (CGFloat, CGFloat) -> Void = { _, _ in }
-        private var recognizer: UIScreenEdgePanGestureRecognizer?
+        var open = false
+        var free = true
+        var width: CGFloat = 320
+        var moved: (CGFloat) -> Void = { _ in }
+        var settled: (Bool) -> Void = { _ in }
+        private var opening: UIScreenEdgePanGestureRecognizer?
+        private var closing: UIPanGestureRecognizer?
 
         func attach(to window: UIWindow) {
-            guard recognizer?.view !== window else { return }
+            guard opening?.view !== window else { return }
             detach()
-            let pan = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handle(_:)))
-            pan.edges = .left
+            let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handle(_:)))
+            edge.edges = .left
+            edge.delegate = self
+            window.addGestureRecognizer(edge)
+            opening = edge
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
+            pan.maximumNumberOfTouches = 1
             pan.delegate = self
             window.addGestureRecognizer(pan)
-            recognizer = pan
+            closing = pan
         }
 
         func detach() {
-            if let recognizer { recognizer.view?.removeGestureRecognizer(recognizer) }
-            recognizer = nil
+            for recognizer in [opening, closing] as [UIGestureRecognizer?] {
+                if let recognizer { recognizer.view?.removeGestureRecognizer(recognizer) }
+            }
+            opening = nil
+            closing = nil
         }
 
-        @objc private func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
-            guard let view = pan.view else { return }
+        @objc private func handle(_ pan: UIPanGestureRecognizer) {
+            guard let view = pan.view, width > 0 else { return }
+            // Out all the way when the drag that closes it starts; in when the swipe that opens it does.
+            let from: CGFloat = pan === closing ? 1 : 0
             let x = pan.translation(in: view).x
+            let shown = max(0, min(1, from + x / width))
             switch pan.state {
-            case .began, .changed: changed(x)
-            case .ended: ended(x, pan.velocity(in: view).x)
-            case .cancelled, .failed: ended(0, 0)
-            default: break
+            case .began, .changed:
+                moved(shown)
+            case .ended:
+                // Where it would come to rest, let go at this speed: past two fifths of the way, it goes on.
+                let rest = from + (x + pan.velocity(in: view).x * 0.15) / width
+                settled(pan === closing ? rest > 0.6 : rest > 0.4)
+            case .cancelled, .failed:
+                // Called off (a second finger, a call coming in): to whichever side it is nearer.
+                settled(shown > 0.5)
+            default:
+                break
             }
         }
 
-        /// Only on the page itself: not while a sheet, Focus or an alert is over it.
+        /// Only on the page itself (not while a sheet, Focus or an alert is over it): the edge swipe while the panel
+        /// is in, the drag while it is out — and that one only when it sets off sideways, so the panel's own list
+        /// still scrolls. (Sideways to the right too: the panel has nowhere further to go, but a row is not tapped
+        /// by a finger that slid along it.)
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard enabled, let window = gestureRecognizer.view as? UIWindow else { return false }
-            return window.rootViewController?.presentedViewController == nil
+            guard let window = gestureRecognizer.view as? UIWindow, window.rootViewController?.presentedViewController == nil else { return false }
+            if gestureRecognizer === opening { return free && !open }
+            guard open, let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let speed = pan.velocity(in: window)
+            return abs(speed.x) > abs(speed.y)
         }
 
+        /// Other drags (scrolling, a row's swipe) wait until ours has let the touch go — at once, when it isn't ours.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            other is UIPanGestureRecognizer
+            guard other is UIPanGestureRecognizer, other !== opening, other !== closing else { return false }
+            return gestureRecognizer === opening || open
         }
     }
 }
