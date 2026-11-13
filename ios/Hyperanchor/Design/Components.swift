@@ -86,7 +86,7 @@ struct OutlineButtonStyle: ButtonStyle {
     enum Tone { case normal, danger, destructive }
     var tone: Tone = .normal
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
@@ -97,7 +97,7 @@ struct OutlineButtonStyle: ButtonStyle {
             .lineLimit(1)
             .padding(.horizontal, 12)
             // 36 points under a finger (iPhone, beside the 36-point switches), the web's 32 under a pointer.
-            .frame(minHeight: sizeClass == .compact ? 36 : 32)
+            .frame(minHeight: narrow ? 36 : 32)
             .background(tone == .destructive ? Color.redInk : configuration.isPressed ? (tone == .danger ? .redSoft : .surface3) : .surface, in: shape)
             .overlay { if tone != .destructive { shape.strokeBorder(.line2, lineWidth: 1) } }
             .opacity(isEnabled ? (tone == .destructive && configuration.isPressed ? 0.9 : 1) : 0.4)

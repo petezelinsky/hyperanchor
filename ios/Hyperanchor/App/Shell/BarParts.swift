@@ -18,11 +18,11 @@ struct SegmentedSwitch<Value: Hashable>: View {
     /// A set width, shared equally (Settings: 176 pt).
     var width: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
     @Namespace private var thumb
 
     /// A segment's height: the web's 28 points under a pointer (iPad), 32 under a finger (iPhone, as iOS's own).
-    private var segmentHeight: CGFloat { sizeClass == .compact ? 32 : 28 }
+    private var segmentHeight: CGFloat { narrow ? 32 : 28 }
 
     var body: some View {
         EqualWidthHStack(minWidth: width.map { $0 - 4 } ?? 0) {
@@ -141,9 +141,9 @@ struct StepperArrows: View {
     var nextDisabled = false
     let onPrev: () -> Void
     let onNext: () -> Void
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
 
-    private var cell: CGSize { sizeClass == .compact ? CGSize(width: 44, height: 36) : CGSize(width: 32, height: 32) }
+    private var cell: CGSize { narrow ? CGSize(width: 44, height: 36) : CGSize(width: 32, height: 32) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -176,11 +176,11 @@ struct StepperArrows: View {
 struct ReturnButton: View {
     let label: String
     let action: () -> Void
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
         // 36 points under a finger (iPhone), the web's 32 under a pointer.
-        let side: CGFloat = sizeClass == .compact ? 36 : 32
+        let side: CGFloat = narrow ? 36 : 32
         Button(action: action) {
             Image(systemName: Icon.back)
                 .font(.system(size: 13, weight: .regular))

@@ -152,7 +152,7 @@ struct SettingsPick<Value: Hashable>: View {
     /// A divider after the first option (the language list: Automatic, then the languages).
     var dividerAfterFirst = false
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
         Menu {
@@ -185,7 +185,7 @@ struct SettingsPick<Value: Hashable>: View {
             // 176 points beside the row's title; at accessibility sizes, under it, the row's whole width.
             .frame(width: typeSize.isAccessibilitySize ? nil : 176)
             .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
-            .frame(minHeight: sizeClass == .compact ? 36 : 32)
+            .frame(minHeight: narrow ? 36 : 32)
             .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
             .frame(minHeight: 44)
