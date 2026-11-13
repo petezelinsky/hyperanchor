@@ -41,15 +41,31 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
 рисуют только содержимое — без своих навигационных панелей и заголовков; Goals и Agent — страницы-анонсы «Soon»
 (`Features/Soon/ComingSoon.swift`, как `ComingSoon.tsx` на сайте).
 
-- **iPhone** — шапка в две строки. Первая: `hyperanchor` текстом, переключатель Day / Week / Month (на Progress — Week /
-  Month / Year), аватар. Вторая: стрелки ‹ ›, название и дата («Today Fri, Nov 13»), иконка возврата к сегодня (только
-  вдали от него), «Saving…» / «Offline · 3 waiting», кольцо со счётом дня «2/5» и Focus (только знак). Первая строка
-  стоит на месте, вторая уезжает вместе со страницей, и у первой появляется линия снизу, только когда под ней что-то
-  есть (iOS 18+, `onScrollGeometryChange`; на iOS 17 обе строки стоят). На iOS 26 вместо линии первая строка становится
-  Liquid Glass (страница видна под ней; вторая строка, уезжая под стекло, тает); с Reduce Transparency — по-прежнему
-  белая с линией. Шапка, как системные панели iOS, растёт с
-  размером текста только до предела (первая строка не растёт вовсе), а при самых крупных размерах долгое нажатие
-  показывает кнопку крупно (Large Content Viewer); подписи переключателя никогда не обрезаются.
+- **iPhone** — шапка в две строки. Первая: бургер (две линии, нижняя короче; открывает боковую панель), переключатель
+  Day / Week / Month посередине (на Progress — Week / Month / Year) и аккаунт — простой кружок с фото или инициалами,
+  он открывает Settings. Вторая: стрелки ‹ ›, название и дата («Today Fri, Nov 13»), иконка возврата к сегодня (только
+  вдали от него), «Saving…» / «Offline · 3 waiting» и кольцо со счётом дня «2/5». Первая строка стоит на месте, вторая
+  уезжает вместе со страницей, и у первой появляется линия снизу, только когда под ней что-то есть (iOS 18+,
+  `onScrollGeometryChange`; на iOS 17 обе строки стоят). На iOS 26 вместо линии первая строка становится Liquid Glass
+  (страница видна под ней; вторая строка, уезжая под стекло, тает); с Reduce Transparency — по-прежнему белая с линией.
+  Шапка, как системные панели iOS, растёт с размером текста только до предела (первая строка не растёт вовсе), а при
+  самых крупных размерах долгое нажатие показывает кнопку крупно (Large Content Viewer). Всё, что нажимают пальцем,
+  крупнее, чем на iPad под курсором: сегменты переключателя 32 pt, стрелки 44 × 36, зона нажатия везде не меньше 44 pt.
+- **Боковая панель iPhone** (`App/Shell/PhoneDrawer.swift`) — выезжает слева поверх затемнённой страницы по бургеру или
+  свайпом от левого края экрана (системный `UIScreenEdgePanGestureRecognizer`: начинается только у самого края, поэтому
+  не спорит со свайпами строк и прокруткой), идёт за пальцем; закрывается тапом по странице, сдвигом влево или выбором
+  строки. В ней всё, между чем переключаются: `hyperanchor`, страницы (Home, Progress, Timeline / Goals / Agent «Soon»;
+  текущая приподнята), Search (на телефоне нет клавиатуры для ⌘K и `/`), внизу «Tokens left today» (если сервер
+  предлагает AI) и аккаунт — кружок с фото или инициалами, имя и почта; тап открывает Settings (выход — там же).
+- **Внизу экрана iPhone** (`Features/Tasks/ComposerBar.swift`) — то, что делают, под большим пальцем: Focus, поле
+  «New task» и Speak (Liquid Glass на iOS 26+, материал раньше, сплошные с Reduce Transparency). Поле работает как поле
+  сообщения: пока пусто, круглая кнопка справа — Speak; появились слова — она становится стрелкой ↑, которая
+  добавляет задачу. Return тоже добавляет и оставляет клавиатуру для следующей; Return в пустом поле, тап мимо или
+  прокрутка списка убирают клавиатуру (системной кнопки «Done» над клавиатурой нет: на iOS 26 она ложилась поверх
+  панели). Пока пишут, панель стоит над клавиатурой, а Focus уходит; список под панелью растворяется в фоне
+  (`safeAreaBar` на iOS 26). Пока задача правится в списке, панель уходит, а в строке вместо «…» стоит галочка «готово».
+  Клавиша Return везде обычная (`.submitLabel(.return)`): заметные клавиши «done / search» на iOS 27 ярко-синие, а
+  приложение чёрно-белое.
 - **iPad** — слева сайдбар во всю высоту: название, Home / Progress / Goals «Soon» / Agent «Soon», статус сохранения,
   аккаунт с «⋮». Прячется кнопкой в его шапке или клавишей `[`, выбор запоминается (`prefs.sidebarHidden`). Справа одна
   строка в три части: стрелки, название и полная дата («Today Friday, November 13», а если не влезает — короткая);
@@ -57,9 +73,9 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
   переключатель сужается и встаёт рядом с Focus, а Focus — только знаком, чтобы дата осталась хотя бы короткой.
 - **Название дня и недели** — кнопка: месяц, чтобы выбрать день (на iPhone — лист снизу, на iPad — поповер): сегодня —
   залитая плитка, выбранный день — с обводкой, дни с незакрытыми задачами — тёмные.
-- **Панель аккаунта** (аватар на iPhone, строка аккаунта в сайдбаре на iPad): кто вошёл, «Tokens left today» с полосой
-  (только если сервер предлагает AI, `GET /api/usage`), на iPhone — страницы с точкой у текущей и Search (на телефоне
-  нет клавиатуры для ⌘K и `/`), Settings, на iPad — Keyboard shortcuts, последней строкой — Sign out.
+- **Панель аккаунта iPad** (строка аккаунта в сайдбаре): кто вошёл, «Tokens left today» с полосой (только если сервер
+  предлагает AI, `GET /api/usage`), Settings, Keyboard shortcuts, последней строкой — Sign out. На iPhone её роль у
+  боковой панели и кружка аккаунта.
 - **Settings** — лист (iPhone) / окно (iPad): General — Appearance, Week starts on, Task order, Sounds, бейдж на иконке, Keyboard shortcuts (iPad); Voice — язык речи
   (Automatic или конкретный; раздел есть, только если сервер предлагает голос); Your data — выгрузка всех задач в CSV
   (`GET /api/export` → «Сохранить в Файлы»); Account — уровнем ниже: имя, почта, чем вошли, и в самом конце удаление
@@ -76,7 +92,8 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
   сайте. Страница со своей панелью внизу поднимает тосты над ней (`toastInset(_:)`; Day на iPhone — на 64 pt).
 
 Идентификаторы для UI-тестов: `viewSwitch`, `periodSwitch`, `bar.title`, `bar.back`, `bar.count`, `focus`,
-`syncStatus`, `account`, `sidebar.hide`, `sidebar.show`, `page.home|progress|goals|agent`, `settings` (строка в панели),
+`syncStatus`, `account`, `menu` (бургер), `menu.search`, `menu.settings`, `composer.title`, `composer.add`,
+`task.editDone`, `sidebar.hide`, `sidebar.show`, `page.home|progress|timeline|goals|agent`, `settings` (строка в панели iPad),
 `account.tokens`, `account.shortcuts`, `account.signOut`, `dayPicker`, `day.YYYY-MM-DD`, `settings.close|appearance|
 weekStart|order|sounds|badge|shortcuts|language|export|account|version|signOut|privacy|terms|support|delete|delete.cancel|
 delete.confirm|delete.error`, `search.field|cancel|result|note`, `toast`, `toast.action`, `signin.apple|google|error`.

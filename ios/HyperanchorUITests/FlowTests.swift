@@ -1,7 +1,7 @@
 import XCTest
 
 /// The main flows, against the in-memory demo backend (`-uitest`): signing in; the bar (the view switch, the arrows,
-/// the way back, the month to pick a day from); the pages from the account panel (iPhone) or the sidebar (iPad);
+/// the way back, the month to pick a day from); the pages from the side panel (iPhone: the burger) or the sidebar (iPad);
 /// Settings; Search; and the tasks themselves (add, complete, delete, move, focus).
 /// "Today" is pinned to Thursday, October 22, 2026, so the sample data is always the same.
 @MainActor
@@ -34,16 +34,19 @@ final class FlowTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'viewSwitch', 'periodSwitch'}")).firstMatch.buttons[label]
     }
 
-    /// iPad lists the pages in the sidebar; iPhone in the account panel.
+    private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// iPad lists the pages in the sidebar; iPhone in the side panel the burger opens.
     private func page(_ name: String) -> XCUIElement {
         let row = button("page.\(name)")
-        if !row.exists { button("account").tap() }
+        if !row.exists { button("menu").tap() }
         return row
     }
 
+    /// iPhone: the account (top right) opens Settings; iPad: the account's panel has the line.
     private func openSettings() {
         button("account").tap()
-        button("settings").tap()
+        if pad { button("settings").tap() }
         waitFor(app.navigationBars["Settings"])
     }
 
@@ -91,7 +94,29 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(saturday.exists)
     }
 
-    func testPagesFromTheAccountOrTheSidebar() {
+    func testThePhonesSidePanel() throws {
+        try XCTSkipIf(pad, "iPad has the sidebar")
+        app.launch()
+        waitForTitle("Today")
+        // The burger opens it; a tap on the dimmed page closes it.
+        button("menu").tap()
+        waitFor(button("page.progress"))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(button("page.progress").waitForNonExistence(timeout: 3))
+        // A swipe in from the left edge opens it too.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        waitFor(button("menu.search"))
+        // Search and the account are in it.
+        button("menu.search").tap()
+        waitFor(app.textFields["search.field"])
+        button("search.cancel").tap()
+        button("menu").tap()
+        button("menu.settings").tap()
+        waitFor(app.navigationBars["Settings"])
+    }
+
+    func testPagesFromTheSidePanelOrTheSidebar() {
         app.launch()
         page("progress").tap()
         waitForTitle("Progress")

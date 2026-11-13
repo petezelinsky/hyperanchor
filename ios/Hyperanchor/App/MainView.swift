@@ -59,6 +59,10 @@ struct MainView: View {
             .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0)
         }
         .background(.surface)
+        // iPhone: the side panel, over everything (pages, Search, the account).
+        .overlay {
+            if !wide { DrawerLayer(user: user) }
+        }
         .tint(palette.accent)
         .environment(sync)
         .sheet(isPresented: $router.showSettings) {
@@ -82,7 +86,7 @@ struct MainView: View {
             Button("Undo") { model.keyboard.undo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, !router.showSettings, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.focus, !router.showSpeak else { return }
+            guard store.undoCount > 0, !router.showSettings, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak else { return }
             askUndo = true
         }
         // The keyboard shortcut list now lives in Settings.

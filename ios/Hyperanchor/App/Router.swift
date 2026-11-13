@@ -89,6 +89,8 @@ final class Router {
     /// The month to pick a day from (from the title).
     var showDayPicker = false
     var showAccount = false
+    /// iPhone: the side panel (pages, Search, the account) is out.
+    var showDrawer = false
     /// Set to open the new-task row on the Day view (the value changes each time).
     var composeRequest: UUID?
 
@@ -119,6 +121,7 @@ final class Router {
         showSpeak = false
         showDayPicker = false
         showAccount = false
+        showDrawer = false
     }
 
     /// Opens a page (Home: the planner view last on screen).

@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// iPhone: where new tasks are written — a bar at the bottom of the screen, where the thumb is, that rides on top of the
-/// keyboard while typing. It works like the message field people already know: write, then Return or the arrow adds
-/// the task and the field stays for the next one. Before anything is typed, the round button beside it is Speak; with
-/// words in the field it becomes the arrow that adds them. The keyboard goes away the usual ways: drag the list down,
-/// tap anywhere outside, or Return on an empty field. (Liquid Glass on iOS 26 and later; a material before, and a solid
-/// field with Reduce Transparency. iPad keeps the web's "New task" row at the top of the list.)
+/// iPhone: what there is to do, at the bottom of the screen where the thumb is — Focus, the field new tasks are written
+/// in, and Speak. The field works like the message field people already know: write, then Return or the arrow adds the
+/// task and the field stays for the next one. Before anything is typed, the round button after it is Speak; with words
+/// in the field it becomes the arrow that adds them. While writing, the bar rides on top of the keyboard and Focus
+/// steps aside. The keyboard goes away the usual ways: drag the list down, tap anywhere outside, or Return on an empty
+/// field. (Liquid Glass on iOS 26 and later; a material before, and solid with Reduce Transparency. iPad keeps the
+/// web's "New task" row at the top of the list and Focus in the bar on top.)
 struct ComposerBar: View {
     @Binding var text: String
     var focus: FocusState<TaskField?>.Binding
@@ -15,6 +16,8 @@ struct ComposerBar: View {
     /// Adds what's written (the caller clears `text`).
     let add: () -> Void
 
+    @Environment(Router.self) private var router
+    @Environment(TaskStore.self) private var store
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The field and the round button are one height, growing with the text size.
@@ -30,12 +33,14 @@ struct ComposerBar: View {
             if #available(iOS 26.0, *), !reduceTransparency {
                 GlassEffectContainer(spacing: 10) {
                     HStack(spacing: 10) {
+                        if !writing { focusButton }
                         field.glassEffect(.regular.interactive(), in: .capsule)
                         trailing
                     }
                 }
             } else {
                 HStack(spacing: 10) {
+                    if !writing { focusButton }
                     field.background {
                         if reduceTransparency {
                             Capsule().fill(.surface).strokeBorder(.line2, lineWidth: 1)
@@ -122,6 +127,29 @@ struct ComposerBar: View {
         focus.wrappedValue = .newTitle
     }
 
+    // MARK: Focus
+
+    /// Focus: one task at a time, on the day picked. Dimmed when that day has nothing left to do.
+    private var focusButton: some View {
+        let hasOpen = store.tasks(on: router.selected).contains { !$0.done }
+        return Button {
+            router.startFocus(hasOpen: hasOpen)
+        } label: {
+            FocusGlyph(size: (height * 0.4).rounded())
+                .foregroundStyle(.ink)
+                .opacity(hasOpen ? 1 : 0.4)
+                .frame(width: height, height: height)
+                .contentShape(Circle())
+                .modifier(RoundGlass())
+        }
+        .buttonStyle(PressScaleStyle())
+        .disabled(!hasOpen)
+        .accessibilityLabel("Focus")
+        .accessibilityHint("One task at a time")
+        .accessibilityIdentifier("focus")
+        .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+    }
+
     // MARK: The round button: Speak, or the arrow that adds
 
     @ViewBuilder
@@ -150,6 +178,24 @@ struct ComposerBar: View {
                 // Speaking takes over from the keyboard.
                 .simultaneousGesture(TapGesture().onEnded { focus.wrappedValue = nil })
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+        }
+    }
+}
+
+/// A round control beside the field: Liquid Glass on iOS 26 and later, a material disc with a hairline before, solid
+/// with Reduce Transparency (as the Speak button is).
+private struct RoundGlass: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), !reduceTransparency {
+            content.glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            content
+                .background {
+                    if reduceTransparency { Circle().fill(Color.surface) } else { Circle().fill(.regularMaterial) }
+                }
+                .overlay { Circle().strokeBorder(Color.line2, lineWidth: 1) }
         }
     }
 }

@@ -125,7 +125,7 @@ private struct AccountRow: View {
         .accessibilityLabel("\(user.name): account")
         .accessibilityIdentifier("account")
         .popover(isPresented: $router.showAccount, arrowEdge: .bottom) {
-            AccountPanel(user: user, phone: false)
+            AccountPanel(user: user)
         }
     }
 }
@@ -142,14 +142,12 @@ struct RowPressStyle: ButtonStyle {
     }
 }
 
-/// The account panel (`AccountPanel` in Sidebar.tsx): who is signed in; how many of today's AI tokens are left (only where
-/// the server offers the AI); Settings and the keyboard shortcuts; signing out as the last line. iPhone, which has no
-/// sidebar, finds the pages here too, the one on screen marked with a dot.
+/// iPad's account panel (`AccountPanel` in Sidebar.tsx): who is signed in; how many of today's AI tokens are left (only
+/// where the server offers the AI); Settings and the keyboard shortcuts; signing out as the last line. (iPhone has the
+/// side panel instead: `PhoneDrawer`.)
 struct AccountPanel: View {
     let user: AppUser
-    let phone: Bool
     @Environment(Router.self) private var router
-    @Environment(TodayClock.self) private var clock
     @Environment(AppModel.self) private var model
     /// What a line asked for, done once the panel has gone (a window can't open while it is still leaving).
     @State private var then: (() -> Void)?
@@ -176,24 +174,10 @@ struct AccountPanel: View {
             }
 
             rule
-            if phone {
-                ForEach(Router.Page.allCases) { page in
-                    PanelRow(title: page.label, symbol: Icon.symbol(for: page), soon: page.soon, current: router.page == page) {
-                        router.showAccount = false
-                        router.go(to: page, today: clock.today)
-                    }
-                    .accessibilityIdentifier("page.\(page.rawValue)")
-                }
-                // A phone has no keyboard for ⌘K or /: Search sits here, beside Settings.
-                PanelRow(title: "Search", symbol: Icon.search) { go { router.showSearch = true } }
-                    .accessibilityIdentifier("account.search")
-            }
             PanelRow(title: "Settings", symbol: Icon.settings) { go { router.openSettings() } }
                 .accessibilityIdentifier("settings")
-            if !phone {
-                PanelRow(title: "Keyboard shortcuts", symbol: Icon.keyboard) { go { router.openSettings(.shortcuts) } }
-                    .accessibilityIdentifier("account.shortcuts")
-            }
+            PanelRow(title: "Keyboard shortcuts", symbol: Icon.keyboard) { go { router.openSettings(.shortcuts) } }
+                .accessibilityIdentifier("account.shortcuts")
             rule
             PanelRow(title: "Sign out", symbol: Icon.signOut) { go { model.signOut() } }
                 .accessibilityIdentifier("account.signOut")
@@ -220,7 +204,7 @@ struct AccountPanel: View {
 }
 
 /// "Tokens left today" with today's allowance as a thin bar.
-private struct TokensLeft: View {
+struct TokensLeft: View {
     /// nil while it loads.
     let usage: Usage?
 
@@ -258,12 +242,10 @@ private struct TokensLeft: View {
     }
 }
 
-/// A line in the account panel: its icon, its name, Soon, and a dot for the page on screen. 44 pt tall to tap.
+/// A line in the account panel: its icon and its name. 44 pt tall to tap.
 private struct PanelRow: View {
     let title: String
     let symbol: String
-    var soon = false
-    var current = false
     let action: () -> Void
 
     var body: some View {
@@ -277,18 +259,13 @@ private struct PanelRow: View {
                     .font(.token(Tokens.Typography.footnote, weight: .medium))
                     .foregroundStyle(.ink)
                 Spacer(minLength: 8)
-                if soon { SoonTag() }
-                if current {
-                    Circle().fill(.ink).frame(width: 6, height: 6).accessibilityHidden(true)
-                }
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())
-        .accessibilityLabel(soon ? "\(title), soon" : title)
-        .accessibilityAddTraits(current ? .isSelected : [])
+        .accessibilityLabel(title)
     }
 }
 

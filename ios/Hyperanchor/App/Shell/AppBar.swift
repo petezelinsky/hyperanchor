@@ -48,9 +48,9 @@ struct AppBar: View {
     }
 }
 
-/// iPhone, the first row: the app's name, the switch and the account. It stays on top while the page scrolls and draws
-/// its edge only once something is under it. It keeps its size at every text size, like iOS's own bars (a long press
-/// enlarges a control); where it is still short of room, the switch narrows, then the name steps aside — nothing is cut.
+/// iPhone, the first row: the burger that opens the side panel, the switch in the middle, and the account (a plain circle
+/// with the photo or initials; it opens Settings). It stays on top while the page scrolls and draws its edge only once
+/// something is under it. It keeps its size at every text size, like iOS's own bars (a long press enlarges a control).
 struct PhoneTopBar: View {
     let user: AppUser
     /// Something has scrolled under the row.
@@ -59,13 +59,19 @@ struct PhoneTopBar: View {
 
     var body: some View {
         let glass = scrolled && Self.usesGlass(reduceTransparency: reduceTransparency)
-        HStack(spacing: 12) {
+        ZStack {
+            // The switch sits in the middle of the row, whatever is at its ends.
             ViewThatFits(in: .horizontal) {
-                row(name: true, compact: false)
-                row(name: true, compact: true)
-                row(name: false, compact: true)
+                BarSwitch(compact: false)
+                BarSwitch(compact: true)
             }
-            AccountButton(user: user)
+            .padding(.horizontal, 52)
+            HStack(spacing: 0) {
+                // The burger's lines start at the page's edge; the 44-point target reaches past it.
+                MenuButton().padding(.leading, -12)
+                Spacer(minLength: 0)
+                AccountButton(user: user).padding(.trailing, -6)
+            }
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 52)
@@ -84,13 +90,6 @@ struct PhoneTopBar: View {
         return false
     }
 
-    private func row(name: Bool, compact: Bool) -> some View {
-        HStack(spacing: 12) {
-            if name { Wordmark(size: 17) }
-            Spacer(minLength: 0)
-            BarSwitch(compact: compact)
-        }
-    }
 }
 
 /// Behind the first row, up under the status bar: the page's white, or the glass.
@@ -119,8 +118,9 @@ private struct TopRowBackdrop: View {
     }
 }
 
-/// iPhone, the second row: the arrows, the page's name and date and the way back; saving, the day's count and Focus.
-/// It scrolls away with the page (MainView slides it up under the first row).
+/// iPhone, the second row: the arrows, the page's name and date and the way back; saving and the day's count. (Focus
+/// is at the bottom of the screen on iPhone, beside the new-task field, where the thumb is.) It scrolls away with the
+/// page (MainView slides it up under the first row).
 struct PhoneDateBar: View {
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
@@ -132,12 +132,12 @@ struct PhoneDateBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
                 SyncStatus(short: true)
-                BarActions(wide: false)
+                BarActions(wide: false, focus: false)
             }
             .fixedSize()
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 48)
+        .frame(minHeight: 50)
         .background(.surface)
         .hairline(.bottom)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -277,6 +277,8 @@ struct BarSwitch: View {
 /// What the planner offers on the right: how much of the day on screen is done (Day), beside Focus.
 struct BarActions: View {
     let wide: Bool
+    /// The Focus button (iPad; iPhone keeps it at the bottom of the screen).
+    var focus = true
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
 
@@ -287,7 +289,7 @@ struct BarActions: View {
                 DayCount(done: list.count { $0.done }, total: list.count)
                     .accessibilityIdentifier("bar.count")
             }
-            FocusButton(wide: wide)
+            if focus { FocusButton(wide: wide) }
         }
     }
 }
@@ -329,32 +331,24 @@ struct FocusButton: View {
     }
 }
 
-/// The avatar (iPhone, top right): opens the account panel. Ringed while the panel is open.
+/// The account (iPhone, top right): a plain circle with the photo or the initials. It opens Settings, where the account
+/// is.
 struct AccountButton: View {
     let user: AppUser
     @Environment(Router.self) private var router
 
     var body: some View {
-        @Bindable var router = router
         Button {
-            router.showAccount = true
+            router.openSettings()
         } label: {
-            Avatar(user: user, size: 30)
-                .padding(3.5)
-                .overlay {
-                    Circle().strokeBorder(.ink, lineWidth: 1.5).opacity(router.showAccount ? 1 : 0)
-                }
-                .padding(-3.5)
-                .contentShape(Circle().inset(by: -7))
+            Avatar(user: user, size: 32)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel("\(user.name): account")
+        .accessibilityLabel("\(user.name): account and settings")
         .accessibilityShowsLargeContentViewer { Label(user.name, systemImage: "person.crop.circle") }
         .accessibilityIdentifier("account")
-        .popover(isPresented: $router.showAccount, arrowEdge: .top) {
-            AccountPanel(user: user, phone: true)
-                .presentationCompactAdaptation(.popover)
-        }
     }
 }
 

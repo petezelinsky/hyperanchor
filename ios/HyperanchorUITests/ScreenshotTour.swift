@@ -28,7 +28,8 @@ final class ScreenshotTour: XCTestCase {
 
         launch()
         snap("02 Today")
-        app.buttons["newTask"].firstMatch.tap()
+        // iPad writes in the row at the top; iPhone in the bar at the bottom, over the keyboard.
+        if pad { app.buttons["newTask"].firstMatch.tap() } else { app.textFields["composer.title"].firstMatch.tap() }
         if app.textFields["composer.title"].waitForExistence(timeout: 3) {
             app.textFields["composer.title"].typeText("Book a table for Friday")
         }
@@ -70,9 +71,16 @@ final class ScreenshotTour: XCTestCase {
         snap("15 Agent")
 
         launch()
-        app.buttons["account"].firstMatch.tap()
-        snap("16 Account")
-        app.buttons["settings"].firstMatch.tap()
+        if pad {
+            app.buttons["account"].firstMatch.tap()
+            snap("16 Account")
+            app.buttons["settings"].firstMatch.tap()
+        } else {
+            app.buttons["menu"].firstMatch.tap()
+            sleep(1)
+            snap("16 Side panel")
+            app.buttons["menu.settings"].firstMatch.tap()
+        }
         sleep(1)
         snap("17 Settings")
         app.swipeUp()

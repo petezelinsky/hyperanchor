@@ -1,0 +1,359 @@
+import SwiftUI
+import UIKit
+
+// iPhone: the side panel. A burger at the top left (where the name used to be) opens it, and so does a swipe in from
+// the left edge, so it's within reach of the thumb wherever the hand is. Everything there is to switch to lives in it:
+// the pages, Search, and at its foot today's tokens and the account, which opens Settings.
+
+/// The burger: two lines, the lower one shorter. Drawn with the icons' line, rounded ends.
+struct MenuGlyph: View {
+    var body: some View {
+        Canvas { context, size in
+            var path = Path()
+            path.move(to: CGPoint(x: 1, y: 3))
+            path.addLine(to: CGPoint(x: size.width - 1, y: 3))
+            path.move(to: CGPoint(x: 1, y: size.height - 3))
+            path.addLine(to: CGPoint(x: size.width * 0.62, y: size.height - 3))
+            context.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
+        }
+        .frame(width: 20, height: 14)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Opens the side panel (iPhone, top left).
+struct MenuButton: View {
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        Button {
+            router.openDrawer()
+        } label: {
+            MenuGlyph()
+                .foregroundStyle(.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("Menu")
+        .accessibilityHint("Pages, search and settings")
+        .accessibilityShowsLargeContentViewer { Label("Menu", systemImage: "line.3.horizontal") }
+        .accessibilityIdentifier("menu")
+    }
+}
+
+/// The side panel over the page: it slides in from the left over a dimmed page, follows the finger when dragged, and
+/// goes with a tap on the page, a drag to the left, or once something in it is chosen. Reduce Motion: it fades.
+struct DrawerLayer: View {
+    let user: AppUser
+    @Environment(Router.self) private var router
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// While a finger drags the panel: how far it is out, 0…1. Nil at rest.
+    @State private var dragged: CGFloat?
+
+    static func width(in total: CGFloat) -> CGFloat { min(320, (total * 0.84).rounded()) }
+
+    var body: some View {
+        GeometryReader { g in
+            let width = Self.width(in: g.size.width)
+            let shown = dragged ?? (router.showDrawer ? 1 : 0)
+            ZStack(alignment: .leading) {
+                Color.scrim
+                    .opacity(Double(shown))
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { router.closeDrawer() }
+                    .allowsHitTesting(router.showDrawer)
+                    .accessibilityElement()
+                    .accessibilityLabel("Close menu")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHidden(!router.showDrawer)
+                PhoneDrawer(user: user)
+                    .frame(width: width)
+                    .offset(x: reduceMotion ? 0 : -(1 - shown) * (width + 24))
+                    .opacity(reduceMotion ? Double(shown) : 1)
+                    // To VoiceOver the open panel is all there is (the page waits behind it); closed, it isn't there.
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
+                    .accessibilityAction(.escape) { router.closeDrawer() }
+                    .accessibilityHidden(!router.showDrawer)
+            }
+            // Dragging the open panel (or the dimmed page) to the left closes it.
+            .gesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { value in
+                        guard router.showDrawer, abs(value.translation.width) > abs(value.translation.height) || dragged != nil else { return }
+                        dragged = max(0, min(1, 1 + value.translation.width / width))
+                    }
+                    .onEnded { value in
+                        guard dragged != nil else { return }
+                        let closing = value.predictedEndTranslation.width < -width * 0.4
+                        settle(open: !closing)
+                    },
+                including: router.showDrawer ? .all : .subviews
+            )
+            // A swipe in from the left edge opens it, following the finger.
+            .background {
+                EdgePan(enabled: !router.showDrawer && !router.covered) { translation in
+                    dragged = max(0, min(1, translation / width))
+                } ended: { translation, velocity in
+                    settle(open: translation + velocity * 0.15 > width * 0.4)
+                }
+            }
+            .animation(dragged == nil ? Motion.choose(.spring(duration: 0.32, bounce: 0), reduceMotion: reduceMotion) : nil, value: router.showDrawer)
+        }
+        .ignoresSafeArea(.keyboard)
+    }
+
+    private func settle(open: Bool) {
+        withAnimation(Motion.choose(.spring(duration: 0.28, bounce: 0), reduceMotion: reduceMotion)) {
+            dragged = nil
+            if open { router.openDrawer() } else { router.closeDrawer() }
+        }
+    }
+}
+
+/// What the side panel holds: the name; the pages, the one on screen raised; Search; and at the foot what's left of
+/// today's AI tokens (where the server offers the AI) and who is signed in — a tap there opens Settings.
+struct PhoneDrawer: View {
+    let user: AppUser
+    @Environment(Router.self) private var router
+    @Environment(TodayClock.self) private var clock
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
+    private let offer = AIOffer.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Wordmark(size: 19)
+                .padding(.horizontal, 22)
+                .frame(height: 52)
+
+            // The pages and Search scroll only where they don't fit (a small phone at the largest text sizes).
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(Router.Page.allCases) { page in
+                        DrawerRow(title: page.label, symbol: Icon.symbol(for: page), soon: page.soon, current: router.page == page) {
+                            router.closeDrawer()
+                            router.go(to: page, today: clock.today)
+                        }
+                        .accessibilityIdentifier("page.\(page.rawValue)")
+                    }
+                    Rectangle().fill(.line).frame(height: 1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                    DrawerRow(title: "Search", symbol: Icon.search) {
+                        router.closeDrawer()
+                        router.showSearch = true
+                    }
+                    .accessibilityIdentifier("menu.search")
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
+                .padding(.bottom, 12)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+
+            SyncStatus()
+                .padding(.horizontal, 22)
+                .padding(.bottom, 10)
+            if offer.voice != false {
+                TokensLeft(usage: offer.usage)
+                    .padding(.horizontal, 12)
+            }
+            Rectangle().fill(.line).frame(height: 1)
+                .padding(.horizontal, 22)
+                .padding(.top, 6)
+            account
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background {
+            // The sidebar's gray from edge to edge, a hairline where it ends and a soft shadow onto the page.
+            Rectangle()
+                .fill(Color.canvas)
+                .overlay(alignment: .trailing) { Rectangle().fill(Color.line).frame(width: 1) }
+                .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.14), radius: 24, x: 6, y: 0)
+                .ignoresSafeArea()
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .task(id: router.showDrawer) {
+            if router.showDrawer { await offer.refresh(model.session.backend) }
+        }
+    }
+
+    /// Who is signed in, as a plain circle with a photo or initials beside the name: it opens Settings.
+    private var account: some View {
+        Button {
+            router.closeDrawer()
+            router.openSettings()
+        } label: {
+            HStack(spacing: 12) {
+                Avatar(user: user, size: 38)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(user.name)
+                        .font(.token(Tokens.Typography.callout, weight: .semibold))
+                        .foregroundStyle(.ink)
+                    Text(user.email)
+                        .font(.token(Tokens.Typography.footnote))
+                        .foregroundStyle(.ink3)
+                        .truncationMode(.middle)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: Icon.settings)
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(.ink2)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle(radius: Tokens.Radius.lg, pressed: .line))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(user.name), \(user.email)")
+        .accessibilityHint("Opens Settings")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("menu.settings")
+    }
+}
+
+/// A line of the side panel, sized for a thumb: its sign and name, Soon when it isn't open yet, raised when it's the
+/// page on screen.
+private struct DrawerRow: View {
+    let title: String
+    let symbol: String
+    var soon = false
+    var current = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(current ? .ink : .ink2)
+                    .frame(width: 24)
+                Text(title)
+                    .font(.token(Tokens.Typography.callout, weight: current ? .semibold : .medium))
+                    .foregroundStyle(.ink)
+                Spacer(minLength: 4)
+                if soon { SoonTag() }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .background {
+                if current {
+                    RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous)
+                        .fill(.surface)
+                        .elevation(Tokens.Shadow.lift, cornerRadius: Tokens.Radius.lg)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle(radius: Tokens.Radius.lg, pressed: .line))
+        .accessibilityLabel(soon ? "\(title), soon" : title)
+        .accessibilityAddTraits(current ? .isSelected : [])
+    }
+}
+
+extension Router {
+    /// Something is open over the page (a sheet, Focus, Speak): the side panel stays out of the way.
+    var covered: Bool { showSettings || showSearch || showDayPicker || showSpeak || showAccount || focus }
+
+    func openDrawer() {
+        // The keyboard steps aside for the panel.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        showDrawer = true
+    }
+
+    func closeDrawer() {
+        showDrawer = false
+    }
+}
+
+// MARK: - The swipe in from the left edge
+
+/// A swipe in from the screen's left edge, as the system recognizes it (it starts only at the very edge, and other
+/// drags — scrolling, a row's swipe — wait for it to fail, which it does at once anywhere else).
+private struct EdgePan: UIViewRepresentable {
+    let enabled: Bool
+    let changed: (CGFloat) -> Void
+    let ended: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.isUserInteractionEnabled = false
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ view: Anchor, context: Context) {
+        context.coordinator.enabled = enabled
+        context.coordinator.changed = changed
+        context.coordinator.ended = ended
+    }
+
+    static func dismantleUIView(_ view: Anchor, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    /// Sits in the page; once it's in a window, the recognizer goes on that window, where every touch passes.
+    final class Anchor: UIView {
+        weak var coordinator: Coordinator?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let window { coordinator?.attach(to: window) } else { coordinator?.detach() }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var enabled = true
+        var changed: (CGFloat) -> Void = { _ in }
+        var ended: (CGFloat, CGFloat) -> Void = { _, _ in }
+        private var recognizer: UIScreenEdgePanGestureRecognizer?
+
+        func attach(to window: UIWindow) {
+            guard recognizer?.view !== window else { return }
+            detach()
+            let pan = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handle(_:)))
+            pan.edges = .left
+            pan.delegate = self
+            window.addGestureRecognizer(pan)
+            recognizer = pan
+        }
+
+        func detach() {
+            if let recognizer { recognizer.view?.removeGestureRecognizer(recognizer) }
+            recognizer = nil
+        }
+
+        @objc private func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
+            guard let view = pan.view else { return }
+            let x = pan.translation(in: view).x
+            switch pan.state {
+            case .began, .changed: changed(x)
+            case .ended: ended(x, pan.velocity(in: view).x)
+            case .cancelled, .failed: ended(0, 0)
+            default: break
+            }
+        }
+
+        /// Only on the page itself: not while a sheet, Focus or an alert is over it.
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard enabled, let window = gestureRecognizer.view as? UIWindow else { return false }
+            return window.rootViewController?.presentedViewController == nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer
+        }
+    }
+}
