@@ -107,6 +107,11 @@ final class FlowTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
         waitFor(button("menu.search"))
+        // Dragging it to the left closes it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)))
+        XCTAssertTrue(button("menu.search").waitForNonExistence(timeout: 3))
+        button("menu").tap()
         // Search and the account are in it.
         button("menu.search").tap()
         waitFor(app.textFields["search.field"])
