@@ -62,8 +62,13 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
   сообщения: пока пусто, круглая кнопка справа — Speak; появились слова — она становится стрелкой ↑, которая
   добавляет задачу. Return тоже добавляет и оставляет клавиатуру для следующей; Return в пустом поле, тап мимо или
   прокрутка списка убирают клавиатуру (системной кнопки «Done» над клавиатурой нет: на iOS 26 она ложилась поверх
-  панели). Пока пишут, панель стоит над клавиатурой, а Focus уходит; список под панелью растворяется в фоне
-  (`safeAreaBar` на iOS 26). Пока задача правится в списке, панель уходит, а в строке вместо «…» стоит галочка «готово».
+  панели). Поле растёт вместе с длинным названием и читает перенос строки в конце как Return — поэтому клавиатура
+  не уходит между задачами ни на миг, и новая задача всегда докручивается в поле зрения над панелью. Пока пишут,
+  панель стоит над клавиатурой, а Focus уходит; список под панелью растворяется в фоне. Панель — обычный
+  `safeAreaInset`: внутри `safeAreaBar` на iOS 26.3 поле не сообщает SwiftUI, что получило фокус. Пока задача правится
+  в списке, панель уходит, а в строке вместо «…» стоит галочка «готово». Панель одна на Day, Week и Month: в Week «+» в
+  полосе дня выбирает день (`router.selected`) и ставит клавиатуру в панель, а её подпись говорит, куда попадёт задача
+  («New task · Today / Tuesday / Nov 20»); в Month она пишет в выбранный день. Новые задачи встают в конец открытых.
   Клавиша Return везде обычная (`.submitLabel(.return)`): заметные клавиши «done / search» на iOS 27 ярко-синие, а
   приложение чёрно-белое.
 - **iPad** — слева сайдбар во всю высоту: название, Home / Progress / Goals «Soon» / Agent «Soon», статус сохранения,
@@ -81,19 +86,25 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
   (`GET /api/export` → «Сохранить в Файлы»); Account — уровнем ниже: имя, почта, чем вошли, и в самом конце удаление
   аккаунта в два шага. Внизу Privacy · Terms · Support и Sign out (не влезают в строку — Sign out под ссылками; при
   размерах текста для универсального доступа они в конце страницы, а не прикреплены), в конце — версия.
-- **Поиск** (`/` и ⌘K с клавиатуры, как на сайте; на iPhone ещё строка Search в панели аккаунта): поле сразу с
-  фокусом, результаты по дням (сегодня и вперёд, потом прошлое), совпадения выделены, выполненные — тихие; ↑ ↓ и Return
-  или касание открывают день с выбранной задачей. Без сети — «You’re offline» вместо «No tasks match».
+- **Поиск** (`/` и ⌘K с клавиатуры, как на сайте; на iPhone — строка Search в боковой панели): поле сразу с
+  фокусом (фокусируется всей строкой, есть крестик очистки), результаты по дням (сегодня и вперёд, потом прошлое),
+  совпадения выделены, выполненные — тихие; касание открывает день с выбранной задачей, ↑ ↓ и Return с аппаратной
+  клавиатуры — тоже; экранный Return убирает клавиатуру и оставляет результаты. Без сети — «You’re offline» вместо
+  «No tasks match».
+- **Вторая строка шапки и отступ страниц** (iPhone): вторая строка лежит поверх верха страницы (`overlay`), а
+  страницы оставляют ей место отступом прокручиваемого содержимого (`pageTopMargin()` на своём `List` / `ScrollView`).
+  Не `safeAreaInset`: на iOS 26–27 строки, заехавшие в верхний safe-area inset, перестают отвечать на нажатия — под
+  шапкой оставалась «мёртвая» полоса высотой со вторую строку.
 - **Клавиатура** (`App/AppCommands.swift`, видно при удержании ⌘): N, V, F, `/`, ⌘K, T, ← →, D W M, A, `[`, ⌘Z, ↑ ↓,
   ⌥↑ ⌥↓, Space, Return, ⌫, Esc, `,`, `?`. Пока печатаешь в поле, клавиши без ⌘ уходят в поле, а ⌘Z отменяет набор.
 - **Отмена**: ⌘Z и встряхивание iPhone (после вопроса, как везде в iOS) отменяют последнее действие (`store.undoLast`),
   тост говорит, что вернулось. Тост — один за раз: новый сразу занимает место старого, ушедший тает за 110 мс. На iOS 26
   тост — капсула Liquid Glass (Undo — стеклянная кнопка), с Reduce Transparency и до iOS 26 — чёрная плашка, как на
-  сайте. Страница со своей панелью внизу поднимает тосты над ней (`toastInset(_:)`; Day на iPhone — на 64 pt).
+  сайте. Страница со своей панелью внизу поднимает тосты над ней (`toastInset(_:)`, его ставит сама `ComposerBar`).
 
 Идентификаторы для UI-тестов: `viewSwitch`, `periodSwitch`, `bar.title`, `bar.back`, `bar.count`, `focus`,
 `syncStatus`, `account`, `menu` (бургер), `menu.search`, `menu.settings`, `composer.title`, `composer.add`,
-`task.editDone`, `sidebar.hide`, `sidebar.show`, `page.home|progress|timeline|goals|agent`, `settings` (строка в панели iPad),
+`task.editDone`, `task.more`, `search.clear`, `focus.capture.add`, `sidebar.hide`, `sidebar.show`, `page.home|progress|timeline|goals|agent`, `settings` (строка в панели iPad),
 `account.tokens`, `account.shortcuts`, `account.signOut`, `dayPicker`, `day.YYYY-MM-DD`, `settings.close|appearance|
 weekStart|order|sounds|badge|shortcuts|language|export|account|version|signOut|privacy|terms|support|delete|delete.cancel|
 delete.confirm|delete.error`, `search.field|cancel|result|note`, `toast`, `toast.action`, `signin.apple|google|error`.
