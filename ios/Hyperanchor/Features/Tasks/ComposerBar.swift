@@ -72,6 +72,8 @@ struct ComposerBar: View {
         .animation(Motion.choose(.snappy(duration: Tokens.Motion.fast), reduceMotion: reduceMotion), value: hasWords)
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: writing)
         .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.7), trigger: added)
+        // Like the system's bars it grows with the text only so far (the round buttons would crowd the field out).
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .onChange(of: fieldFocused) { _, has in
             if has {
                 if focus.wrappedValue != .newTitle { focus.wrappedValue = .newTitle }
