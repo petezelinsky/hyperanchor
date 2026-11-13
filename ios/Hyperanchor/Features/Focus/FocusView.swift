@@ -303,36 +303,16 @@ private struct FocusActions: View {
     @available(iOS 26.0, *)
     private var glass: some View {
         GlassEffectContainer(spacing: 12) {
-            HStack(spacing: 12) {
-                Button(action: done) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark")
-                            .font(.footnote.weight(.semibold))
-                            .accessibilityHidden(true)
-                        Text("Done")
-                        if keyHints { KeyHint(key: "Space", tone: .onPrimary) }
-                    }
-                    // The accent's own ink on it: white on black, black on the light accent of dark mode.
-                    .foregroundStyle(palette.onAccent)
-                    .padding(.horizontal, 4)
+            // Side by side — or one under the other, each as wide as the page, where the words wouldn't fit whole
+            // (a narrow phone at the largest text sizes).
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    glassDone(wide: false)
+                    if canPutOff { glassLater(wide: false) }
                 }
-                .buttonStyle(.glassProminent)
-                .tint(palette.accent)
-                .accessibilityLabel("Done")
-                .accessibilityIdentifier("focus.done")
-                if canPutOff {
-                    Button(action: later) {
-                        HStack(spacing: 6) {
-                            Text("Later")
-                            if keyHints { KeyHint(key: "→") }
-                        }
-                        .foregroundStyle(.ink)
-                        .padding(.horizontal, 4)
-                    }
-                    .buttonStyle(.glass)
-                    .accessibilityLabel("Later")
-                    .accessibilityHint("Puts the task at the end of the queue")
-                    .accessibilityIdentifier("focus.later")
+                VStack(spacing: 12) {
+                    glassDone(wide: true)
+                    if canPutOff { glassLater(wide: true) }
                 }
             }
         }
@@ -341,33 +321,84 @@ private struct FocusActions: View {
         .controlSize(.large)
     }
 
-    private var quiet: some View {
-        HStack(spacing: 4) {
-            Button(action: done) {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .accessibilityHidden(true)
-                    Text("Done")
-                    if keyHints { KeyHint(key: "Space") }
-                }
+    @available(iOS 26.0, *)
+    private func glassDone(wide: Bool) -> some View {
+        Button(action: done) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark")
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityHidden(true)
+                Text("Done")
+                if keyHints { KeyHint(key: "Space", tone: .onPrimary) }
             }
-            .buttonStyle(QuietButtonStyle())
-            .accessibilityLabel("Done")
-            .accessibilityIdentifier("focus.done")
-            if canPutOff {
-                Button(action: later) {
-                    HStack(spacing: 8) {
-                        Text("Later")
-                        if keyHints { KeyHint(key: "→") }
-                    }
-                }
-                .buttonStyle(QuietButtonStyle())
-                .accessibilityLabel("Later")
-                .accessibilityHint("Puts the task at the end of the queue")
-                .accessibilityIdentifier("focus.later")
+            // The accent's own ink on it: white on black, black on the light accent of dark mode.
+            .foregroundStyle(palette.onAccent)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: wide ? .infinity : nil)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(palette.accent)
+        .accessibilityLabel("Done")
+        .accessibilityIdentifier("focus.done")
+    }
+
+    @available(iOS 26.0, *)
+    private func glassLater(wide: Bool) -> some View {
+        Button(action: later) {
+            HStack(spacing: 6) {
+                Text("Later")
+                if keyHints { KeyHint(key: "→") }
+            }
+            .foregroundStyle(.ink)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: wide ? .infinity : nil)
+        }
+        .buttonStyle(.glass)
+        .accessibilityLabel("Later")
+        .accessibilityHint("Puts the task at the end of the queue")
+        .accessibilityIdentifier("focus.later")
+    }
+
+    private var quiet: some View {
+        // One under the other where the words wouldn't fit side by side (the largest text sizes).
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                quietDone
+                if canPutOff { quietLater }
+            }
+            VStack(spacing: 4) {
+                quietDone
+                if canPutOff { quietLater }
             }
         }
+    }
+
+    private var quietDone: some View {
+        Button(action: done) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text("Done")
+                if keyHints { KeyHint(key: "Space") }
+            }
+        }
+        .buttonStyle(QuietButtonStyle())
+        .accessibilityLabel("Done")
+        .accessibilityIdentifier("focus.done")
+    }
+
+    private var quietLater: some View {
+        Button(action: later) {
+            HStack(spacing: 8) {
+                Text("Later")
+                if keyHints { KeyHint(key: "→") }
+            }
+        }
+        .buttonStyle(QuietButtonStyle())
+        .accessibilityLabel("Later")
+        .accessibilityHint("Puts the task at the end of the queue")
+        .accessibilityIdentifier("focus.later")
     }
 }
 

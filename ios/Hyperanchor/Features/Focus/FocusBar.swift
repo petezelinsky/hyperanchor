@@ -33,6 +33,7 @@ struct FocusBar: View {
 
 /// The bar's three parts in a row: the first at the left edge and the last at the right, each as wide as it is; the one
 /// between them in the middle of the bar — or, where a side reaches that far, in the middle of the room they leave.
+/// (Short of room for even the least the middle can say, the last is offered what is left.)
 private struct BarRow: Layout {
     var spacing: CGFloat = 12
 
@@ -45,9 +46,18 @@ private struct BarRow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 3 else { return }
         let leading = subviews[0].sizeThatFits(.unspecified)
-        let trailing = subviews[2].sizeThatFits(.unspecified)
+        // The last part gives way before it would crowd out the least the middle has to say ("3 of 15"): on a narrow
+        // phone at the largest text, the words that the time is up draw a little smaller.
+        let fewest = subviews[1].sizeThatFits(ProposedViewSize(width: 0, height: nil)).width
+        let widest = max(0, bounds.width - leading.width - fewest - 2 * spacing)
+        var offer = ProposedViewSize.unspecified
+        var trailing = subviews[2].sizeThatFits(offer)
+        if trailing.width > widest {
+            offer = ProposedViewSize(width: widest, height: nil)
+            trailing = subviews[2].sizeThatFits(offer)
+        }
         subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
-        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: offer)
         // What's between them gets the room they leave, and says as much as fits in it.
         let room = ProposedViewSize(width: max(0, bounds.width - leading.width - trailing.width - 2 * spacing), height: nil)
         let middle = subviews[1].sizeThatFits(room)
