@@ -261,6 +261,10 @@ enum Tokens {
         static let move: Double = 0.36
         /// Charts and rings filling.
         static let data: Double = 0.6
+        /// A page of a goal's sheet folding back; a goal's card finding its place.
+        static let fold: Double = 0.5
+        /// A page of a goal's sheet turning open.
+        static let turn: Double = 0.62
         /// With reduced motion, a move becomes a fade this long; waits in code stay under 150 ms.
         static let reduced: Double = 0.12
         /// Things arriving.
@@ -269,6 +273,10 @@ enum Tokens {
         static let inCurve = CubicCurve(x1: 0.4, y1: 0, x2: 1, y2: 1)
         /// A task landing in its new place; SwiftUI .spring(duration: 0.36, bounce: 0.15).
         static let springCurve = CubicCurve(x1: 0.3, y1: 1.25, x2: 0.5, y2: 1)
+        /// A page turning open: quick off the mark, a long soft landing.
+        static let turnCurve = CubicCurve(x1: 0.12, y1: 0.7, x2: 0.2, y2: 1)
+        /// A page folding back.
+        static let foldCurve = CubicCurve(x1: 0.3, y1: 0, x2: 0.2, y2: 1)
     }
 
     // MARK: Rings
@@ -312,6 +320,15 @@ enum Tokens {
             dark: [
                 ShadowLayer(x: 0, y: 0, blur: 0, spread: 1, color: RGBA(hex: 0xFFFFFF, opacity: 0.08)),
                 ShadowLayer(x: 0, y: 18, blur: 40, spread: -12, color: RGBA(hex: 0x000000, opacity: 0.7)),
+            ]
+        )
+        static let fold = ThemeShadow(
+            light: [
+                ShadowLayer(x: 0, y: 6, blur: 16, spread: -4, color: RGBA(hex: 0x000000, opacity: 0.08)),
+                ShadowLayer(x: 0, y: 32, blur: 64, spread: -20, color: RGBA(hex: 0x000000, opacity: 0.24)),
+            ],
+            dark: [
+                ShadowLayer(x: 0, y: 32, blur: 64, spread: -20, color: RGBA(hex: 0x000000, opacity: 0.85)),
             ]
         )
     }

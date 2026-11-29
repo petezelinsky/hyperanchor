@@ -174,7 +174,7 @@ export function WeekBoard({ sections, state, actions }: { sections: Section[]; s
           trigger={menu.trigger}
           align="end"
           label={tr("Actions for {title}", { title: menu.task.title })}
-          entries={taskMenu(menu.task, state.todayKey, actions)}
+          entries={taskMenu(menu.task, state.todayKey, actions, state.goals)}
           onClose={() => setMenu(null)}
         />
       )}

@@ -15,23 +15,23 @@ import { SyncStatus, type Sync } from "./SyncStatus";
 import { ReturnButton, Stepper } from "./Toolbar";
 import { Burst, IconButton, Popover, ProgressRing } from "./ui";
 
-export type View = "day" | "week" | "month" | "analytics";
+export type View = "day" | "week" | "month" | "goals" | "analytics";
 
 /** The planner's own views (Tasks): the day, the week, the month. */
 export const isPlanner = (v: View) => v === "day" || v === "week" || v === "month";
 
 /** The pages of the app, as the sidebar (and the phone's account panel) lists them. */
-export type Page = "tasks" | "analytics";
-export const pageOf = (v: View): Page => (isPlanner(v) ? "tasks" : "analytics");
+export type Page = "tasks" | "goals" | "analytics";
+export const pageOf = (v: View): Page => (isPlanner(v) ? "tasks" : v);
 
 const PAGES: { page: Page; label: string; icon: React.ReactNode }[] = [
   { page: "tasks", label: m("Tasks"), icon: <TasksIcon size={16} /> },
+  { page: "goals", label: m("Goals"), icon: <GoalIcon size={16} /> },
   { page: "analytics", label: m("Analytics"), icon: <ChartIcon size={16} /> },
 ];
 /** What isn't open yet: listed after a line, quiet, with no page behind it. */
 const SOONS: { soon: Soon; icon: React.ReactNode }[] = [
   { soon: "timeline", icon: <TimelineIcon size={16} /> },
-  { soon: "goals", icon: <GoalIcon size={16} /> },
   { soon: "agent", icon: <AgentIcon size={16} /> },
 ];
 
@@ -50,7 +50,7 @@ const clampWidth = (w: number) => Math.round(Math.min(WIDTH.max, Math.max(WIDTH.
 /**
  * Computers: the sidebar, on the left for the whole height. It can be hidden, and made wider or narrower by its right
  * edge (remembered on this device; a double click there sets it back). The name on top, the pages (Tasks: the day, the
- * week, the month; Analytics), then, after a line, what's coming (Timeline, Goals, Agent: not pages yet, only a word on
+ * week, the month; Goals; Analytics), then, after a line, what's coming (Timeline, Agent: not pages yet, only a word on
  * what they'll be), and the account at the foot.
  */
 export function Sidebar({

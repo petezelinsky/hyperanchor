@@ -104,7 +104,7 @@ export function UsageSheet({ onClose }: { onClose: () => void }) {
             </dl>
 
             <p className="mt-4 text-caption text-pretty text-ink-3">
-              {tr("Speaking tasks, sorting them and the AI summary all draw on the same {n} tokens a day. A minute of speech takes about {speech}, sorting it about {sorting}, a summary about {summary}.", { n: num(t?.limit ?? DAILY_TOKENS), speech: num(1000), sorting: num(2000), summary: num(3000) })}
+              {tr("Speaking tasks, sorting them, the AI summary and the steps planned for your goals all draw on the same {n} tokens a day. A minute of speech takes about {speech}, sorting it about {sorting}, a summary about {summary}, a week of steps for your goals about {steps}.", { n: num(t?.limit ?? DAILY_TOKENS), speech: num(1000), sorting: num(2000), summary: num(3000), steps: num(1000) })}
             </p>
 
             {/* The plan without a daily limit: not here yet. */}

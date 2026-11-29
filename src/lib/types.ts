@@ -6,8 +6,45 @@ export type Task = {
   done: boolean;
   /** Manual order within the day; null sorts by creation time (see sortTasks). */
   position: number | null;
+  /** The goal this task is a step towards, if any: done, it counts in the goal's week. */
+  goalId?: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+/** How exact a goal's deadline is: a day ("by March 14"), a month ("around March") or a year ("sometime in 2027"). */
+export type DueKind = "day" | "month" | "year";
+
+/**
+ * Something a person wants to reach. Its steps are tasks that carry its id. `due` is null for "no rush"; for a month or a
+ * year it is that month's or year's last day. `doneBefore` counts the steps done before the day the page asked for its
+ * steps from, so the card can say how many were done in all.
+ */
+export type Goal = {
+  id: string;
+  title: string;
+  description: string;
+  due: string | null;
+  dueKind: DueKind | null;
+  /** Each week the AI suggests a few small steps for it (they show in Tasks). */
+  ai: boolean;
+  /** The week (its first day) the AI last suggested steps for. */
+  plannedWeek: string | null;
+  reachedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  doneBefore?: number;
+};
+
+/** A step the AI suggested for a goal this week: it becomes a task when the person adds it. */
+export type GoalStep = {
+  id: string;
+  goalId: string;
+  title: string;
+  /** The day it is suggested for, YYYY-MM-DD. */
+  day: string;
+  minutes: number;
+  state: "new" | "added" | "dismissed";
 };
 
 /** A task understood from what was said or typed: shown for review, and saved only when the person adds it. */
@@ -26,7 +63,7 @@ export type AppUser = {
  */
 export type Usage = {
   today: { used: number; left: number; limit: number };
-  features?: { voice: boolean; transcribe: boolean; summary: boolean };
+  features?: { voice: boolean; transcribe: boolean; summary: boolean; goals?: boolean };
   /** With `?history=N`: each of the last N days (UTC, oldest first, today last). */
   history?: { day: string; tokens: number; requests: number }[];
 };

@@ -1,5 +1,5 @@
 import type { Sort } from "@/lib/tasks";
-import type { Task } from "@/lib/types";
+import type { Goal, Task } from "@/lib/types";
 
 export type Field = "title" | "description";
 
@@ -24,6 +24,10 @@ export type TableActions = {
   toggle: (task: Task) => void;
   move: (task: Task, date: string) => void;
   remove: (task: Task) => void;
+  /** Ties the task to a goal as one of its steps (null: to none). */
+  goal: (task: Task, goalId: string | null) => void;
+  /** Shows a goal's card. */
+  openGoal: (goalId: string) => void;
   openComposer: (date: string) => void;
   composerChange: (patch: Partial<Pick<Task, "title" | "description">>) => void;
   composerSubmit: (keepOpen: boolean) => void;
@@ -33,6 +37,8 @@ export type TableActions = {
 
 export type TableState = {
   todayKey: string;
+  /** The person's goals: a task names the one it is a step of, and its menu offers the open ones. */
+  goals: Goal[];
   selectedId: string | null;
   editing: Editing | null;
   composer: Composer | null;

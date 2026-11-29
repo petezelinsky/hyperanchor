@@ -88,3 +88,48 @@ create table if not exists maintenance (
 );
 
 alter table maintenance enable row level security;
+
+-- Goals: what a person wants to reach. A deadline is soft or absent: `due` with `due_kind` 'month' reads "around
+-- March", 'year' "sometime in 2027", 'day' the day itself. `ai` asks for a few small steps each week (goal_steps);
+-- `planned_week` is the week they were last written for, so a week is planned once. A reached goal keeps its history.
+create table if not exists goals (
+  id           uuid primary key,
+  user_id      text not null,
+  title        text not null check (char_length(title) between 1 and 140),
+  description  text not null default '' check (char_length(description) <= 500),
+  due          date,
+  due_kind     text check (due_kind in ('day', 'month', 'year')),
+  ai           boolean not null default false,
+  planned_week date,
+  reached_at   timestamptz,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+create index if not exists goals_user_idx on goals (user_id, created_at);
+
+alter table goals enable row level security;
+
+-- A task can be a step towards a goal: done, it counts in the goal's week. No foreign key: a task written offline may
+-- reach the server before its goal does, and deleting a goal only lets its tasks go (the API clears the link).
+alter table tasks add column if not exists goal_id uuid;
+
+create index if not exists tasks_goal_idx on tasks (user_id, goal_id) where goal_id is not null;
+
+-- The steps the AI suggested for a goal, each for a day of the week it was asked in: shown in Tasks until the person
+-- adds one (it becomes a task, kept in task_id) or waves it away. Old ones are cleared when a new week is planned.
+create table if not exists goal_steps (
+  id         uuid primary key,
+  user_id    text not null,
+  goal_id    uuid not null,
+  title      text not null check (char_length(title) between 1 and 200),
+  day        date not null,
+  minutes    integer not null default 0,
+  state      text not null default 'new' check (state in ('new', 'added', 'dismissed')),
+  task_id    uuid,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists goal_steps_user_idx on goal_steps (user_id, day);
+
+alter table goal_steps enable row level security;

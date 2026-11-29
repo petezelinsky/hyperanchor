@@ -31,14 +31,23 @@ export async function POST(req: NextRequest) {
   if (!isUuid(body?.id)) return badRequest("Invalid id");
   const parsed = parsePatch(body);
   if ("error" in parsed) return badRequest(parsed.error);
-  const { title, description = "", date, done = false, position = null } = parsed.patch;
+  const { title, description = "", date, done = false, position = null, goalId = null } = parsed.patch;
   if (!title || !date) return badRequest("Title and date are required");
+  // A step the AI suggested for a goal, taken up as this task: the suggestion is marked as added along with it.
+  const stepId = body.stepId === undefined || body.stepId === null ? null : body.stepId;
+  if (stepId !== null && !isUuid(stepId)) return badRequest("Invalid step");
 
-  const [task] = await sql<Task[]>`
-    insert into tasks (id, user_id, date, title, description, done, "position")
-    values (${body.id}, ${userId}, ${date}, ${title}, ${description}, ${done}, ${position})
-    on conflict (id) do nothing
-    returning ${sql.unsafe(TASK_COLUMNS)}`;
+  // `goalId` isn't checked against the goals table: a task written offline may arrive before its goal does. It can only
+  // ever point at the person's own goal, since goals, like tasks, are read by `user_id`.
+  const task = await sql.begin(async (tx) => {
+    const [row] = await tx<Task[]>`
+      insert into tasks (id, user_id, date, title, description, done, "position", goal_id)
+      values (${body.id}, ${userId}, ${date}, ${title}, ${description}, ${done}, ${position}, ${goalId})
+      on conflict (id) do nothing
+      returning ${tx.unsafe(TASK_COLUMNS)}`;
+    if (row && stepId) await tx`update goal_steps set state = 'added', task_id = ${row.id} where id = ${stepId} and user_id = ${userId}`;
+    return row;
+  });
   if (!task) return NextResponse.json({ error: "Task already exists" }, { status: 409 });
   return NextResponse.json({ task }, { status: 201 });
 }
