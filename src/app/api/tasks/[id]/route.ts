@@ -37,11 +37,14 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   if (!isUuid(id)) return notFound();
   const stepBack = req.nextUrl.searchParams.get("step") === "back";
 
-  const gone = await sql.begin(async (tx) => {
-    const rows = await tx`delete from tasks where id = ${id} and user_id = ${userId} returning id`;
-    if (rows.length && stepBack) await tx`update goal_steps set state = 'new', task_id = null where task_id = ${id} and user_id = ${userId} and state = 'added'`;
-    return rows.length > 0;
-  });
+  // An ordinary delete is one statement, as it always was; only taking a step's task back needs the two together.
+  const gone = stepBack
+    ? await sql.begin(async (tx) => {
+        const rows = await tx`delete from tasks where id = ${id} and user_id = ${userId} returning id`;
+        if (rows.length) await tx`update goal_steps set state = 'new', task_id = null where task_id = ${id} and user_id = ${userId} and state = 'added'`;
+        return rows.length > 0;
+      })
+    : (await sql`delete from tasks where id = ${id} and user_id = ${userId} returning id`).length > 0;
   if (!gone) return notFound();
   return new NextResponse(null, { status: 204 });
 }

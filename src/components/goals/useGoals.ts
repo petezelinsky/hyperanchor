@@ -30,8 +30,14 @@ type Options = {
   ai: boolean;
   todayKey: string;
   weekStart: WeekStart;
-  /** The tasks tied to goals, as the server has them (the tasks store keeps them). */
-  onLinked: (from: string, tasks: Task[]) => void;
+  /**
+   * The tasks tied to goals, as the server has them (the tasks store keeps them). `mark` is what `tasksMark()` said
+   * before they were asked for; false means a task changed on the server meanwhile and they should be asked for again.
+   */
+  onLinked: (from: string, tasks: Task[], mark: number) => boolean;
+  tasksMark: () => number;
+  /** The suggested steps whose tasks are still waiting to be saved: they aren't on offer, whatever the server says. */
+  stepsTaken: () => Set<string>;
   /** A goal was deleted here: its tasks let go of it. */
   onGone: (goalId: string) => void;
 };
@@ -87,6 +93,10 @@ export function useGoals(account: string, notify: Notify, options: Options) {
     const tab = Math.random().toString(36).slice(2, 8);
     // Steps taken up as tasks here: off the list at once, whatever the server still says (the task's save tells it).
     const taken = new Set<string>();
+    // …and steps whose task was taken back (Undo): on offer again, until the server says so itself.
+    const returned = new Map<string, GoalStep>();
+    // The wait before planning is asked for again, kept here as well: a browser that can't store anything still waits.
+    let held: { until: number; limit?: boolean } = { until: 0 };
     let seq = 0;
     let paused = false;
     let problem: Trouble = null;
@@ -115,7 +125,13 @@ export function useGoals(account: string, notify: Notify, options: Options) {
       return next;
     };
     const settleSteps = (list: GoalStep[]) => {
-      let next = list.filter((s) => !taken.has(s.id));
+      const saving = opts.current.stepsTaken();
+      let next = list.filter((s) => !taken.has(s.id) && !saving.has(s.id));
+      for (const [id, step] of returned) {
+        // The server has it on offer again: nothing left to remember.
+        if (list.some((s) => s.id === id)) returned.delete(id);
+        else next.push(step);
+      }
       for (const op of box.read()) {
         if (op.kind === "delete") next = next.filter((s) => s.goalId !== op.id);
         else if (op.kind !== "step") continue;
@@ -128,14 +144,15 @@ export function useGoals(account: string, notify: Notify, options: Options) {
     const readHold = (): { until: number; limit?: boolean } => {
       try {
         const v = JSON.parse(localStorage.getItem(holdKey) ?? "null");
-        return v && typeof v.until === "number" ? v : { until: 0 };
-      } catch {
-        return { until: 0 };
-      }
+        // (Another tab may have been told to wait longer.)
+        if (v && typeof v.until === "number" && v.until > held.until) return v;
+      } catch {}
+      return held;
     };
     const hold = (ms: number, limit = false) => {
+      held = ms > 0 ? { until: Date.now() + ms, limit } : { until: 0 };
       try {
-        if (ms > 0) localStorage.setItem(holdKey, JSON.stringify({ until: Date.now() + ms, limit }));
+        if (ms > 0) localStorage.setItem(holdKey, JSON.stringify(held));
         else localStorage.removeItem(holdKey);
       } catch {}
     };
@@ -223,6 +240,7 @@ export function useGoals(account: string, notify: Notify, options: Options) {
       loading = true;
       const from = goalsFrom(opts.current.todayKey);
       const mark = confirmed;
+      const tasksMark = opts.current.tasksMark();
       let stale = false;
       try {
         const data = (await request(`/api/goals?from=${from}&week=${thisWeek()}`)) as { goals: Goal[]; tasks: Task[]; steps: GoalStep[] };
@@ -240,7 +258,8 @@ export function useGoals(account: string, notify: Notify, options: Options) {
         goalsRef.current = next;
         setGoals(next);
         setSteps(settleSteps(data.steps));
-        opts.current.onLinked(from, data.tasks);
+        // (A task saved while this was on its way isn't in it: asked for again, like a goal saved meanwhile.)
+        if (!opts.current.onLinked(from, data.tasks, tasksMark)) stale = true;
         setLoadError(null);
         readyRef.current = true;
         setReady(true);
@@ -253,7 +272,8 @@ export function useGoals(account: string, notify: Notify, options: Options) {
         if (offline) fail("offline");
       } finally {
         loading = false;
-        if (stale) void load();
+        // (A moment later, so a run of saves is followed by a few reads rather than one each.)
+        if (stale) setTimeout(() => void load(), 250);
       }
     }
 
@@ -325,7 +345,9 @@ export function useGoals(account: string, notify: Notify, options: Options) {
           }
         } while (again && !paused);
         if (!paused && !box.read().length) {
-          if (problem) {
+          // Everything went out: a server's refusal is over. (Being offline ends when a request gets through, not
+          // when there is nothing to send: clearing it here would start the waits between tries from the beginning.)
+          if (problem === "error") {
             problem = null;
             setTrouble(null);
             retryDelay = 2000;
@@ -388,6 +410,7 @@ export function useGoals(account: string, notify: Notify, options: Options) {
 
       /** A suggested step waved away. */
       dismiss: (step: GoalStep) => {
+        returned.delete(step.id);
         setSteps((prev) => prev.filter((s) => s.id !== step.id));
         push({ kind: "step", id: step.id, state: "dismissed", step }, step.title);
       },
@@ -399,12 +422,14 @@ export function useGoals(account: string, notify: Notify, options: Options) {
 
       /** A suggested step became a task: off the list here (the task's own save tells the server). */
       take: (step: GoalStep) => {
+        returned.delete(step.id);
         taken.add(step.id);
         setSteps((prev) => prev.filter((s) => s.id !== step.id));
       },
       /** …and the task was taken back (Undo): the step is on offer again (deleting the task tells the server). */
       giveBack: (step: GoalStep) => {
         taken.delete(step.id);
+        returned.set(step.id, step);
         setSteps((prev) => (prev.some((s) => s.id === step.id) ? prev : [...prev, step].sort(byDay)));
       },
     };

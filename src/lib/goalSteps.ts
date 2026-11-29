@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Spend } from "./budget";
 import { AiError, failureOf } from "./claude";
 import type { DueKind } from "./types";
+import { plain } from "./validate";
 
 /**
  * "Plan with AI" on a goal: once a week Claude suggests a few small steps for it. Built to cost little: one call covers
@@ -109,9 +110,10 @@ const wanted = (goals: PlanGoal[]) => goals.reduce((n, g) => n + g.want, 0);
 /**
  * About what planning costs in tokens, set aside from the day's allowance before the call (the real cost replaces it
  * after): the instructions and the answer's shape (about 500), the goals themselves (a token is two to four
- * characters), and some 80 for every step written.
+ * characters), some 80 for every step written, and, for a model that thinks first, room for that.
  */
-export const planEstimate = (goals: PlanGoal[], days: string[]) => 500 + Math.ceil(planPrompt(goals, days).length / 2.5) + 80 * wanted(goals);
+export const planEstimate = (goals: PlanGoal[], days: string[]) =>
+  500 + Math.ceil(planPrompt(goals, days).length / 2.5) + 80 * wanted(goals) + (DIRECT ? 0 : 1500);
 
 const same = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
@@ -132,7 +134,7 @@ export function cleanSteps(raw: unknown, goals: PlanGoal[], days: string[]): Pla
     const i = typeof goal === "number" ? goal - 1 : -1;
     const g = goals[i];
     if (!g || count[i] >= g.want || typeof title !== "string") continue;
-    const clean = title.replace(/\s+/g, " ").trim().slice(0, STEP_TITLE_MAX).replace(/[.。]$/, "").trim();
+    const clean = plain(title.replace(/\s+/g, " ")).trim().slice(0, STEP_TITLE_MAX).replace(/[.。]$/, "").trim();
     if (!clean || taken[i].has(same(clean))) continue;
     // A day that isn't one of those left (the model's slip) becomes the first of them still free for this goal.
     const day = typeof date === "string" && days.includes(date) ? date : (days.find((d) => !busy[i].has(d)) ?? days[days.length - 1]);
@@ -145,9 +147,16 @@ export function cleanSteps(raw: unknown, goals: PlanGoal[], days: string[]): Pla
   return steps;
 }
 
+/** An answer here takes a second or two; past this something is wrong. */
+export const PLAN_TIMEOUT_MS = 22_000;
+
 let client: Anthropic | null = null;
-/** One client per server instance. An answer here takes a second or two; past 25 s something is wrong. */
-const anthropic = () => (client ??= new Anthropic({ timeout: 25_000, maxRetries: 1 }));
+/**
+ * One client per server instance. It doesn't try again by itself: before a second try the SDK waits as long as the
+ * service asks (`retry-after`, which has no upper bound), and a function cut off mid-wait would leave the week marked
+ * as planned with nothing to show for it. The route tries once more itself when there is time (see `attempt`).
+ */
+const anthropic = () => (client ??= new Anthropic({ timeout: PLAN_TIMEOUT_MS, maxRetries: 0 }));
 
 export const stepsConfigured = () => !!process.env.ANTHROPIC_API_KEY;
 

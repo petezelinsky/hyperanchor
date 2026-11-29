@@ -23,7 +23,8 @@ export async function GET(req: NextRequest) {
   const from = req.nextUrl.searchParams.get("from");
   const week = req.nextUrl.searchParams.get("week");
   if (from !== null && !isDate(from)) return badRequest("Invalid date");
-  if (week !== null && !isDate(week)) return badRequest("Invalid week");
+  // (The week's last day has to be a date too: the year 9999 ends before a week starting on Dec 26 does.)
+  if (week !== null && (!isDate(week) || !isDate(shiftDay(week, 6)))) return badRequest("Invalid week");
 
   const goals = await sql<Goal[]>`
     select ${sql.unsafe(GOAL_COLUMNS)},

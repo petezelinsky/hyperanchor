@@ -6,12 +6,18 @@ import { reserve, settle, type Spend } from "@/lib/budget";
 import { AiError, statusOf, type AiFailure } from "@/lib/claude";
 import { shiftDay } from "@/lib/drafts";
 import { weekOf, WEEK_STEPS } from "@/lib/goals";
-import { planEstimate, planSteps, stepsConfigured, type PlanGoal, type PlannedStep } from "@/lib/goalSteps";
+import { planEstimate, planSteps, stepsConfigured, PLAN_TIMEOUT_MS, type PlanGoal, type PlannedStep } from "@/lib/goalSteps";
 import type { DueKind, GoalStep } from "@/lib/types";
 import { isDate } from "@/lib/validate";
 
-// Claude usually answers in a second or two; the function may wait out one retry.
+// Claude usually answers in a second or two. The function may run for a minute; the planning itself stops well before
+// that, so it is never cut off with a week marked as planned and nothing to show for it.
 export const maxDuration = 60;
+/**
+ * No call to the model starts later than this into the request. With a call's own limit (PLAN_TIMEOUT_MS) the model's
+ * part is over by about 50 s at the latest, which leaves time to keep the steps and answer.
+ */
+const LAST_CALL_MS = 50_000 - PLAN_TIMEOUT_MS;
 
 type Failure = AiFailure | "limit";
 const failure = (code: Failure) => NextResponse.json({ error: code }, { status: statusOf(code) });
@@ -20,7 +26,7 @@ type Claimed = { id: string; title: string; description: string; due: string | n
 type Attempt = { steps: PlannedStep[]; left: number } | { error: Failure; unspent: boolean };
 
 /** One call for `goals`, paid from the day's allowance. `unspent`: no answer came, so nothing was used up. */
-async function attempt(userId: string, goals: PlanGoal[], days: string[]): Promise<Attempt> {
+async function once(userId: string, goals: PlanGoal[], days: string[]): Promise<Attempt> {
   // Set aside before the call, so the day's allowance holds even when requests arrive side by side.
   const hold = await reserve(userId, planEstimate(goals, days));
   if (!hold) return { error: "limit", unspent: true };
@@ -31,11 +37,22 @@ async function attempt(userId: string, goals: PlanGoal[], days: string[]): Promi
     });
     return { steps, left: Math.max(0, hold.left - (cost.spend ? cost.spend.input + cost.spend.output : hold.estimate)) };
   } catch (e) {
-    if (!(e instanceof AiError)) throw e;
-    return { error: e.kind, unspent: cost.spend === null };
+    if (e instanceof AiError) return { error: e.kind, unspent: cost.spend === null };
+    // Ours, not the model's. Before an answer nothing was used up; after one the week is paid for, whatever went wrong.
+    if (cost.spend === null) throw e;
+    console.error("Planning failed after the model answered", e);
+    return { error: "failed", unspent: false };
   } finally {
     await settle(hold, cost.spend);
   }
+}
+
+/** `once`, and once more after a moment when the service was busy and there is still time for another call. */
+async function attempt(userId: string, goals: PlanGoal[], days: string[], inTime: () => boolean): Promise<Attempt> {
+  const first = await once(userId, goals, days);
+  if ("steps" in first || first.error !== "busy" || !inTime()) return first;
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  return once(userId, goals, days);
 }
 
 /**
@@ -49,6 +66,8 @@ async function attempt(userId: string, goals: PlanGoal[], days: string[]): Promi
  * and `failed` the goals wait for next week.
  */
 export async function POST(req: NextRequest) {
+  const started = Date.now();
+  const inTime = () => Date.now() - started < LAST_CALL_MS;
   const userId = await currentUserId();
   if (!userId) return unauthorized();
 
@@ -83,6 +102,8 @@ export async function POST(req: NextRequest) {
       if (ids.has(g.id)) await sql`update goals set planned_week = ${g.was} where id = ${g.id} and user_id = ${userId} and planned_week = ${week}`;
   };
 
+  // The goals the model was asked about and answered for, usable or not: their week is paid for.
+  const spentOn = new Set<string>();
   try {
     const ids = claimed.map((g) => g.id);
     // Suggestions from more than five weeks back have served their purpose.
@@ -108,10 +129,16 @@ export async function POST(req: NextRequest) {
         select goal_id as "goalId", title, row_number() over (partition by goal_id order by created_at desc) as n
         from goal_steps where user_id = ${userId} and goal_id in ${sql(ids)} and state <> 'added'
       ) s where n <= 3 order by n`;
+    // Steps already on offer for the days left (weeks now start on another day, say): they fill the week too.
+    const offered = await sql<{ goalId: string; n: number }[]>`
+      select goal_id as "goalId", count(*)::int as n from goal_steps
+      where user_id = ${userId} and goal_id in ${sql(ids)} and state = 'new' and day between ${today} and ${end}
+      group by goal_id`;
 
     const days: string[] = [];
     for (let d = today; d <= end; d = shiftDay(d, 1)) days.push(d);
     // A week is full at three steps: the AI fills what's missing, a step a day at most.
+    const have = (g: Claimed) => (counts.find((c) => c.goalId === g.id)?.n ?? 0) + (offered.find((c) => c.goalId === g.id)?.n ?? 0);
     const asking: PlanGoal[] = claimed
       .map((g) => ({
         id: g.id,
@@ -119,7 +146,7 @@ export async function POST(req: NextRequest) {
         note: g.description,
         due: g.due,
         dueKind: g.dueKind,
-        want: Math.max(0, Math.min(WEEK_STEPS - (counts.find((c) => c.goalId === g.id)?.n ?? 0), days.length)),
+        want: Math.max(0, Math.min(WEEK_STEPS - have(g), days.length)),
         done: done.filter((t) => t.goalId === g.id).map((t) => t.title),
         planned: open.filter((t) => t.goalId === g.id).map(({ title, day }) => ({ title, day })),
         left: before.filter((t) => t.goalId === g.id).map((t) => t.title),
@@ -132,19 +159,22 @@ export async function POST(req: NextRequest) {
     let answered = asking.length === 0;
     let left: number | undefined;
     if (asking.length) {
-      const all = await attempt(userId, asking, days);
+      const all = await attempt(userId, asking, days, inTime);
       if ("steps" in all) {
         steps.push(...all.steps);
         left = all.left;
         answered = true;
+        for (const goal of asking) spentOn.add(goal.id);
       } else if (all.error === "refused" && asking.length > 1) {
         // One goal's words stopped the whole answer: each is asked about alone, so the others still get their steps.
         for (const [i, goal] of asking.entries()) {
-          const one = await attempt(userId, [goal], days);
+          // (Out of time counts as the service being away.)
+          const one: Attempt = inTime() ? await attempt(userId, [goal], days, inTime) : { error: "busy", unspent: true };
           if ("steps" in one) {
             steps.push(...one.steps);
             left = one.left;
             answered = true;
+            spentOn.add(goal.id);
           } else {
             error ??= one.error;
             if (one.unspent) {
@@ -152,11 +182,12 @@ export async function POST(req: NextRequest) {
               for (const rest of asking.slice(i)) again.add(rest.id);
               break;
             }
+            spentOn.add(goal.id);
           }
         }
       } else {
         error = all.error;
-        if (all.unspent) for (const goal of asking) again.add(goal.id);
+        for (const goal of asking) (all.unspent ? again : spentOn).add(goal.id);
       }
     }
 
@@ -173,8 +204,9 @@ export async function POST(req: NextRequest) {
     if (error && !answered) return failure(error);
     return NextResponse.json({ week, planned: claimed.filter((g) => !again.has(g.id)).map((g) => g.id), steps: await onOffer(), ...(left === undefined ? {} : { left }) });
   } catch (e) {
-    // Something of ours went wrong on the way: the goals can be planned again rather than wait a week.
-    await release(new Set(claimed.map((g) => g.id))).catch(() => {});
+    // Something of ours went wrong on the way. The goals nothing was spent on can be planned again rather than wait a
+    // week; the ones the model answered for keep their mark, so a week is never paid for twice.
+    await release(new Set(claimed.filter((g) => !spentOn.has(g.id)).map((g) => g.id))).catch(() => {});
     throw e;
   }
 }

@@ -37,7 +37,11 @@ export async function request(url: string, init?: RequestInit) {
     window.location.reload();
     throw new HttpError(401);
   }
-  if (!res.ok) throw new HttpError(res.status);
+  if (!res.ok) {
+    // Nobody reads what an error says: let go of it, so the connection isn't kept waiting for a reader.
+    void res.body?.cancel().catch(() => {});
+    throw new HttpError(res.status);
+  }
   return res.status === 204 ? null : res.json();
 }
 
@@ -372,16 +376,32 @@ export function useTasks(account: string, notify: Notify) {
 
       /**
        * The tasks tied to goals from `from` on, as the server has them now (the goals page asks for them). A task here
-       * that the server no longer ties to a goal was untied elsewhere, so it lets go of its goal.
+       * that the server no longer ties to a goal was untied elsewhere, so it lets go of its goal. `mark` is what
+       * `mark()` said before the goals page asked: a change confirmed since then may be missing from the list (and no
+       * longer waits, to be put on top), so the list is left alone and false tells the page to ask again.
        */
-      linked: (from: string, list: Task[]) =>
+      linked: (from: string, list: Task[], mark: number) => {
+        if (confirmed !== mark) return false;
         setTasks((prev) => {
           const ids = new Set(list.map((t) => t.id));
           const next: Record<string, Task> = {};
           for (const t of Object.values(prev)) next[t.id] = t.goalId && t.date >= from && !ids.has(t.id) ? { ...t, goalId: null } : t;
           for (const t of list) next[t.id] = t;
           return settle(prev, next);
-        }),
+        });
+        return true;
+      },
+      /** How many changes the server has confirmed so far (see `linked`). */
+      mark: () => confirmed,
+      /**
+       * The suggested steps whose tasks are still waiting to be saved (and haven't been taken back since): until the
+       * server hears of the task it still has the step on offer, and the page mustn't offer it beside its own task.
+       */
+      stepsTaken: () => {
+        const ops = box.read();
+        const gone = new Set(ops.filter((op) => op.kind === "delete").map((op) => op.id));
+        return new Set(ops.flatMap((op) => (op.kind === "create" && op.stepId && !gone.has(op.id) ? [op.stepId] : [])));
+      },
 
       /** A goal was deleted (the server unties its tasks itself): the tasks here let go of it too. */
       untie: (goalId: string) =>
@@ -420,8 +440,8 @@ export function useTasks(account: string, notify: Notify) {
     };
   }, [engine]);
 
-  const { load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, untie } = engine;
+  const { load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie } = engine;
   /** Whether every day from `from` to `to` has come back from the server (in one range). Changes with `loads`. */
   const covers = (from: string, to: string) => covered.current.some(([a, b]) => a <= from && b >= to);
-  return { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, untie, saving: inFlight > 0, waiting, trouble, loads, covers };
+  return { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, saving: inFlight > 0, waiting, trouble, loads, covers };
 }

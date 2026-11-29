@@ -17,6 +17,12 @@ export function isUuid(v: unknown): v is string {
   return typeof v === "string" && UUID_RE.test(v);
 }
 
+/**
+ * Text without the control characters nobody types (tabs and line breaks stay): Postgres refuses a NUL outright, and a
+ * change the server answers with an error would be sent again and again.
+ */
+export const plain = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+
 export type TaskPatch = { title?: string; description?: string; date?: string; done?: boolean; position?: number | null; goalId?: string | null };
 
 /** Validates the editable task fields. Returns an error message or the cleaned patch. */
@@ -26,13 +32,13 @@ export function parsePatch(body: unknown): { patch: TaskPatch } | { error: strin
   const patch: TaskPatch = {};
   if ("title" in b) {
     if (typeof b.title !== "string") return { error: "Invalid title" };
-    const title = b.title.trim();
+    const title = plain(b.title).trim();
     if (!title || title.length > TITLE_MAX) return { error: "Invalid title" };
     patch.title = title;
   }
   if ("description" in b) {
     if (typeof b.description !== "string") return { error: "Invalid description" };
-    const description = b.description.trim();
+    const description = plain(b.description).trim();
     if (description.length > DESCRIPTION_MAX) return { error: "Description is too long" };
     patch.description = description;
   }
@@ -87,13 +93,13 @@ export function parseGoal(body: unknown): { patch: GoalPatch } | { error: string
   const patch: GoalPatch = {};
   if ("title" in b) {
     if (typeof b.title !== "string") return { error: "Invalid title" };
-    const title = b.title.replace(/\s+/g, " ").trim();
+    const title = plain(b.title.replace(/\s+/g, " ")).trim();
     if (!title || title.length > GOAL_TITLE_MAX) return { error: "Invalid title" };
     patch.title = title;
   }
   if ("description" in b) {
     if (typeof b.description !== "string") return { error: "Invalid description" };
-    const description = b.description.trim();
+    const description = plain(b.description).trim();
     if (description.length > GOAL_NOTE_MAX) return { error: "Description is too long" };
     patch.description = description;
   }

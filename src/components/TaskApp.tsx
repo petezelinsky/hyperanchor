@@ -195,10 +195,10 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
     toastTimer.current = setTimeout(() => setToast(null), action ? 6000 : 4000);
   }, []);
 
-  const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, untie, saving, waiting, trouble, loads, covers } = useTasks(account, notify);
+  const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, saving, waiting, trouble, loads, covers } = useTasks(account, notify);
   // Goals, and the steps the AI suggests for them. Read once the app opens: tasks name their goal, and Today offers the
   // week's steps. (Planning needs the server's AI, like speaking tasks.)
-  const goalStore = useGoals(account, notify, { ai: voice, todayKey, weekStart, onLinked: linked, onGone: untie });
+  const goalStore = useGoals(account, notify, { ai: voice, todayKey, weekStart, onLinked: linked, tasksMark: mark, stepsTaken, onGone: untie });
   // A goal asked for by name (on a task): the Goals page brings its card to the front.
   const [goalFocus, setGoalFocus] = useState<string | null>(null);
 
