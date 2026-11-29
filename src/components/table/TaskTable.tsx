@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addDays, dayName, formatShort, parseYmd, startOfWeek, ymd } from "@/lib/dates";
 import { DEFAULT_SORT, type Sort } from "@/lib/tasks";
-import type { Task } from "@/lib/types";
+import type { Goal, Task } from "@/lib/types";
 import { m, tr } from "@/lib/i18n";
 import { ChevronRight, PlusIcon } from "../icons";
 import { motion } from "../motion";
@@ -15,10 +15,13 @@ import type { Composer, Section, TableActions, TableState } from "./types";
 
 export type MenuState = { task: Task; anchor: Anchor; trigger?: HTMLElement } | null;
 
-export function taskMenu(task: Task, todayKey: string, actions: TableActions): MenuEntry[] {
+export function taskMenu(task: Task, todayKey: string, actions: TableActions, goals: Goal[] = []): MenuEntry[] {
   const today = parseYmd(todayKey);
   const tomorrow = ymd(addDays(today, 1));
   const nextWeek = ymd(addDays(startOfWeek(today), 7));
+  // A task can be a step of one of the open goals (the one it already belongs to stays listed, reached or not).
+  const open = goals.filter((g) => !g.reachedAt || g.id === task.goalId);
+  const short = (title: string) => (title.length > 32 ? `${title.slice(0, 31)}…` : title);
   return [
     { label: task.done ? tr("Mark as open") : tr("Mark as done"), shortcut: tr("Space"), onSelect: () => actions.toggle(task) },
     { label: tr("Edit"), shortcut: "↩", onSelect: () => actions.startEdit(task.id, "title") },
@@ -26,6 +29,13 @@ export function taskMenu(task: Task, todayKey: string, actions: TableActions): M
     { label: tr("Move to today"), disabled: task.date === todayKey, onSelect: () => actions.move(task, todayKey) },
     { label: tr("Move to tomorrow"), disabled: task.date === tomorrow, onSelect: () => actions.move(task, tomorrow) },
     { label: tr("Move to next week"), disabled: task.date === nextWeek, onSelect: () => actions.move(task, nextWeek) },
+    ...(open.length
+      ? [
+          { separator: true } as const,
+          { heading: tr("A step towards") },
+          ...open.map((g) => ({ label: short(g.title), checked: task.goalId === g.id, onSelect: () => actions.goal(task, task.goalId === g.id ? null : g.id) })),
+        ]
+      : []),
     { separator: true },
     { label: tr("Delete"), shortcut: "⌫", destructive: true, onSelect: () => actions.remove(task) },
   ];
@@ -187,6 +197,7 @@ export function TaskTable({
   const openMenu = useCallback((task: Task, anchor: Anchor, trigger?: HTMLElement) => setMenu({ task, anchor, trigger }), []);
 
   const tomorrow = ymd(addDays(parseYmd(state.todayKey), 1));
+  const goalTitles = new Map(state.goals.map((g) => [g.id, g.title]));
   const row = (t: Task, list: string) => (
     <TaskRow
       key={t.id}
@@ -195,6 +206,7 @@ export function TaskTable({
       active={menu?.task.id === t.id}
       editingField={state.editing?.id === t.id ? state.editing.field : null}
       tomorrow={tomorrow}
+      goal={t.goalId ? goalTitles.get(t.goalId) : undefined}
       actions={actions}
       onMenu={openMenu}
     />
@@ -280,7 +292,7 @@ export function TaskTable({
           trigger={menu.trigger}
           align="end"
           label={tr("Actions for {title}", { title: menu.task.title })}
-          entries={taskMenu(menu.task, state.todayKey, actions)}
+          entries={taskMenu(menu.task, state.todayKey, actions, state.goals)}
           onClose={() => setMenu(null)}
         />
       )}

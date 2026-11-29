@@ -4,26 +4,30 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Task } from "@/lib/types";
 import { tr } from "@/lib/i18n";
 
-type Fields = Pick<Task, "title" | "description" | "date" | "done" | "position">;
-type Notify = (message: string, action?: { label: string; run: () => void }) => void;
+type Fields = Pick<Task, "title" | "description" | "date" | "done" | "position" | "goalId">;
+export type Notify = (message: string, action?: { label: string; run: () => void }) => void;
 
 /**
  * A change the server hasn't confirmed yet. Changes wait in this browser (localStorage) until it has, so nothing ticked
  * or typed without a network is lost, not even across a reload. `title` names the task in messages.
  */
-type Change = { id: string; title: string } & ({ kind: "create"; body: Task } | { kind: "patch"; body: Partial<Fields> } | { kind: "delete" });
+type Change = { id: string; title: string } & (
+  | { kind: "create"; body: Task; /** The step the AI suggested for a goal that this task takes up. */ stepId?: string }
+  | { kind: "patch"; body: Partial<Fields> }
+  | { kind: "delete"; /** Taking back a task that came from a suggested step: the step goes back on offer. */ stepBack?: boolean }
+);
 type Op = Change & { n: string };
 
 /** Why saving stopped: no network, or the server refused for now. */
 export type Trouble = "offline" | "error" | null;
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(readonly status: number) {
     super(`HTTP ${status}`);
   }
 }
 
-async function request(url: string, init?: RequestInit) {
+export async function request(url: string, init?: RequestInit) {
   const res = await fetch(url, {
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },
@@ -33,12 +37,16 @@ async function request(url: string, init?: RequestInit) {
     window.location.reload();
     throw new HttpError(401);
   }
-  if (!res.ok) throw new HttpError(res.status);
+  if (!res.ok) {
+    // Nobody reads what an error says: let go of it, so the connection isn't kept waiting for a reader.
+    void res.body?.cancel().catch(() => {});
+    throw new HttpError(res.status);
+  }
   return res.status === 204 ? null : res.json();
 }
 
 /** The waiting changes, kept in localStorage (or in memory where storage isn't available). */
-function outbox(key: string) {
+export function outbox<Op>(key: string) {
   let memory: Op[] | null = null;
   const read = (): Op[] => {
     if (memory) return memory;
@@ -81,7 +89,7 @@ export function useTasks(account: string, notify: Notify) {
   tasksRef.current = tasks;
 
   const engine = useMemo(() => {
-    const box = outbox(`hyperanchor:outbox:${account}`);
+    const box = outbox<Op>(`hyperanchor:outbox:${account}`);
     // Ranges loaded recently (main view, mini calendar, analytics…); all are re-fetched when the network is back.
     const ranges = new Map<string, [string, string]>();
     // Typing is batched: a pending patch per task, sent after a pause.
@@ -95,6 +103,9 @@ export function useTasks(account: string, notify: Notify) {
     let again = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let retryDelay = 2000;
+    // How many changes the server has confirmed. A read that was on its way while one was confirmed may show the tasks
+    // as they were before it (and the change no longer waits, to be put on top), so it is followed by another.
+    let confirmed = 0;
 
     const counted = () => setWaiting(box.read().length);
 
@@ -146,10 +157,10 @@ export function useTasks(account: string, notify: Notify) {
 
     const send = (op: Op) =>
       op.kind === "create"
-        ? request("/api/tasks", { method: "POST", body: JSON.stringify(op.body) })
+        ? request("/api/tasks", { method: "POST", body: JSON.stringify(op.stepId ? { ...op.body, stepId: op.stepId } : op.body) })
         : op.kind === "patch"
           ? request(`/api/tasks/${op.id}`, { method: "PATCH", body: JSON.stringify(op.body) })
-          : request(`/api/tasks/${op.id}`, { method: "DELETE" });
+          : request(`/api/tasks/${op.id}${op.stepBack ? "?step=back" : ""}`, { method: "DELETE" });
 
     /** After a failed send: true when the change should leave the queue. */
     const settled = (op: Op, e: unknown) => {
@@ -201,6 +212,7 @@ export function useTasks(account: string, notify: Notify) {
                 try {
                   await send(op);
                   reached();
+                  confirmed++;
                   gone.add(op.n);
                 } catch (e) {
                   if (settled(op, e)) gone.add(op.n);
@@ -241,8 +253,10 @@ export function useTasks(account: string, notify: Notify) {
       ranges.delete(`${from}|${to}`);
       ranges.set(`${from}|${to}`, [from, to]);
       while (ranges.size > 4) ranges.delete(ranges.keys().next().value!);
+      const mark = confirmed;
       try {
         const { tasks: fetched } = (await request(`/api/tasks?from=${from}&to=${to}`)) as { tasks: Task[] };
+        const stale = confirmed !== mark;
         back();
         setTasks((prev) => {
           const next: Record<string, Task> = {};
@@ -252,6 +266,7 @@ export function useTasks(account: string, notify: Notify) {
         });
         covered.current = [...covered.current.filter(([a, b]) => !(a >= from && b <= to)), [from, to] as [string, string]].slice(-24);
         setLoads((n) => n + 1);
+        if (stale) void load(from, to);
       } catch (e) {
         failedLoad(e, () => load(from, to));
       }
@@ -302,6 +317,15 @@ export function useTasks(account: string, notify: Notify) {
       if (patch && Object.keys(patch).length) push({ kind: "patch", id, body: patch, title: patch.title ?? tasksRef.current[id]?.title ?? "" });
     };
 
+    const drop = (id: string, stepBack: boolean) => {
+      clearTimeout(timers.get(id));
+      timers.delete(id);
+      pendingPatch.delete(id);
+      const title = tasksRef.current[id]?.title ?? "";
+      setTasks(({ [id]: _, ...rest }) => rest);
+      push({ kind: "delete", id, title, ...(stepBack ? { stepBack } : {}) });
+    };
+
     return {
       load,
       loadOpen,
@@ -311,11 +335,12 @@ export function useTasks(account: string, notify: Notify) {
       flushAll: () => [...timers.keys()].forEach(flush),
       box,
 
-      create: (input: Omit<Fields, "position"> & { position?: number | null }) => {
+      /** A new task. `stepId`: the step the AI suggested for a goal that it takes up (the server marks it as added). */
+      create: (input: Omit<Fields, "position" | "goalId"> & { position?: number | null; goalId?: string | null }, stepId?: string) => {
         const now = new Date().toISOString();
         const task: Task = { position: null, ...input, id: crypto.randomUUID(), createdAt: now, updatedAt: now };
         setTasks((prev) => ({ ...prev, [task.id]: task }));
-        push({ kind: "create", id: task.id, body: task, title: task.title });
+        push({ kind: "create", id: task.id, body: task, title: task.title, ...(stepId ? { stepId } : {}) });
         return task.id;
       },
 
@@ -331,14 +356,9 @@ export function useTasks(account: string, notify: Notify) {
         }
       },
 
-      remove: (id: string) => {
-        clearTimeout(timers.get(id));
-        timers.delete(id);
-        pendingPatch.delete(id);
-        const title = tasksRef.current[id]?.title ?? "";
-        setTasks(({ [id]: _, ...rest }) => rest);
-        push({ kind: "delete", id, title });
-      },
+      remove: (id: string) => drop(id, false),
+      /** Takes back a task made from a step the AI suggested (Undo): the task goes, the step is on offer again. */
+      takeBack: (id: string) => drop(id, true),
 
       /** Puts a deleted task back (undo), keeping its id. */
       restore: (task: Task) => {
@@ -352,6 +372,44 @@ export function useTasks(account: string, notify: Notify) {
           const next = { ...prev };
           for (const t of list) next[t.id] = t;
           return settle(prev, next);
+        }),
+
+      /**
+       * The tasks tied to goals from `from` on, as the server has them now (the goals page asks for them). A task here
+       * that the server no longer ties to a goal was untied elsewhere, so it lets go of its goal. `mark` is what
+       * `mark()` said before the goals page asked: a change confirmed since then may be missing from the list (and no
+       * longer waits, to be put on top), so the list is left alone and false tells the page to ask again.
+       */
+      linked: (from: string, list: Task[], mark: number) => {
+        if (confirmed !== mark) return false;
+        setTasks((prev) => {
+          const ids = new Set(list.map((t) => t.id));
+          const next: Record<string, Task> = {};
+          for (const t of Object.values(prev)) next[t.id] = t.goalId && t.date >= from && !ids.has(t.id) ? { ...t, goalId: null } : t;
+          for (const t of list) next[t.id] = t;
+          return settle(prev, next);
+        });
+        return true;
+      },
+      /** How many changes the server has confirmed so far (see `linked`). */
+      mark: () => confirmed,
+      /**
+       * The suggested steps whose tasks are still waiting to be saved (and haven't been taken back since): until the
+       * server hears of the task it still has the step on offer, and the page mustn't offer it beside its own task.
+       */
+      stepsTaken: () => {
+        const ops = box.read();
+        const gone = new Set(ops.filter((op) => op.kind === "delete").map((op) => op.id));
+        return new Set(ops.flatMap((op) => (op.kind === "create" && op.stepId && !gone.has(op.id) ? [op.stepId] : [])));
+      },
+
+      /** A goal was deleted (the server unties its tasks itself): the tasks here let go of it too. */
+      untie: (goalId: string) =>
+        setTasks((prev) => {
+          if (!Object.values(prev).some((t) => t.goalId === goalId)) return prev;
+          const next: Record<string, Task> = {};
+          for (const t of Object.values(prev)) next[t.id] = t.goalId === goalId ? { ...t, goalId: null } : t;
+          return next;
         }),
     };
   }, [account]);
@@ -382,8 +440,8 @@ export function useTasks(account: string, notify: Notify) {
     };
   }, [engine]);
 
-  const { load, loadOpen, create, edit, remove, restore, merge } = engine;
+  const { load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie } = engine;
   /** Whether every day from `from` to `to` has come back from the server (in one range). Changes with `loads`. */
   const covers = (from: string, to: string) => covered.current.some(([a, b]) => a <= from && b >= to);
-  return { tasks, load, loadOpen, create, edit, remove, restore, merge, saving: inFlight > 0, waiting, trouble, loads, covers };
+  return { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, saving: inFlight > 0, waiting, trouble, loads, covers };
 }

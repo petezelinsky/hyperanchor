@@ -4,13 +4,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { addDays, dayDiff, dayName, formatDayMonth, formatLong, formatMedium, formatShort, midSentence, monthGrid, MONTHS, parseYmd, relativeDay, setWeekStart, shortRange, startOfWeek, type WeekStart, yearAfter, ymd } from "@/lib/dates";
 import { contextRange, periodBounds, statsRange, type Period } from "@/lib/stats";
 import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib/tasks";
-import type { AppUser, Task, TaskDraft, Usage } from "@/lib/types";
+import type { AppUser, Goal, GoalStep, Task, TaskDraft, Usage } from "@/lib/types";
 import { initLang, m, tr, trn } from "@/lib/i18n";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { DayView, type Focus, type Welcome } from "./DayView";
 import { DragProvider, type DropTarget } from "./drag";
 import { FocusPanel } from "./FocusPanel";
 import { useLang } from "./lang";
+import { GoalsView } from "./goals/GoalsView";
+import { useGoals } from "./goals/useGoals";
 import { FocusIcon } from "./icons";
 import { MonthView } from "./MonthView";
 import { appearOnRender, cancelLeaving, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
@@ -55,7 +57,7 @@ const monthOf = (key: string) => {
   return { y: d.getFullYear(), m: d.getMonth() };
 };
 
-const VIEW_NAMES: View[] = ["day", "week", "month", "analytics"];
+const VIEW_NAMES: View[] = ["day", "week", "month", "goals", "analytics"];
 
 /** The view and the date in the address (?view=week&date=2026-11-12). A plain address is Day, today. */
 function fromAddress(): { view: View; date: string | null } {
@@ -193,7 +195,12 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
     toastTimer.current = setTimeout(() => setToast(null), action ? 6000 : 4000);
   }, []);
 
-  const { tasks, load, loadOpen, create, edit, remove, restore, merge, saving, waiting, trouble, loads, covers } = useTasks(account, notify);
+  const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, saving, waiting, trouble, loads, covers } = useTasks(account, notify);
+  // Goals, and the steps the AI suggests for them. Read once the app opens: tasks name their goal, and Today offers the
+  // week's steps. (Planning needs the server's AI, like speaking tasks.)
+  const goalStore = useGoals(account, notify, { ai: voice, todayKey, weekStart, onLinked: linked, tasksMark: mark, stepsTaken, onGone: untie });
+  // A goal asked for by name (on a task): the Goals page brings its card to the front.
+  const [goalFocus, setGoalFocus] = useState<string | null>(null);
 
   // ── Undo ────────────────────────────────────────────────────────────────────
   // The last 20 actions can be taken back: ⌘Z / Ctrl Z takes back the latest, a toast's Undo its own.
@@ -215,6 +222,11 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   // ── Data ────────────────────────────────────────────────────────────────────
   const mainRange = useMemo((): [string, string] => {
     if (view === "analytics") return statsRange(stats.period, stats.offset, todayKey);
+    // Goals count by this week's steps, whichever day was last looked at.
+    if (view === "goals") {
+      const ws = startOfWeek(parseYmd(todayKey));
+      return [ymd(ws), ymd(addDays(ws, 6))];
+    }
     if (view === "month") {
       const g = monthGrid(cal.y, cal.m);
       return [ymd(g.start), ymd(g.end)];
@@ -521,6 +533,23 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
         }, tr("Restored “{title}”", { title: task.title }));
         notify(tr("Deleted “{title}”", { title: task.title }), { label: tr("Undo"), run: () => undoThis(u) });
       },
+      goal: (task, goalId) => {
+        const was = task.goalId ?? null;
+        if (was === goalId) return;
+        edit(task.id, { goalId });
+        remember(() => {
+          const t = latest.current.tasks[task.id];
+          if (!t || (t.goalId ?? null) !== goalId) return false;
+          edit(task.id, { goalId: was });
+          return true;
+        }, tr("Goal change undone"));
+      },
+      openGoal: (goalId) => {
+        setGoalFocus(goalId);
+        setSelectedId(null);
+        setFocusOn(false);
+        setView("goals");
+      },
       openComposer: (date) => {
         finishEdit();
         draft.current = { title: "", description: "" };
@@ -595,6 +624,65 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
     },
     [create, remove, remember, undoThis, notify, dayLabel],
   );
+  /** A new task at the top of its day, as everywhere a task is written above its list. */
+  const atTop = useCallback((date: string) => {
+    const first = sortTasks(
+      Object.values(latest.current.tasks).filter((t) => t.date === date && !t.done),
+      DEFAULT_SORT,
+    )[0];
+    return placeBetween(undefined, first);
+  }, []);
+  const { take, giveBack, dismiss, offer } = goalStore;
+  /** A step the AI suggested for a goal becomes a task on its day (today, if that day has passed). Undo takes it back. */
+  const addStep = useCallback(
+    (step: GoalStep) => {
+      const today = latest.current.todayKey;
+      const date = step.day < today ? today : step.day;
+      prepareFlip();
+      const id = create({ title: step.title, description: "", date, done: false, position: atTop(date), goalId: step.goalId }, step.id);
+      take(step);
+      pulseDayOnRender(date);
+      const u = remember(() => {
+        if (!latest.current.tasks[id]) return false;
+        prepareFlip();
+        takeBack(id);
+        giveBack(step);
+        return true;
+      }, tr("Step taken back"));
+      notify(date === today ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) }), { label: tr("Undo"), run: () => undoThis(u) });
+    },
+    [create, takeBack, take, giveBack, atTop, remember, undoThis, notify, dayLabel],
+  );
+  /** A suggested step waved away. */
+  const dismissStep = useCallback(
+    (step: GoalStep) => {
+      prepareFlip();
+      dismiss(step);
+      const u = remember(() => {
+        prepareFlip();
+        offer(step);
+        return true;
+      }, tr("Step brought back"));
+      notify(tr("Step dismissed"), { label: tr("Undo"), run: () => undoThis(u) });
+    },
+    [dismiss, offer, remember, undoThis, notify],
+  );
+  /** A step of the person's own, written on a goal's sheet: a task for today, tied to the goal. */
+  const newStep = useCallback(
+    (goal: Goal, title: string) => {
+      const date = latest.current.todayKey;
+      const id = create({ title, description: "", date, done: false, position: atTop(date), goalId: goal.id });
+      remember(() => !!latest.current.tasks[id] && (remove(id), true), trn(1, "Task removed", "{n} tasks removed"));
+    },
+    [create, remove, atTop, remember],
+  );
+  // What Today offers from the goals: the steps suggested for the open ones that have AI planning on.
+  const suggested = useMemo(() => {
+    if (!voice) return [];
+    const planned = new Set(goalStore.goals.filter((g) => g.ai && !g.reachedAt).map((g) => g.id));
+    return goalStore.steps.filter((s) => planned.has(s.goalId));
+  }, [goalStore.goals, goalStore.steps, voice]);
+
   const openVoice = useCallback(() => {
     // A task being written is kept (as a click elsewhere would keep it) before the screen takes over.
     if (latest.current.editing) actions.finishEdit();
@@ -786,7 +874,9 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       if (document.querySelector("[data-floating]")) return; // a menu or popover handles its own keys
       const l = latest.current;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      const views: Record<string, View> = { d: "day", w: "week", m: "month", a: "analytics" };
+      const views: Record<string, View> = { d: "day", w: "week", m: "month", g: "goals", a: "analytics" };
+      // Goals has keys of its own (the arrows go through the cards, Enter opens one): only the app-wide ones act there.
+      if (l.view === "goals" && !views[k] && k !== "/" && k !== "[" && k !== "?" && k !== ",") return;
       const table = l.view === "day" || l.view === "week";
       const i = l.selectedId ? l.visibleIds.indexOf(l.selectedId) : -1;
       const sel = l.selectedId ? l.tasks[l.selectedId] : undefined;
@@ -890,8 +980,8 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   });
 
   // ── Layout ──────────────────────────────────────────────────────────────────
-  const sync = { saving, waiting, trouble };
-  const tableState = { todayKey, selectedId, editing, composer, sort };
+  const sync = { saving: saving || goalStore.saving, waiting: waiting + goalStore.waiting, trouble: trouble ?? goalStore.trouble };
+  const tableState = { todayKey, goals: goalStore.goals, selectedId, editing, composer, sort };
   const dayTasks = byDate(selected);
   const openAccount = (button: HTMLElement) => setAccountMenu((a) => (a ? null : button));
   const goToday = () => {
@@ -959,6 +1049,9 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       onNext: () => setCal(({ y, m }) => monthOf(ymd(new Date(y, m + 1, 1)))),
       back: cal.y !== now.getFullYear() || cal.m !== now.getMonth() ? { label: tr("Back to this month"), onClick: goToday } : undefined,
     };
+  } else if (view === "goals") {
+    const open = goalStore.goals.filter((g) => !g.reachedAt).length;
+    head = { title: tr("Goals"), soft: open ? trn(open, "{n} active", "{n} active") : undefined };
   } else {
     const b = periodBounds(stats.period, stats.offset, todayKey);
     head = {
@@ -1091,6 +1184,34 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
                 onSpeak={speak}
                 tools={<SortButton sort={sort} onSort={setSort} />}
                 welcome={welcome}
+                suggested={suggested}
+                onAddStep={addStep}
+                onDismissStep={dismissStep}
+              />
+            )}
+            {view === "goals" && (
+              <GoalsView
+                goals={goalStore.goals}
+                steps={suggested}
+                tasks={tasks}
+                todayKey={todayKey}
+                ready={goalStore.ready}
+                loadError={goalStore.loadError}
+                planning={goalStore.planning}
+                ai={voice}
+                focus={goalFocus}
+                onFocused={() => setGoalFocus(null)}
+                scroller={scroller}
+                onCreate={goalStore.create}
+                onUpdate={goalStore.update}
+                onRemove={goalStore.remove}
+                onAddStep={addStep}
+                onNewStep={newStep}
+                onOpenTasks={() => {
+                  goToday();
+                  showView("day");
+                }}
+                onReload={goalStore.reload}
               />
             )}
             {view === "week" && <WeekView selected={selected} sections={sections} state={tableState} actions={actions} />}

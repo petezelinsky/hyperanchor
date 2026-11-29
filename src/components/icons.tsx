@@ -247,6 +247,14 @@ export const GoalIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** A calendar: pick a day. */
+export const CalendarIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="2.3" y="3.2" width="11.4" height="10.6" rx="2.2" />
+    <path d="M2.3 6.6h11.4M5.4 1.9v2.6M10.6 1.9v2.6" />
+  </Svg>
+);
+
 /** Timeline: three spans of time, one after another, as on a plan laid out along the days. */
 export const TimelineIcon = (p: IconProps) => (
   <Svg {...p}>

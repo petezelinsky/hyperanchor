@@ -4,16 +4,12 @@ import { m, tr } from "@/lib/i18n";
 import { Orb } from "./voice/Orb";
 
 /** The parts of the app that aren't open yet. They have no pages: the sidebar shows them, quiet, and says what's coming. */
-export type Soon = "timeline" | "goals" | "agent";
+export type Soon = "timeline" | "agent";
 
 export const SOON: Record<Soon, { title: string; line: string }> = {
   timeline: {
     title: m("Timeline"),
     line: m("Your whole life on one line. Look back at everything you’ve done and ahead at what’s coming: days, months and years at a glance."),
-  },
-  goals: {
-    title: m("Goals"),
-    line: m("Cards for what you want to reach. Set a goal, break it into steps, and each step becomes a task on its day."),
   },
   agent: {
     title: m("Agent"),
@@ -35,7 +31,7 @@ export function SoonCard({ soon, className = "" }: { soon: Soon; className?: str
   return (
     <div className={className}>
       <div aria-hidden="true" className="relative overflow-hidden rounded-[12px] bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)]">
-        {soon === "timeline" ? <LineOfLife /> : soon === "goals" ? <GoalCards /> : <AgentAtWork />}
+        {soon === "timeline" ? <LineOfLife /> : <AgentAtWork />}
       </div>
       <div className="mt-3.5 flex items-center gap-2 px-0.5">
         <span className="text-callout font-semibold text-ink">{tr(s.title)}</span>
@@ -96,44 +92,6 @@ function LineOfLife() {
       <text x="196" y="21.2" fontSize="8.5" fontWeight="600" fill="var(--surface)" textAnchor="middle" fontFamily="inherit">
         {tr("Today")}
       </text>
-    </svg>
-  );
-}
-
-/** Goals: a card with a goal on it, how far along it is, and its steps, two done and one to go; more cards behind it. */
-function GoalCards() {
-  return (
-    <svg viewBox="0 0 288 132" className={ART} fill="none">
-      {/* The cards behind. */}
-      <rect x="86" y="13" width="152" height="100" rx="12" fill="var(--surface)" stroke="var(--line)" transform="rotate(5 162 63)" />
-      <rect x="74" y="15" width="152" height="100" rx="12" fill="var(--surface)" stroke="var(--line-2)" transform="rotate(-3 150 65)" />
-      {/* The goal on top. */}
-      <rect x="64.5" y="16.5" width="159" height="103" rx="12" fill="var(--surface)" stroke="var(--line-2)" />
-      <path d="M82 31.5 87 36.500 82 41.500 77 36.500Z" stroke="var(--ink)" strokeWidth="1.2" strokeLinejoin="round" />
-      <rect x="95" y="33" width="74" height="7" rx="3.5" fill="var(--ink)" />
-      <text x="208" y="40" fontSize="8.5" fill="var(--ink-3)" textAnchor="end" fontFamily="inherit">
-        {tr("2 of 3")}
-      </text>
-      <rect x="78" y="50" width="131" height="4" rx="2" fill="var(--line)" />
-      <rect x="78" y="50" width="87" height="4" rx="2" fill="var(--ink)" />
-      {/* Its steps: each one a task. */}
-      {[0, 1, 2].map((i) => {
-        const y = 70 + i * 16;
-        const done = i < 2;
-        return (
-          <g key={i}>
-            {done ? (
-              <>
-                <rect x="78" y={y - 5} width="10" height="10" rx="3.2" fill="var(--ink)" />
-                <path d={`M80.6 ${y + 0.2} 82.400 ${y + 2} 85.600 ${y - 1.600}`} stroke="var(--surface)" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-              </>
-            ) : (
-              <rect x="78.6" y={y - 4.4} width="8.8" height="8.8" rx="2.8" stroke="var(--check-ring)" strokeWidth="1.2" />
-            )}
-            <rect x="95" y={y - 2.5} width={[72, 92, 58][i]} height="5" rx="2.5" fill={done ? "var(--ink-4)" : "var(--ink-3)"} />
-          </g>
-        );
-      })}
     </svg>
   );
 }

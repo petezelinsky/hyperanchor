@@ -6,7 +6,7 @@ import { tr } from "@/lib/i18n";
 import { useLang } from "../lang";
 import { AutoTextarea } from "../AutoTextarea";
 import { useDrag } from "../drag";
-import { ArrowRightIcon, CheckIcon, EllipsisIcon } from "../icons";
+import { ArrowRightIcon, CheckIcon, EllipsisIcon, GoalIcon } from "../icons";
 import { Checkbox, IconButton } from "../ui";
 import type { Field, TableActions } from "./types";
 
@@ -157,6 +157,7 @@ export const TaskRow = memo(function TaskRow({
   editingField,
   variant = "row",
   tomorrow,
+  goal,
   actions,
   onMenu,
 }: {
@@ -169,6 +170,8 @@ export const TaskRow = memo(function TaskRow({
   variant?: "row" | "card";
   /** The date a left swipe moves the task to. */
   tomorrow: string;
+  /** The name of the goal the task is a step of (lists show it at the end of the row; it leads to the goal). */
+  goal?: string;
   actions: TableActions;
   onMenu: (task: Task, anchor: DOMRect | { x: number; y: number }, trigger?: HTMLElement) => void;
 }) {
@@ -328,8 +331,24 @@ export const TaskRow = memo(function TaskRow({
         <div role="gridcell" className="col-start-1 row-start-1 flex h-[50px] items-center md:h-12">
           {checkbox}
         </div>
-        <div role="gridcell" className="col-start-2 row-start-1 min-w-0 py-[14px] pr-2 md:py-[13px]">
-          {title}
+        <div role="gridcell" className="col-start-2 row-start-1 flex min-w-0 items-start gap-2.5 py-[14px] pr-2 md:py-[13px]">
+          <div className="min-w-0 flex-1">{title}</div>
+          {goal && !editing && task.goalId && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                actions.openGoal(task.goalId!);
+              }}
+              aria-label={tr("Goal: {title}", { title: goal })}
+              data-tip={tr("Goal: {title}", { title: goal })}
+              className="tap relative flex h-[22px] flex-none items-center gap-1 text-caption text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink md:max-w-[190px]"
+            >
+              <GoalIcon size={12} className="flex-none" />
+              {/* Phones keep the row for the task's own words: the mark alone says it is a step of a goal. */}
+              <span className="truncate max-md:hidden">{goal}</span>
+            </button>
+          )}
         </div>
         <div role="gridcell" className="col-start-3 row-start-1 flex h-[50px] items-center justify-end md:h-12">
           {menu}

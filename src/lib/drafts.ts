@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Spend } from "./budget";
+import { failureOf, type AiFailure } from "./claude";
 import type { WeekStart } from "./dates";
 import type { TaskDraft } from "./types";
 import { DESCRIPTION_MAX, DRAFT_TEXT_MAX, isDate, TITLE_MAX } from "./validate";
@@ -23,7 +24,7 @@ const TASKS_MAX = 50;
 /** How many days of calendar the model is shown, so it never has to work out a weekday by itself. */
 const CALENDAR_DAYS = 28;
 
-export type DraftFailure = "not_configured" | "refused" | "busy" | "failed";
+export type DraftFailure = AiFailure;
 export class DraftError extends Error {
   constructor(readonly kind: DraftFailure) {
     super(kind);
@@ -155,20 +156,7 @@ export async function draftTasks(text: string, today: string, weekStart: WeekSta
       messages: [{ role: "user", content: `${calendarFor(today, weekStart)}\n\n<transcript>\n${text}\n</transcript>` }],
     });
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
-      console.error("Anthropic rejected the API key:", e.message);
-      throw new DraftError("not_configured");
-    }
-    if (e instanceof Anthropic.RateLimitError || e instanceof Anthropic.InternalServerError || e instanceof Anthropic.APIConnectionError) {
-      console.error("Anthropic is unavailable:", e.message);
-      throw new DraftError("busy");
-    }
-    if (e instanceof Anthropic.APIError) {
-      // Overloaded (529) and the like are worth another try; anything else is ours to fix.
-      console.error(`Anthropic error ${e.status}:`, e.message);
-      throw new DraftError(e.status && e.status >= 500 ? "busy" : "failed");
-    }
-    throw e;
+    throw new DraftError(failureOf(e));
   }
 
   // What it cost, for the logs and the person's Usage (never the words themselves).

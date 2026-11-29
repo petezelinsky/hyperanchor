@@ -7,7 +7,7 @@ const CONTACT_EMAIL = "privacy@hyperanchor.app";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" effective="November 14, 2026">
+    <LegalPage title="Privacy Policy" effective="November 29, 2026">
       <LegalSection n={1} title="Overview">
         <p>
           Hyperanchor (“we”, “us”) is a task planner. This policy explains what information we collect when you use Hyperanchor, how we use it
@@ -25,6 +25,13 @@ export default function PrivacyPage() {
           </li>
           <li>
             <Strong>Your tasks.</Strong> Task titles, notes, dates, order and completion status that you create in Hyperanchor.
+          </li>
+          <li>
+            <Strong>Your goals.</Strong> The goals you write in Hyperanchor: their names, notes and deadlines, and which of your tasks are
+            steps towards them. If you turn on “Plan with AI” for a goal, once a week its name, note and deadline and the titles of a few
+            of its steps (done lately, planned, or suggested before) are sent to our AI provider, which suggests a few next steps. We keep
+            those suggestions with the goal: older ones are cleared as new weeks are planned, and all of them when you delete the goal. One
+            becomes a task only when you add it. With “Plan with AI” off, nothing about a goal is sent to the AI provider.
           </li>
           <li>
             <Strong>What you say or type on the Speak screen.</Strong> While you speak, your browser records your voice; when you are done,
@@ -56,8 +63,11 @@ export default function PrivacyPage() {
       <LegalSection n={3} title="How we use it">
         <LegalList>
           <li>To sign you in and keep your account secure.</li>
-          <li>To store your tasks and show them on any device you use.</li>
-          <li>To turn what you say or type on the Speak screen into tasks, and to write the summary in Analytics when you ask for it.</li>
+          <li>To store your tasks and goals and show them on any device you use.</li>
+          <li>
+            To turn what you say or type on the Speak screen into tasks, to suggest steps for the goals you asked the AI to plan, and to
+            write the summary in Analytics when you ask for it.
+          </li>
           <li>To fix problems and keep the service running.</li>
           <li>To tell you about important changes to Hyperanchor or this policy.</li>
         </LegalList>
@@ -76,7 +86,7 @@ export default function PrivacyPage() {
         <p>
           We share data only with service providers that help us run Hyperanchor, such as hosting, database and authentication providers;
           OpenAI, whose speech-to-text model turns your recordings on the Speak screen into text; and Anthropic, whose Claude models sort
-          that text into tasks and write the summary in Analytics. They may use it only to provide those services to us. We may also disclose
+          that text into tasks, suggest steps for your goals and write the summary in Analytics. They may use it only to provide those services to us. We may also disclose
           information if required by law.
         </p>
       </LegalSection>
@@ -96,7 +106,7 @@ export default function PrivacyPage() {
       <LegalSection n={8} title="Your choices">
         <p>
           You can export all of your tasks as a CSV file in Settings on the web, and delete your account at any time in Settings, on the web or
-          in the iPhone app: your tasks, summaries and profile are deleted right away (copies in our providers’ backups expire within 30 days),
+          in the iPhone app: your tasks, goals, summaries and profile are deleted right away (copies in our providers’ backups expire within 30 days),
           you are signed out on every device and, if you use Sign in with Apple, Hyperanchor’s access to your Apple account is revoked. You can also ask us to access, export, correct or delete
           your data by contacting us, and revoke Hyperanchor’s access in your{" "}
           <a href="https://myaccount.google.com/permissions">Google account settings</a> or in your Apple account’s Sign in with Apple settings.

@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Spend } from "./budget";
+import { failureOf, type AiFailure } from "./claude";
 import type { Summary, SummaryPeriod } from "./summaries";
 import { isDate } from "./validate";
 
@@ -131,7 +132,7 @@ const SCHEMA = {
   additionalProperties: false,
 } as const;
 
-export type SummaryFailure = "not_configured" | "refused" | "busy" | "failed";
+export type SummaryFailure = AiFailure;
 export class SummaryError extends Error {
   constructor(readonly kind: SummaryFailure) {
     super(kind);
@@ -164,19 +165,7 @@ export async function writeSummary(input: SummaryInput, onUsage: (spend: Spend) 
       messages: [{ role: "user", content: `<data>\n${JSON.stringify(data)}\n</data>${lang ? `\n\nWrite the summary in ${LANGUAGE[lang]}. Quote task titles as they are.` : ""}` }],
     });
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
-      console.error("Anthropic rejected the API key:", e.message);
-      throw new SummaryError("not_configured");
-    }
-    if (e instanceof Anthropic.RateLimitError || e instanceof Anthropic.InternalServerError || e instanceof Anthropic.APIConnectionError) {
-      console.error("Anthropic is unavailable:", e.message);
-      throw new SummaryError("busy");
-    }
-    if (e instanceof Anthropic.APIError) {
-      console.error(`Anthropic error ${e.status}:`, e.message);
-      throw new SummaryError(e.status && e.status >= 500 ? "busy" : "failed");
-    }
-    throw e;
+    throw new SummaryError(failureOf(e));
   }
 
   // What it cost, for the logs and the day's allowance (never the data itself).

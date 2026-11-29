@@ -34,6 +34,7 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
         ["T", tr("Go to today")],
         ["← →", tr("Previous / next")],
         ["D W M", tr("Day, week, month")],
+        ["G", tr("Goals")],
         ["A", tr("Analytics")],
         ["[", tr("Show or hide the sidebar")],
         [`${mac ? "⌘" : "Ctrl"} Z`, tr("Undo the last action")],
@@ -59,6 +60,17 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
         ["→", tr("Later")],
         ["N", tr("Jot something down")],
         ["Esc", tr("Leave focus")],
+      ],
+    },
+    {
+      title: tr("In Goals"),
+      items: [
+        ["← →", tr("Go through the cards")],
+        ["↵", tr("Open a goal")],
+        ["↓", tr("What was done")],
+        ["N", tr("New goal")],
+        [`${mac ? "⌘" : "Ctrl"} ↵`, tr("Save")],
+        ["Esc", tr("Close")],
       ],
     },
   ];
@@ -359,9 +371,11 @@ function DeleteAccount() {
       setFailed(false);
       const res = await fetch("/api/account", { method: "DELETE" }).catch(() => null);
       if (!res?.ok) return setFailed(true);
-      // Nothing of the account stays in this browser either: changes waiting to be sent, and summaries kept here.
+      // Nothing of the account stays in this browser either: changes waiting to be sent (tasks, goals), and summaries
+      // kept here.
       try {
-        for (const key of Object.keys(localStorage)) if (key.startsWith("hyperanchor:outbox:") || key.startsWith("hyperanchor:summary:")) localStorage.removeItem(key);
+        const own = ["hyperanchor:outbox:", "hyperanchor:goals-outbox:", "hyperanchor:goals-plan:", "hyperanchor:summary:"];
+        for (const key of Object.keys(localStorage)) if (own.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
       } catch {}
       await signOutAction();
     });

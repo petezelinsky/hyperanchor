@@ -1,0 +1,1027 @@
+/*
+ * Goals. A deck of cards, and one sheet of paper that unfolds from the card in front: its cover; the page folded behind
+ * the right edge (the details); the one behind the bottom edge (what was done); and the corner behind both (what is
+ * next). Every color, radius, shadow, duration and curve is a design token; the --gl-* names say what each one is
+ * here, so a reached goal (its card inked through) swaps paper and ink in one place. Sizes are the card's own: it is
+ * one object, 300 × 424, scaled as a whole to fit the window.
+ */
+.gl,
+.gl-flow {
+  --gl-paper: var(--elevated);
+  --gl-paper-2: var(--canvas); /* the lower pages: quieter paper for what is looked up, not worked on */
+  --gl-ink: var(--ink);
+  --gl-ink-2: var(--ink-2);
+  --gl-ink-3: var(--ink-3);
+  --gl-ring: var(--line); /* the edge of the open sheet */
+  --gl-crease: var(--line); /* the fold between two pages */
+  --gl-soft: var(--surface-3);
+  --gl-well: var(--line); /* an empty week */
+  --gl-shade: 0.23; /* a turning page catches a little less light */
+}
+:root[data-theme="dark"] .gl,
+:root[data-theme="dark"] .gl-flow {
+  --gl-well: var(--line-2);
+  --gl-shade: 0.58;
+}
+.gl {
+  position: relative;
+  overflow: clip;
+}
+/* A reached goal: the card is inked through, the way its weeks were filled. */
+.gl-won {
+  --gl-paper: var(--ink);
+  --gl-ink: var(--surface);
+  --gl-ink-2: color-mix(in srgb, var(--surface) 74%, var(--ink));
+  --gl-ink-3: color-mix(in srgb, var(--surface) 60%, var(--ink));
+  --gl-ring: transparent;
+  --gl-crease: transparent;
+  --gl-soft: color-mix(in srgb, var(--surface) 10%, var(--ink));
+  --gl-well: color-mix(in srgb, var(--surface) 16%, var(--ink));
+}
+
+/* ── The deck: every card at once, spread out; the chosen one in front, the others a little behind ── */
+.gl-deck {
+  position: absolute;
+  left: 50%;
+  top: var(--gl-top, 0px);
+  width: 300px;
+  height: 424px;
+  margin-left: -150px;
+}
+.gl-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 300px;
+  height: 424px;
+  transform-origin: 50% 0;
+  border-radius: var(--radius-card);
+  background: var(--gl-paper);
+  box-shadow: var(--shadow-float);
+  transition:
+    transform var(--duration-fold) var(--ease-out),
+    opacity var(--duration-move) ease,
+    translate 450ms var(--ease-out),
+    scale var(--duration-fast) ease;
+  /* A card that has just arrived fades in where it lies. */
+  animation: gl-deal var(--duration-move) ease backwards;
+}
+@keyframes gl-deal {
+  from {
+    opacity: 0;
+  }
+}
+.gl-card.front:active {
+  scale: 0.985;
+}
+.gl-card.hold {
+  visibility: hidden;
+  transition: none;
+}
+.gl-card.leaving {
+  opacity: 0;
+  translate: 0 16px;
+  scale: 0.95;
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    translate 300ms var(--ease-in),
+    scale 300ms var(--ease-in);
+}
+@media (hover: hover) {
+  .gl-card.l:hover,
+  .gl-card.r:hover {
+    translate: 0 -8px;
+  }
+}
+/* While the sheet is open the other cards step aside. */
+.gl-open .gl-card.l,
+.gl-open .gl-card.r {
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--duration-fold) var(--ease-out),
+    opacity 140ms ease,
+    translate 320ms var(--ease-out),
+    scale var(--duration-fast) ease;
+}
+.gl-open .gl-card.l {
+  translate: -28px 0;
+}
+.gl-open .gl-card.r {
+  translate: 28px 0;
+}
+.gl-closing .gl-card.l,
+.gl-closing .gl-card.r {
+  transition:
+    transform var(--duration-fold) var(--ease-out),
+    opacity 300ms ease 200ms,
+    translate 420ms var(--ease-out) 120ms,
+    scale var(--duration-fast) ease;
+}
+/* The whole card opens its goal; the weeks at its foot open what was done. Both are plain buttons over the face. */
+.gl-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.gl-hit:focus-visible {
+  outline-offset: 3px;
+}
+/* Ink rising through a card as its goal is reached (and draining when it is opened again). */
+.gl-wash {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: var(--radius-card);
+  background: var(--gl-paper);
+  pointer-events: none;
+  clip-path: inset(100% 0 0 0 round var(--radius-card));
+}
+.gl-wash.full {
+  clip-path: inset(0 0 0 0 round var(--radius-card));
+}
+.gl-wash.rise {
+  clip-path: inset(0 0 0 0 round var(--radius-card));
+  transition: clip-path 1050ms cubic-bezier(0.22, 0.7, 0.2, 1);
+}
+.gl-wash.drain {
+  clip-path: inset(100% 0 0 0 round var(--radius-card));
+  transition: clip-path 800ms cubic-bezier(0.45, 0, 0.2, 1);
+}
+
+/* ── A face: the goal, why, and its weeks ── */
+.gl-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 24px 20px 26px;
+  color: var(--gl-ink);
+}
+.gl-meta {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--gl-ink-2);
+  white-space: nowrap;
+}
+.gl-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.gl-won .gl-kind {
+  color: var(--gl-ink);
+}
+.gl-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 11px;
+  min-height: 0;
+  margin-top: 20px;
+  overflow: hidden;
+}
+.gl-t {
+  flex: none;
+  margin: 0;
+  font-weight: 300;
+  letter-spacing: -0.03em;
+  color: var(--gl-ink);
+  overflow-wrap: anywhere;
+}
+.gl-t.ph {
+  color: var(--gl-ink-3);
+}
+.gl-t.small {
+  font-weight: 400;
+}
+textarea.gl-t {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+}
+textarea.gl-t::placeholder {
+  color: var(--gl-ink-3);
+  opacity: 1;
+}
+.gl-d {
+  flex: none;
+  margin: 0;
+  color: var(--gl-ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gl-d:empty {
+  display: none;
+}
+/* Its weeks: a square a week, filled from the middle as the week's steps get done; full at three. */
+.gl-weeks {
+  position: relative;
+  z-index: 2;
+  display: block;
+  flex: none;
+  width: calc(100% + 16px);
+  margin: 14px -8px 0;
+  padding: 8px 8px 6px;
+  border-radius: var(--radius-lg);
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
+}
+@media (hover: hover) {
+  .gl-weeks:hover {
+    background: var(--gl-soft);
+  }
+}
+.gl-weeks:disabled {
+  cursor: default;
+  background: none;
+}
+.gl-sq {
+  display: flex;
+  gap: 4px;
+}
+.gl-sq i {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  background: var(--gl-well);
+}
+.gl-sq i::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--f, 0) * 100%);
+  height: calc(var(--f, 0) * 100%);
+  border-radius: calc(1.5px + var(--f, 0) * 3.5px);
+  background: var(--gl-ink);
+  translate: -50% -50%;
+  transition:
+    width var(--duration-data) var(--ease-out),
+    height var(--duration-data) var(--ease-out),
+    border-radius var(--duration-data) var(--ease-out);
+}
+.gl-sq i.now::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 7.5px;
+  box-shadow: 0 0 0 1.25px var(--gl-ink);
+}
+.gl-cap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--gl-ink-2);
+}
+.gl-cap b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--gl-ink);
+}
+.gl-aim {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  color: var(--gl-ink);
+}
+.gl-chev {
+  display: inline-flex;
+  flex: none;
+  color: var(--gl-ink-3);
+  transition: transform 400ms var(--ease-out);
+}
+.gl-sheet.D .gl-chev {
+  transform: rotate(180deg);
+}
+
+/* ── The sheet: where it lies, how its halves unfold ── */
+.gl-sheet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 100;
+  width: 300px;
+  height: 424px;
+  transform-origin: 0 0;
+  visibility: hidden;
+  perspective: 2000px;
+  perspective-origin: 300px 212px;
+}
+.gl-sheet.live {
+  visibility: visible;
+}
+.gl-sheet.move {
+  transition: transform var(--duration-turn) var(--ease-out);
+}
+.gl-sheet.back {
+  transition: transform var(--duration-fold) var(--ease-fold);
+}
+.gl-sheet.back.late {
+  transition: transform 600ms var(--ease-fold);
+}
+/*
+ * The shadow under each panel is a twin of it that turns with it. Twins reach 20px under their neighbours (as far as
+ * the shadow is drawn in from its box), so where two panels meet there is one shadow and no notch. The soft shadow has
+ * no hairline of its own (two would show where twins overlap): the open sheet's edge is drawn by its pages. Only the
+ * cover's twin, while the sheet lies on its card, wears the card's own shadow, hairline and all.
+ */
+.gl-tw {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  box-shadow: var(--shadow-fold);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.gl-tw.tc {
+  box-shadow: var(--shadow-float);
+}
+.gl-sheet.open .gl-tw.tc {
+  /* (A clear hairline first, so the card's shadow turns into this one layer for layer.) */
+  box-shadow:
+    0 0 0 1px transparent,
+    var(--shadow-fold);
+}
+.gl-tw.tc {
+  left: 0;
+  top: 0;
+  width: 300px;
+  height: 424px;
+  border-radius: var(--radius-card);
+  transition:
+    box-shadow 450ms ease,
+    border-radius 120ms ease 240ms;
+}
+.gl-sheet.R .gl-tw.tc {
+  width: 320px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  transition: box-shadow var(--duration-fold) ease;
+}
+.gl-sheet.D .gl-tw.tc {
+  height: 444px;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+  transition: box-shadow var(--duration-fold) ease;
+}
+.gl-tw.tr {
+  left: 280px;
+  top: 0;
+  width: 320px;
+  height: 424px;
+  border-radius: 0 var(--radius-card) var(--radius-card) 0;
+  transform-origin: 20px 50%;
+  transform: rotateY(180deg);
+  transition:
+    transform var(--duration-fold) var(--ease-fold) var(--gl-rdelay, 0s),
+    box-shadow 450ms ease;
+}
+.gl-sheet.R .gl-tw.tr {
+  transform: rotateY(0deg);
+  transition:
+    transform var(--duration-turn) var(--ease-turn),
+    box-shadow var(--duration-fold) ease;
+}
+.gl-sheet.R.D .gl-tw.tr {
+  height: 444px;
+  border-bottom-right-radius: 0;
+}
+.gl-tw.td {
+  left: 0;
+  top: 404px;
+  width: 300px;
+  height: 444px;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  transform-origin: 50% 20px;
+  transform: rotateX(-180deg);
+  transition:
+    transform var(--duration-fold) var(--ease-fold),
+    box-shadow 450ms ease;
+}
+.gl-sheet.D .gl-tw.td {
+  transform: rotateX(0deg);
+  transition:
+    transform var(--duration-turn) var(--ease-turn),
+    box-shadow var(--duration-fold) ease;
+}
+.gl-sheet.R.D .gl-tw.td {
+  width: 320px;
+  border-bottom-right-radius: 0;
+}
+.gl-tw.tn {
+  left: 280px;
+  top: 404px;
+  width: 320px;
+  height: 444px;
+  border-radius: 0 0 var(--radius-card) 0;
+}
+/* The corner page hangs on whichever edge was unfolded last: the bottom one (hx) or the right one (hy). */
+.gl-tw.tn.hx {
+  transform-origin: 50% 20px;
+  transform: rotateX(-180deg);
+  transition:
+    transform var(--duration-fold) var(--ease-fold),
+    box-shadow 450ms ease;
+}
+.gl-tw.tn.hy {
+  transform-origin: 20px 50%;
+  transform: rotateY(180deg);
+  transition:
+    transform var(--duration-fold) var(--ease-fold),
+    box-shadow 450ms ease;
+}
+.gl-sheet.R.D .gl-tw.tn.hx {
+  transform: rotateX(0deg);
+  transition:
+    transform var(--duration-turn) var(--ease-turn),
+    box-shadow var(--duration-fold) ease;
+}
+.gl-sheet.R.D .gl-tw.tn.hy {
+  transform: rotateY(0deg);
+  transition:
+    transform var(--duration-turn) var(--ease-turn),
+    box-shadow var(--duration-fold) ease;
+}
+.gl-cover {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  width: 300px;
+  height: 424px;
+  border-radius: var(--radius-card);
+  background: var(--gl-paper);
+  /* Its edge: none while it lies on the card (the card's shadow has one), drawn once the sheet is open. */
+  box-shadow:
+    inset 1px 0 0 var(--gl-out, transparent),
+    inset 0 1px 0 var(--gl-out, transparent),
+    inset -1px 0 0 var(--gl-edge-r, var(--gl-out, transparent)),
+    inset 0 -1px 0 var(--gl-edge-b, var(--gl-out, transparent));
+  transition:
+    box-shadow 450ms ease,
+    border-radius 120ms ease 240ms;
+}
+.gl-sheet.open .gl-cover {
+  --gl-out: var(--gl-ring);
+}
+.gl-sheet.R .gl-cover {
+  --gl-edge-r: var(--gl-crease);
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  transition:
+    box-shadow 450ms ease,
+    border-radius 80ms ease 30ms;
+}
+.gl-sheet.D .gl-cover {
+  --gl-edge-b: var(--gl-crease);
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+  transition:
+    box-shadow 450ms ease,
+    border-radius 80ms ease 30ms;
+}
+.gl-sheet.D:not(.R) .gl-cover {
+  cursor: pointer;
+}
+.gl-page {
+  position: absolute;
+  width: 300px;
+  height: 424px;
+  background: var(--gl-paper);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  pointer-events: none;
+}
+.gl-right {
+  left: 300px;
+  top: 0;
+  z-index: 3;
+  border-radius: 0 var(--radius-card) var(--radius-card) 0;
+  box-shadow:
+    inset 0 1px 0 var(--gl-ring),
+    inset -1px 0 0 var(--gl-ring),
+    inset 0 -1px 0 var(--gl-edge-b, var(--gl-ring));
+  transform-origin: 0 50%;
+  transform: rotateY(180deg);
+  transition:
+    transform var(--duration-fold) var(--ease-fold) var(--gl-rdelay, 0s),
+    border-radius 120ms ease 240ms;
+}
+.gl-sheet.R .gl-right {
+  transform: rotateY(0deg);
+  pointer-events: auto;
+  transition:
+    transform var(--duration-turn) var(--ease-turn),
+    border-radius 80ms ease 50ms;
+}
+.gl-sheet.R.D .gl-right {
+  --gl-edge-b: var(--gl-crease);
+  border-bottom-right-radius: 0;
+}
+.gl-down {
+  left: 0;
+  top: 424px;
+  z-index: 2;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  box-shadow:
+    inset 1px 0 0 var(--gl-ring),
+    inset 0 -1px 0 var(--gl-ring),
+    inset -1px 0 0 var(--gl-edge-r, var(--gl-ring));
+  transform-origin: 50% 0;
+  transform: rotateX(-180deg);
+  transition:
+    transform var(--duration-fold) var(--ease-fold),
+    border-radius 120ms ease 240ms;
+}
+.gl-sheet.D .gl-down {
+  transform: rotateX(0deg);
+  pointer-events: auto;
+  transition:
+    transform var(--duration-turn) var(--ease-turn),
+    border-radius 80ms ease 50ms;
+}
+.gl-sheet.R.D .gl-down {
+  --gl-edge-r: var(--gl-crease);
+  border-bottom-right-radius: 0;
+}
+.gl-next {
+  left: 300px;
+  top: 424px;
+  z-index: 1;
+  border-radius: 0 0 var(--radius-card) 0;
+  box-shadow:
+    inset -1px 0 0 var(--gl-ring),
+    inset 0 -1px 0 var(--gl-ring);
+}
+.gl-down,
+.gl-next {
+  background: var(--gl-paper-2);
+}
+.gl-next.hx {
+  transform-origin: 50% 0;
+  transform: rotateX(-180deg);
+  transition: transform var(--duration-fold) var(--ease-fold);
+}
+.gl-next.hy {
+  transform-origin: 0 50%;
+  transform: rotateY(180deg);
+  transition: transform var(--duration-fold) var(--ease-fold);
+}
+.gl-sheet.R.D .gl-next.hx {
+  transform: rotateX(0deg);
+  pointer-events: auto;
+  transition: transform var(--duration-turn) var(--ease-turn);
+}
+.gl-sheet.R.D .gl-next.hy {
+  transform: rotateY(0deg);
+  pointer-events: auto;
+  transition: transform var(--duration-turn) var(--ease-turn);
+}
+/* The corner page changing the edge it hangs on: for that one frame it doesn't move. */
+.gl-sheet.still .gl-next,
+.gl-sheet.still .gl-tw.tn {
+  transition: none !important;
+}
+/* A turning page catches a little less light, and none of it shows once the page lies flat. */
+.gl-page::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--scrim);
+  opacity: var(--gl-shade);
+  pointer-events: none;
+  transition: opacity 450ms var(--ease-fold);
+}
+.gl-right::after {
+  transition: opacity 450ms var(--ease-fold) var(--gl-rdelay, 0s);
+}
+.gl-sheet.R .gl-right::after,
+.gl-sheet.D .gl-down::after,
+.gl-sheet.R.D .gl-next::after {
+  opacity: 0;
+  transition: opacity 420ms var(--ease-turn) 20ms;
+}
+/* The pull tab where the open halves meet: unfolds the other one. */
+.gl-tab {
+  position: absolute;
+  left: 286px;
+  top: 410px;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--elevated);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-float);
+  cursor: pointer;
+  opacity: 0;
+  scale: 0.8;
+  pointer-events: none;
+  transition:
+    opacity 140ms ease,
+    scale 140ms ease,
+    color 150ms ease;
+}
+.gl-tab:hover {
+  color: var(--ink);
+}
+.gl-sheet.open.R:not(.D):not(.nog) .gl-tab,
+.gl-sheet.open.D:not(.R) .gl-tab {
+  opacity: 1;
+  scale: 1;
+  pointer-events: auto;
+  transition:
+    opacity var(--duration-base) ease 420ms,
+    scale 320ms var(--ease-out) 420ms,
+    color 150ms ease;
+}
+.gl-sheet.D:not(.R) .gl-tab svg {
+  rotate: -90deg;
+}
+.gl-sheet:not(.R) textarea.gl-t {
+  pointer-events: none;
+}
+
+/* ── Inside the pages: their content arrives in turn once the page lies open, and leaves at once ── */
+.gl-pin {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 22px 22px 26px;
+  color: var(--ink);
+}
+.gl-in {
+  --in: 200ms;
+  opacity: 0;
+  translate: 0 6px;
+  transition:
+    opacity 80ms ease,
+    translate 80ms ease;
+}
+.gl-in:nth-child(2) {
+  --in: 240ms;
+}
+.gl-in:nth-child(3) {
+  --in: 280ms;
+}
+.gl-in:nth-child(4) {
+  --in: 320ms;
+}
+.gl-in:nth-child(5) {
+  --in: 360ms;
+}
+.gl-in:nth-child(6) {
+  --in: 400ms;
+}
+.gl-down .gl-in,
+.gl-next .gl-in {
+  --in2: 80ms;
+}
+.gl-sheet.R .gl-right .gl-in,
+.gl-sheet.D .gl-down .gl-in,
+.gl-sheet.R.D .gl-next .gl-in,
+.gl-flow .gl-in {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 300ms ease calc(var(--in) + var(--in2, 0ms)),
+    translate 440ms var(--ease-out) calc(var(--in) + var(--in2, 0ms));
+}
+.gl-flow .gl-in {
+  transition: none;
+}
+/* By when: a slider with a few soft stops. */
+.gl-range {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 22px;
+  margin: 4px 0 0;
+  background: transparent;
+  cursor: pointer;
+  transition: opacity var(--duration-base) ease;
+}
+.gl-range::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line-2);
+}
+.gl-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: var(--elevated);
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    var(--shadow-lift);
+  transition: transform var(--duration-fast) ease;
+}
+.gl-range:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+.gl-range::-moz-range-track {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line-2);
+}
+.gl-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--elevated);
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+.gl-range.exact {
+  opacity: 0.45;
+}
+.gl-ticks {
+  display: flex;
+  justify-content: space-between;
+  height: 4px;
+  margin: -13px 7px 0;
+  pointer-events: none;
+}
+.gl-ticks i {
+  display: block;
+  width: 2px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--line-2);
+}
+/* Save sits in the corner; the question about deleting takes its place. */
+.gl-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gl-fs {
+  grid-area: 1 / 1;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 34px;
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 3px;
+  transition:
+    opacity 150ms ease,
+    translate 150ms ease,
+    visibility 0s linear 150ms;
+}
+.gl-fs.ask {
+  gap: 12px;
+}
+.gl-fs.on {
+  opacity: 1;
+  visibility: visible;
+  translate: 0 0;
+  transition:
+    opacity 220ms ease 40ms,
+    translate 300ms var(--ease-out) 40ms,
+    visibility 0s;
+}
+.gl-ai input:checked + .gl-box {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.gl-ai input:focus-visible + .gl-box {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.gl-box path {
+  stroke-dasharray: 12;
+  stroke-dashoffset: 12;
+  transition: stroke-dashoffset 220ms var(--ease-out) 40ms;
+}
+.gl-ai input:checked + .gl-box path {
+  stroke-dashoffset: 0;
+}
+.gl-ai input:checked ~ .gl-ait {
+  color: var(--ink);
+}
+/* What was done: a column a week, a block a step. */
+.gl-cols {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+}
+.gl-col {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column-reverse;
+  gap: 3px;
+  width: 16px;
+  height: 100%;
+}
+.gl-col::before {
+  content: "";
+  position: absolute;
+  inset: -4px -2.5px;
+}
+.gl-col i {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 9px;
+  border-radius: 2.5px;
+  background: var(--ink-3);
+  scale: 1 0;
+  transform-origin: 50% 100%;
+}
+.gl-col.now i {
+  background: var(--ink);
+}
+.gl-col.empty::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  bottom: 0;
+  left: 3px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line-2);
+}
+@media (hover: hover) {
+  .gl-cols:hover .gl-col:not(:hover) i {
+    opacity: 0.4;
+  }
+  .gl-cols:hover .gl-col:hover i {
+    background: var(--ink);
+  }
+}
+.gl-sheet.D .gl-col i,
+.gl-flow .gl-col i {
+  scale: 1 1;
+  transition:
+    opacity 150ms ease,
+    scale 300ms var(--ease-out) calc(300ms + var(--c) * 22ms + var(--r) * 18ms);
+}
+.gl-row {
+  opacity: 0;
+  translate: 0 4px;
+  transition:
+    opacity 80ms ease,
+    translate 80ms ease;
+}
+.gl-sheet.D .gl-row,
+.gl-flow .gl-row {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 260ms ease calc(360ms + var(--i) * 24ms),
+    translate 360ms var(--ease-out) calc(360ms + var(--i) * 24ms);
+}
+.gl-flow .gl-row,
+.gl-flow .gl-col i {
+  transition: none;
+}
+/* What is next: this week, day by day. */
+.gl-day i {
+  position: relative;
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 6.5px;
+  background: var(--line-2);
+  transition:
+    background-color var(--duration-move) ease,
+    box-shadow var(--duration-move) ease;
+}
+.gl-day.done i {
+  background: var(--ink);
+}
+.gl-day.plan i {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--ink-2);
+}
+.gl-day.sug i {
+  background: none;
+  outline: 1.25px dashed var(--ink-3);
+  outline-offset: -1.25px;
+}
+.gl-day.today i::after {
+  content: "";
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.gl-sheet.R.D .gl-day i {
+  animation: gl-pop var(--duration-fold) var(--ease-out) both;
+  animation-delay: calc(420ms + var(--d) * 30ms);
+}
+@keyframes gl-pop {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+/* The + on a suggested step turns into a tick as the step lands in Tasks. */
+.gl-plus > span {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  transition:
+    opacity 180ms ease,
+    rotate 300ms var(--ease-out),
+    scale 300ms var(--ease-out);
+}
+.gl-plus .b {
+  opacity: 0;
+  scale: 0.6;
+}
+.gl-plus.added .a {
+  opacity: 0;
+  rotate: 90deg;
+  scale: 0.6;
+}
+.gl-plus.added .b {
+  opacity: 1;
+  scale: 1;
+}
+
+/* ── Phones: the cards side by side, one to a screen; a goal opens as a page of its own ── */
+.gl-rail {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.gl-rail::-webkit-scrollbar {
+  display: none;
+}
+.gl-slot {
+  position: relative;
+  flex: none;
+  scroll-snap-align: center;
+}
+.gl-slot .gl-card {
+  transform-origin: 0 0;
+  transition: scale var(--duration-fast) ease;
+}
+.gl-slot .gl-card:active {
+  scale: 0.985;
+}
+.gl-flow .gl-face {
+  position: relative;
+  inset: auto;
+}
+.gl-flow .gl-body {
+  flex: none;
+  overflow: visible;
+}
+
+/* With reduced motion nothing turns or travels, and nothing waits its turn either. */
+@media (prefers-reduced-motion: reduce) {
+  .gl *,
+  .gl *::before,
+  .gl *::after,
+  .gl-flow *,
+  .gl-flow *::before,
+  .gl-flow *::after {
+    transition-delay: 0s !important;
+    animation-delay: 0s !important;
+  }
+}

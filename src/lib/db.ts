@@ -80,6 +80,43 @@ begin
     );
     alter table maintenance enable row level security;
   end if;
+  -- Goals, the steps the AI suggests for them, and the link from a task to its goal.
+  if to_regclass('goals') is null then
+    create table if not exists goals (
+      id           uuid primary key,
+      user_id      text not null,
+      title        text not null check (char_length(title) between 1 and 140),
+      description  text not null default '' check (char_length(description) <= 500),
+      due          date,
+      due_kind     text check (due_kind in ('day', 'month', 'year')),
+      ai           boolean not null default false,
+      planned_week date,
+      reached_at   timestamptz,
+      created_at   timestamptz not null default now(),
+      updated_at   timestamptz not null default now()
+    );
+    create index if not exists goals_user_idx on goals (user_id, created_at);
+    alter table goals enable row level security;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'tasks' and column_name = 'goal_id') then
+    alter table tasks add column if not exists goal_id uuid;
+    create index if not exists tasks_goal_idx on tasks (user_id, goal_id) where goal_id is not null;
+  end if;
+  if to_regclass('goal_steps') is null then
+    create table if not exists goal_steps (
+      id         uuid primary key,
+      user_id    text not null,
+      goal_id    uuid not null,
+      title      text not null check (char_length(title) between 1 and 200),
+      day        date not null,
+      minutes    integer not null default 0,
+      state      text not null default 'new' check (state in ('new', 'added', 'dismissed')),
+      task_id    uuid,
+      created_at timestamptz not null default now()
+    );
+    create index if not exists goal_steps_user_idx on goal_steps (user_id, day);
+    alter table goal_steps enable row level security;
+  end if;
   -- Nov 14, 2026, with the allowance going up to 15,000: everyone's tokens for the day start again from zero.
   if not exists (select 1 from maintenance where key = 'ai-usage-reset-2026-11-14') then
     insert into maintenance (key) values ('ai-usage-reset-2026-11-14') on conflict (key) do nothing;

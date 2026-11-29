@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { dayDiff, dayName, formatMedium, parseYmd, relativeDay, yearAfter } from "@/lib/dates";
-import type { Task } from "@/lib/types";
+import type { Goal, GoalStep, Task } from "@/lib/types";
 import { tr, trn } from "@/lib/i18n";
-import { ArrowRightIcon, TrashIcon } from "./icons";
+import { ArrowRightIcon, GoalIcon, PlusIcon, SparkIcon, TrashIcon, XIcon } from "./icons";
 import { CARD } from "./table/TaskRow";
 import { FoldRow, NewTaskRow, TaskTable } from "./table/TaskTable";
 import type { Section, TableActions, TableState } from "./table/types";
@@ -40,6 +40,9 @@ export function DayView({
   onSpeak,
   tools,
   welcome,
+  suggested,
+  onAddStep,
+  onDismissStep,
 }: {
   selected: string;
   section: Section;
@@ -56,6 +59,10 @@ export function DayView({
   /** Quiet controls of the list (the order of tasks), at the end of the "New task" line. */
   tools?: React.ReactNode;
   welcome: Welcome;
+  /** The steps the AI suggests for goals this week, still on offer. */
+  suggested: GoalStep[];
+  onAddStep: (step: GoalStep) => void;
+  onDismissStep: (step: GoalStep) => void;
 }) {
   const { todayKey } = state;
   const d = parseYmd(selected);
@@ -64,8 +71,11 @@ export function DayView({
   const past = selected < todayKey;
   const isToday = selected === todayKey;
 
+  // Today offers every step still suggested this week (ones meant for days gone by too); a day ahead, its own.
+  const offered = isToday ? suggested : suggested.filter((s) => s.day === selected);
+
   // A day with nothing on it (and nothing left over from earlier days): the way to add stands in the middle of the page.
-  if (!welcome && !all.length && !(isToday && carried.length) && state.composer?.date !== selected)
+  if (!welcome && !all.length && !(isToday && carried.length) && !offered.length && state.composer?.date !== selected)
     return <EmptyDay date={selected} todayKey={todayKey} onAdd={() => actions.openComposer(selected)} onSpeak={onSpeak} />;
 
   return (
@@ -87,7 +97,12 @@ export function DayView({
           tools={tools}
           completedOpen={completedOpen}
           onCompletedOpen={onCompletedOpen}
-          between={isToday && carried.length > 0 && <Carried tasks={carried} todayKey={todayKey} actions={actions} onMoveAll={() => onMoveToToday(carried)} />}
+          between={
+            <>
+              {offered.length > 0 && <FromGoals steps={offered} goals={state.goals} todayKey={todayKey} actions={actions} onAdd={onAddStep} onDismiss={onDismissStep} />}
+              {isToday && carried.length > 0 && <Carried tasks={carried} todayKey={todayKey} actions={actions} onMoveAll={() => onMoveToToday(carried)} />}
+            </>
+          }
           cleared={
             <p className="flex h-12 items-center pl-[42px] text-body text-ink-3">
               {all.length
@@ -209,6 +224,96 @@ function Carried({ tasks, todayKey, actions, onMoveAll }: { tasks: Task[]; today
               {tr("Show {n} more", { n: Math.min(MORE, n - limit) })}
             </button>
           )}
+        </div>
+      </Accordion>
+    </div>
+  );
+}
+
+/**
+ * What the goals suggest: the steps the AI wrote for the goals with "Plan with AI" on, as dashed rows (not tasks yet).
+ * Add makes one a task on its day; × waves it away. Each names its goal, which leads to the goal's card.
+ */
+function FromGoals({
+  steps,
+  goals,
+  todayKey,
+  actions,
+  onAdd,
+  onDismiss,
+}: {
+  steps: GoalStep[];
+  goals: Goal[];
+  todayKey: string;
+  actions: TableActions;
+  onAdd: (step: GoalStep) => void;
+  onDismiss: (step: GoalStep) => void;
+}) {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem("hyperanchor:from-goals") !== "hidden";
+    } catch {
+      return true;
+    }
+  });
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem("hyperanchor:from-goals", open ? "hidden" : "shown");
+    } catch {}
+  };
+  const when = (s: GoalStep) => {
+    const length = tr("{n} min", { n: s.minutes });
+    // A step meant for a day gone by is for today now.
+    return s.day <= todayKey ? length : `${relativeDay(s.day, todayKey) ?? dayName(parseYmd(s.day))} · ${length}`;
+  };
+  return (
+    <div>
+      <FoldRow label={tr("From your goals")} count={steps.length} open={open} onToggle={toggle} />
+      <Accordion open={open}>
+        <div className="px-3 pt-1 pb-3 md:px-0">
+          <ul className="flex flex-col gap-1.5">
+            {steps.map((s) => {
+              const goal = goals.find((g) => g.id === s.goalId);
+              return (
+                <li key={s.id} data-flip={s.id} className="flex min-h-[50px] items-center rounded-[10px] py-1.5 pr-1.5 pl-3 outline-1 -outline-offset-1 outline-line-2 outline-dashed transition-colors duration-(--duration-fast) pointer-fine:hover:bg-surface-2 md:min-h-12">
+                  <span className="flex w-[30px] flex-none text-ink-3">
+                    <SparkIcon size={15} />
+                  </span>
+                  <span className="min-w-0 flex-1 pr-2">
+                    <span dir="auto" className="block truncate text-[16px] leading-[22px] text-ink-2 md:text-callout">
+                      {s.title}
+                    </span>
+                    <span className="flex min-w-0 items-center gap-2 text-caption text-ink-3">
+                      <span className="flex-none">{when(s)}</span>
+                      {goal && (
+                        <button
+                          type="button"
+                          onClick={() => actions.openGoal(goal.id)}
+                          aria-label={tr("Goal: {title}", { title: goal.title })}
+                          className="tap relative flex min-w-0 items-center gap-1 transition-colors duration-(--duration-fast) hover:text-ink"
+                        >
+                          <GoalIcon size={12} className="flex-none" />
+                          <span className="truncate">{goal.title}</span>
+                        </button>
+                      )}
+                    </span>
+                  </span>
+                  <Button size="sm" onClick={() => onAdd(s)} aria-label={tr("Add “{title}” to Tasks", { title: s.title })} className="gap-1 pr-2.5 pl-2">
+                    <PlusIcon size={12} />
+                    {tr("Add")}
+                  </Button>
+                  <IconButton label={tr("Not now")} size="sm" onClick={() => onDismiss(s)} className="ml-0.5">
+                    <XIcon size={14} />
+                  </IconButton>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 flex items-center gap-1.5 pl-3 text-caption text-ink-3">
+            <SparkIcon size={12} className="flex-none" />
+            {tr("Suggested for goals with “Plan with AI” on. Add what fits your day.")}
+          </p>
         </div>
       </Accordion>
     </div>
