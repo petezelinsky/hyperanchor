@@ -6,10 +6,11 @@ Home (Day · Week · Month), Progress, Goals и Agent (пока «Soon»), ре�
 
 ## Запуск
 
-Xcode лежит в `~/Downloads/Xcode.app`, поэтому команды — с `DEVELOPER_DIR`:
+Xcode установлен в `/Applications` и выбран через `xcode-select`, поэтому команды — без префиксов. Шейдеру страницы
+Progress (`LiquidLens.metal`) нужен Metal Toolchain: один раз после установки Xcode —
+`xcodebuild -downloadComponent MetalToolchain`.
 
 ```bash
-export DEVELOPER_DIR=~/Downloads/Xcode.app/Contents/Developer
 open ios/Hyperanchor.xcodeproj                      # или из командной строки:
 xcodebuild -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -destination 'platform=iOS Simulator,name=iPhone 17' build
 xcodebuild -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -destination 'platform=iOS Simulator,name=iPhone 17' test

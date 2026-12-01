@@ -27,11 +27,11 @@ npm run typecheck && npm run build        # web
 npm run tokens                            # regenerate design tokens for web + iOS
 ```
 
-Xcode lives at `~/Downloads/Xcode.app` (the system `xcode-select` points at the Command Line Tools), so prefix
-Xcode commands with `DEVELOPER_DIR`:
+Xcode is installed in `/Applications` and selected with `xcode-select`, so Xcode commands need no prefix. The
+Progress page's shader (`LiquidLens.metal`) needs Xcode's Metal Toolchain: after installing Xcode, run
+`xcodebuild -downloadComponent MetalToolchain` once.
 
 ```bash
-export DEVELOPER_DIR=~/Downloads/Xcode.app/Contents/Developer
 xcodebuild -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -destination 'platform=iOS Simulator,name=iPhone 17' build
 xcodebuild -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
