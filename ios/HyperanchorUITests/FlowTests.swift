@@ -36,6 +36,12 @@ final class FlowTests: XCTestCase {
 
     private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
+    /// Nothing is written in the field. An empty field reads as its prompt up to iOS 27.1 and as "" from iOS 27.2.
+    private func assertEmpty(_ field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let written = field.value as? String
+        XCTAssertTrue(written == "" || written == "New task", "The field still holds “\(written ?? "nothing readable")”", file: file, line: line)
+    }
+
     /// iPad lists the pages in the sidebar; iPhone in the side panel the burger opens.
     private func page(_ name: String) -> XCUIElement {
         let row = button("page.\(name)")
@@ -250,12 +256,12 @@ final class FlowTests: XCTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
         app.typeText("\n")
         waitFor(button("Mark “Buy oat milk” as done"))
-        XCTAssertEqual(field.value as? String, "New task")
+        assertEmpty(field)
         // Typed faster than the page keeps up: each Return still ends its own task.
         app.typeText("Second\nThird\n")
         waitFor(button("Mark “Second” as done"))
         waitFor(button("Mark “Third” as done"))
-        XCTAssertEqual(field.value as? String, "New task")
+        assertEmpty(field)
         // Return with nothing written: the keyboard goes, and Focus is back.
         app.typeText("\n")
         waitFor(button("focus"))
@@ -285,7 +291,7 @@ final class FlowTests: XCTestCase {
         waitForTitle("Today")
         button("composer.add").tap()
         waitFor(button("Mark “Dentist” as done"))
-        XCTAssertEqual(field.value as? String, "New task")
+        assertEmpty(field)
     }
 
     /// iPad: a new task written at the top of a day in Week — Return adds it once and leaves the field empty for the
@@ -302,10 +308,10 @@ final class FlowTests: XCTestCase {
         field.typeText("Alpha\n")
         let alpha = app.buttons.matching(NSPredicate(format: "label == %@", "Mark “Alpha” as done"))
         waitFor(alpha.firstMatch)
-        XCTAssertEqual(field.value as? String, "New task")
+        assertEmpty(field)
         app.typeText("Beta\n")
         waitFor(button("Mark “Beta” as done"))
-        XCTAssertEqual(field.value as? String, "New task")
+        assertEmpty(field)
         // Return with nothing written closes the field, and nothing was added twice on the way.
         app.typeText("\n")
         XCTAssertTrue(field.waitForNonExistence(timeout: 3))
