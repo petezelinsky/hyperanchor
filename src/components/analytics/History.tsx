@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { pct } from "@/lib/stats";
+
 import type { Task } from "@/lib/types";
+import { tr, trn } from "@/lib/i18n";
 import { ChevronDown, ChevronUp } from "../icons";
+import { pct } from "./format";
 import { Card } from "./parts";
 
 export type HistoryRow = {
@@ -14,7 +16,8 @@ export type HistoryRow = {
   rate: number | null;
   tasks?: Task[];
   activeDays?: string;
-  onPick: () => void;
+  /** Opens the row's day (or month) beside it. */
+  onPick: (el: HTMLElement) => void;
 };
 
 type SortKey = "date" | "done" | "rate";
@@ -49,38 +52,38 @@ export function HistoryCard({ rows, unit, className = "" }: { rows: HistoryRow[]
   };
 
   return (
-    <Card title="History" className={className} aside={<span className="tabular text-caption text-ink-3">{rows.length ? `${rows.length} ${unit} with tasks` : ""}</span>}>
+    <Card title={tr("History")} className={className} aside={<span className="tabular text-caption text-ink-3">{rows.length ? (unit === "days" ? trn(rows.length, "{n} day with tasks", "{n} days with tasks") : trn(rows.length, "{n} month with tasks", "{n} months with tasks")) : ""}</span>}>
       {rows.length === 0 ? (
-        <p className="py-6 text-center text-footnote text-ink-2">No tasks in this period yet.</p>
+        <p className="py-6 text-center text-footnote text-ink-2">{tr("No tasks in this period yet.")}</p>
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-footnote sm:min-w-[560px]">
+            <table className="w-full border-collapse text-footnote @2xl/analytics:min-w-[560px]">
               <thead>
                 <tr className="border-b border-line text-caption text-ink-3">
-                  {th("date", unit === "days" ? "Date" : "Month")}
-                  {th("done", "Done", true)}
-                  <th className="py-2 pl-4 text-right font-medium max-sm:hidden">Planned</th>
-                  {th("rate", "Rate", true, "pl-5")}
-                  <th className="py-2 pl-6 text-left font-medium max-sm:hidden">{unit === "days" ? "Tasks" : "Active days"}</th>
+                  {th("date", unit === "days" ? tr("Date") : tr("Month"), false, "pl-2")}
+                  {th("done", tr("Done"), true)}
+                  <th className="py-2 pl-4 text-right font-medium @max-2xl/analytics:hidden">{tr("Planned")}</th>
+                  {th("rate", tr("Rate"), true, "pl-5")}
+                  <th className="py-2 pl-6 text-left font-medium @max-2xl/analytics:hidden">{unit === "days" ? tr("Tasks") : tr("Active days")}</th>
                 </tr>
               </thead>
               <tbody>
                 {shown.map(({ r }) => (
                   <tr
                     key={r.key}
-                    onClick={r.onPick}
-                    className="group cursor-pointer border-b border-line last:border-0"
+                    onClick={(e) => r.onPick(e.currentTarget)}
+                    className="group cursor-pointer border-b border-line transition-colors duration-(--duration-fast) last:border-0 hover:bg-surface-2"
                   >
-                    <td className="py-2.5 whitespace-nowrap">
-                      <button type="button" className="font-medium decoration-ink-4 underline-offset-[3px] group-hover:underline">
+                    <td className="py-2.5 pl-2 whitespace-nowrap">
+                      <button type="button" aria-haspopup="dialog" className="font-medium decoration-ink-4 underline-offset-[3px] group-hover:underline">
                         {r.label}
                       </button>
                     </td>
                     <td className="tabular py-2.5 text-right">{r.done}</td>
-                    <td className="tabular py-2.5 pl-4 text-right text-ink-2 max-sm:hidden">{r.planned}</td>
+                    <td className="tabular py-2.5 pl-4 text-right text-ink-2 @max-2xl/analytics:hidden">{r.planned}</td>
                     <td className={`tabular py-2.5 pl-5 text-right ${r.rate === 1 ? "font-medium text-ink" : "text-ink-2"}`}>{r.rate == null ? "—" : pct(r.rate)}</td>
-                    <td className="w-[50%] max-w-0 py-2.5 pl-6 max-sm:hidden">
+                    <td className="w-[50%] max-w-0 py-2.5 pl-6 @max-2xl/analytics:hidden">
                       {r.tasks ? (
                         <span className="block truncate">
                           {[...r.tasks]
@@ -103,7 +106,7 @@ export function HistoryCard({ rows, unit, className = "" }: { rows: HistoryRow[]
           </div>
           {rows.length > LIMIT && (
             <button type="button" onClick={() => setAll((a) => !a)} className="tap relative mt-3 text-caption font-medium text-ink-2 underline decoration-ink-4 underline-offset-[3px] hover:text-ink hover:decoration-current">
-              {all ? "Show less" : `Show all ${rows.length}`}
+              {all ? tr("Show less") : tr("Show all {n}", { n: rows.length })}
             </button>
           )}
         </>

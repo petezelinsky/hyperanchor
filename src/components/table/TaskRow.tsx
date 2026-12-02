@@ -2,15 +2,31 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import type { Task } from "@/lib/types";
+import { tr } from "@/lib/i18n";
+import { useLang } from "../lang";
 import { AutoTextarea } from "../AutoTextarea";
 import { useDrag } from "../drag";
-import { ArrowRightIcon, CheckIcon, EllipsisIcon } from "../icons";
+import { ArrowRightIcon, CheckIcon, EllipsisIcon, GoalIcon } from "../icons";
 import { Checkbox, IconButton } from "../ui";
 import type { Field, TableActions } from "./types";
 
-// A row's columns: check | task (the title, its notes beside it on the same line) | menu. The box and its gap make 30px,
-// so text starts 12px + 30px in (16px + 30px on phones), where the hairline under the row starts too.
-export const COLS = "grid grid-cols-[30px_minmax(0,1fr)_36px] pr-2 pl-4 md:pr-1 md:pl-3";
+// A row's columns: check | task (the title) | menu. The box and its gap make 30px, so text starts 12px + 30px into the
+// task's card.
+export const COLS = "grid grid-cols-[30px_minmax(0,1fr)_36px] pr-1.5 pl-3 md:pr-1";
+
+/** A task in a list is a card of its own: a soft rounded box with a pale hairline edge. */
+export const CARD = "rounded-[10px] bg-surface shadow-[0_0_0_1px_var(--line)]";
+
+/**
+ * How a task's card looks: an open one is a white card with a pale edge, a finished one is filled and has no edge (it
+ * has sunk into the page); under the pointer both take a shade, and a picked one gets a firm edge.
+ */
+const face = (done: boolean, picked: boolean) =>
+  picked
+    ? "bg-surface-3 shadow-[0_0_0_1px_var(--ink-4)] [--row-bg:var(--surface-3)]"
+    : done
+      ? "bg-canvas shadow-[0_0_0_1px_transparent] [--row-bg:var(--canvas)] pointer-fine:hover:bg-line pointer-fine:hover:[--row-bg:var(--line)]"
+      : "bg-surface shadow-[0_0_0_1px_var(--line)] [--row-bg:var(--surface)] pointer-fine:hover:bg-surface-3 pointer-fine:hover:shadow-[0_0_0_1px_var(--line-2)] pointer-fine:hover:[--row-bg:var(--surface-3)]";
 
 const SWIPE = 72; // px a finger has to travel for a swipe to count
 
@@ -30,7 +46,7 @@ function useFocusEnd(active: boolean) {
  * Touch only: a sideways swipe slides the row over its action — right finishes the task (or reopens it),
  * left moves it to tomorrow. Vertical movement is left to the page so scrolling stays natural.
  */
-function useSwipe(onRight: () => void, onLeft: () => void) {
+function useSwipe(onRight: () => void, onLeft: () => void, lifted: boolean) {
   const [dx, setDx] = useState(0);
   const [back, setBack] = useState(false);
   const gesture = useRef<{ x: number; y: number; id: number; mode: "idle" | "swipe" | "scroll" } | null>(null);
@@ -53,6 +69,13 @@ function useSwipe(onRight: () => void, onLeft: () => void) {
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       const g = gesture.current;
       if (!g || e.pointerId !== g.id) return;
+      // A task that has lifted under the finger (a long press) is being carried, not swiped.
+      if (lifted || document.documentElement.dataset.dragging !== undefined) {
+        gesture.current = null;
+        if (moved.current) reset();
+        moved.current = 0;
+        return;
+      }
       const mx = e.clientX - g.x;
       const my = e.clientY - g.y;
       if (g.mode === "idle") {
@@ -110,11 +133,11 @@ function SwipeActions({ dx, done }: { dx: number; done: boolean }) {
         {right ? (
           <>
             <CheckIcon size={13} />
-            {done ? "Open" : "Done"}
+            {done ? tr("Open|action") : tr("Done")}
           </>
         ) : (
           <>
-            Tomorrow
+            {tr("Tomorrow")}
             <ArrowRightIcon size={14} />
           </>
         )}
@@ -134,6 +157,7 @@ export const TaskRow = memo(function TaskRow({
   editingField,
   variant = "row",
   tomorrow,
+  goal,
   actions,
   onMenu,
 }: {
@@ -146,9 +170,13 @@ export const TaskRow = memo(function TaskRow({
   variant?: "row" | "card";
   /** The date a left swipe moves the task to. */
   tomorrow: string;
+  /** The name of the goal the task is a step of (lists show it at the end of the row; it leads to the goal). */
+  goal?: string;
   actions: TableActions;
   onMenu: (task: Task, anchor: DOMRect | { x: number; y: number }, trigger?: HTMLElement) => void;
 }) {
+  // Kept from being drawn again needlessly, the row still follows the language.
+  useLang();
   const editing = editingField !== null;
   const titleRef = useFocusEnd(editing);
   const drag = useDrag();
@@ -157,6 +185,7 @@ export const TaskRow = memo(function TaskRow({
   const { dx, back, ...swipeHandlers } = useSwipe(
     () => actions.toggle(task),
     () => actions.move(task, tomorrow),
+    lifted,
   );
 
   const keys = (e: React.KeyboardEvent) => {
@@ -188,7 +217,7 @@ export const TaskRow = memo(function TaskRow({
       value={task.title}
       onChange={(e) => actions.change(task.id, { title: e.target.value.replace(/\n/g, " ") })}
       onKeyDown={keys}
-      aria-label="Task title"
+      aria-label={tr("Task title")}
       maxLength={500}
       dir="auto"
       className={`${titleText} text-ink`}
@@ -207,14 +236,14 @@ export const TaskRow = memo(function TaskRow({
         actions.select(task.id);
         actions.toggle(task);
       }}
-      label={task.done ? `Mark “${task.title}” as open` : `Mark “${task.title}” as done`}
+      label={task.done ? tr("Mark “{title}” as open", { title: task.title }) : tr("Mark “{title}” as done", { title: task.title })}
       className={card ? "mt-px" : ""}
     />
   );
   // ⋯ waits for the pointer; under it, it becomes a white tile with an edge, so it shows on any row (done ones too).
   const menu = (
     <IconButton
-      label="More actions"
+      label={tr("More actions")}
       size="sm"
       onClick={(e) => {
         e.stopPropagation();
@@ -236,6 +265,8 @@ export const TaskRow = memo(function TaskRow({
     onClick: () => actions.select(task.id),
     onContextMenu: (e: React.MouseEvent) => {
       e.preventDefault();
+      // A long press that has lifted the task (touch) is a drag, not a call for the menu.
+      if (document.documentElement.dataset.dragging !== undefined) return;
       onMenu(task, { x: e.clientX, y: e.clientY });
     },
   } as const;
@@ -245,15 +276,11 @@ export const TaskRow = memo(function TaskRow({
       <div
         {...common}
         onPointerDown={(e) => !editing && drag.start(e, task)}
-        // A line of the day, like a row in the Day list: no card until it's picked up. --row-bg is its shade right now,
-        // which the ⋯ button and the fade under it take on.
-        className={`group/row relative rounded-sm ${compact ? "py-[5px]" : "py-1.5"} px-1.5 transition-[background-color,box-shadow,opacity] duration-(--duration-fast) ${
+        // A card, as in the Day list (see `face`). --row-bg is its shade right now, which the ⋯ button and the fade under
+        // it take on.
+        className={`group/row relative rounded-[8px] ${compact ? "py-[5px]" : "py-[7px]"} px-2 transition-[background-color,box-shadow,opacity] duration-(--duration-fast) ${
           lifted ? "opacity-35" : ""
-        } ${
-          selected || editing || active
-            ? "bg-surface-3 shadow-ring-line-2 [--row-bg:var(--surface-3)]"
-            : "[--row-bg:var(--surface-2)] hover:bg-surface-2 hover:shadow-ring-line-2"
-        }`}
+        } ${face(task.done, selected || editing || active)}`}
       >
         <div className="flex items-start gap-2">
           <div role="gridcell" className="flex-none">
@@ -287,18 +314,15 @@ export const TaskRow = memo(function TaskRow({
         swipeHandlers.onPointerDown(e);
       }}
       style={{ touchAction: "pan-y" }}
-      // Rows are divided by hairlines that start where the text starts. Under the pointer a row becomes a soft box with
-      // an edge (its ring covers the hairlines around it); a picked one is a shade darker. It clips only while swiped (so
-      // the menu button's touch area can reach past its edge).
-      className={`group/row relative transition-[background-color,box-shadow,opacity] duration-(--duration-fast) md:rounded-sm ${dx !== 0 ? "overflow-hidden" : ""} after:pointer-events-none after:absolute after:right-4 after:bottom-0 after:left-[46px] after:h-px after:bg-line md:after:right-3 md:after:left-[42px] ${
-        selected || editing || active
-          ? "z-[1] bg-surface-3 shadow-ring-line-2 after:opacity-0"
-          : "pointer-fine:hover:z-[1] pointer-fine:hover:bg-surface-2 pointer-fine:hover:shadow-ring-line-2 pointer-fine:hover:after:opacity-0"
-      } ${lifted ? "opacity-35" : ""}`}
+      // Each task is a card (see `face`). It clips only while swiped (so the menu button's touch area can reach past
+      // its edge).
+      className={`group/row relative rounded-[10px] transition-[background-color,box-shadow,opacity] duration-(--duration-fast) ${dx !== 0 ? "overflow-hidden" : ""} ${
+        selected || editing || active ? "z-[1]" : ""
+      } ${face(task.done, selected || editing || active)} ${lifted ? "opacity-35" : ""}`}
     >
       {dx !== 0 && <SwipeActions dx={dx} done={task.done} />}
       <div
-        className={`relative ${COLS} min-h-[50px] items-start md:min-h-12 ${dx !== 0 ? "bg-surface" : ""}`}
+        className={`relative ${COLS} min-h-[50px] items-start md:min-h-12 ${dx !== 0 ? "rounded-[10px] bg-(--row-bg)" : ""}`}
         style={{
           transform: dx ? `translateX(${dx}px)` : undefined,
           transition: back ? "transform var(--duration-base) var(--ease-out)" : undefined,
@@ -307,8 +331,24 @@ export const TaskRow = memo(function TaskRow({
         <div role="gridcell" className="col-start-1 row-start-1 flex h-[50px] items-center md:h-12">
           {checkbox}
         </div>
-        <div role="gridcell" className="col-start-2 row-start-1 min-w-0 py-[14px] pr-2 md:py-[13px]">
-          {title}
+        <div role="gridcell" className="col-start-2 row-start-1 flex min-w-0 items-start gap-2.5 py-[14px] pr-2 md:py-[13px]">
+          <div className="min-w-0 flex-1">{title}</div>
+          {goal && !editing && task.goalId && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                actions.openGoal(task.goalId!);
+              }}
+              aria-label={tr("Goal: {title}", { title: goal })}
+              data-tip={tr("Goal: {title}", { title: goal })}
+              className="tap relative flex h-[22px] flex-none items-center gap-1 text-caption text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink md:max-w-[190px]"
+            >
+              <GoalIcon size={12} className="flex-none" />
+              {/* Phones keep the row for the task's own words: the mark alone says it is a step of a goal. */}
+              <span className="truncate max-md:hidden">{goal}</span>
+            </button>
+          )}
         </div>
         <div role="gridcell" className="col-start-3 row-start-1 flex h-[50px] items-center justify-end md:h-12">
           {menu}

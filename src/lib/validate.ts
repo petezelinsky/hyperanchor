@@ -17,7 +17,13 @@ export function isUuid(v: unknown): v is string {
   return typeof v === "string" && UUID_RE.test(v);
 }
 
-export type TaskPatch = { title?: string; description?: string; date?: string; done?: boolean; position?: number | null };
+/**
+ * Text without the control characters nobody types (tabs and line breaks stay): Postgres refuses a NUL outright, and a
+ * change the server answers with an error would be sent again and again.
+ */
+export const plain = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+
+export type TaskPatch = { title?: string; description?: string; date?: string; done?: boolean; position?: number | null; goalId?: string | null };
 
 /** Validates the editable task fields. Returns an error message or the cleaned patch. */
 export function parsePatch(body: unknown): { patch: TaskPatch } | { error: string } {
@@ -26,13 +32,13 @@ export function parsePatch(body: unknown): { patch: TaskPatch } | { error: strin
   const patch: TaskPatch = {};
   if ("title" in b) {
     if (typeof b.title !== "string") return { error: "Invalid title" };
-    const title = b.title.trim();
+    const title = plain(b.title).trim();
     if (!title || title.length > TITLE_MAX) return { error: "Invalid title" };
     patch.title = title;
   }
   if ("description" in b) {
     if (typeof b.description !== "string") return { error: "Invalid description" };
-    const description = b.description.trim();
+    const description = plain(b.description).trim();
     if (description.length > DESCRIPTION_MAX) return { error: "Description is too long" };
     patch.description = description;
   }
@@ -48,6 +54,74 @@ export function parsePatch(body: unknown): { patch: TaskPatch } | { error: strin
     if (b.position !== null && (typeof b.position !== "number" || !Number.isFinite(b.position) || Math.abs(b.position) > 1e15))
       return { error: "Invalid position" };
     patch.position = b.position;
+  }
+  if ("goalId" in b) {
+    if (b.goalId !== null && !isUuid(b.goalId)) return { error: "Invalid goal" };
+    patch.goalId = b.goalId;
+  }
+  return { patch };
+}
+
+/** A task's fields as the table names them (`goalId` is the column `goal_id`). */
+export function taskColumns(patch: TaskPatch): Record<string, string | number | boolean | null | undefined> {
+  const { goalId, ...rest } = patch;
+  return goalId === undefined ? rest : { ...rest, goal_id: goalId };
+}
+
+// ── Goals ──
+
+export const GOAL_TITLE_MAX = 140;
+export const GOAL_NOTE_MAX = 500;
+/** How many goals can be open at once (reached ones don't count), and how many an account can keep in all. */
+export const GOALS_ACTIVE_MAX = 3;
+export const GOALS_MAX = 60;
+
+export type GoalPatch = {
+  title?: string;
+  description?: string;
+  /** With its kind; null (and a null kind) for "no rush". */
+  due?: string | null;
+  dueKind?: "day" | "month" | "year" | null;
+  ai?: boolean;
+  reached?: boolean;
+};
+
+/** Validates what can be said about a goal. Returns an error message or the cleaned patch. */
+export function parseGoal(body: unknown): { patch: GoalPatch } | { error: string } {
+  if (!body || typeof body !== "object") return { error: "Invalid body" };
+  const b = body as Record<string, unknown>;
+  const patch: GoalPatch = {};
+  if ("title" in b) {
+    if (typeof b.title !== "string") return { error: "Invalid title" };
+    const title = plain(b.title.replace(/\s+/g, " ")).trim();
+    if (!title || title.length > GOAL_TITLE_MAX) return { error: "Invalid title" };
+    patch.title = title;
+  }
+  if ("description" in b) {
+    if (typeof b.description !== "string") return { error: "Invalid description" };
+    const description = plain(b.description).trim();
+    if (description.length > GOAL_NOTE_MAX) return { error: "Description is too long" };
+    patch.description = description;
+  }
+  if ("due" in b || "dueKind" in b) {
+    // A deadline comes whole (the date and how exact it is), or not at all.
+    if (b.due === null || b.due === undefined) {
+      if (b.dueKind !== null && b.dueKind !== undefined) return { error: "Invalid deadline" };
+      patch.due = null;
+      patch.dueKind = null;
+    } else {
+      if (!isDate(b.due) || (b.dueKind !== "day" && b.dueKind !== "month" && b.dueKind !== "year")) return { error: "Invalid deadline" };
+      patch.due = b.due;
+      patch.dueKind = b.dueKind;
+    }
+  }
+  if ("ai" in b) {
+    if (typeof b.ai !== "boolean") return { error: "Invalid ai" };
+    patch.ai = b.ai;
+  }
+  if ("reached" in b) {
+    if (typeof b.reached !== "boolean") return { error: "Invalid reached" };
+    patch.reached = b.reached;
   }
   return { patch };
 }

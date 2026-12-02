@@ -40,15 +40,15 @@ export const MoonIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Home: the planner itself (the day, the week, the month). */
-export const HomeIcon = (p: IconProps) => (
+/** Tasks: the planner itself (the day, the week, the month), signed by its box with a tick. */
+export const TasksIcon = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M2.5 7.3 8 2.6l5.5 4.7v5.2a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z" />
-    <path d="M6.4 13.5V9.8h3.2v3.7" />
+    <rect x="2" y="2.5" width="12" height="11" rx="2.4" />
+    <path d="m5.4 8.1 1.75 1.75L10.6 6.2" />
   </Svg>
 );
 
-/** Progress: three bars in a rounded frame. */
+/** Analytics: three bars in a rounded frame. */
 export const ChartIcon = (p: IconProps) => (
   <Svg {...p}>
     <rect x="2" y="2.5" width="12" height="11" rx="2.4" />
@@ -110,6 +110,24 @@ export const EllipsisIcon = ({ size = 16, className }: IconProps) => (
     <circle cx="8" cy="8" r="0.95" />
     <circle cx="12.4" cy="8" r="0.95" />
   </svg>
+);
+
+/** Usage: a gauge, its hand part of the way round. */
+export const UsageIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2.6 11.4a5.900 5.900 0 1 1 10.8 0" />
+    <path d="M8 9.2 10.500 5.800" />
+    <circle cx="8" cy="9.2" r="0.500" />
+  </Svg>
+);
+
+/** History: a clock whose hand turns back. */
+export const HistoryIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2.2 8a5.8 5.8 0 1 0 5.8-5.8 6.3 6.3 0 0 0-4.35 1.77L2.2 5.4" />
+    <path d="M2.2 2.4v3h3" />
+    <path d="M8 5v3l2.2 1.2" />
+  </Svg>
 );
 
 export const XIcon = (p: IconProps) => (
@@ -226,6 +244,14 @@ export const FocusIcon = (p: IconProps) => (
 export const GoalIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M8.85 3.05 12.95 7.15a1.2 1.2 0 0 1 0 1.7l-4.1 4.1a1.2 1.2 0 0 1-1.7 0l-4.1-4.1a1.2 1.2 0 0 1 0-1.7l4.1-4.1a1.2 1.2 0 0 1 1.7 0Z" />
+  </Svg>
+);
+
+/** A calendar: pick a day. */
+export const CalendarIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="2.3" y="3.2" width="11.4" height="10.6" rx="2.2" />
+    <path d="M2.3 6.6h11.4M5.4 1.9v2.6M10.6 1.9v2.6" />
   </Svg>
 );
 

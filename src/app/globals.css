@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./goals.css";
 
 /*
  * Design tokens — black and white: neutral grays, black for primary actions, and the accent (today, completion,
@@ -55,6 +56,7 @@
   --shadow-lift: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.05), 0 2px 6px rgba(0, 0, 0, 0.03);
   --shadow-sheet: 0 0 0 1px rgba(0, 0, 0, 0.045), 0 1px 3px rgba(0, 0, 0, 0.04), 0 10px 30px -12px rgba(0, 0, 0, 0.07);
   --shadow-float: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 12px -2px rgba(0, 0, 0, 0.07), 0 18px 40px -12px rgba(0, 0, 0, 0.16);
+  --shadow-fold: 0 6px 16px -4px rgba(0, 0, 0, 0.08), 0 32px 64px -20px rgba(0, 0, 0, 0.24);
 
   /* Motion. One family of movements. Durations in ms; curves as cubic-bezier control points. Exits take about 70% of the entrance and ease in. */
   --duration-press: 100ms; /* a press, a tick */
@@ -62,10 +64,14 @@
   --duration-base: 240ms; /* neighbours making room, lists opening, a row folding away */
   --duration-move: 360ms; /* a task travelling to its new place */
   --duration-data: 600ms; /* charts and rings filling */
+  --duration-fold: 500ms; /* a page of a goal's sheet folding back; a goal's card finding its place */
+  --duration-turn: 620ms; /* a page of a goal's sheet turning open */
   --duration-reduced: 120ms; /* with reduced motion, a move becomes a fade this long; waits in code stay under 150 ms */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); /* things arriving */
   --ease-in: cubic-bezier(0.4, 0, 1, 1); /* things leaving */
   --ease-spring: cubic-bezier(0.3, 1.25, 0.5, 1); /* a task landing in its new place; SwiftUI .spring(duration: 0.36, bounce: 0.15) */
+  --ease-turn: cubic-bezier(0.12, 0.7, 0.2, 1); /* a page turning open: quick off the mark, a long soft landing */
+  --ease-fold: cubic-bezier(0.3, 0, 0.2, 1); /* a page folding back */
 }
 
 :root[data-accent="orange"] {
@@ -152,6 +158,7 @@
   --shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.5);
   --shadow-sheet: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 10px 30px -10px rgba(0, 0, 0, 0.6);
   --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 18px 40px -12px rgba(0, 0, 0, 0.7);
+  --shadow-fold: 0 32px 64px -20px rgba(0, 0, 0, 0.85);
 }
 
 :root[data-theme="dark"][data-accent="orange"] {
@@ -475,6 +482,13 @@ svg[data-icon] * {
 }
 
 /* Focus mode's deck: a finished card lifts away, one put off sinks to the back; the cards under it move up by themselves. */
+/* A card that opens beside what it belongs to (what's coming, in the sidebar): in from the left, softly. */
+@keyframes soon-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px) scale(0.98);
+  }
+}
 @keyframes focus-in {
   from {
     opacity: 0;
@@ -507,6 +521,44 @@ svg[data-icon] * {
   }
 }
 
+/* The focus timer. Its tape passes under the needle a tick (5px) a second, so the strip repeats every five. */
+@keyframes tape {
+  to {
+    transform: translateX(-25px);
+  }
+}
+/* A figure of its clock rolling over: the new one comes up from below as the old one leaves upward. */
+@keyframes figure-in {
+  from {
+    opacity: 0;
+    transform: translateY(60%);
+  }
+}
+@keyframes figure-out {
+  to {
+    opacity: 0;
+    transform: translateY(-60%);
+  }
+}
+/* The head of the line round the card glows, slowly; when the time is up the closed frame sends out a ring. */
+@keyframes fuse-halo {
+  0%,
+  100% {
+    opacity: 0.14;
+  }
+  50% {
+    opacity: 0.32;
+  }
+}
+@keyframes fuse-over {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 20px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+
 /* A finished task's words are crossed out by a line that draws itself along them, one line of text after another. */
 .strike {
   background-image: linear-gradient(currentColor, currentColor);
@@ -517,6 +569,63 @@ svg[data-icon] * {
 }
 .strike[data-done="true"] {
   background-size: 100% 1.5px;
+}
+
+/* A chart's line drawing itself from left to right (the path is measured as 1 long). */
+@keyframes draw-line {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+/* A page of Analytics arriving (another period, another week): it comes up as one, softly. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* An AI summary arriving: each part comes into focus in turn, out of a soft blur, settling up into place. */
+@keyframes summary-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(8px);
+  }
+}
+.summary-in {
+  animation: summary-in 620ms var(--ease-out) both;
+}
+
+/* Touch: a finger resting on a task lifts it (drag.tsx), so the system's own long-press (selecting text, the callout)
+   stays out of the way; a task being edited keeps its text field as it is. */
+@media (pointer: coarse) {
+  [data-task-row][data-editing="false"] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+/* A sheet coming up from the bottom of the screen (the voice's tasks). */
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* Something at work (the AI summary's mark while Claude reads): it breathes, gently. */
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.92);
+    opacity: 0.7;
+  }
 }
 
 /* A line that's on its way (tasks being sorted): a soft band of light passes over it. */

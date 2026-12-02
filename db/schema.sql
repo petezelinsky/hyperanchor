@@ -31,8 +31,8 @@ create table if not exists users (
 
 alter table users enable row level security;
 
--- An account's own daily AI allowance in tokens, in place of everyone's (AI_DAILY_TOKENS, 10,000 by default); null: the
--- usual one. Set by hand: update users set ai_daily_tokens = 1000000 where email = '…';
+-- Once an account's own daily AI allowance. No longer read: the allowance is 15,000 tokens a day for every account
+-- (src/lib/allowance.ts). The column stays so older deployments keep working.
 alter table users add column if not exists ai_daily_tokens integer;
 
 -- Turning text into tasks (voice): how many requests each person made on a day (UTC), and how much text. The daily
@@ -50,3 +50,86 @@ alter table ai_usage enable row level security;
 -- What the sorting cost in tokens (input, cached input included, and output): the account menu's Usage shows the sum.
 alter table ai_usage add column if not exists input_tokens bigint not null default 0;
 alter table ai_usage add column if not exists output_tokens bigint not null default 0;
+
+-- AI summaries (Analytics): what was written about a period, so it can be read again on any device and kept as history,
+-- and how many of the period's tasks were done when it was written: the next one for the same period waits until that
+-- many more are done. Deleting one empties it (summary null) but keeps that count, so deleting never gets round the wait.
+create table if not exists ai_summaries (
+  id         uuid primary key,
+  user_id    text not null,
+  period     text not null check (period in ('day', 'week', 'month', 'year')),
+  start_date date not null,
+  end_date   date not null,
+  label      text not null default '',
+  done_count integer not null default 0,
+  summary    jsonb,
+  tokens     integer not null default 0,
+  created_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+
+create index if not exists ai_summaries_user_idx on ai_summaries (user_id, created_at desc);
+
+alter table ai_summaries enable row level security;
+
+-- Deleting an account ends every session and app token issued until then, on every device: the moment is kept here
+-- (one line per person), and sign-ins made before it no longer count.
+create table if not exists revocations (
+  user_id text primary key,
+  before  timestamptz not null
+);
+
+alter table revocations enable row level security;
+
+-- One-off jobs on the data (a reset of the day's AI tokens, …): each is done once, and its key is kept here.
+create table if not exists maintenance (
+  key     text primary key,
+  done_at timestamptz not null default now()
+);
+
+alter table maintenance enable row level security;
+
+-- Goals: what a person wants to reach. A deadline is soft or absent: `due` with `due_kind` 'month' reads "around
+-- March", 'year' "sometime in 2027", 'day' the day itself. `ai` asks for a few small steps each week (goal_steps);
+-- `planned_week` is the week they were last written for, so a week is planned once. A reached goal keeps its history.
+create table if not exists goals (
+  id           uuid primary key,
+  user_id      text not null,
+  title        text not null check (char_length(title) between 1 and 140),
+  description  text not null default '' check (char_length(description) <= 500),
+  due          date,
+  due_kind     text check (due_kind in ('day', 'month', 'year')),
+  ai           boolean not null default false,
+  planned_week date,
+  reached_at   timestamptz,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+create index if not exists goals_user_idx on goals (user_id, created_at);
+
+alter table goals enable row level security;
+
+-- A task can be a step towards a goal: done, it counts in the goal's week. No foreign key: a task written offline may
+-- reach the server before its goal does, and deleting a goal only lets its tasks go (the API clears the link).
+alter table tasks add column if not exists goal_id uuid;
+
+create index if not exists tasks_goal_idx on tasks (user_id, goal_id) where goal_id is not null;
+
+-- The steps the AI suggested for a goal, each for a day of the week it was asked in: shown in Tasks until the person
+-- adds one (it becomes a task, kept in task_id) or waves it away. Old ones are cleared when a new week is planned.
+create table if not exists goal_steps (
+  id         uuid primary key,
+  user_id    text not null,
+  goal_id    uuid not null,
+  title      text not null check (char_length(title) between 1 and 200),
+  day        date not null,
+  minutes    integer not null default 0,
+  state      text not null default 'new' check (state in ('new', 'added', 'dismissed')),
+  task_id    uuid,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists goal_steps_user_idx on goal_steps (user_id, day);
+
+alter table goal_steps enable row level security;

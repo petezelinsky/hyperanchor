@@ -7,7 +7,7 @@ const CONTACT_EMAIL = "privacy@hyperanchor.app";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" effective="November 13, 2026">
+    <LegalPage title="Privacy Policy" effective="November 29, 2026">
       <LegalSection n={1} title="Overview">
         <p>
           Hyperanchor (“we”, “us”) is a task planner. This policy explains what information we collect when you use Hyperanchor, how we use it
@@ -27,17 +27,27 @@ export default function PrivacyPage() {
             <Strong>Your tasks.</Strong> Task titles, notes, dates, order and completion status that you create in Hyperanchor.
           </li>
           <li>
+            <Strong>Your goals.</Strong> The goals you write in Hyperanchor: their names, notes and deadlines, and which of your tasks are
+            steps towards them. If you turn on “Plan with AI” for a goal, once a week its name, note and deadline and the titles of a few
+            of its steps (done lately, planned, or suggested before) are sent to our AI provider, which suggests a few next steps. We keep
+            those suggestions with the goal: older ones are cleared as new weeks are planned, and all of them when you delete the goal. One
+            becomes a task only when you add it. With “Plan with AI” off, nothing about a goal is sent to the AI provider.
+          </li>
+          <li>
             <Strong>What you say or type on the Speak screen.</Strong> While you speak, your browser records your voice; when you are done,
-            the recording is sent to our server and on to our speech-to-text provider, which turns it into text. Where that isn’t set up,
+            the recording is sent to our server and on to our speech-to-text provider, which turns it into text; the titles of your latest
+            tasks go along with it, so the names and words you use are written down right. Where that isn’t set up,
             your browser turns your speech into text itself, which may involve the browser maker’s own speech service (for example Google’s
             in Chrome or Apple’s in Safari). The text, or anything you type on that screen, is then sent to our AI provider to be sorted into
             tasks. We do not keep the recording or the text: only the tasks you choose to add are saved. The screen also reads how loud the
             microphone is, to move the sphere to your voice; that is worked out in your browser and is never sent or kept.
           </li>
           <li>
-            <Strong>The AI summary in Progress.</Strong> When you ask for a summary, the numbers on that page and the titles of the tasks in
-            that period are sent to our AI provider, which writes a few lines about it. We do not keep them on our server; the summary is
-            kept in your browser, on your device.
+            <Strong>The AI summary in Analytics.</Strong> When you ask for a summary, the numbers on that page and the titles of the tasks
+            in that period are sent to our AI provider, which writes a few lines about it. We keep the summary it writes (which can quote
+            your task titles), the period it is about and the number of tasks done when it was written, so you can read it again on any
+            device and in its history. You can delete any summary there: its text is erased at once; the count of tasks stays, so the next
+            summary for that period still waits its turn. Deleting your account deletes them all.
           </li>
           <li>
             <Strong>AI usage.</Strong> We keep a count of how often you use the AI features each day and of what they cost (in tokens), to
@@ -53,8 +63,11 @@ export default function PrivacyPage() {
       <LegalSection n={3} title="How we use it">
         <LegalList>
           <li>To sign you in and keep your account secure.</li>
-          <li>To store your tasks and show them on any device you use.</li>
-          <li>To turn what you say or type on the Speak screen into tasks, and to write the summary in Progress when you ask for it.</li>
+          <li>To store your tasks and goals and show them on any device you use.</li>
+          <li>
+            To turn what you say or type on the Speak screen into tasks, to suggest steps for the goals you asked the AI to plan, and to
+            write the summary in Analytics when you ask for it.
+          </li>
           <li>To fix problems and keep the service running.</li>
           <li>To tell you about important changes to Hyperanchor or this policy.</li>
         </LegalList>
@@ -73,7 +86,7 @@ export default function PrivacyPage() {
         <p>
           We share data only with service providers that help us run Hyperanchor, such as hosting, database and authentication providers;
           OpenAI, whose speech-to-text model turns your recordings on the Speak screen into text; and Anthropic, whose Claude models sort
-          that text into tasks and write the summary in Progress. They may use it only to provide those services to us. We may also disclose
+          that text into tasks, suggest steps for your goals and write the summary in Analytics. They may use it only to provide those services to us. We may also disclose
           information if required by law.
         </p>
       </LegalSection>
@@ -93,8 +106,8 @@ export default function PrivacyPage() {
       <LegalSection n={8} title="Your choices">
         <p>
           You can export all of your tasks as a CSV file in Settings on the web, and delete your account at any time in Settings, on the web or
-          in the iPhone app: your tasks and profile are deleted right away (copies in our providers’ backups expire within 30 days) and, if you
-          use Sign in with Apple, Hyperanchor’s access to your Apple account is revoked. You can also ask us to access, export, correct or delete
+          in the iPhone app: your tasks, goals, summaries and profile are deleted right away (copies in our providers’ backups expire within 30 days),
+          you are signed out on every device and, if you use Sign in with Apple, Hyperanchor’s access to your Apple account is revoked. You can also ask us to access, export, correct or delete
           your data by contacting us, and revoke Hyperanchor’s access in your{" "}
           <a href="https://myaccount.google.com/permissions">Google account settings</a> or in your Apple account’s Sign in with Apple settings.
         </p>

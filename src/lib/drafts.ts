@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Spend } from "./budget";
+import { failureOf, type AiFailure } from "./claude";
 import type { WeekStart } from "./dates";
 import type { TaskDraft } from "./types";
 import { DESCRIPTION_MAX, DRAFT_TEXT_MAX, isDate, TITLE_MAX } from "./validate";
@@ -23,7 +24,7 @@ const TASKS_MAX = 50;
 /** How many days of calendar the model is shown, so it never has to work out a weekday by itself. */
 const CALENDAR_DAYS = 28;
 
-export type DraftFailure = "not_configured" | "refused" | "busy" | "failed";
+export type DraftFailure = AiFailure;
 export class DraftError extends Error {
   constructor(readonly kind: DraftFailure) {
     super(kind);
@@ -37,7 +38,7 @@ The text is a raw speech transcript. It may ramble, repeat itself, lack punctuat
 
 Write one task for each separate thing the person needs to do.
 
-title: the thing to do, short and concrete, starting with a verb where that is natural ("Call the bank about the card limit"). Sentence case, no period at the end. Keep names, numbers and places exactly as said. Write it in the language the person used; if they mixed languages, use the one they mostly used.
+title: the thing to do, short and concrete, starting with a verb where that is natural ("Call the bank about the card limit"). Sentence case, no period at the end. Keep names, numbers and places exactly as said. Write it in the language the person used. If they mixed languages (Russian with English words in it, say), write in the one they mostly used, and keep each word they said in the other language as they said it, in its own script: never translate or transliterate it ("Созвон с Мартой по roadmap", not "Созвон с Мартой по дорожной карте").
 
 note: details that belong to the task but not in its title: a time of day ("In the morning", "Before 6 pm"), a condition, a reason, a person or a number to have at hand. An empty string when there are none. Never repeat the title, and never add details the person did not say.
 
@@ -155,20 +156,7 @@ export async function draftTasks(text: string, today: string, weekStart: WeekSta
       messages: [{ role: "user", content: `${calendarFor(today, weekStart)}\n\n<transcript>\n${text}\n</transcript>` }],
     });
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
-      console.error("Anthropic rejected the API key:", e.message);
-      throw new DraftError("not_configured");
-    }
-    if (e instanceof Anthropic.RateLimitError || e instanceof Anthropic.InternalServerError || e instanceof Anthropic.APIConnectionError) {
-      console.error("Anthropic is unavailable:", e.message);
-      throw new DraftError("busy");
-    }
-    if (e instanceof Anthropic.APIError) {
-      // Overloaded (529) and the like are worth another try; anything else is ours to fix.
-      console.error(`Anthropic error ${e.status}:`, e.message);
-      throw new DraftError(e.status && e.status >= 500 ? "busy" : "failed");
-    }
-    throw e;
+    throw new DraftError(failureOf(e));
   }
 
   // What it cost, for the logs and the person's Usage (never the words themselves).
