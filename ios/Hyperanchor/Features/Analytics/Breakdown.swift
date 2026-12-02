@@ -452,7 +452,8 @@ struct HistoryCard: View {
                 }
             }
             .foregroundStyle(on ? .ink : .ink3)
-            .modifier(WideHitArea(horizontal: 6, vertical: 13))
+            // 44 points to tap, across and down, around a word of 12.
+            .modifier(WideHitArea(horizontal: 9, vertical: 15))
         }
         .buttonStyle(PressableStyle())
         .sensoryFeedback(.selection, trigger: on ? (ascending ? 1 : 2) : 0)

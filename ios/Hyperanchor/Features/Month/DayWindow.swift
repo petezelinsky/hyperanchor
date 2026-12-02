@@ -91,14 +91,13 @@ struct DayWindow: View {
     }
 }
 
-/// The line a new task is written on, above a day's tasks (`NewTaskLine` on the web). Return adds it at the top of the
-/// day — a run of them in the order written — and leaves the field ready for the next.
+/// The line a new task is written on, above a day's tasks in its window (`NewTaskLine` on the web). Return adds it at
+/// the top of the day — a run of them in the order written — and leaves the field ready for the next. (iPhone writes
+/// new tasks in the bar at the bottom of the page.)
 struct MonthNewTaskLine: View {
     let day: DayKey
     /// An empty day's window starts here, ready to type.
     var autofocus = false
-    /// iPhone's list: 16-point text on a 50-point line; the window: 15 on 44.
-    var large = false
 
     @Environment(TaskStore.self) private var store
     @Environment(Toaster.self) private var toaster
@@ -114,18 +113,17 @@ struct MonthNewTaskLine: View {
         HStack(alignment: .top, spacing: 0) {
             PlusTile()
                 .frame(width: 30, height: 22, alignment: .leading)
-            TextField("New task", text: $title.returnSubmits { add() }, axis: .vertical)
-                .font(.token(large ? Tokens.Typography.callout : Tokens.Typography.body))
+            TitleField("New task", text: $title) { add() }
+                .font(.token(Tokens.Typography.body))
                 .lineLimit(1...4)
                 .focused($focused)
-                .submitLabel(.done)
-                .onSubmit(add)
+                .submitLabel(.return)
                 .accessibilityLabel("New task on \(Dates.long(day))")
                 .accessibilityIdentifier("daysheet.new")
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, large ? 14 : 11)
-        .frame(minHeight: large ? 50 : 44)
+        .padding(.vertical, 11)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
         .task {
@@ -147,10 +145,25 @@ struct MonthNewTaskLine: View {
     }
 }
 
-/// A day's tasks to tick off, each on its own line; long titles wrap. Hold one for its menu.
+/// A day's tasks to tick off in its window, each on its own line; long titles wrap. Hold one for its menu.
 struct MonthDayTasks: View {
     let tasks: [TaskItem]
-    /// iPhone's list: 16-point titles on 44-point lines; the window: 15.
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(tasks) { task in
+                MonthTaskRow(task: task)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
+/// A task of a day in Month: its box and its title, whole. Hold it for its menu. A line of the day's window (iPad) or
+/// of the list under the numbers (iPhone).
+struct MonthTaskRow: View {
+    let task: TaskItem
+    /// iPhone's list: 16-point titles on 50-point lines, as in Week and Day; the window: 15.
     var large = false
 
     @Environment(TaskStore.self) private var store
@@ -160,31 +173,27 @@ struct MonthDayTasks: View {
 
     var body: some View {
         let actions = PlannerActions(store: store, toaster: toaster, today: clock.today)
-        VStack(spacing: 0) {
-            ForEach(tasks) { task in
-                HStack(alignment: .top, spacing: 12) {
-                    TaskCheckbox(task: task, size: 18) { actions.toggle(task) }
-                        .padding(-13)
-                        .padding(.top, 1)
-                    Text(task.title)
-                        .font(.token(large ? Tokens.Typography.callout : Tokens.Typography.body))
-                        .foregroundStyle(task.done ? .ink3 : .ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .animation(Motion.out(Tokens.Motion.base), value: task.done)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, large ? 12 : 9)
-                .contentShape(Rectangle())
-                .contextMenu {
-                    PlannerTaskMenu(task: task, today: clock.today,
-                                    toggle: { actions.toggle(task) },
-                                    move: { day in withAnimation(motion) { actions.move(task, to: day) } },
-                                    delete: { withAnimation(motion) { actions.delete(task) } })
-                }
-                .transition(.opacity)
-                .accessibilityElement(children: .contain)
-            }
+        HStack(alignment: .top, spacing: 12) {
+            TaskCheckbox(task: task, size: 18) { actions.toggle(task) }
+                .padding(-13)
+                .padding(.top, 1)
+            Text(task.title)
+                .font(.token(large ? Tokens.Typography.callout : Tokens.Typography.body))
+                .foregroundStyle(task.done ? .ink3 : .ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(Motion.out(Tokens.Motion.base), value: task.done)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, large ? 14 : 9)
+        .frame(minHeight: large ? 50 : nil)
+        .contentShape(Rectangle())
+        .contextMenu {
+            PlannerTaskMenu(task: task, today: clock.today,
+                            toggle: { actions.toggle(task) },
+                            move: { day in withAnimation(motion) { actions.move(task, to: day) } },
+                            delete: { withAnimation(motion) { actions.delete(task) } })
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private var motion: Animation { Motion.choose(Motion.in(Tokens.Motion.base), reduceMotion: reduceMotion) }

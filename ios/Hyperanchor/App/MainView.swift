@@ -19,7 +19,7 @@ struct MainView: View {
     @State private var sync = SyncState()
     /// iPhone: how far the page has scrolled; the bar's second row goes up with it.
     @State private var scrolled: CGFloat = 0
-    @State private var dateBarHeight: CGFloat = 48
+    @State private var dateBarHeight: CGFloat = 50
     @State private var askUndo = false
 
     var body: some View {
@@ -36,16 +36,22 @@ struct MainView: View {
                 }
                 // iPhone: both rows sit on the page, so it scrolls on under them. The second slides up under the first;
                 // where the first turns to glass (iOS 26), the second fades as it goes, so only the page shows through.
+                // The second row lies over the top of the page, which leaves it room as a margin of what scrolls
+                // (`pageTopMargin`): were that room a safe-area inset, the rows that scroll into it would stop
+                // answering taps (iOS 26 and 27 keep what is under a top inset out of reach).
                 let slide = min(max(scrolled, 0), dateBarHeight)
                 let glass = PhoneTopBar.usesGlass(reduceTransparency: reduceTransparency)
                 PageContent(user: user)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .safeAreaInset(edge: .top, spacing: 0) {
+                    .environment(\.pageTopInset, wide ? 0 : dateBarHeight)
+                    .overlay(alignment: .top) {
                         if !wide {
                             PhoneDateBar()
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dateBarHeight = $0 }
                                 .offset(y: -slide)
                                 .opacity(glass ? 1 - slide / max(dateBarHeight, 1) : 1)
+                                // Tucked away under the first row, it is out of the finger's way too.
+                                .allowsHitTesting(slide < dateBarHeight - 1)
                         }
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
@@ -59,6 +65,10 @@ struct MainView: View {
             .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0)
         }
         .background(.surface)
+        // iPhone: the side panel, over everything (pages, Search, the account).
+        .overlay {
+            if !wide { DrawerLayer(user: user) }
+        }
         .tint(palette.accent)
         .environment(sync)
         .sheet(isPresented: $router.showSettings) {
@@ -82,7 +92,7 @@ struct MainView: View {
             Button("Undo") { model.keyboard.undo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, !router.showSettings, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.focus, !router.showSpeak else { return }
+            guard store.undoCount > 0, !router.showSettings, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak else { return }
             askUndo = true
         }
         // The keyboard shortcut list now lives in Settings.
@@ -93,6 +103,11 @@ struct MainView: View {
         }
         // A new page starts with its bar in place.
         .onChange(of: router.tab) { _, _ in scrolled = 0 }
+        // A window that changes width (iPad: Split View, Slide Over) keeps nothing open that its new layout has no
+        // way to show, or to close: the side panel is the narrow layout's, the account's panel the wide one's.
+        .onChange(of: sizeClass) { _, now in
+            if now == .regular { router.closeDrawer() } else { router.showAccount = false }
+        }
         // An open Today follows midnight (and a change of time zone).
         .onChange(of: clock.today) { old, new in
             if router.selected == old { router.select(new) }
@@ -116,7 +131,7 @@ struct MainView: View {
 
     /// What the Today widget shows; rewritten (and the widget reloaded) when it changes.
     private var widgetSnapshot: WidgetSnapshot {
-        let palette = prefs.accent.palette
+        let palette = AccentChoice.default.palette
         let hex = { (c: RGBA) in UInt32((c.red * 255).rounded()) << 16 | UInt32((c.green * 255).rounded()) << 8 | UInt32((c.blue * 255).rounded()) }
         return WidgetSnapshot(
             day: clock.today.description,

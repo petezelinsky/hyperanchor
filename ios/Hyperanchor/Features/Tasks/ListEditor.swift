@@ -273,15 +273,3 @@ struct ListKeyboard: ViewModifier {
         if let selected = router.selectedTask, !ids.contains(selected) { router.selectedTask = nil }
     }
 }
-
-extension View {
-    /// A "Done" button above the on-screen keyboard while a task's words are being written.
-    func keyboardDoneButton(focus: FocusState<TaskField?>.Binding) -> some View {
-        toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focus.wrappedValue = nil }.fontWeight(.semibold)
-            }
-        }
-    }
-}

@@ -8,6 +8,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var splash = true
 
     var body: some View {
@@ -34,11 +35,11 @@ struct RootView: View {
             try? await Task.sleep(for: .milliseconds(250))
             splash = false
         }
+        .environment(\.narrowWindow, sizeClass == .compact)
         .environment(model.router)
         .environment(model.clock)
         .environment(model.prefs)
         .environment(model.toaster)
-        .environment(\.palette, Palette(model.prefs.accent))
         .tint(.ink)
         .onChange(of: model.prefs.appearance, initial: true) { _, appearance in
             WindowAppearance.apply(appearance)
@@ -55,6 +56,14 @@ struct RootView: View {
             }
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The window is narrow — an iPhone, or an iPad's window made narrow: the phone's layout, whose controls take a
+    /// finger's room (44, 36 and 32 points where a wide window keeps the web's 32 and 28). Read this, not the width
+    /// class, to size a control: a popover or a sheet over a wide window is narrow itself, and keeps that window's
+    /// measures.
+    @Entry var narrowWindow = false
 }
 
 /// The launch screen, drawn by the app so it can fade away: the sign in the middle of the launch color, exactly where

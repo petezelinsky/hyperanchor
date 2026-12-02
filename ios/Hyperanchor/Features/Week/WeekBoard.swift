@@ -231,13 +231,12 @@ private struct LaneCard: View {
                 .padding(.top, 1)
             Group {
                 if editing {
-                    TextField("Task title", text: work.titleBinding(task.id).returnSubmits { work.focus.wrappedValue = nil }, axis: .vertical)
+                    TitleField("Task title", text: work.titleBinding(task.id)) { work.focus.wrappedValue = nil }
                         .font(.token(Tokens.Typography.footnote))
                         .foregroundStyle(.ink)
                         .lineLimit(1...8)
                         .focused(work.focus, equals: .title(task.id))
-                        .submitLabel(.done)
-                        .onSubmit { work.focus.wrappedValue = nil }
+                        .submitLabel(.return)
                         .accessibilityIdentifier("task.title.field")
                 } else {
                     Text(CalmHyphens.apply(task.title))
@@ -332,12 +331,11 @@ private struct LaneComposer: View {
 
     var body: some View {
         @Bindable var state = work.state
-        TextField("New task", text: $state.composerText.returnSubmits { work.submitComposer() }, axis: .vertical)
+        TitleField("New task", text: $state.composerText) { work.submitComposer() }
             .font(.token(Tokens.Typography.footnote))
             .lineLimit(2...6)
             .focused(work.focus, equals: .composer(day))
-            .submitLabel(.done)
-            .onSubmit { work.submitComposer() }
+            .submitLabel(.return)
             .onKeyPress(.escape) {
                 work.cancelComposer()
                 return .handled

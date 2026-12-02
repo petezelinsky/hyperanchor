@@ -29,6 +29,7 @@ struct ComingSoon: View {
             .padding(.bottom, 64)
             .frame(maxWidth: .infinity)
         }
+        .pageTopMargin()
         .background(.surface)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .onAppear {

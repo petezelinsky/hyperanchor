@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Settings (SettingsSheet.tsx): a sheet on iPhone, a window on iPad. Sections are named, not painted: General
-/// (appearance, accent, the first day of the week, the order of tasks, sounds, the app icon's badge, and the keyboard
+/// (appearance, the first day of the week, the order of tasks, sounds, the app icon's badge, and the keyboard
 /// shortcuts on iPad), Voice (the spoken language, where the server offers speaking tasks), Your data, and the account,
 /// which opens one level down (deleting it lives there, at the very end). Privacy · Terms · Support and Sign out at the
 /// foot. Every change applies at once. Opened on the keyboard shortcuts (`?`), that list is the first page.
@@ -60,10 +60,6 @@ private struct GeneralSettings: View {
                                     selection: Binding(get: { prefs.appearance ?? (scheme == .dark ? .dark : .light) }, set: { prefs.appearance = $0 }),
                                     symbols: ["sun.max", "moon"], width: 176)
                         .accessibilityIdentifier("settings.appearance")
-                }
-                SettingsRow(title: "Accent", hint: "Today, progress and done tasks.") {
-                    AccentSwatches(selection: $prefs.accent)
-                        .accessibilityIdentifier("settings.accent")
                 }
                 SettingsRow(title: "Week starts on", hint: "In Week, Month and Progress.") {
                     SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 176)
@@ -144,6 +140,7 @@ private struct GeneralSettings: View {
 
     /// Privacy · Terms · Support, and Sign out: one row while it fits, then Sign out under the links, then the links
     /// under each other too. Words are never broken. At accessibility sizes it ends the page instead of staying pinned.
+    /// Each link answers in a 44-point square at least, 10 points from the next.
     private var foot: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
@@ -168,11 +165,11 @@ private struct GeneralSettings: View {
     }
 
     private func links(stacked: Bool) -> some View {
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 14))
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
-            link("Privacy", AppConfig.privacyURL)
-            link("Terms", AppConfig.termsURL)
-            link("Support", AppConfig.supportURL)
+            link("Privacy", AppConfig.privacyURL, stacked: stacked)
+            link("Terms", AppConfig.termsURL, stacked: stacked)
+            link("Support", AppConfig.supportURL, stacked: stacked)
         }
         .fixedSize(horizontal: !stacked, vertical: false)
     }
@@ -188,14 +185,18 @@ private struct GeneralSettings: View {
         .accessibilityIdentifier("settings.signOut")
     }
 
-    private func link(_ title: String, _ url: URL) -> some View {
-        Button(title) { legal = url }
-            .font(.token(Tokens.Typography.caption))
-            .foregroundStyle(.ink3)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .buttonStyle(PressableStyle())
-            .accessibilityIdentifier("settings.\(title.lowercased())")
+    private func link(_ title: String, _ url: URL, stacked: Bool) -> some View {
+        Button { legal = url } label: {
+            Text(title)
+                .font(.token(Tokens.Typography.footnote))
+                .foregroundStyle(.ink2)
+                .lineLimit(1)
+                // In a row a short word sits in the middle of its square; under each other they line up on the left.
+                .frame(minWidth: 44, minHeight: 44, alignment: stacked ? .leading : .center)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityIdentifier("settings.\(title.lowercased())")
     }
 
     /// On asks for permission first (and stays off if it isn't given).

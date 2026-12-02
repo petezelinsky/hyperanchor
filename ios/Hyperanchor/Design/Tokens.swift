@@ -81,9 +81,9 @@ struct AccentPalette: Sendable, Hashable {
     let onAccent: ThemeColor
 }
 
-/// The accent people can choose in Settings.
+/// The app's accent (there is one: nothing to choose).
 enum AccentChoice: String, CaseIterable, Identifiable, Sendable {
-    case graphite, blue, orange, green
+    case graphite
 
     static let `default`: AccentChoice = .graphite
 
@@ -92,9 +92,6 @@ enum AccentChoice: String, CaseIterable, Identifiable, Sendable {
     var label: String {
         switch self {
         case .graphite: "Graphite"
-        case .blue: "Blue"
-        case .orange: "Orange"
-        case .green: "Green"
         }
     }
 
@@ -102,9 +99,6 @@ enum AccentChoice: String, CaseIterable, Identifiable, Sendable {
     var swatch: RGBA {
         switch self {
         case .graphite: RGBA(hex: 0x171717)
-        case .blue: RGBA(hex: 0x2563EB)
-        case .orange: RGBA(hex: 0xF4511E)
-        case .green: RGBA(hex: 0x16A34A)
         }
     }
 
@@ -123,48 +117,6 @@ enum AccentChoice: String, CaseIterable, Identifiable, Sendable {
                 heat3: ThemeColor(light: RGBA(hex: 0x6B6B6B), dark: RGBA(hex: 0x9A9A9A)),
                 heat4: ThemeColor(light: RGBA(hex: 0x262626), dark: RGBA(hex: 0xE6E6E6)),
                 onAccent: ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x141414))
-            )
-        case .blue:
-            AccentPalette(
-                accent: ThemeColor(light: RGBA(hex: 0x2563EB), dark: RGBA(hex: 0x3B82F6)),
-                accentSolid: ThemeColor(light: RGBA(hex: 0x2563EB), dark: RGBA(hex: 0x2563EB)),
-                accentHover: ThemeColor(light: RGBA(hex: 0x1D4ED8), dark: RGBA(hex: 0x5591F7)),
-                accentInk: ThemeColor(light: RGBA(hex: 0x1D4ED8), dark: RGBA(hex: 0x82AEFC)),
-                accentSoft: ThemeColor(light: RGBA(hex: 0xEFF4FF), dark: RGBA(hex: 0x0F1D38)),
-                accentTrack: ThemeColor(light: RGBA(hex: 0xD5E2FD), dark: RGBA(hex: 0x1A3263)),
-                heat1: ThemeColor(light: RGBA(hex: 0xDCE7FD), dark: RGBA(hex: 0x13254A)),
-                heat2: ThemeColor(light: RGBA(hex: 0xA6C0FA), dark: RGBA(hex: 0x1E4080)),
-                heat3: ThemeColor(light: RGBA(hex: 0x6995F2), dark: RGBA(hex: 0x2F62C6)),
-                heat4: ThemeColor(light: RGBA(hex: 0x2257D6), dark: RGBA(hex: 0x5B98F8)),
-                onAccent: ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0xFFFFFF))
-            )
-        case .orange:
-            AccentPalette(
-                accent: ThemeColor(light: RGBA(hex: 0xF4511E), dark: RGBA(hex: 0xFF6A2B)),
-                accentSolid: ThemeColor(light: RGBA(hex: 0xC84A16), dark: RGBA(hex: 0xC84A16)),
-                accentHover: ThemeColor(light: RGBA(hex: 0xE0461A), dark: RGBA(hex: 0xFF7A3D)),
-                accentInk: ThemeColor(light: RGBA(hex: 0xC84A16), dark: RGBA(hex: 0xFF8A52)),
-                accentSoft: ThemeColor(light: RGBA(hex: 0xFFF2EC), dark: RGBA(hex: 0x2A1610)),
-                accentTrack: ThemeColor(light: RGBA(hex: 0xFCDCCD), dark: RGBA(hex: 0x4A2416)),
-                heat1: ThemeColor(light: RGBA(hex: 0xFDE3D6), dark: RGBA(hex: 0x3A1B10)),
-                heat2: ThemeColor(light: RGBA(hex: 0xF9B291), dark: RGBA(hex: 0x6A2B16)),
-                heat3: ThemeColor(light: RGBA(hex: 0xF57F50), dark: RGBA(hex: 0xB2441F)),
-                heat4: ThemeColor(light: RGBA(hex: 0xE4471A), dark: RGBA(hex: 0xFF7A3D)),
-                onAccent: ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0xFFFFFF))
-            )
-        case .green:
-            AccentPalette(
-                accent: ThemeColor(light: RGBA(hex: 0x16A34A), dark: RGBA(hex: 0x22C55E)),
-                accentSolid: ThemeColor(light: RGBA(hex: 0x15803D), dark: RGBA(hex: 0x15803D)),
-                accentHover: ThemeColor(light: RGBA(hex: 0x15803D), dark: RGBA(hex: 0x3AD270)),
-                accentInk: ThemeColor(light: RGBA(hex: 0x15803D), dark: RGBA(hex: 0x4ADE80)),
-                accentSoft: ThemeColor(light: RGBA(hex: 0xEDFAF2), dark: RGBA(hex: 0x0D2316)),
-                accentTrack: ThemeColor(light: RGBA(hex: 0xC8EED6), dark: RGBA(hex: 0x164029)),
-                heat1: ThemeColor(light: RGBA(hex: 0xD9F4E3), dark: RGBA(hex: 0x0F2B1B)),
-                heat2: ThemeColor(light: RGBA(hex: 0x9FDEB6), dark: RGBA(hex: 0x1A4F31)),
-                heat3: ThemeColor(light: RGBA(hex: 0x58BF80), dark: RGBA(hex: 0x25854B)),
-                heat4: ThemeColor(light: RGBA(hex: 0x138A40), dark: RGBA(hex: 0x36C46C)),
-                onAccent: ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0xFFFFFF))
             )
         }
     }

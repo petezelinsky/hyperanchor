@@ -33,7 +33,7 @@ struct BarChart: View {
                     grid
                     HStack(alignment: .bottom, spacing: gap) {
                         ForEach(Array(bars.enumerated()), id: \.element.id) { i, bar in
-                            column(bar, index: i, top: top, widest: widest)
+                            column(bar, index: i, top: top, widest: widest, gap: gap)
                         }
                     }
                     if average > 0 { averageLine(top) }
@@ -113,7 +113,9 @@ struct BarChart: View {
 
     // MARK: Columns
 
-    private func column(_ bar: Stats.Bar, index: Int, top: Double, widest: CGFloat) -> some View {
+    /// `gap`: the room between columns; a column answers taps to the middle of it on either side, so the columns'
+    /// targets meet (44 points each for a week on an iPhone).
+    private func column(_ bar: Stats.Bar, index: Int, top: Double, widest: CGFloat, gap: CGFloat) -> some View {
         let dimmed = hover != nil && hover != bar.id
         let grow = Motion.choose(Motion.out(Tokens.Motion.data), reduceMotion: reduceMotion).delay(reduceMotion ? 0 : Double(min(index, 30)) * 0.018)
         return Button {
@@ -135,7 +137,9 @@ struct BarChart: View {
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, gap / 2)
             .contentShape(Rectangle())
+            .padding(.horizontal, -gap / 2)
         }
         .buttonStyle(ColumnStyle(hovered: hover == bar.id))
         .disabled(bar.disabled)

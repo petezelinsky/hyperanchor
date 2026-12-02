@@ -242,11 +242,15 @@ struct ShowAllToggle: View {
                 .type(Tokens.Typography.caption, weight: .medium)
                 .foregroundStyle(.ink2)
                 .underline(color: .ink4)
-                .padding(.vertical, 12)
+                // 44 points to tap around the words.
+                .padding(.vertical, 15)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .padding(.vertical, -12)
+        .padding(.vertical, -15)
+        .padding(.horizontal, -12)
         .padding(.top, 12)
     }
 }

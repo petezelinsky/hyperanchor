@@ -42,7 +42,12 @@ struct LaneDropSpot: Equatable {
 @MainActor
 @Observable
 final class WeekState {
-    /// The day a new task is being written on, at the top of its list.
+    /// iPhone: when a day's + last picked the day the bar writes to (that tap keeps the keyboard).
+    @ObservationIgnored var pickedDayAt = Date.distantPast
+    /// iPhone: the task the bar added a moment ago (shown again once the keyboard is back).
+    @ObservationIgnored let justWritten = JustWritten()
+
+    /// iPad: the day a new task is being written on, at the top of its list.
     var composerDay: DayKey?
     var composerText = ""
     /// The task written just before in this composer: the next one lands after it, so a run keeps the order written.
@@ -78,8 +83,14 @@ struct WeekWork {
     let week: ClosedRange<DayKey>
     let reduceMotion: Bool
     let focus: FocusState<WeekField?>.Binding
+    /// iPhone (compact width): new tasks are written in the bar at the bottom, on the day picked (`router.selected`);
+    /// `bar` is that field's keyboard. Elsewhere a day's + opens a field at the top of the day, as on the web.
+    let phone: Bool
+    let bar: FocusState<TaskField?>.Binding
 
     var today: DayKey { actions.today }
+    /// iPhone: a new task is being written in the bar.
+    var writing: Bool { phone && bar.wrappedValue == .newTitle }
 
     private func animate(_ animation: Animation, _ change: () -> Void) {
         withAnimation(Motion.choose(animation, reduceMotion: reduceMotion), change)
@@ -90,6 +101,8 @@ struct WeekWork {
     /// The first tap picks a task (its title shows whole and its ⋯ appears); a tap on the picked task edits it.
     func tap(_ task: TaskItem) {
         guard state.editing != task.id else { return }
+        // iPhone: while a new task is being written, a tap on the list only puts the keyboard away (`tapOutside`).
+        guard !writing else { return }
         if router.selectedTask == task.id {
             startEditing(task)
         } else {
@@ -122,6 +135,12 @@ struct WeekWork {
         )
     }
 
+    /// The check in an edited row, and Return: the keyboard goes and the edit ends.
+    func endEditing() {
+        if focus.wrappedValue != nil { focus.wrappedValue = nil }
+        finishEditing()
+    }
+
     /// The end of an edit: the title is trimmed, an emptied one goes back to what it was, and Undo can restore the words.
     func finishEditing() {
         guard let id = state.editing else { return }
@@ -136,9 +155,19 @@ struct WeekWork {
 
     // MARK: Writing a new task
 
-    /// Opens the composer at the top of `day` (the + in its header, N on a keyboard, a double tap on a lane).
+    /// Opens the composer at the top of `day` (the + in its header, N on a keyboard, a double tap on a lane). On iPhone
+    /// the day becomes the one new tasks go to, and the bar at the bottom takes the keyboard.
     func openComposer(on day: DayKey) {
         finishEditing()
+        guard !phone else {
+            state.pickedDayAt = .now
+            if focus.wrappedValue != nil { focus.wrappedValue = nil }
+            if router.selected != day { router.select(day) } else { router.selectedTask = nil }
+            if bar.wrappedValue != .newTitle {
+                Task { bar.wrappedValue = .newTitle }
+            }
+            return
+        }
         if state.composerDay != day {
             closeComposer()
             focus.wrappedValue = nil
@@ -153,8 +182,8 @@ struct WeekWork {
     func submitComposer() {
         guard let day = state.composerDay else { return }
         let text = state.composerText
-        // Return reaches a growing field either as a line break or as a submit (it depends on the system); the second
-        // of the pair, on the field just emptied, is not a Return on an empty field.
+        // A second Return right behind the one that added a task (a key that repeats, a system that sends it twice),
+        // on the field just emptied, is not a Return on an empty field.
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, Date.now.timeIntervalSince(state.lastSubmit) < 0.5 { return }
         state.lastSubmit = .now
         state.composerText = ""
@@ -179,6 +208,37 @@ struct WeekWork {
             state.composerText = ""
             state.composerAfter = nil
             state.composerDay = nil
+        }
+    }
+
+    /// iPhone: Return or the arrow in the bar adds the task at the end of the picked day's open tasks (a run keeps
+    /// the order it was written in) and brings it into view just above the bar; the field stays for the next one.
+    func addFromBar(_ title: String, _ proxy: ScrollViewProxy) {
+        var created: TaskItem?
+        animate(Motion.out()) { created = actions.createAtEnd(title, on: router.selected) }
+        guard let created else { return }
+        state.justWritten.note(created.id)
+        let settle = Motion.choose(Motion.settle, reduceMotion: reduceMotion)
+        Task {
+            try? await Task.sleep(for: .milliseconds(60))
+            // The field stays with the keyboard for the next one, whatever the list did meanwhile.
+            if bar.wrappedValue != .newTitle { bar.wrappedValue = .newTitle }
+            // The list moves just enough to show the task above the bar (and again once the keyboard is back, where
+            // Return took it away for a moment: see `JustWritten`).
+            withAnimation(settle) { proxy.scrollTo(created.id) }
+        }
+    }
+
+    /// iPhone: a tap anywhere in the list while a new task is being written puts the keyboard away; what's written
+    /// stays in the bar. A tap on a day's + is the exception: it only changes the day. (The two can arrive in either
+    /// order, so this waits for the tap to have been dealt with.)
+    func tapOutside() {
+        guard writing else { return }
+        let state = state
+        let bar = bar
+        Task {
+            guard Date.now.timeIntervalSince(state.pickedDayAt) > 0.3, bar.wrappedValue == .newTitle else { return }
+            bar.wrappedValue = nil
         }
     }
 

@@ -50,7 +50,7 @@ EVERYWHERE YOU ARE
 The same tasks on iPhone, iPad and hyperanchor.app. Changes you make offline are kept and sent when you're back online. A Today widget shows what's left at a glance.
 
 MADE TO FEEL RIGHT
-Light and dark, three accent colors, Dynamic Type and VoiceOver, keyboard shortcuts on iPad, and a count of today's open tasks on the app icon if you want it.
+Light and dark, Dynamic Type and VoiceOver, keyboard shortcuts on iPad, and a count of today's open tasks on the app icon if you want it.
 
 Free. No ads. No tracking. Sign in with Apple or Google.
 

@@ -45,6 +45,7 @@ struct AnalyticsScreen: View {
             .lensContent(lens)
         }
         // The page's gray, with the panels on it; the lens plays over all of it.
+        .pageTopMargin()
         .background(.canvas)
         .lensSurface(lens)
         .environment(\.progressLayout, layout)
@@ -184,7 +185,8 @@ private struct ChartLegend: View {
     }
 }
 
-/// Nothing to measure yet: a sentence where the numbers go, with the way to plan (or back to now).
+/// Nothing to measure yet: a sentence where the numbers go, with the way to plan (or back to now). The whole panel takes
+/// the tap, not just the underlined words.
 private struct EmptyNote: View {
     let report: Stats.Report
     let plan: () -> Void
@@ -213,6 +215,9 @@ private struct EmptyNote: View {
                 report.current ? plan() : back()
                 return .handled
             })
+            .contentShape(Rectangle())
+            .onTapGesture { report.current ? plan() : back() }
+            .accessibilityAction(named: action) { report.current ? plan() : back() }
     }
 }
 

@@ -14,6 +14,6 @@ struct FocusIcon: View {
         }
         Image(systemName: "dot.viewfinder")
             .symbolRenderingMode(.palette)
-            .foregroundStyle(pick(palette.choice.palette.accent), pick(Tokens.ink))
+            .foregroundStyle(pick(AccentChoice.default.palette.accent), pick(Tokens.ink))
     }
 }
