@@ -1,24 +1,34 @@
 import SwiftUI
 import UIKit
 
-/// Goals' keys on a hardware keyboard (iPad), as on the web: on the page ← → go through the cards, ↵ (or Space) opens the
-/// one in front, ↓ what was done with it, N a new goal; on a goal open, Esc closes it and ⌘↵ saves it. While nothing is
-/// being typed, a small UIKit responder holds them, ahead of the app's own key commands (which mean other things
-/// elsewhere: → the next day, ↵ edit the selected task, N a new task) and of the system's focus movement, which would
-/// take the arrows. (While a field is being typed in, the sheet's Close and Save answer Esc and ⌘↵ themselves.)
-struct GoalKeys: UIViewRepresentable {
+/// A page's own keys on a hardware keyboard (iPad), as the web's page has them. While nothing is being typed, a small
+/// UIKit responder holds them, ahead of the app's own key commands (which mean other things elsewhere: → the next day, ↵
+/// edit the selected task, N a new task, ↑ ↓ select a task) and of the system's focus movement, which would take the
+/// arrows. Goals: ← → through the cards, ↵ (or Space) opens the one in front, ↓ what was done with it, N a new goal; on a
+/// goal open, Esc closes it and ⌘↵ saves it (while a field is being typed in, the sheet's Close and Save answer those
+/// themselves). Roadmap: ↑ ↓ earlier and later, + and − closer and further, 0 (or Home) the year.
+struct PageKeys: UIViewRepresentable {
     struct Key: Hashable, Sendable {
         let input: String
         var command = false
+        var shift = false
 
         static let left = Key(input: UIKeyCommand.inputLeftArrow)
         static let right = Key(input: UIKeyCommand.inputRightArrow)
+        static let up = Key(input: UIKeyCommand.inputUpArrow)
         static let down = Key(input: UIKeyCommand.inputDownArrow)
         static let enter = Key(input: "\r")
         static let space = Key(input: " ")
         static let new = Key(input: "n")
         static let escape = Key(input: UIKeyCommand.inputEscape)
         static let save = Key(input: "\r", command: true)
+        /// The web's + and = (one key on most keyboards, with Shift or without), − and 0.
+        static let plus = Key(input: "+", shift: true)
+        static let plainPlus = Key(input: "+")
+        static let equals = Key(input: "=")
+        static let minus = Key(input: "-")
+        static let zero = Key(input: "0")
+        static let home = Key(input: UIKeyCommand.inputHome)
     }
 
     let keys: [Key]
@@ -67,14 +77,18 @@ struct GoalKeys: UIViewRepresentable {
         override var keyCommands: [UIKeyCommand]? {
             guard active else { return [] }
             return keys.map { key in
-                let command = UIKeyCommand(input: key.input, modifierFlags: key.command ? .command : [], action: #selector(pressed(_:)))
+                var flags: UIKeyModifierFlags = []
+                if key.command { flags.insert(.command) }
+                if key.shift { flags.insert(.shift) }
+                let command = UIKeyCommand(input: key.input, modifierFlags: flags, action: #selector(pressed(_:)))
                 command.wantsPriorityOverSystemBehavior = true
                 return command
             }
         }
 
         @objc private func pressed(_ command: UIKeyCommand) {
-            let key = Key(input: command.input ?? "", command: command.modifierFlags.contains(.command))
+            let key = Key(input: command.input ?? "", command: command.modifierFlags.contains(.command),
+                          shift: command.modifierFlags.contains(.shift))
             guard active, keys.contains(key) else { return }
             press?(key)
         }

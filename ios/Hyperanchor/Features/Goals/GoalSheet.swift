@@ -122,7 +122,7 @@ struct GoalSheet: View {
             .toastHost()
             // Esc and ⌘↵ while nothing is being typed (while it is, Close and Save answer them themselves).
             .background {
-                GoalKeys(keys: [.escape, .save], active: focus == nil && !askDelete && !picking) { key in
+                PageKeys(keys: [.escape, .save], active: focus == nil && !askDelete && !picking) { key in
                     if key == .escape { onEnd(.closed) } else { saveNow() }
                 }
                 .frame(width: 0, height: 0)

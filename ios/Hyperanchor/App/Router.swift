@@ -183,6 +183,8 @@ final class Router {
         case step(Int, UUID)
         case today(UUID)
         case zoom(RoadmapScale, UUID)
+        /// Esc: the open panel closes.
+        case close(UUID)
     }
 
     var roadmapRequest: RoadmapRequest?

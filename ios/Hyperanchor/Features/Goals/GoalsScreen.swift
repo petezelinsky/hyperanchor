@@ -209,10 +209,10 @@ struct GoalsScreen: View {
         }
     }
 
-    /// A keyboard (`GoalKeys`): ← → go through the cards, ↵ or Space opens the one in front, ↓ what was done with it, N a
+    /// A keyboard (`PageKeys`): ← → go through the cards, ↵ or Space opens the one in front, ↓ what was done with it, N a
     /// new goal. Not while a goal is open, something else covers the page or a field is being typed in.
     private var keys: some View {
-        GoalKeys(keys: [.left, .right, .enter, .space, .down, .new],
+        PageKeys(keys: [.left, .right, .enter, .space, .down, .new],
                  active: opened == nil && model.keyboard.onPage && !TypingWatch.shared.active) { key in
             let items = self.items
             let at = index(of: front, in: items)

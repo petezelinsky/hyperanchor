@@ -251,6 +251,7 @@ final class RoadmapModel {
         case .zoom(let picked, _):
             let s = RoadmapCamera.Scale(picked)
             if s != scale { preset(s) } else { home(s) }
+        case .close: if selected != nil { close() }
         }
     }
 
@@ -338,12 +339,22 @@ final class RoadmapModel {
     func pinchEnded() { pinch = nil }
 
     /// Two fingers tapped: further out, as far as the whole path (`zoomBy(0.5)`, the web's − key).
-    func zoomOut() {
+    func zoomOut() { zoom(by: 0.5) }
+
+    /// Closer (2) or further out (0.5) around where you stand, or the middle when you're out of sight (the web's
+    /// `zoomBy`: its + and − keys); the bar's switch follows.
+    func zoom(by factor: Double) {
         guard let view, let camera else { return }
         touched = true
-        let to = camera.zoom(by: 0.5, from: view, now: moving)
+        let to = camera.zoom(by: factor, from: view, now: moving)
         fly(to, ms: 320)
         tell(to.z)
+    }
+
+    /// The web's 0 key: the year, around where you stand; the bar's switch follows.
+    func year() {
+        preset(.year)
+        onScale?(.year)
     }
 
     /// A double tap off the road: closer, around it (`twice`).

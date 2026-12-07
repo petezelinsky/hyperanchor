@@ -218,8 +218,15 @@ struct KeyboardActions {
         TaskActions(store: store, toaster: model.toaster, today: model.clock.today).delete(task)
     }
 
+    /// Esc: out of focus; on the Roadmap, its panel closes (as on the web); elsewhere the selected task is let go.
     func escape() {
-        if router.focus { router.focus = false } else { router.selectedTask = nil }
+        if router.focus {
+            router.focus = false
+        } else if router.tab == .roadmap {
+            router.roadmapRequest = .close(UUID())
+        } else {
+            router.selectedTask = nil
+        }
     }
 }
 

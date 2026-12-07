@@ -6,6 +6,7 @@ import SwiftUI
 /// map's right side on iPad). The bar above names the days in view, steps earlier and later, and picks the scale.
 struct RoadmapScreen: View {
     let user: AppUser
+    @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
     @Environment(GoalStore.self) private var goals
@@ -32,6 +33,7 @@ struct RoadmapScreen: View {
                 top(world, wide: wide)
                 RoadmapCardLayer(model: model)
                 if wide { RoadmapDrawerLayer(model: model, today: clock.today, reduceMotion: reduceMotion, follow: follow) }
+                keys
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -69,6 +71,23 @@ struct RoadmapScreen: View {
             model.start()
         }
         .onDisappear { model.stop() }
+    }
+
+    /// A keyboard, as the web's map has it (← →, T and Esc, which closes the panel, are the app's own commands): ↑ ↓
+    /// earlier and later, + and − closer and further, 0 (or Home) the year.
+    private var keys: some View {
+        PageKeys(keys: [.up, .down, .plus, .plainPlus, .equals, .minus, .zero, .home],
+                 active: app.keyboard.onPage && !TypingWatch.shared.active) { key in
+            switch key {
+            case .up: model.step(1)
+            case .down: model.step(-1)
+            case .minus: model.zoom(by: 0.5)
+            case .zero, .home: model.year()
+            default: model.zoom(by: 2)
+            }
+        }
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
     }
 
     /// The map's words grow with Dynamic Type up to XXL.
