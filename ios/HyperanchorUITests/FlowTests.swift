@@ -56,6 +56,14 @@ final class FlowTests: XCTestCase {
         waitFor(app.navigationBars["Settings"])
     }
 
+    /// Settings' last row, the account, one level down. iPad's window opens with that row partly under the foot
+    /// (Privacy · Terms · Support), where a tap at its middle lands on the foot: the list goes to its end first.
+    private func openAccount() {
+        app.scrollViews.containing(.button, identifier: "settings.account").firstMatch.swipeUp()
+        button("settings.account").tap()
+        waitFor(app.navigationBars["Account"])
+    }
+
     // MARK: Signing in
 
     func testSignInWithTheStubAccount() {
@@ -151,8 +159,7 @@ final class FlowTests: XCTestCase {
         sunday.tap()
         XCTAssertTrue(sunday.isSelected)
 
-        button("settings.account").tap()
-        waitFor(app.navigationBars["Account"])
+        openAccount()
         waitFor(app.staticTexts["alex@example.com"])
         button("settings.delete").tap()
         waitFor(app.staticTexts["Delete your account?"])
@@ -190,7 +197,7 @@ final class FlowTests: XCTestCase {
     func testDeletingTheAccountSignsOut() {
         app.launch()
         openSettings()
-        button("settings.account").tap()
+        openAccount()
         button("settings.delete").tap()
         button("settings.delete.confirm").tap()
         waitFor(button("signin.apple"), 10)
@@ -330,7 +337,9 @@ final class FlowTests: XCTestCase {
         waitForTitle("Today")
         segment("Week").tap()
         waitForTitle("This week")
-        button("New task on Thursday, October 22").tap()
+        // The board (from a thousand points beside the sidebar, as the web's) names the date; the list of days, as an
+        // upright iPad has it, only the day.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New task on Thursday")).firstMatch.tap()
         let field = app.textFields["composer.title"]
         waitFor(field)
         field.typeText("Alpha\n")
