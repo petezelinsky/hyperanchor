@@ -2,9 +2,10 @@ import SwiftUI
 import UIKit
 
 /// Speak your tasks: the whole screen, plain (white, or near-black in dark mode). The sphere listens in the middle and
-/// moves to every sound; listening stops by itself after a pause, or with Done. What was said comes back as tasks on their
-/// days in a window over the screen, to look over and add. Typing (or pasting) works the same way. The screen makes no
-/// sounds of its own; the start and end of listening are felt.
+/// moves to every sound; listening stops by itself after a pause, or with Done. While what was said is written down and
+/// sorted the sphere thinks; then the tasks come up on their days in a sheet from under the screen, to look over and add,
+/// the sphere staying in sight above it. Typing (or pasting) works the same way. The screen makes no sounds of its own;
+/// the start and end of listening are felt.
 struct SpeakView: View {
     var body: some View {
         SpeakScreen()
@@ -27,6 +28,7 @@ private struct SpeakScreen: View {
     @Environment(\.openURL) private var openURL
 
     @State private var model = SpeakModel()
+    @State private var headerHeight: CGFloat = 52
     @State private var started = 0
     @State private var stopped = 0
     @FocusState private var typingFocused: Bool
@@ -35,20 +37,23 @@ private struct SpeakScreen: View {
 
     var body: some View {
         GeometryReader { root in
-            ZStack {
-                VStack(spacing: 0) {
-                    header
-                    stage
-                    foot(bottomInset: root.safeAreaInsets.bottom)
-                }
-                .accessibilityHidden(model.review)
+            // The sheet takes its place under the stage and pushes it up (the sphere gets smaller with it); the foot's
+            // buttons give way to it.
+            VStack(spacing: 0) {
+                header
+                stage
                 if model.review {
-                    ReviewWindow(model: model, wide: wide, today: clock.today, bottomInset: root.safeAreaInsets.bottom, add: add)
+                    // As tall as it needs, up to half the screen (all the room under the header with the keyboard up);
+                    // the stage takes what's left.
+                    ReviewSheet(model: model, wide: wide, today: clock.today,
+                                maxHeight: min(sheetHeight(root), root.size.height - headerHeight), add: add)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                } else {
+                    foot(bottomInset: root.safeAreaInsets.bottom)
                         .transition(.opacity)
-                        .zIndex(1)
                 }
             }
-            .animation(reduceMotion ? Motion.reduced : .easeOut(duration: Tokens.Motion.fast), value: model.review)
+            .animation(reduceMotion ? Motion.reduced : Self.rise, value: model.review)
         }
         .background(Color.surface.ignoresSafeArea())
         .task { model.open(context) }
@@ -74,6 +79,16 @@ private struct SpeakScreen: View {
         }
     }
 
+    /// How the sheet comes up and goes down (520 ms, the web's `cubic-bezier(0.16, 1, 0.3, 1)`).
+    private static let rise = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.52)
+
+    /// Half the screen, less the home bar the sheet reaches down over.
+    private func sheetHeight(_ root: GeometryProxy) -> CGFloat {
+        let insets = root.safeAreaInsets
+        let screen = root.size.height + insets.top + insets.bottom
+        return screen / 2 - (insets.bottom > 100 ? 0 : insets.bottom)
+    }
+
     private var context: SpeakModel.Context {
         SpeakModel.Context(
             backend: app.session.backend,
@@ -92,7 +107,8 @@ private struct SpeakScreen: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            VoiceButton(variant: .secondary, size: .md, action: model.leave) {
+            // With the sheet up it asks first, as its Close does; otherwise tasks in hand are shown before leaving.
+            VoiceButton(variant: .secondary, size: .md, action: { model.review ? model.discard() : model.leave() }) {
                 HStack(spacing: 8) {
                     Image(systemName: Icon.close).font(.system(size: 12, weight: .medium))
                     Text("Cancel")
@@ -112,20 +128,22 @@ private struct SpeakScreen: View {
         }
         .padding(.horizontal, wide ? 16 : 12)
         .frame(minHeight: wide ? 56 : 52)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
     }
 
     // MARK: The stage
 
-    /// The sphere and the words, or a box to type into, in the middle of the screen.
+    /// The sphere and the words, or a box to type into, in the middle of the room it has. When the sheet comes up the
+    /// room gets smaller, and the sphere with it.
     private var stage: some View {
         GeometryReader { geo in
             ScrollView {
                 Group {
-                    if model.typing { typingBox } else { voice }
+                    if model.typing { typingBox } else { voice(room: geo.size.height) }
                 }
                 .padding(.horizontal, wide ? 24 : 16)
                 .padding(.top, 8)
-                .padding(.bottom, wide ? 24 : 16)
+                .padding(.bottom, model.review && !model.typing ? 8 : wide ? 24 : 16)
                 .frame(maxWidth: .infinity, minHeight: geo.size.height)
                 // A tap on the page beside the box puts the keyboard away (what's typed stays).
                 .background {
@@ -139,32 +157,54 @@ private struct SpeakScreen: View {
         }
     }
 
-    private var voice: some View {
-        let diameter: CGFloat = wide ? 300 : 240
+    /// The sphere, as big as the room allows (240 points, 300 on iPad, at most), and under it what's happening and what
+    /// was said; with the sheet up, the sphere alone.
+    private func voice(room: CGFloat) -> some View {
+        let largest: CGFloat = wide ? 300 : 240
+        let diameter = model.review
+            ? max(0, min(largest, room * 0.84, room - 16))
+            : max(0, min(largest, room * (wide ? 0.6 : 0.56)))
         return VStack(spacing: 0) {
-            Sphere(ring: model.ring(diameter: diameter, reduced: reduceMotion), lively: model.phase != .idle)
+            Sphere(ring: model.ring(diameter: largest, reduced: reduceMotion), lively: model.phase != .idle)
                 .frame(width: diameter, height: diameter)
                 .foregroundStyle(Color.ink)
-            Caption(model: model)
-                .padding(.top, 4)
-            words
-                .padding(.top, 8)
+            if !model.review {
+                Caption(model: model)
+                    .padding(.top, 4)
+                words
+                    .padding(.top, 8)
+            }
         }
     }
 
-    /// What was heard, or what went wrong, or what to do.
+    /// What was heard (quieter while it is sorted), or what went wrong, or what to say: a quiet line, and an example
+    /// under it, smaller still.
     private var words: some View {
         Group {
-            if let problem = model.problem, model.phase != .listening, !model.review {
-                Text(problem.message).fontWeight(.regular).foregroundStyle(Color.ink2)
+            if let problem = model.problem, model.phase != .listening {
+                Text(problem.message)
+                    .font(.token(wide ? Tokens.Typography.headline : Tokens.Typography.callout))
+                    .foregroundStyle(Color.ink2)
             } else if !model.said.isEmpty || !model.saying.isEmpty {
-                Text(model.said).foregroundStyle(model.busy ? Color.ink2 : .ink)
-                    + Text(model.saying.isEmpty ? "" : (model.said.isEmpty ? "" : " ") + model.saying).foregroundStyle(Color.ink3)
-            } else {
-                Text(model.hint).fontWeight(.regular).foregroundStyle(Color.ink3)
+                (Text(model.said).foregroundStyle(model.busy ? Color.ink3 : .ink)
+                    + Text(model.saying.isEmpty ? "" : (model.said.isEmpty ? "" : " ") + model.saying).foregroundStyle(Color.ink3))
+                    .font(wide ? .title3.weight(.medium) : .token(Tokens.Typography.headline, weight: .medium))
+                    .animation(.easeOut(duration: Tokens.Motion.base), value: model.busy)
+            } else if let hint = model.hint {
+                VStack(spacing: 6) {
+                    Text(hint.line)
+                        .font(.token(Tokens.Typography.callout))
+                        .foregroundStyle(Color.ink2)
+                    if let example = hint.example {
+                        Text(example)
+                            .font(.token(Tokens.Typography.footnote))
+                            .foregroundStyle(Color.ink3)
+                    }
+                }
+                .id(hint.line)
+                .transition(.opacity.animation(.easeOut(duration: Tokens.Motion.base)))
             }
         }
-        .font(wide ? .title3.weight(.medium) : .token(Tokens.Typography.headline, weight: .medium))
         .multilineTextAlignment(.center)
         .lineLimit(typeSize.isAccessibilitySize ? 8 : 4)
         .frame(maxWidth: 560)

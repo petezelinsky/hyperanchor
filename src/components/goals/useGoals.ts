@@ -209,11 +209,20 @@ export function useGoals(account: string, notify: Notify, options: Options) {
           week: string;
           planned: string[];
           steps: GoalStep[];
+          /** More goals wait for this week's plan: the server plans a few at a time, the soonest first. */
+          more?: boolean;
         };
         hold(0);
+        // (The ref, too: asking again for the rest mustn't count these as still due.)
+        goalsRef.current = goalsRef.current.map((g) => (res.planned.includes(g.id) ? { ...g, plannedWeek: res.week } : g));
         setGoals((prev) => prev.map((g) => (res.planned.includes(g.id) ? { ...g, plannedWeek: res.week } : g)));
         setSteps(settleSteps(res.steps));
         setPlanning("idle");
+        if (res.more && res.planned.length) {
+          planningNow = false;
+          setTimeout(() => void plan(), 400);
+          return;
+        }
         // Nothing was planned though a goal looked due: it was planned elsewhere in the meantime. The server's goals say so.
         if (!res.planned.length) {
           hold(60_000);
@@ -303,8 +312,8 @@ export function useGoals(account: string, notify: Notify, options: Options) {
         fail("error", tr("Couldn’t save “{title}”.", { title: op.title }), { label: tr("Try again"), run: resume });
         return false;
       }
-      // The server won't take this change (a fourth open goal, say): let it go and show what the server has.
-      notifyRef.current(e.status === 422 ? tr("Three goals at a time. Reach or delete one to make room.") : tr("Couldn’t save “{title}”.", { title: op.title }));
+      // The server won't take this change: let it go and show what the server has.
+      notifyRef.current(tr("Couldn’t save “{title}”.", { title: op.title }));
       void load();
       return true;
     };

@@ -66,6 +66,8 @@ struct MainView: View {
             .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0)
         }
         .background(.surface)
+        // Narrower than 1024 points, the sidebar keeps its own answer (and starts hidden).
+        .onGeometryChange(for: Bool.self) { $0.size.width < 1024 } action: { prefs.narrowSidebarWindow = $0 }
         // iPhone: the side panel, over everything (pages, Search, the account).
         .overlay {
             if !wide { DrawerLayer(user: user) }
@@ -74,6 +76,9 @@ struct MainView: View {
         .environment(sync)
         .sheet(isPresented: $router.showSettings) {
             SettingsView(user: user)
+        }
+        .sheet(isPresented: $router.showUsage) {
+            UsageView()
         }
         .sheet(isPresented: $router.showSearch) {
             SearchView()
@@ -93,7 +98,7 @@ struct MainView: View {
             Button("Undo") { model.keyboard.undo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, !router.showSettings, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak else { return }
+            guard store.undoCount > 0, !router.showSettings, !router.showUsage, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak else { return }
             askUndo = true
         }
         // The keyboard shortcut list now lives in Settings.
@@ -114,12 +119,16 @@ struct MainView: View {
             if router.selected == old { router.select(new) }
         }
         // Saving shows only when it takes a moment: quick saves don't flash "Saving…".
-        .task(id: store.pendingCount > 0) {
-            guard store.pendingCount > 0 else { sync.slow = false; return }
+        .task(id: store.pendingCount + goals.pendingCount > 0) {
+            guard store.pendingCount + goals.pendingCount > 0 else { sync.slow = false; return }
             try? await Task.sleep(for: .milliseconds(700))
-            if !Task.isCancelled { sync.slow = store.pendingCount > 0 }
+            if !Task.isCancelled { sync.slow = store.pendingCount + goals.pendingCount > 0 }
         }
         .task { await AIOffer.shared.refresh(model.session.backend) }
+        // Claude's size guesses start once the server says it can make them, and again when turned back on in Settings.
+        .onChange(of: prefs.sizeGuesses && AIOffer.shared.voice == true) { _, on in
+            if on { model.guessSizesSoon() }
+        }
         // The goals, their tasks of the last twelve weeks and this week's steps; asked again on a new day.
         .task(id: clock.today) {
             await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: AIOffer.shared.usage?.features?.goals ?? true)

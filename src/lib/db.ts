@@ -117,9 +117,15 @@ begin
     create index if not exists goal_steps_user_idx on goal_steps (user_id, day);
     alter table goal_steps enable row level security;
   end if;
-  -- A task's size, XS (0) to XXL (5).
+  -- How big a task is (0 to 5, XS to XXL) and who said so: the person ('me') or Claude's guess ('ai').
   if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'tasks' and column_name = 'size') then
     alter table tasks add column if not exists size smallint check (size between 0 and 5);
+    alter table tasks add column if not exists size_by text check (size_by in ('ai', 'me'));
+  end if;
+  -- Size guesses have their own count for the day, apart from the allowance.
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'ai_usage' and column_name = 'sized') then
+    alter table ai_usage add column if not exists sized integer not null default 0;
+    alter table ai_usage add column if not exists sized_tokens bigint not null default 0;
   end if;
   -- Nov 14, 2026, with the allowance going up to 15,000: everyone's tokens for the day start again from zero.
   if not exists (select 1 from maintenance where key = 'ai-usage-reset-2026-11-14') then

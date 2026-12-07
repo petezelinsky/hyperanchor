@@ -1,3 +1,6 @@
+/** Who gave a task its size: the person, or Claude's guess. */
+export type SizeBy = "me" | "ai";
+
 export type Task = {
   id: string;
   date: string; // YYYY-MM-DD, local
@@ -8,8 +11,10 @@ export type Task = {
   position: number | null;
   /** The goal this task is a step towards, if any: done, it counts in the goal's week. */
   goalId?: string | null;
-  /** How big it is, as on a clothes tag: 0 = XS (a minute) … 5 = XXL (a day or more); null when nobody has sized it. */
+  /** How big it is, 0 to 5 (XS to XXL, see sizes.ts); null until someone says. */
   size?: number | null;
+  /** Who said: the person ("me") or Claude's guess from the title ("ai"). A size the person picked is never guessed over. */
+  sizeBy?: SizeBy | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -65,7 +70,7 @@ export type AppUser = {
  */
 export type Usage = {
   today: { used: number; left: number; limit: number };
-  features?: { voice: boolean; transcribe: boolean; summary: boolean; goals?: boolean; size?: boolean };
+  features?: { voice: boolean; transcribe: boolean; summary: boolean; goals?: boolean };
   /** With `?history=N`: each of the last N days (UTC, oldest first, today last). */
   history?: { day: string; tokens: number; requests: number }[];
 };

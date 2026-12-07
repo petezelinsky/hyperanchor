@@ -9,31 +9,29 @@ import { Avatar } from "./Avatar";
 import { Wordmark } from "./Brand";
 import { useDrag } from "./drag";
 import { createPortal } from "react-dom";
-import { AgentIcon, ChartIcon, ChevronLeft, ChevronRight, EllipsisVerticalIcon, GoalIcon, SearchIcon, SidebarIcon, SignOutIcon, SlidersIcon, TasksIcon, TimelineIcon, UsageIcon } from "./icons";
+import { ChevronLeft, ChevronRight, EllipsisVerticalIcon, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SearchIcon, SidebarIcon, SignOutIcon, SlidersIcon, UsageIcon } from "./icons";
 import { SOON, SoonCard, type Soon } from "./Soon";
 import { SyncStatus, type Sync } from "./SyncStatus";
 import { ReturnButton, Stepper } from "./Toolbar";
 import { Burst, IconButton, Popover, ProgressRing } from "./ui";
 
-export type View = "day" | "week" | "month" | "goals" | "analytics";
+export type View = "day" | "week" | "month" | "goals" | "roadmap" | "analytics";
 
 /** The planner's own views (Tasks): the day, the week, the month. */
 export const isPlanner = (v: View) => v === "day" || v === "week" || v === "month";
 
 /** The pages of the app, as the sidebar (and the phone's account panel) lists them. */
-export type Page = "tasks" | "goals" | "analytics";
+export type Page = "tasks" | "goals" | "roadmap" | "analytics";
 export const pageOf = (v: View): Page => (isPlanner(v) ? "tasks" : v);
 
 const PAGES: { page: Page; label: string; icon: React.ReactNode }[] = [
-  { page: "tasks", label: m("Tasks"), icon: <TasksIcon size={16} /> },
-  { page: "goals", label: m("Goals"), icon: <GoalIcon size={16} /> },
-  { page: "analytics", label: m("Analytics"), icon: <ChartIcon size={16} /> },
+  { page: "tasks", label: m("Tasks"), icon: <NavTasksIcon /> },
+  { page: "goals", label: m("Goals"), icon: <NavGoalsIcon /> },
+  { page: "roadmap", label: m("Roadmap"), icon: <NavRoadmapIcon /> },
+  { page: "analytics", label: m("Analytics"), icon: <NavAnalyticsIcon /> },
 ];
 /** What isn't open yet: listed after a line, quiet, with no page behind it. */
-const SOONS: { soon: Soon; icon: React.ReactNode }[] = [
-  { soon: "timeline", icon: <TimelineIcon size={16} /> },
-  { soon: "agent", icon: <AgentIcon size={16} /> },
-];
+const SOONS: { soon: Soon; icon: React.ReactNode }[] = [{ soon: "agent", icon: <NavAgentIcon /> }];
 
 const WIDTH = { min: 216, max: 360, normal: 248 };
 const WIDTH_KEY = "hyperanchor:sidebar-width";
@@ -50,8 +48,8 @@ const clampWidth = (w: number) => Math.round(Math.min(WIDTH.max, Math.max(WIDTH.
 /**
  * Computers: the sidebar, on the left for the whole height. It can be hidden, and made wider or narrower by its right
  * edge (remembered on this device; a double click there sets it back). The name on top, the pages (Tasks: the day, the
- * week, the month; Goals; Analytics), then, after a line, what's coming (Timeline, Agent: not pages yet, only a word on
- * what they'll be), and the account at the foot.
+ * week, the month; Goals; Roadmap; Analytics), then, after a little air, what's coming (Agent: not a page yet, only a
+ * card on what it will be), and the account at the foot.
  */
 export function Sidebar({
   user,
@@ -180,7 +178,7 @@ function SideRow({ icon, label, on = false, onClick }: { icon: React.ReactNode; 
         on ? "bg-surface font-semibold shadow-lift" : "font-medium hover:bg-line"
       }`}
     >
-      <span className={on ? "text-ink" : "text-ink-2"}>{icon}</span>
+      <span className={`flex size-[18px] flex-none items-center justify-center ${on ? "text-ink" : "text-ink-2"}`}>{icon}</span>
       <span className="flex-1 text-left">{label}</span>
     </button>
   );
@@ -224,8 +222,8 @@ function SoonRow({ soon, icon }: { soon: Soon; icon: React.ReactNode }) {
           <div
             id={id}
             role="tooltip"
-            style={{ left: card.right + 12, top: Math.max(8, Math.min(window.innerHeight - 286, card.top + card.height / 2 - 120)) }}
-            className="pointer-events-none fixed z-[110] w-[332px] animate-[soon-in_var(--duration-base)_var(--ease-out)_both] rounded-[16px] bg-elevated p-3 pb-4 shadow-float"
+            style={{ left: card.right + 22, top: Math.max(8, Math.min(window.innerHeight - 230, card.top - 12)) }}
+            className="pointer-events-none fixed z-[110] w-[292px] animate-[soon-in_var(--duration-base)_var(--ease-out)_both] rounded-[14px] bg-elevated px-4 pt-3.5 pb-1.5 shadow-float"
           >
             <SoonCard soon={soon} />
           </div>,
@@ -664,7 +662,7 @@ function PanelRow({
         soon ? "text-ink-3" : "text-ink hover:bg-surface-3"
       }`}
     >
-      <span className={`flex size-4 flex-none items-center justify-center ${soon ? "text-ink-4" : "text-ink-2"}`}>{icon}</span>
+      <span className={`flex size-[18px] flex-none items-center justify-center ${soon ? "text-ink-4" : "text-ink-2"}`}>{icon}</span>
       <span className="flex-1">{label}</span>
       {note && <span className="tabular text-caption font-normal text-ink-3">{note}</span>}
       {current && <span aria-hidden="true" className="size-1.5 rounded-full bg-ink" />}

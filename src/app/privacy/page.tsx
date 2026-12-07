@@ -7,7 +7,7 @@ const CONTACT_EMAIL = "privacy@hyperanchor.app";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" effective="November 29, 2026">
+    <LegalPage title="Privacy Policy" effective="December 7, 2026">
       <LegalSection n={1} title="Overview">
         <p>
           Hyperanchor (“we”, “us”) is a task planner. This policy explains what information we collect when you use Hyperanchor, how we use it
@@ -24,7 +24,7 @@ export default function PrivacyPage() {
             signed in. We never receive your password.
           </li>
           <li>
-            <Strong>Your tasks.</Strong> Task titles, notes, dates, order and completion status that you create in Hyperanchor.
+            <Strong>Your tasks.</Strong> Task titles, notes, dates, order, size and completion status that you create in Hyperanchor.
           </li>
           <li>
             <Strong>Your goals.</Strong> The goals you write in Hyperanchor: their names, notes and deadlines, and which of your tasks are
@@ -41,6 +41,12 @@ export default function PrivacyPage() {
             in Chrome or Apple’s in Safari). The text, or anything you type on that screen, is then sent to our AI provider to be sorted into
             tasks. We do not keep the recording or the text: only the tasks you choose to add are saved. The screen also reads how loud the
             microphone is, to move the sphere to your voice; that is worked out in your browser and is never sent or kept.
+          </li>
+          <li>
+            <Strong>Size guesses.</Strong> Unless you turn them off in Settings, the title of a task you are writing, and the titles of
+            your tasks that have no size yet, are sent to our AI provider, which guesses how big each task is; a few of your tasks that you
+            sized yourself go along as examples. We keep only the size it guesses, with the task, marked as a guess; a size you pick
+            yourself is never replaced.
           </li>
           <li>
             <Strong>The AI summary in Analytics.</Strong> When you ask for a summary, the numbers on that page and the titles of the tasks
@@ -65,8 +71,8 @@ export default function PrivacyPage() {
           <li>To sign you in and keep your account secure.</li>
           <li>To store your tasks and goals and show them on any device you use.</li>
           <li>
-            To turn what you say or type on the Speak screen into tasks, to suggest steps for the goals you asked the AI to plan, and to
-            write the summary in Analytics when you ask for it.
+            To turn what you say or type on the Speak screen into tasks, to guess how big your tasks are (unless you turn that off), to
+            suggest steps for the goals you asked the AI to plan, and to write the summary in Analytics when you ask for it.
           </li>
           <li>To fix problems and keep the service running.</li>
           <li>To tell you about important changes to Hyperanchor or this policy.</li>
@@ -86,7 +92,7 @@ export default function PrivacyPage() {
         <p>
           We share data only with service providers that help us run Hyperanchor, such as hosting, database and authentication providers;
           OpenAI, whose speech-to-text model turns your recordings on the Speak screen into text; and Anthropic, whose Claude models sort
-          that text into tasks, suggest steps for your goals and write the summary in Analytics. They may use it only to provide those services to us. We may also disclose
+          that text into tasks, guess how big your tasks are, suggest steps for your goals and write the summary in Analytics. They may use it only to provide those services to us. We may also disclose
           information if required by law.
         </p>
       </LegalSection>

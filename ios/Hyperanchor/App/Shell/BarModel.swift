@@ -5,6 +5,9 @@ import SwiftUI
 struct BarModel {
     struct Head {
         var title: String
+        /// In a narrow bar (a phone's), a day that isn't today, tomorrow or yesterday is named in one piece instead:
+        /// "Wed, Nov 11", with no date beside it.
+        var titleNarrow: String?
         /// The quiet part beside the title: the date in full, a range, the year.
         var soft: String?
         /// The same for phones ("Fri, Nov 13").
@@ -33,6 +36,7 @@ struct BarModel {
             let relative = Dates.relative(sel, today: today)
             head = Head(
                 title: relative ?? Dates.dayName(sel),
+                titleNarrow: relative == nil ? Dates.medium(sel) + year(sel) : nil,
                 soft: (relative != nil ? Dates.long(sel) : "\(Dates.months[sel.month - 1]) \(sel.day)") + year(sel),
                 softShort: (relative != nil ? Dates.medium(sel) : Dates.short(sel)) + year(sel),
                 picksDay: true
@@ -66,7 +70,7 @@ struct BarModel {
             head = Head(title: "Goals", soft: activeGoals > 0 ? "\(activeGoals) active" : nil)
             nav = nil
         case .roadmap:
-            head = Head(title: "Roadmap", soft: router.roadmapSpan ?? "The months ahead")
+            head = Head(title: "Roadmap", soft: router.roadmapSpan)
             nav = Nav(prev: "Earlier", next: "Later", back: router.roadmapAway ? "Back to today" : nil)
         }
     }

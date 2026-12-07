@@ -26,10 +26,13 @@ export type TableActions = {
   remove: (task: Task) => void;
   /** Ties the task to a goal as one of its steps (null: to none). */
   goal: (task: Task, goalId: string | null) => void;
+  /** How big the task is, as the person picked it (0 to 5, XS to XXL). */
+  size: (task: Task, size: number) => void;
   /** Shows a goal's card. */
   openGoal: (goalId: string) => void;
   openComposer: (date: string) => void;
-  composerChange: (patch: Partial<Pick<Task, "title" | "description">>) => void;
+  /** What a new task has so far: its words, and its size (the person's pick, or Claude's guess for these words). */
+  composerChange: (patch: Partial<Pick<Task, "title" | "description" | "size" | "sizeBy">>) => void;
   composerSubmit: (keepOpen: boolean) => void;
   composerCancel: () => void;
   sort: (sort: Sort) => void;
@@ -43,4 +46,6 @@ export type TableState = {
   editing: Editing | null;
   composer: Composer | null;
   sort: Sort;
+  /** Claude guesses a new task's size as it is written (the server can, and the person hasn't turned it off). */
+  sizing: boolean;
 };

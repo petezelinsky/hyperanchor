@@ -107,8 +107,15 @@ enum SpokenLanguage {
         return script.defaultLanguage
     }
 
-    /// The language to tell the speech model: the one picked in Settings, as a bare code ("ru"); nil lets it work the
-    /// language out (the web's `?lang=`).
+    /// What the speech model reads before it hears the recording, as the web sends it: the latest twelve task titles, one
+    /// sentence each, at most 400 characters. Their names, their terms and the way they mix languages come back written
+    /// the same way.
+    static func context(_ sample: [String]) -> String {
+        String(sample.prefix(12).joined(separator: ". ").prefix(400))
+    }
+
+    /// The language picked in Settings, as a bare code ("ru"), for the device's own listening; nil: worked out from the
+    /// tasks and the device. (The server's speech model is never told a language: it hears it.)
     static func picked(_ setting: String?) -> String? {
         guard let setting, !setting.isEmpty else { return nil }
         let code = base(setting)

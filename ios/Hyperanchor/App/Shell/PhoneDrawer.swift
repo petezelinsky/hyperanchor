@@ -108,8 +108,8 @@ struct DrawerLayer: View {
 }
 
 /// What the side panel holds: the name; the pages, the one on screen raised; Search; what's coming (Agent, with a card
-/// that says what it will do); and at the foot what's left of today's AI tokens (where the server offers the AI) and who
-/// is signed in — a tap there opens Settings.
+/// that says what it will do); and at the foot Usage with what's left of today's AI tokens (where the server offers the
+/// AI) and who is signed in — a tap there opens Settings.
 struct PhoneDrawer: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -164,7 +164,7 @@ struct PhoneDrawer: View {
                         AgentSoonCard()
                             .padding(.horizontal, 16)
                             .padding(.top, 14)
-                            .padding(.bottom, 10)
+                            .padding(.bottom, 6)
                             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.surface))
                             .elevation(Tokens.Shadow.lift, cornerRadius: 14)
                             .padding(.horizontal, 2)
@@ -180,8 +180,11 @@ struct PhoneDrawer: View {
             .scrollIndicators(.hidden)
 
             if offer.voice != false {
-                TokensLeft(usage: offer.usage)
-                    .padding(.horizontal, 12)
+                UsageRow(usage: offer.usage, height: 48, font: Tokens.Typography.callout) {
+                    router.closeDrawer()
+                    router.showUsage = true
+                }
+                .padding(.horizontal, 12)
             }
             Rectangle().fill(.line).frame(height: 1)
                 .padding(.horizontal, 22)
@@ -288,7 +291,7 @@ private struct DrawerRow<Icon: View>: View {
 
 extension Router {
     /// Something is open over the page (a sheet, Focus, Speak): the side panel stays out of the way.
-    var covered: Bool { showSettings || showSearch || showDayPicker || showSpeak || showAccount || focus }
+    var covered: Bool { showSettings || showUsage || showSearch || showDayPicker || showSpeak || showAccount || focus }
 
     func openDrawer() {
         // The keyboard steps aside for the panel.

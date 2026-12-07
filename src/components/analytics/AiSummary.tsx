@@ -6,12 +6,10 @@ import { toUnlock, UNLOCK, type SavedSummary, type SummaryState } from "@/lib/su
 import type { Usage } from "@/lib/types";
 import { getLang, m, num, tr, trn } from "@/lib/i18n";
 import { ChevronDown, HistoryIcon, SparkIcon } from "../icons";
-import { Orb } from "../voice/Orb";
 import { LiquidLens } from "../lens";
 import { motion, reducedMotion } from "../motion";
-import { Accordion, Button } from "../ui";
-import { PANEL } from "./parts";
-import { SummaryBody, writtenAt } from "./SummaryBody";
+import { Accordion } from "../ui";
+import { writtenAt } from "./SummaryBody";
 import { SummaryHistory } from "./SummaryHistory";
 
 /** About what a summary costs (the server sets this much aside, and counts what it really cost). */
@@ -23,8 +21,8 @@ const HIDDEN = "hyperanchor:summary-hidden";
 const known = new Map<string, SummaryState>();
 
 /**
- * Asks for several periods' states at once (the day, week, month and year on screen), so switching between them
- * finds each summary already there instead of opening a moment later.
+ * Asks for several periods' states at once (the week, month and year on screen), so switching between them finds each
+ * summary already there instead of opening a moment later.
  */
 export function preloadSummaries(account: string, keys: string[]) {
   const missing = keys.filter((k) => !known.has(`${account}:${k}`));
@@ -49,14 +47,24 @@ const PROBLEMS: Record<string, string> = {
 /** A period in a sentence about itself, whole (each language builds "this week" its own way). */
 const WORDS = {
   when: { week: m("this week|when"), month: m("this month|when"), year: m("this year|when") },
+  then: { week: m("that week|when"), month: m("that month|when"), year: m("that year|when") },
   reading: { day: m("Claude is reading your day…"), week: m("Claude is reading your week…"), month: m("Claude is reading your month…"), year: m("Claude is reading your year…") },
-  how: {
+  going: {
     day: m("How this day went, in a few lines, written by Claude."),
-    week: m("How this week went, in a few lines, written by Claude."),
-    month: m("How this month went, in a few lines, written by Claude."),
-    year: m("How this year went, in a few lines, written by Claude."),
+    week: m("How this week is going, in a few lines, written by Claude."),
+    month: m("How this month is going, in a few lines, written by Claude."),
+    year: m("How this year is going, in a few lines, written by Claude."),
+  },
+  went: {
+    day: m("How this day went, in a few lines, written by Claude."),
+    week: m("How that week went, in a few lines, written by Claude."),
+    month: m("How that month went, in a few lines, written by Claude."),
+    year: m("How that year went, in a few lines, written by Claude."),
   },
 } as const;
+
+/** What the one thing to try is for. */
+const NEXT: Record<string, string> = { day: m("Next day:"), week: m("Next week:"), month: m("Next month:"), year: m("Next year:") };
 
 /** Height follows the content: when what's inside changes (a skeleton becomes a summary), the box grows to it smoothly. */
 function Morph({ k, children }: { k: string; children: React.ReactNode }) {
@@ -75,35 +83,57 @@ function Morph({ k, children }: { k: string; children: React.ReactNode }) {
   return <div ref={ref}>{children}</div>;
 }
 
-/** While Claude reads: the shape of a summary, with a soft band of light passing over it. */
+/** While Claude reads: the shape of a few lines, with a soft band of light passing over them. */
 function Skeleton() {
   return (
-    <div aria-hidden="true" className="border-t border-line px-5 pt-5 pb-6 md:px-6">
-      <div className="skeleton h-[26px] w-[52%] rounded-md" />
-      <div className="skeleton mt-2.5 h-[26px] w-[30%] rounded-md" />
-      <div className="mt-5 grid gap-2.5 @3xl/analytics:grid-cols-3">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="space-y-2 rounded-[12px] bg-surface-2 p-4 shadow-[inset_0_0_0_1px_var(--line)]">
-            <div className="skeleton h-3 w-full rounded-full" style={{ animationDelay: `${i * 120}ms` }} />
-            <div className="skeleton h-3 w-[86%] rounded-full" style={{ animationDelay: `${i * 120 + 60}ms` }} />
-            <div className="skeleton h-3 w-[52%] rounded-full" style={{ animationDelay: `${i * 120 + 120}ms` }} />
-          </div>
-        ))}
-      </div>
-      <div className="skeleton mt-2.5 h-12 rounded-[12px]" />
+    <div aria-hidden="true" className="an-ai-skel">
+      {[92, 84, 58].map((w, i) => (
+        <span key={i} className="skeleton" style={{ width: `${w}%`, animationDelay: `${i * 120}ms` }} />
+      ))}
     </div>
   );
 }
 
 /**
- * The AI summary at the top of Analytics: a few lines on how the period went, written by Claude from the page's own
- * numbers and task titles, within the day's token allowance, and kept (on the server) so it reads the same anywhere.
+ * What Claude wrote, across the card under its name: the gist, then what it saw, as one paragraph; then the one thing
+ * to try. Freshly written, each part comes into focus in turn.
+ */
+function Told({ s, noun, fresh }: { s: SavedSummary; noun: string; fresh: boolean }) {
+  const at = (ms: number) => (fresh ? ({ animationDelay: `${ms}ms` } as React.CSSProperties) : undefined);
+  const enter = fresh ? "summary-in" : "";
+  const n = s.summary.points.length;
+  return (
+    <div className="an-ai-body">
+      <p className="an-ai-text">
+        <b style={at(0)} className={enter}>
+          {s.summary.headline}
+        </b>
+        {s.summary.points.map((p, i) => (
+          <span key={i} style={at(140 + i * 90)} className={enter}>
+            {" "}
+            {p}
+          </span>
+        ))}
+      </p>
+      {s.summary.next && (
+        <p style={at(200 + n * 90)} className={`an-ai-next ${enter}`}>
+          <b>{tr(NEXT[noun] ?? NEXT.week)}</b> {s.summary.next}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The AI summary, first on Analytics: one slim row (what it is, and Summarize) until it is written; then a few plain
+ * lines on how the period went, written by Claude from the page's own numbers and task titles, within the day's token
+ * allowance, and kept on the server so it reads the same anywhere.
  *
- * It waits for the period to have something in it: UNLOCK tasks done (2 for a day, 8 for a week, 32 for a month), and
- * after each summary as many more again before the next one. Until then the button is off and says, on hover (or on a
- * tap), how many are still to go. A summary can be hidden; once there are two, they gather in a history where each can
- * be read again or deleted. The press that asks for one sends a ring of liquid glass over the page (lens.ts) while the
- * panel opens on a skeleton, which grows into the summary as it comes into focus.
+ * It waits for the period to have something in it: UNLOCK tasks done (8 for a week, 32 for a month, 128 for a year),
+ * and after each summary as many more again before the next one. Until then the button is off and says, on hover (or
+ * on a tap), how many are still to go. A summary can be hidden; once there are two, they gather in a history where each
+ * can be read again or deleted. The press that asks for one sends a ring of liquid glass over the page (lens.ts) while
+ * the card opens on a skeleton, which grows into the summary as it comes into focus.
  */
 export function AiSummary({ input, done, noun, account }: { input: SummaryInput & { start: string; end: string }; done: number; noun: string; account: string }) {
   const { period, start } = input;
@@ -115,7 +145,7 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
   const [hidden, setHidden] = useState(false);
   const [fresh, setFresh] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
-  // While the lens plays over the page (on a picture of it), the panel holds what it showed; what changed underneath
+  // While the lens plays over the page (on a picture of it), the card holds what it showed; what changed underneath
   // starts to show once the picture has faded, so the summary is seen arriving rather than appearing in a cut.
   const [held, setHeld] = useState(false);
   const alive = useRef(true);
@@ -209,7 +239,7 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
   const since = state?.since ?? null;
   const remaining = state ? toUnlock(period, done, since) : 0;
   const short = left !== null && left < ABOUT;
-  const when = period === "day" ? (input.current ? tr("today") : tr("that day")) : tr(WORDS.when[period]);
+  const when = period === "day" ? (input.current ? tr("today") : tr("that day")) : tr((input.current ? WORDS.when : WORDS.then)[period]);
 
   const why = !state
     ? undefined
@@ -278,7 +308,7 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
   };
   const click = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (!can) {
-      // Off: a tap (no hover on phones) says why, in the panel.
+      // Off: a tap (no hover on phones) says why, under the row.
       if (why) setProblem(`${why}.`);
       return;
     }
@@ -294,97 +324,82 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
     void write();
   };
 
-  // What the panel's body shows: the skeleton while Claude reads, the summary, or nothing; held still under the lens.
+  // What the card's body shows: the skeleton while Claude reads, the summary, or nothing; held still under the lens.
   type View = { kind: "none" } | { kind: "skeleton" } | { kind: "summary"; s: SavedSummary; fresh: boolean };
   const actual: View = writing ? { kind: "skeleton" } : current && !hidden ? { kind: "summary", s: current, fresh: fresh === current.id } : { kind: "none" };
   const frozen = useRef<View>(actual);
   if (!held) frozen.current = actual;
   const view = held ? frozen.current : actual;
-  // What it last showed stays in place while the panel folds away (an empty box can't fold smoothly).
+  // What it last showed stays in place while the body folds away (an empty box can't fold smoothly).
   const body = useRef<View>(view);
   if (view.kind !== "none") body.current = view;
   const shown = body.current;
 
-  const doneSince = Math.max(0, done - (since ?? 0));
   const line = writing
     ? tr(WORDS.reading[period])
     : current
       ? [tr("Written {when}", { when: writtenAt(current.createdAt) }), trn(current.tokens, "{n} token", "{n} tokens"), hidden ? tr("hidden") : ""].filter(Boolean).join(" · ")
-      : !state
-        ? tr(WORDS.how[period])
-        : remaining > 0
-          ? since != null
-            ? trn(remaining, "The next summary unlocks after {n} more task done {when}.", "The next summary unlocks after {n} more tasks done {when}.", { when })
-            : trn(UNLOCK[period], "Unlocks once {n} task is done {when}: {left} to go.", "Unlocks once {n} tasks are done {when}: {left} to go.", { when, left: remaining })
-          : `${tr(WORDS.how[period])} ${left === null ? tr("About {n} tokens.", { n: num(ABOUT) }) : tr("About {n} tokens of your {left} left today.", { n: num(ABOUT), left: num(left) })}`;
+      : state && remaining > 0
+        ? since != null
+          ? trn(remaining, "The next summary unlocks after {n} more task done {when}.", "The next summary unlocks after {n} more tasks done {when}.", { when })
+          : trn(UNLOCK[period], "Unlocks once {n} task is done {when}: {left} to go.", "Unlocks once {n} tasks are done {when}: {left} to go.", { when, left: remaining })
+        : tr((input.current ? WORDS.going : WORDS.went)[period]);
+  // The cost, on the button (the line stays one plain sentence).
+  const cost = left === null ? tr("About {n} tokens.", { n: num(ABOUT) }) : tr("About {n} tokens of your {left} left today.", { n: num(ABOUT), left: num(left) });
+  // Once written, the button only shows when another summary can be asked for.
+  const button = writing || !current || can;
 
   return (
-    <section ref={panel} aria-labelledby="ai-summary" aria-busy={writing} className={`min-w-0 overflow-hidden ${PANEL}`}>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 p-5 md:px-6">
-        {/* The sphere stands for the AI; it thinks for as long as the summary is being written. */}
-        <span aria-hidden="true" className="flex size-10 flex-none items-center justify-center rounded-full bg-surface-2 shadow-ring-line">
-          <Orb size={30} active={writing} className="text-ink" />
+    <section ref={panel} aria-labelledby="ai-summary" aria-busy={writing} data-told={view.kind !== "none"} className="an-card an-ai">
+      <div className="an-ai-row">
+        <span aria-hidden="true" className="an-ai-i">
+          <SparkIcon size={15} />
         </span>
-        <div className="min-w-0 flex-1">
-          <h2 id="ai-summary" className="text-body font-semibold text-ink">
-            {tr("AI summary")}
-          </h2>
-          <p className="mt-0.5 text-footnote text-ink-3">{line}</p>
-          {state && !writing && !current && remaining > 0 && (
-            // How close the summary is: a pill for every task it takes (a line for the many a year takes).
-            <div aria-hidden="true" className="mt-2.5 flex h-1.5 max-w-[280px] gap-[3px]">
-              {UNLOCK[period] <= 32 ? (
-                Array.from({ length: UNLOCK[period] }, (_, i) => <span key={i} className={`min-w-0 flex-1 rounded-full ${i < doneSince ? "bg-accent" : "bg-surface-3"}`} />)
-              ) : (
-                <span className="flex-1 overflow-hidden rounded-full bg-surface-3">
-                  <span className="block h-full origin-left rounded-full bg-accent" style={{ transform: `scaleX(${Math.min(1, doneSince / UNLOCK[period])})` }} />
-                </span>
-              )}
-            </div>
-          )}
+        <div className="an-ai-t">
+          <b id="ai-summary">{tr("AI summary")}</b>
+          <p>{line}</p>
         </div>
-        <div className="flex items-center gap-1 @max-xl/analytics:w-full">
+        <div className="an-ai-acts">
           {!!state && state.total >= 2 && (
-            <Button variant="plain" size="sm" onClick={() => setHistory(true)} aria-haspopup="dialog" data-tip={tr("Every summary written")} className="gap-1.5 text-ink-2!">
+            <button type="button" onClick={() => setHistory(true)} aria-haspopup="dialog" data-tip={tr("Every summary written")} className="an-quiet">
               <HistoryIcon size={14} />
               {tr("History")}
-            </Button>
+            </button>
           )}
           {current && !writing && (
-            <Button variant="plain" size="sm" onClick={() => toggleHidden()} aria-expanded={!hidden} className="gap-1 text-ink-2!">
+            <button type="button" onClick={() => toggleHidden()} aria-expanded={!hidden} className="an-quiet">
               {hidden ? tr("Show") : tr("Hide")}
               <ChevronDown size={13} className={`transition-transform duration-(--duration-base) ${hidden ? "" : "rotate-180"}`} />
-            </Button>
+            </button>
           )}
-          <Button
-            variant={current ? "secondary" : "primary"}
-            aria-disabled={!can}
-            onPointerEnter={(e) => e.pointerType === "mouse" && can && void lens.current?.prepare()}
-            onFocus={(e) => e.currentTarget.matches(":focus-visible") && can && void lens.current?.prepare()}
-            onPointerDown={press}
-            onClick={click}
-            data-tip={why}
-            className={`ml-1 gap-2 @max-xl/analytics:ml-auto ${can || writing ? "" : "cursor-default opacity-40"}`}
-          >
-            {writing ? <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-[1.5px] border-current/30 border-t-current" /> : <SparkIcon size={14} />}
-            {writing ? tr("Writing…") : current ? tr("Write again") : tr("Summarize")}
-          </Button>
+          {button && (
+            <button
+              type="button"
+              aria-disabled={!can}
+              data-busy={writing}
+              onPointerEnter={(e) => e.pointerType === "mouse" && can && void lens.current?.prepare()}
+              onFocus={(e) => e.currentTarget.matches(":focus-visible") && can && void lens.current?.prepare()}
+              onPointerDown={press}
+              onClick={click}
+              data-tip={why ?? (can ? cost : undefined)}
+              className="an-btn"
+            >
+              {writing ? <span aria-hidden="true" className="an-spin" /> : <SparkIcon size={15} />}
+              {writing ? tr("Writing…") : current ? tr("Write again") : tr("Summarize")}
+            </button>
+          )}
         </div>
       </div>
 
       {problem && !writing && (
-        <p role="status" className="animate-[fade_var(--duration-fast)_var(--ease-out)_both] border-t border-line px-5 py-3 text-footnote text-ink-2 md:px-6">
+        <p role="status" className="an-ai-note">
           {problem}
         </p>
       )}
 
       <Accordion open={view.kind !== "none"}>
         <Morph k={shown.kind === "summary" ? shown.s.id : shown.kind}>
-          {shown.kind === "skeleton" ? (
-            <Skeleton />
-          ) : shown.kind === "summary" ? (
-            <SummaryBody s={shown.s} noun={noun} fresh={shown.fresh} className="border-t border-line px-5 pt-5 pb-6 md:px-6" />
-          ) : null}
+          {shown.kind === "skeleton" ? <Skeleton /> : shown.kind === "summary" ? <Told s={shown.s} noun={noun} fresh={shown.fresh} /> : null}
         </Morph>
       </Accordion>
 

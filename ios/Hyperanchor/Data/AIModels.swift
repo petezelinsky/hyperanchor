@@ -17,13 +17,20 @@ struct Usage: Codable, Hashable, Sendable {
         var summary: Bool
         /// Planning a week of steps for goals.
         var goals: Bool?
-        /// Guessing a new task's size.
-        var size: Bool?
+    }
+    /// What was used on one of the last days (UTC), for the Usage window.
+    struct Day: Codable, Hashable, Sendable {
+        /// The UTC day, "2026-12-07".
+        var day: String
+        var tokens: Int
+        var requests: Int
     }
     var today: Today
     /// Missing from servers older than this app: then everything is assumed on, and a call that isn't configured
     /// answers `not_configured`, which the app words itself.
     var features: Features?
+    /// With `?history=N`: each of the last N days, oldest first, today last.
+    var history: [Day]? = nil
 }
 
 /// A task understood from what was said or typed (`TaskDraft` on the web): shown for review, saved only when added.

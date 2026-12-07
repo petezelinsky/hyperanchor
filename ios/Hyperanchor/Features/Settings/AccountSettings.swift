@@ -136,9 +136,9 @@ struct AccountSettings: View {
             }
             try await model.session.deleteAccount(appleAuthorizationCode: code)
             router.showSettings = false
-            model.store?.reset()
-            model.accountChanged()
-            model.session.notice = nil
+            model.accountDeleted()
+        } catch APIError.unauthorized {
+            model.sessionEnded()
         } catch is APIError {
             failed = true
         } catch {

@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Keyboard shortcuts, as on the web (TaskApp.tsx): N new task, V speak, F focus, / and ⌘K search, T today, ← → the day
-/// (week, month, period) before and after, D W M the planner's views, A Progress, [ the sidebar, ⌘Z undo, ↑ ↓ pick a
+/// (week, month, period) before and after, D W M the planner's views, G Goals, R Roadmap, A Analytics, [ the sidebar, ⌘Z undo, ↑ ↓ pick a
 /// task, ⌥↑ ⌥↓ move it, Space done, Return edit, ⌫ delete, Esc deselect, "," Settings, "?" the shortcut list.
 /// Declared as menu commands, so iPadOS lists them while ⌘ is held (and in the menu bar). Plain keys stand aside while a
 /// text field is being typed in; ⌘Z then undoes the typing, as it always does.
@@ -42,7 +42,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("/", modifiers: [])
                 .disabled(!plain || !keys.onPage)
             Divider()
-            ForEach([Router.Tab.day, .week, .month, .goals, .analytics], id: \.self) { tab in
+            ForEach([Router.Tab.day, .week, .month, .goals, .roadmap, .analytics], id: \.self) { tab in
                 Button(tab.label) { keys.show(tab) }
                     .keyboardShortcut(KeyEquivalent(Character(String(tab.rawValue.prefix(1)))), modifiers: [])
                     .disabled(!plain || keys.covered)

@@ -17,6 +17,11 @@ alter table tasks add column if not exists "position" double precision;
 
 create index if not exists tasks_user_date_idx on tasks (user_id, date);
 
+-- How big a task is: 0 to 5 (XS, S, M, L, XL, XXL), null when nobody has said. And who said so: 'me' (the person picked
+-- it) or 'ai' (Claude's guess, from the title). A size the person picked is never replaced by a guess.
+alter table tasks add column if not exists size smallint check (size between 0 and 5);
+alter table tasks add column if not exists size_by text check (size_by in ('ai', 'me'));
+
 alter table tasks enable row level security;
 
 -- Everyone who has signed in: Google account ID (as in tasks.user_id), profile, first and latest visit.
@@ -50,6 +55,10 @@ alter table ai_usage enable row level security;
 -- What the sorting cost in tokens (input, cached input included, and output): the account menu's Usage shows the sum.
 alter table ai_usage add column if not exists input_tokens bigint not null default 0;
 alter table ai_usage add column if not exists output_tokens bigint not null default 0;
+
+-- Size guesses are counted apart from the allowance: how many titles Claude sized that day, and what it cost in tokens.
+alter table ai_usage add column if not exists sized integer not null default 0;
+alter table ai_usage add column if not exists sized_tokens bigint not null default 0;
 
 -- AI summaries (Analytics): what was written about a period, so it can be read again on any device and kept as history,
 -- and how many of the period's tasks were done when it was written: the next one for the same period waits until that
@@ -115,10 +124,6 @@ alter table goals enable row level security;
 alter table tasks add column if not exists goal_id uuid;
 
 create index if not exists tasks_goal_idx on tasks (user_id, goal_id) where goal_id is not null;
-
--- How big a task is, as on a clothes tag: 0 = XS (a minute) … 5 = XXL (a day or more). Claude guesses it as the task is
--- written (POST /api/tasks/size), and the person's pick wins. Null for a task nobody has sized.
-alter table tasks add column if not exists size smallint check (size between 0 and 5);
 
 -- The steps the AI suggested for a goal, each for a day of the week it was asked in: shown in Tasks until the person
 -- adds one (it becomes a task, kept in task_id) or waves it away. Old ones are cleared when a new week is planned.

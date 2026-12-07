@@ -1,14 +1,16 @@
 import SwiftUI
 
-/// What the sphere is doing: following a voice, waiting steadily (while what was said is written down and sorted), or
-/// at rest.
+/// What the sphere is doing: following a voice; thinking while what was said is written down and sorted (one smooth
+/// wave goes round the ring clockwise, and the dots it passes swell and settle back); or at rest.
 enum RingMode: Sendable {
-    case speech, steady, silent
+    case speech, think, silent
 }
 
 /// The voice's sphere, a thick, full ring of dots (src/components/voice/ParticleRing.ts). It moves to sound: given the
 /// microphone's readings (`listen`), the ring swells with the loudness and each part of it leans out with its own slice
-/// of the voice's range, so speech runs round it as waves. No two dots do the same thing: each has its own direction
+/// of the voice's range, so speech runs round it as waves. In silence it gathers in: the haze of outer dots draws close
+/// to the ring and fades, and comes back out (a little past the ring's resting width) once there's a voice. When the
+/// tasks are ready it breathes out once (`pulse`). No two dots do the same thing: each has its own direction
 /// (out, in, along the ring, or a long flight), its own pace of waking up and settling, and its own small orbit. Without
 /// readings it acts out syllables while a voice is heard (`gate`). Nothing is drawn inside it.
 ///
@@ -41,6 +43,10 @@ final class ParticleRing {
         var e: Float = 0
         /// How loud this dot's part of the ring is right now.
         var a: Float = 0
+        /// How far out it sits in silence, as a share of its place when there's a voice (the haze gathers in).
+        var calm: Float = 1
+        /// How much of its opacity it keeps in silence.
+        var dim: Float = 1
     }
 
     private struct Band {
@@ -69,6 +75,12 @@ final class ParticleRing {
     private var G: Float = 0
     private var E: Float = 0
     private var gateNow: Float = 0
+    /// 0 in silence, 1 while there's a voice: rises at once, falls slowly, so the ring doesn't shrink between words.
+    private var wake: Float = 0
+    /// Where the wave is on the ring while it thinks, in radians, clockwise.
+    private var spin: Float = 0
+    /// A breath out (see `pulse`), fading.
+    private var kick: Float = 0
     private var level: Float
     private var shown: Float
     private var lastFrame: Date?
@@ -115,6 +127,9 @@ final class ParticleRing {
             // A dense heart, a soft body around it and a wide haze: the band reads thick and full.
             let layer = rnd()
             let sigma = layer < 0.4 ? o.spread * 0.36 : layer < 0.78 ? o.spread * 0.8 : o.spread * 1.5
+            // In silence the heart stays, the body draws in a little and the haze a lot (and fades).
+            let calm: Float = layer < 0.4 ? 0.96 : layer < 0.78 ? 0.68 : 0.38
+            let dim: Float = layer < 0.4 ? 1 : layer < 0.78 ? 0.85 : 0.32
             var off = max(-2.3, min(2.3, gauss())) * sigma
             if off < -o.radius * 0.46 { off = -o.radius * 0.46 * rnd() } // nothing wanders into the middle
             let near = max(0, 1 - abs(off) / (o.spread * 2.4))
@@ -145,7 +160,8 @@ final class ParticleRing {
             let sb = 0.25 + rnd() * 0.45
             let sc = 0.35 + rnd() * 0.75
             dots.append(Dot(ang: ang, off: off, size: size, op: op, dx: cos(dir), dy: sin(dir), reach: reach, react: react,
-                            att: att, dec: dec, orb: orb, os: os, flow: flow, pa: pa, pb: pb, pc: pc, sb: sb, sc: sc))
+                            att: att, dec: dec, orb: orb, os: os, flow: flow, pa: pa, pb: pb, pc: pc, sb: sb, sc: sc,
+                            calm: calm, dim: dim))
         }
         var order = Array(0..<Self.bandCount)
         for k in stride(from: Self.bandCount - 1, to: 0, by: -1) {
@@ -172,6 +188,11 @@ final class ParticleRing {
     /// One still frame `seconds` into its life (the small sphere on the Speak buttons).
     func settle(_ seconds: Float) {
         advance(seconds)
+    }
+
+    /// A single breath out: the ring opens wide for a moment and settles back (the tasks are ready).
+    func pulse() {
+        kick = 1
     }
 
     private static func hash(_ n: Double) -> Double {
@@ -215,14 +236,18 @@ final class ParticleRing {
 
         // Real sound when there is some to read; otherwise syllables acted out while a voice is heard.
         let heard = mode == .speech ? listen?() : nil
+        let think = mode == .think
         let x: Float = switch mode {
         case .speech: heard?.level ?? speech(t, step)
-        case .steady: 0.3 + 0.08 * Float(sin(t * 0.8))
+        case .think: 0.16
         case .silent: 0
         }
         let real = heard != nil
+        kick *= exp(-step * 3.2)
         G += (x - G) * ease(x > G ? (real ? 36 : 13) : real ? 7.5 : 4.6)
         E += (G - E) * ease(G > E ? (real ? 9 : 3) : real ? 2.2 : 1.1)
+        let awake: Float = mode == .silent ? 0 : min(1, G * 4.5)
+        wake += (awake - wake) * ease(awake > wake ? 7 : 0.9)
 
         // The bands: an equalizer wrapped around the ring. With the microphone, each sector follows its own slice of the
         // voice; without it, each has its own slow life.
@@ -240,20 +265,36 @@ final class ParticleRing {
         }
         let w: Float = 0.3
         let tau = Self.tau
-        for i in 0..<Self.bins {
-            let a = Float(i) / Float(Self.bins) * tau
-            var v: Float = 0
-            for b in bands {
-                var d = abs(a - b.center).truncatingRemainder(dividingBy: tau)
-                if d > .pi { d = tau - d }
-                if d < 3 * w { v += b.level * exp(-(d * d) / (2 * w * w)) }
+        if think {
+            // One wave, a soft swell about a third of the ring long, going round clockwise once in about two seconds
+            // (slower with Reduce Motion). It rises gently ahead of its crest and falls away a little slower behind it.
+            spin = (spin + step * (reduced ? 1.2 : 3.1)).truncatingRemainder(dividingBy: tau)
+            for i in 0..<Self.bins {
+                var d = (Float(i) / Float(Self.bins) * tau - spin).truncatingRemainder(dividingBy: tau)
+                if d > .pi { d -= tau }
+                if d < -.pi { d += tau }
+                // d < 0: behind the crest (where it has been); d > 0: ahead of it.
+                let wide: Float = d < 0 ? 1.05 : 0.6
+                act[i] = exp(-(d / wide) * (d / wide)) * level
             }
-            act[i] = min(1.3, v) * level
+        } else {
+            for i in 0..<Self.bins {
+                let a = Float(i) / Float(Self.bins) * tau
+                var v: Float = 0
+                for b in bands {
+                    var d = abs(a - b.center).truncatingRemainder(dividingBy: tau)
+                    if d > .pi { d = tau - d }
+                    if d < 3 * w { v += b.level * exp(-(d * d) / (2 * w * w)) }
+                }
+                act[i] = min(1.3, v) * level
+            }
         }
 
         // Every dot follows its sector at its own pace. With real sound every dot answers sooner (and lets go a little
         // sooner), so each word shows.
         let slide: Float = reduced ? 0 : 1
+        // Thinking, the dots keep their places on the ring.
+        let drift: Float = think ? 0 : 0.1
         let wake: Float = real ? 2.6 : 1.3
         let calm: Float = real ? 1.5 : 1
         let rise = 1 - exp(-step * 26)
@@ -273,7 +314,7 @@ final class ParticleRing {
                     dots[i].pa += step * dots[i].os * (0.3 + 1.1 * ne)
                     dots[i].pb += step * dots[i].sb
                     dots[i].pc += step * dots[i].sc * (1 + 0.5 * ne)
-                    dots[i].ang += step * dots[i].flow * (0.018 + 0.1 * ne) * slide
+                    dots[i].ang += step * dots[i].flow * (0.018 + drift * ne) * slide
                 }
             }
         }
@@ -287,26 +328,37 @@ final class ParticleRing {
         let ox = Float(size.width) / 2 - 400 * scale
         let oy = Float(size.height) / 2 - 400 * scale
         let k3 = 1 - pow(1 - shown, 3)
-        // The whole ring swells a little with the loudness; each part of it leans out with its own sound.
-        let R = radius * (0.93 + 0.07 * k3) * (1 + 0.045 * E * level)
+        // The whole ring swells a little with the loudness (and opens for a breath out); each part of it leans out with
+        // its own sound.
+        let kick = self.kick
+        let R = radius * (0.93 + 0.07 * k3) * (1 + 0.06 * E * level + 0.07 * kick)
         let ds = dotSize
+        let w = max(wake, kick)
+        // Thinking: the dots stay where they are and swell as the wave passes; nothing flies.
+        let think = mode == .think
         var paths = [Path](repeating: Path(), count: Self.shades)
         let shades = Float(Self.shades)
         dots.withUnsafeBufferPointer { dots in
             for p in dots {
-                let e = p.e
+                let e = think ? p.e * 0.1 : p.e
+                // Out to its place (a touch beyond, with a voice) as the ring wakes, and as its own part of it sounds.
+                let open = min(1, max(w, e * 1.4))
+                let off = p.off * (p.calm + (1.08 - p.calm) * open)
                 let spc = sin(p.pc)
-                let along = e * p.reach * (0.78 + 0.22 * spc)
-                let r = R + p.off + p.a * (7 + 15 * p.react) + sin(p.pb) * 1.6 + p.dx * along + cos(p.pa) * p.orb * e
+                let along = (e * 1.12 + kick * 0.6) * p.reach * (0.78 + 0.22 * spc)
+                let swell: Float = think ? p.a : 0
+                let lean = think ? p.a * 5 : p.a * (7 + 17 * p.react)
+                let r = R + off + lean + sin(p.pb) * 1.6 + p.dx * along + cos(p.pa) * p.orb * e
                 let tn = cos(p.pb * 0.8 + p.pc) * 1.6 + p.dy * along + sin(p.pa) * p.orb * e
-                let alpha = min(1, p.op * (0.84 + 0.16 * spc) * (0.82 + 0.5 * e)) * k3
+                let fade = p.dim + (1 - p.dim) * max(open, swell)
+                let alpha = min(1, p.op * (0.84 + 0.16 * spc) * (0.82 + 0.5 * e + 0.35 * swell)) * fade * k3
                 let shade = Int(alpha * shades + 0.5)
                 guard shade > 0 else { continue }
                 let ca = cos(p.ang)
                 let sa = sin(p.ang)
                 let x = 400 + ca * r - sa * tn
                 let y = 400 + sa * r + ca * tn
-                let d = p.size * ds * (1 + 0.2 * e) * scale
+                let d = p.size * ds * (1 + 0.28 * e + 1.35 * swell) * scale
                 paths[min(Self.shades, shade) - 1].addEllipse(in: CGRect(
                     x: CGFloat(ox + x * scale - d / 2), y: CGFloat(oy + y * scale - d / 2), width: CGFloat(d), height: CGFloat(d)))
             }

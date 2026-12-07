@@ -1,14 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
 import { badRequest, currentUserId, notFound, unauthorized, isJson, GOAL_COLUMNS } from "@/lib/api";
-import { GOALS_ACTIVE_MAX, isUuid, parseGoal } from "@/lib/validate";
+import { isUuid, parseGoal } from "@/lib/validate";
 import type { Goal } from "@/lib/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * Changes a goal: any of `title`, `description`, `due` with `dueKind` (both null for "no rush"), `ai`, `reached`
- * (true marks it reached now, false opens it again; opening a fourth goal answers 422 `too_many`).
+ * (true marks it reached now, false opens it again).
  */
 export async function PATCH(req: NextRequest, { params }: Ctx) {
   const userId = await currentUserId();
@@ -31,25 +31,14 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const keys = Object.keys(columns);
   if (!keys.length && p.reached === undefined) return badRequest("Nothing to update");
 
-  const result = await sql.begin(async (tx) => {
-    if (p.reached === false) {
-      // Opening a goal again counts against the three that can be open, like a new one (and waits its turn like one).
-      await tx`select pg_advisory_xact_lock(hashtextextended(${`goals:${userId}`}, 0))`;
-      const [{ open }] = await tx<{ open: number }[]>`
-        select count(*)::int as open from goals where user_id = ${userId} and reached_at is null and id <> ${id}`;
-      if (open >= GOALS_ACTIVE_MAX) return "too_many";
-    }
-    // (The column helper has to follow "update … set" in its own piece of SQL: that is how it knows what to write.)
-    const [goal] = await tx<Goal[]>`
-      ${keys.length ? tx`update goals set ${tx(columns, keys)}, updated_at = now()` : tx`update goals set updated_at = now()`}
-        ${p.reached === undefined ? tx`` : p.reached ? tx`, reached_at = coalesce(reached_at, now())` : tx`, reached_at = null`}
-      where id = ${id} and user_id = ${userId}
-      returning ${tx.unsafe(GOAL_COLUMNS)}`;
-    return goal ?? null;
-  });
-  if (result === "too_many") return NextResponse.json({ error: "too_many" }, { status: 422 });
-  if (!result) return notFound();
-  return NextResponse.json({ goal: result });
+  // (The column helper has to follow "update … set" in its own piece of SQL: that is how it knows what to write.)
+  const [goal] = await sql<Goal[]>`
+    ${keys.length ? sql`update goals set ${sql(columns, keys)}, updated_at = now()` : sql`update goals set updated_at = now()`}
+      ${p.reached === undefined ? sql`` : p.reached ? sql`, reached_at = coalesce(reached_at, now())` : sql`, reached_at = null`}
+    where id = ${id} and user_id = ${userId}
+    returning ${sql.unsafe(GOAL_COLUMNS)}`;
+  if (!goal) return notFound();
+  return NextResponse.json({ goal });
 }
 
 /** Deletes a goal and what the AI suggested for it. Its tasks stay in the list, no longer tied to it. */
