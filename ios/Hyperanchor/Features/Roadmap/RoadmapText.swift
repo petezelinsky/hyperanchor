@@ -81,29 +81,60 @@ final class RoadmapText {
     }
 }
 
-/// The map's colors (the board's `PAL`), light and dark. The ground and the inks are the app's own; the road behind
-/// you, the strands that step back and the ruler's ticks are the map's.
+/// The map's colors (the web's `PAL_TOKENS`): the app's ground and inks, and the map's own grays, read for one
+/// appearance once rather than for every shape of every frame.
 struct RoadmapInks {
-    let dark: Bool
+    private let land, ink, ink2, ink3, past, pastHov, pastOn, dim, dimHov, tick, halo, sel: Color
 
-    func callAsFunction(_ ink: RoadmapScene.Ink) -> Color {
-        switch ink {
-        case .land, .hole: hex(dark ? 0x141414 : 0xFFFFFF)
-        case .ink: hex(dark ? 0xEDEDED : 0x171717)
-        case .ink2: hex(dark ? 0xA3A3A3 : 0x525252)
-        case .ink3: hex(dark ? 0x8A8A8A : 0x6B6B6B)
-        case .past: hex(dark ? 0x313131 : 0xE2E2E2)
-        case .pastHov: hex(dark ? 0x424242 : 0xCDCDCD)
-        case .pastOn: hex(dark ? 0x575757 : 0xB3B3B3)
-        case .dim: hex(dark ? 0x2C2C2C : 0xE2E2E2)
-        case .dimHov: hex(dark ? 0x575757 : 0xC2C2C2)
-        case .tick: hex(dark ? 0x404040 : 0xCFCFCF)
-        case .halo: dark ? hex(0xEDEDED).opacity(0.08) : hex(0x171717).opacity(0.055)
-        case .sel: dark ? hex(0xEDEDED).opacity(0.14) : hex(0x171717).opacity(0.09)
+    init(dark: Bool) {
+        let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+        func read(_ token: ThemeColor) -> Color { Color(uiColor: token.uiColor.resolvedColor(with: traits)) }
+        land = read(Tokens.surface)
+        ink = read(Tokens.ink)
+        ink2 = read(Tokens.ink2)
+        ink3 = read(Tokens.ink3)
+        past = read(Tokens.mapPast)
+        pastHov = read(Tokens.mapPastHover)
+        pastOn = read(Tokens.mapPastOn)
+        dim = read(Tokens.mapDim)
+        dimHov = read(Tokens.mapDimHover)
+        tick = read(Tokens.mapTick)
+        halo = read(Tokens.mapHalo)
+        sel = read(Tokens.mapSelect)
+    }
+
+    func callAsFunction(_ which: RoadmapScene.Ink) -> Color {
+        switch which {
+        case .land: land
+        case .ink: ink
+        case .ink2: ink2
+        case .ink3: ink3
+        case .past: past
+        case .pastHov: pastHov
+        case .pastOn: pastOn
+        case .dim: dim
+        case .dimHov: dimHov
+        case .tick: tick
+        case .halo: halo
+        case .sel: sel
         }
     }
+}
 
-    private func hex(_ v: UInt32) -> Color {
-        Color(.sRGB, red: Double(v >> 16 & 0xFF) / 255, green: Double(v >> 8 & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+// MARK: - Dynamic Type
+
+/// How much Dynamic Type grows the words of a text style: 1 at the default size, about 1.24 for body at XXL. Scaled
+/// from a hundred, as `@ScaledMetric` rounds to the pixel grid: from a base of 1 it stays at 1 on a 2x screen until
+/// the largest sizes.
+@propertyWrapper
+struct RoadmapTextScale: DynamicProperty {
+    @ScaledMetric private var scaled: CGFloat
+
+    init() { self.init(relativeTo: .body) }
+
+    init(relativeTo style: Font.TextStyle) {
+        _scaled = ScaledMetric(wrappedValue: 100, relativeTo: style)
     }
+
+    var wrappedValue: CGFloat { scaled / 100 }
 }

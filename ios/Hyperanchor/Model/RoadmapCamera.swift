@@ -1,29 +1,31 @@
 import Foundation
 
 /// A view of the road: how many points a day takes (`z`) and the moment in the middle of the map, counted in days before
-/// the start, upward (`cy`). The board's `view`.
+/// the start, upward (`cy`). The web's `View`.
 struct RoadmapView: Equatable, Sendable {
     var z: Double
     var cy: Double
 }
 
-/// Where a moment stands on the map for a view, and the views the page moves between (the board's `ys`, `ty`, `put`,
-/// `aim`, `frame`, `hold`, `step`, `zoomAt`, `fly`).
+/// Where a moment stands on the map for a view, and the views the map moves between (src/components/roadmap/engine.ts:
+/// `ys`, `ty`, `put`, `aim`, `frame`, `zMin`, `hold`, `preset`, `step`, `today`, `zoomAt`, `zoomBy`, `reveal`, `fly`).
 struct RoadmapCamera {
-    /// As close as pinching goes; the Day, Week and Month views (the board's `ZMAX`, `Z_DAY`, `Z_WEEK`, `Z_MONTH`).
-    static let zMax = 230.0, zDay = 520.0, zWeek = 144.0, zMonth = 26.0
+    /// As close as it goes, in points a day; the week's and the month's views (`ZMAX`, `Z_WEEK`, `Z_MONTH`).
+    static let zMax = 230.0, zWeek = 144.0, zMonth = 26.0
+
+    /// How much time the map shows at once: about a week, a month or a year to a screen (`Scale`).
+    enum Scale: String, CaseIterable, Sendable {
+        case week, month, year
+
+        /// The scale a zoom is nearest to (`scaleOf`).
+        static func of(_ z: Double) -> Scale { z >= 60 ? .week : z >= 9 ? .month : .year }
+    }
 
     let world: RoadmapWorld
     /// The map's height.
     let vh: Double
-    /// The road's far end stays this far down, clear of what lies over the top of the map (the board's `TOP`).
+    /// How far down the next step and its pill reach, with a margin: the road's far end stays clear of them (`topClear`).
     var top = 178.0
-    /// The year view: you stand this far above the bottom.
-    var below = 250.0
-    /// The year view comes at least this close.
-    var yearMin = 1.6
-    /// The whole path: its start stands this far above the bottom.
-    var floor = 62.0
 
     private var T0: Double { Double(world.T0) }
     private var END: Double { Double(world.END) }
@@ -48,22 +50,31 @@ struct RoadmapCamera {
         put(RoadmapWorld.clamp(t, T0, END), atY: vh * (ahead ? 0.66 : 0.5), z: z)
     }
 
-    enum Frame: Sendable { case day, week, month, year, all }
+    enum Frame: Sendable { case week, month, year, all }
 
     func frame(_ f: Frame) -> RoadmapView {
         switch f {
-        case .day: aim(world.nowT, z: Self.zDay, ahead: true)
-        case .week: aim(world.nowT, z: Self.zWeek, ahead: true)
-        case .month: aim(world.nowT, z: Self.zMonth, ahead: true)
-        case .all: put(T0, atY: vh - floor, z: zMin)
-        // The goals ahead, and the last months behind you.
-        case .year: put(world.nowT, atY: vh - below,
-                        z: RoadmapWorld.clamp((vh - below - top) / max(1, Double(world.last) - world.nowT), yearMin, 4.4))
+        case .week: return aim(world.nowT, z: Self.zWeek, ahead: true)
+        case .month: return aim(world.nowT, z: Self.zMonth, ahead: true)
+        case .all: return put(T0, atY: vh - 62, z: max(0.2, (vh - 62 - top) / max(1, Double(world.last - world.T0))))
+        case .year:
+            // The goals ahead, and the last months behind you. Goals far ahead pull the view back (down to about three
+            // years on a screen), so the first look shows all of them; the ruler then names fewer months.
+            let below = min(250, Double(RoadmapWorld.jsRound(vh * 0.3)))
+            return put(world.nowT, atY: vh - below, z: RoadmapWorld.clamp((vh - below - top) / max(1, Double(world.last) - world.nowT), 0.45, 4.4))
         }
     }
 
-    /// As far as zooming out goes: the whole path.
-    var zMin: Double { (vh - floor - top) / max(1, Double(world.last - world.T0)) }
+    func frame(_ s: Scale) -> RoadmapView {
+        switch s {
+        case .week: frame(Frame.week)
+        case .month: frame(Frame.month)
+        case .year: frame(Frame.year)
+        }
+    }
+
+    /// As far as zooming out goes: about the whole path.
+    var zMin: Double { min(1.6, max(0.2, (vh - 62 - top) / max(1, Double(world.last - world.T0)))) }
 
     /// The path never leaves the view altogether.
     func hold(_ v: RoadmapView) -> RoadmapView {
@@ -71,52 +82,73 @@ struct RoadmapCamera {
         return RoadmapView(z: v.z, cy: RoadmapWorld.clamp(v.cy, -(END - T0) - m, m))
     }
 
-    /// Where you stand on the map, when it shows you.
-    func seesNow(_ v: RoadmapView) -> Double? {
-        let y = y(world.nowT, in: v)
+    /// Where you stand on the map, when it shows you. `now`: where you stand while you move.
+    func seesNow(_ v: RoadmapView, now: Double? = nil) -> Double? {
+        let y = y(now ?? world.nowT, in: v)
         return y > 30 && y < vh - 30 ? y : nil
     }
 
-    /// The moment the view is about: you, or the middle of the map.
-    func focus(_ v: RoadmapView) -> Double {
-        seesNow(v) != nil ? world.nowT : RoadmapWorld.clamp(t(atY: vh / 2, in: v), T0, END)
+    /// The moment the view is about: you, when you are in it.
+    func focus(_ v: RoadmapView, now: Double? = nil) -> Double {
+        seesNow(v, now: now) != nil ? world.nowT : RoadmapWorld.clamp(t(atY: vh / 2, in: v), T0, END)
     }
 
     // MARK: Moving
 
-    enum Preset: Int, CaseIterable, Sendable {
-        case week = 1, month = 2, year = 3
-
-        var label: String {
-            switch self {
-            case .week: "Week"
-            case .month: "Month"
-            case .year: "Year"
-            }
-        }
+    /// The page picked a scale: the map goes there, around you when you are in view.
+    func preset(_ s: Scale, from v: RoadmapView, now: Double? = nil) -> RoadmapView {
+        if s == .year { return frame(Frame.year) }
+        let t = focus(v, now: now)
+        return aim(t, z: s == .week ? Self.zWeek : Self.zMonth, ahead: t == world.nowT)
     }
 
-    /// The period switch: the year frames the goals ahead; a week or a month comes close around what the view is about.
-    func preset(_ p: Preset, from v: RoadmapView) -> RoadmapView {
-        if p == .year { return frame(.year) }
-        let t = focus(v)
-        return aim(t, z: p == .week ? Self.zWeek : Self.zMonth, ahead: t == world.nowT)
-    }
-
-    /// Earlier or later, by what the zoom shows: a day, a week, a month or a quarter.
+    /// Earlier or later, by a step that suits the scale: a day, a week, a month or a season.
     func step(_ dir: Int, from v: RoadmapView) -> RoadmapView {
         let z = v.z, t = RoadmapWorld.clamp(t(atY: vh / 2, in: v), T0, END)
         let by: Double = z >= 300 ? 1 : z >= 60 ? 7 : z >= 9 ? 30 : 91
         return aim(RoadmapWorld.clamp(t + Double(dir) * by, T0, END), z: z, ahead: false)
     }
 
-    /// Closer or further: the moment at a height stays there.
+    /// Back to where you stand, at the scale you are at.
+    func today(from v: RoadmapView) -> RoadmapView { frame(Scale.of(v.z)) }
+
+    /// Closer or further: the moment at a height stays there (`zoomAt`).
     func zoom(to z: Double, atY y: Double, from v: RoadmapView) -> RoadmapView {
         put(t(atY: y, in: v), atY: y, z: RoadmapWorld.clamp(z, zMin, Self.zMax))
     }
 
-    /// Which of the periods a zoom shows (the switch's thumb): 0 a day, 1 a week, 2 a month, 3 a year.
-    static func band(_ z: Double) -> Int { z >= 300 ? 0 : z >= 60 ? 1 : z >= 9 ? 2 : 3 }
+    /// Closer or further by a factor, around you when you are in view; out as far as it goes, the whole path (`zoomBy`).
+    func zoom(by f: Double, from v: RoadmapView, now: Double? = nil) -> RoadmapView {
+        let z = v.z * f
+        if f < 1 && z <= zMin * 1.02 { return frame(.all) }
+        return zoom(to: z, atY: seesNow(v, now: now) ?? vh / 2, from: v)
+    }
+
+    /// The panel lies over the empty side of the map, so the road stays where it is: only when what was opened is out of
+    /// sight does the map move, at the same zoom, as far as it takes to see it. `top` and `bottom`: what is in sight.
+    func reveal(_ pick: RoadmapPick, from v: RoadmapView, top: Double, bottom: Double) -> RoadmapView? {
+        var a: Double, b: Double
+        switch pick {
+        case .goal(let id):
+            guard let tip = world.strands.first(where: { $0.goal == id })?.tip ?? world.reached.first(where: { $0.goal == id })?.tip else { return nil }
+            a = tip
+            b = tip
+        case .stretch(let s):
+            a = max(Double(s.a), T0)
+            b = min(Double(s.b), END)
+        }
+        let ya = y(b, in: v), yb = y(a, in: v)
+        var dy = 0.0
+        if yb - ya > bottom - top {
+            if ya > bottom - 60 || yb < top + 60 { dy = (top + bottom) / 2 - (ya + yb) / 2 }      // taller than the screen: enough that it shows
+        } else if ya < top {
+            dy = top - ya
+        } else if yb > bottom {
+            dy = bottom - yb
+        }
+        guard abs(dy) >= 1 else { return nil }
+        return RoadmapView(z: v.z, cy: v.cy - dy / v.z)
+    }
 
     /// On the way from one view to another, `k` (0…1) of the time in: eased out, the zoom changes evenly in scale, and the
     /// moment aimed at moves straight across the map.
@@ -127,47 +159,5 @@ struct RoadmapCamera {
         let zoomed = abs(log(to.z / from.z)) > 0.02
         let u = zoomed ? (1 / from.z - 1 / z) / (1 / from.z - 1 / to.z) : e
         return RoadmapView(z: z, cy: from.cy + (to.cy - from.cy) * u)
-    }
-}
-
-/// The Roadmap's words for days and stretches, word for word as the board says them.
-enum RoadmapWords {
-    /// "Today", "Tomorrow", "Yesterday", "In 4 days", "12 days ago" (`relDay10`).
-    static func relDay(_ n: Int, today: Int) -> String {
-        let d = n - today
-        return d == 0 ? "Today" : d == 1 ? "Tomorrow" : d == -1 ? "Yesterday" : d > 0 ? "In \(d) days" : "\(-d) days ago"
-    }
-
-    /// "Nov 30 – Dec 6", "Dec 28 – Jan 3" (`span`).
-    static func span(_ a: Int, _ b: Int) -> String {
-        let x = DayKey(ordinal: a), y = DayKey(ordinal: b)
-        let mon = Dates.monthsShort
-        return x.month == y.month ? "\(mon[x.month - 1]) \(x.day) – \(y.day)" : "\(mon[x.month - 1]) \(x.day) – \(mon[y.month - 1]) \(y.day)"
-    }
-
-    /// The days in view, as the bar says them (`rangeLabel10`): "Nov 30 – Dec 13", "December 2026", "Oct – Dec 2026",
-    /// "Jul 2026 – Jul 2027".
-    static func range(_ a: Double, _ b: Double, today: Int) -> String {
-        guard b > a else { return "" }
-        let lo = Int(a.rounded(.down)), hi = Int(b.rounded(.up)) - 1
-        let x = DayKey(ordinal: lo), y = DayKey(ordinal: hi)
-        if b - a <= 45 {
-            return span(lo, hi) + (x.year != DayKey(ordinal: today).year || y.year != x.year ? ", \(y.year)" : "")
-        }
-        let mon = Dates.monthsShort
-        if x.year == y.year {
-            return (x.month == y.month ? Dates.months[x.month - 1] : "\(mon[x.month - 1]) – \(mon[y.month - 1])") + " \(x.year)"
-        }
-        return "\(mon[x.month - 1]) \(x.year) – \(mon[y.month - 1]) \(y.year)"
-    }
-
-    /// The day of the week, 0 = Monday (the board's `dow`).
-    static func dow(_ n: Int) -> Int { (DayKey(ordinal: n).dayOfWeek + 6) % 7 }
-
-    /// The ISO week number of a day (`isoWeek`).
-    static func isoWeek(_ n: Int) -> Int {
-        let th = n - dow(n) + 3
-        let w1 = DayKey(year: DayKey(ordinal: th).year, month: 1, day: 4).ordinal
-        return 1 + Int((Double(th - (w1 - dow(w1) + 3)) / 7).rounded(.down))
     }
 }
