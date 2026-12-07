@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { currentUserId, unauthorized } from "@/lib/api";
+import { isSize, SIZES } from "@/lib/sizes";
 
-type Row = { date: string; title: string; description: string; done: boolean; createdAt: Date; updatedAt: Date; goal: string | null };
+type Row = { date: string; title: string; description: string; done: boolean; createdAt: Date; updatedAt: Date; goal: string | null; size: number | null };
 
 /**
  * One cell. A value a spreadsheet would read as a formula (=, +, -, @, a tab or a return first) gets a leading quote, so
@@ -13,19 +14,24 @@ const cell = (v: string) => {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-/** All of the person's tasks as a CSV file (opens in any spreadsheet). A task that is a step of a goal names the goal. */
+/**
+ * All of the person's tasks as a CSV file (opens in any spreadsheet). A task that is a step of a goal names the goal; a
+ * task with a size has it, XS to XXL.
+ */
 export async function GET() {
   const userId = await currentUserId();
   if (!userId) return unauthorized();
 
   const rows = await sql<Row[]>`
-    select t.date::text as date, t.title, t.description, t.done, t.created_at as "createdAt", t.updated_at as "updatedAt", g.title as goal
+    select t.date::text as date, t.title, t.description, t.done, t.created_at as "createdAt", t.updated_at as "updatedAt", g.title as goal, t.size
     from tasks t left join goals g on g.id = t.goal_id and g.user_id = t.user_id
     where t.user_id = ${userId}
     order by t.date, t.created_at`;
   const lines = [
-    "date,title,notes,done,created,updated,goal",
-    ...rows.map((r) => [r.date, cell(r.title), cell(r.description), r.done ? "yes" : "no", r.createdAt.toISOString(), r.updatedAt.toISOString(), cell(r.goal ?? "")].join(",")),
+    "date,title,notes,done,created,updated,goal,size",
+    ...rows.map((r) =>
+      [r.date, cell(r.title), cell(r.description), r.done ? "yes" : "no", r.createdAt.toISOString(), r.updatedAt.toISOString(), cell(r.goal ?? ""), isSize(r.size) ? SIZES[r.size] : ""].join(","),
+    ),
   ];
   const stamp = new Date().toISOString().slice(0, 10);
   // The byte-order mark makes Excel read the file as UTF-8.

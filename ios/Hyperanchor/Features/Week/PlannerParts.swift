@@ -41,22 +41,24 @@ struct PlannerActions {
         announce(notice)
     }
 
-    /// A new task at the top of its day, after the one written just before it (so a run lands in the order written).
+    /// A new task at the top of its day, after the one written just before it (so a run lands in the order written),
+    /// with the size it takes from the composer (the person's pick or Claude's guess).
     @discardableResult
-    func create(_ title: String, on day: DayKey, after: String?, size: TaskSize? = nil) -> TaskItem? {
+    func create(_ title: String, on day: DayKey, after: String?, size: SizeChange? = nil) -> TaskItem? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
-        return store.createAtTop(title: String(t.prefix(TaskItem.titleMax)), date: day, after: after, size: size)
+        return store.createAtTop(title: String(t.prefix(TaskItem.titleMax)), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me)
     }
 
     /// iPhone, from the bar at the bottom: a new task after the last of its day's open tasks, so a run of them lands
     /// in the order written (as in Day).
     @discardableResult
-    func createAtEnd(_ title: String, on day: DayKey, size: TaskSize? = nil) -> TaskItem? {
+    func createAtEnd(_ title: String, on day: DayKey, size: SizeChange? = nil) -> TaskItem? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         let last = store.openInOrder(on: day).last
-        return store.create(title: String(t.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil), size: size)
+        return store.create(title: String(t.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil),
+                            size: size?.size, sizeBy: size?.by ?? .me)
     }
 
     /// A size picked from the tag or the menu, felt lightly. As on the web there's no toast: ⌘Z (or a shake) takes it

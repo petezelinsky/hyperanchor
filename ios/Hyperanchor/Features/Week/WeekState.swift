@@ -188,9 +188,9 @@ struct WeekWork {
         state.lastSubmit = .now
         state.composerText = ""
         var created: TaskItem?
-        let size = SizeGuesser.shared.size
+        let size = SizeGuesser.shared.taken
         animate(Motion.travel) { created = actions.create(text, on: day, after: state.composerAfter, size: size) }
-        guessed(created, sized: size != nil)
+        SizeGuesser.shared.clear()
         if let created {
             state.composerAfter = created.id
             // The field stays for the next one (a list redrawing around it can take the keyboard for a moment).
@@ -205,22 +205,22 @@ struct WeekWork {
     func closeComposer() {
         guard let day = state.composerDay else { return }
         let text = state.composerText
-        let size = SizeGuesser.shared.size
+        let size = SizeGuesser.shared.taken
         animate(Motion.travel) {
-            guessed(actions.create(text, on: day, after: state.composerAfter, size: size), sized: size != nil)
+            actions.create(text, on: day, after: state.composerAfter, size: size)
             state.composerText = ""
             state.composerAfter = nil
             state.composerDay = nil
         }
+        SizeGuesser.shared.clear()
     }
 
     /// iPhone: Return or the arrow in the bar adds the task at the end of the picked day's open tasks (a run keeps
     /// the order it was written in) and brings it into view just above the bar; the field stays for the next one.
-    @discardableResult
-    func addFromBar(_ title: String, size: TaskSize?, _ proxy: ScrollViewProxy) -> TaskItem? {
+    func addFromBar(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
         var created: TaskItem?
         animate(Motion.out()) { created = actions.createAtEnd(title, on: router.selected, size: size) }
-        guard let created else { return nil }
+        guard let created else { return }
         state.justWritten.note(created.id)
         let settle = Motion.choose(Motion.settle, reduceMotion: reduceMotion)
         Task {
@@ -231,15 +231,6 @@ struct WeekWork {
             // Return took it away for a moment: see `JustWritten`).
             withAnimation(settle) { proxy.scrollTo(created.id) }
         }
-        return created
-    }
-
-    /// A task written in a day's field was added (or nothing was): the guess of its size, if it was still on its way,
-    /// lands on it; the field's next words start afresh.
-    private func guessed(_ task: TaskItem?, sized: Bool) {
-        guard let task else { return SizeGuesser.shared.clear() }
-        let store = store
-        SizeGuesser.shared.added(task.title, sized: sized) { store.fillSize(task.id, $0) }
     }
 
     /// iPhone: a tap anywhere in the list while a new task is being written puts the keyboard away; what's written

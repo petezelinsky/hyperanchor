@@ -66,9 +66,11 @@ final class GoalStore {
     private(set) var planning: Planning = .idle
     /// Changes not yet on the server.
     private(set) var pendingCount = 0
+    /// Why saving has stopped, while it has (as for tasks).
+    private(set) var trouble: SyncTrouble?
 
-    /// Shown to the person (as a toast).
-    @ObservationIgnored var onError: ((String) -> Void)?
+    /// Shown to the person (as a toast), with a way to try again when there is one.
+    @ObservationIgnored var onError: ((String, (@MainActor () -> Void)?) -> Void)?
     @ObservationIgnored var onUnauthorized: (() -> Void)?
     /// The tasks tied to goals, as the server has them: the task store takes them in.
     @ObservationIgnored var onLinked: (([TaskItem]) -> Void)?
@@ -82,7 +84,9 @@ final class GoalStore {
     }
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
-    @ObservationIgnored private var retryDelay: Duration = .seconds(3)
+    @ObservationIgnored private var retryDelay: Duration = .seconds(2)
+    /// Saving has stopped until the next try.
+    @ObservationIgnored private var paused = false
     @ObservationIgnored private var loading = false
     @ObservationIgnored private var planningNow = false
     /// Planning waits until then after a try that didn't work out (a used-up allowance waits longer).
@@ -111,8 +115,6 @@ final class GoalStore {
     var active: [Goal] { goals.filter { !$0.reached } }
     /// The goals reached, the latest last.
     var reached: [Goal] { goals.filter(\.reached).sorted { ($0.reachedAt ?? "") < ($1.reachedAt ?? "") } }
-    /// Whether another goal can be opened (the server keeps to `Goal.activeMax`).
-    var hasRoom: Bool { active.count < Goal.activeMax }
     /// The steps suggested for `goalId` this week.
     func steps(for goalId: String) -> [GoalStep] { steps.filter { $0.goalId == goalId } }
 
@@ -133,12 +135,14 @@ final class GoalStore {
             onLinked?(snapshot.tasks)
             loadError = nil
             ready = true
+            gotThrough()
             saveSoon()
             if aiOffered { await planIfDue() }
         } catch APIError.unauthorized {
             onUnauthorized?()
         } catch APIError.offline {
             if !ready { loadError = .offline }
+            fail(.offline)
         } catch {
             if !ready { loadError = .failed }
         }
@@ -176,13 +180,9 @@ final class GoalStore {
 
     // MARK: Changing
 
-    /// A new goal. Returns it, or nil when there is no room for another open one (three at a time).
+    /// A new goal (as many as a person needs).
     @discardableResult
-    func create(title: String, notes: String = "", due: GoalPatch.Due = .noRush, ai: Bool = false) -> Goal? {
-        guard hasRoom else {
-            onError?("Three goals at a time. Reach or delete one to make room.")
-            return nil
-        }
+    func create(title: String, notes: String = "", due: GoalPatch.Due = .noRush, ai: Bool = false) -> Goal {
         var goal = Goal(title: title, notes: notes, ai: ai)
         if case .on(let day, let kind) = due { goal.due = day; goal.dueKind = kind }
         goals.append(goal)
@@ -192,10 +192,6 @@ final class GoalStore {
 
     func update(_ id: String, _ patch: GoalPatch) {
         guard let i = goals.firstIndex(where: { $0.id == id }), !patch.isEmpty else { return }
-        if patch.reached == false, goals[i].reached, !hasRoom {
-            onError?("Three goals at a time. Reach or delete one to make room.")
-            return
-        }
         goals[i] = patch.applied(to: goals[i])
         if patch.reached == true { steps.removeAll { $0.goalId == id } }
         push(GoalOperation(target: id, title: patch.title ?? goals[i].title, kind: .update(GoalPatchRecord(patch))))
@@ -247,6 +243,9 @@ final class GoalStore {
         steps = []
         outbox = []
         ready = false
+        trouble = nil
+        paused = false
+        retryDelay = .seconds(2)
         cache?.clear()
     }
 
@@ -272,6 +271,12 @@ final class GoalStore {
             planning = .idle
             if let left = plan.left { AIOffer.shared.left(left) }
             saveSoon()
+            // The server plans a few goals at a time, the soonest first: the others wait for the next call.
+            if plan.more == true, !plan.planned.isEmpty {
+                planningNow = false
+                try? await Task.sleep(for: .milliseconds(400))
+                await planIfDue()
+            }
         } catch AIFailure.limit {
             heldUntil = .now.addingTimeInterval(3600)
             planning = .limit
@@ -290,7 +295,7 @@ final class GoalStore {
     }
 
     func sync() {
-        guard syncTask == nil, !outbox.isEmpty else { return }
+        guard syncTask == nil, !paused, !outbox.isEmpty else { return }
         syncTask = Task { [weak self] in
             await self?.drain()
             self?.syncTask = nil
@@ -298,7 +303,7 @@ final class GoalStore {
     }
 
     private func drain() async {
-        while let op = outbox.first, !Task.isCancelled {
+        while !paused, let op = outbox.first, !Task.isCancelled {
             do {
                 switch op.kind {
                 case .create(let g):
@@ -313,27 +318,27 @@ final class GoalStore {
                     try await backend.setStepState(id: op.target, state: state)
                 }
                 outbox.removeAll { $0.id == op.id }
-                retryDelay = .seconds(3)
+                gotThrough()
                 saveSoon()
             } catch APIError.offline {
-                scheduleRetry()
+                fail(.offline)
                 return
             } catch APIError.unauthorized {
                 onUnauthorized?()
                 return
-            } catch APIError.server(let status, let message) {
+            } catch APIError.server(let status, _) {
                 if status == 409, case .create = op.kind {
                     outbox.removeAll { $0.id == op.id } // already there
                 } else if status == 404, !isCreate(op) {
                     outbox.removeAll { $0.id == op.id } // already gone
                 } else if status >= 500 || status == 408 || status == 429 {
-                    onError?("Couldn’t save “\(op.title)”.")
-                    scheduleRetry()
+                    // The server can't take it just now: it waits, and goes out by itself a little later.
+                    fail(.error, saving: op.title)
                     return
                 } else {
-                    // The server won't take this change (a fourth open goal, say): let it go and show what it has.
+                    // The server won't take this change: let it go and show what it has.
                     outbox.removeAll { $0.id == op.id }
-                    onError?(status == 422 && message == "too_many" ? "Three goals at a time. Reach or delete one to make room." : "Couldn’t save “\(op.title)”.")
+                    onError?("Couldn’t save “\(op.title)”.", nil)
                     saveSoon()
                     Task { await load(today: today, weekStart: weekStart, aiOffered: false) }
                 }
@@ -342,7 +347,55 @@ final class GoalStore {
                 saveSoon()
             }
         }
+        // Everything went out: whatever the trouble was, it's over.
+        if !paused, outbox.isEmpty, trouble != nil {
+            trouble = nil
+            retryDelay = .seconds(2)
+        }
         if outbox.isEmpty { await planIfDue() }
+    }
+
+    /// A request got through: the connection is there, and changes that waited for it go out now.
+    private func gotThrough() {
+        guard trouble == .offline else { return }
+        trouble = nil
+        retryDelay = .seconds(2)
+        if paused {
+            retryTask?.cancel()
+            retryTask = nil
+            paused = false
+            sync()
+        }
+    }
+
+    /// Saving stops and is tried again by itself, a little later each time (at most every 30 s), at once when the
+    /// connection comes back; one message per stretch of trouble (the web's `fail`).
+    private func fail(_ kind: SyncTrouble, saving title: String = "") {
+        paused = true
+        if trouble != kind {
+            trouble = kind
+            switch kind {
+            case .offline: onError?("You’re offline. Your changes will save when you’re back.", nil)
+            case .error: onError?("Couldn’t save “\(title)”.") { [weak self] in self?.resume() }
+            }
+        }
+        guard retryTask == nil else { return }
+        let delay = retryDelay
+        retryDelay = min(retryDelay * 2, .seconds(30))
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.retryTask = nil
+            self?.resume()
+        }
+    }
+
+    /// Tries the waiting changes again now.
+    func resume() {
+        retryTask?.cancel()
+        retryTask = nil
+        paused = false
+        sync()
     }
 
     private func isCreate(_ op: GoalOperation) -> Bool {
@@ -360,23 +413,11 @@ final class GoalStore {
         goals[i] = g
     }
 
-    private func scheduleRetry() {
-        retryTask?.cancel()
-        let delay = retryDelay
-        retryDelay = min(retryDelay * 2, .seconds(60))
-        retryTask = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            self?.retryTask = nil
-            self?.sync()
-        }
-    }
-
     /// The device's connection is back.
     func networkChanged(available: Bool) {
         guard available else { return }
-        retryDelay = .seconds(3)
-        sync()
+        retryDelay = .seconds(2)
+        resume()
     }
 
     // MARK: Disk

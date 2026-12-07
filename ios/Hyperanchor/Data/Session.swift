@@ -62,9 +62,9 @@ final class Session {
         notice = "Your session has ended. Please sign in again."
     }
 
-    /// Deletes the account and everything in it, then signs out. For Apple, `appleAuthorizationCode` lets the server revoke the token.
+    /// Deletes the account and everything in it on the server (`AppModel.accountDeleted()` then clears the device). For
+    /// Apple, `appleAuthorizationCode` lets the server revoke the token.
     func deleteAccount(appleAuthorizationCode: String?) async throws {
         try await backend.deleteAccount(appleAuthorizationCode: appleAuthorizationCode)
-        signOut()
     }
 }

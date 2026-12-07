@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
 import { badRequest, currentUserId, unauthorized, isJson, GOAL_COLUMNS, STEP_COLUMNS, TASK_COLUMNS } from "@/lib/api";
 import { shiftDay } from "@/lib/drafts";
-import { GOALS_ACTIVE_MAX, GOALS_MAX, isDate, isUuid, parseGoal } from "@/lib/validate";
+import { GOALS_MAX, isDate, isUuid, parseGoal } from "@/lib/validate";
 import type { Goal, GoalStep, Task } from "@/lib/types";
 
 /** More steps than a page ever draws; a guard, not a page size. */
@@ -49,8 +49,8 @@ export async function GET(req: NextRequest) {
 }
 
 /**
- * A new goal: `{ id (uuid), title, description?, due?, dueKind?, ai? }`. At most three goals are open at a time (reached
- * ones don't count): a fourth answers 422 `too_many`. The same id sent again answers 409, as with tasks.
+ * A new goal: `{ id (uuid), title, description?, due?, dueKind?, ai? }`. As many as a person needs; only past GOALS_MAX
+ * in all (a guard against runaway scripts) it answers 422 `too_many`. The same id sent again answers 409, as with tasks.
  */
 export async function POST(req: NextRequest) {
   const userId = await currentUserId();
@@ -65,13 +65,12 @@ export async function POST(req: NextRequest) {
   if (!title) return badRequest("Title is required");
 
   const made = await sql.begin(async (tx) => {
-    // One at a time for each person, so two requests side by side can't both slip under the limits.
+    // One at a time for each person, so two requests side by side can't both slip under the guard.
     await tx`select pg_advisory_xact_lock(hashtextextended(${`goals:${userId}`}, 0))`;
     const [goal] = await tx<Goal[]>`
       insert into goals (id, user_id, title, description, due, due_kind, ai)
       select ${body.id}, ${userId}, ${title}, ${description}, ${due}, ${dueKind}, ${ai}
-      where (select count(*) from goals where user_id = ${userId} and reached_at is null) < ${GOALS_ACTIVE_MAX}
-        and (select count(*) from goals where user_id = ${userId}) < ${GOALS_MAX}
+      where (select count(*) from goals where user_id = ${userId}) < ${GOALS_MAX}
       on conflict (id) do nothing
       returning ${tx.unsafe(GOAL_COLUMNS)}, 0 as "doneBefore"`;
     if (goal) return goal;

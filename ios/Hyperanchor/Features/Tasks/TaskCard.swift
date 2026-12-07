@@ -93,8 +93,8 @@ struct SizeTag: View {
 }
 
 /// The tag at a task's right end, as a button: a tap opens the six sizes ("How big is it?"), the current one checked;
-/// picking one changes it (Undo, ⌘Z or a shake, takes it back). The tag answers in a 44-point square. With a pointer
-/// (iPad) it says what its size means, as the web's tag does when pointed at.
+/// picking one changes it (Undo, ⌘Z or a shake, takes it back). A size Claude guessed says so under the sizes. The tag
+/// answers in a 44-point square. With a pointer (iPad) it says what its size means, as the web's tag does when pointed at.
 struct SizeButton: View {
     let task: TaskItem
     /// Height of the column it stands in (the row's first line).
@@ -103,7 +103,7 @@ struct SizeButton: View {
 
     var body: some View {
         Menu {
-            SizeOptions(current: task.size, pick: pick)
+            SizeOptions(current: task.size, pick: pick, footer: SizeOptions.footer(task))
         } label: {
             SizeTag(size: task.size, done: task.done)
                 .frame(width: 44, height: height)
@@ -114,7 +114,7 @@ struct SizeButton: View {
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .help(task.size.map(SizeTag.tip) ?? "How big is it?")
-        .accessibilityLabel(SizeTag.spoken(task.size))
+        .accessibilityLabel(SizeTag.spoken(task.size, guessed: SizeOptions.guessed(task)))
         .accessibilityHint(task.size == nil ? "Set it" : "Change")
         .accessibilityIdentifier("task.size")
     }
@@ -128,8 +128,14 @@ struct SizeButton: View {
 struct SizeOptions: View {
     let current: TaskSize?
     let pick: (TaskSize) -> Void
-    /// A sentence under the sizes (Claude's guess for a task being written).
+    /// A sentence under the sizes: Claude's guess explained.
     var footer: String?
+
+    /// The task's size is Claude's guess.
+    static func guessed(_ task: TaskItem) -> Bool { task.size != nil && task.sizeBy == .ai }
+
+    /// Under a task's sizes, where Claude guessed it.
+    static func footer(_ task: TaskItem) -> String? { guessed(task) ? "Claude's guess. Your pick replaces it." : nil }
 
     var body: some View {
         Section("How big is it?") {
@@ -155,7 +161,7 @@ struct SizeMenu: View {
 
     var body: some View {
         Menu {
-            SizeOptions(current: task.size, pick: pick)
+            SizeOptions(current: task.size, pick: pick, footer: SizeOptions.footer(task))
         } label: {
             Label("Size", systemImage: "tag")
             if let size = task.size { Text(verbatim: "\(size.tag) · \(size.word)") }

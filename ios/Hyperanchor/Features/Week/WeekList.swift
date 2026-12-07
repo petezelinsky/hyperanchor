@@ -205,11 +205,15 @@ private struct BandHeader: View {
 }
 
 /// A narrow iPad window: the composer under a day's band, raised as a card — an empty box and the field, and Claude's
-/// guess of the task's size at its end once the words rest. Return adds the task at the top of the day and leaves a
-/// fresh field for the next one. (iPhone writes new tasks in the bar at the bottom.)
+/// guess of the task's size at its end once the words rest (its tag and word; the tag alone where the window is very
+/// narrow, as on the web under 380 points). Return adds the task at the top of the day and leaves a fresh field for the
+/// next one. (iPhone writes new tasks in the bar at the bottom.)
 private struct BandComposer: View {
     let day: DayKey
     let work: WeekWork
+
+    /// Room for the size's word beside its tag.
+    @State private var roomy = true
 
     var body: some View {
         @Bindable var state = work.state
@@ -232,11 +236,11 @@ private struct BandComposer: View {
                 .accessibilityLabel("New task title")
                 .accessibilityIdentifier("composer.title")
                 .padding(.trailing, 8)
-            SizeGuessChip(guesser: .shared, look: .compact)
+            SizeGuessChip(guesser: .shared, look: roomy ? .word : .tag)
                 .frame(height: 22)
         }
         .padding(.leading, 12)
-        .padding(.trailing, 2)
+        .padding(.trailing, 6)
         .padding(.vertical, 14)
         .frame(minHeight: 50)
         .background {
@@ -245,6 +249,7 @@ private struct BandComposer: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { work.focus.wrappedValue = .composer(day) }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 356 } action: { roomy = $0 }
         .sizeGuesses()
         .onAppear { SizeGuesser.shared.write(state.composerText) }
         .onChange(of: state.composerText) { _, words in SizeGuesser.shared.write(words) }

@@ -272,6 +272,68 @@ export const SparkIcon = (p: IconProps) => (
 );
 export const AgentIcon = SparkIcon;
 
+// ── The sidebar's pages: a slightly fuller line (1.5 on a 20 grid, drawn at 18px), so the five read as one row of signs.
+
+function NavSvg({ size = 18, className, children }: IconProps & { children: React.ReactNode }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      {children}
+    </svg>
+  );
+}
+
+/** Tasks, in the sidebar: a box with a tick. */
+export const NavTasksIcon = (p: IconProps) => (
+  <NavSvg {...p}>
+    <rect x="3.5" y="3.5" width="13" height="13" rx="3.6" />
+    <path d="m7 10.2 2.1 2.1 4.1-4.3" />
+  </NavSvg>
+);
+
+/** Goals, in the sidebar: a ring with its centre. */
+export const NavGoalsIcon = (p: IconProps) => (
+  <NavSvg {...p}>
+    <circle cx="10" cy="10" r="6.75" />
+    <circle cx="10" cy="10" r="2" fill="currentColor" stroke="none" />
+  </NavSvg>
+);
+
+/** Roadmap, in the sidebar: where you are (the dot), the way, and a goal ahead (the ring). */
+export const NavRoadmapIcon = (p: IconProps) => (
+  <NavSvg {...p}>
+    <circle cx="5.5" cy="15.9" r="1.75" fill="currentColor" stroke="none" />
+    <path d="M5.5 13.85V12.5C5.5 10.2 7.2 9 10 9s4.5-1.2 4.5-3.05" />
+    <circle cx="14.5" cy="4.1" r="1.85" />
+  </NavSvg>
+);
+
+/** Analytics, in the sidebar: two axes and a line going up. */
+export const NavAnalyticsIcon = (p: IconProps) => (
+  <NavSvg {...p}>
+    <path d="M3.5 3.5v13h13" />
+    <path d="m6.75 12.25 3-3.5 2.5 2.25 4-5" />
+  </NavSvg>
+);
+
+/** Agent, in the sidebar: a spark and a small ring, the agent and what it's at. */
+export const NavAgentIcon = (p: IconProps) => (
+  <NavSvg {...p}>
+    <path d="M9 3.25c.45 3.7 1.8 5.05 5.5 5.5-3.7.45-5.05 1.8-5.5 5.5-.45-3.7-1.8-5.05-5.5-5.5 3.7-.45 5.05-1.8 5.5-5.5Z" />
+    <circle cx="15.25" cy="15.25" r="1.75" />
+  </NavSvg>
+);
+
 /** More: three dots, one above the other. */
 export const EllipsisVerticalIcon = ({ size = 16, className }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className={className}>

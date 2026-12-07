@@ -29,7 +29,7 @@ final class FlowTests: XCTestCase {
         waitFor(match, file: file, line: line)
     }
 
-    /// A segment of the bar's switch (Day / Week / Month, or Progress's periods).
+    /// A segment of the bar's switch (Day / Week / Month, or Analytics' periods).
     private func segment(_ label: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'viewSwitch', 'periodSwitch'}")).firstMatch.buttons[label]
     }
@@ -106,9 +106,9 @@ final class FlowTests: XCTestCase {
         waitForTitle("Today")
         // The burger opens it; a tap on the dimmed page closes it.
         button("menu").tap()
-        waitFor(button("page.progress"))
+        waitFor(button("page.analytics"))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        XCTAssertTrue(button("page.progress").waitForNonExistence(timeout: 3))
+        XCTAssertTrue(button("page.analytics").waitForNonExistence(timeout: 3))
         // A swipe in from the left edge opens it too.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
@@ -132,13 +132,13 @@ final class FlowTests: XCTestCase {
 
     func testPagesFromTheSidePanelOrTheSidebar() {
         app.launch()
-        page("progress").tap()
-        waitForTitle("Progress")
+        page("analytics").tap()
+        waitForTitle("Analytics")
         segment("Month").tap()
-        waitForTitle("Progress, October 2026")
+        waitForTitle("Analytics, October 2026")
         page("goals").tap()
         waitForTitle("Goals")
-        page("home").tap()
+        page("tasks").tap()
         waitForTitle("Today")
     }
 
@@ -167,6 +167,17 @@ final class FlowTests: XCTestCase {
         waitFor(app.navigationBars["Settings"])
         button("settings.close").tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 3))
+    }
+
+    /// Deleting the account, all the way: back to the sign-in screen, without a note about a session that ended.
+    func testDeletingTheAccountSignsOut() {
+        app.launch()
+        openSettings()
+        button("settings.account").tap()
+        button("settings.delete").tap()
+        button("settings.delete.confirm").tap()
+        waitFor(button("signin.apple"), 10)
+        XCTAssertFalse(app.staticTexts["Your session has ended. Please sign in again."].exists)
     }
 
     func testKeyboardShortcutsOpenOnTheirOwn() throws {
@@ -282,9 +293,9 @@ final class FlowTests: XCTestCase {
         segment("Month").tap()
         waitForTitle("October")
         XCTAssertEqual(field.value as? String, "Dentist")
-        page("progress").tap()
-        waitForTitle("Progress")
-        page("home").tap()
+        page("analytics").tap()
+        waitForTitle("Analytics")
+        page("tasks").tap()
         waitForTitle("October")
         XCTAssertEqual(field.value as? String, "Dentist")
         segment("Day").tap()
@@ -351,5 +362,29 @@ final class FlowTests: XCTestCase {
         waitFor(button("focus.done"))
         button("focus.exit").tap()
         waitForTitle("Today")
+    }
+
+    // MARK: Voice
+
+    /// Speaking, with the simulated voice of `-uitest`: listening ends by itself after the pause, the tasks come up in
+    /// the sheet, one is left out, the others are added (with Undo) and land on their day.
+    func testSpeakReviewAndAdd() {
+        app.launch()
+        waitForTitle("Today")
+        button("speak").tap()
+        // Three seconds of words, three and a half of quiet, then the thinking: the sheet rises with three tasks.
+        let add = button("speak.add")
+        waitFor(add, 20)
+        XCTAssertEqual(add.label, "Add 3 tasks")
+        button("Leave out “Buy oat milk”").tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'speak.add' AND label == 'Add 2 tasks'")).firstMatch.waitForExistence(timeout: 3))
+        add.tap()
+        // Both are for Friday, October 23 ("tomorrow", and "on Friday"): the toast says so.
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added 2 tasks for'")).firstMatch)
+        waitFor(button("toast.action"))
+        button("Next day").tap()
+        waitForTitle("Tomorrow")
+        waitFor(button("Mark “Call the dentist about the crown” as done"))
+        XCTAssertFalse(button("Mark “Buy oat milk” as done").exists)
     }
 }

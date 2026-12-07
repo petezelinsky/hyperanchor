@@ -166,8 +166,9 @@ struct ComposerRow: View {
     var cancel: (() -> Void)?
 
     @Environment(\.narrowWindow) private var narrow
-    @ScaledMetric(relativeTo: .callout) private var firstLine: CGFloat = 50
-    @ScaledMetric(relativeTo: .callout) private var padding: CGFloat = 14
+    /// The first line as high as a task's on iPad (the web's 48 from md up).
+    @ScaledMetric(relativeTo: .callout) private var firstLine: CGFloat = 48
+    @ScaledMetric(relativeTo: .callout) private var padding: CGFloat = 13
     @State private var shown = 1.0
 
     init(title: Binding<String>, notes: Binding<String>, focus: FocusState<TaskField?>.Binding, run: Int = 0,
@@ -210,11 +211,11 @@ struct ComposerRow: View {
             }
             .padding(.vertical, padding - 1)
             .padding(.trailing, 8)
-            SizeGuessChip(guesser: .shared, look: narrow ? .compact : .full)
+            SizeGuessChip(guesser: .shared, look: .full)
                 .frame(height: firstLine)
         }
         .padding(.leading, 12)
-        .padding(.trailing, 6)
+        .padding(.trailing, 8)
         .frame(minHeight: firstLine)
         .background {
             card.fill(.surface)

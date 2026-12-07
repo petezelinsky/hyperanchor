@@ -17,8 +17,9 @@ struct ComposerBar: View {
     var spoken = "New task"
     /// The server offers speaking tasks: Speak shows while the field is empty.
     let speaks: Bool
-    /// Adds a task with these words (trimmed, never empty) and this size; returns the task.
-    let add: (String, TaskSize?) -> TaskItem?
+    /// Adds a task with these words (trimmed, never empty) and the size it takes: the person's pick, or Claude's guess
+    /// for its very words (none: it's sized in the background).
+    let add: (String, SizeChange?) -> Void
 
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
@@ -168,17 +169,14 @@ struct ComposerBar: View {
     /// the next one. With nothing written, Return puts the keyboard away.
     private func submit() {
         let title = String(words.prefix(TaskItem.titleMax))
-        let size = guesser.size
+        let size = guesser.taken
         router.draft = ""
         guard !title.isEmpty else {
             fieldFocused = false
             return
         }
-        if let task = add(title, size) {
-            guesser.added(title, sized: size != nil) { [store] in store.fillSize(task.id, $0) }
-        } else {
-            guesser.clear()
-        }
+        add(title, size)
+        guesser.clear()
         added += 1
         fieldFocused = true
     }

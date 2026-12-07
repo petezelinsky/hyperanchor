@@ -1,8 +1,8 @@
 import XCTest
 @testable import Hyperanchor
 
-/// A task's card: how its line shares the width between the title, the notes and the goal's name; what its tag says;
-/// and a size set, cleared and taken back.
+/// A task's card: how its line shares the width between the title, the notes and the goal's name, and what its tag and
+/// the sizes under it say.
 @MainActor
 final class TaskCardsTests: XCTestCase {
     typealias W = TaskLineLayout.Widths
@@ -56,85 +56,37 @@ final class TaskCardsTests: XCTestCase {
     }
 
     func testClaudesGuessIsExplainedUnderTheSizes() {
-        let today = DayKey("2026-12-07")!
-        let like = SizeGuess.Like(title: "Hero section copy", size: .m, date: DayKey("2026-11-16")!)
-        XCTAssertEqual(SizeGuesser.sentence(SizeGuess(size: .m, like: like), today: today),
+        let like = SizeGuess.Like(title: "Hero section copy", date: DayKey("2026-11-16")!)
+        XCTAssertEqual(SizeGuesser.sentence(SizeGuess(size: .m, like: like)),
                        "Claude's guess: about an hour, like “Hero section copy” on Nov 16.")
-        XCTAssertEqual(SizeGuesser.sentence(SizeGuess(size: .s), today: today), "Claude's guess: under 30 min.")
-        // A task like it from another year says which.
-        let old = SizeGuess.Like(title: "Tax return", size: .xl, date: DayKey("2025-04-20")!)
-        XCTAssertEqual(SizeGuesser.sentence(SizeGuess(size: .xl, like: old), today: today),
-                       "Claude's guess: half a day, like “Tax return” on Apr 20, 2025.")
+        XCTAssertEqual(SizeGuesser.sentence(SizeGuess(size: .s)), "Claude's guess: under 30 min.")
+        // As the web's sentence: the day without its year, and a long title cut to one line.
+        let old = SizeGuess.Like(title: "Write the quarterly report for the big board meeting", date: DayKey("2025-04-20")!)
+        XCTAssertEqual(SizeGuesser.sentence(SizeGuess(size: .xl, like: old)),
+                       "Claude's guess: half a day, like “Write the quarterly report for the big…” on Apr 20.")
         // Once the person has picked: what Claude had guessed.
-        XCTAssertEqual(SizeGuesser.footer(SizeGuess(size: .m, like: like), picked: .xl, today: today), "Your pick. Claude guessed some effort.")
-        XCTAssertNil(SizeGuesser.footer(nil, picked: .xl, today: today))
+        XCTAssertEqual(SizeGuesser.footer(SizeGuess(size: .m, like: like), picked: .xl), "Your pick. Claude guessed some effort.")
+        XCTAssertNil(SizeGuesser.footer(nil, picked: .xl))
     }
 
-    func testTheWordsAreAskedAboutTrimmedAndFromThreeLetters() {
-        XCTAssertEqual(SizeGuesser.title("  Call   the\naccountant "), "Call the accountant")
-        XCTAssertEqual(SizeGuesser.key("Call  The Accountant"), "call the accountant")
-        XCTAssertEqual(SizeGuesser.key(" ab "), "")
-        XCTAssertEqual(SizeGuesser.key("abc"), "abc")
+    func testAGuessedSizeSaysSoUnderTheSizes() {
+        var task = TaskItem(id: "a", date: DayKey("2026-12-07")!, title: "Gym", notes: "", done: false, size: .l, sizeBy: .ai,
+                            createdAt: "x", updatedAt: "x")
+        XCTAssertTrue(SizeOptions.guessed(task))
+        XCTAssertEqual(SizeOptions.footer(task), "Claude's guess. Your pick replaces it.")
+        task.sizeBy = .me
+        XCTAssertNil(SizeOptions.footer(task))
+        task.size = nil
+        XCTAssertFalse(SizeOptions.guessed(task))
     }
 
-    // MARK: Taking a size off again
-
-    private func json(_ value: some Encodable) throws -> [String: Any] {
-        try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as! [String: Any]
-    }
-
-    func testAPatchSendsNullToTakeASizeOff() throws {
-        let off = TaskPatch(sizeCleared: true)
-        XCTAssertFalse(off.isEmpty)
-        XCTAssertTrue(try json(off)["size"] is NSNull)
-        // A size and its clearing can't both be sent: the size wins.
-        XCTAssertEqual(try json(TaskPatch(size: .l, sizeCleared: true))["size"] as? Int, 3)
-        // The queue on disk keeps the difference between "taken off" and "unchanged".
-        XCTAssertTrue(try JSONDecoder().decode(TaskPatch.self, from: JSONEncoder().encode(off)).sizeCleared)
-        XCTAssertFalse(try JSONDecoder().decode(TaskPatch.self, from: JSONEncoder().encode(TaskPatch(done: true))).sizeCleared)
-    }
-
-    func testPatchesWaitingTogetherKeepTheLastWordOnTheSize() {
-        let set = TaskPatch(size: .m), off = TaskPatch(sizeCleared: true)
-        XCTAssertEqual(set.merged(with: off).size, nil)
-        XCTAssertTrue(set.merged(with: off).sizeCleared)
-        XCTAssertEqual(off.merged(with: set).size, .m)
-        XCTAssertFalse(off.merged(with: set).sizeCleared)
-        // Another field changing keeps the clearing.
-        XCTAssertTrue(off.merged(with: TaskPatch(done: true)).sizeCleared)
-    }
-
-    func testRestoringATaskThatHadNoSizeTakesItsSizeOff() {
-        let old = TaskItem(id: "a", date: DayKey("2026-12-07")!, title: "Gym", notes: "", done: false, createdAt: "x", updatedAt: "x")
-        var now = old
-        now.size = .l
-        let back = TaskPatch.restoring(old, from: now)
-        XCTAssertTrue(back.sizeCleared)
-        XCTAssertEqual(back.applied(to: now), old)
-    }
-
-    func testAFirstSizeCanBeTakenBackAndUndoGoesNoFurther() {
-        let today = DayKey("2026-12-07")!
-        let store = TaskStore(backend: DemoBackend(today: today, seed: false, latency: .zero), cache: nil)
-        let t = store.create(title: "Gym", date: today)
-        store.toggle(t.id)
-        store.toggle(t.id)
-        store.setSize(t.id, .m)
-        XCTAssertEqual(store.task(t.id)?.size, .m)
-        // ⌘Z takes the size back off — not the tick before it.
-        XCTAssertEqual(store.undoLast(), "Size changed back")
-        XCTAssertNil(store.task(t.id)?.size)
-        XCTAssertEqual(store.task(t.id)?.done, false)
-    }
-
-    func testAGuessThatComesLateOnlyFillsATaskStillWithoutASize() {
-        let today = DayKey("2026-12-07")!
-        let store = TaskStore(backend: DemoBackend(today: today, seed: false, latency: .zero), cache: nil)
-        let bare = store.create(title: "Gym", date: today)
-        let sized = store.create(title: "Run", date: today, size: .xs)
-        store.fillSize(bare.id, .l)
-        store.fillSize(sized.id, .l)
-        XCTAssertEqual(store.task(bare.id)?.size, .l)
-        XCTAssertEqual(store.task(sized.id)?.size, .xs)
+    func testTitlesAreComparedAsTheWebComparesThem() {
+        XCTAssertEqual(SizeGuesser.key("  Call   The\naccountant! "), "call the accountant")
+        XCTAssertEqual(SizeGuesser.key("Call the accountant"), SizeGuesser.key("call, the ACCOUNTANT"))
+        XCTAssertEqual(SizeGuesser.key("Ｃａｌｌ　２"), "call 2")
+        XCTAssertEqual(SizeGuesser.key(" -- "), "")
+        XCTAssertEqual(SizeGuesser.quote("Short"), "Short")
+        XCTAssertEqual(SizeGuesser.quote(String(repeating: "a", count: 40)).count, 40)
+        XCTAssertEqual(SizeGuesser.quote(String(repeating: "a", count: 41)), String(repeating: "a", count: 39) + "…")
     }
 }

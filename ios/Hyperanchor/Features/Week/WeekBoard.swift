@@ -365,7 +365,8 @@ private struct LaneCard: View {
 }
 
 /// The composer at the top of a lane, raised as a card: Return adds the task and leaves a fresh field for the next;
-/// Esc closes it. Once the words rest, Claude's guess of the task's size shows at its foot, a tap away from the sizes.
+/// Esc closes it. Where Claude may guess, its guess of the task's size shows at the card's foot, a tap away from the
+/// sizes; a dash holds the place until it comes, so nothing moves.
 private struct LaneComposer: View {
     let day: DayKey
     let work: WeekWork
@@ -386,10 +387,12 @@ private struct LaneComposer: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("New task title")
                 .accessibilityIdentifier("composer.title")
-            SizeGuessChip(guesser: .shared, look: .compact)
-                .frame(height: 24)
-                .padding(.trailing, -12)
-                .padding(.bottom, -2)
+            if SizeGuesser.shared.sizing {
+                SizeGuessChip(guesser: .shared, look: .compact, placeholder: true)
+                    .frame(height: 22)
+                    .padding(.trailing, -12)
+                    .padding(.bottom, -2)
+            }
         }
         .padding(6)
         .padding(.leading, 2)

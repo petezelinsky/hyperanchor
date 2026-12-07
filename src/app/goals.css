@@ -27,16 +27,38 @@
   position: relative;
   overflow: clip;
 }
-/* A reached goal: the card is inked through, the way its weeks were filled. */
+/*
+ * A reached goal: the card turns into the black material, with a little light from one corner and grain you can barely
+ * see. In the dark theme everything turns over and it is the light card.
+ */
 .gl-won {
-  --gl-paper: var(--ink);
-  --gl-ink: var(--surface);
-  --gl-ink-2: color-mix(in srgb, var(--surface) 74%, var(--ink));
-  --gl-ink-3: color-mix(in srgb, var(--surface) 60%, var(--ink));
+  --gl-paper: var(--material);
+  --gl-ink: var(--material-ink);
+  --gl-ink-2: var(--material-ink-2);
+  --gl-ink-3: var(--material-ink-3);
   --gl-ring: transparent;
   --gl-crease: transparent;
-  --gl-soft: color-mix(in srgb, var(--surface) 10%, var(--ink));
-  --gl-well: color-mix(in srgb, var(--surface) 16%, var(--ink));
+  --gl-soft: var(--material-soft);
+  --gl-well: var(--material-well);
+}
+.gl-card.gl-won,
+.gl-wash.gl-won,
+.gl-cover.gl-won,
+.gl-top.gl-won {
+  background:
+    radial-gradient(130% 100% at 100% 0%, var(--material-light) 0%, color-mix(in srgb, var(--material-light) 47%, transparent) 26%, transparent 66%),
+    linear-gradient(165deg, var(--material-top) 0%, var(--material) 60%, var(--material-bottom) 100%);
+}
+.gl-card.gl-won::before,
+.gl-wash.gl-won::before,
+.gl-cover.gl-won::before,
+.gl-top.gl-won::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: url(/grain.png) 0 0 / 96px 96px;
+  pointer-events: none;
 }
 
 /* ── The deck: every card at once, spread out; the chosen one in front, the others a little behind ── */
@@ -70,6 +92,9 @@
   from {
     opacity: 0;
   }
+}
+.gl-card.gl-won {
+  box-shadow: var(--shadow-material);
 }
 .gl-card.front:active {
   scale: 0.985;
@@ -228,7 +253,38 @@ textarea.gl-t::placeholder {
 .gl-d:empty {
   display: none;
 }
-/* Its weeks: a square a week, filled from the middle as the week's steps get done; full at three. */
+/* How long is left, large: the one number a card is read for. In the deck only the card in front shows it. */
+.gl-big {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 9px;
+  margin: 0 0 2px -3px;
+  color: var(--gl-ink);
+  white-space: nowrap;
+}
+.gl-big b {
+  font-size: 76px;
+  line-height: 78px;
+  font-weight: 200;
+  letter-spacing: -0.055em;
+  font-variant-numeric: tabular-nums;
+}
+.gl-big.long b {
+  font-size: 58px;
+}
+.gl-big span {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--gl-ink-2);
+}
+.gl-deck .gl-card .gl-big {
+  transition: opacity 300ms ease;
+}
+.gl-deck .gl-card:not(.front) .gl-big {
+  opacity: 0;
+}
+/* Its weeks: a bar a week, as tall as what was done in it (full at three steps); this week's in gray. */
 .gl-weeks {
   position: relative;
   z-index: 2;
@@ -254,44 +310,28 @@ textarea.gl-t::placeholder {
 }
 .gl-sq {
   display: flex;
+  align-items: flex-end;
   gap: 4px;
+  height: 30px;
+  box-shadow: inset 0 -1px 0 var(--gl-well);
 }
 .gl-sq i {
-  position: relative;
   display: block;
   flex: none;
-  width: 17px;
-  height: 17px;
-  border-radius: 5px;
-  background: var(--gl-well);
-}
-.gl-sq i::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: calc(var(--f, 0) * 100%);
-  height: calc(var(--f, 0) * 100%);
-  border-radius: calc(1.5px + var(--f, 0) * 3.5px);
+  width: 15px;
+  height: max(2px, calc(var(--f, 0) * 100%));
+  border-radius: 3px 3px 0 0;
   background: var(--gl-ink);
-  translate: -50% -50%;
-  transition:
-    width var(--duration-data) var(--ease-out),
-    height var(--duration-data) var(--ease-out),
-    border-radius var(--duration-data) var(--ease-out);
+  transition: height var(--duration-data) var(--ease-out);
 }
-.gl-sq i.now::before {
-  content: "";
-  position: absolute;
-  inset: -3px;
-  border-radius: 7.5px;
-  box-shadow: 0 0 0 1.25px var(--gl-ink);
+.gl-sq i.now {
+  background: var(--gl-ink-3);
 }
 .gl-cap {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 9px;
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;

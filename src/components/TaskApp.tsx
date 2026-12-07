@@ -2,23 +2,27 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { addDays, dayDiff, dayName, formatDayMonth, formatLong, formatMedium, formatShort, midSentence, monthGrid, MONTHS, parseYmd, relativeDay, setWeekStart, shortRange, startOfWeek, type WeekStart, yearAfter, ymd } from "@/lib/dates";
-import { contextRange, periodBounds, statsRange, type Period } from "@/lib/stats";
+import { periodBounds, type Period } from "@/lib/stats";
 import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib/tasks";
-import type { AppUser, Goal, GoalStep, Task, TaskDraft, Usage } from "@/lib/types";
+import type { AppUser, Goal, GoalStep, SizeBy, Task, TaskDraft, Usage } from "@/lib/types";
+import { minutesToSize } from "@/lib/sizes";
 import { initLang, m, tr, trn } from "@/lib/i18n";
 import { AnalyticsView } from "./analytics/AnalyticsView";
+import { analyticsRange } from "./analytics/numbers";
 import { DayView, type Focus, type Welcome } from "./DayView";
 import { DragProvider, type DropTarget } from "./drag";
 import { FocusPanel } from "./FocusPanel";
 import { useLang } from "./lang";
 import { GoalsView } from "./goals/GoalsView";
+import { RoadmapView, type RoadmapHandle, type RoadmapScale, type RoadmapSpan } from "./roadmap/RoadmapView";
 import { useGoals } from "./goals/useGoals";
 import { FocusIcon } from "./icons";
 import { MonthView } from "./MonthView";
 import { appearOnRender, cancelLeaving, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
-import { readSort, readWeekStart, saveSort, saveWeekStart } from "./prefs";
+import { readSizeGuesses, readSort, readWeekStart, saveSort, saveWeekStart } from "./prefs";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsSheet, type SettingsTab } from "./SettingsSheet";
+import { useSizeGuesses } from "./sizing";
 import { SortButton } from "./SortButton";
 import { UsageSheet } from "./UsageSheet";
 import { AccountPanel, AppBar, DayCount, isPlanner, MiniMonth, Sidebar, type Head, type Nav, type Page, type View } from "./Sidebar";
@@ -32,6 +36,10 @@ import { WeekView } from "./WeekView";
 const SAVE_DELAY = 600; // ms of typing inactivity before a PATCH
 /** Each composer gets its own number: a new one starts afresh (a counter, so two in the same millisecond still differ). */
 let composerNonce = 0;
+
+/** A new task as it is written: its words, and its size (the person's pick, or Claude's guess for these words). */
+type Draft = { title: string; description: string; size: number | null; sizeBy: SizeBy | null };
+const EMPTY_DRAFT: Draft = { title: "", description: "", size: null, sizeBy: null };
 type Toast = { id: number; message: string; action?: { label: string; run: () => void } };
 
 /** Today's local date key; refreshes periodically and when the tab regains focus (e.g. after midnight). */
@@ -57,7 +65,7 @@ const monthOf = (key: string) => {
   return { y: d.getFullYear(), m: d.getMonth() };
 };
 
-const VIEW_NAMES: View[] = ["day", "week", "month", "goals", "analytics"];
+const VIEW_NAMES: View[] = ["day", "week", "month", "goals", "roadmap", "analytics"];
 
 /** The view and the date in the address (?view=week&date=2026-11-12). A plain address is Day, today. */
 function fromAddress(): { view: View; date: string | null } {
@@ -69,6 +77,12 @@ function fromAddress(): { view: View; date: string | null } {
     date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) && ymd(parseYmd(date)) === date ? date : null,
   };
 }
+
+/** What the Roadmap reads: a year back and a year ahead of today. */
+const roadmapRange = (todayKey: string): [string, string] => {
+  const today = parseYmd(todayKey);
+  return [ymd(addDays(today, -365)), ymd(addDays(today, 365))];
+};
 
 /** One step that can be taken back: `run` says whether there was still something to take back. */
 type Undo = { run: () => boolean; done: string };
@@ -97,6 +111,9 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   const [cal, setCal] = useState(() => monthOf(address.date ?? todayKey));
   const [mini, setMini] = useState(() => monthOf(address.date ?? todayKey));
   const [stats, setStats] = useState<{ period: Period; offset: number }>({ period: "week", offset: 0 });
+  // The Roadmap: how much time to a screen, and what it shows now (it says so itself; the bar shows it and its arrows).
+  const [roadmap, setRoadmap] = useState<{ scale: RoadmapScale; span: RoadmapSpan | null }>({ scale: "year", span: null });
+  const roadmapRef = useRef<RoadmapHandle>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [composer, setComposer] = useState<Composer | null>(null);
@@ -195,7 +212,19 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
     toastTimer.current = setTimeout(() => setToast(null), action ? 6000 : 4000);
   }, []);
 
-  const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, saving, waiting, trouble, loads, covers } = useTasks(account, notify);
+  const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving, waiting, trouble, loads, covers } =
+    useTasks(account, notify);
+  // Claude guesses how big tasks are (where the server can, unless the person turned it off in Settings): a new one as
+  // it is written, and the ones on the page that have no size yet, in the background.
+  const [guessesOn, setGuessesOn] = useState(true);
+  useEffect(() => {
+    const read = () => setGuessesOn(readSizeGuesses());
+    read();
+    window.addEventListener("hyperanchor:size-guesses", read);
+    return () => window.removeEventListener("hyperanchor:size-guesses", read);
+  }, []);
+  const sizing = voice && guessesOn;
+  useSizeGuesses({ on: sizing, tasks, todayKey, waitingIds, sized });
   // Goals, and the steps the AI suggests for them. Read once the app opens: tasks name their goal, and Today offers the
   // week's steps. (Planning needs the server's AI, like speaking tasks.)
   const goalStore = useGoals(account, notify, { ai: voice, todayKey, weekStart, onLinked: linked, tasksMark: mark, stepsTaken, onGone: untie });
@@ -221,7 +250,10 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
 
   // ── Data ────────────────────────────────────────────────────────────────────
   const mainRange = useMemo((): [string, string] => {
-    if (view === "analytics") return statsRange(stats.period, stats.offset, todayKey);
+    // Analytics: the period, the one before it (to compare) and the sixteen weeks of its rhythm.
+    if (view === "analytics") return analyticsRange(stats.period, stats.offset, todayKey);
+    // The Roadmap: the way behind (a year of done work) and the way ahead (a year of what's planned).
+    if (view === "roadmap") return roadmapRange(todayKey);
     // Goals count by this week's steps, whichever day was last looked at.
     if (view === "goals") {
       const ws = startOfWeek(parseYmd(todayKey));
@@ -248,15 +280,10 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   useEffect(() => {
     if (view === "day") loadOpen(todayKey);
   }, [loadOpen, view, todayKey]);
-  // Analytics counts the days with something done this year, which reaches further back than the period on screen.
+  // Analytics starts counting on the person's first day, which it finds in the year before today.
   useEffect(() => {
     if (view === "analytics") load(ymd(addDays(parseYmd(todayKey), -365)), todayKey);
   }, [load, view, todayKey]);
-  // A day or a week is read against the four weeks up to it (Detailed analytics).
-  const context = useMemo(() => (view === "analytics" ? contextRange(stats.period, stats.offset, todayKey) : null), [view, stats, todayKey, weekStart]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (context) load(...context);
-  }, [load, context]);
 
   // Grouped by day first, then each day sorted: far less work than sorting everything, with hundreds of old tasks loaded.
   const byDateMap = useMemo(() => {
@@ -353,7 +380,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   /** "today", "tomorrow", or "Wed, Nov 18": a day as a message names it mid-sentence. */
   const dayLabel = useCallback((key: string) => relativeDay(key, latest.current.todayKey)?.toLowerCase() ?? midSentence(formatMedium(parseYmd(key))), []);
   // A new task's text while it's typed (the composer shows it; the app reads it on Enter).
-  const draft = useRef({ title: "", description: "" });
+  const draft = useRef<Draft>({ ...EMPTY_DRAFT });
 
   // ── Navigation ──────────────────────────────────────────────────────────────
   const selectDate = useCallback((key: string) => {
@@ -442,9 +469,10 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
         );
         const prev = c.after ? open.find((t) => t.id === c.after) : undefined;
         const position = placeBetween(prev, prev ? open[open.indexOf(prev) + 1] : open[0]);
-        id = create({ title, description: draft.current.description.trim(), date: c.date, done: false, position });
+        const { size, sizeBy } = draft.current;
+        id = create({ title, description: draft.current.description.trim(), date: c.date, done: false, position, size, sizeBy: size === null ? null : sizeBy });
       }
-      draft.current = { title: "", description: "" };
+      draft.current = { ...EMPTY_DRAFT };
       const next = title && keepOpen ? { date: c.date, nonce: ++composerNonce, after: id } : null;
       latest.current.composer = next;
       setComposer(next);
@@ -544,6 +572,17 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
           return true;
         }, tr("Goal change undone"));
       },
+      size: (task, size) => {
+        const was = { size: task.size ?? null, sizeBy: task.sizeBy ?? null };
+        if (was.size === size && was.sizeBy === "me") return;
+        edit(task.id, { size, sizeBy: "me" });
+        remember(() => {
+          const t = latest.current.tasks[task.id];
+          if (!t || t.size !== size) return false;
+          edit(task.id, was);
+          return true;
+        }, tr("Size change undone"));
+      },
       openGoal: (goalId) => {
         setGoalFocus(goalId);
         setSelectedId(null);
@@ -552,7 +591,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       },
       openComposer: (date) => {
         finishEdit();
-        draft.current = { title: "", description: "" };
+        draft.current = { ...EMPTY_DRAFT };
         const next = { date, nonce: ++composerNonce };
         latest.current.composer = next;
         setComposer(next);
@@ -561,7 +600,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       composerChange: (patch) => void Object.assign(draft.current, patch),
       composerSubmit,
       composerCancel: () => {
-        draft.current = { title: "", description: "" };
+        draft.current = { ...EMPTY_DRAFT };
         latest.current.composer = null;
         setComposer(null);
       },
@@ -639,7 +678,10 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       const today = latest.current.todayKey;
       const date = step.day < today ? today : step.day;
       prepareFlip();
-      const id = create({ title: step.title, description: "", date, done: false, position: atTop(date), goalId: step.goalId }, step.id);
+      const id = create(
+        { title: step.title, description: "", date, done: false, position: atTop(date), goalId: step.goalId, size: minutesToSize(step.minutes), sizeBy: "ai" },
+        step.id,
+      );
       take(step);
       pulseDayOnRender(date);
       const u = remember(() => {
@@ -855,6 +897,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       const l = latest.current;
       if (l.view === "day" || l.view === "week") selectDate(ymd(addDays(parseYmd(l.selected), dir * (l.view === "day" ? 1 : 7))));
       else if (l.view === "month") setCal(({ y, m }) => monthOf(ymd(new Date(y, m + dir, 1))));
+      else if (l.view === "roadmap") roadmapRef.current?.shift(dir < 0 ? -1 : 1);
       else setStats((s) => ({ ...s, offset: Math.min(0, s.offset + dir) }));
     };
     const onKey = (e: KeyboardEvent) => {
@@ -874,7 +917,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       if (document.querySelector("[data-floating]")) return; // a menu or popover handles its own keys
       const l = latest.current;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      const views: Record<string, View> = { d: "day", w: "week", m: "month", g: "goals", a: "analytics" };
+      const views: Record<string, View> = { d: "day", w: "week", m: "month", g: "goals", r: "roadmap", a: "analytics" };
       // Goals has keys of its own (the arrows go through the cards, Enter opens one): only the app-wide ones act there.
       if (l.view === "goals" && !views[k] && k !== "/" && k !== "[" && k !== "?" && k !== ",") return;
       const table = l.view === "day" || l.view === "week";
@@ -912,6 +955,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
         selectDate(l.todayKey);
         setCal(monthOf(l.todayKey));
         setStats((s) => ({ ...s, offset: 0 }));
+        if (l.view === "roadmap") roadmapRef.current?.today();
       } else if (k === "n") {
         if (!table) setView("day");
         actions.openComposer(l.selected);
@@ -981,7 +1025,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
 
   // ── Layout ──────────────────────────────────────────────────────────────────
   const sync = { saving: saving || goalStore.saving, waiting: waiting + goalStore.waiting, trouble: trouble ?? goalStore.trouble };
-  const tableState = { todayKey, goals: goalStore.goals, selectedId, editing, composer, sort };
+  const tableState = { todayKey, goals: goalStore.goals, selectedId, editing, composer, sort, sizing };
   const dayTasks = byDate(selected);
   const openAccount = (button: HTMLElement) => setAccountMenu((a) => (a ? null : button));
   const goToday = () => {
@@ -1052,6 +1096,15 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   } else if (view === "goals") {
     const open = goalStore.goals.filter((g) => !g.reachedAt).length;
     head = { title: tr("Goals"), soft: open ? trn(open, "{n} active", "{n} active") : undefined };
+  } else if (view === "roadmap") {
+    head = { title: tr("Roadmap"), soft: roadmap.span?.label };
+    nav = {
+      prev: tr("Earlier"),
+      next: tr("Later"),
+      onPrev: () => roadmapRef.current?.shift(-1),
+      onNext: () => roadmapRef.current?.shift(1),
+      back: roadmap.span && !roadmap.span.today ? { label: tr("Back to today"), onClick: () => roadmapRef.current?.today() } : undefined,
+    };
   } else {
     const b = periodBounds(stats.period, stats.offset, todayKey);
     head = {
@@ -1083,7 +1136,19 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
         value={stats.period}
         onChange={(period) => setStats({ period, offset: 0 })}
         options={[
-          { value: "day", label: tr("Day") },
+          { value: "week", label: tr("Week") },
+          { value: "month", label: tr("Month") },
+          { value: "year", label: tr("Year") },
+        ]}
+      />
+    ) : view === "roadmap" ? (
+      <SegmentedControl
+        label={tr("Zoom")}
+        className="max-md:w-full max-md:max-w-[264px] max-md:[&>button]:px-1"
+        value={roadmap.scale}
+        // The scale already picked takes the map back to where that scale starts.
+        onChange={(scale) => (scale === roadmap.scale ? roadmapRef.current?.zoom(scale) : setRoadmap((r) => ({ ...r, scale })))}
+        options={[
           { value: "week", label: tr("Week") },
           { value: "month", label: tr("Month") },
           { value: "year", label: tr("Year") },
@@ -1236,13 +1301,33 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
                 }}
               />
             )}
+            {view === "roadmap" && (
+              <RoadmapView
+                ref={roadmapRef}
+                tasks={tasks}
+                goals={goalStore.goals}
+                steps={suggested}
+                todayKey={todayKey}
+                ready={covers(...roadmapRange(todayKey)) && goalStore.ready}
+                scale={roadmap.scale}
+                onScale={(scale) => setRoadmap((r) => (r.scale === scale ? r : { ...r, scale }))}
+                onSpan={(span) => setRoadmap((r) => (r.span?.label === span.label && r.span.today === span.today ? r : { ...r, span }))}
+                onOpenDay={openDay}
+                onOpenGoal={(id) => {
+                  setGoalFocus(id);
+                  showView("goals");
+                }}
+                onToggle={actions.toggle}
+                onGoals={() => showView("goals")}
+              />
+            )}
             {view === "analytics" && (
               <AnalyticsView
                 period={stats.period}
                 offset={stats.offset}
                 todayKey={todayKey}
                 firstDay={firstDay}
-                ready={covers(...statsRange(stats.period, stats.offset, todayKey))}
+                ready={covers(...analyticsRange(stats.period, stats.offset, todayKey))}
                 ai={voice}
                 account={account}
                 byDate={byDate}

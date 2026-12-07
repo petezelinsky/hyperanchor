@@ -5,10 +5,12 @@ import UIKit
 
 /// What the voice screen is doing (VoiceScreen.tsx): listening; writing down what was said (on the server); waiting for
 /// the tasks to come back; or at rest. Where the server hears speech itself, the voice is recorded and sent once the
-/// person stops, in any language, worked out without asking (Settings can name one); elsewhere the device's recognizer
-/// writes the words under the sphere as they come. Then a window comes up at once, with lines filling in while the words
-/// are sorted, then the tasks on their days: each can be reworded, moved to another day or left out. From there it's one
-/// step to add them, to speak some more, or to leave. Typing (or pasting) works the same way.
+/// person stops, in any language, worked out without asking; elsewhere the device's recognizer writes the words under
+/// the sphere as they come. Once the person stops, the sphere thinks while the words are written down and sorted, for
+/// two seconds at least, breathes out, and a sheet with the tasks comes up from under the screen: each can be reworded,
+/// moved to another day or left out. The sheet can be pulled down and brought back. From there it's one step to add
+/// them, to speak some more, or to leave. Typing (or pasting) works the same way, the sheet coming up at once with lines
+/// filling in.
 @MainActor
 @Observable
 final class SpeakModel {
@@ -47,6 +49,9 @@ final class SpeakModel {
     static let enough = 2100
     /// The most that is sorted at once (the server's limit).
     static let textMax = 6000
+    /// The least time the sphere spends thinking over spoken words: about one turn of its wave, so the pause reads as
+    /// thought, not as a stall (the web's `THINK_MS`).
+    static let thinking: Duration = .milliseconds(1900)
 
     private(set) var phase = Phase.idle {
         didSet { updateRings() }
@@ -68,8 +73,11 @@ final class SpeakModel {
     private(set) var problem: Problem?
     /// Today's tokens are used up: nothing more can be heard or sorted until tomorrow.
     private(set) var spent = false
-    /// The window with the tasks: up from the moment sorting starts.
+    /// The sheet with the tasks is up: from the moment typed words are sorted, or once spoken ones have been thought
+    /// over. Pulled down, the tasks stay ("Review N tasks" brings it back).
     var review = false
+    /// Tasks just sorted, not yet shown coming in: each one's place in its batch (they come in one by one).
+    var fresh: [UUID: Int] = [:]
     /// Asking before leaving with tasks in hand.
     var confirming = false
     /// Seconds spoken so far, while recording.
@@ -107,11 +115,13 @@ final class SpeakModel {
         }
     }
 
-    /// Under the sphere when there are no words to show.
-    var hint: String {
-        if phase == .listening { return "Say what you need to do, and when." }
-        if typing || hearing || starting { return "" }
-        return count > 0 ? "Anything else? Speak again, or add what you have." : "Press Speak again and say what you need to do."
+    /// Under the sphere when there are no words to show: a quiet line, and an example under it, smaller still.
+    var hint: (line: String, example: String?)? {
+        if phase == .listening {
+            return ("Say what you’re going to do, and when.", "“Call the bank tomorrow morning, book the dentist on Friday.”")
+        }
+        if typing || hearing || busy || starting { return nil }
+        return count > 0 ? ("Anything else? Speak again, or add what you have.", nil) : ("Press Speak again and say what you’re going to do.", nil)
     }
 
     /// For VoiceOver: what state the screen is in, without reading every word as it is heard.
@@ -195,7 +205,13 @@ final class SpeakModel {
         review = true
     }
 
-    /// Closing the window: with tasks in it, only after a second, deliberate step.
+    /// The sheet goes back down; the tasks stay ("Review N tasks" brings it back).
+    func lower() {
+        confirming = false
+        review = false
+    }
+
+    /// Closing the sheet: with tasks in it, only after a second, deliberate step.
     func discard() {
         if !drafts.isEmpty, !confirming, phase != .sorting {
             confirming = true
@@ -316,7 +332,7 @@ final class SpeakModel {
         problem = nil
         do {
             let answer = try await context.backend.transcribe(
-                audio: audio.data, mimeType: Recording.mimeType, seconds: audio.seconds, language: SpokenLanguage.picked(context.language))
+                audio: audio.data, mimeType: Recording.mimeType, seconds: audio.seconds, context: SpokenLanguage.context(context.sample))
             guard alive else { return }
             AIOffer.shared.left(answer.left)
             let words = answer.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -337,7 +353,9 @@ final class SpeakModel {
         }
     }
 
-    /// Sends `words` to be sorted; the window comes up at once, and the tasks that come back join the ones already there.
+    /// Sends `words` to be sorted; the tasks that come back join the ones already there. Spoken, the sphere thinks for at
+    /// least a moment, breathes out, and the sheet comes up; typed, the sheet comes up at once with lines filling in.
+    /// Whatever goes wrong comes up in the sheet at once.
     func sort(_ words: String) async {
         guard let context else { return }
         let clean = words.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -348,22 +366,32 @@ final class SpeakModel {
             problem = Problem(message: VoiceCopy.tooMuch)
             return
         }
+        let spoken = !typing
+        let began = ContinuousClock.now
         phase = .sorting
         problem = nil
         confirming = false
-        review = true
+        review = !spoken
         let time = BackgroundTime()
         defer { time.end() }
         do {
             let answer = try await context.backend.parseTasks(text: clean, today: context.today(), weekStart: context.weekStart())
             guard alive else { return }
             AIOffer.shared.left(answer.left)
+            if spoken {
+                // The sheet waits for the sphere to have thought for a moment, then comes up as it breathes out.
+                try? await Task.sleep(until: began + Self.thinking, clock: .continuous)
+                guard alive else { return }
+                for ring in rings.values { ring.pulse() }
+            }
             said = ""
             text = ""
             if answer.tasks.isEmpty {
                 problem = Problem(message: VoiceCopy.noTasks)
             } else {
+                let start = drafts.items.count
                 drafts.append(answer.tasks)
+                for (i, draft) in drafts.items.dropFirst(start).enumerated() { fresh[draft.id] = i }
             }
         } catch {
             guard alive else { return }
@@ -372,6 +400,8 @@ final class SpeakModel {
             if failure == .limit { spent = true }
             problem = Problem(message: VoiceCopy.sorting(failure), again: [.busy, .failed, .offline].contains(failure) ? clean : nil)
         }
+        // Whatever came of it, the sheet is up now (with the tasks, or with what went wrong).
+        review = true
         phase = .idle
     }
 
@@ -403,11 +433,12 @@ final class SpeakModel {
         }
     }
 
-    /// From the window back to the stage, for more: listening again, or the box to type in.
+    /// From the sheet back to the stage, for more: listening again (at once, as the sheet slides down), or the box to
+    /// type in.
     func more() {
         if typing {
-            review = false
             problem = nil
+            lower()
             typeFocus += 1
         } else {
             listen()
@@ -436,9 +467,9 @@ final class SpeakModel {
     }
 
     private func configure(_ ring: ParticleRing) {
-        let mode: RingMode = phase == .listening ? .speech : phase == .sorting || phase == .hearing ? .steady : .silent
+        let mode: RingMode = phase == .listening ? .speech : phase == .sorting || phase == .hearing ? .think : .silent
         ring.mode = mode
-        ring.intensity = mode == .steady ? 0.55 : 1
+        ring.intensity = mode == .think ? 0.8 : 1
         ring.gate = mode == .speech ? (speaking ? 1 : 0) : nil
     }
 

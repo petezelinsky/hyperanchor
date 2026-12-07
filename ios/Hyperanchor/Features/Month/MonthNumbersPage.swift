@@ -91,10 +91,10 @@ struct MonthNumbersPage: View {
 
     /// Return or the arrow in the bar: the task joins the end of the chosen day's open tasks (a run keeps the order it
     /// was written in) and comes into view just above the bar; the field stays for the next one.
-    private func add(_ title: String, size: TaskSize?, _ proxy: ScrollViewProxy) -> TaskItem? {
+    private func add(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
         let motion = { (animation: Animation) in Motion.choose(animation, reduceMotion: reduceMotion) }
         let actions = PlannerActions(store: store, toaster: toaster, today: clock.today)
-        guard let added = withAnimation(motion(Motion.out()), { actions.createAtEnd(title, on: router.selected, size: size) }) else { return nil }
+        guard let added = withAnimation(motion(Motion.out()), { actions.createAtEnd(title, on: router.selected, size: size) }) else { return }
         justWritten.note(added.id)
         Task {
             try? await Task.sleep(for: .milliseconds(60))
@@ -104,7 +104,6 @@ struct MonthNumbersPage: View {
             // Return took it away for a moment: see `JustWritten`).
             withAnimation(motion(Motion.settle)) { proxy.scrollTo(added.id) }
         }
-        return added
     }
 }
 

@@ -265,7 +265,7 @@ export function Burst({ active, children }: { active: boolean; children: React.R
 export type Anchor = DOMRect | { x: number; y: number };
 
 /** Positions a floating panel next to an anchor rect (or at a point), flipped and clamped into the viewport. */
-function useFloating(anchor: Anchor, align: "start" | "end") {
+export function useFloating(anchor: Anchor, align: "start" | "end") {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; origin: string } | null>(null);
 
@@ -369,7 +369,7 @@ export function useDismiss(
 }
 
 /** A menu or popover leaving: a copy of it fades out in its place (motion.ts) as React removes it. */
-function useLeaveGently(ref: React.RefObject<HTMLElement | null>) {
+export function useLeaveGently(ref: React.RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const el = ref.current;
     return () => exitCopy(el);

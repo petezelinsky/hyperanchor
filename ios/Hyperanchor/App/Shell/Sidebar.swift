@@ -191,9 +191,9 @@ struct RowPressStyle: ButtonStyle {
     }
 }
 
-/// iPad's account panel (`AccountPanel` in Sidebar.tsx): who is signed in; how many of today's AI tokens are left (only
-/// where the server offers the AI); Settings and the keyboard shortcuts; signing out as the last line. (iPhone has the
-/// side panel instead: `PhoneDrawer`.)
+/// iPad's account panel (`AccountPanel` in Sidebar.tsx): who is signed in; Usage, with how many of today's AI tokens are
+/// left (only where the server offers the AI); Settings; signing out as the last line. (iPhone has the side panel
+/// instead: `PhoneDrawer`.)
 struct AccountPanel: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -217,16 +217,12 @@ struct AccountPanel: View {
             .padding(.bottom, 10)
             .accessibilityElement(children: .combine)
 
-            if offer.voice != false {
-                rule
-                TokensLeft(usage: offer.usage)
-            }
-
             rule
+            if offer.voice != false {
+                UsageRow(usage: offer.usage) { go { router.showUsage = true } }
+            }
             PanelRow(title: "Settings", symbol: Icon.settings) { go { router.openSettings() } }
                 .accessibilityIdentifier("settings")
-            PanelRow(title: "Keyboard shortcuts", symbol: Icon.keyboard) { go { router.openSettings(.shortcuts) } }
-                .accessibilityIdentifier("account.shortcuts")
             rule
             PanelRow(title: "Sign out", symbol: Icon.signOut) { go { model.signOut() } }
                 .accessibilityIdentifier("account.signOut")
@@ -249,45 +245,6 @@ struct AccountPanel: View {
     private func go(_ run: @escaping () -> Void) {
         then = run
         router.showAccount = false
-    }
-}
-
-/// "Tokens left today" with today's allowance as a thin bar.
-struct TokensLeft: View {
-    /// nil while it loads.
-    let usage: Usage?
-
-    var body: some View {
-        let fraction = usage.map { $0.today.limit > 0 ? max(0, min(1, Double($0.today.left) / Double($0.today.limit))) : 0 } ?? 0
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("Tokens left today")
-                Spacer(minLength: 0)
-                Text(usage.map { Self.count($0.today.left) } ?? "–").monospacedDigit()
-            }
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(.ink)
-            Capsule()
-                .fill(.line2)
-                .frame(height: 3)
-                .overlay(alignment: .leading) {
-                    GeometryReader { g in
-                        Capsule().fill(.ink).frame(width: g.size.width * fraction)
-                    }
-                }
-                .animation(.easeOut(duration: Tokens.Motion.data), value: fraction)
-        }
-        .padding(.horizontal, 10)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(usage.map { "\(Self.count($0.today.left)) of \(Self.count($0.today.limit)) tokens left today" } ?? "Tokens left today: loading")
-        .accessibilityIdentifier("account.tokens")
-    }
-
-    /// "8,160", as the web writes it.
-    static func count(_ n: Int) -> String {
-        n.formatted(.number.locale(Locale(identifier: "en_US")))
     }
 }
 

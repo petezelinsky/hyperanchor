@@ -53,6 +53,42 @@ export async function settle(hold: Hold, spend: Spend | null) {
   }
 }
 
+/**
+ * Size guesses (sizeGuess.ts) don't draw on the allowance: they come without being asked for, as tasks are written, and
+ * should never use up what the person keeps for speaking and summaries. They have a small budget of their own instead,
+ * this many tokens a day (about forty lists of titles, or a few hundred single titles), counted on the same line.
+ */
+export const SIZE_TOKENS = 40_000;
+
+/** Sets `estimate` tokens aside from today's size guesses before a call; null when there aren't that many left. */
+export async function reserveSizing(userId: string, estimate: number, titles: number): Promise<Hold | null> {
+  const [row] = await sql<{ used: string; day: string }[]>`
+    insert into ai_usage (user_id, day, sized, sized_tokens) values (${userId}, current_date, ${titles}, ${estimate})
+    on conflict (user_id, day) do update set
+      sized = ai_usage.sized + excluded.sized,
+      sized_tokens = ai_usage.sized_tokens + excluded.sized_tokens
+    returning sized_tokens::text as used, day::text as day`;
+  const left = SIZE_TOKENS - (Number(row.used) - estimate);
+  if (left < estimate) {
+    await sql`
+      update ai_usage set sized = greatest(0, sized - ${titles}), sized_tokens = greatest(0, sized_tokens - ${estimate})
+      where user_id = ${userId} and day = ${row.day}`;
+    return null;
+  }
+  return { userId, day: row.day, estimate, left };
+}
+
+/** Puts what the guesses really cost in place of what was set aside. */
+export async function settleSizing(hold: Hold, spend: Spend | null) {
+  try {
+    await sql`
+      update ai_usage set sized_tokens = greatest(0, sized_tokens - ${hold.estimate} + ${spend ? spend.input + spend.output : 0})
+      where user_id = ${hold.userId} and day = ${hold.day}`;
+  } catch (e) {
+    console.error("Couldn't record the usage", e);
+  }
+}
+
 /** Today's allowance: used, left (never below zero) and the whole of it. */
 export async function today(userId: string) {
   const [row] = await sql<{ used: string | null }[]>`

@@ -225,10 +225,10 @@ struct DayScreen: View {
 
     /// iPhone: Return in the bar adds the task at the end of the day's open tasks (a run keeps the order it was written
     /// in), with its size, and brings it into view just above the bar; the field stays open for the next one.
-    private func addAtEnd(_ title: String, size: TaskSize?, _ proxy: ScrollViewProxy) -> TaskItem {
+    private func addAtEnd(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
         let last = store.openInOrder(on: day).last
         let added = withAnimation(TaskActions.motion(Motion.out())) {
-            store.create(title: title, date: day, position: TaskSorting.placeBetween(last, nil), size: size)
+            store.create(title: title, date: day, position: TaskSorting.placeBetween(last, nil), size: size?.size, sizeBy: size?.by ?? .me)
         }
         Task {
             try? await Task.sleep(for: .milliseconds(60))
@@ -236,7 +236,6 @@ struct DayScreen: View {
             if focus != .newTitle { focus = .newTitle }
             withAnimation(TaskActions.motion(Motion.settle)) { proxy.scrollTo(added.id, anchor: .bottom) }
         }
-        return added
     }
 
     /// Folds open and close by height, as the web's lists do (240 ms; easing out to open, in to close).
