@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 /// get done. Then what's left as small cards, and what's finished below as quiet ones. A new task starts at the top of
 /// its day. A task can be dragged to another day, or to another place in its own.
 struct WeekBoard: View {
-    /// Narrower than this the lanes get too tight for titles (112 points each), and the week becomes a list of days.
-    static let minimumWidth: CGFloat = 7 * 112
+    /// Narrower than this the lanes get too tight for titles, and the week becomes a list of days (the web's `BOARD_MIN`:
+    /// a thousand points beside the sidebar, about 143 a lane).
+    static let minimumWidth: CGFloat = 1000
 
     let days: [WeekDay]
     let work: WeekWork
