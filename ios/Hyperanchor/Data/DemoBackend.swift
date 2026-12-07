@@ -105,8 +105,9 @@ actor DemoBackend: Backend {
         try await roundTrip()
         let cell = { (v: String) in v.contains(where: { ",\"\n\r".contains($0) }) ? "\"\(v.replacingOccurrences(of: "\"", with: "\"\""))\"" : v }
         let rows = tasks.values.sorted { $0.date != $1.date ? $0.date < $1.date : $0.createdAt < $1.createdAt }
-            .map { [$0.date.description, cell($0.title), cell($0.notes), $0.done ? "yes" : "no", $0.createdAt, $0.updatedAt, cell($0.goalId.flatMap { goals[$0]?.title } ?? "")].joined(separator: ",") }
-        return Data(("\u{FEFF}" + (["date,title,notes,done,created,updated,goal"] + rows).joined(separator: "\r\n") + "\r\n").utf8)
+            .map { [$0.date.description, cell($0.title), cell($0.notes), $0.done ? "yes" : "no", $0.createdAt, $0.updatedAt, cell($0.goalId.flatMap { goals[$0]?.title } ?? ""),
+                    $0.size?.tag ?? ""].joined(separator: ",") }
+        return Data(("\u{FEFF}" + (["date,title,notes,done,created,updated,goal,size"] + rows).joined(separator: "\r\n") + "\r\n").utf8)
     }
 
     private var tokensUsed = 1840

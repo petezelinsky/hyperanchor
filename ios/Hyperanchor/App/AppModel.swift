@@ -192,9 +192,11 @@ final class AppModel {
         if let goals { Task { await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: AIOffer.shared.usage?.features?.goals ?? true) } }
         // Today's AI allowance may have changed elsewhere (the web, another day): the figure is asked for again.
         Task { await AIOffer.shared.refreshIfStale(session.backend, after: 30) }
+        sizing?.wake()
     }
 
     func movedToBackground() {
         store?.flushAll()
+        sizing?.sleep()
     }
 }

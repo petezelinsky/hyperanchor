@@ -194,6 +194,42 @@ final class SizesAndGoalsTests: XCTestCase {
         XCTAssertEqual(store.task(mine.id)?.sizeBy, .me)
     }
 
+    func testANewTaskWhileGuessesAreOutDoesNotCutThemShort() async throws {
+        SizeHold.reset()
+        let today = DayKey("2026-12-07")!
+        let backend = SlowSizer()
+        let store = TaskStore(backend: backend, cache: nil)
+        let sizing = SizeGuessing(backend: backend, store: store, today: { today }, allowed: { true })
+        let first = store.create(title: "Water the plants", date: today)
+        for _ in 0..<100 where store.pendingCount > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        sizing.soon(after: 0)
+        try await Task.sleep(for: .milliseconds(100))
+        // A new task while the guesses are out: the wait for the next look starts over, the request goes on.
+        sizing.soon(after: 0)
+        for _ in 0..<100 where store.task(first.id)?.size == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.task(first.id)?.size, .s)
+        XCTAssertEqual(store.task(first.id)?.sizeBy, .ai)
+        XCTAssertFalse(SizeHold.holding, "a request given up on here is no refusal to wait out")
+    }
+
+    func testNothingIsAskedWhileTheAppIsAway() async throws {
+        SizeHold.reset()
+        let today = DayKey("2026-12-07")!
+        let backend = SlowSizer()
+        let store = TaskStore(backend: backend, cache: nil)
+        let sizing = SizeGuessing(backend: backend, store: store, today: { today }, allowed: { true })
+        let task = store.create(title: "Water the plants", date: today)
+        for _ in 0..<100 where store.pendingCount > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        sizing.sleep()
+        sizing.soon(after: 0)
+        try await Task.sleep(for: .milliseconds(150))
+        let asked = await backend.asked
+        XCTAssertEqual(asked, 0)
+        sizing.wake()
+        for _ in 0..<300 where store.task(task.id)?.size == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.task(task.id)?.size, .s)
+    }
+
     func testAsManyGoalsAsAPersonNeeds() async throws {
         let today = DayKey("2026-12-07")!
         let backend = DemoBackend(today: today, seed: false, latency: .zero)
@@ -220,5 +256,24 @@ final class SizesAndGoalsTests: XCTestCase {
         XCTAssertEqual(goals.goals.filter(\.reached).count, 1)
         XCTAssertFalse(goals.tasks.isEmpty)
         XCTAssertFalse(goals.steps.isEmpty)
+    }
+}
+
+/// A server that takes its time sizing and, as URLSession does, gives up when the task asking is cancelled.
+private actor SlowSizer: Backend {
+    private(set) var asked = 0
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
+    func createTask(_ task: TaskItem, stepId: String?) async throws {}
+    func updateTask(id: String, patch: TaskPatch) async throws {}
+    func deleteTask(id: String, stepBack: Bool) async throws {}
+    func signIn(provider: SignInProvider, idToken: String, nonce: String?, name: String?) async throws -> (token: String, user: AppUser) {
+        throw APIError.unauthorized
+    }
+    func deleteAccount(appleAuthorizationCode: String?) async throws {}
+    nonisolated func setToken(_ token: String?) {}
+    func guessSizes(ids: [String]) async throws -> SizeBatch {
+        asked += 1
+        try await Task.sleep(for: .milliseconds(300))
+        return SizeBatch(sizes: Dictionary(uniqueKeysWithValues: ids.map { ($0, TaskSize.s) }))
     }
 }

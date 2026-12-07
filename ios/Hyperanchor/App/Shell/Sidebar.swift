@@ -122,7 +122,7 @@ private struct AgentRow: View {
             AgentSoonCard()
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
-                .padding(.bottom, 10)
+                .padding(.bottom, 6)
                 .frame(width: 292)
                 .presentationCompactAdaptation(.popover)
                 .presentationBackground(.elevated)

@@ -4,8 +4,8 @@ import SwiftUI
 /// does (the sidebar can be shown or hidden, the window narrow or wide):
 /// - 860 points and wider: three parts that never crowd each other. On the left, what's on screen: the arrows, then its
 ///   name and date (the arrows come first, so they stay put however long the date is), and the way back to the present
-///   once away from it. In the middle, the switch (Day / Week / Month, or Analytics' periods). On the right, the day's
-///   count beside Focus.
+///   once away from it. In the middle, the switch (Day / Week / Month, Analytics' periods or the Roadmap's zoom). On the
+///   right, the day's count beside Focus.
 /// - 560 to 860: the count moves to the end of the left part, before the switch, and Focus keeps just its sign under
 ///   700 points (where the switch narrows too).
 /// - narrower: two rows, the switch across the top.
@@ -22,7 +22,7 @@ struct AppBar: View {
 
     var body: some View {
         let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
-        let hasSwitch = router.tab.isPlanner || router.tab == .analytics
+        let hasSwitch = router.tab.isPlanner || router.tab == .analytics || router.tab == .roadmap
         Group {
             if width >= 860 {
                 HStack(spacing: 16) {
@@ -298,7 +298,8 @@ struct BarTitle: View {
     }
 }
 
-/// The switch in the middle: Day / Week / Month, or Analytics' periods. Nothing on Goals and the Roadmap.
+/// The switch in the middle: Day / Week / Month, Analytics' periods, or the Roadmap's zoom (Week / Month / Year; picking
+/// the one already on brings its span back, as the web's does). Nothing on Goals.
 struct BarSwitch: View {
     var compact = false
     @Environment(Router.self) private var router
@@ -309,6 +310,15 @@ struct BarSwitch: View {
                             selection: Binding(get: { router.period }, set: { router.period = $0; router.periodOffset = 0 }),
                             compact: compact)
                 .accessibilityIdentifier("periodSwitch")
+        } else if router.tab == .roadmap {
+            SegmentedSwitch(label: "Zoom", options: Router.RoadmapScale.allCases.map { ($0, $0.label) },
+                            selection: Binding(get: { router.roadmapScale }, set: { scale in
+                                router.roadmapScale = scale
+                                router.roadmapRequest = .zoom(scale, UUID())
+                            }),
+                            compact: compact,
+                            reselect: { router.roadmapRequest = .zoom(router.roadmapScale, UUID()) })
+                .accessibilityIdentifier("zoomSwitch")
         } else if router.tab.isPlanner {
             SegmentedSwitch(label: "View", options: Router.Tab.planner.map { ($0, $0.label) },
                             selection: Binding(get: { router.tab }, set: { router.show($0) }),

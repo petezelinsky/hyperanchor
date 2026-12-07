@@ -18,6 +18,8 @@ enum SizeHold {
     }
 
     static func hold(after failure: Error) {
+        // A request given up on here (the words changed, signing out) is no answer from the server: nothing to wait for.
+        guard !failure.isCancellation else { return }
         until = max(until, .now.addingTimeInterval(wait(after: failure)))
     }
 
@@ -41,7 +43,12 @@ final class SizeGuessing {
     private var busy = false
     /// A run that came while a request was out: it runs once that request is back.
     private var missed = false
+    /// The wait before the next run. A later `soon` cancels the wait, never a request already out (the web's
+    /// `clearTimeout`): that one runs in `running`.
     private var timer: Task<Void, Never>?
+    private var running: Task<Void, Never>?
+    /// The app is in the background: nothing is asked until it comes back (the web skips a hidden tab).
+    private var asleep = false
 
     init(backend: Backend, store: TaskStore, today: @escaping () -> DayKey, allowed: @escaping () -> Bool) {
         self.backend = backend
@@ -56,19 +63,37 @@ final class SizeGuessing {
         timer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
-            await self?.run()
+            self?.start()
         }
+    }
+
+    /// The app went to the background: the wait stops (a request already out finishes).
+    func sleep() {
+        asleep = true
+        timer?.cancel()
+    }
+
+    /// The app is back: a moment from now, the tasks are looked at again.
+    func wake() {
+        asleep = false
+        soon()
     }
 
     /// Signed out: the next account's tasks are asked about afresh.
     func reset() {
         timer?.cancel()
+        running?.cancel()
         asked = []
         missed = false
     }
 
+    private func start() {
+        if busy { missed = true; return }
+        running = Task { [weak self] in await self?.run() }
+    }
+
     private func run() async {
-        guard allowed(), let store else { return }
+        guard allowed(), !asleep, let store else { return }
         if busy { missed = true; return }
         if SizeHold.holding { return soon(after: SizeHold.until.timeIntervalSinceNow + 1) }
         let waiting = store.waitingIDs
@@ -113,9 +138,18 @@ final class SizeGuessing {
             soon(after: 0.4)
         } catch APIError.unauthorized {
             // Signing in again starts over.
+        } catch let failure where failure.isCancellation {
+            // Given up on here (signing out): nothing to wait for.
         } catch {
             SizeHold.hold(after: error)
             soon(after: SizeHold.wait(after: error) + 1)
         }
+    }
+}
+
+extension Error {
+    /// The request was given up on by the app itself (its task cancelled), not answered.
+    var isCancellation: Bool {
+        self is CancellationError || (self as? URLError)?.code == .cancelled
     }
 }
