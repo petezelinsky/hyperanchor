@@ -109,7 +109,8 @@ export function useSizeGuesses({
           sizes?: Record<string, number>;
           error?: string;
         } | null;
-        for (const id of batch) asked.current.add(id);
+        // Asked once a visit; when the answer stopped short (an error), the ones left unsized are asked again later.
+        for (const id of batch) if (!res?.error || (res.sizes && id in res.sizes)) asked.current.add(id);
         if (res?.sizes) latest.current.sized(res.sizes);
         // Some were sized, the rest not (the day's guesses ran out midway, say): those wait as a refusal would.
         if (res?.error) {

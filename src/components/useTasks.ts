@@ -13,7 +13,7 @@ export type Notify = (message: string, action?: { label: string; run: () => void
  */
 type Change = { id: string; title: string } & (
   | { kind: "create"; body: Task; /** The step the AI suggested for a goal that this task takes up. */ stepId?: string }
-  | { kind: "patch"; body: Partial<Fields> }
+  | { kind: "patch"; body: Partial<Fields> & { restore?: true } }
   | { kind: "delete"; /** Taking back a task that came from a suggested step: the step goes back on offer. */ stepBack?: boolean }
 );
 type Op = Change & { n: string };
@@ -314,7 +314,11 @@ export function useTasks(account: string, notify: Notify) {
       timers.delete(id);
       const patch = pendingPatch.get(id);
       pendingPatch.delete(id);
-      if (patch && Object.keys(patch).length) push({ kind: "patch", id, body: patch, title: patch.title ?? tasksRef.current[id]?.title ?? "" });
+      if (!patch || !Object.keys(patch).length) return;
+      // This page only ever sends Claude's guess back to put it in place again (Undo): the server takes it even over
+      // the person's pick, which the Undo is taking back.
+      const body = patch.sizeBy === "ai" ? { ...patch, restore: true as const } : patch;
+      push({ kind: "patch", id, body, title: patch.title ?? tasksRef.current[id]?.title ?? "" });
     };
 
     const drop = (id: string, stepBack: boolean) => {

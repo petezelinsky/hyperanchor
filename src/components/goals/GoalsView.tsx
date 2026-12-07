@@ -733,7 +733,7 @@ export function GoalsView({
                       <GoalTools
                         existing={!!sheetGoal}
                         reached={!!sheetGoal?.reachedAt}
-                                onReach={() => sheetGoal && reach(sheetGoal)}
+                        onReach={() => sheetGoal && reach(sheetGoal)}
                         onAskDelete={() => setFoot("delete")}
                         onClose={() => close(false)}
                       />

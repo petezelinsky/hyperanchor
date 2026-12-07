@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
 
   // ── One title, as it is written ──
-  if (body && "title" in body) {
+  if (body && typeof body === "object" && "title" in body) {
     const title = typeof body.title === "string" ? body.title.replace(/\s+/g, " ").trim() : "";
     if (!title || title.length > TITLE_MAX) return badRequest("Invalid title");
     const sized = await sizedOf(userId);

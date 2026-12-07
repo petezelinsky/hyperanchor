@@ -38,7 +38,7 @@ export type TaskPatch = {
 };
 
 /** Validates the editable task fields. Returns an error message or the cleaned patch. */
-export function parsePatch(body: unknown): { patch: TaskPatch } | { error: string } {
+export function parsePatch(body: unknown): { patch: TaskPatch; restore: boolean } | { error: string } {
   if (!body || typeof body !== "object") return { error: "Invalid body" };
   const b = body as Record<string, unknown>;
   const patch: TaskPatch = {};
@@ -81,7 +81,8 @@ export function parsePatch(body: unknown): { patch: TaskPatch } | { error: strin
   } else if (b.sizeBy != null) {
     return { error: "Invalid size" };
   }
-  return { patch };
+  // `restore: true` with Claude's guess: the guess is being put back (Undo of the person's pick), so it may replace it.
+  return { patch, restore: b.restore === true && patch.sizeBy === "ai" };
 }
 
 /** A task's fields as the table names them (`goalId` is the column `goal_id`, `sizeBy` is `size_by`). */
