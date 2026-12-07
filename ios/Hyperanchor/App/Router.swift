@@ -137,6 +137,8 @@ final class Router {
 
     /// A goal to bring to the front on Goals (its name was tapped on a task, on the Roadmap…).
     var goalFocus: String?
+    /// A goal is open over Goals: the app's plain keys stand aside (its own are Esc and ⌘↵).
+    var goalOpen = false
 
     /// Opens Goals with `goalId` in front.
     func openGoal(_ goalId: String) {
