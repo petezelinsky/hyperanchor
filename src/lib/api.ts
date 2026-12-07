@@ -50,3 +50,4 @@ export const notFound = () => NextResponse.json({ error: "Not found" }, { status
 export const TASK_COLUMNS = `id, date::text as date, title, description, done, "position", goal_id as "goalId", size, size_by as "sizeBy", created_at as "createdAt", updated_at as "updatedAt"`;
 export const GOAL_COLUMNS = `id, title, description, due::text as due, due_kind as "dueKind", ai, planned_week::text as "plannedWeek", reached_at as "reachedAt", created_at as "createdAt", updated_at as "updatedAt"`;
 export const STEP_COLUMNS = `id, goal_id as "goalId", title, day::text as day, minutes, state`;
+export const OBSTACLE_COLUMNS = `id, goal_id as "goalId", day::text as day, title, why, step`;

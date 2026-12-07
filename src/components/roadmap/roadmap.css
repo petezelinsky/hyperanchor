@@ -191,8 +191,13 @@
   height: 48px;
   color: color-mix(in srgb, var(--banner-ink) 90%, transparent);
 }
+/* The words stand in the middle of the black, top to bottom: a column centred in the banner's height (a button would
+   centre its content anyway, and any padding on top of that pushed the words down). */
 .rm-go {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
   min-width: 0;
   height: 100%;
   margin: 0;
@@ -203,20 +208,44 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  animation: rm-in 0.32s var(--ease-out);
+  animation: rm-in 0.4s var(--ease-out);
 }
 button.rm-go {
   cursor: pointer;
 }
+/* A new next step comes up from below while the one before it (done, say) leaves upward. */
+.rm-words {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+.rm-words > .rm-go {
+  flex: 1 1 auto;
+}
+.rm-go.rm-out {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: rm-out 0.18s var(--ease-in) forwards;
+}
+/* the new words wait a beat, so the two never stand on each other */
 @keyframes rm-in {
-  from {
+  0%,
+  30% {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(10px);
+  }
+}
+@keyframes rm-out {
+  to {
+    opacity: 0;
+    transform: translateY(-12px);
   }
 }
 .rm-b1 {
   display: block;
-  padding-top: 13px;
   font-size: 18px;
   line-height: 24px;
   font-weight: 600;
@@ -291,17 +320,24 @@ button.rm-go {
   flex: none;
   margin-left: 8px;
 }
+/* "Portfolio site in 109 days": when it is too long only the goal's name gives way; the days always show. (pre keeps the
+   spaces between the parts, which a flex row would drop.) */
 .rm-pill-g {
+  display: flex;
+  align-items: baseline;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: pre;
 }
-.rm-pill-n {
-  display: inline-block;
+.rm-pill-g > * {
+  flex: none;
+}
+.rm-pill-g > .rm-pill-n {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
-  vertical-align: bottom;
 }
 .rm-ring {
   flex: none;
@@ -319,6 +355,12 @@ button.rm-go {
   stroke-linecap: round;
   transition: stroke-dasharray 0.5s var(--ease-out);
 }
+/* a wide screen has room for the whole line under the step (Russian and Polish run longer) */
+@media (min-width: 1280px) {
+  .rm-banner {
+    max-width: min(520px, 100%);
+  }
+}
 @media (max-width: 767.98px) {
   .rm-top {
     top: 12px;
@@ -329,7 +371,6 @@ button.rm-go {
     border-radius: 20px;
   }
   .rm-b1 {
-    padding-top: 10px;
     font-size: 16px;
     line-height: 22px;
   }
@@ -345,7 +386,7 @@ button.rm-go {
     height: 32px;
     font-size: 12.5px;
   }
-  .rm-pill-n {
+  .rm-pill-g > .rm-pill-n {
     max-width: 120px;
   }
 }
@@ -413,6 +454,47 @@ button.rm-go {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* an obstacle's card: what it is and why, in full, then what to do about it */
+.rm-card[data-kind="obstacle"]:not([data-side="bottom"]) {
+  width: 300px;
+}
+.rm-card[data-kind="obstacle"] .rm-over {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+}
+.rm-card[data-kind="obstacle"] .rm-over svg {
+  flex: none;
+  color: var(--ink);
+}
+.rm-card[data-kind="obstacle"] .rm-title {
+  margin-top: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rm-card[data-kind="obstacle"] .rm-sum {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rm-step {
+  margin: 10px 0 0;
+  padding: 9px 0 0;
+  border-top: 1px solid var(--rm-line);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.rm-step span {
+  display: block;
+  margin: 0 0 1px;
+  font-size: 11.5px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--ink-3);
 }
 
 /* ── the panel: over the map's right side on a computer, a sheet on a phone */
@@ -515,6 +597,18 @@ button.rm-go {
   -webkit-user-select: text;
   user-select: text;
 }
+.rm-dr-title[data-kind="obstacle"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.rm-dr-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 27px;
+  color: var(--ink);
+}
 .rm-dr-sum {
   margin: 3px 0 0;
   font-size: 13px;
@@ -531,6 +625,74 @@ button.rm-go {
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+/* an obstacle's way through: the step to take ahead of time, and a button that puts it into Tasks */
+.rm-todo {
+  margin: 14px 0 0;
+  padding: 12px 14px 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--rm-line);
+}
+.rm-todo-l {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-3);
+}
+.rm-todo-t {
+  margin: 3px 0 0;
+  font-size: 15px;
+  line-height: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.rm-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  height: 34px;
+  padding: 0 14px 0 11px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.rm-add:hover {
+  background: var(--primary-hover);
+}
+.rm-add:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.rm-todo-on {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+.rm-todo-on i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--surface);
 }
 .rm-link {
   display: inline-flex;
@@ -776,6 +938,47 @@ button.rm-go {
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
+.rm-li[data-kind="obstacle"] {
+  display: block;
+}
+.rm-ob {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 8px 0 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.rm-ob:hover {
+  background: var(--surface-3);
+}
+.rm-ob:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.rm-ob-i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--ink);
+}
+.rm-ob > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+.rm-ob .rm-li-t {
+  font-weight: 500;
+}
 .rm-li[data-kind="task"] {
   gap: 4px;
   min-height: 36px;
@@ -890,5 +1093,8 @@ button.rm-go {
   .rm *::after {
     transition: none !important;
     animation: none !important;
+  }
+  .rm-go.rm-out {
+    display: none;
   }
 }

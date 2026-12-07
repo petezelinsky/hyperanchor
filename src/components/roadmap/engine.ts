@@ -3,11 +3,11 @@
  * the little animations. It paints on its own, frame by frame, and tells the page only what the page shows: the card
  * under the pointer, what to open, the days in view and the scale.
  */
-import { FAM, PAL_TOKENS, draw, trunkX, type Mark, type Pal, type Rect, type Seen, type View } from "./draw";
-import { S, back, clamp, warp, weekOf, type World } from "./world";
+import { FAM, PAL_TOKENS, draw, isStretch, trunkX, type Hit, type Mark, type Pal, type Rect, type Seen, type View } from "./draw";
+import { S, back, clamp, warp, type World } from "./world";
 
 export type Scale = "week" | "month" | "year";
-/** The card for what the pointer is on: beside its word on the ruler, to the left of the road, or at the bottom. */
+/** The card for what the pointer is on: beside its word on the ruler, beside the line, or at the bottom. */
 export type Card = { mark: Mark; x: number; y: number; side: "left" | "right" | "bottom" };
 
 const ZMAX = 230; // px for a day, at the closest
@@ -16,6 +16,7 @@ const Z_MONTH = 26;
 /** The panel's width, with its margin: it lies over the map's empty side and moves nothing. */
 export const DRAWER = 352;
 const CARD_H = 86;
+const OB_CARD_H = 156; // an obstacle's card: what it is, why, and what to do
 
 export const scaleOf = (z: number): Scale => (z >= 60 ? "week" : z >= 9 ? "month" : "year");
 
@@ -32,9 +33,13 @@ type Callbacks = {
 type Els = { canvas: HTMLCanvasElement; host: HTMLElement; top: HTMLElement | null; you: HTMLElement | null };
 
 const calm = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const same = (p: Mark | null, q: Mark | null) =>
-  p === q ||
-  (!!p && !!q && (p.kind === "goal" || q.kind === "goal" ? p.kind === q.kind && (p as { goal: string }).goal === (q as { goal: string }).goal : p.a === q.a && p.b === q.b && !p.rule === !q.rule));
+export const same = (p: Mark | null, q: Mark | null) => {
+  if (p === q) return true;
+  if (!p || !q || p.kind !== q.kind) return false;
+  if (p.kind === "goal") return q.kind === "goal" && p.goal === q.goal;
+  if (p.kind === "obstacle") return q.kind === "obstacle" && p.id === q.id;
+  return isStretch(q) && p.a === q.a && p.b === q.b && !p.rule === !q.rule;
+};
 
 export class MapEngine {
   private W: World;
@@ -323,8 +328,9 @@ export class MapEngine {
     const bot = this.vh - 70;
     let a: number;
     let b: number;
-    if (sel.kind === "goal") {
-      const t = W.strands.find((s) => s.g === sel.goal)?.tip ?? W.reached.find((s) => s.g === sel.goal)?.tip;
+    if (sel.kind === "goal" || sel.kind === "obstacle") {
+      const t =
+        sel.kind === "goal" ? (W.strands.find((s) => s.g === sel.goal)?.tip ?? W.reached.find((s) => s.g === sel.goal)?.tip) : W.hurdles.find((h) => h.id === sel.id)?.t;
       if (t === undefined) return;
       a = b = t;
     } else {
@@ -563,23 +569,30 @@ export class MapEngine {
     const d = this.drag;
     this.drag = null;
     if (!d) return;
-    const h = this.pick(this.at(e));
+    const p = this.at(e);
+    let h = this.pick(p);
     if (d.moved || cancelled) {
       this.setCursor(h && !d.touch ? "pointer" : "grab");
       this.setHover(d.touch ? null : h);
       return;
     }
-    if (d.touch && h && !same(this.hover, h)) {
-      this.setHover(h); // a first touch shows, the next goes in
-      return;
+    if (d.touch && h) {
+      // a first touch shows, the next goes in. From far away a day is a few pixels tall: a second touch close to the day
+      // shown is on it.
+      const hv = this.hover;
+      if (hv && isStretch(hv) && isStretch(h) && !hv.rule && !h.rule && this.view && Math.abs(this.ys((hv.a + hv.b) / 2) - p.y) <= 14) h = hv;
+      if (!same(hv, h)) {
+        this.setHover(h);
+        return;
+      }
     }
     if (h) {
       this.setHover(null);
       this.cb.open(h);
     } else if (d.touch) this.setHover(null);
   }
-  /** What a point belongs to: a word of the ruler, a goal (its ring, its name or its branch), or a stretch of the road
-   *  behind you (a day, or from far away a week). */
+  /** What a point belongs to: a word of the ruler, a goal or an obstacle (its circle or diamond, or its words), or a day
+   *  anywhere on the line, behind you or ahead up to the last goal. */
   private pick(p: { x: number; y: number }): Mark | null {
     const G = this.seen;
     const v = this.view;
@@ -587,20 +600,22 @@ export class MapEngine {
     const W = this.W;
     for (const h of G.rules) if (p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h) return { kind: h.kind, a: h.a, b: h.b, rule: true };
     if (this.grow === null) {
-      for (const h of G.hits)
-        if ((h.box && !h.hid && p.x >= h.box.x - 4 && p.x <= h.box.x + h.box.w + 4 && p.y >= h.box.y - 2 && p.y <= h.box.y + h.box.h + 2) || Math.hypot(p.x - h.tx, p.y - h.ty) <= 17)
-          return { kind: "goal", goal: h.g };
-      for (const h of G.hits) for (let j = 0; j < h.pts.length; j += 2) if (Math.hypot(p.x - h.pts[j], p.y - h.pts[j + 1]) <= G.sw / 2 + 7) return { kind: "goal", goal: h.g };
+      // the nearest circle or diamond in reach, else the words the point is on
+      let best: Hit | null = null;
+      let bd = Infinity;
+      for (const h of G.hits) {
+        const d = Math.hypot(p.x - h.x, p.y - h.y);
+        if (d <= h.r && d < bd) {
+          best = h;
+          bd = d;
+        }
+      }
+      if (!best) best = G.hits.find((h) => h.box && p.x >= h.box.x - 4 && p.x <= h.box.x + h.box.w + 4 && p.y >= h.box.y - 2 && p.y <= h.box.y + h.box.h + 2) ?? null;
+      if (best) return best.mark;
     }
     const t = this.ty(p.y);
-    const nowT = this.anim ? this.anim.now : W.nowT;
-    const onPath = t >= W.T0 - 2 / v.z && t <= nowT && Math.abs(p.x - G.x0) <= Math.max(18, G.half + 6);
-    if (!onPath || t < W.T0) return null;
+    if (t < W.T0 || t > G.end || Math.abs(p.x - G.x0) > G.reach(t)) return null;
     const n = Math.floor(t);
-    if (v.z < 8.5) {
-      const m = weekOf(n);
-      return { kind: "week", a: m, b: m + 7 };
-    }
     return { kind: "day", a: n, b: n + 1 };
   }
   private setHover(h: Mark | null) {
@@ -610,22 +625,32 @@ export class MapEngine {
     this.cb.card(h && h.kind !== "goal" ? this.place(h) : null);
     this.paint();
   }
-  /** Where the card for a stretch stands: beside its word on the ruler, or to the left of the road level with the stretch;
-   *  on a narrow screen at the bottom. */
+  /** Where the card stands: beside its word on the ruler; for a day, to the left of the line level with it; for an
+   *  obstacle, to the right of the line where there is room (its own words are on the left); on a narrow screen at the
+   *  bottom. */
   private place(h: Exclude<Mark, { kind: "goal" }>): Card {
     if (this.vw < 560) return { mark: h, x: 12, y: 0, side: "bottom" };
     const G = this.seen;
+    const W = this.W;
+    const el = this.topEl;
+    const x0 = G ? G.x0 : this.vw / 2;
+    const fit = (y: number, x: number, side: Card["side"], ch = CARD_H): Card => {
+      // under the next step, never over it
+      const a = side === "left" ? x : x - 300;
+      const lo = el && a < el.offsetLeft + el.offsetWidth + 12 && a + 300 > el.offsetLeft - 12 ? el.offsetTop + el.offsetHeight + 12 : 12;
+      return { mark: h, x: Math.round(x), y: Math.round(clamp(y - ch / 2, lo, Math.max(lo, this.vh - ch - 12))), side };
+    };
+    if (h.kind === "obstacle") {
+      const o = W.hurdles.find((x) => x.id === h.id);
+      const y = o ? this.ys(o.t) : this.vh / 2;
+      const right = x0 + 26 + 300 <= this.vw - this.inset - 8;
+      return fit(y, right ? x0 + 26 : x0 - 26, right ? "left" : "right", OB_CARD_H);
+    }
     if (h.rule) {
       const r = G?.rules.find((x) => x.a === h.a && x.b === h.b) ?? { x: 20, y: this.vh / 2, w: 90, h: 20 };
       return { mark: h, x: Math.round(r.x + r.w + 8), y: Math.round(clamp(r.y + r.h / 2 - CARD_H / 2, 12, this.vh - CARD_H - 12)), side: "left" };
     }
-    const W = this.W;
-    const x = (G ? G.x0 : this.vw / 2) - 56;
-    let top = 12;
-    const el = this.topEl;
-    if (el && x - 300 < el.offsetLeft + el.offsetWidth + 12) top = el.offsetTop + el.offsetHeight + 12; // under the next step, never over it
-    const y = this.ys((Math.max(h.a, W.T0) + Math.min(h.b, W.END)) / 2);
-    return { mark: h, x: Math.round(x), y: Math.round(clamp(y - CARD_H / 2, top, Math.max(top, this.vh - CARD_H - 12))), side: "right" };
+    return fit(this.ys((Math.max(h.a, W.T0) + Math.min(h.b, W.END)) / 2), x0 - 56, "right");
   }
   private wheel(e: WheelEvent) {
     if (!this.view) return;

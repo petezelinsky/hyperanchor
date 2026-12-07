@@ -1,18 +1,19 @@
 "use client";
 
 /*
- * Roadmap: your days as one road, from the first thing you did to your last goal. Ahead of you a strand runs to every
- * goal; behind you lies what got done, as wide as it was hard. The next step stands over the road. Point at a goal or a
- * stretch of the road for its numbers; click it and the panel opens with everything in it.
+ * Roadmap: your days as one line, from the first thing you did to your last goal. Ahead of you every goal is a circle on
+ * it at its date, and the obstacles Claude sees coming on the way are diamonds at the days they are likely to start;
+ * behind you lies what got done, as wide as it was hard. The next step stands over the line. Point at a day, a goal or an
+ * obstacle for what it is; click it and the panel opens with everything in it.
  */
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { rich, tr, trn } from "@/lib/i18n";
-import type { Goal, GoalStep, Task } from "@/lib/types";
+import type { Goal, GoalStep, Obstacle, Task } from "@/lib/types";
 import { useLang } from "../lang";
 import { Modal } from "../ui";
-import type { Mark } from "./draw";
-import { DRAWER, MapEngine, type Card } from "./engine";
-import { PanelHead, PanelList } from "./Panel";
+import { isStretch, type Mark } from "./draw";
+import { DRAWER, MapEngine, same, type Card } from "./engine";
+import { Diamond, PanelHead, PanelList } from "./Panel";
 import { buildWorld, type World } from "./world";
 import { cardOf, panelOf, relDay, shifted, spanLabel, type Panel } from "./words";
 
@@ -33,6 +34,8 @@ export type RoadmapProps = {
   goals: Goal[];
   /** The steps the AI suggested for goals this week (on offer, not yet tasks). */
   steps: GoalStep[];
+  /** What Claude sees coming on the way to the goals (none when that is off). */
+  obstacles: Obstacle[];
   todayKey: string;
   /** The year back and ahead has come back from the server. */
   ready: boolean;
@@ -46,6 +49,8 @@ export type RoadmapProps = {
   onOpenGoal: (id: string) => void;
   /** Ticks the next step off from the map (it is one of today's tasks). Without it the step is only shown. */
   onToggle?: (task: Task) => void;
+  /** Puts what to do about an obstacle into Tasks, on a day, tied to its goal. Without it the step is only shown. */
+  onAddTask?: (goalId: string, title: string, date: string) => void;
   /** Opens Goals, for a person who has none yet. */
   onGoals?: () => void;
 };
@@ -64,21 +69,24 @@ function useWide() {
   return wide;
 }
 
-const sameMark = (p: Mark | null, q: Mark | null) =>
-  !!p &&
-  !!q &&
-  (p.kind === "goal" || q.kind === "goal"
-    ? p.kind === q.kind && (p as { goal: string }).goal === (q as { goal: string }).goal
-    : p.kind === q.kind && p.a === q.a && p.b === q.b);
+/** Two marks open the same panel: the same goal, obstacle or stretch (a word of the ruler and the days it names are one). */
+const sameMark = (p: Mark | null, q: Mark | null) => {
+  if (!p || !q) return false;
+  if (isStretch(p) && isStretch(q)) return p.kind === q.kind && p.a === q.a && p.b === q.b;
+  return same(p, q);
+};
 
 const RING = 2 * Math.PI * 6;
 
+/** The next step's words, as they were shown: they leave upward when another step takes their place. */
+type Shown = { key: string; title: string; sub: string[]; line: string };
+
 /** The Roadmap: the way behind (what was done, as wide as the work it took) and the way ahead to each goal. */
-export function RoadmapView({ ref, tasks, goals, steps, todayKey, ready, scale, onScale, onSpan, onOpenDay, onOpenGoal, onToggle, onGoals }: RoadmapProps) {
+export function RoadmapView({ ref, tasks, goals, steps, obstacles, todayKey, ready, scale, onScale, onSpan, onOpenDay, onOpenGoal, onToggle, onAddTask, onGoals }: RoadmapProps) {
   const lang = useLang();
   const wide = useWide();
   // The words in the world (a goal's date, "No rush") are in the language on screen: a new one builds it again.
-  const world = useMemo(() => buildWorld({ tasks, goals, steps, todayKey }), [tasks, goals, steps, todayKey, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  const world = useMemo(() => buildWorld({ tasks, goals, steps, obstacles, todayKey }), [tasks, goals, steps, obstacles, todayKey, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const [shown, setShown] = useState(ready);
   if (ready && !shown) setShown(true); // once drawn, a reload in the background never blanks the map
   const [sel, setSel] = useState<Mark | null>(null);
@@ -174,8 +182,8 @@ export function RoadmapView({ ref, tasks, goals, steps, todayKey, ready, scale, 
   useEffect(() => {
     engine.current?.setSel(sel, wide && sel ? DRAWER : 0);
   }, [sel, wide]);
-  // a goal that is gone closes its panel
-  const gone = sel?.kind === "goal" && !world.goals.has(sel.goal);
+  // a goal or an obstacle that is gone closes its panel
+  const gone = (sel?.kind === "goal" && !world.goals.has(sel.goal)) || (sel?.kind === "obstacle" && !world.hurdles.some((h) => h.id === sel.id));
   useEffect(() => {
     if (gone) setSel(null);
   }, [gone]);
@@ -187,6 +195,11 @@ export function RoadmapView({ ref, tasks, goals, steps, todayKey, ready, scale, 
   const shownPanel = panel ?? kept;
 
   const cardWords = useMemo(() => (card && card.mark.kind !== "goal" ? cardOf(world, card.mark) : null), [world, card]);
+  const openObstacle = (id: string) => {
+    const m: Mark = { kind: "obstacle", id };
+    setSel(m);
+    engine.current?.reveal(m);
+  };
 
   const shift = (dir: -1 | 1) => {
     if (!sel) return;
@@ -201,9 +214,9 @@ export function RoadmapView({ ref, tasks, goals, steps, todayKey, ready, scale, 
     if (inside) canvas.current?.focus({ preventScroll: true }); // the panel is gone: the keys go back to the map
   };
   const follow = () => {
-    if (!sel) return;
-    if (sel.kind === "goal") onOpenGoal(sel.goal);
-    else if (panel?.link && "day" in panel.link) onOpenDay(panel.link.day);
+    if (!sel || !panel?.link) return;
+    if ("goal" in panel.link) onOpenGoal(panel.link.goal);
+    else onOpenDay(panel.link.day);
   };
 
   // ── the next step, over the road
@@ -234,13 +247,26 @@ export function RoadmapView({ ref, tasks, goals, steps, todayKey, ready, scale, 
     go = () => onOpenDay(todayKey);
   }
   const nextKey = nx?.kind === "task" ? nx.item.task.id : nx?.kind === "step" ? nx.step.id : "none";
+  // another step takes the place of the one shown (it got done, say): the old words leave upward as the new ones come in
+  const line = sub.join("\u0001");
+  const [was, setWas] = useState<Shown | null>(null);
+  const [leaving, setLeaving] = useState<Shown | null>(null);
+  if (!was || was.key !== nextKey || was.title !== title || was.line !== line) {
+    if (was && was.key !== nextKey && was.key !== "none") setLeaving(was);
+    setWas({ key: nextKey, title, sub, line });
+  }
 
   // the words over the road changed size: the map measures again
   useEffect(() => {
     engine.current?.layout();
   }, [nextKey, title, all, td.done, dest?.g, lang]);
 
-  const list = world.strands.map((s) => ({ g: s.g, name: s.name, sub: s.sub })).concat(world.reached.map((r) => ({ g: r.g, name: r.name, sub: r.sub })));
+  // the goals and the obstacles, for the keyboard and screen readers
+  const list: { mark: Mark; key: string; words: string }[] = world.strands
+    .map((s) => ({ mark: { kind: "goal", goal: s.g } as Mark, key: s.g, words: `${s.name}: ${s.sub}` }))
+    .concat(world.hurdles.map((h) => ({ mark: { kind: "obstacle", id: h.id } as Mark, key: `o${h.id}`, words: `${tr("Obstacle ahead")}: ${h.o.title} · ${h.goal} · ${relDay(h.n, world.NOW)}` })))
+    .concat(world.reached.map((r) => ({ mark: { kind: "goal", goal: r.g } as Mark, key: r.g, words: `${r.name}: ${r.sub}` })));
+  const todo = shownPanel?.todo;
   const head = shownPanel && {
     p: shownPanel,
     onPrev: () => shift(-1),
@@ -252,6 +278,7 @@ export function RoadmapView({ ref, tasks, goals, steps, todayKey, ready, scale, 
       setSel(m);
       engine.current?.reveal(m);
     },
+    onAdd: onAddTask && todo ? () => onAddTask(todo.goal, todo.step, todo.date) : undefined,
     prevOff: !sel || !shifted(world, sel, -1),
     nextOff: !sel || !shifted(world, sel, 1),
   };
@@ -266,7 +293,7 @@ export function RoadmapView({ ref, tasks, goals, steps, todayKey, ready, scale, 
             tabIndex={0}
             role="application"
             aria-roledescription={tr("map")}
-            aria-label={tr("Your roadmap. Drag to move along it, scroll or pinch to zoom, and step with the arrow keys. Click a goal or a stretch of the road to open it.")}
+            aria-label={tr("Your roadmap. Drag to move along it, scroll or pinch to zoom, and step with the arrow keys. Click a goal, an obstacle or a day to open it.")}
             data-kb={kb}
             data-cur="grab"
           />
@@ -293,17 +320,25 @@ export function RoadmapView({ ref, tasks, goals, steps, todayKey, ready, scale, 
                   </svg>
                 </span>
               )}
-              {go ? (
-                <button key={nextKey} type="button" className="rm-go" onClick={go} data-tip={nx ? tr("Open in Tasks") : undefined}>
-                  <span className="rm-b1">{title}</span>
-                  <Sub parts={sub} />
-                </button>
-              ) : (
-                <span key={nextKey} className="rm-go">
-                  <span className="rm-b1">{title}</span>
-                  <Sub parts={sub} />
-                </span>
-              )}
+              <div className="rm-words">
+                {leaving && (
+                  <span key={`out-${leaving.key}`} className="rm-go rm-out" aria-hidden="true" onAnimationEnd={() => setLeaving(null)}>
+                    <span className="rm-b1">{leaving.title}</span>
+                    <Sub parts={leaving.sub} />
+                  </span>
+                )}
+                {go ? (
+                  <button key={nextKey} type="button" className="rm-go" onClick={go} data-tip={nx ? tr("Open in Tasks") : undefined}>
+                    <span className="rm-b1">{title}</span>
+                    <Sub parts={sub} />
+                  </button>
+                ) : (
+                  <span key={nextKey} className="rm-go">
+                    <span className="rm-b1">{title}</span>
+                    <Sub parts={sub} />
+                  </span>
+                )}
+              </div>
             </div>
             <div className="rm-pill">
               <svg className="rm-ring" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -323,27 +358,42 @@ export function RoadmapView({ ref, tasks, goals, steps, todayKey, ready, scale, 
           </div>
 
           {card && cardWords && (
-            <div className="rm-card" role="status" data-side={card.side} style={{ "--cx": `${card.x}px`, "--cy": `${card.y}px` } as React.CSSProperties}>
-              <p className="rm-over">{cardWords.over}</p>
+            <div
+              className="rm-card"
+              role="status"
+              data-side={card.side}
+              data-kind={card.mark.kind === "obstacle" ? "obstacle" : undefined}
+              style={{ "--cx": `${card.x}px`, "--cy": `${card.y}px` } as React.CSSProperties}
+            >
+              <p className="rm-over">
+                {card.mark.kind === "obstacle" && <Diamond size={13} />}
+                {cardWords.over}
+              </p>
               <p className="rm-title">{cardWords.title}</p>
               <p className="rm-sum">{cardWords.sum}</p>
+              {cardWords.step && (
+                <p className="rm-step">
+                  <span>{tr("What to do")}</span>
+                  {cardWords.step}
+                </p>
+              )}
             </div>
           )}
 
-          {/* The goals, for the keyboard and screen readers: on one, the map shows it as under the pointer. */}
+          {/* The goals and the obstacles, for the keyboard and screen readers: on one, the map shows it as under the pointer. */}
           <ul className="sr-only">
             {list.map((g) => (
-              <li key={g.g}>
+              <li key={g.key}>
                 <button
                   type="button"
-                  onFocus={() => engine.current?.point({ kind: "goal", goal: g.g })}
+                  onFocus={() => engine.current?.point(g.mark)}
                   onBlur={() => engine.current?.point(null)}
                   onClick={() => {
-                    open({ kind: "goal", goal: g.g });
+                    open(g.mark);
                     requestAnimationFrame(() => drawer.current?.focus({ preventScroll: true }));
                   }}
                 >
-                  {`${g.name}: ${g.sub}`}
+                  {g.words}
                 </button>
               </li>
             ))}
@@ -370,7 +420,7 @@ export function RoadmapView({ ref, tasks, goals, steps, todayKey, ready, scale, 
                 <>
                   <PanelHead {...head} />
                   <div className="rm-dr-body">
-                    <PanelList p={head.p} />
+                    <PanelList p={head.p} onObstacle={openObstacle} />
                   </div>
                 </>
               )}
@@ -379,7 +429,7 @@ export function RoadmapView({ ref, tasks, goals, steps, todayKey, ready, scale, 
           {!wide && sel && panel && head && (
             <Modal label={panel.title} onClose={() => setSel(null)} sheet className="rm-sheet max-h-[84dvh]">
               <PanelHead {...head} />
-              <PanelList p={panel} />
+              <PanelList p={panel} onObstacle={openObstacle} />
             </Modal>
           )}
         </>

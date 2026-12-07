@@ -1,18 +1,19 @@
 /*
- * What the Roadmap says: the panel for a goal or a stretch of days, the card under the pointer, and the days in view
- * as the bar names them.
+ * What the Roadmap says: the panel for a goal, an obstacle or a stretch of days, the card under the pointer, and the days
+ * in view as the bar names them.
  */
-import { MONTHS, MONTHS_SHORT, dowIndex, formatLong, formatMedium, formatShort, shortRange, weekdayNames, yearAfter } from "@/lib/dates";
+import { MONTHS, MONTHS_SHORT, dowIndex, formatLong, formatMedium, formatShort, midSentence, relativeDay, shortRange, weekdayNames, yearAfter } from "@/lib/dates";
 import { tr, trn } from "@/lib/i18n";
-import type { Mark } from "./draw";
+import type { Mark, Stretch } from "./draw";
 import { dueShort, reachedOn } from "../goals/words";
-import { clamp, dayDate, monthStart, ymdOf, type Item, type Stats, type World } from "./world";
+import { clamp, dayDate, dayKey, monthStart, ymdOf, type Hurdle, type Item, type Stats, type World } from "./world";
 
 const BAR_H = 84;
 
 export type Row =
   | { kind: "head"; key: string; t: string; n: string; now: boolean }
-  | { kind: "task"; key: string; item: Item; t: string; st: "done" | "left" | "todo"; tag: string; note: string };
+  | { kind: "task"; key: string; item: Item; t: string; st: "done" | "left" | "todo"; tag: string; note: string }
+  | { kind: "obstacle"; key: string; id: string; t: string; note: string };
 export type Bar = { key: string; n: number; now: boolean; label: string; tip: string; hO: number; hD: number; dTop: boolean; empty: boolean; edge: "" | "l" | "r"; tipY: number };
 export type Panel = {
   over: string;
@@ -27,6 +28,9 @@ export type Panel = {
   empty: string;
   /** Where the rest of it lives: the day in Tasks, or the goal in Goals. */
   link: { day: string } | { goal: string } | null;
+  /** An obstacle's way through: the step to take ahead of time, and the day it goes to in Tasks; `planned` says where it
+   *  already is, once it is there. */
+  todo: { step: string; goal: string; date: string; add: string; planned: string } | null;
 };
 
 /** "Today", "Tomorrow", "Yesterday", "In 3 days", "3 days ago". */
@@ -37,6 +41,17 @@ export function relDay(n: number, NOW: number) {
   if (d === -1) return tr("Yesterday");
   return d > 0 ? trn(d, "In {n} day", "In {n} days") : trn(-d, "{n} day ago", "{n} days ago");
 }
+
+/** How far ahead, roughly: "Tomorrow", "In 5 days", "In 3 weeks", "In 4 months". */
+export function aheadIn(n: number, NOW: number) {
+  const d = n - NOW;
+  if (d <= 13) return relDay(n, NOW);
+  if (d < 63) return trn(Math.round(d / 7), "In {n} week", "In {n} weeks");
+  return trn(Math.round(d / 30.44), "In {n} month", "In {n} months");
+}
+
+/** A day as it stands inside a sentence: "today", "tomorrow", "Thu, Jan 7". */
+const dayIn = (n: number, NOW: number) => relativeDay(dayKey(n), dayKey(NOW))?.toLowerCase() ?? midSentence(formatMedium(dayDate(n)));
 
 /** A day with its year when it isn't this one: "Thursday, December 3" / "Thursday, December 3, 2025". */
 const longDay = (n: number, NOW: number) => {
@@ -89,7 +104,7 @@ export function sumOf(W: World, q: Stats, kind: Mark["kind"], a: number) {
 }
 
 /** The over-line and title of a stretch: "Today" over "Monday, December 7"; "Week 49 · this week" over "Dec 1 – 7". */
-function heading(W: World, m: Exclude<Mark, { kind: "goal" }>) {
+function heading(W: World, m: Stretch) {
   if (m.kind === "day") return { over: relDay(m.a, W.NOW), title: longDay(m.a, W.NOW) };
   const now = m.a <= W.NOW && W.NOW < m.b;
   if (m.kind === "week")
@@ -98,10 +113,32 @@ function heading(W: World, m: Exclude<Mark, { kind: "goal" }>) {
   return { over: String(y) + (now ? ` · ${tr("this month|now")}` : ""), title: MONTHS[mo - 1] };
 }
 
-/** The card under the pointer, for a stretch of days. */
-export function cardOf(W: World, m: Exclude<Mark, { kind: "goal" }>) {
-  return { ...heading(W, m), sum: sumOf(W, W.stats(m.a, m.b), m.kind, m.a) };
+/** "Obstacle ahead · In 3 weeks" */
+const obstacleOver = (W: World, h: Hurdle) => `${tr("Obstacle ahead")} · ${aheadIn(h.n, W.NOW)}`;
+
+/** The card under the pointer, for an obstacle (what it is, why, and what to do) or a stretch of days. */
+export function cardOf(W: World, m: Exclude<Mark, { kind: "goal" }>): { over: string; title: string; sum: string; step: string } | null {
+  if (m.kind === "obstacle") {
+    const h = W.hurdles.find((x) => x.id === m.id);
+    return h ? { over: obstacleOver(W, h), title: h.o.title, sum: h.o.why, step: h.o.step } : null;
+  }
+  return { ...heading(W, m), sum: sumOf(W, W.stats(m.a, m.b), m.kind, m.a), step: "" };
 }
+
+/** The day the step for an obstacle goes to: a week before it, or today when that is sooner. */
+const stepDay = (W: World, h: Hurdle) => Math.max(W.NOW, h.n - 7);
+
+/** Where an obstacle's step already is in Tasks, tied to its goal: done, or the day it is planned for. */
+function stepAt(W: World, h: Hurdle) {
+  const want = h.o.step.trim().toLowerCase();
+  if (!want) return "";
+  for (let n = W.NOW; n < W.END; n++) for (const t of W.day(n).list) if (t.g === h.g && t.task.title.trim().toLowerCase() === want) return t.k === "done" ? tr("Done") : tr("Planned for {day}", { day: dayIn(n, W.NOW) });
+  for (let n = W.NOW - 1; n >= W.T0; n--) for (const t of W.day(n).list) if (t.g === h.g && t.k === "done" && t.task.title.trim().toLowerCase() === want) return tr("Done");
+  return "";
+}
+
+/** An obstacle as a row of a list: its name, and when. */
+const obstacleRow = (W: World, h: Hurdle): Row => ({ kind: "obstacle", key: `o${h.id}`, id: h.id, t: h.o.title, note: `${aheadIn(h.n, W.NOW)} · ${shortDay(h.n, W.NOW)}` });
 
 /** A goal's line when it is due: "Due Apr 30 · 148 days left", "Due today", "No rush", "Reached Nov 24". */
 export function dueLine(W: World, id: string, todayKey: string) {
@@ -131,7 +168,21 @@ function row(W: World, t: Item, note: string, withGoal: boolean): Row {
 
 /** Everything the panel shows for a goal or a stretch of days. */
 export function panelOf(W: World, sel: Mark, todayKey: string): Panel {
-  const d: Panel = { over: "", title: "", sum: "", why: "", kind: sel.kind, rows: [], bars: [], meter: null, empty: "", link: null };
+  const d: Panel = { over: "", title: "", sum: "", why: "", kind: sel.kind, rows: [], bars: [], meter: null, empty: "", link: null, todo: null };
+  if (sel.kind === "obstacle") {
+    const h = W.hurdles.find((x) => x.id === sel.id);
+    if (!h) return d;
+    d.over = obstacleOver(W, h);
+    d.title = h.o.title;
+    d.sum = `${tr("Around {date}", { date: shortDay(h.n, W.NOW) })} · ${h.goal}`;
+    d.why = h.o.why;
+    d.link = { goal: h.g };
+    if (h.o.step) {
+      const n = stepDay(W, h);
+      d.todo = { step: h.o.step, goal: h.g, date: dayKey(n), add: n === W.NOW ? tr("Add to today") : tr("Add for {day}", { day: dayIn(n, W.NOW) }), planned: stepAt(W, h) };
+    }
+    return d;
+  }
   if (sel.kind === "goal") {
     const g = W.goals.get(sel.goal);
     if (!g) return d;
@@ -151,6 +202,12 @@ export function panelOf(W: World, sel: Mark, todayKey: string): Panel {
         m0: trn(c.done, "{n} step done", "{n} steps done"),
         m1: g.reachedAt ? "" : c.todo ? trn(c.todo, "{n} planned", "{n} planned") : tr("Nothing planned yet"),
       };
+    // the obstacles on the way first: knowing them is what the map is for
+    const obs = W.hurdles.filter((h) => h.g === g.id);
+    if (obs.length) {
+      d.rows.push({ kind: "head", key: "obs", t: tr("Obstacles ahead"), n: "", now: false });
+      for (const h of obs) d.rows.push(obstacleRow(W, h));
+    }
     if (todo.length) {
       d.rows.push({ kind: "head", key: "next", t: tr("Next"), n: trn(c.todo, "{n} step", "{n} steps"), now: false });
       for (const t of todo) d.rows.push(row(W, t, relDay(t.n, W.NOW), false));
@@ -170,10 +227,15 @@ export function panelOf(W: World, sel: Mark, todayKey: string): Panel {
     d.link = { day: dayKeyOf(sel.a) };
     if (all > 0) d.meter = { pct: (100 * q.done) / Math.max(1, all), m0: "", m1: "" };
   } else d.bars = bars(W, sel);
+  const obs = W.hurdles.filter((h) => h.n >= sel.a && h.n < sel.b);
+  if (obs.length) {
+    d.rows.push({ kind: "head", key: "obs", t: tr("Obstacles ahead"), n: "", now: false });
+    for (const h of obs) d.rows.push(obstacleRow(W, h));
+  }
   for (let n = Math.max(sel.a, W.T0); n < Math.min(sel.b, W.END); n++) {
     const x = W.day(n);
     if (!x.list.length) continue;
-    if (sel.kind !== "day")
+    if (sel.kind !== "day" || obs.length)
       d.rows.push({
         kind: "head",
         key: `h${n}`,
@@ -185,7 +247,7 @@ export function panelOf(W: World, sel: Mark, todayKey: string): Panel {
     const list = n === W.NOW ? x.list.filter((t) => t.k !== "done").concat(x.list.filter((t) => t.k === "done")) : x.list;
     for (const t of list) d.rows.push(row(W, t, t.k === "left" ? tr("Left open") : "", true));
   }
-  if (!d.rows.length) d.empty = sel.a > W.NOW ? tr("Nothing planned here yet.") : tr("Nothing here: a rest.");
+  if (!d.rows.some((r) => r.kind === "task")) d.empty = sel.a > W.NOW ? tr("Nothing planned here yet.") : tr("Nothing here: a rest.");
   return d;
 }
 
@@ -196,7 +258,7 @@ const dayKeyOf = (n: number) => {
 
 /* A week or a month as bars: one for a day, as tall as the day had tasks. The dark part is what got done, the light part
    what did not, or not yet. A bar opens its day. */
-function bars(W: World, sel: Exclude<Mark, { kind: "goal" }>): Bar[] {
+function bars(W: World, sel: Stretch): Bar[] {
   const out: Bar[] = [];
   const cnt = sel.b - sel.a;
   const wk = sel.kind === "week";
@@ -240,8 +302,13 @@ function bars(W: World, sel: Exclude<Mark, { kind: "goal" }>): Bar[] {
 /** The goals in the order the panel's arrows walk them: reached (oldest first), then ahead (nearest first). */
 const goalOrder = (W: World) => W.reached.slice().reverse().map((x) => x.g).concat(W.strands.map((x) => x.g));
 
-/** The goal or stretch before or after an open one; null at either end. */
+/** The goal, obstacle or stretch before or after an open one; null at either end. */
 export function shifted(W: World, s: Mark, dir: -1 | 1): Mark | null {
+  if (s.kind === "obstacle") {
+    const at = W.hurdles.findIndex((h) => h.id === s.id);
+    const i = at + dir;
+    return at >= 0 && i >= 0 && i < W.hurdles.length ? { kind: "obstacle", id: W.hurdles[i].id } : null;
+  }
   if (s.kind === "goal") {
     const ids = goalOrder(W);
     const i = ids.indexOf(s.goal) + dir;

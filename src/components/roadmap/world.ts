@@ -1,7 +1,8 @@
 /*
- * The Roadmap's model: your days as one road. Ahead it runs up from where you stand, a strand for every goal, and each strand
- * leaves for its goal in turn. Behind you is what the days took: the road is as wide as the effort of what got done there
- * (a task's size, XS to XXL; a task nobody sized counts as S).
+ * The Roadmap's model: your days as one line. Ahead it runs up from where you stand, with every goal a circle on it at
+ * its date, and the obstacles Claude sees coming on the way, each at the day it is likely to start. Behind you is what
+ * the days took: the line is as wide as the effort of what got done there (a task's size, XS to XXL; a task nobody sized
+ * counts as S).
  *
  * Days are whole numbers here (days since 1 January 1970 on the calendar, no hours or time zones), so a moment can be a
  * fraction of one: 20.5 is the middle of day 20.
@@ -10,7 +11,7 @@ import { dowIndex } from "@/lib/dates";
 import { tr, trn } from "@/lib/i18n";
 import { isSize } from "@/lib/sizes";
 import { placeOf } from "@/lib/tasks";
-import type { Goal, GoalStep, Task } from "@/lib/types";
+import type { Goal, GoalStep, Obstacle, Task } from "@/lib/types";
 import { dueShort, reachedOn } from "../goals/words";
 
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -53,11 +54,13 @@ export type Kind = "done" | "open" | "left" | "plan";
 export type Item = { task: Task; k: Kind; g: string | null; size: number | null; e: number; n: number };
 export type Day = { n: number; list: Item[]; done: number; open: number; left: number; plan: number; E: number };
 
-/** A goal ahead: its strand ends at `tip`, the end of its due day (or a little ahead of you, when that has passed). */
+/** A goal ahead: a circle on the line at `tip`, the end of its due day (or a little ahead of you, when that has passed). */
 export type Strand = { g: string; name: string; tip: number; due: number | null; sub: string; late: boolean };
+/** An obstacle ahead, on the line at the middle of its day. */
+export type Hurdle = { id: string; g: string; goal: string; t: number; n: number; o: Obstacle };
 /** A goal reached: a disc on the road behind you, at the day it was reached. */
 export type Reached = { g: string; name: string; tip: number; sub: string };
-/** The next thing to do that leads to a goal: a task, or else a step Claude suggested. */
+/** The next thing to do that leads to a goal: a task, or a step Claude suggested, whichever comes first. */
 export type Next = { kind: "task"; item: Item } | { kind: "step"; step: GoalStep; n: number };
 export type Stats = { done: number; open: number; left: number; plan: number; eff: number };
 
@@ -72,6 +75,8 @@ export type World = {
   day: (n: number) => Day;
   strands: Strand[];
   reached: Reached[];
+  /** The obstacles ahead of you (after today) on the way to goals still open, soonest first. */
+  hurdles: Hurdle[];
   goals: Map<string, Goal>;
   next: Next | null;
   /** The nearest goal with a date still ahead. */
@@ -88,9 +93,9 @@ export type World = {
 
 const EMPTY_DAY = (n: number): Day => ({ n, list: [], done: 0, open: 0, left: 0, plan: 0, E: 0 });
 
-export type WorldInput = { tasks: Record<string, Task>; goals: Goal[]; steps: GoalStep[]; todayKey: string };
+export type WorldInput = { tasks: Record<string, Task>; goals: Goal[]; steps: GoalStep[]; obstacles?: Obstacle[]; todayKey: string };
 
-export function buildWorld({ tasks, goals, steps, todayKey }: WorldInput): World {
+export function buildWorld({ tasks, goals, steps, obstacles = [], todayKey }: WorldInput): World {
   const NOW = dayNum(todayKey);
   const byId = new Map(goals.map((g) => [g.id, g] as const));
   const open = goals.filter((g) => !g.reachedAt);
@@ -135,9 +140,17 @@ export function buildWorld({ tasks, goals, steps, todayKey }: WorldInput): World
     strands.push({ g: g.id, name: g.title, tip, due, sub: `${dueShort(g, todayKey)} · ${when}`, late: left < 0 });
     prev = tip;
   }
+  // A goal with no date also stands two weeks past its own last obstacle (Claude looks three months ahead for one), so
+  // its obstacles come on the way to it, each at its day.
+  const lastOb = new Map<string, number>();
+  for (const o of obstacles) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(o.day)) continue;
+    const n = dayNum(o.day);
+    if (n > NOW && n > (lastOb.get(o.goalId) ?? -Infinity)) lastOb.set(o.goalId, n);
+  }
   let far = Math.max(prev, nowT + 21);
   for (const g of free) {
-    far += 14;
+    far = Math.max(far + 14, (lastOb.get(g.id) ?? -Infinity) + 14);
     strands.push({ g: g.id, name: g.title, tip: far, due: null, sub: tr("No rush"), late: false });
   }
   const reached: Reached[] = reachedGoals.map((g) => ({
@@ -146,7 +159,18 @@ export function buildWorld({ tasks, goals, steps, todayKey }: WorldInput): World
     tip: Math.min(reachedDay(g) + 1, nowT),
     sub: tr("Reached {date}", { date: reachedOn(g.reachedAt as string, todayKey) }),
   }));
-  const last = strands.length ? Math.ceil(strands[strands.length - 1].tip) : NOW + 60;
+  // ── the obstacles ahead: after today, on the way to a goal still open, and never past the end of its goal's day
+  const tipOf = new Map(strands.map((s) => [s.g, s] as const));
+  const hurdles: Hurdle[] = [];
+  for (const o of obstacles) {
+    const s = tipOf.get(o.goalId);
+    if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(o.day)) continue;
+    const n = dayNum(o.day);
+    if (!(n > NOW) || (s.due !== null && n > s.due)) continue;
+    hurdles.push({ id: o.id, g: o.goalId, goal: s.name, t: Math.min(n + 0.5, s.tip - 0.25), n, o });
+  }
+  hurdles.sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : 1));
+  const last = Math.max(strands.length ? Math.ceil(strands[strands.length - 1].tip) : NOW + 60, hurdles.length ? Math.ceil(hurdles[hurdles.length - 1].t) : 0);
   const END = last + 28;
 
   // ── the days from the start to the end, each with what it held
@@ -205,21 +229,22 @@ export function buildWorld({ tasks, goals, steps, todayKey }: WorldInput): World
     }
   const count = (g: string) => counts.get(g) ?? { done: 0, todo: 0 };
 
-  // ── the next step: the nearest task ahead that leads to a goal still open; else the nearest step Claude suggested for one
+  // ── the next step: whichever comes first, the nearest task ahead that leads to a goal still open or the nearest step
+  //    Claude suggested for one (on the same day your own task goes first). A task planned for spring doesn't hide
+  //    today's step.
   const openIds = new Set(open.map((g) => g.id));
-  let next: Next | null = null;
-  for (let n = NOW; n < END && !next; n++)
+  let mine: Item | null = null;
+  for (let n = NOW; n < END && !mine; n++)
     for (const t of day(n).list)
       if (t.g && openIds.has(t.g) && (t.k === "open" || t.k === "plan")) {
-        next = { kind: "task", item: t };
+        mine = t;
         break;
       }
-  if (!next) {
-    const s = steps
-      .filter((x) => x.state === "new" && openIds.has(x.goalId) && /^\d{4}-\d{2}-\d{2}$/.test(x.day) && dayNum(x.day) >= NOW)
-      .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))[0];
-    if (s) next = { kind: "step", step: s, n: dayNum(s.day) };
-  }
+  const s = steps
+    .filter((x) => x.state === "new" && openIds.has(x.goalId) && /^\d{4}-\d{2}-\d{2}$/.test(x.day) && dayNum(x.day) >= NOW)
+    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))[0];
+  const next: Next | null =
+    mine && (!s || mine.n <= dayNum(s.day)) ? { kind: "task", item: mine } : s ? { kind: "step", step: s, n: dayNum(s.day) } : null;
 
   return {
     T0,
@@ -230,6 +255,7 @@ export function buildWorld({ tasks, goals, steps, todayKey }: WorldInput): World
     day,
     strands,
     reached,
+    hurdles,
     goals: byId,
     next,
     dest: strands.find((s) => s.due !== null && s.due > NOW) ?? null,

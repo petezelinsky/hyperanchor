@@ -127,6 +127,26 @@ export function saveSizeGuesses(on: boolean) {
   window.dispatchEvent(new Event("hyperanchor:size-guesses"));
 }
 
+const OBSTACLES_KEY = "hyperanchor:obstacles";
+
+/** Whether Claude looks ahead at the goals for obstacles on the Roadmap (Settings; on until turned off). */
+export function readObstacles() {
+  try {
+    return localStorage.getItem(OBSTACLES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function saveObstacles(on: boolean) {
+  try {
+    localStorage.setItem(OBSTACLES_KEY, on ? "on" : "off");
+  } catch {
+    // As above.
+  }
+  window.dispatchEvent(new Event("hyperanchor:obstacles"));
+}
+
 /** The lengths the focus timer offers, in minutes; the last one picked is remembered. */
 export const FOCUS_MINUTES = [5, 10, 15, 25, 45, 60];
 

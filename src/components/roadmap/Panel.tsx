@@ -1,18 +1,27 @@
 "use client";
 
 /*
- * The panel for what is open on the map: a goal (how far along it is, what comes next, what got done) or a stretch of
- * days (a day, a week, a month: every task with what became of it, and its size). On a computer it lies over the map's
- * right side; on a phone it is a sheet.
+ * The panel for what is open on the map: a goal (the obstacles on its way, what comes next, what got done), an obstacle
+ * (why it comes, and what to do about it ahead of time) or a stretch of days (a day, a week, a month: every task with
+ * what became of it, and its size). On a computer it lies over the map's right side; on a phone it is a sheet.
  */
 import { tr } from "@/lib/i18n";
-import { ChevronLeft, ChevronRight, OpenIcon, XIcon } from "../icons";
+import { ChevronLeft, ChevronRight, OpenIcon, PlusIcon, XIcon } from "../icons";
 import { SizeTag } from "../SizeTag";
 import type { Panel } from "./words";
 
 const Check = () => (
   <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
     <path d="M2.2 5.3 4.2 7.2 7.9 3.2" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+/** An obstacle, as it stands on the line: a diamond with a "!" in it. */
+export const Diamond = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M8 1.6 14.4 8 8 14.4 1.6 8Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+    <path d="M8 5.2v3.3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <circle cx="8" cy="10.6" r="0.85" fill="currentColor" />
   </svg>
 );
 
@@ -23,6 +32,7 @@ export function PanelHead({
   onClose,
   onLink,
   onBar,
+  onAdd,
   prevOff,
   nextOff,
 }: {
@@ -32,6 +42,8 @@ export function PanelHead({
   onClose: () => void;
   onLink: () => void;
   onBar: (n: number) => void;
+  /** Puts an obstacle's step into Tasks. Without it the step is only shown. */
+  onAdd?: () => void;
   prevOff: boolean;
   nextOff: boolean;
 }) {
@@ -51,7 +63,14 @@ export function PanelHead({
           </button>
         </div>
       </div>
-      <h2 className="rm-dr-title">{p.title}</h2>
+      <h2 className="rm-dr-title" data-kind={p.kind}>
+        {p.kind === "obstacle" && (
+          <span className="rm-dr-mark">
+            <Diamond size={18} />
+          </span>
+        )}
+        {p.title}
+      </h2>
       {p.sum && <p className="rm-dr-sum">{p.sum}</p>}
       {p.why && <p className="rm-dr-why">{p.why}</p>}
       {p.bars.length > 0 && (
@@ -87,6 +106,27 @@ export function PanelHead({
           )}
         </div>
       )}
+      {p.todo && (
+        <div className="rm-todo">
+          <p className="rm-todo-l">{tr("What to do")}</p>
+          <p className="rm-todo-t">{p.todo.step}</p>
+          {p.todo.planned ? (
+            <p className="rm-todo-on">
+              <i>
+                <Check />
+              </i>
+              {p.todo.planned}
+            </p>
+          ) : (
+            onAdd && (
+              <button type="button" className="rm-add" onClick={onAdd}>
+                <PlusIcon size={14} />
+                {p.todo.add}
+              </button>
+            )
+          )}
+        </div>
+      )}
       {p.link && (
         <button type="button" className="rm-link" onClick={onLink}>
           {"goal" in p.link ? tr("Open in Goals") : tr("Open in Tasks")}
@@ -97,8 +137,8 @@ export function PanelHead({
   );
 }
 
-export function PanelList({ p }: { p: Panel }) {
-  if (!p.rows.length) return <p className="rm-dr-empty">{p.empty}</p>;
+export function PanelList({ p, onObstacle }: { p: Panel; onObstacle: (id: string) => void }) {
+  if (!p.rows.length) return p.empty ? <p className="rm-dr-empty">{p.empty}</p> : null;
   return (
     <ul className="rm-dr-list">
       {p.rows.map((r) =>
@@ -106,6 +146,21 @@ export function PanelList({ p }: { p: Panel }) {
           <li key={r.key} className="rm-li" data-kind="head" data-now={r.now}>
             <span className="rm-hd-t">{r.t}</span>
             <span className="rm-hd-n">{r.n}</span>
+          </li>
+        ) : r.kind === "obstacle" ? (
+          <li key={r.key} className="rm-li" data-kind="obstacle">
+            <button type="button" className="rm-ob" onClick={() => onObstacle(r.id)}>
+              <span className="rm-ob-i">
+                <Diamond />
+              </span>
+              <span className="rm-li-main">
+                <span className="rm-li-t">{r.t}</span>
+                <span className="rm-li-m">
+                  <span className="rm-note">{r.note}</span>
+                </span>
+              </span>
+              <ChevronRight size={14} />
+            </button>
           </li>
         ) : (
           <li key={r.key} className="rm-li" data-kind="task" data-st={r.st}>
