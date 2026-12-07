@@ -22,7 +22,8 @@ enum AppConfig {
 
 /// Launch arguments for working without a server: `-demo` (sample data, signed in), `-uitest` (the same,
 /// with fresh preferences), plus `-signedOut`, `-offline`, `-today YYYY-MM-DD`, `-appearance light|dark`,
-/// and `-tab day|week|month|goals|roadmap|analytics` for tests and screenshots.
+/// `-tab day|week|month|goals|roadmap|analytics`, and `-quickFocus` (with `-demo`: the focus timer's minutes last a
+/// second) for tests and screenshots.
 struct LaunchOptions {
     let demo: Bool
     let uiTest: Bool
@@ -31,6 +32,7 @@ struct LaunchOptions {
     let today: DayKey?
     let appearance: Preferences.Appearance?
     let tab: Router.Tab?
+    let quickFocus: Bool
 
     init(_ arguments: [String]) {
         func value(_ name: String) -> String? {
@@ -44,6 +46,7 @@ struct LaunchOptions {
         today = value("-today").flatMap(DayKey.init)
         appearance = value("-appearance").flatMap(Preferences.Appearance.init)
         tab = value("-tab").flatMap(Router.Tab.init)
+        quickFocus = demo && arguments.contains("-quickFocus")
     }
 }
 
@@ -68,6 +71,7 @@ final class AppModel {
     init(launch: LaunchOptions = LaunchOptions(ProcessInfo.processInfo.arguments)) {
         self.launch = launch
         clock = TodayClock(fixed: launch.today)
+        if launch.quickFocus { FocusClock.minute = 1 }
         let backend: Backend = launch.demo
             ? DemoBackend(today: clock.today, latency: launch.uiTest ? .milliseconds(30) : .milliseconds(150), offline: launch.offline)
             : HTTPBackend(baseURL: AppConfig.apiBaseURL)
