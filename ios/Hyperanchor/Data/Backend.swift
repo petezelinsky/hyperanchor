@@ -60,8 +60,17 @@ protocol Backend: Sendable {
     func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int)
     /// `POST /api/tasks/parse`: text → task drafts. Throws `AIFailure`.
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int)
-    /// `POST /api/summary`: Progress's numbers → a short summary. Throws `AIFailure`.
-    func summarize(_ input: SummaryInput) async throws -> (summary: AISummary, tokens: Int, left: Int)
+    /// `POST /api/summary`: Analytics' numbers for a period → a short summary, kept on the server for that period.
+    /// Throws `SummaryLocked` while the period hasn't enough done for one, otherwise `AIFailure`.
+    func summarize(_ input: SummaryInput) async throws -> SummaryAnswer
+    /// `GET /api/summaries?period=&start=`: a period's summary as kept, and what the next one waits for.
+    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState
+    /// `GET /api/summaries?keys=`: several periods' states at once (up to eight), by key ("week:2026-11-30").
+    func summaryStates(_ keys: [String]) async throws -> [String: SummaryState]
+    /// `GET /api/summaries`: every summary kept, newest first (the history).
+    func summaries() async throws -> [SavedSummary]
+    /// `DELETE /api/summaries/{id}`: erases a summary's words; the period's next one still waits its turn.
+    func deleteSummary(id: String) async throws
 
     /// `POST /api/tasks/size` with `{ title }`: Claude's guess of the size of a task being written (nothing is saved).
     /// Throws `AIFailure`.
@@ -212,12 +221,52 @@ final class HTTPBackend: Backend {
         return (a.tasks, a.left)
     }
 
-    func summarize(_ input: SummaryInput) async throws -> (summary: AISummary, tokens: Int, left: Int) {
-        struct Answer: Decodable { let summary: AISummary; let tokens: Int; let left: Int }
+    func summarize(_ input: SummaryInput) async throws -> SummaryAnswer {
         var r = try request("api/summary", method: "POST", body: input)
         r.timeoutInterval = 60
-        let a = try JSONDecoder().decode(Answer.self, from: try await sendAI(r))
-        return (a.summary, a.tokens, a.left)
+        if let token = token.withLock({ $0 }) { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: r)
+        } catch let e as URLError where e.isConnectivity {
+            throw AIFailure.offline
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw APIError.unauthorized }
+        if (200..<300).contains(status) { return try JSONDecoder().decode(SummaryAnswer.self, from: data) }
+        // `locked` carries the server's own count of the period's done tasks, and what it takes.
+        struct Problem: Decodable { let error: String; let done: Int?; let need: Int? }
+        let problem = try? JSONDecoder().decode(Problem.self, from: data)
+        if problem?.error == "locked", let done = problem?.done, let need = problem?.need { throw SummaryLocked(done: done, need: need) }
+        if let failure = problem.flatMap({ AIFailure(rawValue: $0.error) }) { throw failure }
+        throw status == 429 ? AIFailure.limit : status >= 500 ? AIFailure.busy : AIFailure.failed
+    }
+
+    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState {
+        var c = URLComponents(url: baseURL.appending(path: "api/summaries"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "period", value: period.rawValue), URLQueryItem(name: "start", value: start.description)]
+        return try JSONDecoder().decode(SummaryState.self, from: try await send(URLRequest(url: c.url!)))
+    }
+
+    func summaryStates(_ keys: [String]) async throws -> [String: SummaryState] {
+        struct Answer: Decodable { let states: [String: SummaryState] }
+        var c = URLComponents(url: baseURL.appending(path: "api/summaries"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "keys", value: keys.prefix(8).joined(separator: ","))]
+        return try JSONDecoder().decode(Answer.self, from: try await send(URLRequest(url: c.url!))).states
+    }
+
+    func summaries() async throws -> [SavedSummary] {
+        struct Answer: Decodable { let items: [SavedSummary] }
+        return try JSONDecoder().decode(Answer.self, from: try await send(URLRequest(url: baseURL.appending(path: "api/summaries")))).items
+    }
+
+    func deleteSummary(id: String) async throws {
+        do {
+            _ = try await send(request("api/summaries/\(id)", method: "DELETE"))
+        } catch APIError.server(404, _) {
+            // Already gone.
+        }
     }
 
     func guessSize(title: String) async throws -> SizeGuess {
@@ -354,7 +403,11 @@ extension Backend {
     func usage(history days: Int) async throws -> Usage { try await usage() }
     func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) { throw AIFailure.notConfigured }
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) { throw AIFailure.notConfigured }
-    func summarize(_ input: SummaryInput) async throws -> (summary: AISummary, tokens: Int, left: Int) { throw AIFailure.notConfigured }
+    func summarize(_ input: SummaryInput) async throws -> SummaryAnswer { throw AIFailure.notConfigured }
+    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState { SummaryState(current: nil, since: nil, total: 0) }
+    func summaryStates(_ keys: [String]) async throws -> [String: SummaryState] { [:] }
+    func summaries() async throws -> [SavedSummary] { [] }
+    func deleteSummary(id: String) async throws {}
 }
 
 extension CharacterSet {

@@ -1,8 +1,8 @@
 import Foundation
 
-/// Progress's calculations. The first part is ported one to one from src/lib/stats.ts (WebParityTests check it against
-/// the web's own code); `Report` and what follows it are the page's own arithmetic from src/components/analytics/*.tsx.
-/// Only elapsed days (up to and including today) count towards results.
+/// Analytics' calculations, ported one to one from the web: src/lib/stats.ts (WebParityTests check it against the web's
+/// own code), the page's numbers from src/components/analytics/numbers.ts (AnalyticsPageTests, the same way), and what
+/// the AI summary is written from.
 enum Stats {
     enum Period: String, CaseIterable, Identifiable, Sendable {
         case week, month, year
@@ -166,7 +166,266 @@ enum Stats {
     static func pct(_ r: Double) -> String { "\(Int(JS.round(r * 100)))%" }
 }
 
-// MARK: - The page (AnalyticsView.tsx)
+// MARK: - The page (src/components/analytics/numbers.ts)
+
+extension Stats {
+    /// "1159" → "1,159" (`num` in src/lib/i18n.ts, in English).
+    static func num(_ n: Int) -> String {
+        let digits = String(n.magnitude)
+        var out = n < 0 ? "-" : ""
+        for (i, digit) in digits.enumerated() {
+            if i > 0 && (digits.count - i) % 3 == 0 { out.append(",") }
+            out.append(digit)
+        }
+        return out
+    }
+
+    /// The first day of the week, month or year `day` is in (`periodStart`).
+    static func start(of period: Period, _ day: DayKey) -> DayKey {
+        switch period {
+        case .week: day.startOfWeek
+        case .month: day.startOfMonth
+        case .year: DayKey(year: day.year, month: 1, day: 1)
+        }
+    }
+
+    /// Rhythm's weeks (`RHYTHM_WEEKS`).
+    static let rhythmWeeks = 16
+
+    /// What some days hold (`Tally`).
+    struct Tally: Hashable, Sendable {
+        /// Tasks done.
+        var done = 0
+        /// Not done, on days up to today: left open (still open, today).
+        var open = 0
+        /// Not done, on days after today: planned.
+        var planned = 0
+        /// The sizes of the done tasks that have one, added up (XS counts 0, XXL 5).
+        var effort = 0
+        /// Done tasks that have a size.
+        var sized = 0
+        /// Of those, the ones Claude sized.
+        var byAi = 0
+        /// Done tasks per size, XS to XXL.
+        var levels = [0, 0, 0, 0, 0, 0]
+        /// Days gone by (from the first day, through today), and those with something done.
+        var days = 0
+        var active = 0
+
+        mutating func add(_ t: Tally) {
+            done += t.done
+            open += t.open
+            planned += t.planned
+            effort += t.effort
+            sized += t.sized
+            byAi += t.byAi
+            for i in levels.indices { levels[i] += t.levels[i] }
+            days += t.days
+            active += t.active
+        }
+    }
+
+    /// A bar: a day, or a year's month (`Unit`).
+    struct Unit: Identifiable, Hashable, Sendable {
+        /// The first day (a year's bar: the month's first day).
+        let start: DayKey
+        let end: DayKey
+        /// Today is in it.
+        let now: Bool
+        /// Over before today.
+        let past: Bool
+        /// Not begun yet.
+        let future: Bool
+        /// Over before the person's first day.
+        let before: Bool
+        let tally: Tally
+
+        var id: DayKey { start }
+    }
+
+    /// A day of Rhythm (`Cell`).
+    struct Cell: Identifiable, Hashable, Sendable {
+        let day: DayKey
+        let done: Int
+        /// 0 (nothing done) to 4 (8 or more); nil for a day still ahead or before the first one.
+        let level: Int?
+        /// Ahead (nil level), or before the first day.
+        let ahead: Bool
+        let today: Bool
+
+        var id: DayKey { day }
+    }
+
+    /// A week of Rhythm: its seven days and, for the week a month begins in, the month (1…12).
+    struct RhythmWeek: Hashable, Sendable {
+        var month: Int?
+        let cells: [Cell]
+    }
+
+    /// How the period compares: over before the first day ("early"), the first period, or against the one before — as
+    /// far into it as today is into this one (`now`), or the whole of it (`before`).
+    enum Versus: Hashable, Sendable {
+        case early, first
+        case now(Int)
+        case before(Int)
+    }
+
+    /// The chart's scale: its top line and the step between lines.
+    struct Scale: Hashable, Sendable {
+        let top: Int
+        let step: Int
+    }
+
+    /// The page's numbers for a period (`Page`).
+    struct Page: Sendable {
+        let period: Period
+        let start: DayKey
+        let end: DayKey
+        /// The period on screen is the one running now.
+        let current: Bool
+        let total: Tally
+        let versus: Versus
+        /// Done per day (a year: per week) over the days gone by, today aside while it runs; nil: no day to count yet.
+        let pace: Double?
+        /// Tasks left open on the days gone by (today aside).
+        let leftOpen: Int
+        let units: [Unit]
+        let scale: Scale
+        /// Done per bar over the bars gone by; 0: none gone by yet.
+        let avg: Double
+        let rhythm: [RhythmWeek]
+    }
+
+    /// Tasks done in a day → a step of gray: none, 1–2, 3–4, 5–7, 8 or more (`SHADE`).
+    private static let shade = [0, 1, 3, 5, 8]
+
+    /// A top for the scale and a step: three or four lines (`niceScale`).
+    static func niceScale(_ most: Int) -> Scale {
+        for s in [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000] {
+            let k = (max(0, most) + s - 1) / s
+            if k <= 4 { return Scale(top: max(s, k * s), step: s) }
+        }
+        let s = Int(pow(10, (log10(Double(most) / 4)).rounded(.up)))
+        return Scale(top: (most + s - 1) / s * s, step: s)
+    }
+
+    /// What Analytics needs loaded for a period: the rhythm's sixteen weeks before it, through the end of the period, and
+    /// the period before it (`analyticsRange`).
+    static func analyticsRange(_ period: Period, offset: Int, today: DayKey) -> ClosedRange<DayKey> {
+        let b = bounds(period, offset: offset, today: today)
+        let prev = bounds(period, offset: offset - 1, today: today)
+        let first = min(b.end, today).startOfWeek.adding(days: -7 * (rhythmWeeks - 1))
+        return min(first, prev.start)...b.end
+    }
+
+    /// The page's numbers for a period (`analytics`). `firstDay` is the person's first day with a task (nil: none yet,
+    /// so today is their first); `byDate` gives a day's tasks.
+    static func analytics(_ period: Period, offset: Int, today: DayKey, firstDay: DayKey?,
+                          byDate: (DayKey) -> [TaskItem]) -> Page {
+        let joined = firstDay.map { min($0, today) } ?? today
+        var memo: [DayKey: Tally] = [:]
+
+        func day(_ key: DayKey) -> Tally {
+            if let had = memo[key] { return had }
+            var t = Tally()
+            if key <= today && key >= joined { t.days = 1 }
+            for task in byDate(key) {
+                if task.done {
+                    t.done += 1
+                    if let s = task.size {
+                        t.effort += s.effort
+                        t.sized += 1
+                        t.levels[s.rawValue] += 1
+                        if task.sizeBy == .ai { t.byAi += 1 }
+                    }
+                } else if key > today {
+                    t.planned += 1
+                } else {
+                    t.open += 1
+                }
+            }
+            if t.days > 0 && t.done > 0 { t.active = 1 }
+            memo[key] = t
+            return t
+        }
+        func count(_ from: DayKey, _ to: DayKey) -> Tally {
+            var t = Tally()
+            var d = from
+            while d <= to {
+                t.add(day(d))
+                d = d.adding(days: 1)
+            }
+            return t
+        }
+
+        let yesterday = today.adding(days: -1)
+        let b = bounds(period, offset: offset, today: today)
+        let current = b.start <= today && today <= b.end
+        let total = count(b.start, b.end)
+
+        // One plain comparison: as far into the previous period as today is into this one, or the whole of it.
+        let prev = bounds(period, offset: offset - 1, today: today)
+        let versus: Versus
+        if b.end < joined {
+            versus = .early
+        } else if prev.start < start(of: period, joined) {
+            versus = .first
+        } else if current {
+            let same = prev.start.adding(days: today.days(since: b.start))
+            versus = .now(total.done - count(prev.start, min(same, prev.end)).done)
+        } else {
+            versus = .before(total.done - count(prev.start, prev.end).done)
+        }
+
+        // The pace, the days left open: over the days gone by, today aside while it runs.
+        let settled = current ? (b.start <= yesterday ? count(b.start, yesterday) : Tally()) : total
+        let pace: Double? = settled.days == 0 ? nil
+            : period == .year ? Double(settled.done) / max(1, Double(settled.days) / 7)
+            : Double(settled.done) / Double(settled.days)
+        let leftOpen = b.start > yesterday ? 0 : current ? settled.open : count(b.start, min(b.end, yesterday)).open
+
+        // The bars: the days of a week or a month, the months of a year.
+        let spans: [(DayKey, DayKey)] = period == .year
+            ? (1...12).map { m in
+                let first = DayKey(year: b.start.year, month: m, day: 1)
+                return (first, first.adding(days: DayKey.daysIn(year: first.year, month: m) - 1))
+            }
+            : (0..<b.days).map { (b.start.adding(days: $0), b.start.adding(days: $0)) }
+        let units = spans.map { s, e in
+            Unit(start: s, end: e, now: s <= today && today <= e, past: e < today, future: s > today, before: e < joined,
+                 tally: count(s, e))
+        }
+        let most = units.map { $0.tally.done + $0.tally.open + $0.tally.planned }.max() ?? 0
+        let gone = units.filter { $0.past && !$0.before }
+        let avg = gone.isEmpty ? 0 : Double(gone.reduce(0) { $0 + $1.tally.done }) / Double(gone.count)
+
+        // The rhythm: the sixteen weeks up to the end of the period (or today), a square a day.
+        let until = min(b.end, today)
+        let from = until.startOfWeek.adding(days: -7 * (rhythmWeeks - 1))
+        var weeks: [RhythmWeek] = []
+        for w in 0..<rhythmWeeks {
+            let first = from.adding(days: 7 * w)
+            let last = first.adding(days: 6)
+            // The week a month begins in carries its name; the first week, its own month's (unless a name follows too
+            // closely).
+            let month: Int? = w == 0 ? first.month : last.day <= 7 ? last.month : nil
+            if w > 0 && w <= 2 && month != nil { weeks[0].month = nil }
+            let cells = (0..<7).map { i -> Cell in
+                let key = first.adding(days: i)
+                let ahead = key > today || key < joined
+                let done = ahead ? 0 : day(key).done
+                let level = shade.lastIndex { done >= $0 } ?? 0
+                return Cell(day: key, done: done, level: ahead ? nil : level, ahead: ahead, today: key == today)
+            }
+            weeks.append(RhythmWeek(month: month, cells: cells))
+        }
+
+        return Page(period: period, start: b.start, end: b.end, current: current, total: total, versus: versus, pace: pace,
+                    leftOpen: leftOpen, units: units, scale: niceScale(most), avg: avg, rhythm: weeks)
+    }
+}
+
+// MARK: - What the AI summary is written from
 
 extension Stats {
     /// Days before the person's first task aren't theirs to be measured on: averages start when they started.
@@ -179,372 +438,39 @@ extension Stats {
         }
     }
 
-    /// What a bar, a cell of the activity map or a row of History opens: a day, or a month of Progress (from a year).
-    enum Target: Hashable, Sendable {
-        case day(DayKey)
-        case month(offset: Int)
-    }
-
-    /// A column of the chart: a day (week, month) or a month (year).
-    struct Bar: Identifiable, Hashable, Sendable {
-        let id: String
-        let label: String
-        /// Second label line (the date under the weekday).
-        var sub: String?
-        /// Labeled even when the axis is dense.
-        var major = true
-        /// "Thursday, November 12", "November 2026".
-        let title: String
-        let done: Int
-        let total: Int
-        let elapsed: Bool
-        let current: Bool
-        var tasks: [TaskItem] = []
-        /// nil: nothing to open (a month without tasks).
-        var target: Target?
-
-        var open: Int { total - done }
-        /// A day still ahead with nothing planned.
-        var disabled: Bool { !elapsed && total == 0 }
-    }
-
-    /// A row of History: a day, or a month of the year.
-    struct HistoryRow: Identifiable, Hashable, Sendable {
-        let id: String
-        /// Position in date order, oldest first.
-        let order: Int
-        let label: String
-        let done: Int
-        let planned: Int
-        let rate: Double?
-        /// The day's tasks (days); nil for months.
-        var tasks: [TaskItem]?
-        /// "13 of 13" (months).
-        var activeDays: String?
-        let target: Target
-    }
-
-    /// A signed change against the previous period, rounded and worded as the web does (`Delta` in parts.tsx).
-    struct Delta: Hashable, Sendable {
-        /// The change rounded to `digits` (the web's `Number(value.toFixed(digits))`).
-        let value: Double
-        let digits: Int
-        /// " pts" after a non-zero change in completion.
-        let suffix: String
-        /// "vs last week"
-        let vs: String
-
-        init(_ change: Double, digits: Int, suffix: String = "", vs: String) {
-            value = Double(JS.toFixed(change, digits)) ?? 0
-            self.digits = digits
-            self.suffix = suffix
-            self.vs = vs
+    /// The period's numbers and the titles of what was done and what is still open, as the server writes the summary
+    /// from them (`SummaryInput`), with the period's first and last day.
+    static func summaryInput(_ period: Period, offset: Int, today: DayKey, firstDay: DayKey?, byDate: (DayKey) -> [TaskItem]) -> SummaryInput {
+        let b = bounds(period, offset: offset, today: today)
+        let days = fromStart(dayStats(b, today: today, byDate: byDate), firstDay: firstDay)
+        let sum = summarize(days)
+        let prevSum = summarize(fromStart(dayStats(bounds(period, offset: offset - 1, today: today), today: today, byDate: byDate), firstDay: firstDay))
+        let short = Dates.weekdayNames(.short)
+        let label = switch period {
+        case .week: Dates.shortRange(b.start, b.end, thisYear: today.year)
+        case .month: "\(Dates.months[b.start.month - 1]) \(b.start.year)"
+        case .year: String(b.start.year)
         }
-
-        enum Direction: Sendable { case rise, drop, flat }
-        var direction: Direction { value > 0 ? .rise : value < 0 ? .drop : .flat }
-
-        /// "▼ 25 pts", "▲ 0.8", "= 0".
-        var text: String {
-            switch direction {
-            case .rise: "▲ \(amount)\(suffix)"
-            case .drop: "▼ \(amount)\(suffix)"
-            case .flat: "= 0"
-            }
-        }
-
-        private var amount: String {
-            let s = JS.toFixed(abs(value), digits)
-            return s.hasSuffix(".0") ? String(s.dropLast(2)) : s
-        }
-
-        /// For VoiceOver: "down 25 points vs last week".
-        var spoken: String {
-            let unit = suffix == " pts" ? " points" : ""
-            return switch direction {
-            case .rise: "up \(amount)\(unit) \(vs)"
-            case .drop: "down \(amount)\(unit) \(vs)"
-            case .flat: "no change \(vs)"
-            }
-        }
-    }
-
-    /// One of the four figures at the top: what it is, the number, and one line of context (`Figure` in parts.tsx).
-    struct Figure: Hashable, Sendable, Identifiable {
-        enum Foot: Hashable, Sendable {
-            case text(String)
-            case delta(Delta)
-        }
-
-        let id: String
-        let label: String
-        /// The number as shown ("67%", "2.4", "—").
-        let value: String
-        /// The number itself, for the counting transition (nil: "—").
-        let amount: Double?
-        /// "of 17"
-        var unit: String?
-        var foot: Foot?
-        /// What the figure means, beyond its label.
-        var tip: String?
-
-        /// The figure as sentences, for VoiceOver: "Done so far: 10 of 17. 3 more planned this week."
-        var spoken: String {
-            var s = "\(label): \(amount == nil ? "none yet" : value)\(unit.map { " \($0)" } ?? "")."
-            switch foot {
-            case .text(let t): s += " \(t)."
-            case .delta(let d): s += " \(d.spoken.prefix(1).uppercased())\(d.spoken.dropFirst())."
-            case nil: break
-            }
-            return s
-        }
-    }
-
-    /// Everything Progress shows for one period, worked out as AnalyticsView.tsx does: the period's days counted from
-    /// the person's first task; a day still in progress left out of rates and averages, which are compared with the
-    /// same stretch of the previous period; the chart's bars and average; History; what's left open; and what the AI
-    /// summary is written from.
-    struct Report: Sendable {
-        let period: Period
-        let offset: Int
-        let today: DayKey
-        let bounds: Bounds
-        /// "Nov 9 – 15", "November 2026", "2026".
-        let label: String
-        /// The period running now.
-        let current: Bool
-        let days: [DayStat]
-        let sum: Summary
-        let prevDays: [DayStat]
-        /// The period without today: a day still in progress isn't a result yet.
-        let settled: Summary
-        /// The same stretch of the previous period.
-        let prevSettled: Summary
-        /// Today falls in this period, so rates and averages stop at yesterday.
-        let throughYesterday: Bool
-        let bars: [Bar]
-        /// Oldest first.
-        let history: [HistoryRow]
-        /// The chart's dashed line: finished days only (for a year, the months since the person started).
-        let average: Double
-        /// Days with something done this year so far (a count that only grows); for the current week and month only.
-        let thisYear: Int?
-        /// Nothing to measure: no tasks in this period or in the one before.
-        let empty: Bool
-        /// What was planned and not done, newest first (today's tasks aren't left open yet).
-        let open: [OpenTask]
-
-        init(period: Period, offset: Int, today: DayKey, firstDay: DayKey?, byDate: (DayKey) -> [TaskItem]) {
-            self.period = period
-            self.offset = offset
-            self.today = today
-            let b = Stats.bounds(period, offset: offset, today: today)
-            bounds = b
-            current = offset == 0
-            let year = b.start.year
-            label = switch period {
-            case .week: Dates.shortRange(b.start, b.end, thisYear: today.year)
-            case .month: "\(Dates.months[b.start.month - 1]) \(year)"
-            case .year: String(year)
-            }
-
-            let days = Stats.fromStart(Stats.dayStats(b, today: today, byDate: byDate), firstDay: firstDay)
-            self.days = days
-            let sum = Stats.summarize(days)
-            self.sum = sum
-            let prevBounds = Stats.bounds(period, offset: offset - 1, today: today)
-            let prevDays = Stats.fromStart(Stats.dayStats(prevBounds, today: today, byDate: byDate), firstDay: firstDay)
-            self.prevDays = prevDays
-            // A day still in progress isn't a result yet: rates and averages of the current period run through
-            // yesterday, and are compared with the same stretch of the previous period.
-            let todayIndex = days.firstIndex(where: \.isToday)
-            let settledDays = todayIndex == nil ? days : days.map { d in
-                var d = d
-                if d.isToday { d.elapsed = false }
-                return d
-            }
-            let settled = Stats.summarize(settledDays)
-            self.settled = settled
-            prevSettled = Stats.summarize(todayIndex.map { Array(prevDays.prefix($0)) } ?? prevDays)
-            throughYesterday = todayIndex != nil
-
-            if period == .year {
-                let months = Stats.monthStats(days)
-                let monthOffset = { (m: Int) in (year - today.year) * 12 + (m - (today.month - 1)) }
-                let rows = months.filter { $0.planned > 0 }.map { m in
-                    HistoryRow(id: "m\(m.month)", order: m.month, label: "\(Dates.months[m.month]) \(year)", done: m.done, planned: m.planned,
-                               rate: m.rate, activeDays: "\(m.activeDays) of \(m.elapsedDays)", target: .month(offset: monthOffset(m.month)))
-                }
-                history = rows
-                bars = months.map { m in
-                    Bar(id: "m\(m.month)", label: Dates.monthsShort[m.month], title: "\(Dates.months[m.month]) \(year)", done: m.done,
-                        total: m.planned, elapsed: m.elapsedDays > 0, current: year == today.year && m.month == today.month - 1,
-                        target: rows.first { $0.id == "m\(m.month)" }?.target)
-                }
-            } else {
-                bars = days.map { d in
-                    Bar(id: d.key.description,
-                        label: period == .week ? Dates.dayShort(d.key) : String(d.key.day),
-                        sub: period == .week ? String(d.key.day) : nil,
-                        major: d.key.day == 1 || d.key.day % 5 == 0,
-                        title: Dates.long(d.key), done: d.done, total: d.total, elapsed: d.elapsed, current: d.isToday, tasks: d.tasks,
-                        target: .day(d.key))
-                }
-                history = days.enumerated().filter { $0.element.elapsed && $0.element.total > 0 }.map { i, d in
-                    HistoryRow(id: d.key.description, order: i, label: Dates.relative(d.key, today: today) ?? Dates.medium(d.key), done: d.done,
-                               planned: d.total, rate: Double(d.done) / Double(d.total), tasks: d.tasks, target: .day(d.key))
-                }
-            }
-
-            // The average line, like the figures, counts finished days only (and, for a year, the months since the
-            // person started).
-            let elapsedBars = bars.count(where: \.elapsed)
-            if period == .year {
-                let settledMonths = Stats.monthStats(settledDays).count { $0.elapsedDays > 0 }
-                average = settledMonths > 0 ? Double(settled.completed) / Double(settledMonths)
-                    : elapsedBars > 0 ? Double(sum.completed) / Double(elapsedBars) : 0
-            } else {
-                average = settled.elapsedDays > 0 ? settled.avg : sum.avg
-            }
-
-            // Days with something done this year so far: a count that only grows (nothing resets it).
-            if current && period != .year {
-                var n = 0
-                var d = DayKey(year: today.year, month: 1, day: 1)
-                while d <= today {
-                    if byDate(d).contains(where: \.done) { n += 1 }
-                    d = d.adding(days: 1)
-                }
-                thisYear = n
-            } else {
-                thisYear = nil
-            }
-
-            empty = sum.planned == 0 && sum.upcoming == 0 && !prevDays.contains { $0.total > 0 }
-            open = throughYesterday ? sum.open.filter { !$0.day.isToday } : sum.open
-        }
-
-        /// Done so far · Completion · Per day · Days with something done (`Kpis` in parts.tsx).
-        var figures: [Figure] {
-            let name = period.rawValue
-            let vs = "vs last \(name)"
-            let prevHas = prevSettled.planned > 0
-            // Today joins the count once something in it is done; until then it isn't held against anyone.
-            let activeOf = settled.elapsedDays + (sum.activeDays - settled.activeDays)
-            let suffix = throughYesterday ? ", through yesterday" : ""
-            let none = "No last \(name) to compare with"
-            // The first day of a period has nothing finished to count yet.
-            let waiting: Figure.Foot? = throughYesterday && settled.elapsedDays == 0 ? .text("Counts finished days only") : nil
-
-            let rateFoot: Figure.Foot
-            if let rate = settled.rate {
-                if prevHas, let prev = prevSettled.rate {
-                    rateFoot = .delta(Delta((rate - prev) * 100, digits: 0, suffix: " pts", vs: vs))
-                } else {
-                    rateFoot = .text(none)
-                }
-            } else {
-                rateFoot = .text("Nothing planned yet")
-            }
-            let doneFoot = sum.upcoming > 0 ? "\(sum.upcoming) more planned this \(name)"
-                : sum.planned > 0 ? "\(sum.planned - sum.completed) left open" : "Nothing planned"
-
-            return [
-                Figure(id: "done", label: current ? "Done so far" : "Done", value: "\(sum.completed)", amount: Double(sum.completed),
-                       unit: "of \(sum.planned)", foot: .text(doneFoot)),
-                Figure(id: "rate", label: "Completion\(suffix)", value: settled.rate.map(Stats.pct) ?? "—",
-                       amount: settled.rate.map { JS.round($0 * 100) }, foot: waiting ?? rateFoot),
-                Figure(id: "avg", label: "Per day\(suffix)", value: settled.elapsedDays > 0 ? Stats.fmt1(settled.avg) : "—",
-                       amount: settled.elapsedDays > 0 ? settled.avg : nil,
-                       foot: waiting ?? (prevHas ? .delta(Delta(settled.avg - prevSettled.avg, digits: 1, vs: vs)) : .text(none))),
-                Figure(id: "active", label: "Days with something done", value: "\(sum.activeDays)", amount: Double(sum.activeDays),
-                       unit: "of \(activeOf)", foot: thisYear.map { .text("\($0) this year") },
-                       tip: "A count that only grows: a day without anything done takes nothing away."),
-            ]
-        }
-
-        /// What the summary is written from: the page's own numbers and the titles of what was done and what's still open.
-        var summaryInput: SummaryInput {
-            let prevSum = Stats.summarize(prevDays)
-            let short = Dates.weekdayNames(.short)
-            return SummaryInput(
-                period: SummaryInput.Period(rawValue: period.rawValue) ?? .week,
-                label: label,
-                current: current,
-                today: today,
-                done: sum.completed,
-                planned: sum.planned,
-                upcoming: sum.upcoming,
-                activeDays: sum.activeDays,
-                elapsedDays: sum.elapsedDays,
-                previous: prevSum.planned > 0 ? .init(done: prevSum.completed, planned: prevSum.planned) : nil,
-                series: period == .year
-                    ? Stats.monthStats(days).map { .init(label: Dates.monthsShort[$0.month], done: $0.done, planned: $0.planned) }
-                    : days.map { .init(label: "\(Dates.dayShort($0.key)) \(Dates.short($0.key))\($0.isToday ? " (today)" : "")", done: $0.done, planned: $0.total) },
-                weekdays: period == .week ? [] : Stats.weekdayStats(days).map { .init(day: short[$0.index], done: $0.done, planned: $0.planned) },
-                doneTitles: Array(days.flatMap { d in d.tasks.filter(\.done).map(\.title) }.suffix(40)),
-                openTitles: sum.open.prefix(25).map { .init(title: $0.task.title, date: Dates.short($0.day.key)) }
-            )
-        }
-
-        /// "Done per day", or "Done per month" for a year.
-        var chartTitle: String { period == .year ? "Done per month" : "Done per day" }
-    }
-}
-
-// MARK: - The panels' own arithmetic
-
-extension Stats {
-    /// The weekday with the most done on average (the first of equals); nil while nothing is done (`WeekdayCard`).
-    static func bestWeekday(_ stats: [WeekdayStat]) -> WeekdayStat? {
-        guard let first = stats.first, stats.contains(where: { $0.avg > 0 }) else { return nil }
-        return stats.dropFirst().reduce(first) { $1.avg > $0.avg ? $1 : $0 }
-    }
-
-    /// A day's shade in the activity map: 0 (nothing done) to 4, against the most done on one day (`Heatmap.tsx`).
-    static func heatLevel(done: Int, most: Int) -> Int {
-        guard done > 0 else { return 0 }
-        return min(4, max(1, Int((Double(done) / Double(max(1, most)) * 4).rounded(.up))))
-    }
-
-    /// The activity map's layout: one column per week from the week the year starts in, and the column each month's
-    /// first day falls in (where its label goes).
-    static func heatmapWeeks(_ days: [DayStat]) -> (first: DayKey, weeks: Int, monthColumns: [Int]) {
-        guard let firstDay = days.first, let lastDay = days.last else { return (DayKey(ordinal: 0), 0, []) }
-        let first = firstDay.key.startOfWeek
-        let weeks = Int((Double(lastDay.key.days(since: first) + 1) / 7).rounded(.up))
-        let columns = (1...12).map { m in DayKey(year: firstDay.key.year, month: m, day: 1).days(since: first) / 7 }
-        return (first, weeks, columns)
-    }
-
-    enum HistorySort: Hashable, Sendable { case date, done, rate }
-
-    /// History in the order picked, by date, done or rate; equals latest first (`HistoryCard`).
-    static func sortHistory(_ rows: [HistoryRow], by key: HistorySort, ascending: Bool) -> [HistoryRow] {
-        let dir: Double = ascending ? 1 : -1
-        return rows.sorted { a, b in
-            let v: Double = switch key {
-            case .date: Double(a.order - b.order)
-            case .done: Double(a.done - b.done)
-            case .rate: (a.rate ?? -1) - (b.rate ?? -1)
-            }
-            return v * dir != 0 ? v * dir < 0 : a.order > b.order
-        }
-    }
-
-    /// A short, stable fingerprint of what a summary was written from: a new one means the page has changed since
-    /// (`fingerprint` in AiSummary.tsx: djb2 over the UTF-16 text, in base 36).
-    static func fingerprint(_ text: String) -> String {
-        var h: Int32 = 5381
-        for unit in text.utf16 { h = (h &<< 5) &+ h &+ Int32(unit) }
-        return String(UInt32(bitPattern: h), radix: 36)
-    }
-
-    static func fingerprint(_ input: SummaryInput) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        let json = (try? encoder.encode(input)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
-        return fingerprint(json)
+        return SummaryInput(
+            period: SummaryInput.Period(rawValue: period.rawValue) ?? .week,
+            start: b.start,
+            end: b.end,
+            label: label,
+            current: offset == 0,
+            today: today,
+            done: sum.completed,
+            planned: sum.planned,
+            upcoming: sum.upcoming,
+            activeDays: sum.activeDays,
+            elapsedDays: sum.elapsedDays,
+            previous: prevSum.planned > 0 ? .init(done: prevSum.completed, planned: prevSum.planned) : nil,
+            series: period == .year
+                ? monthStats(days).map { .init(label: Dates.monthsShort[$0.month], done: $0.done, planned: $0.planned) }
+                : days.map { .init(label: "\(Dates.dayShort($0.key)) \(Dates.short($0.key))\($0.isToday ? " (today)" : "")", done: $0.done, planned: $0.total) },
+            weekdays: period == .week ? [] : weekdayStats(days).map { .init(day: short[$0.index], done: $0.done, planned: $0.planned) },
+            doneTitles: Array(days.flatMap { d in d.tasks.filter(\.done).map(\.title) }.suffix(40)),
+            openTitles: sum.open.prefix(25).map { .init(title: $0.task.title, date: Dates.short($0.day.key)) }
+        )
     }
 }
 
