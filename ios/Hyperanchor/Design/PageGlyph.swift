@@ -83,33 +83,36 @@ struct AgentSoonCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                PageGlyph(.agent, size: 16)
+                PageGlyph(.agent, size: 18)
                     .foregroundStyle(.ink)
                 Text("Agent")
-                    .font(.token(Tokens.Typography.body, weight: .semibold))
+                    .font(.token(Tokens.Typography.callout, weight: .semibold))
                     .foregroundStyle(.ink)
-                Spacer(minLength: 4)
-                Text("Soon")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.ink3)
-                    .padding(.horizontal, 8)
-                    .frame(height: 20)
-                    .overlay(Capsule().strokeBorder(.line2, lineWidth: 1))
+                SoonTag()
             }
             Text("Claude takes on the tasks it can do for you: it drafts the reply, books the time, follows up. It asks you before anything goes out.")
                 .font(.token(Tokens.Typography.footnote))
                 .foregroundStyle(.ink2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
+                .padding(.top, 6)
             VStack(spacing: 0) {
                 example("Reply to Marta", "Draft ready")
-                example("Book the dentist", "Tue, 10:00")
+                Rectangle().fill(.line).frame(height: 1)
+                example("Book the dentist", Self.tuesdayAtTen)
             }
-            .padding(.top, 12)
-            .overlay(alignment: .top) { Rectangle().fill(.line).frame(height: 1).padding(.top, 8) }
+            .overlay(alignment: .top) { Rectangle().fill(.line).frame(height: 1) }
+            .padding(.top, 10)
+            .accessibilityLabel("For example")
         }
         .accessibilityElement(children: .combine)
     }
+
+    /// A Tuesday at ten, as the web writes it ("Tue, 10:00 AM"): when the agent booked the dentist, in the example.
+    private static let tuesdayAtTen: String = {
+        let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 1, day: 6, hour: 10)) ?? .now
+        let style = Date.FormatStyle(locale: Locale(identifier: "en_US"))
+        return date.formatted(style.weekday(.abbreviated)) + ", " + date.formatted(style.hour().minute())
+    }()
 
     private func example(_ title: String, _ note: String) -> some View {
         HStack(spacing: 12) {
@@ -117,7 +120,7 @@ struct AgentSoonCard: View {
             Spacer(minLength: 8)
             Text(note).foregroundStyle(.ink3)
         }
-        .font(.system(size: 12.5))
-        .frame(height: 30)
+        .font(.token(Tokens.Typography.footnote))
+        .frame(minHeight: 30)
     }
 }

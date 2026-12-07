@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
   if (!isUuid(body?.id)) return badRequest("Invalid id");
   const parsed = parsePatch(body);
   if ("error" in parsed) return badRequest(parsed.error);
-  const { title, description = "", date, done = false, position = null, goalId = null, size = null } = parsed.patch;
+  const { title, description = "", date, done = false, position = null, goalId = null, size = null, sizeBy = null } = parsed.patch;
   if (!title || !date) return badRequest("Title and date are required");
   // A step the AI suggested for a goal, taken up as this task: the suggestion is marked as added along with it.
   const stepId = body.stepId === undefined || body.stepId === null ? null : body.stepId;
@@ -43,16 +43,16 @@ export async function POST(req: NextRequest) {
   const [task] = stepId
     ? await sql.begin(async (tx) => {
         const rows = await tx<Task[]>`
-          insert into tasks (id, user_id, date, title, description, done, "position", goal_id, size)
-          values (${body.id}, ${userId}, ${date}, ${title}, ${description}, ${done}, ${position}, ${goalId}, ${size})
+          insert into tasks (id, user_id, date, title, description, done, "position", goal_id, size, size_by)
+          values (${body.id}, ${userId}, ${date}, ${title}, ${description}, ${done}, ${position}, ${goalId}, ${size}, ${sizeBy})
           on conflict (id) do nothing
           returning ${tx.unsafe(TASK_COLUMNS)}`;
         if (rows.length) await tx`update goal_steps set state = 'added', task_id = ${body.id} where id = ${stepId} and user_id = ${userId}`;
         return rows;
       })
     : await sql<Task[]>`
-        insert into tasks (id, user_id, date, title, description, done, "position", goal_id, size)
-        values (${body.id}, ${userId}, ${date}, ${title}, ${description}, ${done}, ${position}, ${goalId}, ${size})
+        insert into tasks (id, user_id, date, title, description, done, "position", goal_id, size, size_by)
+        values (${body.id}, ${userId}, ${date}, ${title}, ${description}, ${done}, ${position}, ${goalId}, ${size}, ${sizeBy})
         on conflict (id) do nothing
         returning ${sql.unsafe(TASK_COLUMNS)}`;
   if (!task) return NextResponse.json({ error: "Task already exists" }, { status: 409 });

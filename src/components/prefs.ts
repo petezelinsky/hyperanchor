@@ -106,6 +106,27 @@ export function saveSounds(on: boolean) {
   }
 }
 
+const SIZE_GUESSES_KEY = "hyperanchor:size-guesses";
+
+/** Whether Claude guesses how big tasks are from their titles (Settings; on until turned off). */
+export function readSizeGuesses() {
+  try {
+    return localStorage.getItem(SIZE_GUESSES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function saveSizeGuesses(on: boolean) {
+  try {
+    localStorage.setItem(SIZE_GUESSES_KEY, on ? "on" : "off");
+  } catch {
+    // As above.
+  }
+  // Every open part of the page hears of it (the background guesses, a task being written).
+  window.dispatchEvent(new Event("hyperanchor:size-guesses"));
+}
+
 /** The lengths the focus timer offers, in minutes; the last one picked is remembered. */
 export const FOCUS_MINUTES = [5, 10, 15, 25, 45, 60];
 

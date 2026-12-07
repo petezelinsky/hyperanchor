@@ -14,12 +14,12 @@ enum ListenStop: Sendable, Equatable {
 }
 
 /// When a recording ends by itself (`Recorder.watch` in src/components/voice/recorder.ts): the meter tells a voice from
-/// a pause, so listening stops five seconds after the person stops talking, after twelve seconds of nothing at all,
-/// and at four and a half minutes in any case (the server takes five at a time).
+/// a pause, so listening stops three and a half seconds after the person stops talking, after twelve seconds of nothing
+/// at all, and at four and a half minutes in any case (the server takes five at a time).
 struct SilenceWatch {
     static let longest: TimeInterval = 4.5 * 60
     /// A pause this long after something was said ends the listening.
-    static let afterWords: TimeInterval = 5
+    static let afterWords: TimeInterval = 3.5
     /// Nothing said at all for this long: there's no point in listening on.
     static let atStart: TimeInterval = 12
     /// The meter's level that counts as a voice, and the lower one it has to fall under to count as a pause.
@@ -71,9 +71,9 @@ struct SilenceWatch {
 }
 
 /// When listening on the device ends by itself (`Dictation.waitForSilence` in src/components/voice/dictation.ts): the
-/// words tell, not the meter. 4.5 seconds after the last words, 12 with none at all, 4.5 minutes in any case.
+/// words tell, not the meter. 3.2 seconds after the last words, 12 with none at all, 4.5 minutes in any case.
 struct WordsWatch {
-    static let afterWords: TimeInterval = 4.5
+    static let afterWords: TimeInterval = 3.2
     static let atStart: TimeInterval = 12
     /// Words arriving count as speaking for this long.
     static let hold: TimeInterval = 0.7

@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react";
+import { dayDiff, parseYmd } from "@/lib/dates";
 import { WEEK_STEPS, type Due, type GoalWeek } from "@/lib/goals";
 import { num, tr, trn } from "@/lib/i18n";
 import { GOAL_TITLE_MAX } from "@/lib/validate";
@@ -86,9 +87,9 @@ export type FaceProps = {
 };
 
 /**
- * The face of a goal: what it is, why, and its weeks, a square a week that fills as the week's steps get done. The
- * same face is a card in the deck, the cover of the open sheet, and the ink that rises through a card when its goal is
- * reached.
+ * The face of a goal: what it is, why, how many days are left (large: the one number a card is read for), and its
+ * weeks, a bar a week as tall as what was done in it. The same face is a card in the deck, the cover of the open
+ * sheet, and the material that rises through a card when its goal is reached.
  */
 export const Face = memo(function Face({ id, title, description, due, ai, reachedAt, weeks, inWeeks, todayKey, won = false, empty = false, edit, titleRef, onWeeks, weeksLabel, weeksOpen, flow = false }: FaceProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -112,6 +113,9 @@ export const Face = memo(function Face({ id, title, description, due, ai, reache
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
   }, [title, description, empty, flow, fonts, !!edit]);
+
+  // Days to the deadline (past it: how many over). A goal reached, or one with no deadline, has none.
+  const left = won || empty || !due.due ? null : dayDiff(parseYmd(due.due), parseYmd(todayKey));
 
   const squares = (
     <>
@@ -185,6 +189,12 @@ export const Face = memo(function Face({ id, title, description, due, ai, reache
           {description}
         </p>
       </div>
+      {left !== null && (
+        <p className={`gl-big${Math.abs(left) >= 1000 ? " long" : ""}`}>
+          <b>{num(Math.abs(left))}</b>
+          <span>{left >= 0 ? trn(left, "day left", "days left") : trn(-left, "day overdue", "days overdue")}</span>
+        </p>
+      )}
       {onWeeks ? (
         <button type="button" className="gl-weeks" onClick={onWeeks} aria-label={weeksLabel} aria-expanded={weeksOpen}>
           {squares}

@@ -2,30 +2,34 @@ import SwiftUI
 
 /// Focus's bar (FocusPanel.tsx's header): the way out on the left, where the day stands in the middle, the timer on the
 /// right. The sides keep their own widths, so their words are never cut; the middle stays in the middle of the bar
-/// while it has the room, and says where the day stands in as much detail as fits between them: a dot per task, a
-/// shorter plain bar, or just "3 of 15" (a narrow phone on a long day).
+/// while it has the room. How much each part says goes by the bar's width, as on the web: a dot per task (a dozen on a
+/// wide bar, five on a phone's), a plain bar for longer days (a short one on a phone, none on the narrowest), or just
+/// "3 of 15"; the time being up said short on a phone; no tape on the narrowest.
 struct FocusBar: View {
     let done: Int
     let total: Int
     /// Nothing is left to do.
     let finished: Bool
+    let clock: FocusClock
     let leave: () -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var width: CGFloat = 402
 
     var body: some View {
         let regular = sizeClass == .regular
+        let marks = FocusWhere.marks(total: total, barWidth: width)
         BarRow(spacing: 12) {
             LeaveButton(regular: regular, action: leave)
             ViewThatFits(in: .horizontal) {
-                FocusWhere(done: done, total: total, finished: finished)
-                FocusWhere(done: done, total: total, finished: finished, marks: .shortBar)
+                FocusWhere(done: done, total: total, finished: finished, marks: marks)
                 FocusWhere(done: done, total: total, finished: finished, marks: .none)
             }
-            FocusTimer()
+            FocusTimer(clock: clock, short: width < 420, bare: width < 350)
         }
         .padding(.horizontal, regular ? 16 : 12)
         .frame(minHeight: regular ? 56 : 52)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // The bar keeps its size from the largest text sizes on (its controls show large on a long press).
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
@@ -103,46 +107,57 @@ private struct LeaveButton: View {
 }
 
 /// Where the day stands (the web's `Where`): a dot per task (a plain bar for long days), the one in hand outlined, and
-/// "3 of 7". Short of room, a shorter bar, or the words alone.
+/// "3 of 7". Short of room, the words alone.
 struct FocusWhere: View {
-    enum Marks { case full, shortBar, none }
+    enum Marks: Equatable {
+        case dots
+        case bar(width: CGFloat)
+        case none
+    }
 
     let done: Int
     let total: Int
     let finished: Bool
-    var marks = Marks.full
+    var marks = Marks.dots
 
-    @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The web's rule, by the bar's width: dots while they fit (a dozen on a bar 480 wide or more, five on a phone's);
+    /// beyond that a plain bar, 96 wide on a wide bar, 40 on a phone's, none under 380.
+    static func marks(total: Int, barWidth: CGFloat) -> Marks {
+        if barWidth >= 480 { return total <= 12 ? .dots : .bar(width: 96) }
+        if total <= 5 { return .dots }
+        return barWidth >= 380 ? .bar(width: 40) : .none
+    }
 
     var body: some View {
         if total > 0 {
             let at = min(done + 1, total)
             HStack(spacing: 10) {
                 Group {
-                    if marks == .none {
+                    switch marks {
+                    case .none:
                         EmptyView()
-                    } else if total <= 12, marks == .full {
+                    case .dots:
                         HStack(spacing: 5) {
                             ForEach(0..<total, id: \.self) { i in
                                 Circle()
-                                    .fill(i < done ? palette.accent : i == done ? Color.clear : Color.line2)
+                                    .fill(i < done ? Color.ink : i == done ? Color.clear : Color.line2)
                                     .overlay {
                                         Circle()
-                                            .strokeBorder(palette.accent, lineWidth: 1.5)
+                                            .strokeBorder(Color.ink, lineWidth: 1.5)
                                             .opacity(i == done ? 1 : 0)
                                     }
                                     .frame(width: 6, height: 6)
                             }
                         }
-                    } else {
-                        let width: CGFloat = marks == .full ? 96 : 56
+                    case .bar(let width):
                         Capsule()
                             .fill(.line2)
                             .frame(width: width, height: 4)
                             .overlay(alignment: .leading) {
                                 Capsule()
-                                    .fill(palette.accent)
+                                    .fill(Color.ink)
                                     .frame(width: width * CGFloat(done) / CGFloat(total))
                             }
                     }

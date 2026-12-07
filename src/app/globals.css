@@ -53,10 +53,51 @@
   --red-ink: #c62828;
   --red-soft: #fdeded;
 
+  --material: #101010; /* a goal reached: the black material (in the dark theme everything turns over and it is the light one) */
+  --material-top: #1c1c1c; /* the top of the material, where the light falls */
+  --material-bottom: #0b0b0b; /* the foot of the material */
+  --material-light: rgba(255, 255, 255, 0.32); /* a little light from the top right corner */
+  --material-ink: #ffffff; /* text on the material */
+  --material-ink-2: rgba(255, 255, 255, 0.74);
+  --material-ink-3: rgba(255, 255, 255, 0.5);
+  --material-well: rgba(255, 255, 255, 0.2); /* an empty week, a baseline on the material */
+  --material-soft: rgba(255, 255, 255, 0.08); /* hover on the material */
+
+  --chart-open: #cdcdcd; /* a chart's bar: the part left open (what got done is ink) */
+  --chart-planned: #ececec; /* a chart's bar: the part still planned */
+  --rhythm-0: #f0f0f0; /* the rhythm, a square a day: nothing done */
+  --rhythm-1: #dadada; /* 1 or 2 done */
+  --rhythm-2: #b3b3b3; /* 3 to 4 done */
+  --rhythm-3: #787878; /* 5 to 7 done */
+  --rhythm-4: #161616; /* 8 or more done */
+
+  --map-past: #e2e2e2; /* the Roadmap: the road behind you */
+  --map-past-hover: #cdcdcd; /* a stretch behind you that is pointed at */
+  --map-past-on: #b3b3b3; /* a stretch behind you that is open */
+  --map-dim: #e2e2e2; /* the strands of the goals that step back */
+  --map-dim-hover: #c2c2c2; /* a strand that steps back, pointed at */
+  --map-tick: #cfcfcf; /* the ruler's ticks */
+  --map-halo: rgba(23, 23, 23, 0.055); /* the soft ground under what the pointer is on */
+  --map-select: rgba(23, 23, 23, 0.09); /* the soft ground under what is open */
+  --map-card: #ffffff; /* the cards over the map: what the pointer is on, the panel */
+  --map-line: #ededed; /* lines on those cards */
+  --banner-top: #1b1b1b; /* the next step, over the map: the app's black in both themes, at its top */
+  --banner-bottom: #0d0d0d; /* the next step: its foot */
+  --banner-light: rgba(255, 255, 255, 0.32); /* the next step: a little light from the top right corner */
+  --banner-edge: rgba(255, 255, 255, 0); /* the next step: a hairline round it, in the dark */
+  --banner-ink: #ffffff; /* text on the next step */
+  --banner-ink-2: rgba(255, 255, 255, 0.64);
+  --banner-ring: rgba(255, 255, 255, 0.62); /* the box that ticks the step */
+
   --shadow-lift: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.05), 0 2px 6px rgba(0, 0, 0, 0.03);
   --shadow-sheet: 0 0 0 1px rgba(0, 0, 0, 0.045), 0 1px 3px rgba(0, 0, 0, 0.04), 0 10px 30px -12px rgba(0, 0, 0, 0.07);
   --shadow-float: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 12px -2px rgba(0, 0, 0, 0.07), 0 18px 40px -12px rgba(0, 0, 0, 0.16);
   --shadow-fold: 0 6px 16px -4px rgba(0, 0, 0, 0.08), 0 32px 64px -20px rgba(0, 0, 0, 0.24);
+  --shadow-material: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 26px 50px -18px rgba(0, 0, 0, 0.5), 0 8px 18px -10px rgba(0, 0, 0, 0.3);
+  --shadow-write: 0 8px 22px -12px rgba(0, 0, 0, 0.22);
+  --shadow-map: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 28px rgba(0, 0, 0, 0.1);
+  --shadow-map-small: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.06);
+  --shadow-pin: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.24);
 
   /* Motion. One family of movements. Durations in ms; curves as cubic-bezier control points. Exits take about 70% of the entrance and ease in. */
   --duration-press: 100ms; /* a press, a tick */
@@ -155,10 +196,51 @@
   --red-ink: #f87171;
   --red-soft: #351515;
 
+  --material: #e1e1e1; /* a goal reached: the black material (in the dark theme everything turns over and it is the light one) */
+  --material-top: #ececec; /* the top of the material, where the light falls */
+  --material-bottom: #d6d6d6; /* the foot of the material */
+  --material-light: rgba(255, 255, 255, 0.95); /* a little light from the top right corner */
+  --material-ink: #111111; /* text on the material */
+  --material-ink-2: rgba(0, 0, 0, 0.66);
+  --material-ink-3: rgba(0, 0, 0, 0.42);
+  --material-well: rgba(0, 0, 0, 0.16); /* an empty week, a baseline on the material */
+  --material-soft: rgba(0, 0, 0, 0.06); /* hover on the material */
+
+  --chart-open: #4b4b4b; /* a chart's bar: the part left open (what got done is ink) */
+  --chart-planned: #2a2a2a; /* a chart's bar: the part still planned */
+  --rhythm-0: #232323; /* the rhythm, a square a day: nothing done */
+  --rhythm-1: #3e3e3e; /* 1 or 2 done */
+  --rhythm-2: #6e6e6e; /* 3 to 4 done */
+  --rhythm-3: #ababab; /* 5 to 7 done */
+  --rhythm-4: #f2f2f2; /* 8 or more done */
+
+  --map-past: #313131; /* the Roadmap: the road behind you */
+  --map-past-hover: #424242; /* a stretch behind you that is pointed at */
+  --map-past-on: #575757; /* a stretch behind you that is open */
+  --map-dim: #2c2c2c; /* the strands of the goals that step back */
+  --map-dim-hover: #575757; /* a strand that steps back, pointed at */
+  --map-tick: #404040; /* the ruler's ticks */
+  --map-halo: rgba(237, 237, 237, 0.08); /* the soft ground under what the pointer is on */
+  --map-select: rgba(237, 237, 237, 0.14); /* the soft ground under what is open */
+  --map-card: #1c1c1c; /* the cards over the map: what the pointer is on, the panel */
+  --map-line: #303030; /* lines on those cards */
+  --banner-top: #2a2a2a; /* the next step, over the map: the app's black in both themes, at its top */
+  --banner-bottom: #1d1d1d; /* the next step: its foot */
+  --banner-light: rgba(255, 255, 255, 0.26); /* the next step: a little light from the top right corner */
+  --banner-edge: rgba(255, 255, 255, 0.09); /* the next step: a hairline round it, in the dark */
+  --banner-ink: #ffffff; /* text on the next step */
+  --banner-ink-2: rgba(255, 255, 255, 0.64);
+  --banner-ring: rgba(255, 255, 255, 0.62); /* the box that ticks the step */
+
   --shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.5);
   --shadow-sheet: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 10px 30px -10px rgba(0, 0, 0, 0.6);
   --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 18px 40px -12px rgba(0, 0, 0, 0.7);
   --shadow-fold: 0 32px 64px -20px rgba(0, 0, 0, 0.85);
+  --shadow-material: 0 26px 50px -18px rgba(0, 0, 0, 0.8);
+  --shadow-write: 0 8px 22px -12px rgba(0, 0, 0, 0.7);
+  --shadow-map: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px rgba(0, 0, 0, 0.55);
+  --shadow-map-small: 0 1px 2px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.4);
+  --shadow-pin: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.24);
 }
 
 :root[data-theme="dark"][data-accent="orange"] {
