@@ -65,6 +65,20 @@ final class GoalsTour: XCTestCase {
         snap("51 Eight goals, another")
     }
 
+    /// A goal open, from a hardware keyboard: Esc closes it, ⌘↵ saves it.
+    func testKeys() {
+        appearance = "light"
+        launch()
+        open(run)
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        sleep(1)
+        XCTAssertFalse(app.buttons["goal.close"].exists, "Esc closes the goal")
+        open(run)
+        app.typeKey(XCUIKeyboardKey.return, modifierFlags: .command)
+        sleep(1)
+        XCTAssertFalse(app.buttons["goal.save"].exists, "⌘↵ saves the goal")
+    }
+
     /// iPad on its side: the cards spread out wide.
     func testLandscape() {
         guard pad else { return }
