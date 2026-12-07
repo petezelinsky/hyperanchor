@@ -314,7 +314,8 @@ private struct LaneCard: View {
                     .font(.token(Tokens.Typography.caption))
                     .foregroundStyle(.ink3)
                     .lineLimit(1)
-                    .contentShape(Rectangle().inset(by: -8))
+                    .contentShape(GoalReach())
+                    .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: -4))
                     .onTapGesture { work.router.openGoal(goal.id) }
                     .hoverEffect(.highlight)
                     .help("Goal: \(goal.title)")

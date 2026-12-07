@@ -254,13 +254,23 @@ struct TaskLine: View {
             .lineLimit(1)
         if let openGoal {
             word
-                .contentShape(Rectangle().inset(by: -8))
+                .contentShape(GoalReach())
+                .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: -4))
                 .onTapGesture(perform: openGoal)
                 .hoverEffect(.highlight)
                 .help("Goal: \(goal)")
         } else {
             word
         }
+    }
+}
+
+/// Where a tap on a goal's name under a title counts: a little past its words to the sides and below, hardly above
+/// them, so a tap in the middle of a task, between its title and its goal, picks the task rather than leaving for the
+/// goal.
+struct GoalReach: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX - 8, y: rect.minY - 2, width: rect.width + 16, height: rect.height + 10))
     }
 }
 

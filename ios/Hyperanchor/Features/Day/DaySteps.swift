@@ -96,7 +96,8 @@ struct DayStepRow: View {
                         Text(goal.title)
                             .lineLimit(1)
                     }
-                    .contentShape(Rectangle().inset(by: -8))
+                    .contentShape(GoalReach())
+                    .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: -4))
                     .onTapGesture { router.openGoal(goal.id) }
                     .hoverEffect(.highlight)
                 }

@@ -52,8 +52,12 @@ final class TasksTour: XCTestCase {
         snap("Day 6 step added")
         tap(app.buttons["step.dismiss"].firstMatch)
         snap("Day 7 step dismissed")
-        // The task taken from the goal, picked: whole, with its goal's name.
-        tap(app.buttons["task.Easy 4 km before breakfast"].firstMatch)
+        // The task taken from the goal, picked: whole, with its goal's name. Tapped on its title (its goal's name, under
+        // it, leads to the goal).
+        let taken = app.buttons["task.Easy 4 km before breakfast"].firstMatch
+        if taken.waitForExistence(timeout: 3) {
+            taken.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(forDuration: 0.1)
+        }
         snap("Day 8 picked")
         tap(app.buttons.matching(NSPredicate(format: "identifier == 'fold.earlier'")).firstMatch)
         app.swipeUp()
@@ -98,7 +102,8 @@ final class TasksTour: XCTestCase {
         let first = app.buttons["task.30-minute walk"].firstMatch
         let last = app.buttons["task.Review the design feedback"].firstMatch
         if first.waitForExistence(timeout: 3), last.exists {
-            first.press(forDuration: 1.2, thenDragTo: last)
+            // Lifted, then moved slowly and held over the place, as a finger does.
+            first.press(forDuration: 1.0, thenDragTo: last, withVelocity: .slow, thenHoldForDuration: 1.0)
             snap("Order 3 dropped")
         }
     }
