@@ -212,6 +212,23 @@ final class FlowTests: XCTestCase {
         waitFor(app.staticTexts["Undo the last action"])
     }
 
+    /// The Roadmap's keys, as the web's map has them: = (or +) closer, the bar's switch following; 0 the year again. (Esc,
+    /// which closes the panel, is the app's command: Esc sent from a test never reaches the app as a key press.)
+    func testRoadmapKeysOnIPad() throws {
+        try XCTSkipUnless(pad, "A hardware keyboard's keys: iPad.")
+        app.launch()
+        waitForTitle("Today")
+        app.typeKey("r", modifierFlags: [])
+        let zoom = app.descendants(matching: .any)["zoomSwitch"]
+        let year = zoom.buttons["Year"]
+        waitFor(year)
+        XCTAssertTrue(year.isSelected)
+        for _ in 0..<4 where year.isSelected { app.typeKey("=", modifierFlags: []) }
+        XCTAssertFalse(year.isSelected)
+        app.typeKey("0", modifierFlags: [])
+        wait(for: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: year)], timeout: 3)
+    }
+
     // MARK: Search
 
     /// Search: ⌘K on iPad's keyboard; on iPhone, its line in the side panel (a simulator may have no hardware keyboard).
@@ -270,9 +287,12 @@ final class FlowTests: XCTestCase {
         waitFor(button("Mark “Water the plants” as done"))
 
         button("Mark “Buy oat milk” as done").tap()
-        waitFor(button("Mark “Buy oat milk” as open"))
         // The day's count in the bar.
         waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.count' AND label == '3 of 7 done'")).firstMatch)
+        // Ticked, it joins Done at the foot of the list: on a small phone with the keyboard up, below what's in view.
+        let reopen = button("Mark “Buy oat milk” as open")
+        for _ in 0..<3 where !reopen.waitForExistence(timeout: 1) { app.swipeUp() }
+        waitFor(reopen)
     }
 
     /// iPhone's bar at the bottom: Return adds the task wherever the cursor is, tasks typed in one go land one by one,
