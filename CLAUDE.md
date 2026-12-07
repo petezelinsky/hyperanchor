@@ -3,6 +3,19 @@
 One product, two clients: the web app (Next.js, repo root, deployed at hyperanchor.app) and the native
 iPhone/iPad app (`ios/`, SwiftUI). Both talk to the same API (`src/app/api`) and show the same tasks.
 
+## Mission: make life easier!
+
+Hyperanchor helps a person get what they want and shape their day. Check every screen, feature and change against
+these three principles, and drop whatever fails one of them:
+
+1. **Simple to use!** Minimal and easy to control. Looking at a screen takes no effort and adds no cognitive load.
+2. **Clear at first glance!** One look tells a person what they can do here and how to do it.
+3. **Nothing in the way!** No barriers between a person and their goals: no extra steps and no needless limits
+   (for example, as many goals as a person needs, not a fixed three).
+
+New concepts stay black and white for now: no new colors (blue, red, green…) until the concept is right. Color, and
+later gamification, come after that.
+
 ## Rule: every interface change lands in both
 
 - Any change to the interface — copy, layout, behavior, colors, a new screen or control — is made **in the web

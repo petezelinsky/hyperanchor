@@ -18,6 +18,8 @@ export const maxDuration = 60;
  * part is over by about 50 s at the latest, which leaves time to keep the steps and answer.
  */
 const LAST_CALL_MS = 50_000 - PLAN_TIMEOUT_MS;
+/** How many goals one call plans: the soonest first. The rest wait for the page to ask again (`more`). */
+const PLAN_BATCH = 4;
 
 type Failure = AiFailure | "limit";
 const failure = (code: Failure) => NextResponse.json({ error: code }, { status: statusOf(code) });
@@ -57,8 +59,9 @@ async function attempt(userId: string, goals: PlanGoal[], days: string[], inTime
 
 /**
  * This week's steps for the goals with "Plan with AI" on: `{ today, weekStart? }` → `{ week, planned: [goal ids],
- * steps: [...], left? }`. A goal is planned once a week: the call marks it first (so two tabs never plan the same week
- * twice), asks Claude about every goal that needs it in one request, and keeps what comes back in `goal_steps`. A goal
+ * steps: [...], more, left? }`. A goal is planned once a week: the call marks it first (so two tabs never plan the same
+ * week twice), asks Claude about up to four goals that need it (the soonest first) in one request, and keeps what comes
+ * back in `goal_steps`; `more` says other goals still wait for theirs, so the page asks again. A goal
  * whose week is already full (three steps done or in the list) isn't asked about. With nothing to plan it answers at
  * once with the steps still on offer, and costs nothing. `left`: tokens left today, when any were spent.
  * Errors carry a code: `not_configured` (503), `limit` (429: not enough tokens left today), `refused` (422), `busy`
@@ -88,14 +91,17 @@ export async function POST(req: NextRequest) {
     order by day, created_at, id`;
 
   // Marked before anything else: a second request for the same week finds nothing left to plan. `was` is what the
-  // goal said before, to put back if no answer comes. Weeks are told apart by six days (see needsPlan).
+  // goal said before, to put back if no answer comes. Weeks are told apart by six days (see needsPlan). A person can
+  // have many goals: the soonest are planned first, PLAN_BATCH to a call, and `more` tells the page to ask again.
+  const due = sql`g.ai and g.reached_at is null and (g.planned_week is null or g.planned_week <= ${shiftDay(week, -6)})`;
   const claimed = await sql<Claimed[]>`
     update goals g set planned_week = ${week}
     from goals old
-    where old.id = g.id and g.user_id = ${userId} and g.ai and g.reached_at is null
-      and (g.planned_week is null or g.planned_week <= ${shiftDay(week, -6)})
+    where old.id = g.id and g.user_id = ${userId} and ${due}
+      and g.id in (select g.id from goals g where g.user_id = ${userId} and ${due} order by g.due nulls last, g.created_at limit ${PLAN_BATCH})
     returning g.id, g.title, g.description, g.due::text as due, g.due_kind as "dueKind", old.planned_week::text as was`;
   if (!claimed.length) return NextResponse.json({ week, planned: [], steps: await onOffer() });
+  const more = async () => (await sql`select 1 from goals g where g.user_id = ${userId} and ${due} limit 1`).length > 0;
 
   const release = async (ids: Set<string>) => {
     for (const g of claimed)
@@ -202,7 +208,14 @@ export async function POST(req: NextRequest) {
       });
     await release(again);
     if (error && !answered) return failure(error);
-    return NextResponse.json({ week, planned: claimed.filter((g) => !again.has(g.id)).map((g) => g.id), steps: await onOffer(), ...(left === undefined ? {} : { left }) });
+    return NextResponse.json({
+      week,
+      planned: claimed.filter((g) => !again.has(g.id)).map((g) => g.id),
+      steps: await onOffer(),
+      // Goals still waiting for this week's plan (beyond this call's four), unless this call had to stop.
+      more: !error && (await more()),
+      ...(left === undefined ? {} : { left }),
+    });
   } catch (e) {
     // Something of ours went wrong on the way. The goals nothing was spent on can be planned again rather than wait a
     // week; the ones the model answered for keep their mark, so a week is never paid for twice.

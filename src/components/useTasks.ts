@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Task } from "@/lib/types";
 import { tr } from "@/lib/i18n";
 
-type Fields = Pick<Task, "title" | "description" | "date" | "done" | "position" | "goalId">;
+type Fields = Pick<Task, "title" | "description" | "date" | "done" | "position" | "goalId" | "size" | "sizeBy">;
 export type Notify = (message: string, action?: { label: string; run: () => void }) => void;
 
 /**
@@ -13,7 +13,7 @@ export type Notify = (message: string, action?: { label: string; run: () => void
  */
 type Change = { id: string; title: string } & (
   | { kind: "create"; body: Task; /** The step the AI suggested for a goal that this task takes up. */ stepId?: string }
-  | { kind: "patch"; body: Partial<Fields> }
+  | { kind: "patch"; body: Partial<Fields> & { restore?: true } }
   | { kind: "delete"; /** Taking back a task that came from a suggested step: the step goes back on offer. */ stepBack?: boolean }
 );
 type Op = Change & { n: string };
@@ -314,7 +314,11 @@ export function useTasks(account: string, notify: Notify) {
       timers.delete(id);
       const patch = pendingPatch.get(id);
       pendingPatch.delete(id);
-      if (patch && Object.keys(patch).length) push({ kind: "patch", id, body: patch, title: patch.title ?? tasksRef.current[id]?.title ?? "" });
+      if (!patch || !Object.keys(patch).length) return;
+      // This page only ever sends Claude's guess back to put it in place again (Undo): the server takes it even over
+      // the person's pick, which the Undo is taking back.
+      const body = patch.sizeBy === "ai" ? { ...patch, restore: true as const } : patch;
+      push({ kind: "patch", id, body, title: patch.title ?? tasksRef.current[id]?.title ?? "" });
     };
 
     const drop = (id: string, stepBack: boolean) => {
@@ -403,6 +407,24 @@ export function useTasks(account: string, notify: Notify) {
         return new Set(ops.flatMap((op) => (op.kind === "create" && op.stepId && !gone.has(op.id) ? [op.stepId] : [])));
       },
 
+      /**
+       * Sizes Claude guessed on the server (it saved them there): shown here at once, for the tasks that still have none.
+       * Nothing is sent back, the server has them.
+       */
+      sized: (sizes: Record<string, number>) =>
+        setTasks((prev) => {
+          let next: Record<string, Task> | null = null;
+          for (const [id, size] of Object.entries(sizes)) {
+            const t = prev[id];
+            if (!t || (t.size !== null && t.size !== undefined)) continue;
+            next ??= { ...prev };
+            next[id] = { ...t, size, sizeBy: "ai" };
+          }
+          return next ?? prev;
+        }),
+      /** Ids of the tasks with changes still waiting to be saved (the server doesn't have them as they are here yet). */
+      waitingIds: () => new Set(box.read().map((op) => op.id)),
+
       /** A goal was deleted (the server unties its tasks itself): the tasks here let go of it too. */
       untie: (goalId: string) =>
         setTasks((prev) => {
@@ -440,8 +462,8 @@ export function useTasks(account: string, notify: Notify) {
     };
   }, [engine]);
 
-  const { load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie } = engine;
+  const { load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds } = engine;
   /** Whether every day from `from` to `to` has come back from the server (in one range). Changes with `loads`. */
   const covers = (from: string, to: string) => covered.current.some(([a, b]) => a <= from && b >= to);
-  return { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, saving: inFlight > 0, waiting, trouble, loads, covers };
+  return { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving: inFlight > 0, waiting, trouble, loads, covers };
 }

@@ -21,7 +21,6 @@ const beside = (el: HTMLElement) => (open: Floating): Floating => (open ? null :
 export function GoalTools({
   existing,
   reached,
-  canReopen,
   onReach,
   onAskDelete,
   onClose,
@@ -29,8 +28,6 @@ export function GoalTools({
   /** A goal that is already kept (a new one has nothing to mark or delete yet). */
   existing: boolean;
   reached: boolean;
-  /** Whether there is room to open a reached goal again (three can be open). */
-  canReopen: boolean;
   onReach: () => void;
   onAskDelete: () => void;
   onClose: () => void;
@@ -58,8 +55,6 @@ export function GoalTools({
             {
               label: reached ? tr("Mark as not reached") : tr("Mark as reached"),
               icon: <CheckIcon size={12} />,
-              disabled: reached && !canReopen,
-              hint: reached && !canReopen ? tr("Three at a time") : undefined,
               onSelect: onReach,
             },
             { separator: true },
