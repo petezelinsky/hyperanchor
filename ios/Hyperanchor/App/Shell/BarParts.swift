@@ -17,6 +17,8 @@ struct SegmentedSwitch<Value: Hashable>: View {
     var symbols: [String] = []
     /// A set width, shared equally (Settings: 176 pt).
     var width: CGFloat?
+    /// The segment already picked, tapped again (the Roadmap's scale: back to where that scale starts).
+    var reselect: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.narrowWindow) private var narrow
     @Namespace private var thumb
@@ -45,7 +47,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
     private func segment(_ value: Value, _ text: String, symbol: String?) -> some View {
         let on = value == selection
         return Button {
-            guard !on else { return }
+            guard !on else { reselect?(); return }
             withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { selection = value }
         } label: {
             HStack(spacing: 6) {

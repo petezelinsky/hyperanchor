@@ -115,6 +115,7 @@ final class Router {
         month = today.startOfMonth
         period = .week
         periodOffset = 0
+        roadmapScale = .year
         focus = false
         showSearch = false
         showSpeak = false
@@ -167,14 +168,25 @@ final class Router {
 
     // MARK: Roadmap
 
-    /// What the bar asks of the Roadmap: a step earlier or later, or back to today (each request is new).
+    /// How much time the Roadmap shows to a screen: the bar's switch (the web's `RoadmapScale`).
+    enum RoadmapScale: String, CaseIterable, Identifiable, Sendable {
+        case week, month, year
+        var id: String { rawValue }
+        var label: String { rawValue.capitalized }
+    }
+
+    /// What the bar asks of the Roadmap: a step earlier or later, back to today, or a scale (the one already picked,
+    /// tapped again, takes the map back to where that scale starts). Each request is new.
     enum RoadmapRequest: Equatable {
         case step(Int, UUID)
         case today(UUID)
+        case zoom(RoadmapScale, UUID)
     }
 
     var roadmapRequest: RoadmapRequest?
-    /// The stretch of time the Roadmap shows ("Jul 2026 – Jul 2027"), for the bar; nil: "The months ahead".
+    /// The scale the Roadmap shows now: picked in the bar, or reached by zooming the map itself (which sets it here).
+    var roadmapScale: RoadmapScale = .year
+    /// The stretch of time the Roadmap shows ("Jul 2026 – Jul 2027"), for the bar.
     var roadmapSpan: String?
     /// The Roadmap has moved away from today.
     var roadmapAway = false

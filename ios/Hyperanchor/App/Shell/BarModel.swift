@@ -70,7 +70,7 @@ struct BarModel {
             head = Head(title: "Goals", soft: activeGoals > 0 ? "\(activeGoals) active" : nil)
             nav = nil
         case .roadmap:
-            head = Head(title: "Roadmap", soft: router.roadmapSpan ?? "The months ahead")
+            head = Head(title: "Roadmap", soft: router.roadmapSpan)
             nav = Nav(prev: "Earlier", next: "Later", back: router.roadmapAway ? "Back to today" : nil)
         }
     }

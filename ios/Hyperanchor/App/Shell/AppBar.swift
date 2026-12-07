@@ -22,7 +22,7 @@ struct AppBar: View {
 
     var body: some View {
         let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
-        let hasSwitch = router.tab.isPlanner || router.tab == .analytics
+        let hasSwitch = router.tab.isPlanner || router.tab == .analytics || router.tab == .roadmap
         Group {
             if width >= 860 {
                 HStack(spacing: 16) {
@@ -309,6 +309,15 @@ struct BarSwitch: View {
                             selection: Binding(get: { router.period }, set: { router.period = $0; router.periodOffset = 0 }),
                             compact: compact)
                 .accessibilityIdentifier("periodSwitch")
+        } else if router.tab == .roadmap {
+            SegmentedSwitch(label: "Zoom", options: Router.RoadmapScale.allCases.map { ($0, $0.label) },
+                            selection: Binding(get: { router.roadmapScale }, set: { scale in
+                                router.roadmapScale = scale
+                                router.roadmapRequest = .zoom(scale, UUID())
+                            }),
+                            compact: compact,
+                            reselect: { router.roadmapRequest = .zoom(router.roadmapScale, UUID()) })
+                .accessibilityIdentifier("zoomSwitch")
         } else if router.tab.isPlanner {
             SegmentedSwitch(label: "View", options: Router.Tab.planner.map { ($0, $0.label) },
                             selection: Binding(get: { router.tab }, set: { router.show($0) }),
