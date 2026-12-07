@@ -161,8 +161,17 @@ actor DemoBackend: Backend {
         return (drafts, left)
     }
 
-    func summarize(_ input: SummaryInput) async throws -> (summary: AISummary, tokens: Int, left: Int) {
+    /// The summaries written, oldest first (`ai_summaries`).
+    private var summaries: [SavedSummary] = []
+
+    /// As the server: a period's summary waits for its tasks done (counted here), and as many again after each one.
+    func summarize(_ input: SummaryInput) async throws -> SummaryAnswer {
         do { try await roundTrip() } catch { throw AIFailure.offline }
+        let done = tasks.values.count { $0.done && $0.date >= input.start && $0.date <= input.end }
+        let since = summaries.last { $0.period == input.period.rawValue && $0.start == input.start }?.done
+        if input.period.toUnlock(done: done, since: since) > 0 {
+            throw SummaryLocked(done: done, need: (since ?? 0) + input.period.unlock)
+        }
         try? await Task.sleep(for: .milliseconds(1200))
         let left = try spend(2800)
         let best = input.series.max { $0.done < $1.done }
@@ -175,7 +184,31 @@ actor DemoBackend: Backend {
             ],
             next: "Put the one thing you keep moving first on the first day of the next \(input.period.rawValue)."
         )
-        return (summary, 2800, left)
+        let saved = SavedSummary(id: TaskItem.newID(), period: input.period.rawValue, start: input.start, end: input.end, label: input.label,
+                                 done: done, summary: summary, tokens: 2800, createdAt: TaskItem.timestamp())
+        summaries.append(saved)
+        return SummaryAnswer(summary: summary, saved: saved, tokens: 2800, left: left)
+    }
+
+    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState {
+        try await roundTrip()
+        return summaryState(period.rawValue, start)
+    }
+
+    func summaryStates(_ keys: [String]) async throws -> [String: SummaryState] {
+        try await roundTrip()
+        var states: [String: SummaryState] = [:]
+        for key in keys.prefix(8) {
+            let parts = key.split(separator: ":")
+            guard parts.count == 2, let start = DayKey(String(parts[1])) else { continue }
+            states[key] = summaryState(String(parts[0]), start)
+        }
+        return states
+    }
+
+    private func summaryState(_ period: String, _ start: DayKey) -> SummaryState {
+        let latest = summaries.last { $0.period == period && $0.start == start }
+        return SummaryState(current: latest, since: latest?.done, total: summaries.count)
     }
 
     // MARK: Sizes and goals
