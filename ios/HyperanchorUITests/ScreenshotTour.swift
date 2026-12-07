@@ -110,6 +110,27 @@ final class ScreenshotTour: XCTestCase {
         app.buttons["focus"].firstMatch.tap()
         sleep(1)
         snap("23 Focus")
+
+        // The usage of the day's AI allowance: from the side panel (iPhone) or the account's panel (iPad).
+        launch()
+        app.buttons[pad ? "account" : "menu"].firstMatch.tap()
+        sleep(1)
+        app.buttons["account.usage"].firstMatch.tap()
+        sleep(1)
+        snap("24 Usage")
+
+        // Speaking (the simulated voice): listening, then the tasks to add in the sheet; then typing instead.
+        launch()
+        app.buttons["speak"].firstMatch.tap()
+        sleep(2)
+        snap("25 Speak, listening")
+        _ = app.buttons["speak.add"].waitForExistence(timeout: 20)
+        sleep(2) // the tasks come in one by one
+        snap("26 Speak, tasks to add")
+        app.buttons["speak.type"].firstMatch.tap()
+        app.buttons["speak.more"].firstMatch.tap()
+        sleep(1)
+        snap("27 Type more")
     }
 
     private func launch(_ arguments: String...) {

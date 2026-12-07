@@ -70,15 +70,15 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(watch.update(level: 0.1, live: true, now: 12.1).stop, .silence)
     }
 
-    func testAPauseAfterWordsEndsListeningAfterFiveSeconds() {
+    func testAPauseAfterWordsEndsListeningAfterThreeAndAHalfSeconds() {
         var watch = SilenceWatch(started: 0)
         XCTAssertEqual(watch.update(level: 0.2, live: true, now: 1).speaking, true)
         // Once speaking, a voice only has to stay over the lower threshold.
         XCTAssertNil(watch.update(level: 0.1, live: true, now: 1.5).speaking)
         XCTAssertNil(watch.update(level: 0.05, live: true, now: 1.6).speaking, "held for a moment after the voice")
         XCTAssertEqual(watch.update(level: 0.05, live: true, now: 2.2).speaking, false)
-        XCTAssertNil(watch.update(level: 0, live: true, now: 6.4).stop)
-        XCTAssertEqual(watch.update(level: 0, live: true, now: 6.6).stop, .silence)
+        XCTAssertNil(watch.update(level: 0, live: true, now: 4.9).stop)
+        XCTAssertEqual(watch.update(level: 0, live: true, now: 5.1).stop, .silence)
         XCTAssertTrue(watch.spoke)
     }
 
@@ -108,8 +108,8 @@ final class VoiceTests: XCTestCase {
         watch.heard(at: 3)
         XCTAssertTrue(watch.speaking(at: 3.6))
         XCTAssertFalse(watch.speaking(at: 3.8))
-        XCTAssertNil(watch.stop(at: 7.4, anything: true))
-        XCTAssertEqual(watch.stop(at: 7.6, anything: true), .silence)
+        XCTAssertNil(watch.stop(at: 6.1, anything: true))
+        XCTAssertEqual(watch.stop(at: 6.3, anything: true), .silence)
         XCTAssertEqual(watch.stop(at: 270.1, anything: true), .limit)
     }
 

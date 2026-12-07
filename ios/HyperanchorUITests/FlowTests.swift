@@ -352,4 +352,28 @@ final class FlowTests: XCTestCase {
         button("focus.exit").tap()
         waitForTitle("Today")
     }
+
+    // MARK: Voice
+
+    /// Speaking, with the simulated voice of `-uitest`: listening ends by itself after the pause, the tasks come up in
+    /// the sheet, one is left out, the others are added (with Undo) and land on their day.
+    func testSpeakReviewAndAdd() {
+        app.launch()
+        waitForTitle("Today")
+        button("speak").tap()
+        // Three seconds of words, three and a half of quiet, then the thinking: the sheet rises with three tasks.
+        let add = button("speak.add")
+        waitFor(add, 20)
+        XCTAssertEqual(add.label, "Add 3 tasks")
+        button("Leave out “Buy oat milk”").tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'speak.add' AND label == 'Add 2 tasks'")).firstMatch.waitForExistence(timeout: 3))
+        add.tap()
+        // Both are for Friday, October 23 ("tomorrow", and "on Friday"): the toast says so.
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added 2 tasks for'")).firstMatch)
+        waitFor(button("toast.action"))
+        button("Next day").tap()
+        waitForTitle("Tomorrow")
+        waitFor(button("Mark “Call the dentist about the crown” as done"))
+        XCTAssertFalse(button("Mark “Buy oat milk” as done").exists)
+    }
 }
