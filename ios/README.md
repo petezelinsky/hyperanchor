@@ -28,6 +28,7 @@ xcodebuild -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -destination '
 | `-appearance light\|dark` | внешний вид при запуске |
 | `-tab day\|week\|month\|goals\|roadmap\|analytics` | страница при запуске |
 | `-quickFocus` | вместе с `-demo`: минута таймера Focus длится секунду (тесты, скриншоты) |
+| `-aiConsent ask\|yes\|no` | вместе с `-demo`/`-uitest`: ответ на вопрос об AI на этот запуск — `ask` спрашивает при запуске, `no` — отказано; без аргумента `yes`, и тесты со скриншотами идут как раньше |
 
 Скриншоты всех экранов в светлой и тёмной теме (для проверки дизайна и для App Store) снимает `ScreenshotTour`;
 по умолчанию он пропускается:
@@ -199,8 +200,9 @@ Goals, Roadmap и Analytics (`PageContent` в `App/MainView.swift`); они ри
   step for today», «Open Tasks →». В ⋯ — Mark as reached / Mark as not reached и Delete goal (с вопросом). Close
   отбрасывает изменения; смахнуть лист нельзя, пока есть несохранённое.
 - **Шаги от Claude** (`GoalStore.planIfDue`): для целей с «Plan with AI», которым нужен план на эту неделю (правило
-  шести дней, как на сайте), по четыре за запрос, пока сервер отвечает `more`. Пустой ответ, отказ или сбой не
-  повторяются сразу: цели перечитываются, как на сайте.
+  шести дней, как на сайте), по четыре за запрос, пока сервер отвечает `more`, и только если человек разрешил AI
+  (`mayPlan`, см. «Согласие на AI»). Пустой ответ, отказ или сбой не повторяются сразу: цели перечитываются, как на
+  сайте. Пока AI не разрешён, «Plan with ✦ AI» и «Turn it on» сначала показывают вопрос об AI.
 - **Клавиши** (iPad, `PageKeys`): ← → — по карточкам, ↵ (и Space) открывает цель, ↓ — сделанное, N — новая цель; на
   открытой цели ⌘↵ сохраняет, Esc закрывает. Пока цель открыта, однобуквенные клавиши приложения молчат.
 
@@ -245,6 +247,7 @@ Goals, Roadmap и Analytics (`PageContent` в `App/MainView.swift`); они ри
 `scripts/ios-fixtures.mjs`). Переключатель в шапке — Week / Month / Year, стрелки листают периоды.
 
 - **AI-сводка** (`SummaryRow`, как `AiSummary.tsx`): строка с подписью и кнопкой Summarize / Write again / Writing….
+  Пока AI не разрешён, Summarize сначала показывает вопрос об AI, а Allow сразу пишет сводку.
   Сводка ждёт 8 сделанных задач за неделю (32 за месяц, 128 за год), а после каждой — столько же ещё; пока ждёт,
   кнопка тусклая, и тап по ней говорит почему (на iPad — и курсор). Сводки живут на сервере (`/api/summary`,
   `/api/summaries`), приложение держит их только в памяти, пока работает (`SummaryBook`); выход и удаление аккаунта её
@@ -285,8 +288,8 @@ Goals, Roadmap и Analytics (`PageContent` в `App/MainView.swift`); они ри
 У догадок свой маленький дневной бюджет на сервере. Когда он кончился (429 / `limit`), обе догадки молчат 30 минут;
 сервер занят или без ключа (503) — 3 минуты; другая беда — минуту (`SizeHold`, общий для обоих путей, как `heldUntil`
 на сайте); оборванный самим приложением запрос паузы не ставит. Где Claude не может (у сервера нет ключа — тот же
-признак, что и у голоса), догадок нет вовсе; человек может выключить их в Settings → Size guesses («Claude guesses how
-big tasks are from their titles. Your pick always wins.»). Шаг к цели, взятый в задачи, получает размер из своих минут
+признак, что и у голоса) или человек не разрешил AI, догадок нет вовсе, и ничего не спрашивается; человек может
+выключить их в Settings → Size guesses («Claude guesses how big tasks are from their titles. Your pick always wins.»). Шаг к цели, взятый в задачи, получает размер из своих минут
 как догадку Claude.
 
 ## Данные и сохранение
@@ -319,7 +322,8 @@ Speak (V с клавиатуры; круглая кнопка в нижней п
 тишины с начала и в любом случае через 4,5 минуты. Потом сфера думает (не меньше двух секунд), выдыхает, и снизу
 поднимается лист с задачами: каждую можно переписать на месте, перенести на другой день или оставить; лист можно
 стянуть вниз и вернуть («Review 3 tasks»). Дальше — добавить их, сказать ещё или уйти (с вопросом, если задачи в
-руках). «Type instead» — то же самое текстом: лист поднимается сразу, строки заполняются по мере разбора.
+руках). «Type instead» — то же самое текстом: лист поднимается сразу, строки заполняются по мере разбора. Пока AI
+не разрешён, Speak (кнопка, V, команда меню) сначала показывает вопрос об AI, а Allow открывает голос.
 
 ## Focus
 
@@ -333,10 +337,29 @@ Settings разрешает звуки), двойной отклик, кольц
 круг. Строка внизу — записать мысль, не уходя: она станет задачей на этот день. Выход говорит, сколько сделано.
 `-demo -quickFocus` превращает минуту таймера в секунду.
 
+## Согласие на AI
+
+Прежде чем что-то уйдёт к Claude (Anthropic) или OpenAI, приложение спрашивает (App Store Review Guideline 5.1.2(i);
+на сайте — тот же вопрос теми же словами, `AiConsent.tsx`). Лист `AIConsentSheet` («Allow AI features?») один раз после
+входа, когда сервер предлагает AI (`features.voice`), а этот аккаунт на этом устройстве ещё не отвечал: что отправляет
+каждая из четырёх функций — Size guesses, Speak, Plan with AI, AI summary, — кому и зачем, ссылка на Privacy Policy
+(в листе Safari), черная Allow и Not now. Смахнуть лист — то же, что Not now.
+
+- **Not now.** Приложение работает целиком, без AI: Speak, Summarize и Plan with AI остаются на месте и по нажатию
+  показывают тот же лист (`aiQuestion`); Allow продолжает начатое — открывает голос, пишет сводку, включает план.
+  Догадки размеров молчат, строка Size guesses в Settings скрыта.
+- **Settings → General → AI features** (On / Off): On сначала показывает лист, Off — сразу.
+- **Где хранится.** На устройстве, для каждого аккаунта (`AIConsent`, UserDefaults `aiConsent`: аккаунт → yes / no):
+  другой аккаунт на этом устройстве спросят заново; удалённый аккаунт уносит свой ответ.
+- **Последний барьер.** `AIGate` закрыт, пока AI не разрешён: шесть AI-методов `HTTPBackend` (`transcribe`,
+  `parseTasks`, `summarize`, `guessSize`, `guessSizes`, `planSteps`) тогда бросают `AIFailure.notConfigured`, не
+  отправив запроса, а `GoalStore` не просит шаги (`mayPlan`). Демо-сервер в памяти никуда ничего не шлёт, его AIGate
+  не касается.
+
 ## Settings, Usage, аккаунт
 
-- **Settings** — лист (iPhone) / окно (iPad). General — Appearance, Week starts on, Size guesses (где Claude может
-  угадывать), Sounds (включение проигрывает сигнал), бейдж на иконке, Keyboard shortcuts (iPad); Voice — язык речи
+- **Settings** — лист (iPhone) / окно (iPad). General — Appearance, Week starts on, AI features (где сервер предлагает
+  AI; включение сначала спрашивает, см. «Согласие на AI»), Size guesses (пока AI features включены), Sounds (включение проигрывает сигнал), бейдж на иконке, Keyboard shortcuts (iPad); Voice — язык речи
   (только где слушает само устройство); Your data — выгрузка всех задач в CSV (`GET /api/export` → «Сохранить в
   Файлы»); Account — уровнем ниже: имя, почта, чем вошли, и в самом конце удаление аккаунта в два шага. Внизу
   Privacy · Terms · Support и на iPhone Sign out (на iPad выход — последняя строка панели аккаунта, как на сайте; не
@@ -430,7 +453,7 @@ scripts/ios-fixtures.mjs` прогоняет настоящий TypeScript ве�
 `page.goals`, `page.roadmap`, `page.analytics`, `page.agent`; задачи — `task.<название>`, `checkbox`, `task.size`,
 `task.more`, `day.order`, `composer.title`, `composer.size`, `composer.add`, `step.add`, `step.dismiss`; цели —
 `goal.title`, `goal.notes`, `goal.save`, `goal.close`, `goal.more`, `goal.ai`, `goal.step`; Settings — `settings.<строка>`
-(`settings.sizeGuesses`, `settings.weekStart`…); Focus — `focus.*`; голос — `speak.*`; поиск — `search.*`; тост —
+(`settings.ai`, `settings.sizeGuesses`, `settings.weekStart`…); вопрос об AI — `ai.consent`, `ai.allow`, `ai.notNow`; Focus — `focus.*`; голос — `speak.*`; поиск — `search.*`; тост —
 `toast`, `toast.action`.
 
 **Проект.** `Hyperanchor.xcodeproj` использует синхронизированные с диском папки (Xcode 16+): новые файлы в

@@ -6,6 +6,7 @@ import { dueStops, GOAL_WEEKS, stopOf, weekMarks, WEEK_STEPS, type GoalProgress 
 import { num, rich, tr, trn } from "@/lib/i18n";
 import type { GoalStep, Task } from "@/lib/types";
 import { GOAL_NOTE_MAX, TITLE_MAX } from "@/lib/validate";
+import { useAiGate } from "../AiConsent";
 import { ArrowRightIcon, CalendarIcon, CheckIcon, EllipsisIcon, PlusIcon, SparkIcon, TrashIcon, XIcon } from "../icons";
 import { Button, IconButton, Menu, Modal, Popover } from "../ui";
 import { DueCalendar } from "./DueCalendar";
@@ -199,6 +200,8 @@ export function GoalFoot({
   onDelete: () => void;
   phone?: boolean;
 }) {
+  // Turning "Plan with AI" on, before the person has allowed the AI, asks first (AiConsent.tsx).
+  const gate = useAiGate();
   return (
     <div
       className={`gl-foot flex-none border-t border-line ${
@@ -208,7 +211,12 @@ export function GoalFoot({
       <div className={`gl-fs${foot === "save" ? " on" : ""}`} inert={foot !== "save"}>
         {aiOffered ? (
           <label className="gl-ai tap relative inline-flex min-w-0 cursor-pointer items-center gap-[9px] select-none" data-tip={tr("Each week, AI suggests small steps for this goal in Tasks.")}>
-            <input type="checkbox" className="pointer-events-none absolute size-px opacity-0" checked={draft.ai} onChange={(e) => onDraft({ ai: e.target.checked })} />
+            <input
+              type="checkbox"
+              className="pointer-events-none absolute size-px opacity-0"
+              checked={draft.ai}
+              onChange={(e) => (e.target.checked && !gate.allowed ? gate.ask(() => onDraft({ ai: true })) : onDraft({ ai: e.target.checked }))}
+            />
             <span className="gl-box flex size-[18px] flex-none items-center justify-center rounded-[6px] border-[1.5px] border-check-ring text-transparent transition-[background-color,border-color,color] duration-(--duration-fast)">
               <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
                 <path d="M2.5 6.2 5 8.6l4.5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
@@ -422,6 +430,8 @@ export function NextPage({
   onOpenTasks: () => void;
   flow?: boolean;
 }) {
+  // "Turn it on", before the person has allowed the AI, asks first (AiConsent.tsx).
+  const gate = useAiGate();
   const [title, setTitle] = useState("");
   // A step just added shows its tick for a moment before it turns into a task of the list.
   const [adding, setAdding] = useState<string[]>([]);
@@ -532,7 +542,7 @@ export function NextPage({
         {note === "off" && (
           <div className="mt-2">
             <p className="text-caption leading-[17px] text-ink-2">{tr("AI planning is off. Turn it on, and small steps for this goal show up here and in Tasks.")}</p>
-            <button type="button" onClick={onTurnOn} className="tap relative mt-2 inline-flex items-center gap-1 text-caption font-medium text-ink underline decoration-ink-4 underline-offset-[3px] hover:decoration-current">
+            <button type="button" onClick={() => (gate.allowed ? onTurnOn() : gate.ask(onTurnOn))} className="tap relative mt-2 inline-flex items-center gap-1 text-caption font-medium text-ink underline decoration-ink-4 underline-offset-[3px] hover:decoration-current">
               <SparkIcon size={12} />
               {tr("Turn it on")}
             </button>

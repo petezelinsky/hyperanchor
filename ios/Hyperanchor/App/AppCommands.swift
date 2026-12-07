@@ -140,7 +140,7 @@ struct KeyboardActions {
     }
 
     func speak() {
-        router.showSpeak = true
+        router.speak()
     }
 
     func search() {

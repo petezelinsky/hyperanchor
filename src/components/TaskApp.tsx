@@ -7,6 +7,7 @@ import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib
 import type { AppUser, Goal, GoalStep, SizeBy, Task, TaskDraft, Usage } from "@/lib/types";
 import { minutesToSize } from "@/lib/sizes";
 import { initLang, m, tr, trn } from "@/lib/i18n";
+import { AiConsentProvider, useAiGate } from "./AiConsent";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
 import { DayView, type Focus, type Welcome } from "./DayView";
@@ -101,7 +102,16 @@ const PERIOD_WORDS = {
 // The language kept on this device, read before anything is drawn (the app is drawn in the browser only).
 initLang();
 
-export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
+/** The app, inside the person's consent to the AI (AiConsent.tsx): nothing goes to Claude or OpenAI until they allow it. */
+export function TaskApp(props: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
+  return (
+    <AiConsentProvider account={props.account} offered={props.voice}>
+      <TaskAppBody {...props} />
+    </AiConsentProvider>
+  );
+}
+
+function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
   // Everything below is drawn again when the language changes.
   const lang = useLang();
   const todayKey = useTodayKey();
@@ -214,8 +224,11 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
 
   const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving, waiting, trouble, loads, covers } =
     useTasks(account, notify);
-  // Claude guesses how big tasks are (where the server can, unless the person turned it off in Settings): a new one as
-  // it is written, and the ones on the page that have no size yet, in the background.
+  // The AI features work only once the person has allowed them (AiConsent.tsx); the server has to offer them too (`voice`).
+  const aiGate = useAiGate();
+  const ai = aiGate.allowed;
+  // Claude guesses how big tasks are (where the AI is allowed, unless the person turned guesses off in Settings): a new
+  // one as it is written, and the ones on the page that have no size yet, in the background.
   const [guessesOn, setGuessesOn] = useState(true);
   useEffect(() => {
     const read = () => setGuessesOn(readSizeGuesses());
@@ -223,11 +236,11 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
     window.addEventListener("hyperanchor:size-guesses", read);
     return () => window.removeEventListener("hyperanchor:size-guesses", read);
   }, []);
-  const sizing = voice && guessesOn;
+  const sizing = ai && guessesOn;
   useSizeGuesses({ on: sizing, tasks, todayKey, waitingIds, sized });
   // Goals, and the steps the AI suggests for them. Read once the app opens: tasks name their goal, and Today offers the
-  // week's steps. (Planning needs the server's AI, like speaking tasks.)
-  const goalStore = useGoals(account, notify, { ai: voice, todayKey, weekStart, onLinked: linked, tasksMark: mark, stepsTaken, onGone: untie });
+  // week's steps. (Planning needs the AI, allowed, like speaking tasks.)
+  const goalStore = useGoals(account, notify, { ai, todayKey, weekStart, onLinked: linked, tasksMark: mark, stepsTaken, onGone: untie });
   // A goal asked for by name (on a task): the Goals page brings its card to the front.
   const [goalFocus, setGoalFocus] = useState<string | null>(null);
 
@@ -733,8 +746,9 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
     primeAudio();
     setSpeaking(true);
   }, [actions]);
-  // Offered only where the server can do the sorting (it has an Anthropic key).
-  const speak = voice ? openVoice : undefined;
+  // Offered only where the server can do the sorting (it has an Anthropic key); until the AI is allowed, it asks first.
+  const speakNow = useCallback(() => (ai ? openVoice() : aiGate.ask(openVoice)), [ai, aiGate, openVoice]);
+  const speak = voice ? speakNow : undefined;
   // What the spoken language is guessed from: the latest task titles (gathered only while someone needs them).
   const wantsSample = speaking || !!sheet;
   const sample = useMemo(
@@ -1386,6 +1400,8 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
           weekStart={weekStart}
           onWeekStart={changeWeekStart}
           voice={voice}
+          ai={ai}
+          onAi={(on) => (on ? aiGate.ask() : aiGate.decline())}
           transcribe={transcribe}
           sample={sample}
           onClose={() => setSheet(null)}

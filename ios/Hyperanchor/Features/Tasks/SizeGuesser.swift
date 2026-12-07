@@ -5,7 +5,8 @@ import SwiftUI
 /// from memory. The guess shows at the end of the field; one made for words since changed shows faintly until the new
 /// one comes. The person's pick wins and stays, and nothing is asked after it. The new task takes the pick, or a guess
 /// made for its very words; otherwise it is sized in the background (`SizeGuessing`). Nothing is asked where Claude may
-/// not guess (turned off in Settings, or a server without the key) or while the server has said to wait (`SizeHold`).
+/// not guess (the AI not allowed, size guesses turned off in Settings, or a server without the key) or while the server
+/// has said to wait (`SizeHold`).
 @MainActor
 @Observable
 final class SizeGuesser {
@@ -165,8 +166,8 @@ final class SizeGuesser {
 }
 
 extension View {
-    /// Where a task is written: Claude's size guesses ask the signed-in account's server, where the person wants them
-    /// (Settings) and the server can make them (it has the key speaking uses, as the web asks).
+    /// Where a task is written: Claude's size guesses ask the signed-in account's server, where the person allowed the AI
+    /// and wants them (Settings) and the server can make them (it has the key speaking uses, as the web asks).
     func sizeGuesses() -> some View { modifier(SizeGuesses()) }
 }
 
@@ -177,7 +178,7 @@ private struct SizeGuesses: ViewModifier {
         content.task(id: model.session.accountID) {
             let backend = model.session.backend
             let prefs = model.prefs
-            SizeGuesser.shared.use(account: model.session.accountID, sizing: { prefs.sizeGuesses && AIOffer.shared.voice == true }) {
+            SizeGuesser.shared.use(account: model.session.accountID, sizing: { prefs.sizeGuesses && AIOffer.shared.voice == true && AIConsent.shared.granted }) {
                 try await backend.guessSize(title: $0)
             }
         }
