@@ -9,7 +9,8 @@ struct GoalDetails: View {
     let focus: FocusState<GoalSheetField?>.Binding
     /// iPhone: a taller field for the words.
     let phone: Bool
-    @State private var calendar = false
+    /// The month to pick the day from is open.
+    @Binding var calendar: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

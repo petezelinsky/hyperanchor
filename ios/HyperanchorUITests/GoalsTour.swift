@@ -65,18 +65,40 @@ final class GoalsTour: XCTestCase {
         snap("51 Eight goals, another")
     }
 
-    /// A goal open, from a hardware keyboard: Esc closes it, ⌘↵ saves it.
+    /// A hardware keyboard, the keys of the web's Goals: ← → go through the cards, Space (or ↵) opens a goal, ↓ what was
+    /// done, N a new goal; the app's own keys stand aside while a goal is open. (Return and Esc sent from a test never
+    /// reach the app as key presses, so ↵, Esc and ⌘↵ aren't checked here.)
     func testKeys() {
         appearance = "light"
         launch()
-        open(run)
-        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        let first = middle
+        app.typeKey(XCUIKeyboardKey.rightArrow, modifierFlags: [])
         sleep(1)
-        XCTAssertFalse(app.buttons["goal.close"].exists, "Esc closes the goal")
-        open(run)
-        app.typeKey(XCUIKeyboardKey.return, modifierFlags: .command)
+        XCTAssertNotEqual(middle, first, "→ brings the next card")
+        snap("70 Keys, next card")
+        app.typeKey(XCUIKeyboardKey.leftArrow, modifierFlags: [])
         sleep(1)
-        XCTAssertFalse(app.buttons["goal.save"].exists, "⌘↵ saves the goal")
+        XCTAssertEqual(middle, first, "← brings the card before")
+        app.typeKey(XCUIKeyboardKey.space, modifierFlags: [])
+        XCTAssertTrue(app.buttons["goal.close"].waitForExistence(timeout: 3), "Space opens the goal")
+        XCTAssertTrue(app.staticTexts[first].exists, "the goal in front")
+        sleep(1)
+        snap("71 Keys, goal open")
+        app.typeKey("d", modifierFlags: [])
+        sleep(1)
+        XCTAssertTrue(app.buttons["goal.close"].exists, "D doesn't take the page away from a goal open")
+        app.buttons["goal.close"].firstMatch.tap()
+        sleep(1)
+        app.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: [])
+        XCTAssertTrue(app.buttons["goal.close"].waitForExistence(timeout: 3), "↓ opens what was done")
+        sleep(1)
+        snap("72 Keys, what was done")
+        app.buttons["goal.close"].firstMatch.tap()
+        sleep(1)
+        app.typeKey("n", modifierFlags: [])
+        XCTAssertTrue(app.navigationBars["New goal"].waitForExistence(timeout: 3), "N writes a new goal")
+        sleep(1)
+        snap("73 Keys, new goal")
     }
 
     /// iPad on its side: the cards spread out wide.
@@ -216,6 +238,14 @@ final class GoalsTour: XCTestCase {
     /// iPad's spread: the cards behind the one in front are smaller. (Many cards on a narrow iPad lie side by side.)
     private var spread: Bool {
         pad && app.buttons.matching(NSPredicate(format: "identifier IN %@", ["goals.card", "goals.new"])).allElementsBoundByIndex.contains { !inFront($0) }
+    }
+
+    /// The card in front (iPad's spread) or in the middle of the screen (side by side).
+    private var middle: String {
+        let cards = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["goals.card", "goals.new"])).allElementsBoundByIndex
+        if spread { return cards.first(where: inFront)?.label ?? "" }
+        let mid = app.windows.firstMatch.frame.midX
+        return cards.min { abs($0.frame.midX - mid) < abs($1.frame.midX - mid) }?.label ?? ""
     }
 
     private func show(_ card: XCUIElement, _ title: String) {

@@ -12,9 +12,9 @@ struct GoalsScreen: View {
     @Environment(TaskStore.self) private var tasks
     @Environment(TodayClock.self) private var clock
     @Environment(Router.self) private var router
+    @Environment(AppModel.self) private var model
     @Environment(Preferences.self) private var prefs
     @Environment(\.narrowWindow) private var narrow
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var zoom
 
@@ -126,6 +126,7 @@ struct GoalsScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { if goals.ready { keys } }
         .background(.surface)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .sheet(item: $opened, onDismiss: {
@@ -141,6 +142,9 @@ struct GoalsScreen: View {
         .sensoryFeedback(.success, trigger: reachedCount)
         .onChange(of: router.goalFocus, initial: true) { _, _ in takeFocus() }
         .onChange(of: goals.ready) { _, _ in takeFocus() }
+        // A goal open: the app's plain keys stand aside (the goal's own are Esc and ⌘↵).
+        .onChange(of: opened != nil) { _, open in router.goalOpen = open }
+        .onDisappear { router.goalOpen = false }
     }
 
     /// The goals couldn't be read and none are kept here yet.
@@ -203,6 +207,25 @@ struct GoalsScreen: View {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
         }
+    }
+
+    /// A keyboard (`GoalKeys`): ← → go through the cards, ↵ or Space opens the one in front, ↓ what was done with it, N a
+    /// new goal. Not while a goal is open, something else covers the page or a field is being typed in.
+    private var keys: some View {
+        GoalKeys(keys: [.left, .right, .enter, .space, .down, .new],
+                 active: opened == nil && model.keyboard.onPage && !TypingWatch.shared.active) { key in
+            let items = self.items
+            let at = index(of: front, in: items)
+            switch key {
+            case .left: bring(at - 1, items)
+            case .right: bring(at + 1, items)
+            case .down: if items[at].goal != nil { open(items[at], toDone: true) }
+            case .new: if let new = items.last { open(new) }
+            default: open(items[at])
+            }
+        }
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
     }
 
     // MARK: iPad: the deck
@@ -354,7 +377,7 @@ struct GoalsScreen: View {
                         .frame(height: 70)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(GoalWeeksPress(won: won, dark: scheme == .dark))
+                .buttonStyle(GoalWeeksPress(won: won))
                 .padding(.leading, 18)
                 .padding(.trailing, 16)
                 .padding(.bottom, 19)
@@ -376,7 +399,8 @@ struct GoalsScreen: View {
         .transition(item.goal == nil
             ? .asymmetric(insertion: .opacity.animation(.easeOut(duration: Tokens.Motion.move)), removal: .identity)
             : .asymmetric(insertion: .opacity.animation(.easeOut(duration: Tokens.Motion.move)),
-                          removal: AnyTransition.opacity.combined(with: .offset(y: 16)).combined(with: .scale(scale: 0.95)).animation(Motion.in(0.3))))
+                          removal: reduceMotion ? AnyTransition.opacity.animation(Motion.reduced)
+                              : AnyTransition.opacity.combined(with: .offset(y: 16)).combined(with: .scale(scale: 0.95)).animation(Motion.in(0.3))))
     }
 
     // MARK: Opening and closing
@@ -471,13 +495,13 @@ private struct GoalCardPress: ButtonStyle {
 /// A card's weeks pressed: a soft tint behind them.
 private struct GoalWeeksPress: ButtonStyle {
     let won: Bool
-    let dark: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {
                 RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous)
-                    .fill((won != dark ? Color.white : Color.black).opacity(configuration.isPressed ? 0.07 : 0))
+                    .fill(won ? Tokens.materialSoft.color : Color.surface3)
+                    .opacity(configuration.isPressed ? 1 : 0)
             }
             .animation(.easeOut(duration: Tokens.Motion.fast), value: configuration.isPressed)
     }

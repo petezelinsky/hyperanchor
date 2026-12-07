@@ -58,14 +58,19 @@ struct GoalSheet: View {
     @Environment(GoalStore.self) private var goals
     @Environment(TaskStore.self) private var tasks
     @Environment(TodayClock.self) private var clock
+    @Environment(Toaster.self) private var toaster
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft: GoalDraft
     @State private var askDelete = false
+    /// The month to pick the day from is open.
+    @State private var picking = false
     /// The sheet's width: iPad lays the goal out in two columns when there is room.
     @State private var width: CGFloat = 1000
     @FocusState private var focus: GoalSheetField?
+    /// The room a toast takes at the bottom of the page: its height and the 20 points under it.
+    @ScaledMetric(relativeTo: .footnote) private var toastRoom: CGFloat = 76
 
     init(goal: Goal?, toDone: Bool, onEnd: @escaping (End) -> Void) {
         goalId = goal?.id
@@ -93,6 +98,9 @@ struct GoalSheet: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 }
                 .scrollDismissesKeyboard(.interactively)
+                // While a toast shows, the end of the page (the step being written, Open Tasks) scrolls up above it.
+                .safeAreaPadding(.bottom, toaster.current == nil ? 0 : toastRoom)
+                .animation(Motion.choose(Motion.settle, reduceMotion: reduceMotion), value: toaster.current == nil)
                 .task {
                     guard toDone else { return }
                     try? await Task.sleep(for: .milliseconds(80))
@@ -106,9 +114,20 @@ struct GoalSheet: View {
                 .onChange(of: progress.open.count) { _, _ in
                     if focus == .step { reveal(proxy, after: .zero) }
                 }
+                .onChange(of: toaster.current?.id) { _, toast in
+                    if toast != nil, focus == .step { reveal(proxy, after: .milliseconds(50)) }
+                }
             }
             // Toasts (a step taken, with Undo) float above the foot, and above the keyboard while it is up.
             .toastHost()
+            // Esc and ⌘↵ while nothing is being typed (while it is, Close and Save answer them themselves).
+            .background {
+                GoalKeys(keys: [.escape, .save], active: focus == nil && !askDelete && !picking) { key in
+                    if key == .escape { onEnd(.closed) } else { saveNow() }
+                }
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+            }
             .background(.surface)
             .safeAreaInset(edge: .bottom, spacing: 0) { foot }
             .navigationTitle(goal == nil ? "New goal" : "Goal")
@@ -147,7 +166,7 @@ struct GoalSheet: View {
                     .padding(.top, 24)
                     .padding(.bottom, 8)
             }
-            GoalDetails(draft: $draft, today: today, focus: $focus, phone: narrow)
+            GoalDetails(draft: $draft, today: today, focus: $focus, phone: narrow, calendar: $picking)
                 .padding(EdgeInsets(top: 8, leading: 20, bottom: 24, trailing: 20))
             if let goal {
                 section { done(goal) }
@@ -163,7 +182,7 @@ struct GoalSheet: View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 28) {
                 GoalCardShell(won: won) { face(.cover) }
-                GoalDetails(draft: $draft, today: today, focus: $focus, phone: false)
+                GoalDetails(draft: $draft, today: today, focus: $focus, phone: false, calendar: $picking)
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -215,8 +234,8 @@ struct GoalSheet: View {
         )
     }
 
-    /// Brings the notes or the step being written wholly into view, moving the page no more than it takes. `wait`: for
-    /// the keyboard to have taken its room.
+    /// Brings the notes or the step being written wholly into view (above the keyboard, the foot and a toast), moving the
+    /// page no more than it takes. `wait`: for the keyboard or the toast to have taken its room.
     private func reveal(_ proxy: ScrollViewProxy, after wait: Duration) {
         Task {
             if wait > .zero { try? await Task.sleep(for: wait) }
@@ -302,14 +321,20 @@ struct GoalSheet: View {
     }
 
     private var save: some View {
-        Button("Save") {
-            guard let saved = keep() else { return }
-            onEnd(.saved(saved, isNew: goalId == nil))
+        Button("Save", action: saveNow)
+            .buttonStyle(PrimaryButtonStyle(height: 44, fill: false))
+            .disabled(draft.cleanTitle.isEmpty)
+            .keyboardShortcut(.return, modifiers: .command)
+            .accessibilityIdentifier("goal.save")
+    }
+
+    /// Save (and ⌘↵): keeps the goal and closes the sheet. Without a title, the title is where to write first.
+    private func saveNow() {
+        guard let saved = keep() else {
+            focus = .title
+            return
         }
-        .buttonStyle(PrimaryButtonStyle(height: 44, fill: false))
-        .disabled(draft.cleanTitle.isEmpty)
-        .keyboardShortcut(.return, modifiers: .command)
-        .accessibilityIdentifier("goal.save")
+        onEnd(.saved(saved, isNew: goalId == nil))
     }
 
     /// Keeps what was written: the changes to a goal, or a new goal. Returns the goal.

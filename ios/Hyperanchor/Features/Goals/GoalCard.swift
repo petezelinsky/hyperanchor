@@ -97,9 +97,8 @@ struct GoalInks: Equatable {
 
     static func of(won: Bool, dark: Bool) -> GoalInks {
         guard won else { return GoalInks(ink: .ink, ink2: .ink2, ink3: .ink3, well: dark ? .line2 : .line) }
-        return dark
-            ? GoalInks(ink: Color(white: 0.067), ink2: .black.opacity(0.66), ink3: .black.opacity(0.42), well: .black.opacity(0.16))
-            : GoalInks(ink: .white, ink2: .white.opacity(0.74), ink3: .white.opacity(0.5), well: .white.opacity(0.2))
+        return GoalInks(ink: Tokens.materialInk.color, ink2: Tokens.materialInk2.color, ink3: Tokens.materialInk3.color,
+                        well: Tokens.materialWell.color)
     }
 }
 
@@ -125,7 +124,7 @@ struct GoalCardShell<Content: View>: View {
                 if won { GoalMaterial() } else { Color.elevated }
             }
             .clipShape(shape)
-            .elevation(shadow ? (won ? GoalMaterial.shadow : Tokens.Shadow.float) : GoalMaterial.none, in: shape)
+            .elevation(shadow ? (won ? Tokens.Shadow.material : Tokens.Shadow.float) : GoalMaterial.none, in: shape)
     }
 }
 
@@ -419,29 +418,14 @@ enum GoalFills {
 /// The black material of a goal reached: a dark gradient, a soft light from the top right corner, and grain you can
 /// barely see. In dark mode it turns over: light gray, lit the same way.
 struct GoalMaterial: View {
-    @Environment(\.colorScheme) private var scheme
-
-    /// Its shadow: deeper than a card's, as it is heavier.
-    static let shadow = ThemeShadow(
-        light: [
-            ShadowLayer(x: 0, y: 0, blur: 0, spread: 1, color: RGBA(hex: 0x000000, opacity: 0.05)),
-            ShadowLayer(x: 0, y: 26, blur: 50, spread: -18, color: RGBA(hex: 0x000000, opacity: 0.5)),
-            ShadowLayer(x: 0, y: 8, blur: 18, spread: -10, color: RGBA(hex: 0x000000, opacity: 0.3)),
-        ],
-        dark: [
-            ShadowLayer(x: 0, y: 26, blur: 50, spread: -18, color: RGBA(hex: 0x000000, opacity: 0.8)),
-        ]
-    )
     static let none = ThemeShadow(light: [], dark: [])
 
     var body: some View {
-        let dark = scheme == .dark
-        let base = dark
-            ? Gradient(stops: [.init(color: Color(white: 0.925), location: 0), .init(color: Color(white: 0.882), location: 0.6), .init(color: Color(white: 0.839), location: 1)])
-            : Gradient(stops: [.init(color: Color(white: 0.11), location: 0), .init(color: Color(white: 0.063), location: 0.6), .init(color: Color(white: 0.043), location: 1)])
-        let light = dark
-            ? Gradient(stops: [.init(color: .white.opacity(0.95), location: 0), .init(color: .white.opacity(0.4), location: 0.3), .init(color: .white.opacity(0), location: 0.66)])
-            : Gradient(stops: [.init(color: .white.opacity(0.32), location: 0), .init(color: .white.opacity(0.15), location: 0.26), .init(color: .white.opacity(0), location: 0.66)])
+        let base = Gradient(stops: [.init(color: Tokens.materialTop.color, location: 0), .init(color: Tokens.material.color, location: 0.6),
+                                    .init(color: Tokens.materialBottom.color, location: 1)])
+        let lightColor = Tokens.materialLight.color
+        let light = Gradient(stops: [.init(color: lightColor, location: 0), .init(color: lightColor.opacity(0.47), location: 0.26),
+                                     .init(color: lightColor.opacity(0), location: 0.66)])
         let grain = GoalGrain.tile
         Canvas { ctx, size in
             let rect = CGRect(origin: .zero, size: size)
