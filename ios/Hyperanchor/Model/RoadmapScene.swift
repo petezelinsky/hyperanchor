@@ -159,7 +159,6 @@ struct RoadmapScene: Sendable {
 
     init() {}
 
-    // swiftlint:disable:next function_body_length cyclomatic_complexity
     init(_ i: Input) {
         let W = i.world, VW = i.width, VH = i.height, z = i.view.z, ts = i.textScale
         let T0 = Double(W.T0), END = Double(W.END), NOW = W.NOW

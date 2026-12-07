@@ -1,260 +1,299 @@
 import Foundation
 import os
 
-/// The Roadmap's days as one road (`M10.build` in the redesign's Roadmap board). Ahead of you: a strand for each goal
-/// with a date, nearest first; each leaves in turn for its goal, the last is straight ahead. Behind you: the road you
-/// walked, as wide as the effort of what got done there (every task has a size, XS to XXL). Built off the main thread
-/// from what the stores hold, then only read.
+/// The Roadmap's model (`buildWorld` in src/components/roadmap/world.ts): your days as one road. Ahead it runs up from
+/// where you stand, a strand for every goal, and each strand leaves for its goal in turn. Behind you is what the days
+/// took: the road is as wide as the effort of what got done there (a task's size, XS to XXL; a task nobody sized counts
+/// as S). Built off the main thread from what the stores hold, then only read.
 ///
-/// Days are day numbers (`DayKey.ordinal`, days since 1970, the board's `dn`); a moment inside a day is a fraction of
-/// one (`nowT`, where you stand inside today).
+/// Days are day numbers (`DayKey.ordinal`, days since 1970), so a moment can be a fraction of one: 20.5 is the middle of
+/// day 20 (`nowT`, where you stand inside today).
 struct RoadmapWorld: Sendable {
-    /// A task on the road (the board's item: `k` is its kind).
+    /// What became of a task: done; still open today; left open on a day behind you; planned for a day ahead.
     struct Item: Sendable, Hashable {
-        enum Kind: Sendable, Hashable {
-            /// Done (on any day).
-            case done
-            /// Today, not done yet.
-            case open
-            /// Before today, never done.
-            case left
-            /// After today, still to do.
-            case plan
-        }
+        enum Kind: Sendable, Hashable { case done, open, left, plan }
 
         var id: String
         var title: String
+        /// The goal it leads to, when that goal is known.
         var goal: String?
         var kind: Kind
+        /// The size somebody gave it; nil when nobody did.
+        var size: TaskSize?
+        /// Its effort: its size, 0 (XS) to 5 (XXL); a task nobody sized counts as S (1).
+        var e: Int
         /// Its day.
         var n: Int
-        /// How much it weighs on the road: 1 for XS–S, 2 for M–L, 3 for XL–XXL (an unsized task counts as an M).
-        var weight: Int
-        /// What it adds to the road's width when done: its size, 0…5 (an unsized task counts as an M).
-        var effort: Int
-        /// The size somebody gave it; nil when nobody did (it shows no tag and adds nothing to "effort N").
-        var size: TaskSize?
     }
 
-    /// A day and what is on it (the board's `days[n]`).
+    /// A day and what it held.
     struct Day: Sendable {
         var n: Int
         var list: [Item] = []
         var done = 0, open = 0, left = 0, plan = 0
-        /// The effort of what got done: the road's width (`E`).
-        var effort = 0
-        /// The sizes of what got done that has a size: the "effort N" a stretch says.
-        var sized = 0
+        /// The effort of what got done (`E`): the road's width there.
+        var E = 0
     }
 
-    /// A goal ahead, with a date: its strand, and where its ring stands (`tip`).
+    /// A goal ahead: its strand ends at `tip`, the end of its due day (or a little ahead of you, when that has passed).
     struct Strand: Sendable, Hashable {
         var goal: String
         var name: String
-        var due: Int
         var tip: Double
-        /// "Apr 30 · 144 days"
+        /// Its due day; nil for "no rush".
+        var due: Int?
+        /// "Apr 30 · 144 days", "Dec 1 · Overdue", "No rush"
         var sub: String
+        var late: Bool
     }
 
-    /// A goal reached: a disc on the road behind you.
+    /// A goal reached: a disc on the road behind you, at the day it was reached.
     struct Reached: Sendable, Hashable {
         var goal: String
         var name: String
-        var day: Int
         var tip: Double
         /// "Reached Nov 28"
         var sub: String
     }
 
-    /// A month of the ruler.
-    struct Month: Sendable, Hashable {
-        /// Its first day, and the next month's.
-        var t: Int, b: Int
-        var name: String
-        var m: Int, y: Int
-        var jan: Bool
-        /// Today is in it.
-        var cur: Bool
+    /// The next thing to do that leads to a goal: a task, or else a step the AI suggested.
+    enum Next: Sendable, Hashable {
+        case task(Item)
+        case step(GoalStep, n: Int)
+
+        /// The goal it leads to.
+        var goal: String? {
+            switch self {
+            case .task(let t): t.goal
+            case .step(let s, _): s.goalId
+            }
+        }
+
+        /// The task or the step, by its id.
+        var id: String {
+            switch self {
+            case .task(let t): t.id
+            case .step(let s, _): s.id
+            }
+        }
     }
 
-    /// A goal as the panel tells it.
-    struct GoalInfo: Sendable, Hashable {
-        var id: String
-        var title: String
-        var notes: String
-        var due: Int?
-        var reached: Int?
-        /// Steps done before the first day the goal's steps are counted from (`Goal.doneBefore`), when the server says.
-        var doneBefore: Int?
-    }
-
-    /// A stretch in numbers (`stats`).
+    /// A stretch in numbers.
     struct Stats: Sendable, Hashable {
         var done = 0, open = 0, left = 0, plan = 0
-        /// The sizes of what got done ("effort N").
-        var effort = 0
+        /// The effort of what got done.
+        var eff = 0
     }
 
-    /// The effort of the days behind you, spread along the road (`spread`): a value for each day from the start to today,
-    /// and the effort that fills the road (a hard stretch of this person's own year).
+    /// A goal's steps: done, and still to do (open today or planned).
+    struct Count: Sendable, Hashable {
+        var done = 0, todo = 0
+    }
+
+    /// The effort of the days behind you, spread along the road: a value for each day from the start to today, and the
+    /// effort that fills the road (a hard stretch of this person's own year).
     struct Spread: Sendable {
         var e: [Double]
         var ref: Double
     }
 
-    /// The first day of the road; today; the day after the last goal; past it, four weeks more.
+    /// What the road is built from.
+    struct Source: Sendable {
+        var today: DayKey
+        /// Every task loaded (the page loads a year back and a year ahead).
+        var tasks: [TaskItem]
+        /// Every goal, oldest first (the reached ones too).
+        var goals: [Goal]
+        /// The steps the AI suggested for goals this week (on offer, not yet tasks).
+        var steps: [GoalStep] = []
+    }
+
+    /// The first day of the road; today; the day after the last goal (`last`); past it, four weeks more (`END`).
     let T0: Int, NOW: Int, last: Int, END: Int
     /// Where you stand inside today: what is done lies behind you, what is left ahead.
     let nowT: Double
-    /// The road doesn't begin here: there is more behind it than the map was given (more than a year), so it fades out
-    /// instead of saying where it started.
-    let truncated: Bool
     /// T0..<END, by `n - T0`.
     let days: [Day]
-    /// The goals ahead with a date, nearest first.
+    /// The goals ahead, nearest first: the dated ones by their date, then the ones with no date.
     let strands: [Strand]
     /// The goals reached, latest first.
     let reached: [Reached]
-    let months: [Month]
-    let goals: [String: GoalInfo]
-    /// The day the goals' steps are counted from (`GoalMath.from`): steps done before it are in `doneBefore`.
-    let stepsFrom: Int
+    let goals: [String: Goal]
+    let next: Next?
+    /// The nearest goal with a date still ahead.
+    let dest: Strand?
+    private let counts: [String: Count]
     let spreads: SpreadCache
 
     // MARK: Building
 
-    /// What the Roadmap is drawn from.
-    struct Source: Sendable {
-        var today: DayKey
-        /// The tasks loaded, any days (those outside the road are left out).
-        var tasks: [TaskItem]
-        var goals: [Goal]
-        /// A day's tasks in the order the person keeps them (Settings → Task order).
-        var sort: TaskSort = .manual
-        /// How far back the road goes at most.
-        var horizon = 365
-        /// The person has tasks from before the horizon: the road is longer than the map shows.
-        var older = false
-    }
-
     init(_ source: Source) {
-        let NOW = source.today.ordinal
-        let horizon = NOW - source.horizon
-        var byDay: [Int: [TaskItem]] = [:]
-        var first = Int.max
-        for t in source.tasks where t.date.ordinal >= horizon {
-            byDay[t.date.ordinal, default: []].append(t)
-            first = min(first, t.date.ordinal)
-        }
-        for g in source.goals {
-            let made = g.createdDay.ordinal
-            if made >= horizon && made <= NOW { first = min(first, made) }
-            if let r = g.reachedDay?.ordinal, r >= horizon, r <= NOW { first = min(first, r) }
-        }
-        let T0 = first == Int.max ? NOW : min(first, NOW)
-        let truncated = source.older || (first != Int.max && first - horizon < 7)
-        let goals = source.goals.map { g in
-            (goal: g, info: GoalInfo(id: g.id, title: g.title, notes: g.notes, due: g.due?.ordinal, reached: g.reachedDay?.ordinal, doneBefore: g.doneBefore))
-        }
-        var tasksByDay: [Int: [TaskItem]] = [:]
-        for (n, list) in byDay {
-            let manualAsAdded = source.sort.key == .manual && !list.contains { $0.position != nil }
-            // The store keeps each day in creation order already, which is the manual order until something is moved.
-            tasksByDay[n] = manualAsAdded ? list.sorted(by: TaskSorting.addedBefore) : TaskSorting.sorted(list, by: source.sort)
-        }
-        self.init(today: NOW, start: T0, truncated: truncated, tasks: tasksByDay, goals: goals.map { $0.info },
-                  goalOrder: goals.map { ($0.goal.createdAt, $0.goal.id) }, stepsFrom: GoalMath.from(today: source.today).ordinal)
-    }
+        let today = source.today
+        let NOW = today.ordinal
+        var byId: [String: Goal] = [:]
+        for g in source.goals where byId[g.id] == nil { byId[g.id] = g }
+        let open = source.goals.filter { !$0.reached }
 
-    /// `tasks`: each day's tasks in the order the person keeps them. `goalOrder`: what decides between goals due the same
-    /// day (when they were written down), in the order of `goals`.
-    init(today NOW: Int, start T0: Int, truncated: Bool = false, tasks: [Int: [TaskItem]], goals: [GoalInfo],
-         goalOrder: [(String, String)]? = nil, stepsFrom: Int? = nil) {
-        let order = goalOrder ?? goals.map { ("", $0.id) }
-        let ranked = zip(goals, order).map { $0 }
-        let ahead = ranked.filter { $0.0.reached == nil && ($0.0.due ?? Int.min) >= NOW }
-            .sorted { a, b in a.0.due! != b.0.due! ? a.0.due! < b.0.due! : a.1 < b.1 }
-            .map(\.0)
-        let last = ahead.last.map { $0.due! + 1 } ?? NOW + 60
+        // ── the tasks, day by day
+        var at: [Int: [TaskItem]] = [:]
+        var first = NOW
+        for t in source.tasks {
+            let n = t.date.ordinal
+            at[n, default: []].append(t)
+            first = min(first, n)
+        }
+
+        // ── the goals you reached: on the road behind you, at their day, the latest first
+        let reachedGoals = source.goals.enumerated()
+            .filter { $0.element.reached }
+            .sorted { a, b in a.element.reachedAt! != b.element.reachedAt! ? a.element.reachedAt! > b.element.reachedAt! : a.offset < b.offset }
+            .map(\.element)
+        for g in reachedGoals { if let d = g.reachedDay?.ordinal { first = min(first, d) } }
+        // The road starts with the first thing on it, at most two years back.
+        let T0 = min(max(first, NOW - 730), NOW)
+
+        // ── where you stand inside today: what is done lies behind you, what is left ahead, and both need room
+        let todayTasks = at[NOW] ?? []
+        let tDone = todayTasks.count { $0.done }
+        let tOpen = todayTasks.count - tDone
+        let nowT = Double(NOW) + Self.clamp((11 * Double(tDone) + 19) / (11 * Double(tDone + tOpen) + 38), 0.1, 0.9)
+
+        // ── the goals ahead, nearest first. A goal whose day has passed stands just ahead of you; one with no date ("no
+        //    rush") after the dated ones, two weeks apart, straight ahead at the end.
+        let dated = open.enumerated().filter { $0.element.due != nil }.sorted { a, b in
+            let x = a.element, y = b.element
+            if x.due! != y.due! { return x.due! < y.due! }
+            return x.createdAt != y.createdAt ? x.createdAt < y.createdAt : a.offset < b.offset
+        }.map(\.element)
+        let free = open.enumerated().filter { $0.element.due == nil }.sorted { a, b in
+            a.element.createdAt != b.element.createdAt ? a.element.createdAt < b.element.createdAt : a.offset < b.offset
+        }.map(\.element)
+        var strands: [Strand] = []
+        var prev = nowT + 1.5
+        for g in dated {
+            let due = g.due!.ordinal
+            let tip = max(Double(due + 1), nowT + 2, prev + 0.5)
+            let left = due - NOW
+            let when = left > 0 ? Dates.plural(left, "day") : left == 0 ? "Today" : "Overdue"
+            strands.append(Strand(goal: g.id, name: g.title, tip: tip, due: due, sub: RoadmapWords.dueShort(g, today: today) + " · " + when,
+                                  late: left < 0))
+            prev = tip
+        }
+        var far = max(prev, nowT + 21)
+        for g in free {
+            far += 14
+            strands.append(Strand(goal: g.id, name: g.title, tip: far, due: nil, sub: "No rush", late: false))
+        }
+        let reached = reachedGoals.compactMap { g -> Reached? in
+            guard let d = g.reachedDay?.ordinal, let at = g.reachedAt else { return nil }
+            return Reached(goal: g.id, name: g.title, tip: min(Double(d + 1), nowT), sub: "Reached " + RoadmapWords.reachedOn(at, today: today))
+        }
+        let last = strands.last.map { Int($0.tip.rounded(.up)) } ?? NOW + 60
         let END = last + 28
-        self.T0 = T0
-        self.NOW = NOW
-        self.last = last
-        self.END = END
-        self.truncated = truncated
-        self.stepsFrom = stepsFrom ?? NOW
-        self.goals = Dictionary(goals.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
-        // ── days. Done first; today, what leads to a goal comes before the rest; before today what was never done is
-        //    left open, after today it is planned.
+        // ── the days from the start to the end, each with what it held, in the person's own order
         var days: [Day] = []
-        days.reserveCapacity(max(0, END - T0))
-        for n in T0..<max(T0, END) {
+        days.reserveCapacity(END - T0)
+        for n in T0..<END {
             var d = Day(n: n)
-            let list = tasks[n] ?? []
-            func item(_ t: TaskItem, _ kind: Item.Kind) -> Item {
-                let size = t.size ?? .m
-                return Item(id: t.id, title: t.title, goal: t.goalId, kind: kind, n: n, weight: size.weight, effort: size.effort, size: t.size)
-            }
-            var items = list.filter(\.done).map { item($0, .done) }
-            let open = list.filter { !$0.done }
-            if n == NOW {
-                items += open.filter { $0.goalId != nil }.map { item($0, .open) } + open.filter { $0.goalId == nil }.map { item($0, .open) }
-            } else {
-                items += open.map { item($0, n < NOW ? .left : .plan) }
-            }
-            for t in items {
-                switch t.kind {
+            for t in Self.inOrder(at[n] ?? []) {
+                let kind: Item.Kind = t.done ? .done : n > NOW ? .plan : n == NOW ? .open : .left
+                let goal = t.goalId.flatMap { byId[$0] == nil ? nil : $0 }
+                let e = t.size?.rawValue ?? 1
+                d.list.append(Item(id: t.id, title: t.title, goal: goal, kind: kind, size: t.size, e: e, n: n))
+                switch kind {
                 case .done:
                     d.done += 1
-                    d.effort += t.effort
-                    d.sized += t.size?.effort ?? 0
+                    d.E += e
                 case .open: d.open += 1
                 case .left: d.left += 1
                 case .plan: d.plan += 1
                 }
             }
-            d.list = items
             days.append(d)
         }
-        self.days = days
 
-        let td = NOW >= T0 && NOW < END ? days[NOW - T0] : Day(n: NOW)
-        let nowT = Double(NOW) + Self.clamp((11 * Double(td.done) + 19) / (11 * Double(td.done + td.open) + 38), 0.1, 0.9)
+        var counts: [String: Count] = [:]
+        for d in days {
+            for t in d.list {
+                guard let g = t.goal else { continue }
+                if t.kind == .done { counts[g, default: Count()].done += 1 } else if t.kind != .left { counts[g, default: Count()].todo += 1 }
+            }
+        }
+
+        // ── the next step: the nearest task ahead that leads to a goal still open; else the nearest step the AI suggested
+        let openIds = Set(open.map(\.id))
+        var next: Next?
+        search: for n in NOW..<END {
+            for t in days[n - T0].list where t.goal.map(openIds.contains) == true && (t.kind == .open || t.kind == .plan) {
+                next = .task(t)
+                break search
+            }
+        }
+        if next == nil {
+            let step = source.steps.enumerated()
+                .filter { $0.element.state == .new && openIds.contains($0.element.goalId) && $0.element.day.ordinal >= NOW }
+                .min { a, b in a.element.day != b.element.day ? a.element.day < b.element.day : a.offset < b.offset }?.element
+            if let step { next = .step(step, n: step.day.ordinal) }
+        }
+
+        self.T0 = T0
+        self.NOW = NOW
+        self.last = last
+        self.END = END
         self.nowT = nowT
-
-        // ── the goals ahead, nearest first, and the ones you reached
-        strands = ahead.map { g in
-            Strand(goal: g.id, name: g.title, due: g.due!, tip: max(Double(g.due! + 1), nowT + 2),
-                   sub: Dates.short(DayKey(ordinal: g.due!)) + " · " + Dates.plural(g.due! - NOW, "day"))
-        }
-        reached = goals.compactMap { g -> Reached? in
-            guard let r = g.reached, r >= T0, r <= NOW else { return nil }
-            return Reached(goal: g.id, name: g.title, day: r, tip: min(Double(r + 1), nowT), sub: "Reached " + Dates.short(DayKey(ordinal: r)))
-        }
-        .enumerated().sorted { $0.element.day != $1.element.day ? $0.element.day > $1.element.day : $0.offset < $1.offset }.map(\.element)
-
-        // ── the ruler's months, from well before the start to well after the end
-        var months: [Month] = []
-        var cursor = DayKey(ordinal: T0 - 70).startOfMonth
-        while cursor.ordinal < END + 240 {
-            let next = cursor.addingMonths(1)
-            months.append(Month(t: cursor.ordinal, b: next.ordinal, name: Dates.months[cursor.month - 1], m: cursor.month, y: cursor.year,
-                                jan: cursor.month == 1, cur: cursor.ordinal <= NOW && next.ordinal > NOW))
-            cursor = next
-        }
-        self.months = months
+        self.days = days
+        self.strands = strands
+        self.reached = reached
+        self.goals = byId
+        self.next = next
+        self.dest = strands.first { $0.due.map { $0 > NOW } ?? false }
+        self.counts = counts
         spreads = SpreadCache()
         spreads.prepare(self)
     }
 
+    /// A day's tasks in the person's own order (`placeOf`): where each was moved to, or when it was written down.
+    private static func inOrder(_ list: [TaskItem]) -> [TaskItem] {
+        guard list.count > 1 else { return list }
+        return list.map { (place: place(of: $0), task: $0) }
+            .sorted { a, b in a.place != b.place ? a.place < b.place : TaskSorting.addedBefore(a.task, b.task) }
+            .map(\.task)
+    }
+
+    /// `TaskSorting.place(of:)`, read quickly from the server's own form of a moment ("2026-12-07T09:41:00.000Z"): a
+    /// year of tasks is read on every new road.
+    static func place(of task: TaskItem) -> Double {
+        if let p = task.position { return p }
+        return fastMilliseconds(task.createdAt) ?? TaskSorting.milliseconds(task.createdAt)
+    }
+
+    private static func fastMilliseconds(_ iso: String) -> Double? {
+        let u = Array(iso.utf8)
+        guard u.count == 20 || u.count == 24, u[4] == 45, u[7] == 45, u[10] == 84, u[13] == 58, u[16] == 58, u.last == 90 else { return nil }
+        func num(_ a: Int, _ b: Int) -> Int? {
+            var v = 0
+            for i in a..<b {
+                let c = Int(u[i]) - 48
+                guard c >= 0 && c <= 9 else { return nil }
+                v = v * 10 + c
+            }
+            return v
+        }
+        guard let y = num(0, 4), let mo = num(5, 7), let d = num(8, 10), let h = num(11, 13), let mi = num(14, 16), let s = num(17, 19),
+              (1...12).contains(mo), (1...31).contains(d) else { return nil }
+        var ms = 0
+        if u.count == 24 {
+            guard u[19] == 46, let f = num(20, 23) else { return nil }
+            ms = f
+        }
+        let day = DayKey(year: y, month: mo, day: d).ordinal
+        return Double(((day * 24 + h) * 60 + mi) * 60 + s) * 1000 + Double(ms)
+    }
+
     // MARK: Reading
 
-    func day(_ n: Int) -> Day? { n >= T0 && n < END ? days[n - T0] : nil }
-
-    /// The goals ahead of you, nearest first (`ahead`).
-    var ahead: [Strand] { strands }
+    func day(_ n: Int) -> Day { n >= T0 && n < END ? days[n - T0] : Day(n: n) }
 
     /// A stretch in numbers, from `a` up to (not including) `b`.
     func stats(_ a: Int, _ b: Int) -> Stats {
@@ -266,25 +305,15 @@ struct RoadmapWorld: Sendable {
             q.open += x.open
             q.left += x.left
             q.plan += x.plan
-            q.effort += x.sized
+            q.eff += x.E
             n += 1
         }
         return q
     }
 
-    /// The nearest thing to do that leads to a goal (`nextStep`).
-    func nextStep() -> Item? {
-        guard NOW >= T0 else { return nil }
-        for n in NOW..<max(NOW, END) {
-            if let t = days[n - T0].list.first(where: { $0.goal != nil && ($0.kind == .open || $0.kind == .plan) }) { return t }
-        }
-        return nil
-    }
-
-    /// What is planned for a goal, nearest first (`todo`).
-    func todo(_ goal: String, cap: Int = .max) -> [Item] {
+    /// What is planned for a goal, nearest first (open today, then ahead).
+    func todo(_ goal: String, cap: Int) -> [Item] {
         var out: [Item] = []
-        guard NOW >= T0 else { return out }
         var n = NOW
         while n < END && out.count < cap {
             for t in days[n - T0].list where t.goal == goal && (t.kind == .open || t.kind == .plan) && out.count < cap { out.append(t) }
@@ -293,10 +322,10 @@ struct RoadmapWorld: Sendable {
         return out
     }
 
-    /// What was done for a goal, latest first (`steps`).
-    func steps(_ goal: String, cap: Int = .max) -> [Item] {
+    /// What was done for a goal, latest first.
+    func steps(_ goal: String, cap: Int) -> [Item] {
         var out: [Item] = []
-        var n = min(NOW, END - 1)
+        var n = END - 1
         while n >= T0 && out.count < cap {
             for t in days[n - T0].list.reversed() where t.goal == goal && t.kind == .done && out.count < cap { out.append(t) }
             n -= 1
@@ -304,20 +333,15 @@ struct RoadmapWorld: Sendable {
         return out
     }
 
-    /// How many steps a goal has had done in all: those before the first day its steps are counted from (as the
-    /// server counts them for Goals), and the ones since.
-    func stepsDone(_ goal: String) -> Int {
-        let since = steps(goal).count { $0.n >= stepsFrom }
-        let before = goals[goal]?.doneBefore ?? steps(goal).count { $0.n < stepsFrom }
-        return before + since
-    }
+    func count(_ goal: String) -> Count { counts[goal] ?? Count() }
 
     // MARK: Today, close up
 
-    /// The day you are in takes the room its tasks need: close up it is taller than the other days (`warp`), in days.
+    /// The day you are in takes the room its tasks need: close up it is taller than the other days, so today is never the
+    /// crowded one (`warp`): how much taller, in days.
     func warp(_ z: Double) -> Double {
         let td = day(NOW)
-        let n = Double(td.map { $0.done + $0.open } ?? 0)
+        let n = Double(td.done + td.open)
         return Self.clamp((17 * (n + 38.0 / 11) + 14) / z - 1, 0, 1.2) * Self.smooth(68, 88, z)
     }
 
@@ -345,31 +369,30 @@ struct RoadmapWorld: Sendable {
     fileprivate func computeSpread(_ key: Int) -> Spread {
         let s = exp(Double(key) / 12), r = Int(ceil(3 * s))
         let kernel = (-r...r).map { k in exp(-Double(k * k) / (2 * s * s)) }
-        let top = max(T0, NOW)
-        var e = [Double](repeating: 0, count: top - T0 + 1)
+        var e = [Double](repeating: 0, count: NOW - T0 + 1)
         var vals: [Double] = []
         vals.reserveCapacity(e.count)
-        for n in T0...top {
+        for n in T0...NOW {
             var v = 0.0, ws = 0.0
-            for k in -r...r {
-                let i = n + k
-                if i < T0 || i > top { continue }
-                let w = kernel[k + r]
-                v += w * Double(i < END ? days[i - T0].effort : 0)
+            // at the ends: only the days there are
+            for i in max(T0, n - r)...min(NOW, n + r) {
+                let w = kernel[i - n + r]
+                v += w * Double(days[i - T0].E)
                 ws += w
             }
             e[n - T0] = ws > 0 ? v / ws : 0
-            if n < top { vals.append(e[n - T0]) }
+            if n < NOW { vals.append(e[n - T0]) }
         }
         vals.sort()
-        let p95 = vals.isEmpty ? 1 : vals[min(vals.count - 1, Int(floor(Double(vals.count) * 0.95)))]
+        let p95 = vals.isEmpty ? 1 : vals[Int((Double(vals.count) * 0.95).rounded(.down))]
         return Spread(e: e, ref: max(1, p95))
     }
 
-    // MARK: Helpers (as the board's)
+    // MARK: Helpers (as the web's)
 
     static func clamp(_ v: Double, _ a: Double, _ b: Double) -> Double { v < a ? a : v > b ? b : v }
 
+    /// 0 below a, 1 above b, and an S between.
     static func smooth(_ a: Double, _ b: Double, _ x: Double) -> Double {
         let k = clamp((x - a) / (b - a), 0, 1)
         return k * k * (3 - 2 * k)
@@ -384,9 +407,9 @@ struct RoadmapWorld: Sendable {
 final class SpreadCache: Sendable {
     private let made = OSAllocatedUnfairLock<[Int: RoadmapWorld.Spread]>(initialState: [:])
 
-    /// The distances from close up (a day: 0.6) to the furthest a phone can zoom out (40 days).
+    /// The distances from the closest zoom (0.6 of a day) to the furthest (60 days).
     fileprivate func prepare(_ world: RoadmapWorld) {
-        let all = Dictionary(uniqueKeysWithValues: (-7...45).map { ($0, world.computeSpread($0)) })
+        let all = Dictionary(uniqueKeysWithValues: (-7...50).map { ($0, world.computeSpread($0)) })
         made.withLock { $0 = all }
     }
 
