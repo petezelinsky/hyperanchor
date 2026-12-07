@@ -151,10 +151,6 @@ final class FlowTests: XCTestCase {
         sunday.tap()
         XCTAssertTrue(sunday.isSelected)
 
-        button("settings.order").tap()
-        button("Name A–Z").tap()
-        waitFor(app.staticTexts["Dragging is off while tasks are sorted."])
-
         button("settings.account").tap()
         waitFor(app.navigationBars["Account"])
         waitFor(app.staticTexts["alex@example.com"])
@@ -167,6 +163,27 @@ final class FlowTests: XCTestCase {
         waitFor(app.navigationBars["Settings"])
         button("settings.close").tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 3))
+    }
+
+    /// The order of the day's tasks is on the day itself (the web's sort button), not in Settings.
+    func testTheDaysOrderIsOnTheDay() {
+        app.launch()
+        waitForTitle("Today")
+        let order = button("day.order")
+        waitFor(order)
+        order.press(forDuration: 0.1)
+        let byName = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Name A–Z")).firstMatch
+        waitFor(byName)
+        byName.press(forDuration: 0.1)
+        XCTAssertTrue(byName.waitForNonExistence(timeout: 3))
+        waitFor(app.buttons.matching(NSPredicate(format: "identifier == 'day.order' AND label ENDSWITH %@", "Name A–Z")).firstMatch)
+        order.press(forDuration: 0.1)
+        // (A line of text in a menu reads as an item of its own, not as static text.)
+        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Dragging is off while tasks are sorted.")).firstMatch)
+        let mine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "My order")).firstMatch
+        waitFor(mine)
+        mine.press(forDuration: 0.1)
+        waitFor(app.buttons.matching(NSPredicate(format: "identifier == 'day.order' AND label ENDSWITH %@", "My order")).firstMatch)
     }
 
     /// Deleting the account, all the way: back to the sign-in screen, without a note about a session that ended.

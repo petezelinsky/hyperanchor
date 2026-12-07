@@ -2,8 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Settings (SettingsSheet.tsx): a sheet on iPhone, a window on iPad. Sections are named, not painted: General
-/// (appearance, the first day of the week, the order of tasks, sounds, the app icon's badge, and the keyboard
-/// shortcuts on iPad), Voice (the spoken language, only where the device listens itself: the server's speech model hears
+/// (appearance, the first day of the week, Claude's size guesses where the server can make them, sounds, the app icon's
+/// badge, and the keyboard shortcuts on iPad; the order of tasks is on the day itself, as on the web), Voice (the spoken language, only where the device listens itself: the server's speech model hears
 /// the language, and a mix of them), Your data, and the account,
 /// which opens one level down (deleting it lives there, at the very end). Privacy · Terms · Support and Sign out at the
 /// foot. Every change applies at once. Opened on the keyboard shortcuts (`?`), that list is the first page.
@@ -72,10 +72,6 @@ private struct GeneralSettings: View {
                         SegmentedSwitch(label: "Size guesses", options: [(true, "On"), (false, "Off")], selection: $prefs.sizeGuesses, width: 176)
                             .accessibilityIdentifier("settings.sizeGuesses")
                     }
-                }
-                SettingsRow(title: "Task order", hint: prefs.sort == .manual ? "Yours: drag tasks to arrange them." : "Dragging is off while tasks are sorted.") {
-                    SettingsPick(label: "Task order", options: TaskSort.options.map { ($0, $0.label) }, selection: $prefs.sort)
-                        .accessibilityIdentifier("settings.order")
                 }
                 SettingsRow(title: "Sounds", hint: "A soft chime when the focus timer is up.") {
                     SegmentedSwitch(label: "Sounds", options: [(true, "On"), (false, "Off")], selection: sounds, width: 176)
