@@ -276,6 +276,11 @@ final class GoalStore {
                 planningNow = false
                 try? await Task.sleep(for: .milliseconds(400))
                 await planIfDue()
+            } else if plan.planned.isEmpty {
+                // Nothing was planned though a goal looked due: it was planned elsewhere in the meantime. The server's
+                // goals say so.
+                heldUntil = .now.addingTimeInterval(60)
+                readAgain()
             }
         } catch AIFailure.limit {
             heldUntil = .now.addingTimeInterval(3600)
@@ -283,6 +288,17 @@ final class GoalStore {
         } catch {
             heldUntil = .now.addingTimeInterval(20 * 60)
             planning = .idle
+            // Refused or failed: the server keeps the week as planned (asking again would only cost more), and reading
+            // the goals again shows it.
+            if case AIFailure.refused = error { readAgain() } else if case AIFailure.failed = error { readAgain() }
+        }
+    }
+
+    /// Reads the goals again once what's running now is over (a load that's still going would turn it away).
+    private func readAgain() {
+        Task { [weak self] in
+            guard let self else { return }
+            await self.load(today: self.today, weekStart: self.weekStart, aiOffered: true)
         }
     }
 
