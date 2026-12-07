@@ -24,7 +24,7 @@ struct AppBar: View {
                     SidebarButton(hide: false)
                         .padding(.leading, -4)
                 }
-                BarLeading(bar: bar, wide: true)
+                BarLeading(bar: bar, wide: true, narrow: width < 640)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if tight {
@@ -130,7 +130,7 @@ struct PhoneDateBar: View {
     var body: some View {
         let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
         HStack(spacing: 12) {
-            BarLeading(bar: bar, wide: false)
+            BarLeading(bar: bar, wide: false, narrow: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
                 SyncStatus(short: true)
@@ -151,6 +151,8 @@ struct BarLeading: View {
     let bar: BarModel
     /// iPad: the date in full where it fits.
     let wide: Bool
+    /// A bar under 640 points (a phone's, a narrow window's): a day far from today is named in one piece.
+    var narrow = false
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -161,7 +163,7 @@ struct BarLeading: View {
                 StepperArrows(prevLabel: nav.prev, nextLabel: nav.next, nextDisabled: nav.nextDisabled,
                               onPrev: { step(-1) }, onNext: { step(1) })
             }
-            BarTitle(head: bar.head, wide: wide)
+            BarTitle(head: bar.head, wide: wide, narrow: narrow)
                 .layoutPriority(1)
             if let back = bar.nav?.back {
                 ReturnButton(label: back) {
@@ -185,9 +187,11 @@ struct BarLeading: View {
 
 /// The page's name and the date beside it, on one baseline (Day: "Today  Friday, November 13"). Day's and Week's are a
 /// button that opens the month to pick a day from. The date is given in full where there's room, else short, else cut.
+/// In a narrow bar a day far from today is named in one piece ("Wed, Nov 11"), as on the web.
 struct BarTitle: View {
     let head: BarModel.Head
     let wide: Bool
+    var narrow = false
     @Environment(Router.self) private var router
 
     var body: some View {
@@ -221,14 +225,15 @@ struct BarTitle: View {
     }
 
     private var words: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(head.title)
+        let onepiece = narrow ? head.titleNarrow : nil
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(onepiece ?? head.title)
                 .font(.token(Tokens.Typography.headline, weight: .semibold))
                 .tracking(-0.014 * 17)
                 .foregroundStyle(.ink)
                 .lineLimit(1)
                 .fixedSize()
-            if let soft = head.soft {
+            if onepiece == nil, let soft = head.soft {
                 // In full where it fits, else short, else as much of the short one as fits ("Sat, …"); the name alone
                 // only when there's no room for even that.
                 ViewThatFits(in: .horizontal) {
