@@ -68,10 +68,9 @@ struct Goal: Codable, Identifiable, Hashable, Sendable {
 
     static let titleMax = 140
     static let notesMax = 500
-    /// How many goals can be open at once (reached ones don't count), and how many an account keeps in all
-    /// (`GOALS_ACTIVE_MAX`, `GOALS_MAX` in src/lib/validate.ts): the server holds to them.
-    static let activeMax = 3
-    static let max = 60
+    /// As many goals as a person needs: only past this many in all (`GOALS_MAX` in src/lib/validate.ts, a guard against
+    /// runaway scripts) does the server turn one away.
+    static let max = 1000
 }
 
 /// A step the AI suggested for a goal this week: it becomes a task when the person adds it.
@@ -170,6 +169,8 @@ struct StepPlan: Decodable, Sendable {
     var week: DayKey
     var planned: [String]
     var steps: [GoalStep]
+    /// Other goals still wait for this week's plan: the server plans a few at a time, the soonest first, so ask again.
+    var more: Bool?
     var left: Int?
 }
 

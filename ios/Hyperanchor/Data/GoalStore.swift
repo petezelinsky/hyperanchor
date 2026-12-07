@@ -115,8 +115,6 @@ final class GoalStore {
     var active: [Goal] { goals.filter { !$0.reached } }
     /// The goals reached, the latest last.
     var reached: [Goal] { goals.filter(\.reached).sorted { ($0.reachedAt ?? "") < ($1.reachedAt ?? "") } }
-    /// Whether another goal can be opened (the server keeps to `Goal.activeMax`).
-    var hasRoom: Bool { active.count < Goal.activeMax }
     /// The steps suggested for `goalId` this week.
     func steps(for goalId: String) -> [GoalStep] { steps.filter { $0.goalId == goalId } }
 
@@ -182,13 +180,9 @@ final class GoalStore {
 
     // MARK: Changing
 
-    /// A new goal. Returns it, or nil when there is no room for another open one (three at a time).
+    /// A new goal (as many as a person needs).
     @discardableResult
-    func create(title: String, notes: String = "", due: GoalPatch.Due = .noRush, ai: Bool = false) -> Goal? {
-        guard hasRoom else {
-            onError?("Three goals at a time. Reach or delete one to make room.", nil)
-            return nil
-        }
+    func create(title: String, notes: String = "", due: GoalPatch.Due = .noRush, ai: Bool = false) -> Goal {
         var goal = Goal(title: title, notes: notes, ai: ai)
         if case .on(let day, let kind) = due { goal.due = day; goal.dueKind = kind }
         goals.append(goal)
@@ -198,10 +192,6 @@ final class GoalStore {
 
     func update(_ id: String, _ patch: GoalPatch) {
         guard let i = goals.firstIndex(where: { $0.id == id }), !patch.isEmpty else { return }
-        if patch.reached == false, goals[i].reached, !hasRoom {
-            onError?("Three goals at a time. Reach or delete one to make room.", nil)
-            return
-        }
         goals[i] = patch.applied(to: goals[i])
         if patch.reached == true { steps.removeAll { $0.goalId == id } }
         push(GoalOperation(target: id, title: patch.title ?? goals[i].title, kind: .update(GoalPatchRecord(patch))))
@@ -281,6 +271,12 @@ final class GoalStore {
             planning = .idle
             if let left = plan.left { AIOffer.shared.left(left) }
             saveSoon()
+            // The server plans a few goals at a time, the soonest first: the others wait for the next call.
+            if plan.more == true, !plan.planned.isEmpty {
+                planningNow = false
+                try? await Task.sleep(for: .milliseconds(400))
+                await planIfDue()
+            }
         } catch AIFailure.limit {
             heldUntil = .now.addingTimeInterval(3600)
             planning = .limit
@@ -330,7 +326,7 @@ final class GoalStore {
             } catch APIError.unauthorized {
                 onUnauthorized?()
                 return
-            } catch APIError.server(let status, let message) {
+            } catch APIError.server(let status, _) {
                 if status == 409, case .create = op.kind {
                     outbox.removeAll { $0.id == op.id } // already there
                 } else if status == 404, !isCreate(op) {
@@ -340,9 +336,9 @@ final class GoalStore {
                     fail(.error, saving: op.title)
                     return
                 } else {
-                    // The server won't take this change (a fourth open goal, say): let it go and show what it has.
+                    // The server won't take this change: let it go and show what it has.
                     outbox.removeAll { $0.id == op.id }
-                    onError?(status == 422 && message == "too_many" ? "Three goals at a time. Reach or delete one to make room." : "Couldn’t save “\(op.title)”.", nil)
+                    onError?("Couldn’t save “\(op.title)”.", nil)
                     saveSoon()
                     Task { await load(today: today, weekStart: weekStart, aiOffered: false) }
                 }

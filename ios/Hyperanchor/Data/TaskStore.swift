@@ -62,6 +62,8 @@ final class TaskStore {
     @ObservationIgnored var onError: ((String, (@MainActor () -> Void)?) -> Void)?
     /// The server rejected the token.
     @ObservationIgnored var onUnauthorized: (() -> Void)?
+    /// Tasks were loaded or added (Claude's size guesses look for ones without a size).
+    @ObservationIgnored var onTasksChanged: (() -> Void)?
 
     @ObservationIgnored private let backend: Backend
     @ObservationIgnored private let cache: TaskCache?
@@ -142,6 +144,7 @@ final class TaskStore {
     private func replaceAll(_ next: [String: TaskItem]) {
         tasks = next
         index = Self.makeIndex(next)
+        onTasksChanged?()
     }
 
     // MARK: Loading
@@ -187,17 +190,19 @@ final class TaskStore {
     // MARK: Changing
 
     /// Adds a task and returns it. `position` places it in the day's manual order (nil: by its creation time, the end).
+    /// `size` comes with who gave it: the person's pick, or Claude's guess (`sizeBy: .ai`).
     @discardableResult
     func create(title: String, notes: String = "", date: DayKey, done: Bool = false, position: Double? = nil, goalId: String? = nil,
-                size: TaskSize? = nil, stepId: String? = nil) -> TaskItem {
+                size: TaskSize? = nil, sizeBy: SizeBy = .me, stepId: String? = nil) -> TaskItem {
         // Strictly increasing, so tasks added in quick succession keep their order.
         let instant = max(Date.now, lastCreated.addingTimeInterval(0.001))
         lastCreated = instant
         let now = TaskItem.timestamp(instant)
         let task = TaskItem(id: TaskItem.newID(), date: date, title: title, notes: notes, done: done, position: position, goalId: goalId,
-                            size: size, createdAt: now, updatedAt: now)
+                            size: size, sizeBy: sizeBy, createdAt: now, updatedAt: now)
         put(task)
         enqueue(task.id, stepId.map { .createStep(task, stepId: $0) } ?? .create(task), title: task.title)
+        if size == nil { onTasksChanged?() }
         return task
     }
 
@@ -334,11 +339,12 @@ final class TaskStore {
     /// of new tasks lands in the order written.
     @discardableResult
     func createAtTop(title: String, notes: String = "", date: DayKey, after: String? = nil, goalId: String? = nil, size: TaskSize? = nil,
-                     stepId: String? = nil) -> TaskItem {
+                     sizeBy: SizeBy = .me, stepId: String? = nil) -> TaskItem {
         let open = openInOrder(on: date)
         let prev = after.flatMap { id in open.first { $0.id == id } }
         let next = prev.flatMap { p in open.firstIndex(of: p).flatMap { $0 + 1 < open.count ? open[$0 + 1] : nil } } ?? (prev == nil ? open.first : nil)
-        return create(title: title, notes: notes, date: date, position: TaskSorting.placeBetween(prev, next), goalId: goalId, size: size, stepId: stepId)
+        return create(title: title, notes: notes, date: date, position: TaskSorting.placeBetween(prev, next), goalId: goalId, size: size,
+                      sizeBy: sizeBy, stepId: stepId)
     }
 
     /// The way back after a task changed place: to its old day, at its old place among that day's open tasks.
@@ -694,16 +700,35 @@ final class TaskStore {
 // MARK: - Sizes and goals
 
 extension TaskStore {
-    /// A task's size, from the tag at its end or its menu; Undo puts the old one back.
+    /// The person's pick of a task's size, from the tag at its end or its menu (it replaces Claude's guess for good).
+    /// Undo puts back what was there: no size, the person's earlier pick, or Claude's guess (which the server then takes
+    /// over the pick, `restore`).
     func setSize(_ id: String, _ size: TaskSize) {
-        guard let task = tasks[id], task.size != size else { return }
-        edit(id, TaskPatch(size: size))
-        remember("Size changed back") { [weak self] in
-            guard let self, self.tasks[id] != nil, let old = task.size else { return false }
-            self.edit(id, TaskPatch(size: old))
+        guard let task = tasks[id], task.size != size || task.sizeBy != .me else { return }
+        edit(id, TaskPatch(size: .to(size, by: .me)))
+        remember("Size change undone") { [weak self] in
+            guard let self, self.tasks[id]?.size == size else { return false }
+            self.edit(id, TaskPatch(size: task.size.map { .to($0, by: task.sizeBy ?? .me, restore: task.sizeBy == .ai) } ?? .cleared))
             return true
         }
     }
+
+    /// Sizes Claude guessed on the server (it keeps them there): shown at once on the tasks that still have none.
+    /// Nothing is sent back.
+    func sized(_ sizes: [String: TaskSize]) {
+        var changed = false
+        for (id, size) in sizes {
+            guard var task = tasks[id], task.size == nil else { continue }
+            task.size = size
+            task.sizeBy = .ai
+            put(task)
+            changed = true
+        }
+        if changed { saveSoon() }
+    }
+
+    /// The tasks with changes not yet on the server (it doesn't have them as they are here).
+    var waitingIDs: Set<String> { Set(outbox.map(\.taskID)).union(drafts.keys) }
 
     /// Ties a task to a goal (a step towards it), or lets it go (nil). Undo ties it back as it was.
     func link(_ id: String, to goalId: String?) {
@@ -718,9 +743,11 @@ extension TaskStore {
 
     /// A step the AI suggested becomes a task at the top of its day (today, for a day gone by), tied to its goal. The
     /// returned notice's Undo takes the task back and offers the step again (`onBack` puts it back on the list here).
-    func takeStep(_ step: GoalStep, today: DayKey, size: TaskSize? = nil, onBack: @escaping @MainActor () -> Void) -> Notice {
+    /// Its size comes from the minutes the AI gave the step, as Claude's guess.
+    func takeStep(_ step: GoalStep, today: DayKey, onBack: @escaping @MainActor () -> Void) -> Notice {
         let day = max(step.day, today)
-        let task = createAtTop(title: step.title, date: day, goalId: step.goalId, size: size, stepId: step.id)
+        let task = createAtTop(title: step.title, date: day, goalId: step.goalId, size: TaskSize(minutes: step.minutes), sizeBy: .ai,
+                               stepId: step.id)
         let undo = remember("Step taken back") { [weak self] in
             guard let self, self.tasks[task.id] != nil else { return false }
             self.removeStep(task.id)

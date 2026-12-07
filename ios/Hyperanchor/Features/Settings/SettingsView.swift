@@ -66,6 +66,13 @@ private struct GeneralSettings: View {
                     SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 176)
                         .accessibilityIdentifier("settings.weekStart")
                 }
+                // Only where Claude can guess: the server has the key.
+                if offer.voice == true {
+                    SettingsRow(title: "Size guesses", hint: "Claude guesses how big tasks are from their titles. Your pick always wins.") {
+                        SegmentedSwitch(label: "Size guesses", options: [(true, "On"), (false, "Off")], selection: $prefs.sizeGuesses, width: 176)
+                            .accessibilityIdentifier("settings.sizeGuesses")
+                    }
+                }
                 SettingsRow(title: "Task order", hint: prefs.sort == .manual ? "Yours: drag tasks to arrange them." : "Dragging is off while tasks are sorted.") {
                     SettingsPick(label: "Task order", options: TaskSort.options.map { ($0, $0.label) }, selection: $prefs.sort)
                         .accessibilityIdentifier("settings.order")

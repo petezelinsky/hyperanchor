@@ -14,6 +14,7 @@ struct ShortcutsView: View {
                 ("← →", "Previous / next"),
                 ("D W M", "Day, week, month"),
                 ("G", "Goals"),
+                ("R", "Roadmap"),
                 ("A", "Analytics"),
                 ("[", "Show or hide the sidebar"),
                 ("⌘ Z", "Undo the last action"),

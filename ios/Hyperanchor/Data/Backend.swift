@@ -63,8 +63,12 @@ protocol Backend: Sendable {
     /// `POST /api/summary`: Progress's numbers → a short summary. Throws `AIFailure`.
     func summarize(_ input: SummaryInput) async throws -> (summary: AISummary, tokens: Int, left: Int)
 
-    /// `POST /api/tasks/size`: Claude's guess of a new task's size. Throws `AIFailure`.
+    /// `POST /api/tasks/size` with `{ title }`: Claude's guess of the size of a task being written (nothing is saved).
+    /// Throws `AIFailure`.
     func guessSize(title: String) async throws -> SizeGuess
+    /// `POST /api/tasks/size` with `{ ids }` (at most `TaskSize.batch`): sizes the person's tasks that have none yet and
+    /// keeps them as Claude's guesses. Throws `AIFailure` when none could be sized.
+    func guessSizes(ids: [String]) async throws -> SizeBatch
 
     /// `GET /api/goals?from=&week=`: the goals, their tasks from `from` on, the steps on offer for `week`.
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot
@@ -111,11 +115,12 @@ final class HTTPBackend: Backend {
     func createTask(_ task: TaskItem, stepId: String?) async throws {
         struct Body: Encodable {
             let id: String, title: String, description: String, date: DayKey, done: Bool, position: Double?
-            let goalId: String?, size: Int?, stepId: String?
+            let goalId: String?, size: Int?, sizeBy: SizeBy?, stepId: String?
         }
         do {
             _ = try await send(request("api/tasks", method: "POST", body: Body(id: task.id, title: task.title, description: task.notes, date: task.date, done: task.done, position: task.position,
-                                                                             goalId: task.goalId, size: task.size?.rawValue, stepId: stepId)))
+                                                                             goalId: task.goalId, size: task.size?.rawValue,
+                                                                             sizeBy: task.size == nil ? nil : task.sizeBy ?? .me, stepId: stepId)))
         } catch APIError.server(409, _) {
             // Already there: an earlier attempt reached the server before the connection dropped.
         }
@@ -219,6 +224,13 @@ final class HTTPBackend: Backend {
         var r = try request("api/tasks/size", method: "POST", body: Body(title: title))
         r.timeoutInterval = 15
         return try JSONDecoder().decode(SizeGuess.self, from: try await sendAI(r))
+    }
+
+    func guessSizes(ids: [String]) async throws -> SizeBatch {
+        struct Body: Encodable { let ids: [String] }
+        var r = try request("api/tasks/size", method: "POST", body: Body(ids: ids))
+        r.timeoutInterval = 30
+        return try JSONDecoder().decode(SizeBatch.self, from: try await sendAI(r))
     }
 
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot {
@@ -327,6 +339,7 @@ extension Backend {
     func createTask(_ task: TaskItem) async throws { try await createTask(task, stepId: nil) }
     func deleteTask(id: String) async throws { try await deleteTask(id: id, stepBack: false) }
     func guessSize(title: String) async throws -> SizeGuess { throw AIFailure.notConfigured }
+    func guessSizes(ids: [String]) async throws -> SizeBatch { throw AIFailure.notConfigured }
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot { GoalsSnapshot(goals: [], tasks: [], steps: []) }
     func createGoal(_ goal: Goal) async throws -> Goal { goal }
     func updateGoal(id: String, patch: GoalPatch) async throws -> Goal { throw APIError.server(status: 404, message: "Not found") }

@@ -67,6 +67,8 @@ final class AppModel {
 
     @ObservationIgnored private var account: String?
     @ObservationIgnored private var network: NetworkMonitor?
+    /// Claude's size guesses for the account's tasks that have none, in the background.
+    @ObservationIgnored private var sizing: SizeGuessing?
 
     init(launch: LaunchOptions = LaunchOptions(ProcessInfo.processInfo.arguments)) {
         self.launch = launch
@@ -111,6 +113,14 @@ final class AppModel {
             store.onUnauthorized = { [weak self] in self?.sessionEnded() }
             return store
         }
+        SizeHold.reset()
+        sizing = store.map { store in
+            // Where the server can (it has the key speaking uses, as the web asks), unless turned off in Settings.
+            let sizing = SizeGuessing(backend: session.backend, store: store, today: { [clock] in clock.today },
+                                      allowed: { [prefs] in prefs.sizeGuesses && AIOffer.shared.voice == true })
+            store.onTasksChanged = { [weak sizing] in sizing?.soon() }
+            return sizing
+        }
         goals = session.accountID.map { id in
             let cache = launch.demo ? nil : GoalCache(directory: TaskCache.defaultDirectory, account: id)
             let goals = GoalStore(backend: session.backend, cache: cache)
@@ -124,6 +134,11 @@ final class AppModel {
             return goals
         }
         router.reset(today: clock.today)
+    }
+
+    /// Claude's size guesses may start (or start again): the setting was turned on, the server said it can.
+    func guessSizesSoon() {
+        sizing?.soon()
     }
 
     func signOut() {

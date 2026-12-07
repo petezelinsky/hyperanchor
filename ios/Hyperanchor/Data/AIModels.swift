@@ -17,8 +17,6 @@ struct Usage: Codable, Hashable, Sendable {
         var summary: Bool
         /// Planning a week of steps for goals.
         var goals: Bool?
-        /// Guessing a new task's size.
-        var size: Bool?
     }
     /// What was used on one of the last days (UTC), for the Usage window.
     struct Day: Codable, Hashable, Sendable {

@@ -98,8 +98,8 @@ final class Toaster {
     }
 }
 
-/// Settings remembered on this device (as the web keeps them in localStorage): appearance, accent, the first day of
-/// the week, the task order, the focus timer, sounds, the spoken language, the sidebar on iPad.
+/// Settings remembered on this device (as the web keeps them in localStorage): appearance, the first day of the week,
+/// the task order, size guesses, the focus timer, sounds, the spoken language, the sidebar on iPad.
 @MainActor
 @Observable
 final class Preferences {
@@ -140,6 +140,11 @@ final class Preferences {
     /// A soft chime when the focus timer is up.
     var sounds: Bool {
         didSet { defaults.set(sounds, forKey: "sounds") }
+    }
+
+    /// Whether Claude guesses how big tasks are from their titles (Settings → Size guesses; on until turned off).
+    var sizeGuesses: Bool {
+        didSet { defaults.set(sizeGuesses, forKey: "sizeGuesses") }
     }
 
     /// The language speech is heard in ("ru"); nil: worked out from the person's tasks and the device.
@@ -190,6 +195,7 @@ final class Preferences {
         sort = defaults.data(forKey: "sort").flatMap { try? JSONDecoder().decode(TaskSort.self, from: $0) } ?? .manual
         focusMinutes = min(60, max(5, defaults.object(forKey: "focusMinutes") as? Int ?? 25))
         sounds = defaults.object(forKey: "sounds") as? Bool ?? true
+        sizeGuesses = defaults.object(forKey: "sizeGuesses") as? Bool ?? true
         voiceLanguage = defaults.string(forKey: "voiceLanguage")
         sidebarHiddenWide = defaults.bool(forKey: "sidebarHidden")
         sidebarShownNarrow = defaults.bool(forKey: "sidebarShownNarrow")

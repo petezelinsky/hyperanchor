@@ -17,16 +17,18 @@ struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     var goalId: String?
     /// How big it is, as on a clothes tag (XS … XXL); nil when nobody has sized it.
     var size: TaskSize?
+    /// Who gave it the size: the person, or Claude's guess from the title. A size the person picked is never guessed over.
+    var sizeBy: SizeBy?
     /// ISO 8601 timestamps; creation order sorts by `createdAt` as a string, as on the web.
     var createdAt: String
     var updatedAt: String
 
     enum CodingKeys: String, CodingKey {
-        case id, date, title, notes = "description", done, position, goalId, size, createdAt, updatedAt
+        case id, date, title, notes = "description", done, position, goalId, size, sizeBy, createdAt, updatedAt
     }
 
     init(id: String, date: DayKey, title: String, notes: String, done: Bool, position: Double? = nil, goalId: String? = nil,
-         size: TaskSize? = nil, createdAt: String, updatedAt: String) {
+         size: TaskSize? = nil, sizeBy: SizeBy? = nil, createdAt: String, updatedAt: String) {
         self.id = id
         self.date = date
         self.title = title
@@ -35,6 +37,7 @@ struct TaskItem: Codable, Identifiable, Hashable, Sendable {
         self.position = position
         self.goalId = goalId
         self.size = size
+        self.sizeBy = size == nil ? nil : sizeBy ?? .me
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -50,6 +53,7 @@ struct TaskItem: Codable, Identifiable, Hashable, Sendable {
         goalId = try c.decodeIfPresent(String.self, forKey: .goalId)
         // A size this app doesn't know (a newer server) reads as none rather than failing the whole list.
         size = (try? c.decodeIfPresent(Int.self, forKey: .size)).flatMap { $0.flatMap(TaskSize.init(rawValue:)) }
+        sizeBy = size == nil ? nil : (try? c.decodeIfPresent(SizeBy.self, forKey: .sizeBy)) ?? .me
         createdAt = try c.decode(String.self, forKey: .createdAt)
         updatedAt = try c.decode(String.self, forKey: .updatedAt)
     }
@@ -74,6 +78,18 @@ enum GoalLink: Hashable, Sendable {
     var id: String? { if case .to(let id) = self { id } else { nil } }
 }
 
+/// A change to a task's size (`size` with `sizeBy` on the wire): a size and who gave it, or none (`null`).
+enum SizeChange: Hashable, Sendable {
+    /// A size from the person (`.me`) or Claude's guess (`.ai`). A guess never takes the place of the person's pick,
+    /// unless it is being put back (`restore`: an Undo of that pick).
+    case to(TaskSize, by: SizeBy, restore: Bool = false)
+    /// The size taken off (an Undo of a task's first size).
+    case cleared
+
+    var size: TaskSize? { if case .to(let size, _, _) = self { size } else { nil } }
+    var by: SizeBy? { if case .to(_, let by, _) = self { by } else { nil } }
+}
+
 /// The editable fields; nil means unchanged. Mirrors `TaskPatch` on the server.
 struct TaskPatch: Codable, Hashable, Sendable {
     var title: String?
@@ -84,14 +100,14 @@ struct TaskPatch: Codable, Hashable, Sendable {
     var position: Double?
     /// Tied to a goal, or let go of it.
     var goal: GoalLink?
-    var size: TaskSize?
+    var size: SizeChange?
 
     enum CodingKeys: String, CodingKey {
-        case title, notes = "description", date, done, position, goalId, size
+        case title, notes = "description", date, done, position, goalId, size, sizeBy, restore
     }
 
     init(title: String? = nil, notes: String? = nil, date: DayKey? = nil, done: Bool? = nil, position: Double? = nil,
-         goal: GoalLink? = nil, size: TaskSize? = nil) {
+         goal: GoalLink? = nil, size: SizeChange? = nil) {
         self.title = title
         self.notes = notes
         self.date = date
@@ -111,7 +127,14 @@ struct TaskPatch: Codable, Hashable, Sendable {
         if c.contains(.goalId) {
             goal = try c.decodeNil(forKey: .goalId) ? .cleared : .to(try c.decode(String.self, forKey: .goalId))
         }
-        size = try c.decodeIfPresent(Int.self, forKey: .size).flatMap(TaskSize.init(rawValue:))
+        if c.contains(.size) {
+            if try c.decodeNil(forKey: .size) {
+                size = .cleared
+            } else if let size = TaskSize(rawValue: try c.decode(Int.self, forKey: .size)) {
+                self.size = .to(size, by: try c.decodeIfPresent(SizeBy.self, forKey: .sizeBy) ?? .me,
+                                restore: try c.decodeIfPresent(Bool.self, forKey: .restore) ?? false)
+            }
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -127,7 +150,16 @@ struct TaskPatch: Codable, Hashable, Sendable {
             case .cleared: try c.encodeNil(forKey: .goalId)
             }
         }
-        try c.encodeIfPresent(size?.rawValue, forKey: .size)
+        switch size {
+        case .to(let size, let by, let restore)?:
+            try c.encode(size.rawValue, forKey: .size)
+            try c.encode(by, forKey: .sizeBy)
+            if restore && by == .ai { try c.encode(true, forKey: .restore) }
+        case .cleared?:
+            try c.encodeNil(forKey: .size)
+        case nil:
+            break
+        }
     }
 
     var isEmpty: Bool { title == nil && notes == nil && date == nil && done == nil && position == nil && goal == nil && size == nil }
@@ -146,7 +178,19 @@ struct TaskPatch: Codable, Hashable, Sendable {
         if let done { t.done = done }
         if let position { t.position = position }
         if let goal { t.goalId = goal.id }
-        if let size { t.size = size }
+        switch size {
+        case .to(let size, let by, let restore)?:
+            // As on the server: Claude's guess leaves a size the person picked as it is, unless it is put back by an Undo.
+            if by == .me || restore || task.sizeBy != .me {
+                t.size = size
+                t.sizeBy = by
+            }
+        case .cleared?:
+            t.size = nil
+            t.sizeBy = nil
+        case nil:
+            break
+        }
         return t
     }
 
@@ -160,7 +204,10 @@ struct TaskPatch: Codable, Hashable, Sendable {
         if old.done != task.done { p.done = old.done }
         if old.position != task.position { p.position = TaskSorting.place(of: old) }
         if old.goalId != task.goalId { p.goal = old.goalId.map(GoalLink.to) ?? .cleared }
-        if old.size != task.size, let size = old.size { p.size = size }
+        if old.size != task.size || old.sizeBy != task.sizeBy {
+            // Claude's guess comes back as a guess, over the person's pick it was replaced by.
+            p.size = old.size.map { .to($0, by: old.sizeBy ?? .me, restore: old.sizeBy == .ai) } ?? .cleared
+        }
         return p
     }
 }

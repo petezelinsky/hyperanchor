@@ -115,7 +115,7 @@ actor DemoBackend: Backend {
     func usage() async throws -> Usage {
         try await roundTrip()
         return Usage(today: .init(used: tokensUsed, left: max(0, tokenLimit - tokensUsed), limit: tokenLimit),
-                     features: .init(voice: true, transcribe: true, summary: true, goals: true, size: true))
+                     features: .init(voice: true, transcribe: true, summary: true, goals: true))
     }
 
     /// The last days as a person who speaks a few tasks most days would have used them, today last.
@@ -196,18 +196,39 @@ actor DemoBackend: Backend {
 
     // MARK: Sizes and goals
 
+    /// As the server does (`knownSize`, `likeOf` in src/lib/sizeGuess.ts): a title the person sized before is answered
+    /// from that; otherwise the demo's own sense of size, likened to the latest task of that size sharing a word with it.
+    /// Guesses have their own budget on the server, so the day's allowance isn't touched.
     func guessSize(title: String) async throws -> SizeGuess {
         do { try await roundTrip() } catch { throw AIFailure.offline }
         try? await Task.sleep(for: .milliseconds(250))
-        let left = try spend(320)
+        let key = Self.sameTitle(title)
+        let same = tasks.values.filter { $0.size != nil && Self.sameTitle($0.title) == key }.sorted { $0.updatedAt > $1.updatedAt }
+        if let known = same.first(where: { $0.sizeBy == .me }) ?? same.first, let size = known.size {
+            return SizeGuess(size: size, like: .init(title: known.title, date: known.date))
+        }
         let size = Self.sizeOf(title) ?? .m
-        // The past task most like it: the latest sized one that shares a word with it.
         let words = Self.words(title)
         let like = tasks.values
-            .filter { $0.size != nil && $0.title != title && !Self.words($0.title).isDisjoint(with: words) }
+            .filter { $0.size == size && Self.sameTitle($0.title) != key && !Self.words($0.title).isDisjoint(with: words) }
             .max { $0.date < $1.date }
-            .map { SizeGuess.Like(title: $0.title, size: $0.size!, date: $0.date) }
-        return SizeGuess(size: like?.size ?? size, like: like, left: left)
+            .map { SizeGuess.Like(title: $0.title, date: $0.date) }
+        return SizeGuess(size: size, like: like)
+    }
+
+    /// Sizes the tasks that have none yet and keeps each as Claude's guess (a size the person picked is never touched).
+    func guessSizes(ids: [String]) async throws -> SizeBatch {
+        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try? await Task.sleep(for: .milliseconds(300))
+        var sizes: [String: TaskSize] = [:]
+        for id in Set(ids) {
+            guard var t = tasks[id], t.size == nil else { continue }
+            t.size = Self.sizeOf(t.title) ?? .m
+            t.sizeBy = .ai
+            tasks[id] = t
+            sizes[id] = t.size
+        }
+        return SizeBatch(sizes: sizes)
     }
 
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot {
@@ -226,9 +247,7 @@ actor DemoBackend: Backend {
     func createGoal(_ goal: Goal) async throws -> Goal {
         try await roundTrip()
         if let had = goals[goal.id] { return had }
-        guard goals.values.count(where: { !$0.reached }) < Goal.activeMax, goals.count < Goal.max else {
-            throw APIError.server(status: 422, message: "too_many")
-        }
+        guard goals.count < Goal.max else { throw APIError.server(status: 422, message: "too_many") }
         var g = goal
         g.doneBefore = 0
         goals[g.id] = g
@@ -238,9 +257,6 @@ actor DemoBackend: Backend {
     func updateGoal(id: String, patch: GoalPatch) async throws -> Goal {
         try await roundTrip()
         guard let g = goals[id] else { throw APIError.server(status: 404, message: "Not found") }
-        if patch.reached == false, g.reached, goals.values.count(where: { !$0.reached && $0.id != id }) >= Goal.activeMax {
-            throw APIError.server(status: 422, message: "too_many")
-        }
         var updated = patch.applied(to: g)
         updated.updatedAt = TaskItem.timestamp()
         goals[id] = updated
@@ -257,7 +273,17 @@ actor DemoBackend: Backend {
     func planSteps(today: DayKey, weekStart: Int) async throws -> StepPlan {
         do { try await roundTrip() } catch { throw AIFailure.offline }
         let week = today.startOfWeek
-        let due = goals.values.filter { $0.ai && !$0.reached && ($0.plannedWeek ?? DayKey(ordinal: 0)) < week }
+        // Four at a time, the soonest first (`PLAN_BATCH` on the server); `more` asks for another call.
+        let waiting = goals.values.filter { $0.ai && !$0.reached && ($0.plannedWeek ?? DayKey(ordinal: 0)) < week }
+            .sorted { a, b in
+                switch (a.due, b.due) {
+                case let (x?, y?) where x != y: x < y
+                case (.some, nil): true
+                case (nil, .some): false
+                default: a.createdAt < b.createdAt
+                }
+            }
+        let due = waiting.prefix(4)
         var planned: [String] = []
         if !due.isEmpty {
             try? await Task.sleep(for: .milliseconds(900))
@@ -275,7 +301,7 @@ actor DemoBackend: Backend {
         }
         let end = week.adding(days: 6)
         let offered = steps.values.filter { $0.state == .new && $0.day >= week && $0.day <= end }.sorted { $0.day < $1.day }
-        return StepPlan(week: week, planned: planned, steps: offered, left: tokenLimit - tokensUsed)
+        return StepPlan(week: week, planned: planned, steps: offered, more: waiting.count > due.count, left: tokenLimit - tokensUsed)
     }
 
     func setStepState(id: String, state: GoalStep.State) async throws {
@@ -288,6 +314,12 @@ actor DemoBackend: Backend {
     static let user = AppUser(name: "Alex Morgan", email: "alex@example.com", image: nil)
 
     private static let stopWords: Set<String> = ["the", "and", "for", "with", "from", "into", "your", "our", "this", "that", "about", "before", "after"]
+
+    /// A title as two writings of it are told to be the same (`sameTitle` in src/lib/sizes.ts).
+    private static func sameTitle(_ s: String) -> String {
+        s.precomposedStringWithCompatibilityMapping.lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
+    }
 
     private static func words(_ s: String) -> Set<String> {
         Set(s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 2 && !stopWords.contains($0) })
@@ -381,8 +413,10 @@ actor DemoBackend: Backend {
                 let title = pool[next() % pool.count]
                 let created = day.date().addingTimeInterval(Double(8 * 3600 + i * 1800))
                 let stamp = TaskItem.timestamp(created)
+                // Sizes the person picked where the demo knows the words; Claude's guesses for the rest.
+                let known = sizeOf(title)
                 out.append(TaskItem(id: String(format: "00000000-0000-4000-9000-%012d", -offset * 10 + i), date: day, title: title, notes: "", done: true,
-                                    size: sizeOf(title) ?? TaskSize(rawValue: next() % 4), createdAt: stamp, updatedAt: stamp))
+                                    size: known ?? TaskSize(rawValue: next() % 4), sizeBy: known == nil ? .ai : .me, createdAt: stamp, updatedAt: stamp))
             }
         }
         return out

@@ -125,6 +125,10 @@ struct MainView: View {
             if !Task.isCancelled { sync.slow = store.pendingCount + goals.pendingCount > 0 }
         }
         .task { await AIOffer.shared.refresh(model.session.backend) }
+        // Claude's size guesses start once the server says it can make them, and again when turned back on in Settings.
+        .onChange(of: prefs.sizeGuesses && AIOffer.shared.voice == true) { _, on in
+            if on { model.guessSizesSoon() }
+        }
         // The goals, their tasks of the last twelve weeks and this week's steps; asked again on a new day.
         .task(id: clock.today) {
             await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: AIOffer.shared.usage?.features?.goals ?? true)

@@ -302,15 +302,15 @@ private struct SavingDot: View {
     }
 }
 
-/// "Soon": a page that isn't open yet.
+/// "Soon": a page that isn't open yet (the web's `SoonTag`, a pill).
 struct SoonTag: View {
     var body: some View {
         Text("Soon")
             .font(.token(Tokens.Typography.caption2, weight: .medium))
             .foregroundStyle(.ink3)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 8)
             .frame(minHeight: 18)
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.line2, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(.line2, lineWidth: 1))
     }
 }
 
