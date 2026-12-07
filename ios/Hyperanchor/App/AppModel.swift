@@ -104,7 +104,9 @@ final class AppModel {
         store = session.accountID.map { id in
             let cache = launch.demo ? nil : TaskCache(directory: TaskCache.defaultDirectory, account: id)
             let store = TaskStore(backend: session.backend, cache: cache)
-            store.onError = { [toaster] message in toaster.show(message) }
+            store.onError = { [toaster] message, retry in
+                if let retry { toaster.show(message, action: "Try again", perform: retry) } else { toaster.show(message) }
+            }
             store.onUnauthorized = { [weak self] in
                 // Keep the cache: unsent changes go out if the same account signs back in.
                 self?.session.expired()
@@ -115,7 +117,9 @@ final class AppModel {
         goals = session.accountID.map { id in
             let cache = launch.demo ? nil : GoalCache(directory: TaskCache.defaultDirectory, account: id)
             let goals = GoalStore(backend: session.backend, cache: cache)
-            goals.onError = { [toaster] message in toaster.show(message) }
+            goals.onError = { [toaster] message, retry in
+                if let retry { toaster.show(message, action: "Try again", perform: retry) } else { toaster.show(message) }
+            }
             goals.onUnauthorized = { [weak self] in
                 self?.session.expired()
                 self?.accountChanged()

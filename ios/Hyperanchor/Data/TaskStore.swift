@@ -16,15 +16,30 @@ struct PendingOperation: Codable, Sendable, Identifiable {
     var id = UUID()
     let taskID: String
     var kind: Kind
-    var attempts = 0
+    /// The task's title when the change was made, for "Couldn’t save “Gym”." (missing in queues saved before it was kept).
+    var title: String?
+
+    var isCreate: Bool {
+        switch kind {
+        case .create, .createStep: true
+        default: false
+        }
+    }
+}
+
+/// Why saving has stopped for now: no connection, or a server that can't take changes at the moment. Either way the
+/// changes wait and go out by themselves (the web's `Trouble`).
+enum SyncTrouble: Sendable {
+    case offline, error
 }
 
 /// The app's copy of the tasks — the iOS counterpart of the web's `useTasks`.
 ///
 /// Local state is authoritative while editing: changes apply at once, requests for the same task go out
 /// strictly in order, and typing is batched into a save after 600 ms of quiet. While a task has unsaved
-/// changes, data from the server doesn't overwrite it. Changes made offline wait in a queue on disk and
-/// go out when the connection is back. On any other failure: a message, and the loaded ranges reload.
+/// changes, data from the server doesn't overwrite it. Changes made offline, or while the server can't take them, wait
+/// in a queue on disk and go out by themselves (tried again a little later each time, at once when the connection is
+/// back). A change the server refuses outright is let go, with a message, and the loaded ranges reload.
 @MainActor
 @Observable
 final class TaskStore {
@@ -36,13 +51,15 @@ final class TaskStore {
 
     /// Tasks per day, in the order they were added.
     private(set) var index: [DayKey: [TaskItem]] = [:]
+    /// Why saving has stopped, while it has.
+    private(set) var trouble: SyncTrouble?
     /// Whether the last request reached the server.
-    private(set) var isOnline = true
+    var isOnline: Bool { trouble != .offline }
     /// Changes not yet on the server.
     private(set) var pendingCount = 0
 
-    /// Shown to the person (as a toast).
-    @ObservationIgnored var onError: ((String) -> Void)?
+    /// Shown to the person (as a toast), with a way to try again when there is one.
+    @ObservationIgnored var onError: ((String, (@MainActor () -> Void)?) -> Void)?
     /// The server rejected the token.
     @ObservationIgnored var onUnauthorized: (() -> Void)?
 
@@ -60,7 +77,9 @@ final class TaskStore {
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
-    @ObservationIgnored private var retryDelay: Duration = .seconds(5)
+    @ObservationIgnored private var retryDelay: Duration = .seconds(2)
+    /// Saving has stopped until the next try (offline, or the server's trouble).
+    @ObservationIgnored private var paused = false
     @ObservationIgnored private var lastCreated = Date.distantPast
 
     init(backend: Backend, cache: TaskCache?) {
@@ -141,14 +160,14 @@ final class TaskStore {
             for t in tasks.values where !range.contains(t.date) || isBusy(t.id) { next[t.id] = t }
             for t in fetched where !isBusy(t.id) { next[t.id] = t }
             if next != tasks { replaceAll(next) }
-            setOnline(true)
+            gotThrough()
             saveSoon()
         } catch APIError.offline {
-            setOnline(false)
+            fail(.offline)
         } catch APIError.unauthorized {
             onUnauthorized?()
         } catch {
-            onError?((error as? APIError)?.errorDescription ?? "Couldn’t load tasks")
+            onError?("Couldn’t load your tasks.") { [weak self] in Task { await self?.load(range) } }
         }
     }
 
@@ -178,7 +197,7 @@ final class TaskStore {
         let task = TaskItem(id: TaskItem.newID(), date: date, title: title, notes: notes, done: done, position: position, goalId: goalId,
                             size: size, createdAt: now, updatedAt: now)
         put(task)
-        enqueue(task.id, stepId.map { .createStep(task, stepId: $0) } ?? .create(task))
+        enqueue(task.id, stepId.map { .createStep(task, stepId: $0) } ?? .create(task), title: task.title)
         return task
     }
 
@@ -204,7 +223,7 @@ final class TaskStore {
     func flush(_ id: String) {
         draftTimers.removeValue(forKey: id)?.cancel()
         guard let patch = drafts.removeValue(forKey: id), !patch.isEmpty else { return }
-        enqueue(id, .update(patch))
+        enqueue(id, .update(patch), title: tasks[id]?.title)
     }
 
     /// Sends all unsaved typing (the app is going to the background).
@@ -223,14 +242,14 @@ final class TaskStore {
         draftTimers.removeValue(forKey: id)?.cancel()
         drafts[id] = nil
         guard let task = drop(id) else { return nil }
-        enqueue(id, .delete)
+        enqueue(id, .delete, title: task.title)
         return task
     }
 
     /// Puts a deleted task back (undo), keeping its id.
     func restore(_ task: TaskItem) {
         put(task)
-        enqueue(task.id, .create(task))
+        enqueue(task.id, .create(task), title: task.title)
     }
 
     /// Forgets everything (signing out, deleting the account).
@@ -246,6 +265,9 @@ final class TaskStore {
         outbox = []
         ranges = []
         inFlight = nil
+        trouble = nil
+        paused = false
+        retryDelay = .seconds(2)
         undos = []
         undoCount = 0
         earlierLoaded = nil
@@ -278,10 +300,10 @@ final class TaskStore {
             for t in fetched where !isBusy(t.id) { next[t.id] = t }
             if next != tasks { replaceAll(next) }
             earlierLoaded = today
-            setOnline(true)
+            gotThrough()
             saveSoon()
         } catch APIError.offline {
-            setOnline(false)
+            fail(.offline)
         } catch APIError.unauthorized {
             onUnauthorized?()
         } catch {
@@ -494,9 +516,10 @@ final class TaskStore {
 
     // MARK: Sync
 
-    private func enqueue(_ taskID: String, _ kind: PendingOperation.Kind) {
+    private func enqueue(_ taskID: String, _ kind: PendingOperation.Kind, title: String?) {
         // Fold into the task's last queued change while it hasn't been sent yet.
         if let i = outbox.lastIndex(where: { $0.taskID == taskID }), outbox[i].id != inFlight {
+            if let title { outbox[i].title = title }
             switch (outbox[i].kind, kind) {
             case (.create(let t), .update(let p)):
                 outbox[i].kind = .create(p.applied(to: t))
@@ -523,7 +546,7 @@ final class TaskStore {
                 break
             }
         }
-        outbox.append(PendingOperation(taskID: taskID, kind: kind))
+        outbox.append(PendingOperation(taskID: taskID, kind: kind, title: title))
         afterChange()
     }
 
@@ -534,7 +557,7 @@ final class TaskStore {
 
     /// Starts sending queued changes, one at a time, unless that's already happening.
     func sync() {
-        guard syncTask == nil, !outbox.isEmpty else { return }
+        guard syncTask == nil, !paused, !outbox.isEmpty else { return }
         syncTask = Task { [weak self] in
             await self?.drain()
             self?.syncTask = nil
@@ -542,7 +565,7 @@ final class TaskStore {
     }
 
     private func drain() async {
-        while let op = outbox.first, !Task.isCancelled {
+        while !paused, let op = outbox.first, !Task.isCancelled {
             inFlight = op.id
             do {
                 switch op.kind {
@@ -554,12 +577,11 @@ final class TaskStore {
                 }
                 inFlight = nil
                 outbox.removeAll { $0.id == op.id }
-                setOnline(true)
+                gotThrough()
                 saveSoon()
             } catch APIError.offline {
                 inFlight = nil
-                setOnline(false)
-                scheduleRetry()
+                fail(.offline)
                 return
             } catch APIError.unauthorized {
                 inFlight = nil
@@ -567,51 +589,87 @@ final class TaskStore {
                 return
             } catch {
                 inFlight = nil
-                if let status = (error as? APIError)?.status, status >= 500, op.attempts < 2,
-                   let i = outbox.firstIndex(where: { $0.id == op.id }) {
-                    // A hiccup on the server: try again shortly before giving up.
-                    outbox[i].attempts += 1
-                    try? await Task.sleep(for: .seconds(2 * (op.attempts + 1)))
-                    continue
+                let status = (error as? APIError)?.status ?? 0
+                let name = op.title ?? tasks[op.taskID]?.title ?? ""
+                switch status {
+                case 409 where op.isCreate, 404 where !op.isCreate:
+                    // Already done: the create got through before, or the task is gone (deleted elsewhere).
+                    outbox.removeAll { $0.id == op.id }
+                    if status == 404, case .update = op.kind { _ = drop(op.taskID) }
+                    saveSoon()
+                case 500..., 408, 429:
+                    // The server can't take it just now: it waits, and goes out by itself a little later.
+                    fail(.error, saving: name)
+                    return
+                default:
+                    // The server won't take this change: let it go and show what the server has.
+                    outbox.removeAll { $0.id == op.id }
+                    saveSoon()
+                    onError?("Couldn’t save “\(name)”.", nil)
+                    for range in ranges.reversed() { await load(range) }
                 }
-                // The server said no: drop this task's queued changes and show what the server has.
-                outbox.removeAll { $0.taskID == op.taskID }
-                saveSoon()
-                onError?((error as? APIError)?.errorDescription ?? "Something went wrong")
-                for range in ranges.reversed() { await load(range) }
             }
         }
-    }
-
-    private func setOnline(_ online: Bool) {
-        if isOnline != online { isOnline = online }
-        if online {
-            retryDelay = .seconds(5)
-            retryTask?.cancel()
-            retryTask = nil
+        // Everything went out: whatever the trouble was, it's over.
+        if !paused, outbox.isEmpty, trouble != nil {
+            trouble = nil
+            retryDelay = .seconds(2)
         }
     }
 
-    /// Offline: try again after a growing pause (5 s … 1 min), or sooner when the network comes back.
-    private func scheduleRetry() {
-        retryTask?.cancel()
+    /// A request got through: the connection is there (a server's trouble clears only once the queue is empty), and
+    /// changes that waited for it go out now rather than at the next try.
+    private func gotThrough() {
+        guard trouble == .offline else { return }
+        trouble = nil
+        retryDelay = .seconds(2)
+        if paused {
+            retryTask?.cancel()
+            retryTask = nil
+            paused = false
+            sync()
+        }
+    }
+
+    /// Saving stops and is tried again by itself, a little later each time (2 s, doubling, at most every 30 s), at once
+    /// when the connection comes back. One message per stretch of trouble (the web's `fail`).
+    private func fail(_ kind: SyncTrouble, saving title: String = "") {
+        paused = true
+        if trouble != kind {
+            trouble = kind
+            switch kind {
+            case .offline: onError?("You’re offline. Your changes will save when you’re back.", nil)
+            case .error: onError?("Couldn’t save “\(title)”.") { [weak self] in self?.resume() }
+            }
+        }
+        guard retryTask == nil else { return }
         let delay = retryDelay
-        retryDelay = min(retryDelay * 2, .seconds(60))
+        retryDelay = min(retryDelay * 2, .seconds(30))
         retryTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             self?.retryTask = nil
-            await self?.refresh()
+            self?.resume()
         }
+    }
+
+    /// Tries the waiting changes again now (Try again, or the pause is over); back online, catches up with the rest.
+    func resume() {
+        retryTask?.cancel()
+        retryTask = nil
+        let wasOffline = trouble == .offline
+        paused = false
+        sync()
+        if wasOffline { Task { await refresh() } }
     }
 
     /// The device's connection changed.
     func networkChanged(available: Bool) {
         if available {
-            retryDelay = .seconds(5)
-            Task { await refresh() }
+            retryDelay = .seconds(2)
+            resume()
         } else {
-            setOnline(false)
+            fail(.offline)
         }
     }
 
@@ -674,8 +732,8 @@ extension TaskStore {
 
     /// Takes back a task made from a suggested step (the server offers the step again).
     private func removeStep(_ id: String) {
-        guard drop(id) != nil else { return }
-        enqueue(id, .deleteStep)
+        guard let task = drop(id) else { return }
+        enqueue(id, .deleteStep, title: task.title)
     }
 
     /// The tasks tied to goals, as the server has them (`GET /api/goals`): merged in, except those with unsaved changes.

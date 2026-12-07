@@ -119,10 +119,10 @@ struct MainView: View {
             if router.selected == old { router.select(new) }
         }
         // Saving shows only when it takes a moment: quick saves don't flash "Saving…".
-        .task(id: store.pendingCount > 0) {
-            guard store.pendingCount > 0 else { sync.slow = false; return }
+        .task(id: store.pendingCount + goals.pendingCount > 0) {
+            guard store.pendingCount + goals.pendingCount > 0 else { sync.slow = false; return }
             try? await Task.sleep(for: .milliseconds(700))
-            if !Task.isCancelled { sync.slow = store.pendingCount > 0 }
+            if !Task.isCancelled { sync.slow = store.pendingCount + goals.pendingCount > 0 }
         }
         .task { await AIOffer.shared.refresh(model.session.backend) }
         // The goals, their tasks of the last twelve weeks and this week's steps; asked again on a new day.
