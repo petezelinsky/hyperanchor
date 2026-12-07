@@ -230,6 +230,19 @@ final class SizesAndGoalsTests: XCTestCase {
         XCTAssertEqual(store.task(task.id)?.size, .s)
     }
 
+    func testAGoalPlannedElsewhereIsNotAskedAboutAgainAndAgain() async throws {
+        let today = DayKey("2026-12-07")!
+        let backend = PlannedElsewhere(week: today.startOfWeek)
+        let goals = GoalStore(backend: backend, cache: nil)
+        await goals.load(today: today, weekStart: 1, aiOffered: true)
+        // The server had nothing left to plan: the goals are read again, and they say the week is planned.
+        for _ in 0..<100 where goals.goals.first?.plannedWeek == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(goals.goals.first?.plannedWeek, today.startOfWeek)
+        await goals.planIfDue()
+        let plans = await backend.plans
+        XCTAssertEqual(plans, 1)
+    }
+
     func testAsManyGoalsAsAPersonNeeds() async throws {
         let today = DayKey("2026-12-07")!
         let backend = DemoBackend(today: today, seed: false, latency: .zero)
@@ -275,5 +288,33 @@ private actor SlowSizer: Backend {
         asked += 1
         try await Task.sleep(for: .milliseconds(300))
         return SizeBatch(sizes: Dictionary(uniqueKeysWithValues: ids.map { ($0, TaskSize.s) }))
+    }
+}
+
+/// A server whose goal was planned elsewhere in the meantime: the first read shows it due, the plan finds nothing to do.
+private actor PlannedElsewhere: Backend {
+    let goal = Goal(title: "Run a half marathon", ai: true)
+    let week: DayKey
+    private(set) var plans = 0
+    private var reads = 0
+    init(week: DayKey) { self.week = week }
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
+    func createTask(_ task: TaskItem, stepId: String?) async throws {}
+    func updateTask(id: String, patch: TaskPatch) async throws {}
+    func deleteTask(id: String, stepBack: Bool) async throws {}
+    func signIn(provider: SignInProvider, idToken: String, nonce: String?, name: String?) async throws -> (token: String, user: AppUser) {
+        throw APIError.unauthorized
+    }
+    func deleteAccount(appleAuthorizationCode: String?) async throws {}
+    nonisolated func setToken(_ token: String?) {}
+    func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot {
+        reads += 1
+        var g = goal
+        if reads > 1 { g.plannedWeek = self.week }
+        return GoalsSnapshot(goals: [g], tasks: [], steps: [])
+    }
+    func planSteps(today: DayKey, weekStart: Int) async throws -> StepPlan {
+        plans += 1
+        return StepPlan(week: week, planned: [], steps: [], more: false, left: nil)
     }
 }
