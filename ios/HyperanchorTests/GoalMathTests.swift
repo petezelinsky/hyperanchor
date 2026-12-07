@@ -1,8 +1,8 @@
 import XCTest
 @testable import Hyperanchor
 
-/// Goals counted and put in words as on the web (src/lib/goals.ts, src/components/goals/words.ts). Every expectation
-/// here is what the web's own code returns for the same input.
+/// Goals counted and put in words as on the web (src/lib/goals.ts, src/components/goals/words.ts, the lists of
+/// src/components/goals/pages.tsx). Every expectation here is what the web's own code returns for the same input.
 final class GoalMathTests: XCTestCase {
     private func day(_ s: String) -> DayKey { DayKey(s)! }
 
@@ -61,11 +61,9 @@ final class GoalMathTests: XCTestCase {
         XCTAssertEqual(GoalMath.Due(of: goal(created: "2026-10-01T12:00:00.000Z", due: "2027-01-14", kind: .day)), GoalMath.Due(day("2027-01-14"), .day))
     }
 
-    func testAGoalWithoutADeadlineCountsTheDaysOfItsLife() {
-        let g = goal(created: "2026-10-01T12:00:00.000Z")
-        XCTAssertEqual(GoalMath.dayOf(g, today: day("2026-10-01")), 1)
-        XCTAssertEqual(GoalMath.dayOf(g, today: day("2026-12-07")), 68)
+    func testDaysLeftCountToTheDeadline() {
         XCTAssertEqual(GoalMath.daysLeft(goal(created: "2026-10-01T12:00:00.000Z", due: "2026-12-31", kind: .month), today: day("2026-12-07")), 24)
+        XCTAssertNil(GoalMath.daysLeft(goal(created: "2026-10-01T12:00:00.000Z"), today: day("2026-12-07")))
     }
 
     // MARK: Progress
@@ -177,5 +175,92 @@ final class GoalMathTests: XCTestCase {
         XCTAssertEqual(GoalWords.minutes(30), "30 min")
         XCTAssertEqual(GoalWords.minutes(1200), "1,200 min")
         XCTAssertEqual(GoalWords.number(2.5), "2.5")
+    }
+
+    // MARK: The large number
+
+    func testTheLargeNumberCountsTheDaysLeftOrOverdue() {
+        let today = day("2026-12-07")
+        func big(_ due: String?, _ kind: DueKind?) -> String {
+            guard let b = GoalFaceModel.big(due: GoalMath.Due(due.map(day), kind), today: today) else { return "-" }
+            return "\(b.number) \(b.words)"
+        }
+        XCTAssertEqual(big("2027-04-30", .month), "144 days left")
+        XCTAssertEqual(big("2026-12-08", .day), "1 day left")
+        XCTAssertEqual(big("2026-12-07", .day), "0 days left")
+        XCTAssertEqual(big("2026-12-06", .day), "1 day overdue")
+        XCTAssertEqual(big("2026-11-30", .month), "7 days overdue")
+        XCTAssertEqual(big("2030-01-01", .day), "1121 days left")
+        // No deadline, no number.
+        XCTAssertEqual(big(nil, nil), "-")
+        let reached = GoalFaceModel(goal: goal(created: "2026-10-01T12:00:00.000Z", due: "2027-04-30", kind: .month),
+                                    progress: .none(today: today), today: today, aiOffered: true, won: true)
+        XCTAssertNil(reached.big)
+    }
+
+    // MARK: The open goal's pages
+
+    func testDoneListsTheWeeksThatFitAndCountsTheRest() {
+        let today = day("2026-12-07")
+        let steps = [
+            task("a1", "2026-12-04", done: true), task("a2", "2026-12-02", done: true),
+            task("a3", "2026-11-29", done: true), task("a4", "2026-11-25", done: true),
+            task("a5", "2026-11-21", done: true), task("a6", "2026-11-17", done: true),
+            task("a7", "2026-11-10", done: true), task("a8", "2026-11-03", done: true),
+            task("a9", "2026-12-09", done: true),
+        ]
+        let p = GoalMath.goalProgress(goal(created: "2026-09-01T12:00:00.000Z", doneBefore: 3), steps: steps, today: today)
+        let (rows, more) = GoalDoneList.rows(p, today: today)
+        let listed = rows.map { row -> String in
+            switch row {
+            case .head(let name): "[\(name)]"
+            case .step(let t): t.id
+            }
+        }
+        // Twelve rows' room: a week's name, its steps, and room kept for the line of the rest. A step ticked ahead of its
+        // day is this week's.
+        XCTAssertEqual(listed, ["[This week]", "a9", "[Last week]", "a1", "a2", "[Nov 23 – 29]", "a3", "a4", "[Nov 16 – 22]", "a5"])
+        XCTAssertEqual(more, 6)
+        XCTAssertEqual(GoalDoneList.pace(p), "about 0.8 a week · best 2")
+    }
+
+    func testDoneNamesTheMonthsUnderItsColumns() {
+        let weeks = (0..<12).map { GoalMath.Week(start: day("2026-09-21").adding(days: 7 * $0), done: 0) }
+        XCTAssertEqual(GoalDoneList.months(weeks), ["Sep", "Oct", "", "", "", "Nov", "", "", "", "", "Dec", "now"])
+        // A week that begins on the 1st names its month.
+        let march = ["2027-02-22", "2027-03-01", "2027-03-08"].map { GoalMath.Week(start: day($0), done: 0) }
+        XCTAssertEqual(GoalDoneList.months(march), ["Feb", "Mar", "now"])
+    }
+
+    func testDonePaceKeepsADecimalUnderOneAWeek() {
+        func pace(_ done: [Int]) -> String {
+            let weeks = done.enumerated().map { GoalMath.Week(start: day("2026-09-21").adding(days: 7 * $0.offset), done: $0.element) }
+            let n = done.reduce(0, +)
+            return GoalDoneList.pace(GoalMath.Progress(weeks: weeks, inWeeks: n, total: n, done: [], open: []))
+        }
+        XCTAssertEqual(pace([2, 1, 2, 1, 2, 1, 2, 1, 2, 2, 2, 0]), "about 2 a week · best 2")
+        XCTAssertEqual(pace([1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]), "about 0.3 a week · best 1")
+    }
+
+    func testNextListsSoonestFirstAndWhatIsInTasksFirstOnADay() {
+        let open = [task("t1", "2026-12-10", done: false), task("t2", "2026-12-13", done: false)]
+        let offered = [GoalStep(id: "s1", goalId: "g", title: "Run", day: day("2026-12-07"), minutes: 30, state: .new),
+                       GoalStep(id: "s2", goalId: "g", title: "Stretch", day: day("2026-12-08"), minutes: 15, state: .new),
+                       GoalStep(id: "s3", goalId: "g", title: "Rest", day: day("2026-12-10"), minutes: 10, state: .new)]
+        XCTAssertEqual(GoalNextList.items(open: open, offered: offered).map(\.id), ["s1", "s2", "t1", "s3", "t2"])
+    }
+
+    func testNextSaysWhyNothingIsSuggested() {
+        func note(ai: Bool, offered: Bool = true, steps: Int = 0, planning: GoalStore.Planning = .idle, rows: Int) -> GoalNextList.Note? {
+            GoalNextList.note(ai: ai, aiOffered: offered, offered: steps, planning: planning, rows: rows)
+        }
+        XCTAssertEqual(note(ai: false, rows: 2), .off)
+        XCTAssertNil(note(ai: false, rows: 3))
+        // Where the server doesn't plan, nothing is said of AI.
+        XCTAssertEqual(note(ai: false, offered: false, rows: 0), .empty)
+        XCTAssertEqual(note(ai: true, planning: .busy, rows: 1), .busy)
+        XCTAssertEqual(note(ai: true, planning: .limit, rows: 0), .limit)
+        XCTAssertNil(note(ai: true, steps: 2, planning: .busy, rows: 2))
+        XCTAssertEqual(note(ai: true, rows: 0), .empty)
     }
 }

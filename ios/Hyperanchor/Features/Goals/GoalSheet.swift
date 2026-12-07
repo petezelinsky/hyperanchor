@@ -1,0 +1,327 @@
+import SwiftUI
+
+/// What is being written on an open goal, until Save (`GoalDraft` on the web).
+struct GoalDraft: Equatable {
+    var title: String
+    var notes: String
+    var due: GoalMath.Due
+    var ai: Bool
+
+    init(_ goal: Goal?) {
+        title = goal?.title ?? ""
+        notes = goal?.notes ?? ""
+        due = goal.map(GoalMath.Due.init(of:)) ?? .noRush
+        ai = goal?.ai ?? false
+    }
+
+    /// The title as it is kept: spaces run together, none at the ends.
+    var cleanTitle: String { title.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    var cleanNotes: String { notes.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// What saving changes about `goal` (`changes` on the web).
+    func patch(for goal: Goal) -> GoalPatch {
+        var patch = GoalPatch()
+        let title = cleanTitle
+        if !title.isEmpty && title != goal.title { patch.title = title }
+        if cleanNotes != goal.notes { patch.notes = cleanNotes }
+        if due != GoalMath.Due(of: goal) { patch.due = due.patch }
+        if ai != goal.ai { patch.ai = ai }
+        return patch
+    }
+
+    /// Something was written and not saved: the sheet doesn't close by a swipe then.
+    func isDirty(for goal: Goal?) -> Bool {
+        guard let goal else { return !cleanTitle.isEmpty || !cleanNotes.isEmpty || due.due != nil || ai }
+        return !patch(for: goal).isEmpty
+    }
+}
+
+/// A goal open: on iPhone a sheet as tall as the screen, on iPad a large sheet with the card on top. Its bar says Goal (or
+/// New goal) and holds the menu (reached, delete) and Close; below, the face with the title to write in, what the goal
+/// is about and by when; for a goal already kept, what was done and what is next. "Plan with ✦ AI" and Save stay at the
+/// foot. Close leaves without saving; a swipe down does too, unless something was written.
+struct GoalSheet: View {
+    /// How the sheet was left, for the page behind it.
+    enum End {
+        case closed
+        case saved(Goal, isNew: Bool)
+        case reach(Goal)
+        case delete(Goal)
+        case openTasks
+    }
+
+    let goalId: String?
+    /// Opened from its weeks: scrolled to what was done.
+    let toDone: Bool
+    let onEnd: (End) -> Void
+
+    @Environment(GoalStore.self) private var goals
+    @Environment(TaskStore.self) private var tasks
+    @Environment(TodayClock.self) private var clock
+    @Environment(\.narrowWindow) private var narrow
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var draft: GoalDraft
+    @State private var askDelete = false
+    /// The sheet's width: iPad lays the goal out in two columns when there is room.
+    @State private var width: CGFloat = 1000
+    @FocusState private var focus: GoalSheetField?
+
+    init(goal: Goal?, toDone: Bool, onEnd: @escaping (End) -> Void) {
+        goalId = goal?.id
+        self.toDone = toDone
+        self.onEnd = onEnd
+        _draft = State(initialValue: GoalDraft(goal))
+    }
+
+    private var goal: Goal? { goals.goal(goalId) }
+    private var today: DayKey { clock.today }
+    private var aiOffered: Bool { AIOffer.shared.usage?.features?.goals != false }
+    private var won: Bool { goal?.reached ?? false }
+    private var progress: GoalMath.Progress {
+        guard let goal else { return .none(today: today) }
+        return GoalMath.goalProgress(goal, steps: tasks.tasks(ofGoal: goal.id), today: today)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Group {
+                        if narrow || width < 640 { column } else { spread }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .task {
+                    guard toDone else { return }
+                    try? await Task.sleep(for: .milliseconds(80))
+                    proxy.scrollTo("done", anchor: .top)
+                }
+                // The field written in stays in sight above the keyboard and the foot riding on it: as the keyboard comes
+                // up, and as each step written lengthens the list above the field.
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                    reveal(proxy, after: .milliseconds(80))
+                }
+                .onChange(of: progress.open.count) { _, _ in
+                    if focus == .step { reveal(proxy, after: .zero) }
+                }
+            }
+            // Toasts (a step taken, with Undo) float above the foot, and above the keyboard while it is up.
+            .toastHost()
+            .background(.surface)
+            .safeAreaInset(edge: .bottom, spacing: 0) { foot }
+            .navigationTitle(goal == nil ? "New goal" : "Goal")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { tools }
+        }
+        .tint(.ink)
+        .presentationBackground(.surface)
+        .interactiveDismissDisabled(draft.isDirty(for: goal))
+        .task {
+            // A new goal: the keyboard comes up for its title once the sheet is in place.
+            guard goalId == nil else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            focus = .title
+        }
+        .onChange(of: draft.title) { _, title in
+            if title.count > Goal.titleMax { draft.title = String(title.prefix(Goal.titleMax)) }
+        }
+        .onChange(of: draft.notes) { _, notes in
+            if notes.count > Goal.notesMax { draft.notes = String(notes.prefix(Goal.notesMax)) }
+        }
+    }
+
+    // MARK: Layouts
+
+    /// iPhone (and a narrow iPad sheet): the face at the top, full width; the details; what was done; what is next.
+    private var column: some View {
+        VStack(spacing: 0) {
+            if narrow {
+                face(.flow)
+                    .padding(EdgeInsets(top: 20, leading: 20, bottom: 12, trailing: 20))
+                    .environment(\.goalInks, .of(won: won, dark: scheme == .dark))
+                    .background { if won { GoalMaterial() } }
+            } else {
+                GoalCardShell(won: won) { face(.cover) }
+                    .padding(.top, 24)
+                    .padding(.bottom, 8)
+            }
+            GoalDetails(draft: $draft, today: today, focus: $focus, phone: narrow)
+                .padding(EdgeInsets(top: 8, leading: 20, bottom: 24, trailing: 20))
+            if let goal {
+                section { done(goal) }
+                    .id("done")
+                section { next(goal) }
+            }
+        }
+    }
+
+    /// iPad: the card on top at the left and its details beside it; what was done and what is next below, side by side
+    /// (the web's sheet, unfolded).
+    private var spread: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 28) {
+                GoalCardShell(won: won) { face(.cover) }
+                GoalDetails(draft: $draft, today: today, focus: $focus, phone: false)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(EdgeInsets(top: 24, leading: 24, bottom: 28, trailing: 28))
+            if let goal {
+                HStack(alignment: .top, spacing: 0) {
+                    done(goal)
+                        .padding(24)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .id("done")
+                    Rectangle().fill(.line).frame(width: 1)
+                    next(goal)
+                        .padding(24)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .background(.canvas)
+                .hairline(.top)
+            }
+        }
+    }
+
+    private func section(@ViewBuilder _ content: () -> some View) -> some View {
+        content()
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(.canvas)
+            .hairline(.top)
+    }
+
+    private func face(_ mode: GoalFace.Mode) -> some View {
+        let model = GoalFaceModel(goal: goal, draft: draft, progress: progress, today: today, aiOffered: aiOffered, won: won)
+        return GoalFace(model: model, mode: mode, title: $draft.title, titleFocus: $focus) { focus = .notes }
+    }
+
+    private func done(_ goal: Goal) -> some View {
+        GoalDonePage(progress: progress, today: today)
+    }
+
+    private func next(_ goal: Goal) -> some View {
+        GoalNextPage(
+            goal: goal, ai: draft.ai, aiOffered: aiOffered, progress: progress, today: today, focus: $focus,
+            onTurnOn: {
+                draft.ai = true
+                goals.update(goal.id, GoalPatch(ai: true))
+            },
+            onOpenTasks: { onEnd(.openTasks) }
+        )
+    }
+
+    /// Brings the notes or the step being written wholly into view, moving the page no more than it takes. `wait`: for
+    /// the keyboard to have taken its room.
+    private func reveal(_ proxy: ScrollViewProxy, after wait: Duration) {
+        Task {
+            if wait > .zero { try? await Task.sleep(for: wait) }
+            guard let field = focus, field != .title else { return }
+            withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { proxy.scrollTo(field) }
+        }
+    }
+
+    // MARK: Bar and foot
+
+    @ToolbarContentBuilder
+    private var tools: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if let goal {
+                Menu {
+                    Button {
+                        keep()
+                        onEnd(.reach(goal))
+                    } label: {
+                        Label(goal.reached ? "Mark as not reached" : "Mark as reached", systemImage: "checkmark")
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        askDelete = true
+                    } label: {
+                        Label("Delete goal", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: Icon.more)
+                }
+                .accessibilityLabel("More actions")
+                .accessibilityIdentifier("goal.more")
+                .confirmationDialog("Delete this goal?", isPresented: $askDelete, titleVisibility: .visible) {
+                    Button("Delete", role: .destructive) { onEnd(.delete(goal)) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Its tasks stay.")
+                }
+            }
+            Button {
+                onEnd(.closed)
+            } label: {
+                Image(systemName: Icon.close)
+            }
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("goal.close")
+        }
+    }
+
+    /// "Plan with ✦ AI" (where the server plans) and Save. When the words grow too large for one row, Save goes under.
+    private var foot: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                aiSwitch.fixedSize()
+                Spacer(minLength: 0)
+                save
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                aiSwitch
+                save.frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        .background(.surface)
+        .hairline(.top)
+    }
+
+    @ViewBuilder
+    private var aiSwitch: some View {
+        if aiOffered {
+            Toggle(isOn: $draft.ai) {
+                Text("Plan with \(Text("\(Image(systemName: Icon.agent)) AI").fontWeight(.semibold).foregroundStyle(.ink))")
+                    .type(Tokens.Typography.footnote, weight: .medium)
+                    .foregroundStyle(.ink2)
+            }
+            .tint(.ink)
+            .accessibilityHint("Each week, AI suggests small steps for this goal in Tasks.")
+            .accessibilityIdentifier("goal.ai")
+        }
+    }
+
+    private var save: some View {
+        Button("Save") {
+            guard let saved = keep() else { return }
+            onEnd(.saved(saved, isNew: goalId == nil))
+        }
+        .buttonStyle(PrimaryButtonStyle(height: 44, fill: false))
+        .disabled(draft.cleanTitle.isEmpty)
+        .keyboardShortcut(.return, modifiers: .command)
+        .accessibilityIdentifier("goal.save")
+    }
+
+    /// Keeps what was written: the changes to a goal, or a new goal. Returns the goal.
+    @discardableResult
+    private func keep() -> Goal? {
+        if let goal {
+            let patch = draft.patch(for: goal)
+            if !patch.isEmpty { goals.update(goal.id, patch) }
+            return goals.goal(goal.id) ?? goal
+        }
+        let title = draft.cleanTitle
+        guard !title.isEmpty else { return nil }
+        return goals.create(title: title, notes: draft.cleanNotes, due: draft.due.patch, ai: draft.ai)
+    }
+}

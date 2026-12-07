@@ -25,11 +25,6 @@ enum GoalMath {
         goal.due.map { $0.days(since: today) }
     }
 
-    /// The day of its life a goal is on: 1 on the day it was written down. What a goal without a deadline counts.
-    static func dayOf(_ goal: Goal, today: DayKey) -> Int {
-        max(1, today.days(since: goal.createdDay) + 1)
-    }
-
     // MARK: By when
 
     /// A deadline: none ("no rush"), or a day and how exactly it is meant (`Due`). A month is kept as its last day, a
