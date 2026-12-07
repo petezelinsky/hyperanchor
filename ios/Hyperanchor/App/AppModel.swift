@@ -107,11 +107,8 @@ final class AppModel {
             store.onError = { [toaster] message, retry in
                 if let retry { toaster.show(message, action: "Try again", perform: retry) } else { toaster.show(message) }
             }
-            store.onUnauthorized = { [weak self] in
-                // Keep the cache: unsent changes go out if the same account signs back in.
-                self?.session.expired()
-                self?.accountChanged()
-            }
+            // Keep the cache: unsent changes go out if the same account signs back in.
+            store.onUnauthorized = { [weak self] in self?.sessionEnded() }
             return store
         }
         goals = session.accountID.map { id in
@@ -120,10 +117,7 @@ final class AppModel {
             goals.onError = { [toaster] message, retry in
                 if let retry { toaster.show(message, action: "Try again", perform: retry) } else { toaster.show(message) }
             }
-            goals.onUnauthorized = { [weak self] in
-                self?.session.expired()
-                self?.accountChanged()
-            }
+            goals.onUnauthorized = { [weak self] in self?.sessionEnded() }
             // The tasks tied to goals come along with the goals, and a deleted goal lets its tasks go.
             goals.onLinked = { [weak self] tasks in self?.store?.absorb(tasks) }
             goals.onGone = { [weak self] id in self?.store?.letGo(of: id) }
@@ -137,6 +131,34 @@ final class AppModel {
         goals?.reset()
         session.signOut()
         accountChanged()
+    }
+
+    /// The server no longer takes the token (anywhere: the tasks, Usage, the export, deleting the account): back to the
+    /// sign-in screen with a note. What's on the device stays, so unsent changes go out if the same account signs back in.
+    func sessionEnded() {
+        router.showSettings = false
+        router.showUsage = false
+        session.expired()
+        accountChanged()
+    }
+
+    /// The account is gone from the server: nothing of it stays on the device either (the web clears its own copies
+    /// too): the tasks and goals kept here with their unsent changes, the summaries kept from before they lived on the
+    /// server, the widget and the badge. Then the sign-in screen, without a note.
+    func accountDeleted() {
+        let id = session.accountID
+        store?.reset()
+        goals?.reset()
+        if let id {
+            let defaults = UserDefaults.standard
+            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("summary:\(id):") {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        AIOffer.shared.reset()
+        session.signOut()
+        accountChanged()
+        session.notice = nil
     }
 
     /// Signed out (or the session ended): the widget stops showing tasks.

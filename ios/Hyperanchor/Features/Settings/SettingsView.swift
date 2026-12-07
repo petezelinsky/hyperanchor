@@ -241,6 +241,8 @@ private struct GeneralSettings: View {
                 exported = CSVFile(data: try await model.session.backend.exportCSV())
             } catch APIError.offline {
                 exportNote = "You’re offline. Export works when you’re back."
+            } catch APIError.unauthorized {
+                model.sessionEnded()
             } catch {
                 exportNote = "Couldn’t export just now. Try again in a moment."
             }

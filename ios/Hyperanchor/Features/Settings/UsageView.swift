@@ -127,8 +127,7 @@ struct UsageView: View {
             usage = answer
             AIOffer.shared.left(answer.today.left)
         } catch APIError.unauthorized {
-            router.showUsage = false
-            model.session.expired()
+            model.sessionEnded()
         } catch {
             failed = true
         }

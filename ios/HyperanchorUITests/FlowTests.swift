@@ -169,6 +169,17 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 3))
     }
 
+    /// Deleting the account, all the way: back to the sign-in screen, without a note about a session that ended.
+    func testDeletingTheAccountSignsOut() {
+        app.launch()
+        openSettings()
+        button("settings.account").tap()
+        button("settings.delete").tap()
+        button("settings.delete.confirm").tap()
+        waitFor(button("signin.apple"), 10)
+        XCTAssertFalse(app.staticTexts["Your session has ended. Please sign in again."].exists)
+    }
+
     func testKeyboardShortcutsOpenOnTheirOwn() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "A hardware keyboard's list: iPad.")
         app.launch()
