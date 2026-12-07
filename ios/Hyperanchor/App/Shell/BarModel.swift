@@ -24,7 +24,8 @@ struct BarModel {
     let head: Head
     let nav: Nav?
 
-    init(router: Router, today: DayKey) {
+    /// `activeGoals`: how many goals are being worked on (the bar on Goals says it).
+    init(router: Router, today: DayKey, activeGoals: Int = 0) {
         let year = { (d: DayKey) in d.year != today.year ? ", \(d.year)" : "" }
         switch router.tab {
         case .day:
@@ -57,19 +58,16 @@ struct BarModel {
             case .month: "\(Dates.months[b.start.month - 1]) \(b.start.year)"
             case .year: String(b.start.year)
             }
-            head = Head(title: "Progress", soft: soft)
+            head = Head(title: "Analytics", soft: soft)
             let name = router.period.rawValue
             nav = Nav(prev: "Previous \(name)", next: "Next \(name)", nextDisabled: router.periodOffset == 0,
                       back: router.periodOffset != 0 ? "Back to this \(name)" : nil)
-        case .timeline:
-            head = Head(title: "Timeline")
-            nav = nil
         case .goals:
-            head = Head(title: "Goals")
+            head = Head(title: "Goals", soft: activeGoals > 0 ? "\(activeGoals) active" : nil)
             nav = nil
-        case .agent:
-            head = Head(title: "Agent")
-            nav = nil
+        case .roadmap:
+            head = Head(title: "Roadmap", soft: router.roadmapSpan ?? "The months ahead")
+            nav = Nav(prev: "Earlier", next: "Later", back: router.roadmapAway ? "Back to today" : nil)
         }
     }
 }

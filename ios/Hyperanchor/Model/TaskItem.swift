@@ -13,23 +13,45 @@ struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     /// Manual order within the day (the web's `position`); nil until the task is moved, and then it sorts by its
     /// creation time (see `TaskSorting.place(of:)`).
     var position: Double?
+    /// The goal this task is a step towards, if any: done, it counts in the goal's week (and on the Roadmap).
+    var goalId: String?
+    /// How big it is, as on a clothes tag (XS … XXL); nil when nobody has sized it.
+    var size: TaskSize?
     /// ISO 8601 timestamps; creation order sorts by `createdAt` as a string, as on the web.
     var createdAt: String
     var updatedAt: String
 
     enum CodingKeys: String, CodingKey {
-        case id, date, title, notes = "description", done, position, createdAt, updatedAt
+        case id, date, title, notes = "description", done, position, goalId, size, createdAt, updatedAt
     }
 
-    init(id: String, date: DayKey, title: String, notes: String, done: Bool, position: Double? = nil, createdAt: String, updatedAt: String) {
+    init(id: String, date: DayKey, title: String, notes: String, done: Bool, position: Double? = nil, goalId: String? = nil,
+         size: TaskSize? = nil, createdAt: String, updatedAt: String) {
         self.id = id
         self.date = date
         self.title = title
         self.notes = notes
         self.done = done
         self.position = position
+        self.goalId = goalId
+        self.size = size
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        date = try c.decode(DayKey.self, forKey: .date)
+        title = try c.decode(String.self, forKey: .title)
+        notes = (try? c.decodeIfPresent(String.self, forKey: .notes)) ?? ""
+        done = try c.decode(Bool.self, forKey: .done)
+        position = try c.decodeIfPresent(Double.self, forKey: .position)
+        goalId = try c.decodeIfPresent(String.self, forKey: .goalId)
+        // A size this app doesn't know (a newer server) reads as none rather than failing the whole list.
+        size = (try? c.decodeIfPresent(Int.self, forKey: .size)).flatMap { $0.flatMap(TaskSize.init(rawValue:)) }
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+        updatedAt = try c.decode(String.self, forKey: .updatedAt)
     }
 
     static let titleMax = 500
@@ -43,6 +65,15 @@ struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// A change to a task's goal: tied to one, or let go of it (`null` on the wire).
+enum GoalLink: Hashable, Sendable {
+    case to(String)
+    /// Let go of its goal.
+    case cleared
+
+    var id: String? { if case .to(let id) = self { id } else { nil } }
+}
+
 /// The editable fields; nil means unchanged. Mirrors `TaskPatch` on the server.
 struct TaskPatch: Codable, Hashable, Sendable {
     var title: String?
@@ -51,25 +82,60 @@ struct TaskPatch: Codable, Hashable, Sendable {
     var done: Bool?
     /// A new place in the day's manual order (never cleared: a task once moved keeps a position).
     var position: Double?
+    /// Tied to a goal, or let go of it.
+    var goal: GoalLink?
+    var size: TaskSize?
 
     enum CodingKeys: String, CodingKey {
-        case title, notes = "description", date, done, position
+        case title, notes = "description", date, done, position, goalId, size
     }
 
-    init(title: String? = nil, notes: String? = nil, date: DayKey? = nil, done: Bool? = nil, position: Double? = nil) {
+    init(title: String? = nil, notes: String? = nil, date: DayKey? = nil, done: Bool? = nil, position: Double? = nil,
+         goal: GoalLink? = nil, size: TaskSize? = nil) {
         self.title = title
         self.notes = notes
         self.date = date
         self.done = done
         self.position = position
+        self.goal = goal
+        self.size = size
     }
 
-    var isEmpty: Bool { title == nil && notes == nil && date == nil && done == nil && position == nil }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes)
+        date = try c.decodeIfPresent(DayKey.self, forKey: .date)
+        done = try c.decodeIfPresent(Bool.self, forKey: .done)
+        position = try c.decodeIfPresent(Double.self, forKey: .position)
+        if c.contains(.goalId) {
+            goal = try c.decodeNil(forKey: .goalId) ? .cleared : .to(try c.decode(String.self, forKey: .goalId))
+        }
+        size = try c.decodeIfPresent(Int.self, forKey: .size).flatMap(TaskSize.init(rawValue:))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(title, forKey: .title)
+        try c.encodeIfPresent(notes, forKey: .notes)
+        try c.encodeIfPresent(date, forKey: .date)
+        try c.encodeIfPresent(done, forKey: .done)
+        try c.encodeIfPresent(position, forKey: .position)
+        if let goal {
+            switch goal {
+            case .to(let id): try c.encode(id, forKey: .goalId)
+            case .cleared: try c.encodeNil(forKey: .goalId)
+            }
+        }
+        try c.encodeIfPresent(size?.rawValue, forKey: .size)
+    }
+
+    var isEmpty: Bool { title == nil && notes == nil && date == nil && done == nil && position == nil && goal == nil && size == nil }
 
     /// `other`'s fields win.
     func merged(with other: TaskPatch) -> TaskPatch {
         TaskPatch(title: other.title ?? title, notes: other.notes ?? notes, date: other.date ?? date, done: other.done ?? done,
-                  position: other.position ?? position)
+                  position: other.position ?? position, goal: other.goal ?? goal, size: other.size ?? size)
     }
 
     func applied(to task: TaskItem) -> TaskItem {
@@ -79,6 +145,8 @@ struct TaskPatch: Codable, Hashable, Sendable {
         if let date { t.date = date }
         if let done { t.done = done }
         if let position { t.position = position }
+        if let goal { t.goalId = goal.id }
+        if let size { t.size = size }
         return t
     }
 
@@ -91,6 +159,8 @@ struct TaskPatch: Codable, Hashable, Sendable {
         if old.date != task.date { p.date = old.date }
         if old.done != task.done { p.done = old.done }
         if old.position != task.position { p.position = TaskSorting.place(of: old) }
+        if old.goalId != task.goalId { p.goal = old.goalId.map(GoalLink.to) ?? .cleared }
+        if old.size != task.size, let size = old.size { p.size = size }
         return p
     }
 }

@@ -22,7 +22,7 @@ enum AppConfig {
 
 /// Launch arguments for working without a server: `-demo` (sample data, signed in), `-uitest` (the same,
 /// with fresh preferences), plus `-signedOut`, `-offline`, `-today YYYY-MM-DD`, `-appearance light|dark`,
-/// and `-tab day|week|month|analytics|timeline|goals|agent` for tests and screenshots.
+/// and `-tab day|week|month|goals|roadmap|analytics` for tests and screenshots.
 struct LaunchOptions {
     let demo: Bool
     let uiTest: Bool
@@ -59,6 +59,8 @@ final class AppModel {
     let router: Router
     /// The signed-in account's tasks; nil while signed out.
     private(set) var store: TaskStore?
+    /// The signed-in account's goals; nil while signed out.
+    private(set) var goals: GoalStore?
 
     @ObservationIgnored private var account: String?
     @ObservationIgnored private var network: NetworkMonitor?
@@ -86,6 +88,7 @@ final class AppModel {
         network = NetworkMonitor { [weak self] available in
             guard self?.launch.demo == false else { return }
             self?.store?.networkChanged(available: available)
+            self?.goals?.networkChanged(available: available)
         }
     }
 
@@ -105,11 +108,25 @@ final class AppModel {
             }
             return store
         }
+        goals = session.accountID.map { id in
+            let cache = launch.demo ? nil : GoalCache(directory: TaskCache.defaultDirectory, account: id)
+            let goals = GoalStore(backend: session.backend, cache: cache)
+            goals.onError = { [toaster] message in toaster.show(message) }
+            goals.onUnauthorized = { [weak self] in
+                self?.session.expired()
+                self?.accountChanged()
+            }
+            // The tasks tied to goals come along with the goals, and a deleted goal lets its tasks go.
+            goals.onLinked = { [weak self] tasks in self?.store?.absorb(tasks) }
+            goals.onGone = { [weak self] id in self?.store?.letGo(of: id) }
+            return goals
+        }
         router.reset(today: clock.today)
     }
 
     func signOut() {
         store?.reset()
+        goals?.reset()
         session.signOut()
         accountChanged()
     }
@@ -127,6 +144,7 @@ final class AppModel {
         clock.refresh()
         guard let store else { return }
         Task { await store.refresh() }
+        if let goals { Task { await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: AIOffer.shared.usage?.features?.goals ?? true) } }
         // Today's AI allowance may have changed elsewhere (the web, another day): the figure is asked for again.
         Task { await AIOffer.shared.refreshIfStale(session.backend, after: 30) }
     }

@@ -42,7 +42,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("/", modifiers: [])
                 .disabled(!plain || !keys.onPage)
             Divider()
-            ForEach([Router.Tab.day, .week, .month, .analytics], id: \.self) { tab in
+            ForEach([Router.Tab.day, .week, .month, .goals, .analytics], id: \.self) { tab in
                 Button(tab.label) { keys.show(tab) }
                     .keyboardShortcut(KeyEquivalent(Character(String(tab.rawValue.prefix(1)))), modifiers: [])
                     .disabled(!plain || keys.covered)

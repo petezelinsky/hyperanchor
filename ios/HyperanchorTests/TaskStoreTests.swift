@@ -28,7 +28,7 @@ actor RecordingBackend: Backend {
         return serverTasks.values.filter { $0.date >= from && $0.date <= to }
     }
 
-    func createTask(_ task: TaskItem) async throws {
+    func createTask(_ task: TaskItem, stepId: String?) async throws {
         try check()
         calls.append(.create(task.id, task.title))
         serverTasks[task.id] = task
@@ -40,7 +40,7 @@ actor RecordingBackend: Backend {
         if let t = serverTasks[id] { serverTasks[id] = patch.applied(to: t) }
     }
 
-    func deleteTask(id: String) async throws {
+    func deleteTask(id: String, stepBack: Bool) async throws {
         try check()
         calls.append(.delete(id))
         serverTasks[id] = nil

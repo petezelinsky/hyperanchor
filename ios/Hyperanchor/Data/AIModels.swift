@@ -13,8 +13,12 @@ struct Usage: Codable, Hashable, Sendable {
         var voice: Bool
         /// Speech → text on the server (OpenAI); without it the app listens on the device.
         var transcribe: Bool
-        /// The AI summary in Progress.
+        /// The AI summary in Analytics.
         var summary: Bool
+        /// Planning a week of steps for goals.
+        var goals: Bool?
+        /// Guessing a new task's size.
+        var size: Bool?
     }
     var today: Today
     /// Missing from servers older than this app: then everything is assumed on, and a call that isn't configured

@@ -10,12 +10,13 @@ import SwiftUI
 /// control, as in iOS's own bars).
 struct AppBar: View {
     @Environment(Router.self) private var router
+    @Environment(GoalStore.self) private var goals
     @Environment(TodayClock.self) private var clock
     @Environment(Preferences.self) private var prefs
     @State private var width: CGFloat = 1000
 
     var body: some View {
-        let bar = BarModel(router: router, today: clock.today)
+        let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
         let tight = width < 800
         HStack(spacing: tight ? 12 : 16) {
             HStack(spacing: 8) {
@@ -123,10 +124,11 @@ private struct TopRowBackdrop: View {
 /// page (MainView slides it up under the first row).
 struct PhoneDateBar: View {
     @Environment(Router.self) private var router
+    @Environment(GoalStore.self) private var goals
     @Environment(TodayClock.self) private var clock
 
     var body: some View {
-        let bar = BarModel(router: router, today: clock.today)
+        let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
         HStack(spacing: 12) {
             BarLeading(bar: bar, wide: false)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -254,7 +256,7 @@ struct BarTitle: View {
     }
 }
 
-/// The switch in the middle: Day / Week / Month, or Progress's periods. Nothing on Goals and Agent.
+/// The switch in the middle: Day / Week / Month, or Analytics' periods. Nothing on Goals and the Roadmap.
 struct BarSwitch: View {
     var compact = false
     @Environment(Router.self) private var router
@@ -385,14 +387,14 @@ extension Router {
         tab = view
     }
 
-    /// Home (sidebar, account panel): from another page, the planner view last on screen; from Home itself, today.
+    /// Tasks (sidebar, side panel): from another page, the planner view last on screen; from Tasks itself, today.
     func goHome(today: DayKey) {
         focus = false
-        if page == .home {
+        if page == .tasks {
             goToToday(today)
             show(.day)
         } else {
-            open(.home)
+            open(.tasks)
         }
     }
 

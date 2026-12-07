@@ -7,6 +7,10 @@ struct PendingOperation: Codable, Sendable, Identifiable {
         case create(TaskItem)
         case update(TaskPatch)
         case delete
+        /// A task that takes up a step the AI suggested for a goal: the server marks the step added along with it.
+        case createStep(TaskItem, stepId: String)
+        /// Such a task taken back (Undo): the step is on offer again.
+        case deleteStep
     }
 
     var id = UUID()
@@ -154,6 +158,9 @@ final class TaskStore {
         for range in ranges.reversed() { await load(range) }
     }
 
+    fileprivate func isBusyForGoals(_ id: String) -> Bool { isBusy(id) }
+    fileprivate func replaceAllForGoals(_ next: [String: TaskItem]) { replaceAll(next); saveSoon() }
+
     private func isBusy(_ id: String) -> Bool {
         drafts[id] != nil || outbox.contains { $0.taskID == id }
     }
@@ -162,14 +169,16 @@ final class TaskStore {
 
     /// Adds a task and returns it. `position` places it in the day's manual order (nil: by its creation time, the end).
     @discardableResult
-    func create(title: String, notes: String = "", date: DayKey, done: Bool = false, position: Double? = nil) -> TaskItem {
+    func create(title: String, notes: String = "", date: DayKey, done: Bool = false, position: Double? = nil, goalId: String? = nil,
+                size: TaskSize? = nil, stepId: String? = nil) -> TaskItem {
         // Strictly increasing, so tasks added in quick succession keep their order.
         let instant = max(Date.now, lastCreated.addingTimeInterval(0.001))
         lastCreated = instant
         let now = TaskItem.timestamp(instant)
-        let task = TaskItem(id: TaskItem.newID(), date: date, title: title, notes: notes, done: done, position: position, createdAt: now, updatedAt: now)
+        let task = TaskItem(id: TaskItem.newID(), date: date, title: title, notes: notes, done: done, position: position, goalId: goalId,
+                            size: size, createdAt: now, updatedAt: now)
         put(task)
-        enqueue(task.id, .create(task))
+        enqueue(task.id, stepId.map { .createStep(task, stepId: $0) } ?? .create(task))
         return task
     }
 
@@ -302,11 +311,12 @@ final class TaskStore {
     /// A new task written at the top of its day's open tasks, after `after` (the one written just before it), so a run
     /// of new tasks lands in the order written.
     @discardableResult
-    func createAtTop(title: String, notes: String = "", date: DayKey, after: String? = nil) -> TaskItem {
+    func createAtTop(title: String, notes: String = "", date: DayKey, after: String? = nil, goalId: String? = nil, size: TaskSize? = nil,
+                     stepId: String? = nil) -> TaskItem {
         let open = openInOrder(on: date)
         let prev = after.flatMap { id in open.first { $0.id == id } }
         let next = prev.flatMap { p in open.firstIndex(of: p).flatMap { $0 + 1 < open.count ? open[$0 + 1] : nil } } ?? (prev == nil ? open.first : nil)
-        return create(title: title, notes: notes, date: date, position: TaskSorting.placeBetween(prev, next))
+        return create(title: title, notes: notes, date: date, position: TaskSorting.placeBetween(prev, next), goalId: goalId, size: size, stepId: stepId)
     }
 
     /// The way back after a task changed place: to its old day, at its old place among that day's open tasks.
@@ -491,14 +501,23 @@ final class TaskStore {
             case (.create(let t), .update(let p)):
                 outbox[i].kind = .create(p.applied(to: t))
                 return afterChange()
+            case (.createStep(let t, let stepId), .update(let p)):
+                outbox[i].kind = .createStep(p.applied(to: t), stepId: stepId)
+                return afterChange()
+            case (.createStep, .delete), (.createStep, .deleteStep):
+                outbox.remove(at: i) // never reached the server: the step was never taken there
+                return afterChange()
             case (.update(let a), .update(let b)):
                 outbox[i].kind = .update(a.merged(with: b))
                 return afterChange()
-            case (.create, .delete):
+            case (.create, .delete), (.create, .deleteStep):
                 outbox.remove(at: i) // never reached the server
                 return afterChange()
             case (.update, .delete):
                 outbox[i].kind = .delete
+                return afterChange()
+            case (.update, .deleteStep):
+                outbox[i].kind = .deleteStep
                 return afterChange()
             default:
                 break
@@ -527,9 +546,11 @@ final class TaskStore {
             inFlight = op.id
             do {
                 switch op.kind {
-                case .create(let t): try await backend.createTask(t)
+                case .create(let t): try await backend.createTask(t, stepId: nil)
+                case .createStep(let t, let stepId): try await backend.createTask(t, stepId: stepId)
                 case .update(let p): try await backend.updateTask(id: op.taskID, patch: p)
-                case .delete: try await backend.deleteTask(id: op.taskID)
+                case .delete: try await backend.deleteTask(id: op.taskID, stepBack: false)
+                case .deleteStep: try await backend.deleteTask(id: op.taskID, stepBack: true)
                 }
                 inFlight = nil
                 outbox.removeAll { $0.id == op.id }
@@ -609,5 +630,70 @@ final class TaskStore {
         saveTask?.cancel()
         saveTask = nil
         cache?.save(TaskCache.Snapshot(tasks: Array(tasks.values), outbox: outbox))
+    }
+}
+
+// MARK: - Sizes and goals
+
+extension TaskStore {
+    /// A task's size, from the tag at its end or its menu; Undo puts the old one back.
+    func setSize(_ id: String, _ size: TaskSize) {
+        guard let task = tasks[id], task.size != size else { return }
+        edit(id, TaskPatch(size: size))
+        remember("Size changed back") { [weak self] in
+            guard let self, self.tasks[id] != nil, let old = task.size else { return false }
+            self.edit(id, TaskPatch(size: old))
+            return true
+        }
+    }
+
+    /// Ties a task to a goal (a step towards it), or lets it go (nil). Undo ties it back as it was.
+    func link(_ id: String, to goalId: String?) {
+        guard let task = tasks[id], task.goalId != goalId else { return }
+        edit(id, TaskPatch(goal: goalId.map(GoalLink.to) ?? .cleared))
+        remember("Goal change undone") { [weak self] in
+            guard let self, self.tasks[id] != nil else { return false }
+            self.edit(id, TaskPatch(goal: task.goalId.map(GoalLink.to) ?? .cleared))
+            return true
+        }
+    }
+
+    /// A step the AI suggested becomes a task at the top of its day (today, for a day gone by), tied to its goal. The
+    /// returned notice's Undo takes the task back and offers the step again (`onBack` puts it back on the list here).
+    func takeStep(_ step: GoalStep, today: DayKey, size: TaskSize? = nil, onBack: @escaping @MainActor () -> Void) -> Notice {
+        let day = max(step.day, today)
+        let task = createAtTop(title: step.title, date: day, goalId: step.goalId, size: size, stepId: step.id)
+        let undo = remember("Step taken back") { [weak self] in
+            guard let self, self.tasks[task.id] != nil else { return false }
+            self.removeStep(task.id)
+            onBack()
+            return true
+        }
+        return Notice(message: day == today ? "Added to today" : "Added for \(Self.dayLabel(day, today: today))", undo: undo)
+    }
+
+    /// Takes back a task made from a suggested step (the server offers the step again).
+    private func removeStep(_ id: String) {
+        guard drop(id) != nil else { return }
+        enqueue(id, .deleteStep)
+    }
+
+    /// The tasks tied to goals, as the server has them (`GET /api/goals`): merged in, except those with unsaved changes.
+    func absorb(_ fetched: [TaskItem]) {
+        var next = tasks
+        for t in fetched where !isBusyForGoals(t.id) { next[t.id] = t }
+        if next != tasks { replaceAllForGoals(next) }
+    }
+
+    /// A goal was deleted: its tasks stay, let go of it (the server has done the same).
+    func letGo(of goalId: String) {
+        var next = tasks
+        for (id, t) in tasks where t.goalId == goalId { next[id]?.goalId = nil }
+        if next != tasks { replaceAllForGoals(next) }
+    }
+
+    /// Every task tied to `goalId` that the app knows about.
+    func tasks(ofGoal goalId: String) -> [TaskItem] {
+        tasks.values.filter { $0.goalId == goalId }
     }
 }

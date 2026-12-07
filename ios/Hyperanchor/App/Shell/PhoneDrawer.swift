@@ -107,14 +107,17 @@ struct DrawerLayer: View {
     }
 }
 
-/// What the side panel holds: the name; the pages, the one on screen raised; Search; and at the foot what's left of
-/// today's AI tokens (where the server offers the AI) and who is signed in — a tap there opens Settings.
+/// What the side panel holds: the name; the pages, the one on screen raised; Search; what's coming (Agent, with a card
+/// that says what it will do); and at the foot what's left of today's AI tokens (where the server offers the AI) and who
+/// is signed in — a tap there opens Settings.
 struct PhoneDrawer: View {
     let user: AppUser
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var agentCard = false
     private let offer = AIOffer.shared
 
     var body: some View {
@@ -127,20 +130,47 @@ struct PhoneDrawer: View {
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(Router.Page.allCases) { page in
-                        DrawerRow(title: page.label, symbol: Icon.symbol(for: page), soon: page.soon, current: router.page == page) {
+                        DrawerRow(title: page.label, current: router.page == page) {
                             router.closeDrawer()
                             router.go(to: page, today: clock.today)
+                        } icon: {
+                            PageGlyph(page: page, size: 20)
                         }
                         .accessibilityIdentifier("page.\(page.rawValue)")
                     }
-                    Rectangle().fill(.line).frame(height: 1)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                    DrawerRow(title: "Search", symbol: Icon.search) {
+                    DrawerRow(title: "Search") {
                         router.closeDrawer()
                         router.showSearch = true
+                    } icon: {
+                        Image(systemName: Icon.search).font(.system(size: 16, weight: .regular))
                     }
                     .accessibilityIdentifier("menu.search")
+
+                    Text("Soon")
+                        .font(.token(Tokens.Typography.caption, weight: .medium))
+                        .foregroundStyle(.ink3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 18)
+                        .padding(.bottom, 4)
+                    DrawerRow(title: "Agent", quiet: true, expanded: agentCard) {
+                        withAnimation(Motion.choose(.snappy(duration: 0.26), reduceMotion: reduceMotion)) { agentCard.toggle() }
+                    } icon: {
+                        PageGlyph(.agent, size: 20)
+                    }
+                    .accessibilityHint("Shows what it will do")
+                    .accessibilityIdentifier("page.agent")
+                    if agentCard {
+                        AgentSoonCard()
+                            .padding(.horizontal, 16)
+                            .padding(.top, 14)
+                            .padding(.bottom, 10)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.surface))
+                            .elevation(Tokens.Shadow.lift, cornerRadius: 14)
+                            .padding(.horizontal, 2)
+                            .padding(.top, 4)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
@@ -149,9 +179,6 @@ struct PhoneDrawer: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
 
-            SyncStatus()
-                .padding(.horizontal, 22)
-                .padding(.bottom, 10)
             if offer.voice != false {
                 TokensLeft(usage: offer.usage)
                     .padding(.horizontal, 12)
@@ -215,27 +242,32 @@ struct PhoneDrawer: View {
     }
 }
 
-/// A line of the side panel, sized for a thumb: its sign and name, Soon when it isn't open yet, raised when it's the
-/// page on screen.
-private struct DrawerRow: View {
+/// A line of the side panel, sized for a thumb: its sign and name, raised when it's the page on screen; quiet (gray) for
+/// what isn't open yet.
+private struct DrawerRow<Icon: View>: View {
     let title: String
-    let symbol: String
-    var soon = false
     var current = false
+    var quiet = false
+    var expanded: Bool? = nil
     let action: () -> Void
+    @ViewBuilder let icon: () -> Icon
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .regular))
-                    .foregroundStyle(current ? .ink : .ink2)
+                icon()
+                    .foregroundStyle(current ? .ink : quiet ? .ink3 : .ink2)
                     .frame(width: 24)
                 Text(title)
                     .font(.token(Tokens.Typography.callout, weight: current ? .semibold : .medium))
-                    .foregroundStyle(.ink)
+                    .foregroundStyle(quiet ? .ink3 : .ink)
                 Spacer(minLength: 4)
-                if soon { SoonTag() }
+                if let expanded {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.ink3)
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                }
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 48)
@@ -249,7 +281,7 @@ private struct DrawerRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle(radius: Tokens.Radius.lg, pressed: .line))
-        .accessibilityLabel(soon ? "\(title), soon" : title)
+        .accessibilityLabel(quiet ? "\(title), soon" : title)
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 }

@@ -251,9 +251,9 @@ private actor VoiceBackend: Backend {
 
     nonisolated func setToken(_ token: String?) {}
     func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
-    func createTask(_ task: TaskItem) async throws {}
+    func createTask(_ task: TaskItem, stepId: String?) async throws {}
     func updateTask(id: String, patch: TaskPatch) async throws {}
-    func deleteTask(id: String) async throws {}
+    func deleteTask(id: String, stepBack: Bool) async throws {}
     func signIn(provider: SignInProvider, idToken: String, nonce: String?, name: String?) async throws -> (token: String, user: AppUser) {
         ("t", AppUser(name: "", email: "", image: nil))
     }

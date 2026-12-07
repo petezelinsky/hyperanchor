@@ -8,6 +8,7 @@ struct MainView: View {
     let user: AppUser
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
+    @Environment(GoalStore.self) private var goals
     @Environment(TodayClock.self) private var clock
     @Environment(Preferences.self) private var prefs
     @Environment(Toaster.self) private var toaster
@@ -119,6 +120,10 @@ struct MainView: View {
             if !Task.isCancelled { sync.slow = store.pendingCount > 0 }
         }
         .task { await AIOffer.shared.refresh(model.session.backend) }
+        // The goals, their tasks of the last twelve weeks and this week's steps; asked again on a new day.
+        .task(id: clock.today) {
+            await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: AIOffer.shared.usage?.features?.goals ?? true)
+        }
         .onDisappear { AIOffer.shared.reset() }
         .task(id: widgetSnapshot) {
             widgetSnapshot.save()
@@ -209,7 +214,7 @@ struct ToastInsetKey: PreferenceKey {
     }
 }
 
-/// The page on screen: Home's day, week or month; Progress; Goals and Agent (coming).
+/// The page on screen: Tasks' day, week or month; Goals; the Roadmap; Analytics.
 struct PageContent: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -219,10 +224,9 @@ struct PageContent: View {
         case .day: DayScreen(user: user)
         case .week: WeekScreen(user: user)
         case .month: MonthScreen(user: user)
+        case .goals: GoalsScreen(user: user)
+        case .roadmap: RoadmapScreen(user: user)
         case .analytics: AnalyticsScreen(user: user)
-        case .goals: ComingSoon(page: .goals)
-        case .timeline: ComingSoon(page: .timeline)
-        case .agent: ComingSoon(page: .agent)
         }
     }
 }
