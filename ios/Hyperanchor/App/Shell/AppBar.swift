@@ -4,8 +4,8 @@ import SwiftUI
 /// does (the sidebar can be shown or hidden, the window narrow or wide):
 /// - 860 points and wider: three parts that never crowd each other. On the left, what's on screen: the arrows, then its
 ///   name and date (the arrows come first, so they stay put however long the date is), and the way back to the present
-///   once away from it. In the middle, the switch (Day / Week / Month, or Analytics' periods). On the right, the day's
-///   count beside Focus.
+///   once away from it. In the middle, the switch (Day / Week / Month, Analytics' periods or the Roadmap's zoom). On the
+///   right, the day's count beside Focus.
 /// - 560 to 860: the count moves to the end of the left part, before the switch, and Focus keeps just its sign under
 ///   700 points (where the switch narrows too).
 /// - narrower: two rows, the switch across the top.
@@ -298,7 +298,8 @@ struct BarTitle: View {
     }
 }
 
-/// The switch in the middle: Day / Week / Month, or Analytics' periods. Nothing on Goals and the Roadmap.
+/// The switch in the middle: Day / Week / Month, Analytics' periods, or the Roadmap's zoom (Week / Month / Year; picking
+/// the one already on brings its span back, as the web's does). Nothing on Goals.
 struct BarSwitch: View {
     var compact = false
     @Environment(Router.self) private var router
