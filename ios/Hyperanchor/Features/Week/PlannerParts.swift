@@ -41,6 +41,17 @@ struct PlannerActions {
         announce(notice)
     }
 
+    /// A task dropped into a day sorted for show: what's on screen becomes that day's own order, with the task where it
+    /// was dropped, and the order is the person's again (`mine`). Within its own day that's what the toast says ("Switched
+    /// to My order"); from another day, "Moved to …" with Undo, as any move.
+    func dropIntoSorted(_ id: String, on day: DayKey, by sort: TaskSort, at index: Int, mine: () -> Void) {
+        let from = store.task(id)?.date
+        let notice = store.dropIntoSorted(id, on: day, by: sort, at: index, today: today)
+        mine()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if from == day { toaster.show("Switched to My order") } else { announce(notice) }
+    }
+
     /// A new task at the top of its day, after the one written just before it (so a run lands in the order written),
     /// with the size it takes from the composer (the person's pick or Claude's guess).
     @discardableResult

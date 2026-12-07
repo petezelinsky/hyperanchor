@@ -82,7 +82,7 @@ struct DayScreen: View {
         return ScrollViewReader { proxy in
             List {
                 ForEach(entries) { row($0, proxy: proxy) }
-                    // My order: a task dragged within the day takes the place it's dropped in.
+                    // A task dragged within the day takes the place it's dropped in.
                     .dropDestination(for: String.self) { ids, index in drop(ids, at: index, in: entries) }
             }
             .listStyle(.plain)
@@ -148,7 +148,9 @@ struct DayScreen: View {
         case .task(let task, let order):
             EditableTaskRow(task: task, editor: editor, focus: $focus, actions: actions,
                             order: order.map { (up: $0.up, down: $0.down) })
-                .modifier(TaskDrag(id: task.id, enabled: entry.draggable))
+                // Any task can be picked up (a long press, then a drag; the menu shows if it stays), so a row keeps its
+                // identity, and the tick playing in it, as it travels into Done. Only what's left takes a new place.
+                .draggable(task.id)
         case .cleared(let words):
             DayClearedLine(words: words)
         case .fold(let fold, let count, let open):
@@ -269,14 +271,19 @@ struct DayScreen: View {
 
     private static let goalsFoldedKey = "fromGoalsFolded"
 
-    /// A drag in My order: the task takes the place it was dropped in among the day's open tasks.
+    /// A drag within the day: the task takes the place it was dropped in among the day's open tasks. In a list sorted
+    /// for show, what's on screen becomes the day's own order and the order is the person's again (as on the web).
     private func drop(_ ids: [String], at index: Int, in entries: [DayEntry]) {
-        guard prefs.sort.allowsReordering, let id = ids.first, let task = store.task(id), !task.done, task.date == day else { return }
+        guard let id = ids.first, let task = store.task(id), !task.done, task.date == day else { return }
         let at = entries.prefix(index).reduce(0) { n, entry in
             guard case .task(let t, _) = entry.kind, !t.done, t.id != id else { return n }
             return n + 1
         }
-        actions.place(task, on: day, at: at)
+        if prefs.sort.allowsReordering {
+            actions.place(task, on: day, at: at)
+        } else {
+            actions.dropIntoSorted(task, by: prefs.sort, at: at) { prefs.sort = .manual }
+        }
     }
 
     /// The welcome's examples, on today (for a touch screen: tap, swipe, focus).
@@ -305,16 +312,6 @@ struct DayScreen: View {
     /// Asks the server what it offers, unless it said so a moment ago.
     private func askSpeak() async {
         await AIOffer.shared.refreshIfStale(model.session.backend)
-    }
-}
-
-/// Lets a task be picked up and dropped elsewhere in its day (a long press, then a drag; the menu shows if it stays).
-private struct TaskDrag: ViewModifier {
-    let id: String
-    let enabled: Bool
-
-    func body(content: Content) -> some View {
-        if enabled { content.draggable(id) } else { content }
     }
 }
 
@@ -374,9 +371,6 @@ struct DayEntry: Identifiable {
     let kind: Kind
     /// The last card of the earlier days' list: the fold's space under it.
     var foot = false
-    /// A task row that can be picked up (My order). Every task row can, so a row keeps its identity — and the tick
-    /// playing in it — as it travels into Done; only what's left takes a new place when dropped.
-    var draggable = false
 
     /// A task the keyboard's ↑ ↓ go through (the list's own rows, not the earlier days').
     var visibleTaskID: String? {
@@ -434,7 +428,7 @@ extension DayEntry {
             if manual, let at = reorderable.firstIndex(where: { $0.id == task.id }) {
                 order = Order(up: at > 0, down: at < reorderable.count - 1)
             }
-            out.append(DayEntry(id: task.id, kind: .task(task, order), draggable: manual))
+            out.append(DayEntry(id: task.id, kind: .task(task, order)))
         }
 
         if open.isEmpty, !input.composing {
@@ -470,7 +464,7 @@ extension DayEntry {
             out.append(DayEntry(id: "fold.done", kind: .fold(.done, count: done.count, open: input.doneOpen)))
             if input.doneOpen {
                 for task in done {
-                    out.append(DayEntry(id: task.id, kind: .task(task, nil), draggable: manual))
+                    out.append(DayEntry(id: task.id, kind: .task(task, nil)))
                 }
             }
         }

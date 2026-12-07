@@ -97,7 +97,7 @@ final class DayEntriesTests: XCTestCase {
         XCTAssertEqual(orders.map(\.down), [true, true, false])
         let byName = DayEntry.rows(.init(day: today, today: today, stored: stored, sort: .nameDescending))
         XCTAssertEqual(ids(byName), ["new", "c", "b", "a"])
-        XCTAssertTrue(byName.allSatisfy { if case .task(_, let o) = $0.kind { o == nil && !$0.draggable } else { true } })
+        XCTAssertTrue(byName.allSatisfy { if case .task(_, let o) = $0.kind { o == nil } else { true } })
     }
 
     // MARK: From your goals

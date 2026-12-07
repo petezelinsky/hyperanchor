@@ -1,10 +1,10 @@
 import SwiftUI
 
-// The day's rows other than its tasks, as the web's: "New task" (with Speak), the folds, the quiet lines, the steps
-// the goals suggest and the tasks from earlier days. Every row lines up with the task cards: its mark where their box
-// is (24 points in on iPhone, 12 on iPad), its words where theirs start (54 and 42).
+// The day's rows other than its tasks, as the web's: "New task" (with the order and Speak), the folds, the quiet lines,
+// the steps the goals suggest and the tasks from earlier days. Every row lines up with the task cards: its mark where
+// their box is (24 points in on iPhone, 12 on iPad), its words where theirs start (54 and 42).
 
-/// The first row: a new task starts here, at the top; speaking them is the small button at its other end.
+/// The first row: a new task starts here, at the top; the order of the tasks and speaking them are at its other end.
 struct DayNewTaskRow: View {
     let speaks: Bool
     let open: () -> Void
@@ -36,7 +36,11 @@ struct DayNewTaskRow: View {
             .buttonStyle(PressableStyle())
             .accessibilityLabel("New task")
             .accessibilityIdentifier("newTask")
-            if speaks { SpeakButton() }
+            // Quiet controls of the list at the end of the line: the order of its tasks, then Speak.
+            HStack(spacing: 6) {
+                DaySortButton(named: true)
+                if speaks { SpeakButton() }
+            }
         }
         .padding(.horizontal, wide ? 12 : 24)
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: TaskCard.gap / 2, trailing: 0))

@@ -7,7 +7,7 @@ enum WeekField: Hashable {
 }
 
 /// A day of the week on screen: what's left (with tasks ticked a moment ago, until their tick has played), then what's
-/// done, each in the person's order (Settings → Task order).
+/// done, each in the order the tasks are shown in (the person's own unless sorted: Task order, in Day).
 struct WeekDay: Identifiable {
     let day: DayKey
     let open: [TaskItem]
@@ -78,7 +78,8 @@ struct WeekWork {
     let router: Router
     let state: WeekState
     let actions: PlannerActions
-    let sort: TaskSort
+    /// The order the days' tasks are shown in (the person's own unless they sorted them in Day).
+    let prefs: Preferences
     /// The days on screen.
     let week: ClosedRange<DayKey>
     let reduceMotion: Bool
@@ -89,6 +90,7 @@ struct WeekWork {
     let bar: FocusState<TaskField?>.Binding
 
     var today: DayKey { actions.today }
+    var sort: TaskSort { prefs.sort }
     /// iPhone: a new task is being written in the bar.
     var writing: Bool { phone && bar.wrappedValue == .newTitle }
 
@@ -342,12 +344,18 @@ struct WeekWork {
         animate(Motion.in(Tokens.Motion.base)) { actions.delete(task) }
     }
 
-    /// A dropped task takes the place it was dropped in (in the person's own order; otherwise only the day changes),
-    /// and stays picked.
+    /// A dropped task takes the place it was dropped in, and stays picked. Into a day sorted for show, what's on screen
+    /// becomes that day's own order first, and the order is the person's again (as on the web).
     func drop(_ id: String, on day: DayKey, at index: Int?) {
         state.dragging = nil
         state.dropSpot = nil
-        animate(Motion.travel) { actions.place(id, on: day, at: sort.allowsReordering ? index : nil) }
+        if let index, !sort.allowsReordering {
+            let sort = sort
+            let prefs = prefs
+            animate(Motion.travel) { actions.dropIntoSorted(id, on: day, by: sort, at: index) { prefs.sort = .manual } }
+        } else {
+            animate(Motion.travel) { actions.place(id, on: day, at: index) }
+        }
         router.selectedTask = id
     }
 

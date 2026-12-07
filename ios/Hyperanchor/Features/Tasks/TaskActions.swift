@@ -44,6 +44,17 @@ struct TaskActions {
         withAnimation(Self.motion(Motion.settle)) { store.nudge(task.id, by: direction) }
     }
 
+    /// A task dropped into its day while the list is sorted for show: what's on screen becomes the day's own order, with
+    /// the task where it was dropped, and the order is the person's again (`mine`): "Switched to My order", as on the
+    /// web. ⌘Z (or a shake) puts the task back where it was.
+    func dropIntoSorted(_ task: TaskItem, by sort: TaskSort, at index: Int, mine: () -> Void) {
+        withAnimation(Self.motion(Motion.settle)) {
+            _ = store.dropIntoSorted(task.id, on: task.date, by: sort, at: index, today: today)
+            mine()
+        }
+        toaster.show("Switched to My order")
+    }
+
     /// A task dragged to `index` among `date`'s open tasks (the list has already moved it there).
     func place(_ task: TaskItem, on date: DayKey, at index: Int) {
         show(store.place(task.id, on: date, at: index, today: today))

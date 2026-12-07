@@ -1,8 +1,8 @@
 import XCTest
 
 /// Not a check of behavior: walks through the task pages of the redesign — the cards and their size tags, the sizes, the
-/// menu, the steps from goals, a new task with Claude's guess, Week and Month — and attaches a screenshot of each, in
-/// light and dark, for design review. Skipped unless asked for:
+/// menu, the steps from goals, a new task with Claude's guess, the order of the tasks, Week and Month — and attaches a
+/// screenshot of each, in light and dark, for design review. Skipped unless asked for:
 ///   TEST_RUNNER_TASKS_TOUR=1 xcodebuild test … -only-testing:HyperanchorUITests/TasksTour -resultBundlePath Tasks.xcresult
 ///   xcrun xcresulttool export attachments --path Tasks.xcresult --output-path Screenshots
 @MainActor
@@ -21,6 +21,8 @@ final class TasksTour: XCTestCase {
     func testDayDark() { day("dark") }
     func testWritingLight() { writing("light") }
     func testWritingDark() { writing("dark") }
+    func testOrderLight() { order("light") }
+    func testOrderDark() { order("dark") }
     func testWeekLight() { week("light") }
     func testWeekDark() { week("dark") }
     func testMonthLight() { month("light") }
@@ -82,6 +84,25 @@ final class TasksTour: XCTestCase {
         snap("New 5 next guess")
     }
 
+    // MARK: The order
+
+    private func order(_ appearance: String) {
+        self.appearance = appearance
+        launch()
+        // iPhone: in the bar, before the day's count; iPad: at the end of the "New task" line.
+        tap(app.buttons["day.order"].firstMatch)
+        snap("Order 1 menu")
+        tap(item("Name A–Z"))
+        snap("Order 2 by name")
+        // A task dropped into the sorted list takes its place there, and the order is the person's again.
+        let first = app.buttons["task.30-minute walk"].firstMatch
+        let last = app.buttons["task.Review the design feedback"].firstMatch
+        if first.waitForExistence(timeout: 3), last.exists {
+            first.press(forDuration: 1.2, thenDragTo: last)
+            snap("Order 3 dropped")
+        }
+    }
+
     // MARK: Week
 
     private func week(_ appearance: String) {
@@ -137,8 +158,9 @@ final class TasksTour: XCTestCase {
         } else {
             app.swipeUp()
             snap("Month 2 the day")
-            app.buttons.matching(identifier: "task.size").firstMatch.press(forDuration: 0.1)
-            snap("Month 3 sizes")
+            // A task of the day, held: the same menu as in Week.
+            app.staticTexts["Call Mom"].firstMatch.press(forDuration: 1)
+            snap("Month 3 menu")
         }
     }
 

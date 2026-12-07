@@ -171,6 +171,7 @@ struct PhoneDateBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
                 SyncStatus(short: true)
+                DaySortButton()
                 BarActions(wide: false, focus: false)
             }
             .fixedSize()

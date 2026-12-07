@@ -465,7 +465,6 @@ private struct LaneDrop: DropDelegate {
     }
 
     private func spot(at y: CGFloat, dragging id: String) -> LaneDropSpot {
-        guard work.sort.allowsReordering else { return LaneDropSpot(day: day.day, index: nil, lineY: nil) }
         let frames = work.state.rowFrames[day.day] ?? [:]
         let rows = day.open.filter { $0.id != id && !$0.done }.compactMap { frames[$0.id] }
         let index = rows.firstIndex { y < $0.midY } ?? rows.count
