@@ -123,19 +123,22 @@ final class ListEditor {
         Task { focus.wrappedValue = .newTitle }
     }
 
-    /// Return: adds the task at the top of its day's open tasks (after the one added just before it) and keeps the
-    /// row open for the next one.
+    /// Return: adds the task at the top of its day's open tasks (after the one added just before it), with the size
+    /// picked or Claude's guess for its very words, and keeps the row open for the next one.
     func submitComposer(store: TaskStore, keepOpen: Bool, focus: FocusState<TaskField?>.Binding?) {
         guard let day = composerDay else { return }
         let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let guesser = SizeGuesser.shared
         if !title.isEmpty {
             let notes = newNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+            let size = guesser.taken
             let added = withAnimation(TaskActions.motion(Motion.out(Tokens.Motion.base))) {
                 store.createAtTop(title: String(title.prefix(TaskItem.titleMax)), notes: String(notes.prefix(TaskItem.notesMax)),
-                                  date: day, after: lastAdded)
+                                  date: day, after: lastAdded, size: size?.size, sizeBy: size?.by ?? .me)
             }
             lastAdded = added.id
         }
+        guesser.clear()
         newTitle = ""
         newNotes = ""
         if keepOpen, !title.isEmpty, let focus {
@@ -157,6 +160,7 @@ final class ListEditor {
     /// Esc in the new-task row: what was typed is let go.
     func cancelComposer(focus: FocusState<TaskField?>.Binding) {
         pendingClose?.cancel()
+        SizeGuesser.shared.clear()
         newTitle = ""
         newNotes = ""
         composerDay = nil

@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The week, from edge to edge of the work area (`WeekView` on the web): seven lanes side by side where they fit (iPad),
 /// a list of days elsewhere. Which week it is, and the way to others, is in the bar above; the order within a day is the
-/// person's (Settings → Task order), and the week starts on the day they chose. On iPhone new tasks are written in the
-/// bar at the bottom, as in Day, and go to the day picked (a day's + picks it).
+/// person's own unless they sorted the tasks (Task order, in Day), and the week starts on the day they chose. On iPhone
+/// new tasks are written in the bar at the bottom, as in Day, and go to the day picked (a day's + picks it).
 struct WeekScreen: View {
     let user: AppUser
 
@@ -12,7 +12,7 @@ struct WeekScreen: View {
     @Environment(TodayClock.self) private var clock
     @Environment(Toaster.self) private var toaster
     @Environment(Preferences.self) private var prefs
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -29,14 +29,14 @@ struct WeekScreen: View {
         let days = WeekDay.week(from: start, store: store, sort: prefs.sort, settling: state.settling)
         let work = WeekWork(store: store, router: router, state: state,
                             actions: PlannerActions(store: store, toaster: toaster, today: clock.today),
-                            sort: prefs.sort, week: start...start.adding(days: 6), reduceMotion: reduceMotion, focus: $focus,
-                            phone: sizeClass == .compact, bar: $bar)
+                            prefs: prefs, week: start...start.adding(days: 6), reduceMotion: reduceMotion, focus: $focus,
+                            phone: narrow, bar: $bar)
         // Read here, so the week is drawn again when the bar takes or gives up the keyboard.
         let writing = bar == .newTitle
         GeometryReader { geo in
             // Measured before anything is drawn, so the week never flashes up in the wrong layout. Huge text gets the
             // list, where titles have the whole width.
-            if sizeClass == .regular, !typeSize.isAccessibilitySize, geo.size.width >= WeekBoard.minimumWidth {
+            if !narrow, !typeSize.isAccessibilitySize, geo.size.width >= WeekBoard.minimumWidth {
                 WeekBoard(days: days, work: work, size: geo.size)
             } else {
                 WeekList(days: days, work: work, width: geo.size.width)

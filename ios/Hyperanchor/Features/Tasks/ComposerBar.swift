@@ -5,7 +5,9 @@ import SwiftUI
 /// task and the field stays for the next one. Before anything is typed, the round button after it is Speak; with words
 /// in the field it becomes the arrow that adds them. While writing, the bar rides on top of the keyboard and Focus
 /// steps aside. The keyboard goes away the usual ways: drag the list down, tap anywhere outside, or Return on an empty
-/// field. What's written and not yet added stays in the field from page to page (`Router.draft`). (Liquid Glass on
+/// field. What's written and not yet added stays in the field from page to page (`Router.draft`). As the words rest,
+/// Claude's guess of the task's size shows at the field's end as a small tag, a tap away from the six sizes; the task
+/// gets the size shown (the person's pick wins). (Liquid Glass on
 /// iOS 26 and later; a material before, and solid with Reduce Transparency. iPad keeps the web's "New task" row at the
 /// top of the list and Focus in the bar on top.)
 struct ComposerBar: View {
@@ -15,11 +17,13 @@ struct ComposerBar: View {
     var spoken = "New task"
     /// The server offers speaking tasks: Speak shows while the field is empty.
     let speaks: Bool
-    /// Adds a task with these words (trimmed, never empty).
-    let add: (String) -> Void
+    /// Adds a task with these words (trimmed, never empty) and the size it takes: the person's pick, or Claude's guess
+    /// for its very words (none: it's sized in the background).
+    let add: (String, SizeChange?) -> Void
 
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
+    @State private var guesser = SizeGuesser.shared
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The field and the round button are one height, growing with the text size.
@@ -91,6 +95,9 @@ struct ComposerBar: View {
                 focus.wrappedValue = nil
             }
         }
+        .sizeGuesses()
+        .onAppear { guesser.write(router.draft) }
+        .onChange(of: router.draft) { _, words in guesser.write(words) }
         // Toasts float just above the bar, not over it.
         .toastInset(height + 16 + 8)
     }
@@ -127,12 +134,18 @@ struct ComposerBar: View {
                 .submitLabel(.return)
                 .onKeyPress(.escape) {
                     router.draft = ""
+                    guesser.clear()
                     fieldFocused = false
                     return .handled
                 }
                 .accessibilityLabel(spoken)
                 .accessibilityHint("Return adds the task and keeps the field for the next one")
                 .accessibilityIdentifier("composer.title")
+            // Claude's guess of its size, once the words rest: the tag alone, a tap away from the six sizes.
+            SizeGuessChip(guesser: guesser, look: .compact)
+                .padding(.vertical, -10)
+                .padding(.leading, -6)
+                .padding(.trailing, -12)
         }
         .padding(.leading, 16)
         .padding(.trailing, 18)
@@ -155,13 +168,15 @@ struct ComposerBar: View {
     /// Return — wherever the cursor is — or the arrow: the task is added and the field stays, with the keyboard, for
     /// the next one. With nothing written, Return puts the keyboard away.
     private func submit() {
-        let title = words
+        let title = String(words.prefix(TaskItem.titleMax))
+        let size = guesser.taken
         router.draft = ""
         guard !title.isEmpty else {
             fieldFocused = false
             return
         }
-        add(String(title.prefix(TaskItem.titleMax)))
+        add(title, size)
+        guesser.clear()
         added += 1
         fieldFocused = true
     }

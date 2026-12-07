@@ -75,7 +75,7 @@ struct MonthNumbersPage: View {
                 ComposerBar(focus: $focus,
                             placeholder: ComposerPlace.placeholder(for: selected, today: clock.today, room: .init(width: width, typeSize: typeSize)),
                             spoken: ComposerPlace.spoken(for: selected, today: clock.today),
-                            speaks: AIOffer.shared.offered) { add($0, proxy) }
+                            speaks: AIOffer.shared.offered) { add($0, size: $1, proxy) }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -91,10 +91,10 @@ struct MonthNumbersPage: View {
 
     /// Return or the arrow in the bar: the task joins the end of the chosen day's open tasks (a run keeps the order it
     /// was written in) and comes into view just above the bar; the field stays for the next one.
-    private func add(_ title: String, _ proxy: ScrollViewProxy) {
+    private func add(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
         let motion = { (animation: Animation) in Motion.choose(animation, reduceMotion: reduceMotion) }
         let actions = PlannerActions(store: store, toaster: toaster, today: clock.today)
-        guard let added = withAnimation(motion(Motion.out()), { actions.createAtEnd(title, on: router.selected) }) else { return }
+        guard let added = withAnimation(motion(Motion.out()), { actions.createAtEnd(title, on: router.selected, size: size) }) else { return }
         justWritten.note(added.id)
         Task {
             try? await Task.sleep(for: .milliseconds(60))

@@ -7,7 +7,7 @@ enum WeekField: Hashable {
 }
 
 /// A day of the week on screen: what's left (with tasks ticked a moment ago, until their tick has played), then what's
-/// done, each in the person's order (Settings → Task order).
+/// done, each in the order the tasks are shown in (the person's own unless sorted: Task order, in Day).
 struct WeekDay: Identifiable {
     let day: DayKey
     let open: [TaskItem]
@@ -78,7 +78,8 @@ struct WeekWork {
     let router: Router
     let state: WeekState
     let actions: PlannerActions
-    let sort: TaskSort
+    /// The order the days' tasks are shown in (the person's own unless they sorted them in Day).
+    let prefs: Preferences
     /// The days on screen.
     let week: ClosedRange<DayKey>
     let reduceMotion: Bool
@@ -89,6 +90,7 @@ struct WeekWork {
     let bar: FocusState<TaskField?>.Binding
 
     var today: DayKey { actions.today }
+    var sort: TaskSort { prefs.sort }
     /// iPhone: a new task is being written in the bar.
     var writing: Bool { phone && bar.wrappedValue == .newTitle }
 
@@ -188,7 +190,9 @@ struct WeekWork {
         state.lastSubmit = .now
         state.composerText = ""
         var created: TaskItem?
-        animate(Motion.travel) { created = actions.create(text, on: day, after: state.composerAfter) }
+        let size = SizeGuesser.shared.taken
+        animate(Motion.travel) { created = actions.create(text, on: day, after: state.composerAfter, size: size) }
+        SizeGuesser.shared.clear()
         if let created {
             state.composerAfter = created.id
             // The field stays for the next one (a list redrawing around it can take the keyboard for a moment).
@@ -203,19 +207,21 @@ struct WeekWork {
     func closeComposer() {
         guard let day = state.composerDay else { return }
         let text = state.composerText
+        let size = SizeGuesser.shared.taken
         animate(Motion.travel) {
-            actions.create(text, on: day, after: state.composerAfter)
+            actions.create(text, on: day, after: state.composerAfter, size: size)
             state.composerText = ""
             state.composerAfter = nil
             state.composerDay = nil
         }
+        SizeGuesser.shared.clear()
     }
 
     /// iPhone: Return or the arrow in the bar adds the task at the end of the picked day's open tasks (a run keeps
     /// the order it was written in) and brings it into view just above the bar; the field stays for the next one.
-    func addFromBar(_ title: String, _ proxy: ScrollViewProxy) {
+    func addFromBar(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
         var created: TaskItem?
-        animate(Motion.out()) { created = actions.createAtEnd(title, on: router.selected) }
+        animate(Motion.out()) { created = actions.createAtEnd(title, on: router.selected, size: size) }
         guard let created else { return }
         state.justWritten.note(created.id)
         let settle = Motion.choose(Motion.settle, reduceMotion: reduceMotion)
@@ -245,6 +251,7 @@ struct WeekWork {
     /// Esc: the composer closes without adding anything.
     func cancelComposer() {
         state.composerText = ""
+        SizeGuesser.shared.clear()
         state.composerAfter = nil
         animate(Motion.exit) { state.composerDay = nil }
         focus.wrappedValue = nil
@@ -337,13 +344,29 @@ struct WeekWork {
         animate(Motion.in(Tokens.Motion.base)) { actions.delete(task) }
     }
 
-    /// A dropped task takes the place it was dropped in (in the person's own order; otherwise only the day changes),
-    /// and stays picked.
+    /// A dropped task takes the place it was dropped in, and stays picked. Into a day sorted for show, what's on screen
+    /// becomes that day's own order first, and the order is the person's again (as on the web).
     func drop(_ id: String, on day: DayKey, at index: Int?) {
         state.dragging = nil
         state.dropSpot = nil
-        animate(Motion.travel) { actions.place(id, on: day, at: sort.allowsReordering ? index : nil) }
+        if let index, !sort.allowsReordering {
+            let sort = sort
+            let prefs = prefs
+            animate(Motion.travel) { actions.dropIntoSorted(id, on: day, by: sort, at: index) { prefs.sort = .manual } }
+        } else {
+            animate(Motion.travel) { actions.place(id, on: day, at: index) }
+        }
         router.selectedTask = id
+    }
+
+    /// A size picked from the tag or the menu (no toast, as on the web: ⌘Z takes it back).
+    func setSize(_ task: TaskItem, _ size: TaskSize) {
+        actions.setSize(task, size)
+    }
+
+    /// Ties the task to a goal, or lets it go (nil).
+    func link(_ task: TaskItem, to goalId: String?) {
+        actions.link(task, to: goalId)
     }
 
     /// ⌥↑ / ⌥↓: the picked task one place up or down its day, in the person's own order.

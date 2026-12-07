@@ -41,22 +41,48 @@ struct PlannerActions {
         announce(notice)
     }
 
-    /// A new task at the top of its day, after the one written just before it (so a run lands in the order written).
+    /// A task dropped into a day sorted for show: what's on screen becomes that day's own order, with the task where it
+    /// was dropped, and the order is the person's again (`mine`). Within its own day that's what the toast says ("Switched
+    /// to My order"); from another day, "Moved to …" with Undo, as any move.
+    func dropIntoSorted(_ id: String, on day: DayKey, by sort: TaskSort, at index: Int, mine: () -> Void) {
+        let from = store.task(id)?.date
+        let notice = store.dropIntoSorted(id, on: day, by: sort, at: index, today: today)
+        mine()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if from == day { toaster.show("Switched to My order") } else { announce(notice) }
+    }
+
+    /// A new task at the top of its day, after the one written just before it (so a run lands in the order written),
+    /// with the size it takes from the composer (the person's pick or Claude's guess).
     @discardableResult
-    func create(_ title: String, on day: DayKey, after: String?) -> TaskItem? {
+    func create(_ title: String, on day: DayKey, after: String?, size: SizeChange? = nil) -> TaskItem? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
-        return store.createAtTop(title: String(t.prefix(TaskItem.titleMax)), date: day, after: after)
+        return store.createAtTop(title: String(t.prefix(TaskItem.titleMax)), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me)
     }
 
     /// iPhone, from the bar at the bottom: a new task after the last of its day's open tasks, so a run of them lands
     /// in the order written (as in Day).
     @discardableResult
-    func createAtEnd(_ title: String, on day: DayKey) -> TaskItem? {
+    func createAtEnd(_ title: String, on day: DayKey, size: SizeChange? = nil) -> TaskItem? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         let last = store.openInOrder(on: day).last
-        return store.create(title: String(t.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil))
+        return store.create(title: String(t.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil),
+                            size: size?.size, sizeBy: size?.by ?? .me)
+    }
+
+    /// A size picked from the tag or the menu, felt lightly. As on the web there's no toast: ⌘Z (or a shake) takes it
+    /// back.
+    func setSize(_ task: TaskItem, _ size: TaskSize) {
+        guard task.size != size else { return }
+        store.setSize(task.id, size)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    /// Ties a task to a goal, or lets it go (nil). As on the web there's no toast: ⌘Z takes it back.
+    func link(_ task: TaskItem, to goalId: String?) {
+        store.link(task.id, to: goalId)
     }
 
     private func announce(_ notice: TaskStore.Notice?) {
@@ -69,13 +95,19 @@ struct PlannerActions {
     }
 }
 
-/// A task's actions, as the web's menu (⋯ and the long press): done or open, edit, three moves, delete.
+/// A task's actions, as the web's menu (⋯ and the long press): done or open, edit, its size, three moves, the goal it is
+/// a step towards, delete.
 struct PlannerTaskMenu: View {
     let task: TaskItem
     let today: DayKey
     let toggle: () -> Void
     var edit: (() -> Void)?
+    let setSize: (TaskSize) -> Void
     let move: (DayKey) -> Void
+    /// The goals it can be a step towards, tying it to one (nil lets it go), and the way to one.
+    var goals: [Goal] = []
+    var link: (String?) -> Void = { _ in }
+    var openGoal: (String) -> Void = { _ in }
     let delete: () -> Void
 
     var body: some View {
@@ -85,6 +117,7 @@ struct PlannerTaskMenu: View {
         if let edit {
             Button("Edit", systemImage: "pencil", action: edit)
         }
+        SizeMenu(task: task, pick: setSize)
         Divider()
         Button("Move to today", systemImage: "arrow.down.to.line") { move(today) }
             .disabled(task.date == today)
@@ -92,6 +125,7 @@ struct PlannerTaskMenu: View {
             .disabled(task.date == tomorrow)
         Button("Move to next week", systemImage: "arrow.right.to.line") { move(nextWeek) }
             .disabled(task.date == nextWeek)
+        GoalChoices(task: task, goals: goals, link: link, open: openGoal)
         Divider()
         Button("Delete", systemImage: "trash", role: .destructive, action: delete)
     }
@@ -181,23 +215,28 @@ enum TaskDrop {
     }
 }
 
-/// What a dragged task looks like under the finger: a lifted card with its box and its title (the web's drag ghost).
+/// What a dragged task looks like under the finger: its card, lifted, with its box, its title and its size tag (the
+/// web's drag ghost).
 struct TaskDragPreview: View {
     let task: TaskItem
     var width: CGFloat = 260
 
     var body: some View {
+        let card = RoundedRectangle(cornerRadius: TaskCard.radius, style: .continuous)
         HStack(spacing: 12) {
             CheckCircle(checked: task.done, size: 18)
             Text(task.title)
                 .font(.token(Tokens.Typography.body))
                 .foregroundStyle(task.done ? .ink3 : .ink)
                 .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            SizeTag(size: task.size, done: task.done)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(width: width, alignment: .leading)
-        .background(.elevated, in: RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
+        .background(.surface, in: card)
+        .overlay(card.strokeBorder(.line2, lineWidth: 1))
     }
 }
 
@@ -214,8 +253,8 @@ struct PlusTile: View {
     }
 }
 
-/// "+" in a day's header: a 24-point tile with an edge, answering in a 44-point square. On iPhone, where it picks the
-/// day the bar at the bottom writes to, the picked day's tile is filled.
+/// "+" in a day's head: a quiet plus in a 24-point square (the web's), answering in a 44-point one. On iPhone, where it
+/// picks the day the bar at the bottom writes to, the picked day's is a filled tile.
 struct DayPlusButton: View {
     let label: String
     /// The day new tasks go to (iPhone's Week).
@@ -228,11 +267,12 @@ struct DayPlusButton: View {
         let tile = RoundedRectangle(cornerRadius: 7, style: .continuous)
         Button(action: action) {
             Image(systemName: Icon.plus)
-                .font(.system(size: 11, weight: chosen ? .semibold : .medium))
-                .foregroundStyle(chosen ? Color.onPrimary : .ink2)
+                .font(.system(size: 12, weight: chosen ? .semibold : .regular))
+                .foregroundStyle(chosen ? Color.onPrimary : .ink3)
                 .frame(width: 24, height: 24)
-                .background(chosen ? Color.primaryFill : .surface, in: tile)
-                .overlay(tile.strokeBorder(chosen ? Color.primaryFill : .line2, lineWidth: 1))
+                .background { if chosen { tile.fill(.primaryFill) } }
+                .contentShape(.hoverEffect, tile)
+                .hoverEffect(.highlight)
                 .padding(10)
                 .contentShape(Rectangle())
         }

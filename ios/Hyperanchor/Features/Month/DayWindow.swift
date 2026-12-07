@@ -159,8 +159,8 @@ struct MonthDayTasks: View {
     }
 }
 
-/// A task of a day in Month: its box and its title, whole. Hold it for its menu. A line of the day's window (iPad) or
-/// of the list under the numbers (iPhone).
+/// A task of a day in Month: its box and its title, whole (as the web's Month: no card, no size). Hold it for its menu
+/// (the same as in Week). A line of the day's window (iPad) or of the list under the numbers (iPhone).
 struct MonthTaskRow: View {
     let task: TaskItem
     /// iPhone's list: 16-point titles on 50-point lines, as in Week and Day; the window: 15.
@@ -169,6 +169,8 @@ struct MonthTaskRow: View {
     @Environment(TaskStore.self) private var store
     @Environment(Toaster.self) private var toaster
     @Environment(TodayClock.self) private var clock
+    @Environment(Router.self) private var router
+    @Environment(GoalStore.self) private var goals
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -190,7 +192,11 @@ struct MonthTaskRow: View {
         .contextMenu {
             PlannerTaskMenu(task: task, today: clock.today,
                             toggle: { actions.toggle(task) },
+                            setSize: { actions.setSize(task, $0) },
                             move: { day in withAnimation(motion) { actions.move(task, to: day) } },
+                            goals: goals.goals,
+                            link: { actions.link(task, to: $0) },
+                            openGoal: { router.openGoal($0) },
                             delete: { withAnimation(motion) { actions.delete(task) } })
         }
         .accessibilityElement(children: .contain)
