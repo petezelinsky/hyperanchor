@@ -56,19 +56,19 @@ final class ScreenshotTour: XCTestCase {
         snap("09 Month")
 
         launch("-tab", "analytics")
-        snap("10 Progress, week")
+        snap("10 Analytics, week")
         app.swipeUp()
-        snap("11 Progress, week, scrolled")
+        snap("11 Analytics, week, scrolled")
         launch("-tab", "analytics")
         app.buttons["Month"].firstMatch.tap()
-        snap("12 Progress, month")
+        snap("12 Analytics, month")
         app.buttons["Year"].firstMatch.tap()
-        snap("13 Progress, year")
+        snap("13 Analytics, year")
 
         launch("-tab", "goals")
         snap("14 Goals")
-        launch("-tab", "agent")
-        snap("15 Agent")
+        launch("-tab", "roadmap")
+        snap("15 Roadmap")
 
         launch()
         if pad {

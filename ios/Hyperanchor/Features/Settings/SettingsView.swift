@@ -61,7 +61,7 @@ private struct GeneralSettings: View {
                                     symbols: ["sun.max", "moon"], width: 176)
                         .accessibilityIdentifier("settings.appearance")
                 }
-                SettingsRow(title: "Week starts on", hint: "In Week, Month and Progress.") {
+                SettingsRow(title: "Week starts on", hint: "In Week, Month and Analytics.") {
                     SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 176)
                         .accessibilityIdentifier("settings.weekStart")
                 }
