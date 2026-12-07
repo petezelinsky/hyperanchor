@@ -35,6 +35,15 @@ struct ShortcutsView: View {
                 ("N", "Jot something down"),
                 ("Esc", "Leave focus"),
             ]),
+            // `GoalKeys` on the page and on a goal open.
+            ("In Goals", [
+                ("← →", "Go through the cards"),
+                ("↵", "Open a goal"),
+                ("↓", "What was done"),
+                ("N", "New goal"),
+                ("⌘ ↵", "Save"),
+                ("Esc", "Close"),
+            ]),
         ]
     }
 

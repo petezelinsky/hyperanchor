@@ -604,4 +604,14 @@ final class AnalyticsPageTests: XCTestCase {
         XCTAssertEqual(book.states["a:month:2026-12-01"], SummaryState(current: nil, since: nil, total: 1))
         XCTAssertEqual(book.states["b:week:2026-12-07"], SummaryState(current: nil, since: nil, total: 5))
     }
+
+    /// Signing out or deleting the account leaves no summary in memory, nor a period marked as being written.
+    func testTheBookForgetsEverythingWhenTheAccountGoes() {
+        let book = SummaryBook()
+        book.keep(SummaryState(current: nil, since: nil, total: 2), for: "a:week:2026-12-07")
+        book.began("a:month:2026-12-01")
+        book.reset()
+        XCTAssertTrue(book.states.isEmpty)
+        XCTAssertTrue(book.writing.isEmpty)
+    }
 }

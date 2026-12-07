@@ -144,6 +144,7 @@ final class AppModel {
     func signOut() {
         store?.reset()
         goals?.reset()
+        SummaryBook.shared.reset()
         session.signOut()
         accountChanged()
     }
@@ -158,18 +159,13 @@ final class AppModel {
     }
 
     /// The account is gone from the server: nothing of it stays on the device either (the web clears its own copies
-    /// too): the tasks and goals kept here with their unsent changes, the summaries kept from before they lived on the
-    /// server, the widget and the badge. Then the sign-in screen, without a note.
+    /// too): the tasks and goals kept here with their unsent changes, the summaries read this run (and any copies kept
+    /// from before they lived on the server: `SummaryBook` drops those when it starts), the widget and the badge. Then
+    /// the sign-in screen, without a note.
     func accountDeleted() {
-        let id = session.accountID
         store?.reset()
         goals?.reset()
-        if let id {
-            let defaults = UserDefaults.standard
-            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("summary:\(id):") {
-                defaults.removeObject(forKey: key)
-            }
-        }
+        SummaryBook.shared.reset()
         AIOffer.shared.reset()
         session.signOut()
         accountChanged()

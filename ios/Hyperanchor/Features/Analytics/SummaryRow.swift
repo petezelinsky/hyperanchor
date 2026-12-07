@@ -46,6 +46,12 @@ final class SummaryBook {
         }
     }
 
+    /// Signed out, or the account deleted: nothing of anyone's summaries stays in memory.
+    func reset() {
+        states = [:]
+        writing = []
+    }
+
     func keep(_ state: SummaryState, for key: String) { states[key] = state }
     func began(_ key: String) { writing.insert(key) }
     func ended(_ key: String) { writing.remove(key) }
