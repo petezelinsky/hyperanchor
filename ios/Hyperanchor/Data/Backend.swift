@@ -52,8 +52,10 @@ protocol Backend: Sendable {
     func exportCSV() async throws -> Data
     /// `GET /api/usage`: today's AI allowance and what the server offers.
     func usage() async throws -> Usage
-    /// `POST /api/voice/transcribe`: a recording → what was said. Throws `AIFailure`.
-    func transcribe(audio: Data, mimeType: String, seconds: Double, language: String?) async throws -> (text: String, left: Int)
+    /// `POST /api/voice/transcribe`: a recording → what was said. No language is named: the speech model hears it, and a
+    /// mix of them stays a mix. `context` is the person's latest task titles, the words that came before. Throws
+    /// `AIFailure`.
+    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int)
     /// `POST /api/tasks/parse`: text → task drafts. Throws `AIFailure`.
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int)
     /// `POST /api/summary`: Progress's numbers → a short summary. Throws `AIFailure`.
@@ -170,13 +172,17 @@ final class HTTPBackend: Backend {
         try JSONDecoder().decode(Usage.self, from: try await send(URLRequest(url: baseURL.appending(path: "api/usage"))))
     }
 
-    func transcribe(audio: Data, mimeType: String, seconds: Double, language: String?) async throws -> (text: String, left: Int) {
+    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) {
         struct Answer: Decodable { let text: String; let left: Int }
         var c = URLComponents(url: baseURL.appending(path: "api/voice/transcribe"), resolvingAgainstBaseURL: false)!
-        c.queryItems = [URLQueryItem(name: "seconds", value: String(Int(seconds.rounded(.up))))] + (language.map { [URLQueryItem(name: "lang", value: $0)] } ?? [])
+        c.queryItems = [URLQueryItem(name: "seconds", value: String(Int(seconds.rounded(.up))))]
         var r = URLRequest(url: c.url!)
         r.httpMethod = "POST"
         r.setValue(mimeType, forHTTPHeaderField: "Content-Type")
+        // In a header, not the address: addresses end up in request logs.
+        if !context.isEmpty, let coded = context.addingPercentEncoding(withAllowedCharacters: .uriComponent) {
+            r.setValue(coded, forHTTPHeaderField: "X-Transcribe-Context")
+        }
         r.httpBody = audio
         r.timeoutInterval = 60
         let a = try JSONDecoder().decode(Answer.self, from: try await sendAI(r))
@@ -323,7 +329,13 @@ extension Backend {
     func searchTasks(_ query: String, today: DayKey) async throws -> [TaskItem] { [] }
     func exportCSV() async throws -> Data { Data() }
     func usage() async throws -> Usage { Usage(today: .init(used: 0, left: 0, limit: 0), features: .init(voice: false, transcribe: false, summary: false)) }
-    func transcribe(audio: Data, mimeType: String, seconds: Double, language: String?) async throws -> (text: String, left: Int) { throw AIFailure.notConfigured }
+    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) { throw AIFailure.notConfigured }
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) { throw AIFailure.notConfigured }
     func summarize(_ input: SummaryInput) async throws -> (summary: AISummary, tokens: Int, left: Int) { throw AIFailure.notConfigured }
+}
+
+extension CharacterSet {
+    /// What JavaScript's `encodeURIComponent` leaves as it is (ASCII letters, digits and `-_.!~*'()`): everything else,
+    /// Cyrillic included, goes as UTF-8 `%XX`, which a header can carry and the server decodes.
+    static let uriComponent = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
 }

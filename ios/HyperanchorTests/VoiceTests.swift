@@ -30,7 +30,7 @@ final class VoiceTests: XCTestCase {
         }
     }
 
-    func testOnlyAPickedLanguageGoesToTheServer() {
+    func testAPickedLanguageIsABareCodeForTheDevice() {
         XCTAssertNil(SpokenLanguage.picked(nil))
         XCTAssertNil(SpokenLanguage.picked(""))
         XCTAssertEqual(SpokenLanguage.picked("ru"), "ru")
@@ -40,6 +40,18 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(SpokenLanguage.withRegion("uk"), "uk-UA")
         XCTAssertEqual(SpokenLanguage.withRegion("pt-PT"), "pt-PT")
         XCTAssertEqual(SpokenLanguage.withRegion("xx"), "xx")
+    }
+
+    /// The server hears the language itself; what it gets is the latest task titles (the web's `X-Transcribe-Context`).
+    func testTheSpeechModelGetsTheLatestTitlesNotALanguage() {
+        let titles = (1...20).map { "Task \($0)" }
+        XCTAssertEqual(SpokenLanguage.context(titles), (1...12).map { "Task \($0)" }.joined(separator: ". "))
+        XCTAssertEqual(SpokenLanguage.context([]), "")
+        XCTAssertEqual(SpokenLanguage.context([String(repeating: "a", count: 500)]).count, 400)
+        // As encodeURIComponent writes it, so the header stays ASCII and the server's decodeURIComponent reads it back.
+        XCTAssertEqual("Купить milk, 2×".addingPercentEncoding(withAllowedCharacters: .uriComponent),
+                       "%D0%9A%D1%83%D0%BF%D0%B8%D1%82%D1%8C%20milk%2C%202%C3%97")
+        XCTAssertEqual("a-b_c.d!e~f*g'h(i)".addingPercentEncoding(withAllowedCharacters: .uriComponent), "a-b_c.d!e~f*g'h(i)")
     }
 
     // MARK: When listening ends by itself

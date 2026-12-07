@@ -124,7 +124,7 @@ actor DemoBackend: Backend {
         return tokenLimit - tokensUsed
     }
 
-    func transcribe(audio: Data, mimeType: String, seconds: Double, language: String?) async throws -> (text: String, left: Int) {
+    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) {
         do { try await roundTrip() } catch { throw AIFailure.offline }
         try? await Task.sleep(for: .milliseconds(700))
         let left = try spend(Int(seconds * 17) + 150)

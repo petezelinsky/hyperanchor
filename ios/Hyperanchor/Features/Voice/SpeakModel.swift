@@ -316,7 +316,7 @@ final class SpeakModel {
         problem = nil
         do {
             let answer = try await context.backend.transcribe(
-                audio: audio.data, mimeType: Recording.mimeType, seconds: audio.seconds, language: SpokenLanguage.picked(context.language))
+                audio: audio.data, mimeType: Recording.mimeType, seconds: audio.seconds, context: SpokenLanguage.context(context.sample))
             guard alive else { return }
             AIOffer.shared.left(answer.left)
             let words = answer.text.trimmingCharacters(in: .whitespacesAndNewlines)

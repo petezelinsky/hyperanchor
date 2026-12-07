@@ -3,7 +3,8 @@ import UniformTypeIdentifiers
 
 /// Settings (SettingsSheet.tsx): a sheet on iPhone, a window on iPad. Sections are named, not painted: General
 /// (appearance, the first day of the week, the order of tasks, sounds, the app icon's badge, and the keyboard
-/// shortcuts on iPad), Voice (the spoken language, where the server offers speaking tasks), Your data, and the account,
+/// shortcuts on iPad), Voice (the spoken language, only where the device listens itself: the server's speech model hears
+/// the language, and a mix of them), Your data, and the account,
 /// which opens one level down (deleting it lives there, at the very end). Privacy · Terms · Support and Sign out at the
 /// foot. Every change applies at once. Opened on the keyboard shortcuts (`?`), that list is the first page.
 struct SettingsView: View {
@@ -70,7 +71,7 @@ private struct GeneralSettings: View {
                         .accessibilityIdentifier("settings.order")
                 }
                 SettingsRow(title: "Sounds", hint: "A soft chime when the focus timer is up.") {
-                    SegmentedSwitch(label: "Sounds", options: [(true, "On"), (false, "Off")], selection: $prefs.sounds, width: 176)
+                    SegmentedSwitch(label: "Sounds", options: [(true, "On"), (false, "Off")], selection: sounds, width: 176)
                         .accessibilityIdentifier("settings.sounds")
                 }
                 SettingsRow(title: "App icon badge", hint: "How many tasks are still open today.", last: !isPad) {
@@ -85,11 +86,12 @@ private struct GeneralSettings: View {
                     .accessibilityIdentifier("settings.shortcuts")
                 }
 
-                if offer.voice == true {
+                // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
+                if offer.voice == true, offer.transcribe != true {
                     SettingsBand(title: "Voice")
                     SettingsRow(title: "Spoken language", hint: languageHint, last: true) {
                         SettingsPick(label: "Spoken language",
-                                     options: [(String?.none, offer.transcribe == true ? "Automatic" : "Automatic (\(SpokenLanguages.name(guess)))")]
+                                     options: [(String?.none, "Automatic (\(SpokenLanguages.name(guess)))")]
                                         + SpokenLanguages.all().map { (Optional($0.tag), $0.name) },
                                      selection: $prefs.voiceLanguage,
                                      value: prefs.voiceLanguage.map(SpokenLanguages.name) ?? "Automatic",
@@ -218,8 +220,15 @@ private struct GeneralSettings: View {
 
     private var languageHint: String {
         if prefs.voiceLanguage != nil { return "Always listens in this language." }
-        if offer.transcribe == true { return "Worked out from what you say, mixed languages too." }
         return "Worked out from your tasks and your device: \(SpokenLanguages.name(guess)) right now."
+    }
+
+    /// Turning sounds on lets you hear what it is like.
+    private var sounds: Binding<Bool> {
+        Binding(get: { prefs.sounds }, set: { on in
+            prefs.sounds = on
+            if on { Chime.shared.play() }
+        })
     }
 
     private func export() {
