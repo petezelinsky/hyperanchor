@@ -140,11 +140,11 @@ final class SizesAndGoalsTests: XCTestCase {
         // Picking the size Claude guessed makes it the person's.
         store.setSize(t.id, .m)
         XCTAssertEqual(store.task(t.id)?.sizeBy, .me)
-        store.undoLast()
+        XCTAssertEqual(store.undoLast(), "Size change undone")
         // A first size taken back leaves none.
         let u = store.create(title: "Read", date: today)
         store.setSize(u.id, .s)
-        store.undoLast()
+        XCTAssertEqual(store.undoLast(), "Size change undone")
         XCTAssertNil(store.task(u.id)?.size)
         store.link(t.id, to: "g1")
         XCTAssertEqual(store.task(t.id)?.goalId, "g1")
