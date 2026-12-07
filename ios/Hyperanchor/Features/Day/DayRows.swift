@@ -181,8 +181,8 @@ struct DayEarlierHead: View {
     }
 }
 
-/// A task from an earlier day, as a card of its own: its box, its title and when it was planned, its size, "Today →" and
-/// delete.
+/// A task from an earlier day, as a card of its own: its box, its title and when it was planned, "Today →" and delete
+/// (as the web's: no size here).
 struct DayEarlierRow: View {
     let task: TaskItem
     let today: DayKey
@@ -191,7 +191,6 @@ struct DayEarlierRow: View {
     let toggle: () -> Void
     let bring: () -> Void
     let delete: () -> Void
-    let setSize: (TaskSize) -> Void
 
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -249,8 +248,6 @@ struct DayEarlierRow: View {
 
     @ViewBuilder
     private var buttons: some View {
-        SizeButton(task: task, pick: setSize)
-            .padding(.horizontal, -6)
         DayMoveButton(label: "Today", action: bring)
             .accessibilityLabel("Move “\(task.title)” to today")
         Button(action: delete) {

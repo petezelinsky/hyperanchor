@@ -46,8 +46,7 @@ struct MonthNumbersPage: View {
                 } else {
                     ForEach(tasks) { task in
                         MonthTaskRow(task: task, large: true)
-                            .cardRow(wide: false, top: task.id == tasks.first?.id ? 10 : TaskCard.gap / 2,
-                                     bottom: task.id == tasks.last?.id ? 10 : TaskCard.gap / 2)
+                            .monthRow()
                     }
                 }
             }

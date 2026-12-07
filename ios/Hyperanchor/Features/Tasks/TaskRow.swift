@@ -2,11 +2,12 @@ import SwiftUI
 import UIKit
 
 /// A task in a list, as the web's card: its square box, its title with its notes quietly beside it, the goal it leads
-/// to as a gray word and its size as a small tag at its right end (a tap on the tag changes it). A tap picks it and shows
-/// it whole (the title wraps, the notes show in full); a tap on the picked task edits it, the title in a field that
-/// grows. Swipe right: done (or open again); swipe left: tomorrow. Long press: the menu — and, where the list allows it,
-/// a drag to another place. iPad keeps "…" at the end for the pointer; on iPhone the long press, the tag and the swipes
-/// do everything it did, and its room goes to the title.
+/// to as a gray word (under the title on iPhone, at the end on iPad; a tap on it opens the goal) and its size as a small
+/// tag at its right end (a tap on the tag changes it; a task nobody has sized shows its tag once picked). A tap picks it
+/// and shows it whole (the title wraps, the notes show in full); a tap on the picked task edits it, the title in a field
+/// that grows. Swipe right: done (or open again); swipe left: tomorrow. Long press: the menu — and, where the list
+/// allows it, a drag to another place. iPad keeps "…" at the end for the pointer; on iPhone the long press, the tag and
+/// the swipes do everything it did, and its room goes to the title.
 struct EditableTaskRow: View {
     let task: TaskItem
     let editor: ListEditor
@@ -49,7 +50,7 @@ struct EditableTaskRow: View {
             Group {
                 if editing {
                     finish
-                } else {
+                } else if SizeButton.shows(task, picked: picked) {
                     SizeButton(task: task, height: firstLine) { actions.setSize(task, $0) }
                 }
             }
@@ -88,8 +89,8 @@ struct EditableTaskRow: View {
     // MARK: Pieces
 
     /// The title, and the notes: beside it on one quiet line; in full under it once picked; fields while edited. The
-    /// goal's name at the end (on iPad a tap on it opens the goal). `padding` is the space above and below them (part of
-    /// what answers a tap).
+    /// goal's name under the title on iPhone, at the end on iPad (a tap on it opens the goal). `padding` is the space
+    /// above and below them (part of what answers a tap).
     @ViewBuilder
     private func words(picked: Bool, editing: Bool, padding: CGFloat, wide: Bool) -> some View {
         let title = Font.token(Tokens.Typography.callout)
@@ -129,7 +130,7 @@ struct EditableTaskRow: View {
             // A button rather than a tap gesture: it answers at once in a row that can also be dragged.
             Button(action: tap) {
                 TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
-                         openGoal: wide ? goal.map { goal in { router.openGoal(goal.id) } } : nil)
+                         goalBelow: !wide, openGoal: goal.map { goal in { router.openGoal(goal.id) } })
                     .padding(.vertical, padding)
                     .padding(.trailing, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)

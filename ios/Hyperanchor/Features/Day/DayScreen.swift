@@ -172,8 +172,6 @@ struct DayScreen: View {
                 actions.move(task, to: today)
             } delete: {
                 actions.delete(task)
-            } setSize: {
-                actions.setSize(task, $0)
             }
         case .more(let count):
             DayShowMore(count: count) {

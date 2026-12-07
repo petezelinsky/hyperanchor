@@ -55,9 +55,8 @@ extension View {
 
 // MARK: - The size tag
 
-/// A task's size as a small tag, XS to XXL (the web's `.hx-sz`): one width for all, so the tags stand in one column. A
-/// finished task's is paler. A task without a size has the quietest tag there is, empty with a dashed edge: it keeps the
-/// column and says nothing is set yet.
+/// A task's size as a small tag, XS to XXL (the web's `SizeTag`): one width for all, so the tags stand in one column.
+/// A finished task's is quiet, and so is the dash of a task nobody has sized yet.
 struct SizeTag: View {
     let size: TaskSize?
     var done = false
@@ -67,35 +66,35 @@ struct SizeTag: View {
 
     var body: some View {
         let k = min(scale, 1.4)
-        let shape = RoundedRectangle(cornerRadius: 5 * k, style: .continuous)
-        let edge: Color = done ? .line : .line2
-        Text(verbatim: size?.tag ?? "")
+        let quiet = done || size == nil
+        Text(verbatim: size?.tag ?? "–")
             .font(.system(size: 10.5 * k, weight: .semibold))
             .tracking(0.21 * k)
             .monospacedDigit()
-            .foregroundStyle(done ? .ink4 : .ink2)
+            .foregroundStyle(quiet ? .ink4 : .ink2)
             .lineLimit(1)
             .fixedSize()
             .frame(width: 32 * k, height: 18 * k)
             .overlay {
-                if size == nil {
-                    shape.strokeBorder(edge, style: StrokeStyle(lineWidth: 1, dash: [2.5, 2]))
-                } else {
-                    shape.strokeBorder(edge, lineWidth: 1)
-                }
+                RoundedRectangle(cornerRadius: 5 * k, style: .continuous).strokeBorder(quiet ? .line : .line2, lineWidth: 1)
             }
             .accessibilityHidden(true)
     }
 
-    /// What VoiceOver says for a task's size: "Size: Some effort, about an hour".
-    static func spoken(_ size: TaskSize?) -> String {
-        size.map { "Size: \($0.word), \($0.time)" } ?? "Size: not set"
+    /// What VoiceOver says for a task's size, in the web's words: "Size M: Some effort" (", Claude's guess" when
+    /// Claude guessed it), or "Size: none".
+    static func spoken(_ size: TaskSize?, guessed: Bool = false) -> String {
+        guard let size else { return "Size: none" }
+        return "Size \(size.tag): \(size.word)" + (guessed ? ", Claude's guess" : "")
     }
+
+    /// What a size means, as the web's tag says it when pointed at: "Some effort · about an hour".
+    static func tip(_ size: TaskSize) -> String { "\(size.word) · \(size.time)" }
 }
 
 /// The tag at a task's right end, as a button: a tap opens the six sizes ("How big is it?"), the current one checked;
 /// picking one changes it (Undo, ⌘Z or a shake, takes it back). The tag answers in a 44-point square. With a pointer
-/// (iPad) it says its word and time, as the web's tag does when pointed at.
+/// (iPad) it says what its size means, as the web's tag does when pointed at.
 struct SizeButton: View {
     let task: TaskItem
     /// Height of the column it stands in (the row's first line).
@@ -114,11 +113,15 @@ struct SizeButton: View {
         .menuOrder(.fixed)
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
-        .help(task.size.map { "\($0.word) · \($0.time)" } ?? "How big is it?")
+        .help(task.size.map(SizeTag.tip) ?? "How big is it?")
         .accessibilityLabel(SizeTag.spoken(task.size))
-        .accessibilityHint("Changes how big it is")
+        .accessibilityHint(task.size == nil ? "Set it" : "Change")
         .accessibilityIdentifier("task.size")
     }
+
+    /// The tag shows where a task has a size, and on the task picked (to give it one); a list nobody has sized stays
+    /// quiet, as on the web.
+    static func shows(_ task: TaskItem, picked: Bool) -> Bool { task.size != nil || picked }
 }
 
 /// The six sizes, under "How big is it?": each its tag and word, its time under it, the current one checked.
@@ -194,25 +197,27 @@ struct GoalChoices: View {
 
 // MARK: - The words
 
-/// A task's words on its line: the title, its notes quietly beside it, and the name of the goal it leads to at the end,
-/// in gray. When room runs short the notes go first, then the goal's name shortens (to a few letters; past that it
-/// steps aside), and only then the title. Picked (`whole`), the title wraps and the notes follow under it; a goal's name
-/// that doesn't fit beside the title goes under it, whole.
+/// A task's words: its title, its notes quietly beside it, and the name of the goal it leads to, in gray (the web's
+/// row). On iPhone the goal's name has a line of its own under the title, which keeps the room it needs; on iPad it
+/// stands at the line's end beside the size, at most 190 points, and the title gives way first. Notes give way before
+/// either. Picked (`whole`), the title wraps and the notes follow under it.
 struct TaskLine: View {
     let title: String
     var notes = ""
     var goal: String?
     var done = false
     var whole = false
+    /// The goal's name under the title (iPhone) rather than at the line's end (iPad).
+    var goalBelow = false
     /// The title's size: the lists' 16 points, or a day window's 15.
     var titleStep = Tokens.Typography.callout
-    /// A tap on the goal's name (iPad, where it leads to the goal).
+    /// A tap on the goal's name: it leads to the goal.
     var openGoal: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        TaskLineLayout(whole: whole) {
+        TaskLineLayout(whole: whole, goalBelow: goalBelow) {
             Text(title)
                 .font(.token(titleStep))
                 .foregroundStyle(done ? .ink3 : .ink)
@@ -243,9 +248,10 @@ struct TaskLine: View {
             .lineLimit(1)
         if let openGoal {
             word
-                .contentShape(Rectangle().inset(by: -10))
+                .contentShape(Rectangle().inset(by: -8))
                 .onTapGesture(perform: openGoal)
                 .hoverEffect(.highlight)
+                .help("Goal: \(goal)")
         } else {
             word
         }
@@ -260,49 +266,33 @@ struct TaskLineLayout: Layout {
         static let defaultValue = Part.title
     }
 
-    /// The widths each part gets; 0: it steps aside. `goalBelow`: the goal's name has a line of its own, under the title.
+    /// The widths each part gets; 0: it steps aside.
     struct Widths: Equatable {
         var title: CGFloat
         var notes: CGFloat
         var goal: CGFloat
-        var goalBelow = false
     }
 
     var whole = false
+    var goalBelow = false
     var spacing: CGFloat = 10
 
     /// Notes narrower than this aren't worth showing.
     static let notesLeast: CGFloat = 48
-    /// The goal's name is cut to this before the title gives way…
-    static let goalLeast: CGFloat = 56
-    /// …and steps aside where the title would be left less than this.
-    static let titleLeast: CGFloat = 96
+    /// The goal's name at the line's end takes at most this (the web's 190 px).
+    static let goalMost: CGFloat = 190
 
-    /// One line: what each part gets of `width`, given what each would take (0: there is no such part).
-    static func widths(in width: CGFloat, title t: CGFloat, notes n: CGFloat, goal g: CGFloat, spacing: CGFloat = 10) -> Widths {
-        let goalPart = { (w: CGFloat) in w > 0 ? w + spacing : 0 }
-        // Everything fits.
-        if t + (n > 0 ? spacing + n : 0) + goalPart(g) <= width { return Widths(title: t, notes: n, goal: g) }
-        // The notes take what's left beside the title, and go once that's too little to read.
-        if n > 0 {
-            let room = width - t - spacing - goalPart(g)
-            if room >= notesLeast { return Widths(title: t, notes: room, goal: g) }
-        }
-        guard g > 0 else { return Widths(title: min(t, width), notes: 0, goal: 0) }
-        // Then the goal's name shortens, to a few letters…
-        let cut = max(min(g, goalLeast), width - t - spacing)
-        let rest = width - cut - spacing
-        if rest >= min(t, titleLeast) { return Widths(title: min(t, rest), notes: 0, goal: min(cut, g)) }
-        // …and steps aside where even that would leave the title too little.
-        return Widths(title: min(t, width), notes: 0, goal: 0)
-    }
-
-    /// Picked: the title whole (wrapping) and the notes under it; the goal's name beside the title where both fit on the
-    /// line, or else on a line of its own under the title.
-    static func wholeWidths(in width: CGFloat, title t: CGFloat, goal g: CGFloat, spacing: CGFloat = 10) -> Widths {
-        guard g > 0 else { return Widths(title: width, notes: width, goal: 0) }
-        if t + spacing + g <= width { return Widths(title: width - g - spacing, notes: width, goal: g) }
-        return Widths(title: width, notes: width, goal: min(g, width), goalBelow: true)
+    /// What each part gets of `width`, given what each would take on one line (0: there is no such part).
+    static func widths(in width: CGFloat, title t: CGFloat, notes n: CGFloat, goal g: CGFloat, goalBelow: Bool = false,
+                       whole: Bool = false, spacing: CGFloat = 10) -> Widths {
+        let goal = g > 0 ? min(g, goalBelow ? width : goalMost) : 0
+        // The title's line: the whole width, less the goal's name where it stands at the end.
+        let line = max(0, width - (goalBelow || goal == 0 ? 0 : goal + spacing))
+        if whole { return Widths(title: line, notes: line, goal: goal) }
+        let title = min(t, line)
+        let room = line - title - spacing
+        let notes = n > 0 && room >= notesLeast ? min(n, room) : 0
+        return Widths(title: title, notes: notes, goal: goal)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -333,25 +323,27 @@ struct TaskLineLayout: Layout {
         let index = { (part: Part) in parts.firstIndex(of: part) }
         let ideal = { (part: Part) -> CGFloat in index(part).map { subviews[$0].sizeThatFits(.unspecified).width } ?? 0 }
         let t = ideal(.title), n = ideal(.notes), g = ideal(.goal)
-        let width = proposed.flatMap { $0.isFinite ? $0 : nil } ?? (t + (n > 0 ? spacing + n : 0) + (g > 0 ? spacing + g : 0))
-        let w = whole ? Self.wholeWidths(in: width, title: t, goal: g, spacing: spacing)
-                      : Self.widths(in: width, title: t, notes: n, goal: g, spacing: spacing)
+        let width = proposed.flatMap { $0.isFinite ? $0 : nil }
+            ?? (goalBelow ? max(t + (n > 0 ? spacing + n : 0), g) : t + (n > 0 ? spacing + n : 0) + (g > 0 ? spacing + g : 0))
+        let w = Self.widths(in: width, title: t, notes: n, goal: g, goalBelow: goalBelow, whole: whole, spacing: spacing)
 
         var frames = [CGRect?](repeating: nil, count: subviews.count)
         var height: CGFloat = 0
         var baseline: CGFloat = 0
+        var titleWidth: CGFloat = 0
         if let i = index(.title) {
-            let size = subviews[i].sizeThatFits(ProposedViewSize(width: w.title, height: nil))
-            baseline = subviews[i].dimensions(in: ProposedViewSize(width: w.title, height: nil))[.firstTextBaseline]
-            frames[i] = CGRect(origin: .zero, size: CGSize(width: min(size.width, w.title), height: size.height))
+            let proposal = ProposedViewSize(width: w.title, height: nil)
+            let size = subviews[i].sizeThatFits(proposal)
+            baseline = subviews[i].dimensions(in: proposal)[.firstTextBaseline]
+            titleWidth = min(size.width, w.title)
+            frames[i] = CGRect(origin: .zero, size: CGSize(width: titleWidth, height: size.height))
             height = size.height
         }
-        let titleWidth = frames[index(.title) ?? 0]?.width ?? 0
         if let i = index(.goal), w.goal > 0 {
             let proposal = ProposedViewSize(width: w.goal, height: nil)
             let size = subviews[i].sizeThatFits(proposal)
             let wide = min(size.width, w.goal)
-            let origin = w.goalBelow
+            let origin = goalBelow
                 ? CGPoint(x: 0, y: height + 2)
                 : CGPoint(x: width - wide, y: baseline - subviews[i].dimensions(in: proposal)[.firstTextBaseline])
             frames[i] = CGRect(origin: origin, size: CGSize(width: wide, height: size.height))
@@ -360,12 +352,9 @@ struct TaskLineLayout: Layout {
         if let i = index(.notes), w.notes > 0 {
             let proposal = ProposedViewSize(width: w.notes, height: nil)
             let size = subviews[i].sizeThatFits(proposal)
-            let origin: CGPoint
-            if whole {
-                origin = CGPoint(x: 0, y: height + 4)
-            } else {
-                origin = CGPoint(x: titleWidth + spacing, y: baseline - subviews[i].dimensions(in: proposal)[.firstTextBaseline])
-            }
+            let origin = whole
+                ? CGPoint(x: 0, y: height + 4)
+                : CGPoint(x: titleWidth + spacing, y: baseline - subviews[i].dimensions(in: proposal)[.firstTextBaseline])
             frames[i] = CGRect(origin: origin, size: CGSize(width: min(size.width, w.notes), height: size.height))
             height = max(height, origin.y + size.height)
         }

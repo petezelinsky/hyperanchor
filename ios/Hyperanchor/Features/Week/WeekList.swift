@@ -253,9 +253,10 @@ private struct BandComposer: View {
 }
 
 /// A task in the list, as a card as in Day: its box, its title on one line (whole once picked), the goal it leads to as a
-/// gray word and its size as a tag at the end (a tap on the tag changes it). The first tap picks it; a tap on the picked
-/// task edits it — its title in a field, and a check in place of the tag that finishes the edit (Return does too). A
-/// narrow iPad window keeps ⋯ for the pointer; on iPhone the long press, the tag and the swipes do what it did.
+/// gray word (under the title on iPhone; a tap on it opens the goal) and its size as a tag at the end (a tap on the tag
+/// changes it; a task nobody has sized shows its tag once picked). The first tap picks it; a tap on the picked task
+/// edits it — its title in a field, and a check in place of the tag that finishes the edit (Return does too). A narrow
+/// iPad window keeps ⋯ for the pointer; on iPhone the long press, the tag and the swipes do what it did.
 private struct BandRow: View {
     let task: TaskItem
     /// The day's first and last task: a little more room toward the bands.
@@ -288,8 +289,8 @@ private struct BandRow: View {
                         .accessibilityLabel("Task title")
                         .accessibilityIdentifier("task.title.field")
                 } else {
-                    TaskLine(title: task.title, goal: goal?.title, done: task.done, whole: selected,
-                             openGoal: work.phone ? nil : goal.map { goal in { work.router.openGoal(goal.id) } })
+                    TaskLine(title: task.title, goal: goal?.title, done: task.done, whole: selected, goalBelow: work.phone,
+                             openGoal: goal.map { goal in { work.router.openGoal(goal.id) } })
                         .animation(Motion.out(Tokens.Motion.base), value: task.done)
                         .accessibilityElement(children: .combine)
                         .accessibilityValue(task.done ? "Done" : "Open")
@@ -309,8 +310,10 @@ private struct BandRow: View {
                     .padding(.vertical, -11)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             } else {
-                SizeButton(task: task, height: 44) { work.setSize(task, $0) }
-                    .padding(.vertical, -11)
+                if SizeButton.shows(task, picked: selected) {
+                    SizeButton(task: task, height: 44) { work.setSize(task, $0) }
+                        .padding(.vertical, -11)
+                }
                 if !work.phone {
                     Menu {
                         menu

@@ -260,8 +260,9 @@ private struct LaneCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, selected && !editing ? 20 : 0)
-                if !compact && !editing {
-                    foot
+                // Under the title, where there's something to say: the goal, the size (the web's card).
+                if !compact && !editing && (task.size != nil || goals.goal(task.goalId) != nil) {
+                    foot(selected: selected)
                 }
             }
         }
@@ -293,8 +294,9 @@ private struct LaneCard: View {
         .accessibilityIdentifier("task.\(task.title)")
     }
 
-    /// Under the title: the goal's name (cut short in a narrow lane), and the size tag at the card's right end.
-    private var foot: some View {
+    /// Under the title: the goal's name (cut short in a narrow lane), and the size tag at the card's right end (a task
+    /// nobody has sized shows its tag once picked).
+    private func foot(selected: Bool) -> some View {
         HStack(spacing: 6) {
             if let goal = goals.goal(task.goalId) {
                 Text(goal.title)
@@ -304,15 +306,19 @@ private struct LaneCard: View {
                     .contentShape(Rectangle().inset(by: -8))
                     .onTapGesture { work.router.openGoal(goal.id) }
                     .hoverEffect(.highlight)
+                    .help("Goal: \(goal.title)")
                     .accessibilityLabel("Goal: \(goal.title)")
                     .accessibilityHint("Opens the goal")
                     .accessibilityAddTraits(.isButton)
             }
             Spacer(minLength: 0)
-            SizeButton(task: task, height: 30) { work.setSize(task, $0) }
-                .padding(.vertical, -6)
-                .padding(.trailing, -6)
+            if SizeButton.shows(task, picked: selected) {
+                SizeButton(task: task, height: 30) { work.setSize(task, $0) }
+                    .padding(.vertical, -6)
+                    .padding(.trailing, -6)
+            }
         }
+        .frame(minHeight: 22)
     }
 
     /// ⋯ over the corner (on the picked task, and under the pointer); the title fades out before it rather than running
