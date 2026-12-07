@@ -177,14 +177,15 @@ actor DemoBackend: Backend {
         return (drafts, left)
     }
 
-    /// The summaries written, oldest first (`ai_summaries`).
-    private var summaries: [SavedSummary] = []
+    /// The summaries written, oldest first (`ai_summaries`); a deleted one keeps its line, emptied, with the count of
+    /// tasks done when it was written (`deleted`).
+    private var summaries: [(saved: SavedSummary, deleted: Bool)] = []
 
     /// As the server: a period's summary waits for its tasks done (counted here), and as many again after each one.
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer {
         do { try await roundTrip() } catch { throw AIFailure.offline }
         let done = tasks.values.count { $0.done && $0.date >= input.start && $0.date <= input.end }
-        let since = summaries.last { $0.period == input.period.rawValue && $0.start == input.start }?.done
+        let since = summaries.last { $0.saved.period == input.period.rawValue && $0.saved.start == input.start }?.saved.done
         if input.period.toUnlock(done: done, since: since) > 0 {
             throw SummaryLocked(done: done, need: (since ?? 0) + input.period.unlock)
         }
@@ -202,7 +203,7 @@ actor DemoBackend: Backend {
         )
         let saved = SavedSummary(id: TaskItem.newID(), period: input.period.rawValue, start: input.start, end: input.end, label: input.label,
                                  done: done, summary: summary, tokens: 2800, createdAt: TaskItem.timestamp())
-        summaries.append(saved)
+        summaries.append((saved, false))
         return SummaryAnswer(summary: summary, saved: saved, tokens: 2800, left: left)
     }
 
@@ -222,9 +223,22 @@ actor DemoBackend: Backend {
         return states
     }
 
+    func summaries() async throws -> [SavedSummary] {
+        try await roundTrip()
+        return summaries.filter { !$0.deleted }.map(\.saved).reversed()
+    }
+
+    func deleteSummary(id: String) async throws {
+        try await roundTrip()
+        // Already gone: as the server's 404, nothing to do.
+        guard let i = summaries.firstIndex(where: { $0.saved.id == id && !$0.deleted }) else { return }
+        summaries[i].deleted = true
+    }
+
     private func summaryState(_ period: String, _ start: DayKey) -> SummaryState {
-        let latest = summaries.last { $0.period == period && $0.start == start }
-        return SummaryState(current: latest, since: latest?.done, total: summaries.count)
+        let lines = summaries.filter { $0.saved.period == period && $0.saved.start == start }
+        return SummaryState(current: lines.last { !$0.deleted }?.saved, since: lines.last?.saved.done,
+                            total: summaries.count { !$0.deleted })
     }
 
     // MARK: Sizes and goals

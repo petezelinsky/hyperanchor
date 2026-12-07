@@ -67,6 +67,10 @@ protocol Backend: Sendable {
     func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState
     /// `GET /api/summaries?keys=`: several periods' states at once (up to eight), by key ("week:2026-11-30").
     func summaryStates(_ keys: [String]) async throws -> [String: SummaryState]
+    /// `GET /api/summaries`: every summary kept, newest first (the history).
+    func summaries() async throws -> [SavedSummary]
+    /// `DELETE /api/summaries/{id}`: erases a summary's words; the period's next one still waits its turn.
+    func deleteSummary(id: String) async throws
 
     /// `POST /api/tasks/size` with `{ title }`: Claude's guess of the size of a task being written (nothing is saved).
     /// Throws `AIFailure`.
@@ -251,6 +255,19 @@ final class HTTPBackend: Backend {
         return try JSONDecoder().decode(Answer.self, from: try await send(URLRequest(url: c.url!))).states
     }
 
+    func summaries() async throws -> [SavedSummary] {
+        struct Answer: Decodable { let items: [SavedSummary] }
+        return try JSONDecoder().decode(Answer.self, from: try await send(URLRequest(url: baseURL.appending(path: "api/summaries")))).items
+    }
+
+    func deleteSummary(id: String) async throws {
+        do {
+            _ = try await send(request("api/summaries/\(id)", method: "DELETE"))
+        } catch APIError.server(404, _) {
+            // Already gone.
+        }
+    }
+
     func guessSize(title: String) async throws -> SizeGuess {
         struct Body: Encodable { let title: String }
         var r = try request("api/tasks/size", method: "POST", body: Body(title: title))
@@ -388,6 +405,8 @@ extension Backend {
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer { throw AIFailure.notConfigured }
     func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState { SummaryState(current: nil, since: nil, total: 0) }
     func summaryStates(_ keys: [String]) async throws -> [String: SummaryState] { [:] }
+    func summaries() async throws -> [SavedSummary] { [] }
+    func deleteSummary(id: String) async throws {}
 }
 
 extension CharacterSet {

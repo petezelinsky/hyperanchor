@@ -1,8 +1,8 @@
 import Foundation
 
-/// Analytics' calculations. The first part is ported one to one from src/lib/stats.ts (WebParityTests check it against
-/// the web's own code); what follows it is the redesigned page's own arithmetic, ported from the script of its board
-/// (RdAnalytics.dc.html), and what the AI summary is written from.
+/// Analytics' calculations, ported one to one from the web: src/lib/stats.ts (WebParityTests check it against the web's
+/// own code), the page's numbers from src/components/analytics/numbers.ts (AnalyticsPageTests, the same way), and what
+/// the AI summary is written from.
 enum Stats {
     enum Period: String, CaseIterable, Identifiable, Sendable {
         case week, month, year
@@ -166,10 +166,10 @@ enum Stats {
     static func pct(_ r: Double) -> String { "\(Int(JS.round(r * 100)))%" }
 }
 
-// MARK: - The page (the redesign's Analytics, as its board's script works it out)
+// MARK: - The page (src/components/analytics/numbers.ts)
 
 extension Stats {
-    /// "1159" → "1,159" (`num` in the board's script).
+    /// "1159" → "1,159" (`num` in src/lib/i18n.ts, in English).
     static func num(_ n: Int) -> String {
         let digits = String(n.magnitude)
         var out = n < 0 ? "-" : ""
@@ -180,7 +180,7 @@ extension Stats {
         return out
     }
 
-    /// The first day of the week, month or year `day` is in (`startOf`).
+    /// The first day of the week, month or year `day` is in (`periodStart`).
     static func start(of period: Period, _ day: DayKey) -> DayKey {
         switch period {
         case .week: day.startOfWeek
@@ -189,441 +189,239 @@ extension Stats {
         }
     }
 
-    /// The last day of the period that starts on `start` (`endOf`).
-    static func end(of period: Period, _ start: DayKey) -> DayKey {
-        switch period {
-        case .week: start.adding(days: 6)
-        case .month: DayKey(year: start.year, month: start.month, day: DayKey.daysIn(year: start.year, month: start.month))
-        case .year: DayKey(year: start.year, month: 12, day: 31)
-        }
-    }
+    /// Rhythm's weeks (`RHYTHM_WEEKS`).
+    static let rhythmWeeks = 16
 
-    /// The start of the period `k` periods away from the one that starts on `start` (`shift`).
-    static func shift(_ period: Period, _ start: DayKey, by k: Int) -> DayKey {
-        switch period {
-        case .week: start.adding(days: 7 * k)
-        case .month: start.addingMonths(k)
-        case .year: DayKey(year: start.year + k, month: 1, day: 1)
-        }
-    }
-
-    /// What a day, or a stretch of days, holds (`day` and `count` in the board's script): tasks done, left open (or still
-    /// open today), planned on days ahead, and the effort of what got done, by size.
+    /// What some days hold (`Tally`).
     struct Tally: Hashable, Sendable {
+        /// Tasks done.
         var done = 0
+        /// Not done, on days up to today: left open (still open, today).
         var open = 0
+        /// Not done, on days after today: planned.
         var planned = 0
-        /// The done tasks' sizes added up: XS counts 0 … XXL 5.
+        /// The sizes of the done tasks that have one, added up (XS counts 0, XXL 5).
         var effort = 0
-        /// The done tasks by size, XS to XXL.
-        var sizes = [0, 0, 0, 0, 0, 0]
-        /// Days gone by (today too) from the person's first day on, and how many of them had something done.
+        /// Done tasks that have a size.
+        var sized = 0
+        /// Of those, the ones Claude sized.
+        var byAi = 0
+        /// Done tasks per size, XS to XXL.
+        var levels = [0, 0, 0, 0, 0, 0]
+        /// Days gone by (from the first day, through today), and those with something done.
         var days = 0
         var active = 0
-    }
 
-    /// The person's days as the page counts them: nothing before their first day (`joined`), done tasks by their size —
-    /// one nobody has sized counts as M, some effort, as the board's own guess does — and what isn't done as left open
-    /// up to today, planned after it.
-    final class Ledger {
-        let today: DayKey
-        let joined: DayKey
-        private let tasks: (DayKey) -> [TaskItem]
-        private var memo: [DayKey: Tally] = [:]
-
-        init(today: DayKey, joined: DayKey, tasks: @escaping (DayKey) -> [TaskItem]) {
-            self.today = today
-            self.joined = joined
-            self.tasks = tasks
-        }
-
-        /// One day (`day`).
-        func day(_ n: DayKey) -> Tally {
-            if let known = memo[n] { return known }
-            var o = Tally()
-            if n >= joined {
-                for task in tasks(n) {
-                    if task.done {
-                        let e = (task.size ?? .m).effort
-                        o.done += 1
-                        o.effort += e
-                        o.sizes[e] += 1
-                    } else if n > today {
-                        o.planned += 1
-                    } else {
-                        o.open += 1
-                    }
-                }
-            }
-            memo[n] = o
-            return o
-        }
-
-        /// The days from `a` to `b`, both included (`count`).
-        func count(_ a: DayKey, _ b: DayKey) -> Tally {
-            var s = Tally()
-            var n = a
-            while n <= b {
-                let x = day(n)
-                s.done += x.done
-                s.open += x.open
-                s.planned += x.planned
-                s.effort += x.effort
-                for i in 0..<6 { s.sizes[i] += x.sizes[i] }
-                if n <= today && n >= joined {
-                    s.days += 1
-                    if x.done > 0 { s.active += 1 }
-                }
-                n = n.adding(days: 1)
-            }
-            return s
+        mutating func add(_ t: Tally) {
+            done += t.done
+            open += t.open
+            planned += t.planned
+            effort += t.effort
+            sized += t.sized
+            byAi += t.byAi
+            for i in levels.indices { levels[i] += t.levels[i] }
+            days += t.days
+            active += t.active
         }
     }
 
-    /// Which way the comparison under the period's number goes (its arrow; none when it's the same or the first).
-    enum Trend: Sendable { case up, down, flat }
+    /// A bar: a day, or a year's month (`Unit`).
+    struct Unit: Identifiable, Hashable, Sendable {
+        /// The first day (a year's bar: the month's first day).
+        let start: DayKey
+        let end: DayKey
+        /// Today is in it.
+        let now: Bool
+        /// Over before today.
+        let past: Bool
+        /// Not begun yet.
+        let future: Bool
+        /// Over before the person's first day.
+        let before: Bool
+        let tally: Tally
 
-    /// One plain comparison under the number (`versus`): the period so far against as far into the one before, or a
-    /// whole period against the whole one before.
-    static func versus(_ period: Period, start a: DayKey, current: Bool, done: Int, ledger: Ledger) -> (text: String, trend: Trend) {
-        let w = period.rawValue
-        let pa = shift(period, a, by: -1)
-        if pa < start(of: period, ledger.joined) { return ("The first \(w) here", .flat) }
-        let pb: DayKey
-        let tail: String
-        if current {
-            pb = min(pa.adding(days: ledger.today.days(since: a)), end(of: period, pa))
-            tail = "this time last \(w)"
-        } else {
-            pb = end(of: period, pa)
-            tail = "the \(w) before"
-        }
-        let d = done - ledger.count(pa, pb).done
-        return d > 0 ? ("\(num(d)) more than \(tail)", .up) : d < 0 ? ("\(num(-d)) fewer than \(tail)", .down) : ("The same as \(tail)", .flat)
+        var id: DayKey { start }
     }
 
-    /// A top for the chart's scale and a step between its lines: three or four lines (`nice`).
-    static func nice(_ most: Int) -> (top: Int, step: Int) {
-        for s in [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000] {
-            let k = (most + s - 1) / s
-            if k <= 4 { return (max(s, k * s), s) }
-        }
-        return (most, most)
+    /// A day of Rhythm (`Cell`).
+    struct Cell: Identifiable, Hashable, Sendable {
+        let day: DayKey
+        let done: Int
+        /// 0 (nothing done) to 4 (8 or more); nil for a day still ahead or before the first one.
+        let level: Int?
+        /// Ahead (nil level), or before the first day.
+        let ahead: Bool
+        let today: Bool
+
+        var id: DayKey { day }
     }
 
-    /// Tasks done in a day → a step of gray in Rhythm: none, 1–2, 3–4, 5–7, 8 or more (`shadeOf`).
-    static func shade(_ done: Int) -> Int {
-        [1, 3, 5, 8].lastIndex { done >= $0 }.map { $0 + 1 } ?? 0
+    /// A week of Rhythm: its seven days and, for the week a month begins in, the month (1…12).
+    struct RhythmWeek: Hashable, Sendable {
+        var month: Int?
+        let cells: [Cell]
     }
 
-    /// Everything Analytics shows for one period (`renderVals` in the board's script): the result and its comparison,
-    /// four plain numbers, a bar a day (a month for a year), the effort by size and the rhythm of the last 16 weeks.
+    /// How the period compares: over before the first day ("early"), the first period, or against the one before — as
+    /// far into it as today is into this one (`now`), or the whole of it (`before`).
+    enum Versus: Hashable, Sendable {
+        case early, first
+        case now(Int)
+        case before(Int)
+    }
+
+    /// The chart's scale: its top line and the step between lines.
+    struct Scale: Hashable, Sendable {
+        let top: Int
+        let step: Int
+    }
+
+    /// The page's numbers for a period (`Page`).
     struct Page: Sendable {
-        /// One of the four plain numbers beside the result: what it is, the number, and a few words under it.
-        struct Figure: Hashable, Sendable {
-            let name: String
-            let value: String
-            let note: String
-        }
-
-        /// A line of the chart's scale: how far up (in percent of the chart's height) and its number.
-        struct Tick: Hashable, Sendable {
-            let position: Double
-            let label: String
-        }
-
-        enum Segment: Sendable { case done, open, planned }
-
-        /// A bar: a day (a week, a month) or a month (a year).
-        struct Bar: Identifiable, Hashable, Sendable {
-            let index: Int
-            let start: DayKey
-            let end: DayKey
-            /// Under the bar: "Mon 30", "Today", "8" (a month labels some days), "Jan".
-            let label: String
-            /// "Monday, Nov 30", "Today", "January, so far".
-            let name: String
-            /// What it held: "4 done · 2 left open", "Effort 6 · 1.5 a task", "7 tasks planned"…
-            let lines: [String]
-            let now: Bool
-            let future: Bool
-            let tally: Tally
-            /// Heights in percent of the chart's: done (ink), open (gray), planned (paler).
-            let done: Double
-            let open: Double
-            let planned: Double
-            /// The segment on top, with the rounded corners.
-            let top: Segment?
-            /// The three together, where the bar's card stands.
-            let stack: Double
-
-            var id: Int { index }
-            /// For VoiceOver: "Wednesday, Dec 2: 4 done · 2 left open, Effort 6 · 1.5 a task".
-            var spoken: String { "\(name): \(lines.joined(separator: ", "))" }
-        }
-
-        struct Chart: Sendable {
-            let period: Period
-            /// "Done per day", "Done per month".
-            let title: String
-            /// "Tasks done per day, Nov 30 – Dec 6. Average 5.7."
-            let spoken: String
-            let bars: [Bar]
-            let ticks: [Tick]
-            /// The scale's top.
-            let top: Int
-            /// Done per day (per month in a year) over the days gone by; 0 when none are.
-            let average: Double
-            let averagePosition: Double
-            /// "avg 5.7", "avg 104".
-            let averageLabel: String
-            let anyOpen: Bool
-            let anyPlanned: Bool
-
-            var hasAverage: Bool { average > 0 }
-        }
-
-        /// A size in Effort: how many of the done tasks had it, and its bar's height (`mixOf`, 64 points the most).
-        struct Level: Identifiable, Hashable, Sendable {
-            let size: TaskSize
-            let count: Int
-            let height: Int
-
-            var id: Int { size.rawValue }
-            /// "Size XS, a minute: 2 tasks"
-            var spoken: String { "Size \(size.tag), \(size.word.lowercased()): \(Dates.plural(count, "task"))" }
-        }
-
-        /// The sixteen weeks up to the end of the period (or today), a square a day (`rhythmOf`).
-        struct Rhythm: Sendable {
-            struct Cell: Identifiable, Hashable, Sendable {
-                let day: DayKey
-                /// 0 (nothing done) … 4; nil for a day ahead or before the person's first.
-                let shade: Int?
-                let today: Bool
-                /// In the period on the page.
-                let inPeriod: Bool
-                /// "Mon, Nov 30 · 8 done", "Today · 2 done", "Tue, Sep 22 · before you started".
-                let tip: String
-                let done: Int
-
-                var id: DayKey { day }
-            }
-
-            /// Under each week's column: the month that begins in it ("" for most).
-            let months: [String]
-            /// Week by week, each from its first day.
-            let cells: [Cell]
-        }
-
         let period: Period
         let start: DayKey
         let end: DayKey
-        let today: DayKey
-        /// The period running now.
+        /// The period on screen is the one running now.
         let current: Bool
-        /// "Nov 30 – Dec 6", "December 2026", "2026".
-        let label: String
-        /// "This week", "Last month", "Nov 2 – 8", "2025".
-        let heading: String
-        let tally: Tally
-        let comparison: String
-        let trend: Trend
-        let figures: [Figure]
-        let chart: Chart
-        let levels: [Level]
-        /// "What the 19 tasks done took, as Claude rated them".
-        let effortNote: String
-        let rhythm: Rhythm
-        /// What the summary will be, before it's written.
-        let invitation: String
+        let total: Tally
+        let versus: Versus
+        /// Done per day (a year: per week) over the days gone by, today aside while it runs; nil: no day to count yet.
+        let pace: Double?
+        /// Tasks left open on the days gone by (today aside).
+        let leftOpen: Int
+        let units: [Unit]
+        let scale: Scale
+        /// Done per bar over the bars gone by; 0: none gone by yet.
+        let avg: Double
+        let rhythm: [RhythmWeek]
+    }
 
-        /// "1,159"
-        var total: String { num(tally.done) }
-        var totalWord: String { tally.done == 1 ? "task done" : "tasks done" }
-        /// "This week: 19 tasks done. 1 fewer than this time last week."
-        var spokenHead: String { "\(heading): \(tally.done) tasks done. \(comparison)." }
+    /// Tasks done in a day → a step of gray: none, 1–2, 3–4, 5–7, 8 or more (`SHADE`).
+    private static let shade = [0, 1, 3, 5, 8]
 
-        /// The period `offset` periods from today's (offset ≤ 0).
-        init(period: Period, offset: Int, ledger: Ledger) {
-            self.init(period: period, start: Stats.shift(period, Stats.start(of: period, ledger.today), by: offset), ledger: ledger)
+    /// A top for the scale and a step: three or four lines (`niceScale`).
+    static func niceScale(_ most: Int) -> Scale {
+        for s in [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000] {
+            let k = (max(0, most) + s - 1) / s
+            if k <= 4 { return Scale(top: max(s, k * s), step: s) }
         }
+        let s = Int(pow(10, (log10(Double(most) / 4)).rounded(.up)))
+        return Scale(top: (most + s - 1) / s * s, step: s)
+    }
 
-        /// The period that starts on `a`.
-        init(period: Period, start a: DayKey, ledger: Ledger) {
-            let today = ledger.today
-            let here = Stats.start(of: period, today)
-            let b = Stats.end(of: period, a)
-            let cur = a == here
-            let w = period.rawValue
-            self.period = period
-            self.today = today
-            start = a
-            end = b
-            current = cur
-            label = switch period {
-            case .week: Dates.shortRange(a, b, thisYear: today.year)
-            case .month: "\(Dates.months[a.month - 1]) \(a.year)"
-            case .year: String(a.year)
-            }
-            heading = cur ? "This \(w)" : a == Stats.shift(period, here, by: -1) ? "Last \(w)" : label
+    /// What Analytics needs loaded for a period: the rhythm's sixteen weeks before it, through the end of the period, and
+    /// the period before it (`analyticsRange`).
+    static func analyticsRange(_ period: Period, offset: Int, today: DayKey) -> ClosedRange<DayKey> {
+        let b = bounds(period, offset: offset, today: today)
+        let prev = bounds(period, offset: offset - 1, today: today)
+        let first = min(b.end, today).startOfWeek.adding(days: -7 * (rhythmWeeks - 1))
+        return min(first, prev.start)...b.end
+    }
 
-            let tot = ledger.count(a, b)
-            tally = tot
-            let vs = Stats.versus(period, start: a, current: cur, done: tot.done, ledger: ledger)
-            comparison = vs.text
-            trend = vs.trend
+    /// The page's numbers for a period (`analytics`). `firstDay` is the person's first day with a task (nil: none yet,
+    /// so today is their first); `byDate` gives a day's tasks.
+    static func analytics(_ period: Period, offset: Int, today: DayKey, firstDay: DayKey?,
+                          byDate: (DayKey) -> [TaskItem]) -> Page {
+        let joined = firstDay.map { min($0, today) } ?? today
+        var memo: [DayKey: Tally] = [:]
 
-            // The four numbers beside the result: today, still under way, isn't a result yet.
-            let gone = tot.days
-            let upTo = cur ? max(0, gone - 1) : gone
-            let doneTo = cur ? tot.done - ledger.day(today).done : tot.done
-            let pace = period == .year
-                ? Figure(name: "Per week", value: num(Int(JS.round(Double(doneTo) / max(1, Double(upTo) / 7)))),
-                         note: cur ? "through last week" : "on average")
-                : Figure(name: "Per day", value: upTo > 0 ? fmt1(Double(doneTo) / Double(upTo)) : "–",
-                         note: cur ? "through yesterday" : "on average")
-            let left = a < today ? ledger.count(a, min(b, today.adding(days: -1))).open : 0
-            figures = [
-                pace,
-                Figure(name: "Active days", value: num(tot.active), note: "of \(num(gone))\(cur ? " so far" : "")"),
-                Figure(name: "Effort", value: num(tot.effort),
-                       note: tot.done > 0 ? "\(fmt1(Double(tot.effort) / Double(tot.done))) of 5 per task" : "nothing done"),
-                Figure(name: "Left open", value: num(left), note: "on days gone by"),
-            ]
-
-            chart = Self.chart(period, periodLabel: label, ledger: ledger, start: a)
-            levels = Self.levels(tot)
-            effortNote = tot.done > 0 ? "What the \(Dates.plural(tot.done, "task")) done took, as Claude rated them" : "Nothing done \(cur ? "yet" : "then")"
-            rhythm = Self.rhythm(a, b, ledger: ledger)
-            invitation = "How \(cur ? "this \(w) is going" : "that \(w) went"), in a few lines, written by Claude."
-        }
-
-        /// The bars of a period: its days, or the months of a year (`units`).
-        private static func units(_ period: Period, _ a: DayKey) -> [(a: DayKey, b: DayKey)] {
-            if period == .year {
-                return (1...12).map { m in
-                    let first = DayKey(year: a.year, month: m, day: 1)
-                    return (first, Stats.end(of: .month, first))
-                }
-            }
-            return (0...Stats.end(of: period, a).days(since: a)).map { i in (a.adding(days: i), a.adding(days: i)) }
-        }
-
-        /// The chart (`chartOf`).
-        private static func chart(_ period: Period, periodLabel: String, ledger: Ledger, start a: DayKey) -> Chart {
-            let today = ledger.today
-            let us = units(period, a)
-            let vals = us.map { ledger.count($0.a, $0.b) }
-            let most = vals.reduce(1) { max($0, $1.done + $1.open + $1.planned) }
-            let sc = Stats.nice(most)
-            // In percent of the chart's height, to the hundredth.
-            let pc = { (v: Double) in JS.round(v / Double(sc.top) * 10000) / 100 }
-            let ticks = stride(from: 0, through: sc.top, by: sc.step).map { Tick(position: pc(Double($0)), label: num($0)) }
-            // The average: what got done per day (per month in a year) over the days already gone by.
-            var gone = 0
-            var sum = 0
-            for (u, c) in zip(us, vals) where u.b < today && u.b >= ledger.joined {
-                gone += 1
-                sum += c.done
-            }
-            let avg = gone > 0 ? Double(sum) / Double(gone) : 0
-            let bars = zip(us, vals).enumerated().map { (k, pair) -> Bar in
-                let (u, c) = pair
-                let now = u.a <= today && today <= u.b
-                let past = u.b < today
-                let future = u.a > today
-                let hD = c.done > 0 ? pc(Double(c.done)) : 0
-                let hO = c.open > 0 ? pc(Double(c.open)) : 0
-                let hP = c.planned > 0 ? pc(Double(c.planned)) : 0
-                let top: Segment? = hP > 0 ? .planned : hO > 0 ? .open : hD > 0 ? .done : nil
-                let name: String
-                let mark: String
-                if period == .year {
-                    name = Dates.months[u.a.month - 1] + (now ? ", so far" : "")
-                    mark = Dates.monthsShort[u.a.month - 1]
-                } else if now {
-                    name = "Today"
-                    mark = "Today"
-                } else {
-                    name = "\(Dates.dayName(u.a)), \(Dates.short(u.a))"
-                    if period == .week {
-                        mark = "\(Dates.dayShort(u.a)) \(u.a.day)"
-                    } else {
-                        // A month names its weeks' first days, not too close to today.
-                        mark = (u.a.day == 1 || u.a.day % 7 == 1) && abs(u.a.days(since: today)) > 2 ? String(u.a.day) : ""
+        func day(_ key: DayKey) -> Tally {
+            if let had = memo[key] { return had }
+            var t = Tally()
+            if key <= today && key >= joined { t.days = 1 }
+            for task in byDate(key) {
+                if task.done {
+                    t.done += 1
+                    if let s = task.size {
+                        t.effort += s.effort
+                        t.sized += 1
+                        t.levels[s.rawValue] += 1
+                        if task.sizeBy == .ai { t.byAi += 1 }
                     }
-                }
-                var lines: [String] = []
-                if future {
-                    lines.append(c.planned > 0 ? "\(Dates.plural(c.planned, "task")) planned" : "Nothing planned yet")
-                } else if u.b < ledger.joined {
-                    lines.append("Before you started")
+                } else if key > today {
+                    t.planned += 1
                 } else {
-                    if now && period != .year {
-                        lines.append("\(c.done) of \(c.done + c.open) done")
-                    } else if c.done > 0 {
-                        lines.append("\(num(c.done)) done" + (c.open > 0 ? " · \(num(c.open)) \(past ? "left open" : "open")" : ""))
-                    } else {
-                        lines.append(past ? (period == .year ? "Nothing done" : "A day off") : "Nothing done yet")
-                    }
-                    if c.done > 0 { lines.append("Effort \(num(c.effort)) · \(fmt1(Double(c.effort) / Double(c.done))) a task") }
-                    if c.planned > 0 { lines.append("\(num(c.planned)) planned") }
+                    t.open += 1
                 }
-                return Bar(index: k, start: u.a, end: u.b, label: mark, name: name, lines: lines, now: now, future: future, tally: c,
-                           done: hD, open: hO, planned: hP, top: top, stack: JS.round((hD + hO + hP) * 100) / 100)
             }
-            let averageLabel = "avg " + (avg >= 10 ? num(Int(JS.round(avg))) : fmt1(avg))
-            return Chart(
-                period: period,
-                title: period == .year ? "Done per month" : "Done per day",
-                spoken: (period == .year ? "Tasks done per month, " : "Tasks done per day, ") + periodLabel + ". "
-                    + averageLabel.replacingOccurrences(of: "avg", with: "Average") + ".",
-                bars: bars, ticks: ticks, top: sc.top, average: avg, averagePosition: pc(avg), averageLabel: averageLabel,
-                anyOpen: bars.contains { $0.open > 0 }, anyPlanned: bars.contains { $0.planned > 0 }
-            )
+            if t.days > 0 && t.done > 0 { t.active = 1 }
+            memo[key] = t
+            return t
+        }
+        func count(_ from: DayKey, _ to: DayKey) -> Tally {
+            var t = Tally()
+            var d = from
+            while d <= to {
+                t.add(day(d))
+                d = d.adding(days: 1)
+            }
+            return t
         }
 
-        /// The done tasks of the period by size (`mixOf`).
-        private static func levels(_ tot: Tally) -> [Level] {
-            let most = tot.sizes.reduce(1, max)
-            return TaskSize.allCases.map { size in
-                let n = tot.sizes[size.rawValue]
-                return Level(size: size, count: n, height: n > 0 ? max(3, Int(JS.round(Double(n) / Double(most) * 64))) : 0)
-            }
+        let yesterday = today.adding(days: -1)
+        let b = bounds(period, offset: offset, today: today)
+        let current = b.start <= today && today <= b.end
+        let total = count(b.start, b.end)
+
+        // One plain comparison: as far into the previous period as today is into this one, or the whole of it.
+        let prev = bounds(period, offset: offset - 1, today: today)
+        let versus: Versus
+        if b.end < joined {
+            versus = .early
+        } else if prev.start < start(of: period, joined) {
+            versus = .first
+        } else if current {
+            let same = prev.start.adding(days: today.days(since: b.start))
+            versus = .now(total.done - count(prev.start, min(same, prev.end)).done)
+        } else {
+            versus = .before(total.done - count(prev.start, prev.end).done)
         }
 
-        /// The sixteen weeks up to the end of the period, or today (`rhythmOf`).
-        private static func rhythm(_ a: DayKey, _ b: DayKey, ledger: Ledger) -> Rhythm {
-            let today = ledger.today
-            let first = min(b, today).startOfWeek.adding(days: -7 * 15)
-            var months: [String] = []
-            var cells: [Rhythm.Cell] = []
-            for w in 0..<16 {
-                let monday = first.adding(days: 7 * w)
-                let sunday = monday.adding(days: 6)
-                var name = ""
-                if w == 0 {
-                    name = Dates.monthsShort[monday.month - 1]
-                } else if sunday.day <= 7 {
-                    // The week a month begins in carries its name.
-                    name = Dates.monthsShort[sunday.month - 1]
-                }
-                // Two names too close: the second stays.
-                if w > 0 && w <= 2 && !name.isEmpty { months[0] = "" }
-                months.append(name)
-                for k in 0..<7 {
-                    let n = monday.adding(days: k)
-                    let x = ledger.day(n)
-                    let off = n > today || n < ledger.joined
-                    let when = n == today ? "Today" : "\(Dates.dayShort(n)), \(Dates.short(n))"
-                    let what = n > today ? "" : n < ledger.joined ? " · before you started" : " · " + (x.done > 0 ? "\(x.done) done" : "nothing done")
-                    cells.append(Rhythm.Cell(day: n, shade: off ? nil : Stats.shade(x.done), today: n == today, inPeriod: n >= a && n <= b,
-                                             tip: when + what, done: x.done))
-                }
+        // The pace, the days left open: over the days gone by, today aside while it runs.
+        let settled = current ? (b.start <= yesterday ? count(b.start, yesterday) : Tally()) : total
+        let pace: Double? = settled.days == 0 ? nil
+            : period == .year ? Double(settled.done) / max(1, Double(settled.days) / 7)
+            : Double(settled.done) / Double(settled.days)
+        let leftOpen = b.start > yesterday ? 0 : current ? settled.open : count(b.start, min(b.end, yesterday)).open
+
+        // The bars: the days of a week or a month, the months of a year.
+        let spans: [(DayKey, DayKey)] = period == .year
+            ? (1...12).map { m in
+                let first = DayKey(year: b.start.year, month: m, day: 1)
+                return (first, first.adding(days: DayKey.daysIn(year: first.year, month: m) - 1))
             }
-            return Rhythm(months: months, cells: cells)
+            : (0..<b.days).map { (b.start.adding(days: $0), b.start.adding(days: $0)) }
+        let units = spans.map { s, e in
+            Unit(start: s, end: e, now: s <= today && today <= e, past: e < today, future: s > today, before: e < joined,
+                 tally: count(s, e))
         }
+        let most = units.map { $0.tally.done + $0.tally.open + $0.tally.planned }.max() ?? 0
+        let gone = units.filter { $0.past && !$0.before }
+        let avg = gone.isEmpty ? 0 : Double(gone.reduce(0) { $0 + $1.tally.done }) / Double(gone.count)
+
+        // The rhythm: the sixteen weeks up to the end of the period (or today), a square a day.
+        let until = min(b.end, today)
+        let from = until.startOfWeek.adding(days: -7 * (rhythmWeeks - 1))
+        var weeks: [RhythmWeek] = []
+        for w in 0..<rhythmWeeks {
+            let first = from.adding(days: 7 * w)
+            let last = first.adding(days: 6)
+            // The week a month begins in carries its name; the first week, its own month's (unless a name follows too
+            // closely).
+            let month: Int? = w == 0 ? first.month : last.day <= 7 ? last.month : nil
+            if w > 0 && w <= 2 && month != nil { weeks[0].month = nil }
+            let cells = (0..<7).map { i -> Cell in
+                let key = first.adding(days: i)
+                let ahead = key > today || key < joined
+                let done = ahead ? 0 : day(key).done
+                let level = shade.lastIndex { done >= $0 } ?? 0
+                return Cell(day: key, done: done, level: ahead ? nil : level, ahead: ahead, today: key == today)
+            }
+            weeks.append(RhythmWeek(month: month, cells: cells))
+        }
+
+        return Page(period: period, start: b.start, end: b.end, current: current, total: total, versus: versus, pace: pace,
+                    leftOpen: leftOpen, units: units, scale: niceScale(most), avg: avg, rhythm: weeks)
     }
 }
 

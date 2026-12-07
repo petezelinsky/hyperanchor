@@ -1,15 +1,26 @@
 import SwiftUI
 
-/// "Done per day" ("Done per month" for a year): a bar a day, done in ink, left open in gray, planned paler, on a scale
-/// of three or four lines; the average dashed, with its value beside it; today named under its bar. Pointing at a bar —
-/// a tap, touch and hold then slide, or the iPad's pointer — shows what that day held on a dark card above it.
-/// VoiceOver reads each bar, and offers the chart as an audio graph.
+/// "Done per day" ("Done per month" for a year), as the web's DoneChart: a bar a day, done in ink, what was left open in
+/// gray, what is planned paler, on a scale of three or four lines; the average of the days gone by dashed, with its value
+/// beside it; today named and bold under its bar. Pointing at a bar — a tap, touch and hold then slide, or the iPad's
+/// pointer — shows what it held on a dark card above it; a second tap on it (a click, with the pointer) opens that day,
+/// or that month of the year. Nothing in the period: a sentence over the empty chart, with the way to plan it.
+/// VoiceOver reads each bar (activating one opens it), and offers the chart as an audio graph.
 struct DoneChart: View {
-    let chart: Stats.Page.Chart
-    /// The plot's own height (iPhone); nil: as tall as the card is given (iPad), down to the board's 90 points.
+    let page: Stats.Page
+    let today: DayKey
+    /// The period's name, for VoiceOver and the empty chart's sentence: "Nov 30 – Dec 6", "December 2026", "2026".
+    let label: String
+    /// The plot's own height (a phone, a tablet); nil: as tall as the card is given (one screen), down to 90 points.
     var plotHeight: CGFloat?
+    /// A short window (the iPad on its side): a little less air, as on the web.
+    var tight = false
+    /// A bar opened: its day (a year: its month).
+    let onOpen: (Stats.Unit) -> Void
+    /// The empty chart's way on: plan the period, or back to the current one.
+    let onEmpty: () -> Void
 
-    @Environment(\.narrowWindow) private var narrow
+    @Environment(\.analyticsWidth) private var room
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption) private var labelLine: CGFloat = 16
     @State private var pointing = Pointing()
@@ -22,44 +33,47 @@ struct DoneChart: View {
     }
 
     var body: some View {
+        let bars = page.units.map { AnalyticsWords.bar($0, period: page.period, today: today) }
         VStack(alignment: .leading, spacing: 0) {
             header
-                .padding(.leading, 4)
-                .padding(.bottom, 14)
-            plot
+                .padding(.leading, phone ? 6 : 4)
+                .padding(.bottom, tight ? 10 : 14)
+            plot(bars)
         }
-        .padding(.leading, narrow ? 16 : 20)
-        .padding(.trailing, narrow ? 16 : 24)
-        .padding(.top, 18)
-        .padding(.bottom, 14)
+        .padding(.leading, phone ? 10 : 20)
+        .padding(.trailing, phone ? 14 : 24)
+        .padding(.top, phone ? 16 : tight ? 14 : 18)
+        .padding(.bottom, phone || tight ? 10 : 14)
         .frame(maxWidth: .infinity, maxHeight: plotHeight == nil ? .infinity : nil, alignment: .topLeading)
         .analyticsCard()
         .onAppear { grown = true }
         .sensoryFeedback(.selection, trigger: pointing.picked) { _, new in new != nil }
     }
 
+    /// A phone's measures: closer to the card's edges, the short labels.
+    private var phone: Bool { room <= Fold.phone }
+
     // MARK: Title and legend
+
+    private var title: String { AnalyticsWords.chartTitle(page.period) }
 
     private var header: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 16) {
-                Text(chart.title).analyticsTitle()
+                Text(title).analyticsTitle()
                 Spacer(minLength: 0)
                 legend
             }
-            VStack(alignment: .leading, spacing: 8) {
-                Text(chart.title).analyticsTitle()
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).analyticsTitle()
                 legend
             }
         }
     }
 
     private var legend: some View {
-        HStack(spacing: 16) {
-            LegendItem(kind: .done)
-            if chart.anyOpen { LegendItem(kind: .open) }
-            if chart.anyPlanned { LegendItem(kind: .planned) }
-            if chart.hasAverage { LegendItem(kind: .average) }
+        HStack(spacing: room <= Fold.slim ? 12 : 16) {
+            ForEach(AnalyticsWords.legend(page), id: \.self) { LegendItem(name: $0) }
         }
         .fixedSize()
         .accessibilityHidden(true)
@@ -67,138 +81,158 @@ struct DoneChart: View {
 
     // MARK: The plot
 
-    /// Lines of the labels under the bars: a week on a phone puts the date under the weekday.
-    private var twoLineLabels: Bool { narrow && chart.period == .week }
-    private var labelRoom: CGFloat { 10 + labelLine * (twoLineLabels ? 2 : 1) + 4 }
+    private var labelRoom: CGFloat { 10 + labelLine + (phone || tight ? 4 : 8) }
+    private var averageText: String { "avg \(AnalyticsWords.average(page.avg))" }
 
-    private var plot: some View {
+    private func plot(_ bars: [AnalyticsWords.Bar]) -> some View {
         HStack(spacing: 0) {
-            // The scale's room: as wide as its widest number, 10 points clear of the bars.
+            // The scale's room: as wide as its widest number, 10 points clear of the bars (30 points at least, 38 off
+            // a phone, as on the web).
             ZStack {
-                ForEach(chart.ticks, id: \.label) { Text($0.label) }
+                ForEach(AnalyticsWords.ticks(page.scale), id: \.label) { Text($0.label) }
             }
             .type(Tokens.Typography.caption2)
             .monospacedDigit()
             .hidden()
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gutters.scale = $0 }
             .padding(.trailing, 10)
-            area
+            .frame(minWidth: phone ? 30 : 38, alignment: .leading)
+            area(bars)
                 .frame(height: plotHeight)
                 .frame(minHeight: plotHeight == nil ? 90 : nil, maxHeight: plotHeight == nil ? .infinity : nil)
-            // The average's room, on the right.
-            Text(chart.averageLabel)
+            // The average's room, on the right (kept when there is none, as on the web).
+            Text(averageText)
                 .type(Tokens.Typography.caption2, weight: .semibold)
                 .monospacedDigit()
                 .fixedSize()
                 .hidden()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gutters.average = $0 }
                 .padding(.leading, 8)
-                .frame(width: chart.hasAverage ? nil : 0)
+                .frame(minWidth: phone ? 40 : 50, alignment: .leading)
         }
         .padding(.top, 8)
         .padding(.bottom, labelRoom)
     }
 
-    private var area: some View {
+    private func area(_ bars: [AnalyticsWords.Bar]) -> some View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
-            let count = max(1, chart.bars.count)
+            let count = max(1, page.units.count)
             let slot = w / CGFloat(count)
-            let month = chart.period == .month
             ZStack(alignment: .topLeading) {
                 grid(w: w, h: h)
-                if let i = pointing.picked, chart.bars.indices.contains(i) {
+                if let i = pointing.picked, page.units.indices.contains(i) {
                     // Behind the bar pointed at, and its label: a soft column.
-                    RoundedRectangle(cornerRadius: month ? 7 : 12, style: .continuous)
+                    let inset = band.inset
+                    RoundedRectangle(cornerRadius: band.radius, style: .continuous)
                         .fill(.surface3)
-                        .frame(width: slot * (month ? 0.92 : 0.76), height: h + 10 + labelRoom - 4)
-                        .position(x: slot * (CGFloat(i) + 0.5), y: (h + labelRoom - 4) / 2 - 5)
+                        .frame(width: slot * (1 - 2 * inset), height: h + 10 + 30)
+                        .position(x: slot * (CGFloat(i) + 0.5), y: (h + 30 - 10) / 2)
+                        .transition(.opacity.animation(.easeOut(duration: 0.18)))
                 }
-                ForEach(chart.bars) { bar in
-                    BarStack(bar: bar, width: barWidth(slot), corner: corner, height: h)
+                ForEach(Array(page.units.enumerated()), id: \.element.id) { i, unit in
+                    BarStack(tally: unit.tally, scale: page.scale, width: barWidth(slot), corner: corner, height: h)
                         .scaleEffect(x: 1, y: grown || reduceMotion ? 1 : 0, anchor: .bottom)
                         .opacity(grown || !reduceMotion ? 1 : 0)
-                        .animation(grow(bar.index), value: grown)
+                        .animation(grow(i), value: grown)
                         .frame(width: slot, height: h, alignment: .bottom)
-                        .position(x: slot * (CGFloat(bar.index) + 0.5), y: h / 2)
+                        .position(x: slot * (CGFloat(i) + 0.5), y: h / 2)
                 }
-                if chart.hasAverage { average(w: w, h: h) }
-                ForEach(chart.bars) { bar in
-                    XLabel(bar: bar, lines: labelLines(bar, slot: slot))
+                if page.avg > 0 { average(w: w, h: h) }
+                ForEach(Array(page.units.enumerated()), id: \.element.id) { i, unit in
+                    let words = bars[i]
+                    // A phone: the short labels, and a year's every other month.
+                    let text = phone ? (words.minor ? "" : words.short) : words.wide
+                    Text(text)
+                        .type(Tokens.Typography.caption, weight: unit.now ? .semibold : .medium)
+                        .foregroundStyle(unit.now ? .ink : .ink3)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize()
                         .frame(width: 0, height: 0, alignment: .top)
-                        .position(x: slot * (CGFloat(bar.index) + 0.5), y: h + 10)
+                        .position(x: slot * (CGFloat(i) + 0.5), y: h + 10)
+                        .accessibilityHidden(true)
                 }
                 PointerPad { event in
-                    pointing.apply(event) { p in
+                    let open = pointing.apply(event, activates: true) { p in
                         let i = Int(p.x / slot)
-                        return chart.bars.indices.contains(i) ? i : nil
+                        return page.units.indices.contains(i) ? i : nil
+                    }
+                    if let open {
+                        pointing.clear()
+                        onOpen(page.units[open])
                     }
                 }
-                .frame(width: w, height: h + 10 + labelRoom - 4)
-                .position(x: w / 2, y: (h + labelRoom - 4) / 2 + 5)
-                if let i = pointing.picked, chart.bars.indices.contains(i) {
-                    let bar = chart.bars[i]
-                    PointCard(title: bar.name, lines: Array(bar.lines.prefix(2)))
+                .frame(width: w, height: h + 10 + 30)
+                .position(x: w / 2, y: (h + 30 - 10) / 2)
+                if let i = pointing.picked, page.units.indices.contains(i) {
+                    let t = page.units[i].tally
+                    let stack = AnalyticsWords.percent(Double(t.done + t.open + t.planned), of: page.scale)
+                    PointCard(title: bars[i].name, lines: bars[i].lines)
                         .modifier(PointCardPlacement(
-                            anchor: CGPoint(x: slot * (CGFloat(i) + 0.5), y: h * (1 - bar.stack / 100) - 14),
-                            bounds: -(gutters.scale + 10)...(w + (chart.hasAverage ? gutters.average + 8 : 0))
+                            anchor: CGPoint(x: slot * (CGFloat(i) + 0.5), y: h * (1 - stack / 100) - 14),
+                            bounds: -(gutters.scale + 10)...(w + gutters.average + 8)
                         ))
-                        .onTapGesture { pointing.clear() }
-                        .transition(.opacity.animation(.easeOut(duration: Tokens.Motion.fast)))
+                        // Taps go through to the bars, as on the web.
+                        .allowsHitTesting(false)
+                        .transition(.opacity.animation(.easeOut(duration: 0.16)))
                         .id(i)
                 }
-                // VoiceOver: each bar, in order.
-                ForEach(chart.bars) { bar in
+                if let empty = AnalyticsWords.empty(page, label: label) {
+                    EmptyLine(sentence: empty.sentence, action: empty.action, act: onEmpty)
+                        .frame(width: w, height: h)
+                }
+                // VoiceOver: each bar, in order; activating one opens it.
+                ForEach(Array(page.units.enumerated()), id: \.element.id) { i, unit in
                     Color.clear
                         .frame(width: slot, height: h)
-                        .position(x: slot * (CGFloat(bar.index) + 0.5), y: h / 2)
+                        .position(x: slot * (CGFloat(i) + 0.5), y: h / 2)
                         .accessibilityElement()
-                        .accessibilityLabel(bar.spoken)
+                        .accessibilityLabel(bars[i].spoken)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { onOpen(unit) }
                 }
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(chart.spoken)
-        .accessibilityChartDescriptor(AudioGraph(chart: chart))
+        .accessibilityLabel(AnalyticsWords.chartSummary(page, label: label))
+        .accessibilityChartDescriptor(AudioGraph(page: page, bars: bars, label: label))
+    }
+
+    /// The soft column behind a bar pointed at: its inset each side (a share of the slot) and its corners.
+    private var band: (inset: CGFloat, radius: CGFloat) {
+        let month = page.period == .month
+        if room <= Fold.slim { return month ? (0, 4) : (0.02, 8) }
+        return month ? (0.04, 7) : (0.12, 12)
     }
 
     private var corner: CGFloat {
-        switch chart.period {
+        switch page.period {
         case .week: 7
         case .month: 4
         case .year: 6
         }
     }
 
-    /// The board's widths (44, 15, 30), narrower where a slot can't hold them.
+    /// The web's widths (44, 15, 30), at most 64% of a slot.
     private func barWidth(_ slot: CGFloat) -> CGFloat {
-        switch chart.period {
-        case .week: min(44, slot * 0.62)
-        case .month: min(15, slot * 0.6)
-        case .year: min(30, slot * 0.6)
+        let most: CGFloat = switch page.period {
+        case .week: 44
+        case .month: 15
+        case .year: 30
         }
+        return min(most, slot * 0.64)
     }
 
     /// The bars grow from the baseline one after another (with Reduce Motion they fade in).
     private func grow(_ index: Int) -> Animation {
-        reduceMotion ? Motion.reduced : Motion.out(0.62).delay(Double(min(index, 30)) * 0.018)
-    }
-
-    private func labelLines(_ bar: Stats.Page.Bar, slot: CGFloat) -> [String] {
-        if twoLineLabels {
-            return [bar.now ? "Today" : Dates.dayShort(bar.start), String(bar.start.day)]
-        }
-        if chart.period == .year && slot < 30 {
-            // Too little room for "Jan": its first letter.
-            return [String(bar.label.prefix(1))]
-        }
-        return [bar.label]
+        reduceMotion ? Motion.reduced : Motion.out(0.62).delay(Double(index) * 0.018)
     }
 
     private func grid(w: CGFloat, h: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
-            ForEach(Array(chart.ticks.enumerated()), id: \.offset) { i, tick in
+            ForEach(Array(AnalyticsWords.ticks(page.scale).enumerated()), id: \.offset) { i, tick in
                 let y = h * (1 - tick.position / 100)
                 Rectangle()
                     .fill(i == 0 ? Color.line2 : .line)
@@ -217,14 +251,14 @@ struct DoneChart: View {
     }
 
     private func average(w: CGFloat, h: CGFloat) -> some View {
-        let y = h * (1 - chart.averagePosition / 100)
+        let y = h * (1 - AnalyticsWords.percent(page.avg, of: page.scale) / 100)
         return ZStack(alignment: .topLeading) {
             Path { p in
                 p.move(to: CGPoint(x: 0, y: y))
                 p.addLine(to: CGPoint(x: w, y: y))
             }
             .stroke(Color.ink3, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-            Text(chart.averageLabel)
+            Text(averageText)
                 .type(Tokens.Typography.caption2, weight: .semibold)
                 .foregroundStyle(.ink2)
                 .monospacedDigit()
@@ -234,7 +268,7 @@ struct DoneChart: View {
         }
         .frame(width: w, height: h)
         .allowsHitTesting(false)
-        .animation(Motion.choose(Motion.out(0.45), reduceMotion: reduceMotion), value: chart.averagePosition)
+        .animation(Motion.choose(Motion.out(0.45), reduceMotion: reduceMotion), value: page.avg)
         .accessibilityHidden(true)
     }
 }
@@ -242,63 +276,84 @@ struct DoneChart: View {
 /// A bar: planned on top, then open, then done at the bottom, 2 points apart, each at least 3 points tall; the top
 /// one's corners rounded.
 private struct BarStack: View {
-    let bar: Stats.Page.Bar
+    let tally: Stats.Tally
+    let scale: Stats.Scale
     let width: CGFloat
     let corner: CGFloat
-    /// The plot's height: 100% of the scale.
+    /// The plot's height: the scale's top.
     let height: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let t = tally
+        let top: Int = t.planned > 0 ? 2 : t.open > 0 ? 1 : 0
         VStack(spacing: 2) {
-            if bar.planned > 0 {
-                segment(bar.planned, top: bar.top == .planned)
-                    .fill(AnalyticsInk.planned)
-                    .overlay(segment(bar.planned, top: true).strokeBorder(.line, lineWidth: 1))
-                    .frame(height: max(3, bar.planned / 100 * height))
+            if t.planned > 0 {
+                segment(top: true)
+                    .fill(Tokens.chartPlanned.color)
+                    .overlay(segment(top: true).strokeBorder(.line, lineWidth: 1))
+                    .frame(height: length(t.planned))
             }
-            if bar.open > 0 {
-                segment(bar.open, top: bar.top == .open)
-                    .fill(AnalyticsInk.open)
-                    .frame(height: max(3, bar.open / 100 * height))
+            if t.open > 0 {
+                segment(top: top == 1)
+                    .fill(Tokens.chartOpen.color)
+                    .frame(height: length(t.open))
             }
-            if bar.done > 0 {
-                segment(bar.done, top: bar.top == .done)
+            if t.done > 0 {
+                segment(top: top == 0)
                     .fill(.ink)
-                    .frame(height: max(3, bar.done / 100 * height))
+                    .frame(height: length(t.done))
             }
         }
         .frame(width: width)
-        .animation(Motion.choose(Motion.out(0.45), reduceMotion: reduceMotion), value: bar)
+        .animation(Motion.choose(Motion.out(0.45), reduceMotion: reduceMotion), value: tally)
         .accessibilityHidden(true)
     }
 
-    private func segment(_ value: Double, top: Bool) -> UnevenRoundedRectangle {
+    private func length(_ n: Int) -> CGFloat {
+        max(3, AnalyticsWords.percent(Double(n), of: scale) / 100 * height)
+    }
+
+    private func segment(top: Bool) -> UnevenRoundedRectangle {
         UnevenRoundedRectangle(topLeadingRadius: top ? corner : 0, topTrailingRadius: top ? corner : 0, style: .continuous)
     }
 }
 
-/// Under a bar: "Mon 30", "Today" in bold, a month's "8", "Jan" (on a phone, a week's date under its weekday).
-private struct XLabel: View {
-    let bar: Stats.Page.Bar
-    let lines: [String]
+/// Nothing in the period: "Nothing planned this week yet. Plan your week" over the empty chart.
+private struct EmptyLine: View {
+    let sentence: String
+    let action: String
+    let act: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in Text(line) }
+        VStack(spacing: 2) {
+            Text(sentence)
+                .foregroundStyle(.ink2)
+            Button(action: act) {
+                Text(action)
+                    .fontWeight(.medium)
+                    .foregroundStyle(.ink)
+                    .underline(color: .ink4)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, -10)
         }
-        .type(Tokens.Typography.caption, weight: bar.now ? .semibold : .medium)
-        .foregroundStyle(bar.now ? .ink : .ink3)
-        .monospacedDigit()
-        .lineLimit(1)
-        .fixedSize()
-        .accessibilityHidden(true)
+        .type(Tokens.Typography.body)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(maxWidth: 420)
+        .padding(.horizontal, 16)
     }
 }
 
+/// One of the legend's items: its swatch (ink, the open gray, the planned paler gray, the average's dashes) and its name.
 private struct LegendItem: View {
-    enum Kind { case done, open, planned, average }
-    let kind: Kind
+    let name: String
 
     var body: some View {
         HStack(spacing: 6) {
@@ -310,59 +365,55 @@ private struct LegendItem: View {
         .lineLimit(1)
     }
 
-    private var name: String {
-        switch kind {
-        case .done: "Done"
-        case .open: "Open"
-        case .planned: "Planned"
-        case .average: "Average"
-        }
-    }
-
     @ViewBuilder
     private var swatch: some View {
         let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
-        switch kind {
-        case .done: shape.fill(.ink).frame(width: 10, height: 10)
-        case .open: shape.fill(AnalyticsInk.open).frame(width: 10, height: 10)
-        case .planned:
-            shape.fill(AnalyticsInk.planned)
+        switch name {
+        case "Open": shape.fill(Tokens.chartOpen.color).frame(width: 10, height: 10)
+        case "Planned":
+            shape.fill(Tokens.chartPlanned.color)
                 .overlay(shape.strokeBorder(.line, lineWidth: 1))
                 .frame(width: 10, height: 10)
-        case .average:
+        case "Average":
             Path { p in
                 p.move(to: CGPoint(x: 0, y: 0.75))
                 p.addLine(to: CGPoint(x: 14, y: 0.75))
             }
             .stroke(Color.ink3, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
             .frame(width: 14, height: 1.5)
+        default: shape.fill(.ink).frame(width: 10, height: 10)
         }
     }
 }
 
 /// The chart for VoiceOver's audio graph and its table of data: done, open and planned per day (per month).
 private struct AudioGraph: AXChartDescriptorRepresentable {
-    let chart: Stats.Page.Chart
+    let page: Stats.Page
+    let bars: [AnalyticsWords.Bar]
+    let label: String
 
     func makeChartDescriptor() -> AXChartDescriptor {
-        let names = chart.bars.map(\.name)
-        let x = AXCategoricalDataAxisDescriptor(title: chart.period == .year ? "Month" : "Day", categoryOrder: names)
-        let y = AXNumericDataAxisDescriptor(title: "Tasks", range: 0...Double(chart.top), gridlinePositions: chart.ticks.map { Double($0.label.filter(\.isNumber)) ?? 0 }) {
+        let names = bars.map(\.name)
+        let x = AXCategoricalDataAxisDescriptor(title: page.period == .year ? "Month" : "Day", categoryOrder: names)
+        let y = AXNumericDataAxisDescriptor(title: "Tasks", range: 0...Double(page.scale.top),
+                                            gridlinePositions: stride(from: 0, through: page.scale.top, by: page.scale.step).map(Double.init)) {
             "\(Int($0))"
         }
-        var series = [AXDataSeriesDescriptor(name: "Done", isContinuous: false, dataPoints: chart.bars.map {
-            AXDataPoint(x: $0.name, y: Double($0.tally.done), label: $0.lines.first)
+        let units = zip(page.units, bars)
+        var series = [AXDataSeriesDescriptor(name: "Done", isContinuous: false, dataPoints: units.map { unit, bar in
+            AXDataPoint(x: bar.name, y: Double(unit.tally.done), label: bar.lines.first)
         })]
-        if chart.anyOpen {
-            series.append(AXDataSeriesDescriptor(name: "Open", isContinuous: false, dataPoints: chart.bars.map {
-                AXDataPoint(x: $0.name, y: Double($0.tally.open))
+        if page.units.contains(where: { $0.tally.open > 0 }) {
+            series.append(AXDataSeriesDescriptor(name: "Open", isContinuous: false, dataPoints: units.map { unit, bar in
+                AXDataPoint(x: bar.name, y: Double(unit.tally.open))
             }))
         }
-        if chart.anyPlanned {
-            series.append(AXDataSeriesDescriptor(name: "Planned", isContinuous: false, dataPoints: chart.bars.map {
-                AXDataPoint(x: $0.name, y: Double($0.tally.planned))
+        if page.units.contains(where: { $0.tally.planned > 0 }) {
+            series.append(AXDataSeriesDescriptor(name: "Planned", isContinuous: false, dataPoints: units.map { unit, bar in
+                AXDataPoint(x: bar.name, y: Double(unit.tally.planned))
             }))
         }
-        return AXChartDescriptor(title: chart.title, summary: chart.spoken, xAxis: x, yAxis: y, additionalAxes: [], series: series)
+        return AXChartDescriptor(title: AnalyticsWords.chartTitle(page.period), summary: AnalyticsWords.chartSummary(page, label: label),
+                                 xAxis: x, yAxis: y, additionalAxes: [], series: series)
     }
 }

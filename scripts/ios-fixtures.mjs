@@ -1,6 +1,8 @@
 // Runs the web's date, sorting and analytics code (src/lib/*.ts) on a fixed set of tasks and writes the
-// results to ios/HyperanchorTests/Fixtures/web-fixtures.json. The iOS unit tests check that the Swift ports
-// produce exactly the same numbers and labels. Re-run after changing src/lib/dates.ts, tasks.ts or stats.ts:
+// results to ios/HyperanchorTests/Fixtures/web-fixtures.json; and the Analytics page's numbers
+// (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json. The iOS unit tests check that
+// the Swift ports produce exactly the same numbers and labels. Re-run after changing src/lib/dates.ts, tasks.ts,
+// stats.ts or sizes.ts, or the page's numbers.ts:
 //   node scripts/ios-fixtures.mjs
 
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
@@ -13,14 +15,16 @@ const OUT = new URL("ios/HyperanchorTests/Fixtures/web-fixtures.json", root);
 
 // Transpile the TypeScript modules to plain ES modules in a temp folder.
 const dir = await mkdtemp(join(tmpdir(), "hyperanchor-fixtures-"));
-for (const name of ["dates", "stats", "tasks"]) {
-  const src = await readFile(new URL(`src/lib/${name}.ts`, root), "utf8");
+for (const path of ["src/lib/dates.ts", "src/lib/stats.ts", "src/lib/tasks.ts", "src/lib/sizes.ts", "src/components/analytics/numbers.ts"]) {
+  const src = await readFile(new URL(path, root), "utf8");
   const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-  await writeFile(join(dir, `${name}.mjs`), js.replace(/from "\.\/(\w+)"/g, 'from "./$1.mjs"'));
+  const name = path.split("/").pop().replace(/\.ts$/, "");
+  await writeFile(join(dir, `${name}.mjs`), js.replace(/from "(?:\.|@\/lib)\/(\w+)"/g, 'from "./$1.mjs"'));
 }
 const dates = await import(join(dir, "dates.mjs"));
 const stats = await import(join(dir, "stats.mjs"));
 const tasksLib = await import(join(dir, "tasks.mjs"));
+const pageNumbers = await import(join(dir, "numbers.mjs"));
 await rm(dir, { recursive: true });
 
 const { addDays, parseYmd, ymd } = dates;
@@ -180,3 +184,111 @@ const numbers = {
 await mkdir(new URL("ios/HyperanchorTests/Fixtures/", root), { recursive: true });
 await writeFile(OUT, JSON.stringify({ tasks, scenarios, dates: dateCases, grids, ranges, sortSample, sorting, matching, numbers }));
 console.log(`Wrote ${OUT.pathname}: ${tasks.length} tasks, ${scenarios.length} scenarios`);
+
+// ── The Analytics page (numbers.ts): its numbers for weeks, months and years, on tasks with sizes ──
+{
+  // Deterministic pseudo-random tasks (mulberry32), a seed of their own.
+  let seed = 20261207;
+  const rand = () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  // [date, done, size (-1: none), by (0: nobody, 1: the person, 2: Claude)], Jan 2025 through Jan 2027.
+  const rows = [];
+  for (let d = parseYmd("2025-01-06"); ymd(d) <= "2027-01-31"; d = addDays(d, 1)) {
+    const key = ymd(d);
+    const count = Math.max(0, Math.floor(rand() * 7) - (d.getDay() === 0 ? 2 : 0));
+    for (let i = 0; i < count; i++) {
+      const done = rand() < 0.6;
+      const sized = rand() < 0.8;
+      const size = sized ? Math.floor(rand() * 6) : -1;
+      rows.push([key, done ? 1 : 0, size, sized ? (rand() < 0.55 ? 2 : 1) : 0]);
+    }
+  }
+  // Weeks that say something particular about their sizes (Monday to Sunday).
+  const week = (from, f) => {
+    const days = new Set(Array.from({ length: 7 }, (_, i) => ymd(addDays(parseYmd(from), i))));
+    for (const r of rows) if (days.has(r[0])) f(r);
+  };
+  // Every size Claude's; every size the person's; no sizes at all; nothing done.
+  week("2026-11-16", (r) => {
+    if (r[2] < 0) r[2] = 3;
+    r[3] = 2;
+  });
+  week("2026-11-09", (r) => {
+    if (r[2] < 0) r[2] = 1;
+    r[3] = 1;
+  });
+  week("2026-11-02", (r) => {
+    r[2] = -1;
+    r[3] = 0;
+  });
+  week("2026-10-26", (r) => {
+    r[1] = 0;
+  });
+  // A busy day, for the rhythm's darkest gray and a taller scale.
+  for (let i = 0; i < 14; i++) rows.push(["2026-11-25", 1, i % 6, 2]);
+
+  const byKey = new Map();
+  for (const [date, done, size, by] of rows) {
+    if (!byKey.has(date)) byKey.set(date, []);
+    byKey.get(date).push({ date, done: !!done, size: size < 0 ? null : size, sizeBy: by === 2 ? "ai" : by === 1 ? "me" : null });
+  }
+  const byDate = (key) => byKey.get(key) ?? [];
+
+  const tally = (t) => [t.done, t.open, t.planned, t.effort, t.sized, t.byAi, t.days, t.active, ...t.levels];
+  const pages = [];
+  const run = (weekStart, todays, offsets, firsts) => {
+    dates.setWeekStart(weekStart);
+    for (const today of todays)
+      for (const view of ["week", "month", "year"])
+        for (const offset of offsets)
+          for (const first of firsts) {
+            const p = pageNumbers.analytics(view, offset, today, first, byDate);
+            const cells = p.rhythm.weeks.flatMap((w) => w.cells);
+            pages.push({
+              weekStart,
+              today,
+              view,
+              offset,
+              first,
+              range: pageNumbers.analyticsRange(view, offset, today),
+              start: ymd(p.start),
+              end: ymd(p.end),
+              current: p.current,
+              total: tally(p.total),
+              versus: p.versus.kind === "early" || p.versus.kind === "first" ? [p.versus.kind, 0] : [p.versus.kind, p.versus.diff],
+              pace: p.pace,
+              leftOpen: p.leftOpen,
+              scale: [p.scale.top, p.scale.step],
+              avg: p.avg,
+              units: p.units.map((u) => [ymd(u.start), ymd(u.end), [u.now, u.past, u.future, u.before].map((b) => (b ? "1" : "0")).join(""), ...tally(u.tally)]),
+              rhythm: {
+                from: cells[0].key,
+                months: p.rhythm.weeks.map((w) => w.month),
+                levels: cells.map((c) => (c.level === null ? "x" : String(c.level))).join(""),
+                done: cells.map((c) => c.done),
+              },
+            });
+          }
+  };
+  // Weeks from Monday (the default) and from Sunday (Settings → Week starts on).
+  run(1, ["2026-12-07", "2026-10-22", "2026-03-11", "2026-01-01", "2025-12-31", "2026-11-15", "2025-01-08"], [0, -1, -3], ["2025-01-06"]);
+  // A first day later on, or none yet (today is the first): periods before it, and the first one.
+  run(1, ["2026-12-07", "2025-01-08"], [0, -1, -13], ["2026-10-14", null]);
+  run(0, ["2026-12-07", "2026-11-15"], [0, -1], ["2025-01-06"]);
+  dates.setWeekStart(1);
+
+  const scale = [];
+  for (const most of [...Array.from({ length: 121 }, (_, i) => i), 150, 199, 201, 250, 333, 999, 1000, 1001, 4999, 9999, 20001, 123456]) {
+    const { top, step } = pageNumbers.niceScale(most);
+    scale.push([most, top, step]);
+  }
+
+  const ANALYTICS = new URL("ios/HyperanchorTests/Fixtures/web-analytics.json", root);
+  await writeFile(ANALYTICS, JSON.stringify({ tasks: rows, pages, scale }));
+  console.log(`Wrote ${ANALYTICS.pathname}: ${rows.length} tasks, ${pages.length} pages`);
+}

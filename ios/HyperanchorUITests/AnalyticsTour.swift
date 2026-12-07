@@ -1,8 +1,8 @@
 import XCTest
 
 /// Not a check of behavior: walks through Analytics — the week, the month and the year; pointing at a bar and at a day
-/// of Rhythm; a summary written; large text — and attaches a screenshot of each, for design review. Skipped unless
-/// asked for:
+/// of Rhythm; the summary waiting, written, hidden, and its history; a year before the first day; large text — and
+/// attaches a screenshot of each, for design review. Skipped unless asked for:
 ///   TEST_RUNNER_ANALYTICS_TOUR=1 xcodebuild test … -only-testing:HyperanchorUITests/AnalyticsTour -resultBundlePath Tour.xcresult
 ///   xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screenshots
 @MainActor
@@ -25,6 +25,11 @@ final class AnalyticsTour: XCTestCase {
         snap("XXL 2 scrolled")
         app.swipeUp()
         snap("XXL 3 bottom")
+        launch("light", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
+        tap(app.buttons["Previous week"].firstMatch)
+        sleep(1)
+        summarize()
+        snap("XXL 4 last week, written")
     }
 
     /// iPad on its side: one screen, before and after a summary.
@@ -35,10 +40,13 @@ final class AnalyticsTour: XCTestCase {
         for appearance in ["light", "dark"] {
             launch(appearance)
             snap("Landscape \(appearance) 1 week")
-            app.buttons["Previous week"].firstMatch.press(forDuration: 0.1)
+            tap(app.buttons["Previous week"].firstMatch)
             sleep(1)
             summarize()
             snap("Landscape \(appearance) 2 last week, written")
+            tap(app.buttons["Year"].firstMatch)
+            sleep(2)
+            snap("Landscape \(appearance) 3 year")
         }
     }
 
@@ -61,11 +69,17 @@ final class AnalyticsTour: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
     }
 
+    private func tap(_ element: XCUIElement) {
+        guard element.waitForExistence(timeout: 4) else { return }
+        element.press(forDuration: 0.1)
+    }
+
+    /// Summarize, and wait for the summary to come into focus.
     private func summarize() {
         let button = app.buttons["Summarize"].firstMatch
         guard button.waitForExistence(timeout: 4) else { return }
         button.press(forDuration: 0.1)
-        sleep(3)
+        sleep(4)
     }
 
     private func tour(_ appearance: String) {
@@ -84,20 +98,25 @@ final class AnalyticsTour: XCTestCase {
             .press(forDuration: 0.4, thenDragTo: rhythm.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3)))
         sleep(1)
         snap("\(appearance) 04 rhythm, a day pointed at")
-        // The locked summary says why.
+        // The summary waits for more done: a tap on its button says why.
         app.swipeDown()
         app.swipeDown()
-        app.buttons["Summarize"].firstMatch.press(forDuration: 0.1)
+        tap(app.buttons["Summarize"].firstMatch)
         sleep(1)
         snap("\(appearance) 05 summary waits")
 
-        // Last week: written.
+        // Last week: written, then folded away and back.
         launch(appearance)
-        app.buttons["Previous week"].firstMatch.press(forDuration: 0.1)
+        tap(app.buttons["Previous week"].firstMatch)
         sleep(2)
         snap("\(appearance) 06 last week")
         summarize()
         snap("\(appearance) 07 last week, written")
+        tap(app.buttons["Hide"].firstMatch)
+        sleep(1)
+        snap("\(appearance) 08 last week, summary hidden")
+        tap(app.buttons["Show"].firstMatch)
+        sleep(1)
         // Hold a bar and slide along to another (the chart in sight first).
         let monday = element("Monday, Nov 30")
         if monday.frame.maxY > app.frame.maxY - 120 {
@@ -107,28 +126,50 @@ final class AnalyticsTour: XCTestCase {
         monday.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
             .press(forDuration: 0.5, thenDragTo: element("Wednesday, Dec 2").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
         sleep(1)
-        snap("\(appearance) 08 last week, a bar held")
+        snap("\(appearance) 09 last week, a bar held")
+        // The week before: a second summary, and the history of both.
+        app.swipeDown()
+        tap(app.buttons["Previous week"].firstMatch)
+        sleep(2)
+        summarize()
+        snap("\(appearance) 10 two weeks ago, written")
+        tap(app.buttons["History"].firstMatch)
+        sleep(2)
+        snap("\(appearance) 11 history")
+        tap(element("Week, Nov 30"))
+        sleep(1)
+        snap("\(appearance) 12 history, one open")
+        tap(element("Delete the summary of Nov 23"))
+        sleep(1)
+        snap("\(appearance) 13 history, delete asks")
+        tap(app.buttons["Close"].firstMatch)
+        sleep(1)
 
         // The month and the year.
         launch(appearance)
-        app.buttons["Month"].firstMatch.press(forDuration: 0.1)
+        tap(app.buttons["Month"].firstMatch)
         sleep(2)
-        snap("\(appearance) 09 month")
+        snap("\(appearance) 14 month")
         element("Today:").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.1)
         sleep(1)
-        snap("\(appearance) 10 month, today pointed at")
+        snap("\(appearance) 15 month, today pointed at")
         app.swipeUp()
         sleep(1)
-        snap("\(appearance) 11 month, scrolled")
+        snap("\(appearance) 16 month, scrolled")
         app.swipeDown()
-        app.buttons["Year"].firstMatch.press(forDuration: 0.1)
+        tap(app.buttons["Year"].firstMatch)
         sleep(2)
-        snap("\(appearance) 12 year")
+        snap("\(appearance) 17 year")
         element("November").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.1)
         sleep(1)
-        snap("\(appearance) 13 year, November pointed at")
+        snap("\(appearance) 18 year, November pointed at")
         app.swipeUp()
         sleep(1)
-        snap("\(appearance) 14 year, scrolled")
+        snap("\(appearance) 19 year, scrolled")
+        // The year before the first day: nothing planned, and the way back.
+        app.swipeDown()
+        tap(app.buttons["Previous year"].firstMatch)
+        sleep(2)
+        snap("\(appearance) 20 last year, before the first day")
     }
 }

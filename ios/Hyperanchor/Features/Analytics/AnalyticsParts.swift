@@ -1,23 +1,76 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
-// What the cards of Analytics share: the board's own grays, the card, the glyphs, the dark card a bar or a square shows
-// when pointed at, the native way of pointing at them, and the column that fits one screen.
+// What the cards of Analytics share: the width they fold by, the card, the glyphs, the dark card a bar or a square shows
+// when pointed at, the native way of pointing at them, the soft band of light over what is still on its way, and the
+// column that fits one screen.
 
-// MARK: - The board's grays
+// MARK: - The width the page folds by
 
-/// The grays of the chart and of Rhythm that the board defines for itself (RdAnalytics.dc.html, `.an7`), beside the
-/// tokens: what was left open, what is planned, and Rhythm's five steps from nothing done to eight or more.
-enum AnalyticsInk {
-    static let open = ThemeColor(light: RGBA(hex: 0xCDCDCD), dark: RGBA(hex: 0x4B4B4B)).color
-    static let planned = ThemeColor(light: RGBA(hex: 0xECECEC), dark: RGBA(hex: 0x2A2A2A)).color
-    static let rhythm: [Color] = [
-        ThemeColor(light: RGBA(hex: 0xF0F0F0), dark: RGBA(hex: 0x232323)).color,
-        ThemeColor(light: RGBA(hex: 0xDADADA), dark: RGBA(hex: 0x3E3E3E)).color,
-        ThemeColor(light: RGBA(hex: 0xB3B3B3), dark: RGBA(hex: 0x6E6E6E)).color,
-        ThemeColor(light: RGBA(hex: 0x787878), dark: RGBA(hex: 0xABABAB)).color,
-        ThemeColor(light: RGBA(hex: 0x161616), dark: RGBA(hex: 0xF2F2F2)).color,
-    ]
+extension EnvironmentValues {
+    /// The width of Analytics' work area. Its blocks fold by it, as the web's fold by their container (`.an`): not by
+    /// the device, so an iPad's narrow window or a shown sidebar fold the page the same way.
+    @Entry var analyticsWidth: CGFloat = 1024
+}
+
+/// The work area's widths at which the blocks fold (analytics.css's container queries): at each, and under it.
+enum Fold {
+    /// A little less air in the block of numbers and the cards.
+    static let snug: CGFloat = 940
+    /// The four numbers closer together.
+    static let close: CGFloat = 820
+    /// Effort and Rhythm one under the other.
+    static let lower: CGFloat = 720
+    /// The four numbers under the result.
+    static let head: CGFloat = 700
+    /// A phone's measures: two numbers to a row, the chart's short labels.
+    static let phone: CGFloat = 600
+    /// The summary's buttons under its words; the band behind a bar fills its lane.
+    static let slim: CGFloat = 480
+}
+
+/// Says the size of the window a view is in, and again when it changes (the iPad turned, a window resized): what the
+/// web's `@media (min-width: 1024px) and (min-height: 700px)` reads.
+struct WindowSizeReader: UIViewRepresentable {
+    let changed: (CGSize) -> Void
+
+    func makeUIView(context: Context) -> Probe { Probe(changed: changed) }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.changed = changed
+    }
+
+    final class Probe: UIView {
+        var changed: (CGSize) -> Void
+        private var last: CGSize = .zero
+
+        init(changed: @escaping (CGSize) -> Void) {
+            self.changed = changed
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            isAccessibilityElement = false
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        private func report() {
+            guard let size = window?.bounds.size, size != last else { return }
+            last = size
+            // Not in the middle of SwiftUI's own update.
+            Task { @MainActor [changed] in changed(size) }
+        }
+    }
 }
 
 // MARK: - The card
@@ -122,7 +175,8 @@ struct PointCardPlacement: ViewModifier {
 
 /// Touch and the iPad's pointer over a chart, the native way (UIKit's own recognizers, so a quick swipe still scrolls
 /// the page): a tap points at what's under the finger, touch and hold then slide moves along (the page holds still
-/// meanwhile), the pointer points at whatever it's over.
+/// meanwhile), the pointer points at whatever it's over; a touch anywhere else in the window — a tap, the start of a
+/// scroll, a hold on another chart — puts it away (`away`), as the web's `pointerdown` on the page does.
 struct PointerPad: UIViewRepresentable {
     enum Event: Equatable {
         case tap(CGPoint)
@@ -131,12 +185,14 @@ struct PointerPad: UIViewRepresentable {
         case lift
         case hover(CGPoint)
         case leave
+        /// A touch beginning somewhere else.
+        case away
     }
 
     let handle: (Event) -> Void
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+    func makeUIView(context: Context) -> Pad {
+        let view = Pad()
         view.backgroundColor = .clear
         view.isAccessibilityElement = false
         view.accessibilityElementsHidden = true
@@ -145,14 +201,53 @@ struct PointerPad: UIViewRepresentable {
         hold.minimumPressDuration = 0.2
         let hover = UIHoverGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.hovered(_:)))
         for recognizer in [tap, hold, hover] { view.addGestureRecognizer(recognizer) }
+        view.away = { [weak coordinator = context.coordinator] in coordinator?.handle(.away) }
         return view
     }
 
-    func updateUIView(_ view: UIView, context: Context) {
+    func updateUIView(_ view: Pad, context: Context) {
         context.coordinator.handle = handle
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(handle: handle) }
+
+    /// The pad, which also hears every touch in its window begin (without taking it from anything) to tell one outside
+    /// it.
+    final class Pad: UIView, UIGestureRecognizerDelegate {
+        var away: (() -> Void)?
+        private lazy var elsewhere: TouchDown = {
+            let r = TouchDown()
+            r.cancelsTouchesInView = false
+            r.delaysTouchesEnded = false
+            r.delegate = self
+            r.began = { [weak self] touch in
+                guard let self else { return }
+                if !self.bounds.contains(touch.location(in: self)) { self.away?() }
+            }
+            return r
+        }()
+
+        override func willMove(toWindow newWindow: UIWindow?) {
+            super.willMove(toWindow: newWindow)
+            window?.removeGestureRecognizer(elsewhere)
+            newWindow?.addGestureRecognizer(elsewhere)
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
+    }
+
+    /// Hears a touch begin and lets it go at once: it never recognizes, so it takes nothing from the views and gestures
+    /// the touch is meant for.
+    final class TouchDown: UIGestureRecognizer {
+        var began: ((UITouch) -> Void)?
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            for touch in touches { began?(touch) }
+            state = .failed
+        }
+    }
 
     @MainActor
     final class Coordinator: NSObject {
@@ -185,19 +280,26 @@ struct PointerPad: UIViewRepresentable {
 }
 
 /// What a chart is pointing at, from the pad's events: `index(at:)` finds the item under a point (nil: none).
-/// A tap picks an item (tapping it again lets go); holding picks what's under the finger and follows it; the pointer
-/// picks what it's over and lets go when it leaves.
+/// A tap picks an item; holding picks what's under the finger and follows it; the pointer picks what it's over and lets
+/// go when it leaves; a touch elsewhere lets go. Tapping the picked item again lets go of it — or, where items open
+/// (`activates`), opens it, as does a click with the pointer: `apply` then returns the item to open.
 struct Pointing: Equatable {
     private(set) var picked: Int?
     private var hovering = false
 
-    mutating func apply(_ event: PointerPad.Event, index: (CGPoint) -> Int?) {
+    @discardableResult
+    mutating func apply(_ event: PointerPad.Event, activates: Bool = false, index: (CGPoint) -> Int?) -> Int? {
         switch event {
         case .tap(let p):
-            // A click under the pointer keeps what the pointer shows.
-            guard !hovering else { return }
             let i = index(p)
-            picked = i == picked ? nil : i
+            // A click under the pointer: it opens what the pointer shows, or keeps showing it.
+            if hovering { return activates ? i : nil }
+            if let i, i == picked {
+                if activates { return i }
+                picked = nil
+            } else {
+                picked = i
+            }
         case .hold(let p), .move(let p):
             if let i = index(p) { picked = i }
         case .lift:
@@ -208,10 +310,47 @@ struct Pointing: Equatable {
         case .leave:
             hovering = false
             picked = nil
+        case .away:
+            if !hovering { picked = nil }
         }
+        return nil
     }
 
     mutating func clear() { picked = nil }
+}
+
+// MARK: - Still on its way
+
+/// Where something is still on its way: its shape in a soft gray, with a band of light passing over it every 1.3
+/// seconds (the web's `.skeleton`); `delay` staggers it against its neighbours. Still with Reduce Motion.
+struct Skeleton: View {
+    var radius: CGFloat = 99
+    var delay: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        shape
+            .fill(.surface3)
+            .overlay {
+                if !reduceMotion {
+                    TimelineView(.animation) { timeline in
+                        GeometryReader { geo in
+                            let w = geo.size.width
+                            let t = ((timeline.date.timeIntervalSinceReferenceDate - delay) / 1.3).truncatingRemainder(dividingBy: 1)
+                            let eased = t * t * (3 - 2 * t)
+                            // `background-size: 220%`, from `background-position: 120%` to `-100%`.
+                            LinearGradient(stops: [.init(color: .surface3, location: 0), .init(color: .line2, location: 0.45),
+                                                   .init(color: .surface3, location: 0.9)], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: w * 2.2)
+                                .offset(x: -1.44 * w + 2.64 * w * eased)
+                        }
+                    }
+                    .clipShape(shape)
+                }
+            }
+            .accessibilityHidden(true)
+    }
 }
 
 // MARK: - One screen

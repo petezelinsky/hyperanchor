@@ -1,10 +1,15 @@
 import SwiftUI
 
-/// Analytics (RdAnalytics in the redesign): how the week, month or year on screen went, on a white page. First the AI
-/// summary; then the result in one block — the tasks done, one comparison and four plain numbers; then a bar a day (a
-/// month for a year); under it the effort of what got done, by size, and the rhythm of the last 16 weeks. On the iPad
-/// it all fits one screen, the chart taking whatever height the rest leaves; on the iPhone the same blocks stack and
-/// the page scrolls. The page's name, its dates, the period switch and the arrows are in the bar above.
+/// Analytics (AnalyticsView.tsx), on a white page: first the AI summary; then the period's result, how it compares, and
+/// four plain numbers in one block; then the chart, a bar a day (a month, for a year); under it the effort of the
+/// period by size, and the rhythm of the last sixteen weeks. Tapping a bar says what it held, a second tap opens that day
+/// (that month, from a year). Another period arrives as one page, softly; while a period with nothing on this device
+/// is on its way from the server, the page shows its shape.
+///
+/// As on the web, the blocks fold by the width of the work area, and a window the size of a computer's (1024 × 700
+/// points and more: the iPad on its side) shows it all on one screen, the chart taking what the rest leaves; elsewhere
+/// the page scrolls and the chart keeps a height of its own. The page's name, its dates, the period switch and the
+/// arrows are in the bar above.
 struct AnalyticsScreen: View {
     let user: AppUser
 
@@ -12,102 +17,267 @@ struct AnalyticsScreen: View {
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
     @Environment(AppModel.self) private var model
-    @Environment(\.narrowWindow) private var narrow
     @Environment(\.pageTopInset) private var topInset
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lens = LensDriver()
-    /// The page's height, inside the bars.
-    @State private var viewport: CGFloat = 0
+    /// The work area: its width (the page folds by it) and its height inside the bars.
+    @State private var area: CGSize = .zero
+    /// The window's size: a computer's (1024 × 700 and more) shows the page on one screen.
+    @State private var window: CGSize = .zero
+    /// The ranges loaded since the page came: until then, a period with nothing on this device shows its shape.
+    @State private var fetched: Set<String> = []
     /// The AI on offer and today's tokens left: one figure for the whole app.
     private let offer = AIOffer.shared
-
-    private var gap: CGFloat { narrow ? 12 : 14 }
-    private var top: CGFloat { narrow ? 12 : 20 }
-    private static let bottom: CGFloat = 24
 
     var body: some View {
         let today = clock.today
         let period = router.period
         let offset = router.periodOffset
-        // Counted from the person's first day with a task (of everything loaded: it reaches a year back).
-        let joined = store.firstDay ?? today
-        let page = Stats.Page(period: period, offset: offset, ledger: Stats.Ledger(today: today, joined: joined, tasks: store.tasks(on:)))
+        let page = Stats.analytics(period, offset: offset, today: today, firstDay: store.firstDay, byDate: store.tasks(on:))
+        let range = Stats.analyticsRange(period, offset: offset, today: today)
         let account = model.session.accountID ?? user.email
-        let rhythm = Self.rhythmRange(page)
+        let room = area.width
+        let phone = room <= Fold.phone
+        let oneScreen = window.width >= 1024 && window.height >= 700
+        let tight = oneScreen && window.height <= 820
+        let gap: CGFloat = phone || tight ? 12 : 14
+        let top: CGFloat = phone ? 12 : tight ? 14 : 20
+        let bottom: CGFloat = phone ? 28 : tight ? 16 : 24
+        let height = oneScreen ? max(0, area.height - topInset - top - bottom) : nil
+        let ready = fetched.contains("\(range)") || hasTasks(in: range)
+        let summary = offer.summary ?? true
 
         ScrollView {
-            // iPad: one screen, as tall as the page; iPhone: as tall as the blocks.
-            PageColumn(spacing: gap, height: narrow ? nil : max(0, viewport - topInset - top - Self.bottom)) {
-                if offer.summary ?? true {
-                    SummaryRow(period: page.period, start: page.start, current: page.current, done: page.tally.done,
-                               invitation: page.invitation, account: account, lens: lens) {
-                        Stats.summaryInput(period, offset: offset, today: today, firstDay: store.firstDay, byDate: store.progressTasks(on:))
-                    }
-                }
-                ResultCard(page: page)
-                DoneChart(chart: page.chart, plotHeight: narrow ? 180 : nil)
-                    // Another period's bars grow in again.
-                    .id("\(page.period.rawValue) \(page.start)")
-                    .layoutValue(key: FillsColumn.self, value: true)
-                LowerRow(spacing: gap) {
-                    EffortCard(levels: page.levels, note: page.effortNote)
-                    RhythmCard(rhythm: page.rhythm, cell: narrow ? nil : 14)
+            Group {
+                if ready {
+                    column(page, offset: offset, today: today, account: account, gap: gap, height: height,
+                           plotHeight: oneScreen ? nil : phone ? 190 : 220, tight: tight, summary: summary)
+                        .modifier(PageIn(key: "\(period.rawValue):\(offset)"))
+                } else {
+                    PageShape(summary: summary, gap: gap, height: height, plotHeight: oneScreen ? nil : phone ? 190 : 220)
+                        .transition(.opacity)
                 }
             }
-            .frame(maxWidth: narrow ? nil : 920)
-            .padding(.horizontal, narrow ? 16 : 24)
+            .frame(maxWidth: phone ? nil : 920)
+            .padding(.horizontal, phone ? 12 : 24)
             .padding(.top, top)
-            .padding(.bottom, Self.bottom)
+            .padding(.bottom, bottom)
             .frame(maxWidth: .infinity)
+            .environment(\.analyticsWidth, room)
             .lensContent(lens)
         }
         .pageTopMargin()
         .scrollBounceBehavior(.basedOnSize)
         .background(.surface)
         .lensSurface(lens)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom } action: { viewport = $0 }
+        // The scroll view's own frame is the work area: the bars and the home indicator it reaches under (its safe
+        // area's insets) are already outside it.
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { area = $0 }
+        .background(WindowSizeReader { window = $0 })
+        .animation(Motion.choose(Motion.out(), reduceMotion: reduceMotion), value: ready)
         .refreshable {
-            await store.load(Stats.range(period, offset: offset, today: today))
+            await store.load(range)
             await offer.refresh(model.session.backend)
             await SummaryBook.shared.load(model.session.backend, account: account, period: period, start: page.start)
         }
-        // The period and the one before it (for the comparison).
-        .task(id: "\(period.rawValue) \(offset) \(today)") {
-            await store.load(Stats.range(period, offset: offset, today: today))
+        // The period, the one before it (to compare) and the sixteen weeks of its rhythm.
+        .task(id: "\(range)") {
+            await store.load(range)
+            fetched.insert("\(range)")
         }
-        // Rhythm's sixteen weeks.
-        .task(id: rhythm) { await store.load(rhythm) }
+        // Analytics starts counting on the person's first day, which it finds in the year before today.
         .task(id: today) {
-            // The person's first day can be further back: everything from a year ago.
             await store.load(today.adding(days: -365)...today)
         }
         .task(id: "\(account) \(today)") {
-            let backend = model.session.backend
-            await offer.refresh(backend)
-            // Today's week, month and year: their summaries are there when the switch goes to them.
-            await SummaryBook.shared.preload(backend, account: account, periods: [Stats.Period.week, .month, .year].map { ($0, Stats.start(of: $0, today)) })
+            await offer.refresh(model.session.backend)
+        }
+        // The summaries of the week, month and year around today, and of the period before the one shown, asked for at
+        // once: switching or stepping back finds them there.
+        .task(id: "\(account) \(today) \(period.rawValue) \(offset) \(summary)") {
+            guard summary else { return }
+            let before = Stats.bounds(period, offset: offset - 1, today: today).start
+            await SummaryBook.shared.preload(model.session.backend, account: account,
+                                             periods: Stats.Period.allCases.map { ($0, Stats.start(of: $0, today)) } + [(period, before)])
         }
     }
 
-    /// The days Rhythm shows: sixteen weeks up to the end of the period, or today.
-    private static func rhythmRange(_ page: Stats.Page) -> ClosedRange<DayKey> {
-        let last = min(page.end, page.today)
-        return last.startOfWeek.adding(days: -7 * 15)...last
+    // MARK: The page
+
+    private func column(_ page: Stats.Page, offset: Int, today: DayKey, account: String, gap: CGFloat, height: CGFloat?,
+                        plotHeight: CGFloat?, tight: Bool, summary: Bool) -> some View {
+        let period = page.period
+        let label = AnalyticsWords.label(page, today: today)
+        let firstDay = store.firstDay
+        return PageColumn(spacing: gap, height: height) {
+            if summary {
+                SummaryRow(period: period, start: page.start, current: page.current, done: page.total.done, account: account,
+                           lens: lens, tight: tight) {
+                    Stats.summaryInput(period, offset: offset, today: today, firstDay: firstDay, byDate: store.progressTasks(on:))
+                }
+                .id("\(period.rawValue):\(page.start)")
+            }
+            ResultCard(page: page, name: AnalyticsWords.name(page, offset: offset, today: today), tight: tight)
+            DoneChart(page: page, today: today, label: label, plotHeight: plotHeight, tight: tight) { unit in
+                open(unit, period: period, today: today)
+            } onEmpty: {
+                if page.current {
+                    // Where this period gets planned: the week, or the month.
+                    router.select(today)
+                    router.tab = period == .week ? .week : .month
+                } else {
+                    router.periodOffset = 0
+                }
+            }
+            .layoutValue(key: FillsColumn.self, value: true)
+            LowerRow(spacing: 14, side: area.width > Fold.lower) {
+                EffortCard(total: page.total, current: page.current, tight: tight)
+                RhythmCard(weeks: page.rhythm, today: today, tight: tight)
+            }
+        }
+    }
+
+    /// A bar opened: its day in Day, or — from a year — its month.
+    private func open(_ unit: Stats.Unit, period: Stats.Period, today: DayKey) {
+        if period == .year {
+            router.period = .month
+            router.periodOffset = (unit.start.year - today.year) * 12 + (unit.start.month - today.month)
+        } else {
+            router.open(unit.start)
+        }
+    }
+
+    /// Whether this device knows of any task in `range` (then the page shows at once, while the server is asked).
+    private func hasTasks(in range: ClosedRange<DayKey>) -> Bool {
+        stride(from: range.lowerBound.ordinal, through: range.upperBound.ordinal, by: 1)
+            .contains { !store.tasks(on: DayKey(ordinal: $0)).isEmpty }
     }
 }
 
-/// Effort and Rhythm: side by side, 1.3 to 1 (Rhythm never narrower than its squares), where Effort keeps room for its
-/// six columns; one under the other where it doesn't.
+/// Another period arrives as one page: in from 6 points lower, fading in (with Reduce Motion, only the fade).
+private struct PageIn: ViewModifier {
+    let key: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Arrival {
+        var opacity: Double = 1
+        var lift: CGFloat = 0
+    }
+
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: Arrival(), trigger: key) { view, value in
+            view.opacity(value.opacity).offset(y: value.lift)
+        } keyframes: { _ in
+            let curve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.2, y: 0.8), endControlPoint: UnitPoint(x: 0.2, y: 1))
+            KeyframeTrack(\.opacity) {
+                MoveKeyframe(0)
+                LinearKeyframe(1, duration: reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.base, timingCurve: curve)
+            }
+            KeyframeTrack(\.lift) {
+                MoveKeyframe(reduceMotion ? 0 : 6)
+                LinearKeyframe(0, duration: reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.base, timingCurve: curve)
+            }
+        }
+    }
+}
+
+/// The page before its tasks have come (`Shape` in AnalyticsView.tsx): its blocks' shape, with a soft band of light
+/// passing over it.
+private struct PageShape: View {
+    let summary: Bool
+    let gap: CGFloat
+    let height: CGFloat?
+    let plotHeight: CGFloat?
+    @Environment(\.analyticsWidth) private var room
+
+    var body: some View {
+        PageColumn(spacing: gap, height: height) {
+            if summary {
+                HStack(spacing: 14) {
+                    Skeleton(radius: 10).frame(width: 32, height: 32)
+                    VStack(alignment: .leading, spacing: 9) {
+                        Skeleton().frame(width: 96, height: 12)
+                        GeometryReader { geo in Skeleton().frame(width: geo.size.width * 0.46, height: 11) }
+                            .frame(height: 11)
+                    }
+                    Skeleton(radius: 10).frame(width: 118, height: 34)
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 14)
+                .padding(.vertical, 13)
+                .analyticsCard()
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Skeleton().frame(width: 72, height: 11).padding(.top, 4)
+                Skeleton(radius: 10).frame(width: 150, height: 44).padding(.top, 14)
+                Skeleton().frame(width: 210, height: 11).padding(.top, 14)
+            }
+            .padding(.horizontal, room <= Fold.phone ? 18 : 24)
+            .padding(.vertical, 18)
+            .frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
+            .analyticsCard()
+            VStack(alignment: .leading, spacing: 0) {
+                Skeleton().frame(width: 110, height: 13).padding(.top, 5)
+                // A few bars.
+                GeometryReader { geo in
+                    let heights: [CGFloat] = [46, 72, 38, 88, 60, 30, 52]
+                    let inner = geo.size.width * 0.94
+                    let gap = inner * 0.08
+                    let bar = (inner - gap * CGFloat(heights.count - 1)) / CGFloat(heights.count)
+                    HStack(alignment: .bottom, spacing: gap) {
+                        ForEach(Array(heights.enumerated()), id: \.offset) { i, h in
+                            Skeleton(radius: 7, delay: Double(i) * 0.06)
+                                .frame(width: bar, height: geo.size.height * h / 100)
+                        }
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+                }
+                .frame(height: plotHeight)
+                .frame(minHeight: plotHeight == nil ? 90 : nil, maxHeight: plotHeight == nil ? .infinity : nil)
+                .padding(.top, 8 + 14)
+                .padding(.leading, room <= Fold.phone ? 30 : 38)
+                .padding(.trailing, room <= Fold.phone ? 40 : 50)
+                .padding(.bottom, room <= Fold.phone ? 30 : 34)
+            }
+            .padding(.leading, room <= Fold.phone ? 10 : 20)
+            .padding(.trailing, room <= Fold.phone ? 14 : 24)
+            .padding(.top, room <= Fold.phone ? 16 : 18)
+            .padding(.bottom, room <= Fold.phone ? 10 : 14)
+            .frame(maxWidth: .infinity, maxHeight: plotHeight == nil ? .infinity : nil, alignment: .topLeading)
+            .analyticsCard()
+            .layoutValue(key: FillsColumn.self, value: true)
+            LowerRow(spacing: 14, side: room > Fold.lower) {
+                ForEach([0.62, 0.58], id: \.self) { share in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Skeleton().frame(width: 64, height: 13).padding(.top, 5)
+                        GeometryReader { geo in Skeleton().frame(width: geo.size.width * share, height: 11) }
+                            .frame(height: 11)
+                            .padding(.top, 11)
+                    }
+                    .padding(.horizontal, room <= Fold.phone ? 18 : 24)
+                    .padding(.vertical, 18)
+                    .frame(maxWidth: .infinity, minHeight: 229, alignment: .topLeading)
+                    .analyticsCard()
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Effort and Rhythm: side by side, 1.3 to 1, where the page is wider than 720 points and Rhythm keeps the room for its
+/// squares; one under the other where it doesn't.
 private struct LowerRow: Layout {
     var spacing: CGFloat
-    /// The least width Effort takes beside Rhythm.
-    var effortLeast: CGFloat = 380
+    /// The page is wide enough for the two side by side.
+    var side: Bool
 
     private func widths(_ width: CGFloat, _ subviews: Subviews) -> [CGFloat]? {
-        guard subviews.count == 2 else { return nil }
-        let need = subviews[1].sizeThatFits(.unspecified).width
-        let rhythm = max(need, ((width - spacing) / 2.3).rounded(.down))
-        let effort = width - spacing - rhythm
-        return effort >= effortLeast ? [effort, rhythm] : nil
+        guard side, subviews.count == 2 else { return nil }
+        let rhythm = ((width - spacing) / 2.3).rounded(.down)
+        guard rhythm >= subviews[1].sizeThatFits(.unspecified).width else { return nil }
+        return [width - spacing - rhythm, rhythm]
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

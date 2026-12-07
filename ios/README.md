@@ -197,7 +197,9 @@ scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (
 **Паритет с вебом.** Расчёты аналитики, даты и сортировка — порт `src/lib/*.ts`. `node scripts/ios-fixtures.mjs`
 прогоняет настоящий TypeScript веба на сгенерированных задачах и пишет эталоны в
 `HyperanchorTests/Fixtures/web-fixtures.json`; `WebParityTests` требует точного совпадения (включая округление
-JavaScript). Цвета, радиусы и тени — из `design/tokens.json` (`npm run tokens`).
+JavaScript). Страница аналитики — порт `src/components/analytics/numbers.ts`: тот же скрипт пишет
+`web-analytics.json`, и `AnalyticsPageTests` сверяет с ним каждую страницу. Цвета, радиусы и тени — из
+`design/tokens.json` (`npm run tokens`).
 
 **Проект.** `Hyperanchor.xcodeproj` использует синхронизированные с диском папки (Xcode 16+): новые файлы в
 `Hyperanchor/`, `Shared/`, тестах и виджете подхватываются без правки проекта.
