@@ -609,4 +609,16 @@ export const ru: Dict = {
   "The last 16 weeks, a square a day": "Последние 16 недель, по клетке на день",
   "Tasks done each day over the last 16 weeks": "Сделанные задачи по дням за последние 16 недель",
   "before you started": "до того, как вы начали",
+  // Consent before the AI (AiConsent.tsx)
+  "Allow AI features?": "Разрешить функции AI?",
+  "These four send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it.": "Эти четыре функции отправляют ваши слова в Claude от Anthropic или в OpenAI. Пока вы не разрешите, ничего не отправляется.",
+  "Task titles go to Claude, which guesses how big each task is.": "Названия задач уходят в Claude, и он оценивает размер каждой.",
+  "Your voice and a few recent task titles go to OpenAI to be written down; the text goes to Claude to become tasks.": "Голос и несколько последних названий задач уходят в OpenAI, чтобы записать сказанное, а текст — в Claude, чтобы разложить его на задачи.",
+  "A goal’s name, note, deadline and steps go to Claude, which suggests next steps each week.": "Название цели, заметка, срок и шаги уходят в Claude, и он каждую неделю предлагает следующие шаги.",
+  "When you ask, a period’s numbers and task titles go to Claude, which writes a few lines about it.": "По вашей просьбе числа и названия задач за период уходят в Claude, и он пишет о нём несколько строк.",
+  "They use it only to do this for you. Change your mind anytime in Settings. {policy}": "Они используют это только для этих функций. Передумать можно в любой момент в настройках. {policy}",
+  "Privacy Policy": "Политика конфиденциальности",
+  "Allow": "Разрешить",
+  "AI features": "Функции AI",
+  "Size guesses, Speak, Plan with AI and AI summary send your words to Claude, by Anthropic, or to OpenAI.": "Оценка размера, диктовка, шаги от AI и AI-сводка отправляют ваши слова в Claude от Anthropic или в OpenAI.",
 };

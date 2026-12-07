@@ -76,6 +76,8 @@ final class GoalStore {
     @ObservationIgnored var onLinked: (([TaskItem]) -> Void)?
     /// A goal was deleted here: its tasks let go of it.
     @ObservationIgnored var onGone: ((String) -> Void)?
+    /// Whether the weekly steps may be asked for: the server plans and the person allowed the AI (`AppModel.plansSteps`).
+    @ObservationIgnored var mayPlan: () -> Bool = { true }
 
     @ObservationIgnored private let backend: Backend
     @ObservationIgnored private let cache: GoalCache?
@@ -251,12 +253,12 @@ final class GoalStore {
 
     // MARK: Planning
 
-    /// This week's steps for the goals that are due them: asked only when a goal with "Plan with AI" on hasn't been
-    /// planned this week, nothing is waiting to be saved, and the last try isn't too recent.
+    /// This week's steps for the goals that are due them: asked only when the AI may plan (`mayPlan`), a goal with
+    /// "Plan with AI" on hasn't been planned this week, nothing is waiting to be saved, and the last try isn't too recent.
     func planIfDue() async {
         let week = today.startOfWeek
         guard !planningNow, outbox.isEmpty, ready else { return }
-        guard goals.contains(where: { $0.ai && !$0.reached && GoalMath.needsPlan($0.plannedWeek, week: week) }) else {
+        guard mayPlan(), goals.contains(where: { $0.ai && !$0.reached && GoalMath.needsPlan($0.plannedWeek, week: week) }) else {
             if planning != .idle { planning = .idle }
             return
         }

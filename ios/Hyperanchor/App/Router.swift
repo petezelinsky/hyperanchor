@@ -55,6 +55,12 @@ final class Router {
     /// Settings' own pages.
     enum SettingsPage: Hashable { case settings, account, shortcuts }
 
+    /// Why the AI question (AIConsent) is up over the page: once at the start, or before Speak while the AI is off.
+    enum AIQuestion: Hashable, Identifiable {
+        case first, speak
+        var id: Self { self }
+    }
+
     var tab: Tab {
         didSet { if tab.isPlanner { lastPlanner = tab } }
     }
@@ -80,6 +86,8 @@ final class Router {
     var settingsPage: SettingsPage = .settings
     var showSearch = false
     var showSpeak = false
+    /// The AI question, over the page (Settings, Summarize and "Plan with AI" ask in their own sheets).
+    var askAI: AIQuestion?
     /// The month to pick a day from (from the title).
     var showDayPicker = false
     var showAccount = false
@@ -119,6 +127,7 @@ final class Router {
         focus = false
         showSearch = false
         showSpeak = false
+        askAI = nil
         showDayPicker = false
         showAccount = false
         showDrawer = false
@@ -228,6 +237,12 @@ final class Router {
     func openSettings(_ page: SettingsPage = .settings) {
         settingsPage = page
         showSettings = true
+    }
+
+    /// Speak: the voice screen, once the person has allowed the AI (it sends their voice and words to OpenAI and
+    /// Claude); until then the question about it comes first, and Allow opens the screen.
+    func speak() {
+        if AIConsent.shared.granted { showSpeak = true } else { askAI = .speak }
     }
 
     /// ⌥↑ / ⌥↓: move the picked task one place up or down its day (the visible list carries it out).

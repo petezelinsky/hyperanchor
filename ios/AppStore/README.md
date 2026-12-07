@@ -68,12 +68,22 @@ Do you or your third-party partners collect data from this app? — **Yes**. Н�
 
 Всё остальное — Not collected. Это совпадает с `PrivacyInfo.xcprivacy` в приложении и с Privacy Policy на сайте.
 
+**Согласие на AI** (Guideline 5.1.2(i), для ответов выше и для ревьюера). Четыре функции отправляют слова человека
+сторонним AI: Size guesses — названия задач в Claude (Anthropic); Speak — запись и несколько последних названий задач в
+OpenAI, текст в Claude; Plan with AI — название, заметка, срок и шаги цели в Claude; AI summary — числа периода и
+названия задач в Claude. До первой отправки приложение спрашивает (лист «Allow AI features?» после входа; то же — при
+нажатии Speak, Summarize или Plan with AI, пока AI выключен): что уходит, кому и зачем, ссылка на Privacy Policy, Allow
+и Not now. Без согласия ничего не уходит, даже догадки размеров в фоне; приложение работает без AI. Ответ меняют в
+Settings → AI features. Тот же вопрос теми же словами задаёт сайт.
+
 **Экран Speak — что куда уходит** (для ответов выше и для вопросов ревьюера):
 
+- Speak открывается только после согласия на AI (см. выше): до него не пишется и не уходит ничего.
 - Пока человек говорит, приложение пишет голос в файл (AAC, M4A) во временной папке. Когда он закончил, файл
   отправляется на наш сервер (`POST /api/voice/transcribe`) и удаляется с устройства. Сервер ничего не сохраняет:
-  запись проходит дальше в OpenAI (speech-to-text), обратно приходит только текст. Провайдеру не передаются ни имя,
-  ни ID, ни email — поэтому Audio Data «not linked».
+  запись проходит дальше в OpenAI (speech-to-text) вместе с несколькими последними названиями задач (подсказка для
+  слов), обратно приходит только текст. Провайдеру не передаются ни имя, ни ID, ни email — поэтому Audio Data «not
+  linked».
 - Текст (расшифровка или набранное вручную) уходит на сервер (`POST /api/tasks/parse`) и дальше в Anthropic (Claude),
   который раскладывает его на задачи. Сохраняются только задачи, которые человек добавил, — это Other User Content.
 - Почему Audio Data всё же «collected»: по определению Apple данные собраны, если они доступны вам или партнёрам
@@ -96,6 +106,10 @@ Do you or your third-party partners collect data from this app? — **Yes**. Н�
 - Sign-in required: **Yes**. Demo account не нужен — Notes for review:
   > Sign in with Apple works with any Apple ID; there is no separate account to create. Google sign-in is also offered.
   > Account deletion: Settings → Delete Account (also revokes Sign in with Apple).
+  > AI features (size guesses, Speak, Plan with AI, AI summary) send the user's words to Anthropic's Claude, and Speak's
+  > recording to OpenAI. The app asks for consent before anything is sent — a sheet after sign-in, and again when one of
+  > these features is used while AI is off — and Settings → AI features turns it on or off. Without consent the app
+  > works fully, with these features off.
 - Contact: имя, телефон и email человека, с которым Apple свяжется при вопросах.
 
 ## Порядок шагов

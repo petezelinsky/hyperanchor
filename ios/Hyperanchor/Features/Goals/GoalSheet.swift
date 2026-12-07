@@ -68,6 +68,8 @@ struct GoalSheet: View {
     @State private var picking = false
     /// The sheet's width: iPad lays the goal out in two columns when there is room.
     @State private var width: CGFloat = 1000
+    /// "Plan with ✦ AI" or "Turn it on" pressed before the person allowed the AI: the question comes first.
+    @State private var askingAI: AskedAI?
     @FocusState private var focus: GoalSheetField?
     /// The room a toast takes at the bottom of the page: its height and the 20 points under it.
     @ScaledMetric(relativeTo: .footnote) private var toastRoom: CGFloat = 76
@@ -122,7 +124,7 @@ struct GoalSheet: View {
             .toastHost()
             // Esc and ⌘↵ while nothing is being typed (while it is, Close and Save answer them themselves).
             .background {
-                PageKeys(keys: [.escape, .save], active: focus == nil && !askDelete && !picking) { key in
+                PageKeys(keys: [.escape, .save], active: focus == nil && !askDelete && !picking && askingAI == nil) { key in
                     if key == .escape { onEnd(.closed) } else { saveNow() }
                 }
                 .frame(width: 0, height: 0)
@@ -137,6 +139,11 @@ struct GoalSheet: View {
         .tint(.ink)
         .presentationBackground(.surface)
         .interactiveDismissDisabled(draft.isDirty(for: goal))
+        // Allowed: what asked carries on.
+        .aiQuestion($askingAI) { asked in
+            draft.ai = true
+            if asked == .turnOn, let goal { goals.update(goal.id, GoalPatch(ai: true)) }
+        }
         .task {
             // A new goal: the keyboard comes up for its title once the sheet is in place.
             guard goalId == nil else { return }
@@ -227,6 +234,7 @@ struct GoalSheet: View {
         GoalNextPage(
             goal: goal, ai: draft.ai, aiOffered: aiOffered, progress: progress, today: today, focus: $focus,
             onTurnOn: {
+                guard AIConsent.shared.granted else { askingAI = .turnOn; return }
                 draft.ai = true
                 goals.update(goal.id, GoalPatch(ai: true))
             },
@@ -309,7 +317,7 @@ struct GoalSheet: View {
     @ViewBuilder
     private var aiSwitch: some View {
         if aiOffered {
-            Toggle(isOn: $draft.ai) {
+            Toggle(isOn: planWithAI) {
                 Text("Plan with \(Text("\(Image(systemName: Icon.agent)) AI").fontWeight(.semibold).foregroundStyle(.ink))")
                     .type(Tokens.Typography.footnote, weight: .medium)
                     .foregroundStyle(.ink2)
@@ -318,6 +326,19 @@ struct GoalSheet: View {
             .accessibilityHint("Each week, AI suggests small steps for this goal in Tasks.")
             .accessibilityIdentifier("goal.ai")
         }
+    }
+
+    /// The switch's value; turning it on before the person allowed the AI asks first.
+    private var planWithAI: Binding<Bool> {
+        Binding(get: { draft.ai }, set: { on in
+            if on, !AIConsent.shared.granted { askingAI = .aiSwitch } else { draft.ai = on }
+        })
+    }
+
+    /// What asked for the AI: the switch at the foot, or "Turn it on" on the next page.
+    private enum AskedAI: Identifiable {
+        case aiSwitch, turnOn
+        var id: Self { self }
     }
 
     private var save: some View {
