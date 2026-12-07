@@ -10,13 +10,18 @@ final class SizesAndGoalsTests: XCTestCase {
     }
 
     func testATaskReadsItsSizeAndGoal() throws {
-        let data = Data(#"{"id":"a","date":"2026-12-07","title":"Gym","description":"","done":false,"position":null,"goalId":"g1","size":3,"createdAt":"x","updatedAt":"x"}"#.utf8)
+        let data = Data(#"{"id":"a","date":"2026-12-07","title":"Gym","description":"","done":false,"position":null,"goalId":"g1","size":3,"sizeBy":"ai","createdAt":"x","updatedAt":"x"}"#.utf8)
         let t = try JSONDecoder().decode(TaskItem.self, from: data)
         XCTAssertEqual(t.size, .l)
+        XCTAssertEqual(t.sizeBy, .ai)
         XCTAssertEqual(t.goalId, "g1")
+        // A size from before anyone said who gave it is the person's.
+        let mine = try JSONDecoder().decode(TaskItem.self, from: Data(#"{"id":"a","date":"2026-12-07","title":"Gym","description":"","done":false,"size":1,"createdAt":"x","updatedAt":"x"}"#.utf8))
+        XCTAssertEqual(mine.sizeBy, .me)
         // A size this app doesn't know reads as none; an older server sends neither.
         let odd = try JSONDecoder().decode(TaskItem.self, from: Data(#"{"id":"a","date":"2026-12-07","title":"Gym","description":"","done":false,"size":9,"createdAt":"x","updatedAt":"x"}"#.utf8))
         XCTAssertNil(odd.size)
+        XCTAssertNil(odd.sizeBy)
         XCTAssertNil(odd.goalId)
     }
 
@@ -24,7 +29,18 @@ final class SizesAndGoalsTests: XCTestCase {
         XCTAssertTrue(try json(TaskPatch(goal: .cleared)).keys.contains("goalId"))
         XCTAssertTrue(try json(TaskPatch(goal: .cleared))["goalId"] is NSNull)
         XCTAssertEqual(try json(TaskPatch(goal: .to("g1")))["goalId"] as? String, "g1")
-        XCTAssertEqual(try json(TaskPatch(size: .xl))["size"] as? Int, 4)
+        // A size goes with who gave it; Claude's guess put back by an Undo says so (`restore`); none is null.
+        let mine = try json(TaskPatch(size: .to(.xl, by: .me)))
+        XCTAssertEqual(mine["size"] as? Int, 4)
+        XCTAssertEqual(mine["sizeBy"] as? String, "me")
+        XCTAssertNil(mine["restore"])
+        let restored = try json(TaskPatch(size: .to(.s, by: .ai, restore: true)))
+        XCTAssertEqual(restored["sizeBy"] as? String, "ai")
+        XCTAssertEqual(restored["restore"] as? Bool, true)
+        XCTAssertTrue(try json(TaskPatch(size: .cleared))["size"] is NSNull)
+        let queued = try JSONDecoder().decode(TaskPatch.self, from: JSONEncoder().encode(TaskPatch(size: .to(.s, by: .ai, restore: true))))
+        XCTAssertEqual(queued.size, .to(.s, by: .ai, restore: true))
+        XCTAssertEqual(try JSONDecoder().decode(TaskPatch.self, from: JSONEncoder().encode(TaskPatch(size: .cleared))).size, SizeChange.cleared)
         // Unchanged fields stay out.
         XCTAssertEqual(try json(TaskPatch(done: true)).keys.sorted(), ["done"])
         // The queue on disk keeps the difference between "let go" and "unchanged".
@@ -34,11 +50,29 @@ final class SizesAndGoalsTests: XCTestCase {
     }
 
     func testRestoringBringsBackTheGoalAndTheSize() {
-        let old = TaskItem(id: "a", date: DayKey("2026-12-07")!, title: "Gym", notes: "", done: false, goalId: "g1", size: .m, createdAt: "x", updatedAt: "x")
+        let old = TaskItem(id: "a", date: DayKey("2026-12-07")!, title: "Gym", notes: "", done: false, goalId: "g1", size: .m, sizeBy: .ai,
+                           createdAt: "x", updatedAt: "x")
         var now = old
         now.goalId = nil
         now.size = .xl
+        now.sizeBy = .me
         XCTAssertEqual(TaskPatch.restoring(old, from: now).applied(to: now), old)
+        var unsized = old
+        unsized.size = nil
+        unsized.sizeBy = nil
+        XCTAssertEqual(TaskPatch.restoring(unsized, from: now).applied(to: now).size, nil)
+    }
+
+    func testClaudesGuessNeverTakesThePlaceOfThePersonsPick() {
+        let mine = TaskItem(id: "a", date: DayKey("2026-12-07")!, title: "Gym", notes: "", done: false, size: .m, sizeBy: .me, createdAt: "x", updatedAt: "x")
+        XCTAssertEqual(TaskPatch(size: .to(.xs, by: .ai)).applied(to: mine).size, .m)
+        // Unless it is put back by an Undo of that pick.
+        let back = TaskPatch(size: .to(.xs, by: .ai, restore: true)).applied(to: mine)
+        XCTAssertEqual(back.size, .xs)
+        XCTAssertEqual(back.sizeBy, .ai)
+        var guessed = mine
+        guessed.sizeBy = .ai
+        XCTAssertEqual(TaskPatch(size: .to(.xs, by: .ai)).applied(to: guessed).size, .xs)
     }
 
     func testSizesWeighAndCountAsOnTheWeb() {
@@ -47,6 +81,9 @@ final class SizesAndGoalsTests: XCTestCase {
         XCTAssertEqual(TaskSize.allCases.map(\.effort), [0, 1, 2, 3, 4, 5])
         XCTAssertEqual(TaskSize.m.word, "Some effort")
         XCTAssertEqual(TaskSize.m.time, "about an hour")
+        // minutesToSize in src/lib/sizes.ts.
+        XCTAssertEqual([0, 5, 6, 30, 31, 90, 91, 240, 241, 480, 481].map { TaskSize(minutes: $0) },
+                       [.xs, .xs, .s, .s, .m, .m, .l, .l, .xl, .xl, .xxl])
     }
 
     func testAGoalPatchSendsTheDeadlineWhole() throws {
@@ -80,6 +117,9 @@ final class SizesAndGoalsTests: XCTestCase {
         let task = try XCTUnwrap(store.tasks(on: today).first)
         XCTAssertEqual(task.goalId, "g1")
         XCTAssertEqual(task.title, "Easy 4 km")
+        // Its size from the step's minutes, as Claude's guess.
+        XCTAssertEqual(task.size, .s)
+        XCTAssertEqual(task.sizeBy, .ai)
         XCTAssertEqual(notice.message, "Added to today")
         XCTAssertTrue(store.undo(notice.undo!))
         XCTAssertTrue(back)
@@ -89,15 +129,84 @@ final class SizesAndGoalsTests: XCTestCase {
     func testSizeAndGoalChangesCanBeTakenBack() {
         let today = DayKey("2026-12-07")!
         let store = TaskStore(backend: DemoBackend(today: today, seed: false, latency: .zero), cache: nil)
-        let t = store.create(title: "Gym", date: today, size: .m)
+        let t = store.create(title: "Gym", date: today, size: .m, sizeBy: .ai)
         store.setSize(t.id, .l)
         XCTAssertEqual(store.task(t.id)?.size, .l)
-        XCTAssertEqual(store.undoLast(), "Size changed back")
+        XCTAssertEqual(store.task(t.id)?.sizeBy, .me)
+        // Undo puts Claude's guess back.
+        XCTAssertEqual(store.undoLast(), "Size change undone")
         XCTAssertEqual(store.task(t.id)?.size, .m)
+        XCTAssertEqual(store.task(t.id)?.sizeBy, .ai)
+        // Picking the size Claude guessed makes it the person's.
+        store.setSize(t.id, .m)
+        XCTAssertEqual(store.task(t.id)?.sizeBy, .me)
+        store.undoLast()
+        // A first size taken back leaves none.
+        let u = store.create(title: "Read", date: today)
+        store.setSize(u.id, .s)
+        store.undoLast()
+        XCTAssertNil(store.task(u.id)?.size)
         store.link(t.id, to: "g1")
         XCTAssertEqual(store.task(t.id)?.goalId, "g1")
         XCTAssertEqual(store.undoLast(), "Goal change undone")
         XCTAssertNil(store.task(t.id)?.goalId)
+    }
+
+    func testGuessesKeptOnTheServerFillOnlyTasksWithoutASize() async throws {
+        let today = DayKey("2026-12-07")!
+        let backend = DemoBackend(today: today, seed: false, latency: .zero)
+        let store = TaskStore(backend: backend, cache: nil)
+        let bare = store.create(title: "Water the plants", date: today)
+        let sized = store.create(title: "Gym", date: today, size: .l)
+        XCTAssertEqual(store.waitingIDs, [bare.id, sized.id])
+        store.sized([bare.id: .xs, sized.id: .xxl])
+        XCTAssertEqual(store.task(bare.id)?.size, .xs)
+        XCTAssertEqual(store.task(bare.id)?.sizeBy, .ai)
+        XCTAssertEqual(store.task(sized.id)?.size, .l)
+        // The server sizes only those without one, as guesses.
+        _ = try await backend.createTask(TaskItem(id: "t1", date: today, title: "Water the plants", notes: "", done: false, createdAt: "x", updatedAt: "x"), stepId: nil)
+        _ = try await backend.createTask(TaskItem(id: "t2", date: today, title: "Gym", notes: "", done: false, size: .l, createdAt: "x", updatedAt: "x"), stepId: nil)
+        let batch = try await backend.guessSizes(ids: ["t1", "t2"])
+        XCTAssertEqual(batch.sizes, ["t1": .xs])
+    }
+
+    func testTasksWithoutASizeGetClaudesGuessInTheBackground() async throws {
+        SizeHold.reset()
+        let today = DayKey("2026-12-07")!
+        let backend = DemoBackend(today: today, seed: false, latency: .zero)
+        let store = TaskStore(backend: backend, cache: nil)
+        var wanted = false
+        let sizing = SizeGuessing(backend: backend, store: store, today: { today }, allowed: { wanted })
+        let bare = store.create(title: "Water the plants", date: today)
+        let mine = store.create(title: "Gym", date: today, size: .l)
+        for _ in 0..<100 where store.pendingCount > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.pendingCount, 0)
+        // Turned off: nothing is asked.
+        sizing.soon(after: 0)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(store.task(bare.id)?.size)
+        wanted = true
+        sizing.soon(after: 0)
+        for _ in 0..<100 where store.task(bare.id)?.size == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.task(bare.id)?.size, .xs)
+        XCTAssertEqual(store.task(bare.id)?.sizeBy, .ai)
+        XCTAssertEqual(store.task(mine.id)?.size, .l)
+        XCTAssertEqual(store.task(mine.id)?.sizeBy, .me)
+    }
+
+    func testAsManyGoalsAsAPersonNeeds() async throws {
+        let today = DayKey("2026-12-07")!
+        let backend = DemoBackend(today: today, seed: false, latency: .zero)
+        for i in 0..<6 { _ = try await backend.createGoal(Goal(title: "Goal \(i)", notes: "", ai: true)) }
+        let goals = try await backend.fetchGoals(from: GoalMath.from(today: today), week: today.startOfWeek)
+        XCTAssertEqual(goals.goals.filter { !$0.reached }.count, 6)
+        // Planned four at a time; the rest on the next call.
+        let first = try await backend.planSteps(today: today, weekStart: 1)
+        XCTAssertEqual(first.planned.count, 4)
+        XCTAssertEqual(first.more, true)
+        let second = try await backend.planSteps(today: today, weekStart: 1)
+        XCTAssertEqual(second.planned.count, 2)
+        XCTAssertEqual(second.more, false)
     }
 
     func testTheDemoGuessesASizeAndNamesATaskLikeIt() async throws {

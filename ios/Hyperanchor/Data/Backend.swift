@@ -52,8 +52,12 @@ protocol Backend: Sendable {
     func exportCSV() async throws -> Data
     /// `GET /api/usage`: today's AI allowance and what the server offers.
     func usage() async throws -> Usage
-    /// `POST /api/voice/transcribe`: a recording → what was said. Throws `AIFailure`.
-    func transcribe(audio: Data, mimeType: String, seconds: Double, language: String?) async throws -> (text: String, left: Int)
+    /// `GET /api/usage?history=N`: the same, with what was used on each of the last N days (UTC, today last).
+    func usage(history days: Int) async throws -> Usage
+    /// `POST /api/voice/transcribe`: a recording → what was said. No language is named: the speech model hears it, and a
+    /// mix of them stays a mix. `context` is the person's latest task titles, the words that came before. Throws
+    /// `AIFailure`.
+    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int)
     /// `POST /api/tasks/parse`: text → task drafts. Throws `AIFailure`.
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int)
     /// `POST /api/summary`: Analytics' numbers for a period → a short summary, kept on the server for that period.
@@ -64,8 +68,12 @@ protocol Backend: Sendable {
     /// `GET /api/summaries?keys=`: several periods' states at once (up to eight), by key ("week:2026-11-30").
     func summaryStates(_ keys: [String]) async throws -> [String: SummaryState]
 
-    /// `POST /api/tasks/size`: Claude's guess of a new task's size. Throws `AIFailure`.
+    /// `POST /api/tasks/size` with `{ title }`: Claude's guess of the size of a task being written (nothing is saved).
+    /// Throws `AIFailure`.
     func guessSize(title: String) async throws -> SizeGuess
+    /// `POST /api/tasks/size` with `{ ids }` (at most `TaskSize.batch`): sizes the person's tasks that have none yet and
+    /// keeps them as Claude's guesses. Throws `AIFailure` when none could be sized.
+    func guessSizes(ids: [String]) async throws -> SizeBatch
 
     /// `GET /api/goals?from=&week=`: the goals, their tasks from `from` on, the steps on offer for `week`.
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot
@@ -112,11 +120,12 @@ final class HTTPBackend: Backend {
     func createTask(_ task: TaskItem, stepId: String?) async throws {
         struct Body: Encodable {
             let id: String, title: String, description: String, date: DayKey, done: Bool, position: Double?
-            let goalId: String?, size: Int?, stepId: String?
+            let goalId: String?, size: Int?, sizeBy: SizeBy?, stepId: String?
         }
         do {
             _ = try await send(request("api/tasks", method: "POST", body: Body(id: task.id, title: task.title, description: task.notes, date: task.date, done: task.done, position: task.position,
-                                                                             goalId: task.goalId, size: task.size?.rawValue, stepId: stepId)))
+                                                                             goalId: task.goalId, size: task.size?.rawValue,
+                                                                             sizeBy: task.size == nil ? nil : task.sizeBy ?? .me, stepId: stepId)))
         } catch APIError.server(409, _) {
             // Already there: an earlier attempt reached the server before the connection dropped.
         }
@@ -175,13 +184,23 @@ final class HTTPBackend: Backend {
         try JSONDecoder().decode(Usage.self, from: try await send(URLRequest(url: baseURL.appending(path: "api/usage"))))
     }
 
-    func transcribe(audio: Data, mimeType: String, seconds: Double, language: String?) async throws -> (text: String, left: Int) {
+    func usage(history days: Int) async throws -> Usage {
+        var c = URLComponents(url: baseURL.appending(path: "api/usage"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "history", value: String(days))]
+        return try JSONDecoder().decode(Usage.self, from: try await send(URLRequest(url: c.url!)))
+    }
+
+    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) {
         struct Answer: Decodable { let text: String; let left: Int }
         var c = URLComponents(url: baseURL.appending(path: "api/voice/transcribe"), resolvingAgainstBaseURL: false)!
-        c.queryItems = [URLQueryItem(name: "seconds", value: String(Int(seconds.rounded(.up))))] + (language.map { [URLQueryItem(name: "lang", value: $0)] } ?? [])
+        c.queryItems = [URLQueryItem(name: "seconds", value: String(Int(seconds.rounded(.up))))]
         var r = URLRequest(url: c.url!)
         r.httpMethod = "POST"
         r.setValue(mimeType, forHTTPHeaderField: "Content-Type")
+        // In a header, not the address: addresses end up in request logs.
+        if !context.isEmpty, let coded = context.addingPercentEncoding(withAllowedCharacters: .uriComponent) {
+            r.setValue(coded, forHTTPHeaderField: "X-Transcribe-Context")
+        }
         r.httpBody = audio
         r.timeoutInterval = 60
         let a = try JSONDecoder().decode(Answer.self, from: try await sendAI(r))
@@ -237,6 +256,13 @@ final class HTTPBackend: Backend {
         var r = try request("api/tasks/size", method: "POST", body: Body(title: title))
         r.timeoutInterval = 15
         return try JSONDecoder().decode(SizeGuess.self, from: try await sendAI(r))
+    }
+
+    func guessSizes(ids: [String]) async throws -> SizeBatch {
+        struct Body: Encodable { let ids: [String] }
+        var r = try request("api/tasks/size", method: "POST", body: Body(ids: ids))
+        r.timeoutInterval = 30
+        return try JSONDecoder().decode(SizeBatch.self, from: try await sendAI(r))
     }
 
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot {
@@ -345,6 +371,7 @@ extension Backend {
     func createTask(_ task: TaskItem) async throws { try await createTask(task, stepId: nil) }
     func deleteTask(id: String) async throws { try await deleteTask(id: id, stepBack: false) }
     func guessSize(title: String) async throws -> SizeGuess { throw AIFailure.notConfigured }
+    func guessSizes(ids: [String]) async throws -> SizeBatch { throw AIFailure.notConfigured }
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot { GoalsSnapshot(goals: [], tasks: [], steps: []) }
     func createGoal(_ goal: Goal) async throws -> Goal { goal }
     func updateGoal(id: String, patch: GoalPatch) async throws -> Goal { throw APIError.server(status: 404, message: "Not found") }
@@ -355,9 +382,16 @@ extension Backend {
     func searchTasks(_ query: String, today: DayKey) async throws -> [TaskItem] { [] }
     func exportCSV() async throws -> Data { Data() }
     func usage() async throws -> Usage { Usage(today: .init(used: 0, left: 0, limit: 0), features: .init(voice: false, transcribe: false, summary: false)) }
-    func transcribe(audio: Data, mimeType: String, seconds: Double, language: String?) async throws -> (text: String, left: Int) { throw AIFailure.notConfigured }
+    func usage(history days: Int) async throws -> Usage { try await usage() }
+    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) { throw AIFailure.notConfigured }
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) { throw AIFailure.notConfigured }
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer { throw AIFailure.notConfigured }
     func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState { SummaryState(current: nil, since: nil, total: 0) }
     func summaryStates(_ keys: [String]) async throws -> [String: SummaryState] { [:] }
+}
+
+extension CharacterSet {
+    /// What JavaScript's `encodeURIComponent` leaves as it is (ASCII letters, digits and `-_.!~*'()`): everything else,
+    /// Cyrillic included, goes as UTF-8 `%XX`, which a header can carry and the server decodes.
+    static let uriComponent = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
 }

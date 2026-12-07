@@ -83,6 +83,8 @@ final class Router {
     /// The month to pick a day from (from the title).
     var showDayPicker = false
     var showAccount = false
+    /// Usage: what the AI has used, today and over the last two weeks.
+    var showUsage = false
     /// iPhone: the side panel (pages, Search, the account) is out.
     var showDrawer = false
     /// Set to open the new-task row on the Day view (the value changes each time).

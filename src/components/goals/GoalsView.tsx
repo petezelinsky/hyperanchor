@@ -5,7 +5,6 @@ import { parseYmd, startOfWeek, ymd } from "@/lib/dates";
 import { goalProgress, type GoalProgress } from "@/lib/goals";
 import { tr, trn } from "@/lib/i18n";
 import type { Goal, GoalStep, Task } from "@/lib/types";
-import { GOALS_ACTIVE_MAX } from "@/lib/validate";
 import { ChevronDown } from "../icons";
 import { reducedMotion } from "../motion";
 import { Button, Menu } from "../ui";
@@ -54,9 +53,10 @@ const draftOf = (g: Goal | null): GoalDraft => (g ? { title: g.title, descriptio
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
 
 /**
- * Goals: up to three at a time, each a card. The cards lie spread out, the chosen one in front; a click opens it as a
- * sheet that unfolds to the right (its details), downward (what was done) or both ways (with what is next in the
- * corner). On a phone the cards sit side by side and a goal opens as a page.
+ * Goals: as many as a person needs, each a card, and after the last one an empty card to write the next one on. The
+ * cards lie spread out, the chosen one in front; a click opens it as a sheet that unfolds to the right (its details),
+ * downward (what was done) or both ways (with what is next in the corner). On a phone the cards sit side by side and a
+ * goal opens as a page.
  */
 export function GoalsView({
   goals,
@@ -146,8 +146,9 @@ export function GoalsView({
   const earlier = reached.filter((g) => !kept.includes(g));
   const items: Item[] = [
     ...goals.filter((g) => active.includes(g) || kept.includes(g)).map((g) => ({ key: g.id, goal: g })),
-    // The empty card is a fresh one after each goal made or deleted (it appears in its place, it doesn't slide there).
-    ...(active.length < GOALS_ACTIVE_MAX ? [{ key: `${NEW}-${goals.length}`, goal: null }] : []),
+    // After the last goal, always, an empty card for the next one: a fresh one after each goal made or deleted (it
+    // appears in its place, it doesn't slide there).
+    { key: `${NEW}-${goals.length}`, goal: null },
   ];
   const n = items.length;
   const at = front < 0 ? Math.floor((n - 1) / 2) : Math.min(front, n - 1);
@@ -190,11 +191,16 @@ export function GoalsView({
   }, [scroller, ready]);
   const wide = size.desk && size.w >= WIDE;
 
-  /** Where a card lies when n are spread out: evenly around the middle, the outer ones tilted and a little lower. */
+  /**
+   * Where a card lies when n are spread out: evenly around the middle, the outer ones tilted and a little lower. With
+   * many cards they lie closer together, and the tilt and the drop stop growing past the third card out, so the deck
+   * stays a fan and doesn't curl.
+   */
   const spread = (count: number, i: number) => {
     const step = count > 1 ? Math.min(184, (size.w - 360) / (count - 1)) : 0;
     const k = i - (count - 1) / 2;
-    return { x: Math.round(k * step), y: Math.round(18 + Math.abs(k) * 8), r: k * 3 };
+    const out = Math.sign(k) * Math.min(Math.abs(k), 3);
+    return { x: Math.round(k * step), y: Math.round(18 + Math.abs(out) * 8), r: out * 3 };
   };
   const deckTop = Math.max(24, Math.round((size.h - CARD_H) / 2 - 10));
   /** Where the open sheet lies (from the deck's corner), how large, and how much room it needs. */
@@ -456,7 +462,7 @@ export function GoalsView({
     const won = extra?.won ?? (!!g && !!g.reachedAt && wash?.id !== g.id);
     return { id: g?.id ?? NEW, title: g?.title ?? "", description: g?.description ?? "", due: { due: g?.due ?? null, dueKind: g?.dueKind ?? null }, ai: ai && !!g?.ai, reachedAt: g?.reachedAt ?? null, weeks: p.weeks, inWeeks: p.inWeeks, todayKey, won, empty: !g };
   };
-  const hint = !goals.length && <p className="mx-auto max-w-[340px] text-center text-footnote text-balance text-ink-3">{tr("Up to three goals at a time. Each one moves by small steps you tick off in Tasks.")}</p>;
+  const hint = !goals.length && <p className="mx-auto max-w-[340px] text-center text-footnote text-balance text-ink-3">{tr("As many goals as you need. Each one moves by small steps you tick off in Tasks.")}</p>;
   const olderLink = earlier.length > 0 && (
     <button
       type="button"
@@ -529,7 +535,6 @@ export function GoalsView({
               <GoalTools
                 existing={!!pageGoal}
                 reached={!!pageGoal?.reachedAt}
-                canReopen={active.length < GOALS_ACTIVE_MAX}
                 onReach={() => {
                   if (!pageGoal) return;
                   keep(pageGoal);
@@ -561,7 +566,7 @@ export function GoalsView({
               />
             }
           >
-            <div className={`relative px-5 pt-5 pb-3 ${pageGoal?.reachedAt ? "gl-won bg-(--gl-paper)" : ""}`}>
+            <div className={`gl-top relative px-5 pt-5 pb-3${pageGoal?.reachedAt ? " gl-won" : ""}`}>
               <Face
                 {...faceOf({ key: page.key ?? NEW, goal: pageGoal })}
                 title={draft.title}
@@ -728,7 +733,6 @@ export function GoalsView({
                       <GoalTools
                         existing={!!sheetGoal}
                         reached={!!sheetGoal?.reachedAt}
-                        canReopen={active.length < GOALS_ACTIVE_MAX}
                         onReach={() => sheetGoal && reach(sheetGoal)}
                         onAskDelete={() => setFoot("delete")}
                         onClose={() => close(false)}

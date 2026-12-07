@@ -238,19 +238,25 @@ struct PressableStyle: ButtonStyle {
 }
 
 /// Quiet unless it matters (the web's SyncStatus): "Saving…" when a save takes a while, "Offline · 3 changes waiting"
-/// without a connection ("Offline · 3 waiting" where room is short). Nothing at all otherwise, so it takes no room.
+/// without a connection, and "3 changes waiting" while the server can't take them (they go out by themselves once it
+/// can); "3 waiting" where room is short. Tasks and goals together. Nothing at all otherwise, so it takes no room.
 struct SyncStatus: View {
     var short = false
     @Environment(TaskStore.self) private var store
+    @Environment(GoalStore.self) private var goals: GoalStore?
     @Environment(SyncState.self) private var sync: SyncState?
 
     var body: some View {
-        let waiting = store.pendingCount
-        if !store.isOnline {
+        let n = store.pendingCount + (goals?.pendingCount ?? 0)
+        let trouble = store.trouble ?? goals?.trouble
+        let waiting = short ? "\(n) waiting" : "\(Dates.plural(n, "change")) waiting"
+        if trouble == .offline {
             line {
                 Image(systemName: "icloud.slash").imageScale(.small)
-                Text(waiting > 0 ? "Offline · \(short ? "\(waiting)" : Dates.plural(waiting, "change")) waiting" : "Offline")
+                Text(n > 0 ? "Offline · \(waiting)" : "Offline")
             }
+        } else if trouble == .error, n > 0 {
+            line { Text(waiting) }
         } else if sync?.slow == true {
             line {
                 SavingDot()
@@ -296,15 +302,15 @@ private struct SavingDot: View {
     }
 }
 
-/// "Soon": a page that isn't open yet.
+/// "Soon": a page that isn't open yet (the web's `SoonTag`, a pill).
 struct SoonTag: View {
     var body: some View {
         Text("Soon")
             .font(.token(Tokens.Typography.caption2, weight: .medium))
             .foregroundStyle(.ink3)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 8)
             .frame(minHeight: 18)
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.line2, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(.line2, lineWidth: 1))
     }
 }
 
