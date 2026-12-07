@@ -218,8 +218,8 @@ struct MonthTaskRow: View {
         .padding(.vertical, large ? 14 : 11)
         .frame(minHeight: large ? 50 : 44)
         .background { TaskCardFace(done: task.done, picked: false, fill: large ? .surface : .elevated) }
+        .contentShape(.interaction, Rectangle())
         .cardShape()
-        .contentShape(Rectangle())
         .contextMenu { menu(actions) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("task.\(task.title)")

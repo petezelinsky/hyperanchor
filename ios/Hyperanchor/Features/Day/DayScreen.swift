@@ -13,7 +13,7 @@ struct DayScreen: View {
     @Environment(Toaster.self) private var toaster
     @Environment(AppModel.self) private var model
     @Environment(GoalStore.self) private var goals
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
 
     @State private var editor = ListEditor()
     /// "From earlier days" is open, and how many of them show.
@@ -32,7 +32,7 @@ struct DayScreen: View {
     private var today: DayKey { clock.today }
     private var day: DayKey { router.selected }
     private var actions: TaskActions { TaskActions(store: store, toaster: toaster, today: today) }
-    private var wide: Bool { sizeClass == .regular }
+    private var wide: Bool { !narrow }
 
     /// First visit: a short welcome instead of an empty list (no tasks anywhere yet).
     private var showsWelcome: Bool {

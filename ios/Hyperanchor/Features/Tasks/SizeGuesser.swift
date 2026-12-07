@@ -213,6 +213,8 @@ struct SizeGuessChip: View {
                 } label: {
                     label(size)
                 }
+                // XS to XXL top to bottom and the guess explained at the foot, also where it opens upward (the bar).
+                .menuOrder(.fixed)
                 .menuIndicator(.hidden)
                 .buttonStyle(.plain)
                 .accessibilityLabel(spoken(size))

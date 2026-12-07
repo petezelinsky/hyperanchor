@@ -335,8 +335,8 @@ private struct BandRow: View {
         .frame(minHeight: 50)
         .background { TaskCardFace(done: task.done, picked: selected || editing) }
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: selected || editing)
+        .contentShape(.interaction, Rectangle())
         .cardShape()
-        .contentShape(Rectangle())
         .onTapGesture { work.tap(task) }
         .contextMenu { menu }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {

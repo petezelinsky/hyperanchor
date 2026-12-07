@@ -24,28 +24,28 @@ final class TaskCardsTests: XCTestCase {
     func testThenTheGoalsNameShortensBeforeTheTitle() {
         // The title takes its 200; the name gets the 90 left.
         XCTAssertEqual(TaskLineLayout.widths(in: 300, title: 200, notes: 0, goal: 150), W(title: 200, notes: 0, goal: 90))
-        // Where less than its least would be left, the name keeps 72 and the title gives up the difference.
-        XCTAssertEqual(TaskLineLayout.widths(in: 300, title: 220, notes: 0, goal: 150), W(title: 218, notes: 0, goal: 72))
-        // A long title: the name is cut to its least (72) and the title takes the rest.
-        XCTAssertEqual(TaskLineLayout.widths(in: 300, title: 400, notes: 0, goal: 150), W(title: 218, notes: 0, goal: 72))
+        XCTAssertEqual(TaskLineLayout.widths(in: 300, title: 230, notes: 0, goal: 150), W(title: 230, notes: 0, goal: 60))
+        // Where less than its least (56) would be left, the name keeps 56 and the title gives up the difference.
+        XCTAssertEqual(TaskLineLayout.widths(in: 300, title: 240, notes: 0, goal: 150), W(title: 234, notes: 0, goal: 56))
+        XCTAssertEqual(TaskLineLayout.widths(in: 300, title: 400, notes: 0, goal: 150), W(title: 234, notes: 0, goal: 56))
         // A short name is never stretched.
         XCTAssertEqual(TaskLineLayout.widths(in: 300, title: 400, notes: 0, goal: 40), W(title: 250, notes: 0, goal: 40))
     }
 
     func testTheGoalsNameStepsAsideWhereTheTitleWouldBeLeftTooLittle() {
-        // 150 − 72 − 10 leaves the title 68, under its 96: the name goes, the title takes the line.
+        // 150 − 56 − 10 leaves the title 84, under its 96: the name goes, the title takes the line.
         XCTAssertEqual(TaskLineLayout.widths(in: 150, title: 300, notes: 0, goal: 120), W(title: 150, notes: 0, goal: 0))
         // A short title keeps the name even in a narrow line.
         XCTAssertEqual(TaskLineLayout.widths(in: 150, title: 60, notes: 0, goal: 120), W(title: 60, notes: 0, goal: 80))
     }
 
-    func testAPickedTaskWrapsBesideTheGoalsName() {
-        XCTAssertEqual(TaskLineLayout.wholeWidths(in: 300, goal: 0), W(title: 300, notes: 300, goal: 0))
-        // The name takes at most 40% of the line (never less than its least)…
-        XCTAssertEqual(TaskLineLayout.wholeWidths(in: 300, goal: 200), W(title: 170, notes: 170, goal: 120))
-        XCTAssertEqual(TaskLineLayout.wholeWidths(in: 300, goal: 60), W(title: 230, notes: 230, goal: 60))
-        // …and steps aside where the title would be left too little.
-        XCTAssertEqual(TaskLineLayout.wholeWidths(in: 160, goal: 100), W(title: 160, notes: 160, goal: 0))
+    func testAPickedTaskShowsTheGoalsNameWhole() {
+        XCTAssertEqual(TaskLineLayout.wholeWidths(in: 300, title: 100, goal: 0), W(title: 300, notes: 300, goal: 0))
+        // Beside the title where both fit on the line…
+        XCTAssertEqual(TaskLineLayout.wholeWidths(in: 300, title: 100, goal: 120), W(title: 170, notes: 300, goal: 120))
+        // …or else on a line of its own under it, the title taking the whole width.
+        XCTAssertEqual(TaskLineLayout.wholeWidths(in: 300, title: 250, goal: 120), W(title: 300, notes: 300, goal: 120, goalBelow: true))
+        XCTAssertEqual(TaskLineLayout.wholeWidths(in: 300, title: 250, goal: 400), W(title: 300, notes: 300, goal: 300, goalBelow: true))
     }
 
     // MARK: Words

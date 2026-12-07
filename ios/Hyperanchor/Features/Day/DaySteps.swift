@@ -14,12 +14,12 @@ struct DayStepRow: View {
     let dismiss: () -> Void
 
     @Environment(Router.self) private var router
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
 
     var body: some View {
-        let wide = sizeClass == .regular
+        let wide = !narrow
         Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 6) {
@@ -68,7 +68,7 @@ struct DayStepRow: View {
     }
 
     private var words: some View {
-        let wide = sizeClass == .regular
+        let wide = !narrow
         return VStack(alignment: .leading, spacing: 1) {
             Text(step.title)
                 .font(.token(Tokens.Typography.callout))
@@ -130,7 +130,7 @@ struct DayStepRow: View {
 
 /// "Add" on a step: the web's small plain button (the page's color, a hairline ring), answering in 44 points.
 private struct StepAddStyle: ButtonStyle {
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
@@ -140,7 +140,7 @@ private struct StepAddStyle: ButtonStyle {
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 10)
-            .frame(minHeight: sizeClass == .regular ? 28 : 32)
+            .frame(minHeight: narrow ? 32 : 28)
             .background(configuration.isPressed ? Color.surface3 : .surface, in: shape)
             .overlay { shape.strokeBorder(.line2, lineWidth: 1) }
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
@@ -152,14 +152,14 @@ private struct StepAddStyle: ButtonStyle {
 
 /// Under the steps: where they come from.
 struct DayStepsNote: View {
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
         Text("Suggested for goals with “Plan with AI” on. Add what fits your day.")
             .font(.token(Tokens.Typography.caption))
             .foregroundStyle(.ink3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, sizeClass == .regular ? 12 : 24)
+            .padding(.leading, narrow ? 24 : 12)
             .padding(.trailing, 16)
             .padding(.top, 8 - TaskCard.gap / 2)
             .padding(.bottom, 12)

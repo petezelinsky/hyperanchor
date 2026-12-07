@@ -9,11 +9,11 @@ struct DayNewTaskRow: View {
     let speaks: Bool
     let open: () -> Void
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
     @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
 
     var body: some View {
-        let wide = sizeClass == .regular
+        let wide = !narrow
         HStack(spacing: 8) {
             Button(action: open) {
                 HStack(spacing: 0) {
@@ -54,12 +54,12 @@ struct DayFoldRow: View {
     let identifier: String
     let toggle: () -> Void
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
 
     var body: some View {
-        let wide = sizeClass == .regular
+        let wide = !narrow
         Button(action: toggle) {
             HStack(spacing: 0) {
                 Image(systemName: "chevron.right")
@@ -101,7 +101,7 @@ struct DayLeftOpenNotice: View {
     let count: Int
     let move: () -> Void
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
         let words = Text("\(count) left open on this day")
@@ -119,7 +119,7 @@ struct DayLeftOpenNotice: View {
             }
         }
         .frame(minHeight: 32)
-        .padding(.horizontal, sizeClass == .regular ? 12 : 16)
+        .padding(.horizontal, narrow ? 16 : 12)
         .padding(.top, 8)
         .padding(.bottom, 4)
         .listRowInsets(EdgeInsets())
@@ -133,7 +133,7 @@ struct DayLeftOpenNotice: View {
 struct DayClearedLine: View {
     let words: String
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
     @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 48
 
     var body: some View {
@@ -141,7 +141,7 @@ struct DayClearedLine: View {
             .font(.token(Tokens.Typography.body))
             .foregroundStyle(.ink3)
             .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-            .padding(.leading, sizeClass == .regular ? 42 : 54)
+            .padding(.leading, narrow ? 54 : 42)
             .padding(.trailing, 16)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
@@ -154,11 +154,11 @@ struct DayEarlierHead: View {
     let count: Int
     let moveAll: () -> Void
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let wide = sizeClass == .regular
+        let wide = !narrow
         // Large text: the button gets a line of its own.
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
@@ -193,11 +193,11 @@ struct DayEarlierRow: View {
     let delete: () -> Void
     let setSize: (TaskSize) -> Void
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let wide = sizeClass == .regular
+        let wide = !narrow
         Group {
             if typeSize.isAccessibilitySize {
                 // Large text: the title gets the width, the buttons a line under it.
@@ -277,7 +277,7 @@ struct DayShowMore: View {
     let count: Int
     let more: () -> Void
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
         Button(action: more) {
@@ -290,7 +290,7 @@ struct DayShowMore: View {
         }
         .buttonStyle(PressableStyle())
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, sizeClass == .regular ? 12 : 24)
+        .padding(.leading, narrow ? 24 : 12)
         .padding(.top, 4)
         .padding(.bottom, 12)
         .listRowInsets(EdgeInsets())

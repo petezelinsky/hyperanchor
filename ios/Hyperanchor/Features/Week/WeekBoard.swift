@@ -278,8 +278,8 @@ private struct LaneCard: View {
         .overlay(alignment: .topTrailing) {
             if showsMenu { moreButton(selected: selected) }
         }
+        .contentShape(.interaction, Rectangle())
         .cardShape(radius: Tokens.Radius.sm)
-        .contentShape(Rectangle())
         .onTapGesture { work.tap(task) }
         .onHover { hovering = $0 }
         .contextMenu { menu }
