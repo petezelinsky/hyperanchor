@@ -10,7 +10,8 @@ import { motion } from "../motion";
 import { SpeakChip } from "../Toolbar";
 import { Accordion, Kbd, Menu, type Anchor, type MenuEntry } from "../ui";
 import { useDrag } from "../drag";
-import { COLS, TaskRow } from "./TaskRow";
+import { ComposerSize } from "./ComposerSize";
+import { TaskRow } from "./TaskRow";
 import type { Composer, Section, TableActions, TableState } from "./types";
 
 export type MenuState = { task: Task; anchor: Anchor; trigger?: HTMLElement } | null;
@@ -49,7 +50,7 @@ export const SORTS: { label: string; sort: Sort }[] = [
   { label: m("Name Z–A"), sort: { key: "title", dir: "desc" } },
 ];
 
-function ComposerRow({ composer, actions }: { composer: Composer; actions: TableActions }) {
+function ComposerRow({ composer, actions, sizing }: { composer: Composer; actions: TableActions; sizing: boolean }) {
   const titleRef = useRef<HTMLInputElement>(null);
   // The text lives here while it's typed, so a key press redraws this row and nothing else.
   const [title, setTitle] = useState("");
@@ -62,7 +63,13 @@ function ComposerRow({ composer, actions }: { composer: Composer; actions: Table
   }, [composer.nonce]);
 
   return (
-    <div ref={rowRef} role="row" data-editing="true" className={`relative ${COLS} min-h-[50px] items-center rounded-[10px] bg-surface shadow-[0_0_0_1px_var(--ink-4)] md:min-h-12`}>
+    // Lifted a little off the page while it's written; at its end, how big the task is (Claude's guess, or the pick).
+    <div
+      ref={rowRef}
+      role="row"
+      data-editing="true"
+      className="relative z-[2] grid min-h-[50px] grid-cols-[30px_minmax(0,1fr)_auto] items-center rounded-[10px] bg-surface pr-1.5 pl-3 shadow-[0_0_0_1px_var(--ink-4),var(--shadow-write)] md:min-h-12 md:pr-2"
+    >
       <div className="flex h-[50px] items-center md:h-12">
         <span className="size-[18px] rounded-[6px] border-[1.5px] border-check-ring bg-surface" />
       </div>
@@ -90,10 +97,19 @@ function ComposerRow({ composer, actions }: { composer: Composer; actions: Table
         enterKeyHint="done"
         className="m-0 block h-full w-full min-w-0 bg-transparent p-0 pr-2 text-[16px] leading-[22px] outline-none md:text-callout"
       />
-      <div className="flex h-[50px] items-center justify-end pr-1.5 md:h-12" data-tip={tr("Enter to add")}>
-        <span className="pointer-coarse:hidden">
-          <Kbd>↵</Kbd>
-        </span>
+      <div className="flex h-[50px] min-w-0 items-center justify-end gap-2 md:h-12">
+        <ComposerSize
+          title={title}
+          nonce={composer.nonce}
+          sizing={sizing}
+          actions={actions}
+          field={titleRef}
+          fallback={
+            <span className="pr-0.5 pointer-coarse:hidden" data-tip={tr("Enter to add")}>
+              <Kbd>↵</Kbd>
+            </span>
+          }
+        />
       </div>
     </div>
   );
@@ -260,7 +276,7 @@ export function TaskTable({
               {/* A new task starts at the top of its day, and lands there. */}
               {composing ? (
                 <div className={`px-3 md:px-0 ${grouped ? "pt-2" : "pt-1 pb-0.5"}`}>
-                  <ComposerRow composer={state.composer!} actions={actions} />
+                  <ComposerRow composer={state.composer!} actions={actions} sizing={state.sizing} />
                 </div>
               ) : placeholderRow ? (
                 <NewTaskRow onClick={() => actions.openComposer(s.date)} onSpeak={onSpeak} tools={s.tasks.length + (s.completed?.length ?? 0) > 1 ? tools : undefined} />

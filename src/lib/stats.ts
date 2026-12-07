@@ -30,13 +30,6 @@ export function statsRange(period: Period, offset: number, todayKey: string): [s
   return [ymd(periodBounds(period, offset - 1, todayKey).start), ymd(periodBounds(period, offset, todayKey).end)];
 }
 
-/** The days a day or a week is read against (the four weeks up to its end): what Detailed analytics also needs loaded. */
-export function contextRange(period: Period, offset: number, todayKey: string): [string, string] | null {
-  if (period !== "day" && period !== "week") return null;
-  const end = periodBounds(period, offset, todayKey).end;
-  return [ymd(addDays(end, -27)), ymd(end)];
-}
-
 export type DayStat = { key: string; date: Date; tasks: Task[]; done: number; total: number; elapsed: boolean; isToday: boolean };
 
 /** One entry per day of the period. Only elapsed days (up to and including today) count towards results. */

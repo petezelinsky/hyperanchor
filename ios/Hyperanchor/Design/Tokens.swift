@@ -171,6 +171,78 @@ enum Tokens {
     static let redInk = ThemeColor(light: RGBA(hex: 0xC62828), dark: RGBA(hex: 0xF87171))
     static let redSoft = ThemeColor(light: RGBA(hex: 0xFDEDED), dark: RGBA(hex: 0x351515))
 
+    // MARK: A goal reached: the material
+
+    /// A goal reached: the black material (in the dark theme everything turns over and it is the light one).
+    static let material = ThemeColor(light: RGBA(hex: 0x101010), dark: RGBA(hex: 0xE1E1E1))
+    /// The top of the material, where the light falls.
+    static let materialTop = ThemeColor(light: RGBA(hex: 0x1C1C1C), dark: RGBA(hex: 0xECECEC))
+    /// The foot of the material.
+    static let materialBottom = ThemeColor(light: RGBA(hex: 0x0B0B0B), dark: RGBA(hex: 0xD6D6D6))
+    /// A little light from the top right corner.
+    static let materialLight = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.32), dark: RGBA(hex: 0xFFFFFF, opacity: 0.95))
+    /// Text on the material.
+    static let materialInk = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x111111))
+    static let materialInk2 = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.74), dark: RGBA(hex: 0x000000, opacity: 0.66))
+    static let materialInk3 = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.5), dark: RGBA(hex: 0x000000, opacity: 0.42))
+    /// An empty week, a baseline on the material.
+    static let materialWell = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.2), dark: RGBA(hex: 0x000000, opacity: 0.16))
+    /// Hover on the material.
+    static let materialSoft = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.08), dark: RGBA(hex: 0x000000, opacity: 0.06))
+
+    // MARK: Analytics: the chart's bars and the rhythm's five steps of gray
+
+    /// A chart's bar: the part left open (what got done is ink).
+    static let chartOpen = ThemeColor(light: RGBA(hex: 0xCDCDCD), dark: RGBA(hex: 0x4B4B4B))
+    /// A chart's bar: the part still planned.
+    static let chartPlanned = ThemeColor(light: RGBA(hex: 0xECECEC), dark: RGBA(hex: 0x2A2A2A))
+    /// The rhythm, a square a day: nothing done.
+    static let rhythm0 = ThemeColor(light: RGBA(hex: 0xF0F0F0), dark: RGBA(hex: 0x232323))
+    /// 1 or 2 done.
+    static let rhythm1 = ThemeColor(light: RGBA(hex: 0xDADADA), dark: RGBA(hex: 0x3E3E3E))
+    /// 3 to 4 done.
+    static let rhythm2 = ThemeColor(light: RGBA(hex: 0xB3B3B3), dark: RGBA(hex: 0x6E6E6E))
+    /// 5 to 7 done.
+    static let rhythm3 = ThemeColor(light: RGBA(hex: 0x787878), dark: RGBA(hex: 0xABABAB))
+    /// 8 or more done.
+    static let rhythm4 = ThemeColor(light: RGBA(hex: 0x161616), dark: RGBA(hex: 0xF2F2F2))
+
+    // MARK: The Roadmap: the map's grays, its cards and the next step
+
+    /// The Roadmap: the road behind you.
+    static let mapPast = ThemeColor(light: RGBA(hex: 0xE2E2E2), dark: RGBA(hex: 0x313131))
+    /// A stretch behind you that is pointed at.
+    static let mapPastHover = ThemeColor(light: RGBA(hex: 0xCDCDCD), dark: RGBA(hex: 0x424242))
+    /// A stretch behind you that is open.
+    static let mapPastOn = ThemeColor(light: RGBA(hex: 0xB3B3B3), dark: RGBA(hex: 0x575757))
+    /// The strands of the goals that step back.
+    static let mapDim = ThemeColor(light: RGBA(hex: 0xE2E2E2), dark: RGBA(hex: 0x2C2C2C))
+    /// A strand that steps back, pointed at.
+    static let mapDimHover = ThemeColor(light: RGBA(hex: 0xC2C2C2), dark: RGBA(hex: 0x575757))
+    /// The ruler's ticks.
+    static let mapTick = ThemeColor(light: RGBA(hex: 0xCFCFCF), dark: RGBA(hex: 0x404040))
+    /// The soft ground under what the pointer is on.
+    static let mapHalo = ThemeColor(light: RGBA(hex: 0x171717, opacity: 0.055), dark: RGBA(hex: 0xEDEDED, opacity: 0.08))
+    /// The soft ground under what is open.
+    static let mapSelect = ThemeColor(light: RGBA(hex: 0x171717, opacity: 0.09), dark: RGBA(hex: 0xEDEDED, opacity: 0.14))
+    /// The cards over the map: what the pointer is on, the panel.
+    static let mapCard = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x1C1C1C))
+    /// Lines on those cards.
+    static let mapLine = ThemeColor(light: RGBA(hex: 0xEDEDED), dark: RGBA(hex: 0x303030))
+    /// The next step, over the map: the app's black in both themes, at its top.
+    static let bannerTop = ThemeColor(light: RGBA(hex: 0x1B1B1B), dark: RGBA(hex: 0x2A2A2A))
+    /// The next step: its foot.
+    static let bannerBottom = ThemeColor(light: RGBA(hex: 0x0D0D0D), dark: RGBA(hex: 0x1D1D1D))
+    /// The next step: a little light from the top right corner.
+    static let bannerLight = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.32), dark: RGBA(hex: 0xFFFFFF, opacity: 0.26))
+    /// The next step: a hairline round it, in the dark.
+    static let bannerEdge = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0), dark: RGBA(hex: 0xFFFFFF, opacity: 0.09))
+    /// Text on the next step.
+    static let bannerInk = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0xFFFFFF))
+    static let bannerInk2 = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.64), dark: RGBA(hex: 0xFFFFFF, opacity: 0.64))
+    /// The box that ticks the step.
+    static let bannerRing = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.62), dark: RGBA(hex: 0xFFFFFF, opacity: 0.62))
+
     // MARK: Radii (points)
 
     /// Four steps and a circle (rounded-full). A box inside a rounded box takes the outer radius minus the padding between them.
@@ -281,6 +353,54 @@ enum Tokens {
             ],
             dark: [
                 ShadowLayer(x: 0, y: 32, blur: 64, spread: -20, color: RGBA(hex: 0x000000, opacity: 0.85)),
+            ]
+        )
+        static let material = ThemeShadow(
+            light: [
+                ShadowLayer(x: 0, y: 0, blur: 0, spread: 1, color: RGBA(hex: 0x000000, opacity: 0.05)),
+                ShadowLayer(x: 0, y: 26, blur: 50, spread: -18, color: RGBA(hex: 0x000000, opacity: 0.5)),
+                ShadowLayer(x: 0, y: 8, blur: 18, spread: -10, color: RGBA(hex: 0x000000, opacity: 0.3)),
+            ],
+            dark: [
+                ShadowLayer(x: 0, y: 26, blur: 50, spread: -18, color: RGBA(hex: 0x000000, opacity: 0.8)),
+            ]
+        )
+        static let write = ThemeShadow(
+            light: [
+                ShadowLayer(x: 0, y: 8, blur: 22, spread: -12, color: RGBA(hex: 0x000000, opacity: 0.22)),
+            ],
+            dark: [
+                ShadowLayer(x: 0, y: 8, blur: 22, spread: -12, color: RGBA(hex: 0x000000, opacity: 0.7)),
+            ]
+        )
+        static let map = ThemeShadow(
+            light: [
+                ShadowLayer(x: 0, y: 1, blur: 2, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.05)),
+                ShadowLayer(x: 0, y: 10, blur: 28, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.1)),
+            ],
+            dark: [
+                ShadowLayer(x: 0, y: 1, blur: 2, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.5)),
+                ShadowLayer(x: 0, y: 10, blur: 28, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.55)),
+            ]
+        )
+        static let mapSmall = ThemeShadow(
+            light: [
+                ShadowLayer(x: 0, y: 1, blur: 2, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.04)),
+                ShadowLayer(x: 0, y: 4, blur: 14, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.06)),
+            ],
+            dark: [
+                ShadowLayer(x: 0, y: 1, blur: 2, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.45)),
+                ShadowLayer(x: 0, y: 4, blur: 14, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.4)),
+            ]
+        )
+        static let pin = ThemeShadow(
+            light: [
+                ShadowLayer(x: 0, y: 0, blur: 0, spread: 1, color: RGBA(hex: 0x000000, opacity: 0.06)),
+                ShadowLayer(x: 0, y: 3, blur: 10, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.24)),
+            ],
+            dark: [
+                ShadowLayer(x: 0, y: 0, blur: 0, spread: 1, color: RGBA(hex: 0x000000, opacity: 0.06)),
+                ShadowLayer(x: 0, y: 3, blur: 10, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.24)),
             ]
         )
     }

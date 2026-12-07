@@ -6,7 +6,8 @@ import { tr } from "@/lib/i18n";
 import { useLang } from "../lang";
 import { AutoTextarea } from "../AutoTextarea";
 import { useDrag } from "../drag";
-import { ArrowRightIcon, CheckIcon, EllipsisIcon, GoalIcon } from "../icons";
+import { ArrowRightIcon, CheckIcon, EllipsisIcon } from "../icons";
+import { SizeButton } from "../SizeTag";
 import { Checkbox, IconButton } from "../ui";
 import type { Field, TableActions } from "./types";
 
@@ -170,7 +171,7 @@ export const TaskRow = memo(function TaskRow({
   variant?: "row" | "card";
   /** The date a left swipe moves the task to. */
   tomorrow: string;
-  /** The name of the goal the task is a step of (lists show it at the end of the row; it leads to the goal). */
+  /** The name of the goal the task is a step of (shown at the end of the row, a word in gray; it leads to the goal). */
   goal?: string;
   actions: TableActions;
   onMenu: (task: Task, anchor: DOMRect | { x: number; y: number }, trigger?: HTMLElement) => void;
@@ -256,6 +257,37 @@ export const TaskRow = memo(function TaskRow({
       <EllipsisIcon size={card ? 14 : 16} />
     </IconButton>
   );
+  // At the end of a task: the goal it leads to, a word in gray, and its size. A task nobody has sized yet shows its
+  // (empty) tag only under the pointer, or once picked, so a list without sizes stays quiet.
+  const sized = task.size !== null && task.size !== undefined;
+  const goalLink = (cls: string) =>
+    goal &&
+    task.goalId && (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          actions.openGoal(task.goalId!);
+        }}
+        aria-label={tr("Goal: {title}", { title: goal })}
+        data-tip={tr("Goal: {title}", { title: goal })}
+        className={`tap relative min-w-0 truncate text-left text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink ${cls}`}
+      >
+        {goal}
+      </button>
+    );
+  // Cards and wide lists show it beside the size; on a phone it goes under the title, which keeps the room it needs.
+  const goalWord = goalLink(card ? "text-caption" : "max-w-[190px] text-footnote max-md:hidden");
+  const sizeButton = (
+    <SizeButton
+      size={task.size}
+      by={task.sizeBy}
+      done={task.done}
+      onPick={(size) => actions.size(task, size)}
+      className={`-mr-1 ${sized || selected || active ? "" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden"}`}
+    />
+  );
+
   const common = {
     role: "row",
     "aria-selected": selected,
@@ -291,6 +323,12 @@ export const TaskRow = memo(function TaskRow({
             {title}
           </div>
         </div>
+        {!compact && !editing && (sized || goalWord) && (
+          <div role="gridcell" className="mt-1 -mb-0.5 flex h-[22px] items-center justify-between gap-2 pl-6">
+            <span className="flex min-w-0">{goalWord}</span>
+            {sizeButton}
+          </div>
+        )}
         <div role="gridcell" className="absolute top-1 right-1 flex">
           {/* Under the pointer the title fades out before the ⋯, rather than running under it. */}
           <span
@@ -331,23 +369,16 @@ export const TaskRow = memo(function TaskRow({
         <div role="gridcell" className="col-start-1 row-start-1 flex h-[50px] items-center md:h-12">
           {checkbox}
         </div>
-        <div role="gridcell" className="col-start-2 row-start-1 flex min-w-0 items-start gap-2.5 py-[14px] pr-2 md:py-[13px]">
-          <div className="min-w-0 flex-1">{title}</div>
-          {goal && !editing && task.goalId && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                actions.openGoal(task.goalId!);
-              }}
-              aria-label={tr("Goal: {title}", { title: goal })}
-              data-tip={tr("Goal: {title}", { title: goal })}
-              className="tap relative flex h-[22px] flex-none items-center gap-1 text-caption text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink md:max-w-[190px]"
-            >
-              <GoalIcon size={12} className="flex-none" />
-              {/* Phones keep the row for the task's own words: the mark alone says it is a step of a goal. */}
-              <span className="truncate max-md:hidden">{goal}</span>
-            </button>
+        <div role="gridcell" className="col-start-2 row-start-1 flex min-w-0 items-start gap-3 py-[14px] pr-2 md:py-[13px]">
+          <div className="min-w-0 flex-1">
+            {title}
+            {!editing && goal && <div className="mt-0.5 flex md:hidden">{goalLink("text-footnote")}</div>}
+          </div>
+          {!editing && (
+            <span className="flex h-[22px] flex-none items-center gap-3.5">
+              {goalWord}
+              {sizeButton}
+            </span>
           )}
         </div>
         <div role="gridcell" className="col-start-3 row-start-1 flex h-[50px] items-center justify-end md:h-12">

@@ -8,12 +8,13 @@ import { useDrag } from "../drag";
 import { PlusIcon } from "../icons";
 import { motion } from "../motion";
 import { Menu } from "../ui";
+import { ComposerSize } from "./ComposerSize";
 import { taskMenu, type MenuState } from "./TaskTable";
 import { TaskRow } from "./TaskRow";
 import type { Composer, Section, TableActions, TableState } from "./types";
 
 /** A one-line composer at the bottom of a column: Enter adds and stays open, Esc closes. */
-function ComposerCard({ composer, actions }: { composer: Composer; actions: TableActions }) {
+function ComposerCard({ composer, actions, sizing }: { composer: Composer; actions: TableActions; sizing: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   // The text lives here while it's typed, so a key press redraws this card and nothing else.
   const [title, setTitle] = useState("");
@@ -51,6 +52,12 @@ function ComposerCard({ composer, actions }: { composer: Composer; actions: Tabl
         maxLength={500}
         className="block w-full resize-none bg-transparent text-footnote text-ink outline-none"
       />
+      {/* The size, where a card shows it: bottom right. A dash holds its place while Claude guesses. */}
+      {sizing && (
+        <div className="-mt-0.5 -mr-1 -mb-0.5 flex h-[22px] items-center justify-end">
+          <ComposerSize title={title} nonce={composer.nonce} sizing={sizing} actions={actions} field={ref} compact />
+        </div>
+      )}
     </div>
   );
 }
@@ -74,11 +81,13 @@ export function WeekBoard({ sections, state, actions }: { sections: Section[]; s
     root.current?.querySelector(`[data-task-row="${state.selectedId}"]`)?.scrollIntoView({ block: "nearest" });
   }, [state.selectedId]);
 
+  const goalTitles = new Map(state.goals.map((g) => [g.id, g.title]));
   const card = (t: Task, list: string) => (
     <TaskRow
       key={t.id}
       variant="card"
       task={t}
+      goal={t.goalId ? goalTitles.get(t.goalId) : undefined}
       selected={state.selectedId === t.id}
       active={menu?.task.id === t.id}
       editingField={state.editing?.id === t.id ? state.editing.field : null}
@@ -157,7 +166,7 @@ export function WeekBoard({ sections, state, actions }: { sections: Section[]; s
               </div>
             </div>
             <div data-list="open" className="flex flex-col gap-1.5">
-              {composing && <ComposerCard composer={state.composer!} actions={actions} />}
+              {composing && <ComposerCard composer={state.composer!} actions={actions} sizing={state.sizing} />}
               {s.tasks.map((t) => card(t, "open"))}
             </div>
             {done.length > 0 && (

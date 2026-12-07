@@ -9,7 +9,7 @@ import { LANGS, setLang, tr } from "@/lib/i18n";
 import { Avatar } from "./Avatar";
 import { ArrowLeftIcon, ChevronDown, ChevronRight, DownloadIcon, XIcon } from "./icons";
 import { useLang } from "./lang";
-import { applyTheme, readSounds, readTheme, saveSounds, type Theme } from "./prefs";
+import { applyTheme, readSizeGuesses, readSounds, readTheme, saveSizeGuesses, saveSounds, type Theme } from "./prefs";
 import { THEMES } from "./ThemeSwitch";
 import { Button, buttonClass, IconButton, Kbd, Menu, Modal, SegmentedControl, type MenuEntry } from "./ui";
 import { canListen, guessLanguage, languageName, readLanguageChoice, saveLanguageChoice, spokenLanguages } from "./voice/dictation";
@@ -35,6 +35,7 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
         ["← →", tr("Previous / next")],
         ["D W M", tr("Day, week, month")],
         ["G", tr("Goals")],
+        ["R", tr("Roadmap")],
         ["A", tr("Analytics")],
         ["[", tr("Show or hide the sidebar")],
         [`${mac ? "⌘" : "Ctrl"} Z`, tr("Undo the last action")],
@@ -107,6 +108,7 @@ export function SettingsSheet({
   const [page, setPage] = useState<Page>(tab === "shortcuts" ? "shortcuts" : "settings");
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [sounds, setSounds] = useState(readSounds);
+  const [sizeGuesses, setSizeGuesses] = useState(readSizeGuesses);
   const [language, setLanguage] = useState(readLanguageChoice);
   const lang = useLang();
   const guessed = languageName(guessLanguage(sample));
@@ -163,6 +165,24 @@ export function SettingsSheet({
                 className="min-w-[176px]"
               />
             </Row>
+            {/* Only where Claude can guess: the server has a key. */}
+            {voice && (
+              <Row title={tr("Size guesses")} hint={tr("Claude guesses how big tasks are from their titles. Your pick always wins.")}>
+                <SegmentedControl
+                  label={tr("Size guesses")}
+                  value={sizeGuesses ? "on" : "off"}
+                  options={[
+                    { value: "on", label: tr("On") },
+                    { value: "off", label: tr("Off") },
+                  ]}
+                  onChange={(v) => {
+                    saveSizeGuesses(v === "on");
+                    setSizeGuesses(v === "on");
+                  }}
+                  className="min-w-[176px]"
+                />
+              </Row>
+            )}
             <Row title={tr("Sounds")} hint={tr("A soft chime when the focus timer is up.")} last>
               <SegmentedControl
                 label={tr("Sounds")}
