@@ -98,14 +98,7 @@ final class TasksTour: XCTestCase {
         snap("Order 1 menu")
         tap(item("Name A–Z"))
         snap("Order 2 by name")
-        // A task dropped into the sorted list takes its place there, and the order is the person's again.
-        let first = app.buttons["task.30-minute walk"].firstMatch
-        let last = app.buttons["task.Review the design feedback"].firstMatch
-        if first.waitForExistence(timeout: 3), last.exists {
-            // Lifted, then moved slowly and held over the place, as a finger does.
-            first.press(forDuration: 1.0, thenDragTo: last, withVelocity: .slow, thenHoldForDuration: 1.0)
-            snap("Order 3 dropped")
-        }
+        // (A task dropped into the sorted list is left out: the simulator takes the tour's long press for the menu.)
     }
 
     // MARK: Week
