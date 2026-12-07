@@ -208,9 +208,9 @@ Goals, Roadmap и Analytics (`PageContent` в `App/MainView.swift`); они ри
 
 Как `src/components/roadmap/` на сайте (`Features/Roadmap/`; мир, сцена, камера, панель и слова —
 `Model/RoadmapWorld.swift`, `RoadmapScene.swift`, `RoadmapCamera.swift`, `RoadmapPanel.swift`, `RoadmapWords.swift`,
-порт `world.ts`, `draw.ts`, `engine.ts` и `words.ts`). Ожидаемые значения в тестах `Roadmap*Tests` получены прогоном
-кода сайта в node на тех же данных; `scripts/ios-fixtures.mjs` их пока не пишет, так что после правок карты на сайте
-их пересчитывают вручную.
+порт `world.ts`, `draw.ts`, `engine.ts` и `words.ts`). Ожидаемые значения в тестах `Roadmap*Tests` пишет `node
+scripts/ios-fixtures.mjs`: он прогоняет код карты сайта на данных из `HyperanchorTests/Fixtures/web-roadmap.json` и
+кладёт в тот же файл, что сайт о них говорит, где что ставит и что рисует. После правок карты на сайте его перезапускают.
 
 - **Дорога** — один Canvas: «вы» с ореолом, к каждой цели нить с кольцом, именем и сроком, пройденный путь шириной в
   усилие, достигнутые цели дисками, линейка месяцев, недель или дней с «Today». Геометрия строится один раз на
@@ -419,11 +419,15 @@ scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (
 
 **Паритет с вебом.** Даты, сортировка, размеры, цели, Roadmap и числа Analytics — порт кода веба. `node
 scripts/ios-fixtures.mjs` прогоняет настоящий TypeScript веба на сгенерированных задачах и пишет эталоны в
-`HyperanchorTests/Fixtures/`: `web-fixtures.json` (даты, сортировка, прежняя аналитика — `WebParityTests`) и
-`web-analytics.json` (каждая страница Analytics по `src/components/analytics/numbers.ts` — `AnalyticsPageTests`);
-тесты требуют точного совпадения (включая округление JavaScript). Эталоны Roadmap (`Roadmap*Tests`) этот скрипт пока не
-пишет: они в самих тестах, посчитанные кодом сайта в node на тех же данных. Цвета, радиусы и тени — из `design/tokens.json`
-(`npm run tokens`).
+`HyperanchorTests/Fixtures/`: `web-fixtures.json` (даты, сортировка, прежняя аналитика — `WebParityTests`),
+`web-analytics.json` (каждая страница Analytics по `src/components/analytics/numbers.ts` — `AnalyticsPageTests`) и
+`web-roadmap.json` (задачи, цели и шаги четырёх дорог и что из них делают `world.ts`, `words.ts`, `draw.ts` и
+`engine.ts`: дорога, дни, панели, слова, ходы камеры, кадры холста, куда попадает указатель — `Roadmap*Tests`). Код сайта
+импортируется как есть (TypeScript из `src/` node читает через `scripts/web-modules.mjs`), часовой пояс — Europe/Warsaw,
+так что файлы одинаковы на любой машине. Тесты требуют точного совпадения (включая округление JavaScript); точки и
+масштабы карты — с допуском в тысячные. Только в Swift остаются палец, который дотягивается дальше указателя (на сайте
+пальца нет), и обрезка слов по месту (`fit` у сайта внутренний; его итог виден в словах кадров). Цвета, радиусы и
+тени — из `design/tokens.json` (`npm run tokens`).
 
 **UI-тесты** находят элементы по идентификаторам: шапка — `viewSwitch`, `periodSwitch`, `zoomSwitch`, `bar.title`,
 `bar.back`, `bar.count`, `syncStatus`, `menu`, `account`; страницы в сайдбаре и боковой панели — `page.tasks`,

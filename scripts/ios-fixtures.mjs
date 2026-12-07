@@ -1,31 +1,27 @@
 // Runs the web's date, sorting and analytics code (src/lib/*.ts) on a fixed set of tasks and writes the
-// results to ios/HyperanchorTests/Fixtures/web-fixtures.json; and the Analytics page's numbers
-// (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json. The iOS unit tests check that
-// the Swift ports produce exactly the same numbers and labels. Re-run after changing src/lib/dates.ts, tasks.ts,
-// stats.ts or sizes.ts, or the page's numbers.ts:
+// results to ios/HyperanchorTests/Fixtures/web-fixtures.json; the Analytics page's numbers
+// (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json; and the Roadmap
+// (src/components/roadmap/world.ts, words.ts, draw.ts, engine.ts) on the tasks and goals in ios-fixtures-roadmap.mjs to
+// web-roadmap.json. The iOS unit tests check that the Swift ports produce exactly the same numbers, labels and
+// drawings. Re-run after changing src/lib/dates.ts, tasks.ts, stats.ts or sizes.ts, the page's numbers.ts or the
+// Roadmap's code:
 //   node scripts/ios-fixtures.mjs
 
-import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import ts from "typescript";
+import { register } from "node:module";
+import { writeFile, mkdir } from "node:fs/promises";
 
 const root = new URL("../", import.meta.url);
 const OUT = new URL("ios/HyperanchorTests/Fixtures/web-fixtures.json", root);
 
-// Transpile the TypeScript modules to plain ES modules in a temp folder.
-const dir = await mkdtemp(join(tmpdir(), "hyperanchor-fixtures-"));
-for (const path of ["src/lib/dates.ts", "src/lib/stats.ts", "src/lib/tasks.ts", "src/lib/sizes.ts", "src/components/analytics/numbers.ts"]) {
-  const src = await readFile(new URL(path, root), "utf8");
-  const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const name = path.split("/").pop().replace(/\.ts$/, "");
-  await writeFile(join(dir, `${name}.mjs`), js.replace(/from "(?:\.|@\/lib)\/(\w+)"/g, 'from "./$1.mjs"'));
-}
-const dates = await import(join(dir, "dates.mjs"));
-const stats = await import(join(dir, "stats.mjs"));
-const tasksLib = await import(join(dir, "tasks.mjs"));
-const pageNumbers = await import(join(dir, "numbers.mjs"));
-await rm(dir, { recursive: true });
+// The web reads dates in the local time zone (a goal reached late in the evening counts for that day where you are):
+// one zone for every run keeps the files the same on any machine.
+process.env.TZ = "Europe/Warsaw";
+// Node can't load the web's TypeScript as it is: web-modules.mjs turns each module into plain JS as it is imported.
+register("./web-modules.mjs", import.meta.url);
+const dates = await import("../src/lib/dates.ts");
+const stats = await import("../src/lib/stats.ts");
+const tasksLib = await import("../src/lib/tasks.ts");
+const pageNumbers = await import("../src/components/analytics/numbers.ts");
 
 const { addDays, parseYmd, ymd } = dates;
 
@@ -291,4 +287,13 @@ console.log(`Wrote ${OUT.pathname}: ${tasks.length} tasks, ${scenarios.length} s
   const ANALYTICS = new URL("ios/HyperanchorTests/Fixtures/web-analytics.json", root);
   await writeFile(ANALYTICS, JSON.stringify({ tasks: rows, pages, scale }));
   console.log(`Wrote ${ANALYTICS.pathname}: ${rows.length} tasks, ${pages.length} pages`);
+}
+
+// ── The Roadmap (src/components/roadmap/*.ts): its data, and what the web says, places and draws, see ios-fixtures-roadmap.mjs ──
+{
+  const { roadmapFixture, pretty } = await import("./ios-fixtures-roadmap.mjs");
+  const fixture = roadmapFixture();
+  const ROADMAP = new URL("ios/HyperanchorTests/Fixtures/web-roadmap.json", root);
+  await writeFile(ROADMAP, pretty(fixture) + "\n");
+  console.log(`Wrote ${ROADMAP.pathname}: ${fixture.roads.length} roads, ${fixture.panels.length} panels, ${fixture.scenes.length} frames`);
 }
