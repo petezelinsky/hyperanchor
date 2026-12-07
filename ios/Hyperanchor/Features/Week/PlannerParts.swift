@@ -253,8 +253,8 @@ struct PlusTile: View {
     }
 }
 
-/// "+" in a day's header: a 24-point tile with an edge, answering in a 44-point square. On iPhone, where it picks the
-/// day the bar at the bottom writes to, the picked day's tile is filled.
+/// "+" in a day's head: a quiet plus in a 24-point square (the web's), answering in a 44-point one. On iPhone, where it
+/// picks the day the bar at the bottom writes to, the picked day's is a filled tile.
 struct DayPlusButton: View {
     let label: String
     /// The day new tasks go to (iPhone's Week).
@@ -267,11 +267,12 @@ struct DayPlusButton: View {
         let tile = RoundedRectangle(cornerRadius: 7, style: .continuous)
         Button(action: action) {
             Image(systemName: Icon.plus)
-                .font(.system(size: 11, weight: chosen ? .semibold : .medium))
-                .foregroundStyle(chosen ? Color.onPrimary : .ink2)
+                .font(.system(size: 12, weight: chosen ? .semibold : .regular))
+                .foregroundStyle(chosen ? Color.onPrimary : .ink3)
                 .frame(width: 24, height: 24)
-                .background(chosen ? Color.primaryFill : .surface, in: tile)
-                .overlay(tile.strokeBorder(chosen ? Color.primaryFill : .line2, lineWidth: 1))
+                .background { if chosen { tile.fill(.primaryFill) } }
+                .contentShape(.hoverEffect, tile)
+                .hoverEffect(.highlight)
                 .padding(10)
                 .contentShape(Rectangle())
         }

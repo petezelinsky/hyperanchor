@@ -2,10 +2,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The week as seven lanes that run the height of the screen, split by hairlines; today's lane is shaded (`WeekBoard` on
-/// the web). Each day: its name and how much is done, its date (today's on a filled tile) with + beside it (not on days
-/// gone by), a thin line that fills as tasks get done, then what's left as small cards, and what's finished below as
-/// quiet ones. A new task starts at the top of its day. A task can be dragged to another day, or to another place in its
-/// own.
+/// the web). Each day's head is centred: its name over its date (today's on a soft ring of the accent, nothing heavier),
+/// how much is done on the left and + on the right (not on days gone by), and a thin line under it that fills as tasks
+/// get done. Then what's left as small cards, and what's finished below as quiet ones. A new task starts at the top of
+/// its day. A task can be dragged to another day, or to another place in its own.
 struct WeekBoard: View {
     /// Narrower than this the lanes get too tight for titles (112 points each), and the week becomes a list of days.
     static let minimumWidth: CGFloat = 7 * 112
@@ -129,63 +129,72 @@ private struct Leaving: ViewModifier {
     }
 }
 
-/// A lane's head: "Mon" and "2 of 4"; the date, today's on a filled tile, with + for today and the days ahead; a hairline
-/// that fills as the day's tasks get done.
+/// A lane's head (the web's): how much is done on the left ("2/4"), the day's name over its date in the middle — today's
+/// in the accent, on a soft ring of it — and + on the right for today and the days ahead; under it a thin line that
+/// fills as the day's tasks get done (today's in the accent).
 private struct LaneHeader: View {
     let day: WeekDay
     let today: DayKey
     let add: () -> Void
 
+    @Environment(\.palette) private var palette
+
     var body: some View {
         let isToday = day.day == today
         let past = day.day < today
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
+            // Three columns, as the web's grid: the sides share what the middle leaves, so the day stays centred and a
+            // long count is cut short rather than running under the date.
             HStack(spacing: 4) {
-                Text(Dates.dayShort(day.day))
-                    .font(.token(Tokens.Typography.footnote, weight: .medium))
-                    .foregroundStyle(isToday ? .ink : .ink3)
-                Spacer(minLength: 4)
-                if day.total > 0 {
-                    Text(verbatim: "\(day.finished) of \(day.total)")
-                        .font(.token(Tokens.Typography.caption))
+                Text(verbatim: day.total > 0 ? "\(day.finished)/\(day.total)" : "")
+                    .font(.token(Tokens.Typography.caption))
+                    .monospacedDigit()
+                    .foregroundStyle(.ink3)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+                    .padding(.leading, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(true)
+                // VoiceOver reads the day as one line ("Monday, November 9: 2 of 4 done"); + stays a button of its own.
+                VStack(spacing: 2) {
+                    Text(Dates.dayShort(day.day))
+                        .font(.token(Tokens.Typography.caption, weight: .medium))
+                        .foregroundStyle(isToday ? palette.accentInk : .ink3)
+                    Text(verbatim: "\(day.day.day)")
+                        .font(.system(size: 19, weight: isToday ? .semibold : .medium))
+                        .tracking(-0.38)
                         .monospacedDigit()
-                        .foregroundStyle(.ink3)
-                        .contentTransition(.numericText())
+                        .foregroundStyle(isToday ? palette.accentInk : past ? .ink3 : .ink)
+                        .frame(width: 32, height: 32)
+                        .background {
+                            if isToday {
+                                Circle().fill(palette.accentSoft)
+                                    .overlay(Circle().strokeBorder(palette.accentTrack, lineWidth: 1))
+                            }
+                        }
                 }
-            }
-            .lineLimit(1)
-            .frame(minHeight: 18)
-            Text(verbatim: "\(day.day.day)")
-                .font(.token(Tokens.Typography.title2, weight: .semibold))
-                .tracking(-0.4)
-                .monospacedDigit()
-                .foregroundStyle(isToday ? Color.onPrimary : past ? .ink3 : .ink)
-                .padding(.horizontal, isToday ? 6 : 0)
-                .frame(minWidth: isToday ? 30 : nil, minHeight: 30)
-                .background {
-                    if isToday {
-                        RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).fill(.primaryFill)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Self.summary(day))
+                .accessibilityAddTraits(.isHeader)
+                // A container even on a day gone by (no +), so the day stays in the middle.
+                HStack(spacing: 0) {
+                    if !past {
+                        DayPlusButton(label: "New task on \(Dates.long(day.day))", action: add)
                     }
                 }
-                .padding(.leading, isToday ? -2 : 0)
-                .padding(.top, 6)
-            DayProgressLine(fraction: day.total > 0 ? Double(day.finished) / Double(day.total) : 0)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // VoiceOver reads the day as one line ("Monday, November 9: 2 of 4 done"); + stays a button of its own.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.summary(day))
-        .accessibilityAddTraits(.isHeader)
-        .overlay(alignment: .topTrailing) {
-            if !past {
-                DayPlusButton(label: "New task on \(Dates.long(day.day))", action: add)
-                    .padding(.top, 27)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            DayProgressLine(fraction: day.total > 0 ? Double(day.finished) / Double(day.total) : 0,
+                            tint: isToday ? palette.accent : .ink3)
+                .padding(.horizontal, 4)
+                .padding(.top, 12)
+                .padding(.bottom, 10)
         }
-        .padding(.horizontal, 6)
-        .padding(.top, 16)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 2)
+        .padding(.top, 14)
     }
 
     static func summary(_ day: WeekDay) -> String {
@@ -197,14 +206,16 @@ private struct LaneHeader: View {
 /// A day's progress: a thin line that fills as its tasks get done.
 struct DayProgressLine: View {
     let fraction: Double
+    /// The fill: the accent for today, a quiet gray for other days (the web's).
+    var tint: Color = .ink3
 
     var body: some View {
         Capsule()
-            .fill(.line2)
+            .fill(.line)
             .frame(height: 2)
             .overlay(alignment: .leading) {
                 Capsule()
-                    .fill(.ink)
+                    .fill(tint)
                     .scaleEffect(x: max(0, min(1, fraction)), y: 1, anchor: .leading)
                     .animation(Motion.out(Tokens.Motion.data), value: fraction)
             }
