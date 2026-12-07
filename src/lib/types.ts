@@ -54,6 +54,20 @@ export type GoalStep = {
   state: "new" | "added" | "dismissed";
 };
 
+/**
+ * A hard part on the way to a goal that Claude sees coming (the Roadmap shows it on the line): the day it is likely to
+ * start, what it is, why it comes then, and one thing to do about it, worded as a task.
+ */
+export type Obstacle = {
+  id: string;
+  goalId: string;
+  /** YYYY-MM-DD. */
+  day: string;
+  title: string;
+  why: string;
+  step: string;
+};
+
 /** A task understood from what was said or typed: shown for review, and saved only when the person adds it. */
 export type TaskDraft = Pick<Task, "title" | "description" | "date">;
 

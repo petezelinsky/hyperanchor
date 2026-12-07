@@ -41,6 +41,7 @@ export async function DELETE(req: NextRequest) {
     await tx`delete from ai_usage where user_id = ${userId}`;
     await tx`delete from ai_summaries where user_id = ${userId}`;
     await tx`delete from goal_steps where user_id = ${userId}`;
+    await tx`delete from goal_obstacles where user_id = ${userId}`;
     await tx`delete from goals where user_id = ${userId}`;
     // Every session and app token signed in until now stops working, on every device.
     await revokeAll(tx, userId);

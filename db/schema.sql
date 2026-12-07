@@ -60,6 +60,10 @@ alter table ai_usage add column if not exists output_tokens bigint not null defa
 alter table ai_usage add column if not exists sized integer not null default 0;
 alter table ai_usage add column if not exists sized_tokens bigint not null default 0;
 
+-- So are Claude's looks ahead at goals for obstacles (the Roadmap): how many goals it looked at, and the tokens.
+alter table ai_usage add column if not exists looked integer not null default 0;
+alter table ai_usage add column if not exists looked_tokens bigint not null default 0;
+
 -- AI summaries (Analytics): what was written about a period, so it can be read again on any device and kept as history,
 -- and how many of the period's tasks were done when it was written: the next one for the same period waits until that
 -- many more are done. Deleting one empties it (summary null) but keeps that count, so deleting never gets round the wait.
@@ -142,3 +146,25 @@ create table if not exists goal_steps (
 create index if not exists goal_steps_user_idx on goal_steps (user_id, day);
 
 alter table goal_steps enable row level security;
+
+-- The obstacles Claude sees on the way to a goal, each on the day it is likely to start: what it is, why it comes then,
+-- and one thing to do about it (the Roadmap shows them on the line). A goal is looked at again when its words or date
+-- change (`looked_for` is a fingerprint of them), and once a month while it is open (`looked_at`); a new look replaces
+-- the goal's obstacles.
+create table if not exists goal_obstacles (
+  id         uuid primary key,
+  user_id    text not null,
+  goal_id    uuid not null,
+  day        date not null,
+  title      text not null check (char_length(title) between 1 and 120),
+  why        text not null default '' check (char_length(why) <= 300),
+  step       text not null default '' check (char_length(step) <= 200),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists goal_obstacles_user_idx on goal_obstacles (user_id, goal_id);
+
+alter table goal_obstacles enable row level security;
+
+alter table goals add column if not exists looked_for text;
+alter table goals add column if not exists looked_at timestamptz;

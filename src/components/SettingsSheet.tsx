@@ -9,7 +9,7 @@ import { LANGS, setLang, tr } from "@/lib/i18n";
 import { Avatar } from "./Avatar";
 import { ArrowLeftIcon, ChevronDown, ChevronRight, DownloadIcon, XIcon } from "./icons";
 import { useLang } from "./lang";
-import { applyTheme, readSizeGuesses, readSounds, readTheme, saveSizeGuesses, saveSounds, type Theme } from "./prefs";
+import { applyTheme, readObstacles, readSizeGuesses, readSounds, readTheme, saveObstacles, saveSizeGuesses, saveSounds, type Theme } from "./prefs";
 import { THEMES } from "./ThemeSwitch";
 import { Button, buttonClass, IconButton, Kbd, Menu, Modal, SegmentedControl, type MenuEntry } from "./ui";
 import { canListen, guessLanguage, languageName, readLanguageChoice, saveLanguageChoice, spokenLanguages } from "./voice/dictation";
@@ -109,6 +109,7 @@ export function SettingsSheet({
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [sounds, setSounds] = useState(readSounds);
   const [sizeGuesses, setSizeGuesses] = useState(readSizeGuesses);
+  const [obstacles, setObstacles] = useState(readObstacles);
   const [language, setLanguage] = useState(readLanguageChoice);
   const lang = useLang();
   const guessed = languageName(guessLanguage(sample));
@@ -178,6 +179,23 @@ export function SettingsSheet({
                   onChange={(v) => {
                     saveSizeGuesses(v === "on");
                     setSizeGuesses(v === "on");
+                  }}
+                  className="min-w-[176px]"
+                />
+              </Row>
+            )}
+            {voice && (
+              <Row title={tr("Obstacles")} hint={tr("Claude looks ahead at your goals and marks on the Roadmap where they may get hard.")}>
+                <SegmentedControl
+                  label={tr("Obstacles")}
+                  value={obstacles ? "on" : "off"}
+                  options={[
+                    { value: "on", label: tr("On") },
+                    { value: "off", label: tr("Off") },
+                  ]}
+                  onChange={(v) => {
+                    saveObstacles(v === "on");
+                    setObstacles(v === "on");
                   }}
                   className="min-w-[176px]"
                 />

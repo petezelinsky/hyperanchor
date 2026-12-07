@@ -89,6 +89,42 @@ export async function settleSizing(hold: Hold, spend: Spend | null) {
   }
 }
 
+/**
+ * Claude's looks ahead at goals for obstacles (obstacles.ts) don't draw on the allowance either: they come on their own
+ * when the Roadmap opens, about once a month a goal. Their own small budget, this many tokens a day (a first look at a
+ * dozen goals, and plenty more), counted on the same line.
+ */
+export const LOOK_TOKENS = 20_000;
+
+/** Sets `estimate` tokens aside from today's looks before a call; null when there aren't that many left. */
+export async function reserveLook(userId: string, estimate: number, goals: number): Promise<Hold | null> {
+  const [row] = await sql<{ used: string; day: string }[]>`
+    insert into ai_usage (user_id, day, looked, looked_tokens) values (${userId}, current_date, ${goals}, ${estimate})
+    on conflict (user_id, day) do update set
+      looked = ai_usage.looked + excluded.looked,
+      looked_tokens = ai_usage.looked_tokens + excluded.looked_tokens
+    returning looked_tokens::text as used, day::text as day`;
+  const left = LOOK_TOKENS - (Number(row.used) - estimate);
+  if (left < estimate) {
+    await sql`
+      update ai_usage set looked = greatest(0, looked - ${goals}), looked_tokens = greatest(0, looked_tokens - ${estimate})
+      where user_id = ${userId} and day = ${row.day}`;
+    return null;
+  }
+  return { userId, day: row.day, estimate, left };
+}
+
+/** Puts what a look really cost in place of what was set aside. */
+export async function settleLook(hold: Hold, spend: Spend | null) {
+  try {
+    await sql`
+      update ai_usage set looked_tokens = greatest(0, looked_tokens - ${hold.estimate} + ${spend ? spend.input + spend.output : 0})
+      where user_id = ${hold.userId} and day = ${hold.day}`;
+  } catch (e) {
+    console.error("Couldn't record the usage", e);
+  }
+}
+
 /** Today's allowance: used, left (never below zero) and the whole of it. */
 export async function today(userId: string) {
   const [row] = await sql<{ used: string | null }[]>`

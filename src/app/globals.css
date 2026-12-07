@@ -74,8 +74,8 @@
   --map-past: #e2e2e2; /* the Roadmap: the road behind you */
   --map-past-hover: #cdcdcd; /* a stretch behind you that is pointed at */
   --map-past-on: #b3b3b3; /* a stretch behind you that is open */
-  --map-dim: #e2e2e2; /* the strands of the goals that step back */
-  --map-dim-hover: #c2c2c2; /* a strand that steps back, pointed at */
+  --map-dim: #e2e2e2; /* the line beyond the goal that is open, and what belongs to the goals that step back */
+  --map-dim-hover: #c2c2c2; /* the same, while another goal is pointed at */
   --map-tick: #cfcfcf; /* the ruler's ticks */
   --map-halo: rgba(23, 23, 23, 0.055); /* the soft ground under what the pointer is on */
   --map-select: rgba(23, 23, 23, 0.09); /* the soft ground under what is open */
@@ -217,8 +217,8 @@
   --map-past: #313131; /* the Roadmap: the road behind you */
   --map-past-hover: #424242; /* a stretch behind you that is pointed at */
   --map-past-on: #575757; /* a stretch behind you that is open */
-  --map-dim: #2c2c2c; /* the strands of the goals that step back */
-  --map-dim-hover: #575757; /* a strand that steps back, pointed at */
+  --map-dim: #2c2c2c; /* the line beyond the goal that is open, and what belongs to the goals that step back */
+  --map-dim-hover: #575757; /* the same, while another goal is pointed at */
   --map-tick: #404040; /* the ruler's ticks */
   --map-halo: rgba(237, 237, 237, 0.08); /* the soft ground under what the pointer is on */
   --map-select: rgba(237, 237, 237, 0.14); /* the soft ground under what is open */

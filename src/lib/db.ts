@@ -127,6 +127,30 @@ begin
     alter table ai_usage add column if not exists sized integer not null default 0;
     alter table ai_usage add column if not exists sized_tokens bigint not null default 0;
   end if;
+  -- The obstacles Claude sees on the way to a goal (the Roadmap), what each goal's last look was for (its words and
+  -- date, as a fingerprint) and when, and what the looks cost on the day: apart from the allowance, like size guesses.
+  if to_regclass('goal_obstacles') is null then
+    create table if not exists goal_obstacles (
+      id         uuid primary key,
+      user_id    text not null,
+      goal_id    uuid not null,
+      day        date not null,
+      title      text not null check (char_length(title) between 1 and 120),
+      why        text not null default '' check (char_length(why) <= 300),
+      step       text not null default '' check (char_length(step) <= 200),
+      created_at timestamptz not null default now()
+    );
+    create index if not exists goal_obstacles_user_idx on goal_obstacles (user_id, goal_id);
+    alter table goal_obstacles enable row level security;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'goals' and column_name = 'looked_for') then
+    alter table goals add column if not exists looked_for text;
+    alter table goals add column if not exists looked_at timestamptz;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'ai_usage' and column_name = 'looked') then
+    alter table ai_usage add column if not exists looked integer not null default 0;
+    alter table ai_usage add column if not exists looked_tokens bigint not null default 0;
+  end if;
   -- Nov 14, 2026, with the allowance going up to 15,000: everyone's tokens for the day start again from zero.
   if not exists (select 1 from maintenance where key = 'ai-usage-reset-2026-11-14') then
     insert into maintenance (key) values ('ai-usage-reset-2026-11-14') on conflict (key) do nothing;

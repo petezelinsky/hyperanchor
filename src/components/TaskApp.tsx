@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { addDays, dayDiff, dayName, formatDayMonth, formatLong, formatMedium, formatShort, midSentence, monthGrid, MONTHS, parseYmd, relativeDay, setWeekStart, shortRange, startOfWeek, type WeekStart, yearAfter, ymd } from "@/lib/dates";
 import { periodBounds, type Period } from "@/lib/stats";
 import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib/tasks";
-import type { AppUser, Goal, GoalStep, SizeBy, Task, TaskDraft, Usage } from "@/lib/types";
+import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, Task, TaskDraft, Usage } from "@/lib/types";
 import { minutesToSize } from "@/lib/sizes";
 import { initLang, m, tr, trn } from "@/lib/i18n";
 import { AnalyticsView } from "./analytics/AnalyticsView";
@@ -15,11 +15,12 @@ import { FocusPanel } from "./FocusPanel";
 import { useLang } from "./lang";
 import { GoalsView } from "./goals/GoalsView";
 import { RoadmapView, type RoadmapHandle, type RoadmapScale, type RoadmapSpan } from "./roadmap/RoadmapView";
+import { useObstacles } from "./roadmap/useObstacles";
 import { useGoals } from "./goals/useGoals";
 import { FocusIcon } from "./icons";
 import { MonthView } from "./MonthView";
 import { appearOnRender, cancelLeaving, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
-import { readSizeGuesses, readSort, readWeekStart, saveSort, saveWeekStart } from "./prefs";
+import { readObstacles, readSizeGuesses, readSort, readWeekStart, saveSort, saveWeekStart } from "./prefs";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsSheet, type SettingsTab } from "./SettingsSheet";
 import { useSizeGuesses } from "./sizing";
@@ -40,6 +41,8 @@ let composerNonce = 0;
 /** A new task as it is written: its words, and its size (the person's pick, or Claude's guess for these words). */
 type Draft = { title: string; description: string; size: number | null; sizeBy: SizeBy | null };
 const EMPTY_DRAFT: Draft = { title: "", description: "", size: null, sizeBy: null };
+/** No obstacles on the Roadmap (looks turned off): one list, so the map isn't built again on every render. */
+const NO_OBSTACLES: Obstacle[] = [];
 type Toast = { id: number; message: string; action?: { label: string; run: () => void } };
 
 /** Today's local date key; refreshes periodically and when the tab regains focus (e.g. after midnight). */
@@ -228,6 +231,21 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   // Goals, and the steps the AI suggests for them. Read once the app opens: tasks name their goal, and Today offers the
   // week's steps. (Planning needs the server's AI, like speaking tasks.)
   const goalStore = useGoals(account, notify, { ai: voice, todayKey, weekStart, onLinked: linked, tasksMark: mark, stepsTaken, onGone: untie });
+  // The obstacles Claude sees on the way to the goals (the Roadmap shows them): looked for while the Roadmap is open,
+  // where the server can and unless the person turned it off in Settings, once the goals are saved.
+  const [obstaclesOn, setObstaclesOn] = useState(true);
+  useEffect(() => {
+    const read = () => setObstaclesOn(readObstacles());
+    read();
+    window.addEventListener("hyperanchor:obstacles", read);
+    return () => window.removeEventListener("hyperanchor:obstacles", read);
+  }, []);
+  const obstacles = useObstacles({
+    on: voice && obstaclesOn && view === "roadmap" && goalStore.ready && goalStore.waiting === 0,
+    goals: goalStore.goals,
+    todayKey,
+    account,
+  });
   // A goal asked for by name (on a task): the Goals page brings its card to the front.
   const [goalFocus, setGoalFocus] = useState<string | null>(null);
 
@@ -717,6 +735,15 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       remember(() => !!latest.current.tasks[id] && (remove(id), true), trn(1, "Task removed", "{n} tasks removed"));
     },
     [create, remove, atTop, remember],
+  );
+  /** What to do about an obstacle, from the Roadmap: a task on that day, tied to its goal. */
+  const addFromMap = useCallback(
+    (goalId: string, title: string, date: string) => {
+      const id = create({ title, description: "", date, done: false, position: atTop(date), goalId });
+      const u = remember(() => !!latest.current.tasks[id] && (remove(id), true), trn(1, "Task removed", "{n} tasks removed"));
+      notify(date === latest.current.todayKey ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) }), { label: tr("Undo"), run: () => undoThis(u) });
+    },
+    [create, remove, atTop, remember, notify, undoThis, dayLabel],
   );
   // What Today offers from the goals: the steps suggested for the open ones that have AI planning on.
   const suggested = useMemo(() => {
@@ -1307,6 +1334,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
                 tasks={tasks}
                 goals={goalStore.goals}
                 steps={suggested}
+                obstacles={voice && obstaclesOn ? obstacles : NO_OBSTACLES}
                 todayKey={todayKey}
                 ready={covers(...roadmapRange(todayKey)) && goalStore.ready}
                 scale={roadmap.scale}
@@ -1318,6 +1346,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
                   showView("goals");
                 }}
                 onToggle={actions.toggle}
+                onAddTask={addFromMap}
                 onGoals={() => showView("goals")}
               />
             )}
