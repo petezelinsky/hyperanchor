@@ -275,7 +275,7 @@ actor DemoBackend: Backend {
         do { try await roundTrip() } catch { throw AIFailure.offline }
         let week = today.startOfWeek
         // Four at a time, the soonest first (`PLAN_BATCH` on the server); `more` asks for another call.
-        let waiting = goals.values.filter { $0.ai && !$0.reached && ($0.plannedWeek ?? DayKey(ordinal: 0)) < week }
+        let waiting = goals.values.filter { $0.ai && !$0.reached && GoalMath.needsPlan($0.plannedWeek, week: week) }
             .sorted { a, b in
                 switch (a.due, b.due) {
                 case let (x?, y?) where x != y: x < y
