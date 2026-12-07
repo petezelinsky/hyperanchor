@@ -17,8 +17,14 @@ struct SegmentedSwitch<Value: Hashable>: View {
     var symbols: [String] = []
     /// A set width, shared equally (Settings: 176 pt).
     var width: CGFloat?
+    /// The segment already picked, tapped again (the Roadmap's scale: back to where that scale starts).
+    var reselect: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.narrowWindow) private var narrow
     @Namespace private var thumb
+
+    /// A segment's height: the web's 28 points under a pointer (iPad), 32 under a finger (iPhone, as iOS's own).
+    private var segmentHeight: CGFloat { narrow ? 32 : 28 }
 
     var body: some View {
         EqualWidthHStack(minWidth: width.map { $0 - 4 } ?? 0) {
@@ -41,7 +47,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
     private func segment(_ value: Value, _ text: String, symbol: String?) -> some View {
         let on = value == selection
         return Button {
-            guard !on else { return }
+            guard !on else { reselect?(); return }
             withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { selection = value }
         } label: {
             HStack(spacing: 6) {
@@ -51,7 +57,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
             .font(.token(Tokens.Typography.footnote, weight: on ? .semibold : .medium))
             .foregroundStyle(on ? .ink : .ink3)
             .padding(.horizontal, compact ? 8 : 12)
-            .frame(maxWidth: .infinity, minHeight: 28)
+            .frame(maxWidth: .infinity, minHeight: segmentHeight)
             .background {
                 if on {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -60,7 +66,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
                         .matchedGeometryEffect(id: "thumb", in: thumb)
                 }
             }
-            .contentShape(TallerShape(by: 8))
+            .contentShape(TallerShape(by: (44 - segmentHeight) / 2))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(text)
@@ -129,18 +135,22 @@ struct OutlinedIconButton: View {
     }
 }
 
-/// The arrows ‹ › in one frame (the web's Stepper): two 32 pt cells split by a hairline. Each answers taps 44 pt tall.
+/// The arrows ‹ › in one frame (the web's Stepper): two cells split by a hairline, 32 points square under a pointer
+/// (iPad) and 44 by 36 under a finger (iPhone). Each answers taps 44 points tall.
 struct StepperArrows: View {
     let prevLabel: String
     let nextLabel: String
     var nextDisabled = false
     let onPrev: () -> Void
     let onNext: () -> Void
+    @Environment(\.narrowWindow) private var narrow
+
+    private var cell: CGSize { narrow ? CGSize(width: 44, height: 36) : CGSize(width: 32, height: 32) }
 
     var body: some View {
         HStack(spacing: 0) {
             arrow(Icon.previous, prevLabel, disabled: false, action: onPrev)
-            Rectangle().fill(.line2).frame(width: 1, height: 32)
+            Rectangle().fill(.line2).frame(width: 1, height: cell.height)
             arrow(Icon.next, nextLabel, disabled: nextDisabled, action: onNext)
         }
         .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
@@ -153,8 +163,8 @@ struct StepperArrows: View {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .regular))
                 .foregroundStyle(disabled ? .ink4 : .ink2)
-                .frame(width: 32, height: 32)
-                .contentShape(TallerShape(by: 6))
+                .frame(width: cell.width, height: cell.height)
+                .contentShape(TallerShape(by: (44 - cell.height) / 2))
         }
         .buttonStyle(PressableStyle())
         .disabled(disabled)
@@ -168,13 +178,16 @@ struct StepperArrows: View {
 struct ReturnButton: View {
     let label: String
     let action: () -> Void
+    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
+        // 36 points under a finger (iPhone), the web's 32 under a pointer.
+        let side: CGFloat = narrow ? 36 : 32
         Button(action: action) {
             Image(systemName: Icon.back)
                 .font(.system(size: 13, weight: .regular))
                 .foregroundStyle(.ink2)
-                .frame(width: 32, height: 32)
+                .frame(width: side, height: side)
                 .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
                 .tapArea()
@@ -227,19 +240,25 @@ struct PressableStyle: ButtonStyle {
 }
 
 /// Quiet unless it matters (the web's SyncStatus): "Saving…" when a save takes a while, "Offline · 3 changes waiting"
-/// without a connection ("Offline · 3 waiting" where room is short). Nothing at all otherwise, so it takes no room.
+/// without a connection, and "3 changes waiting" while the server can't take them (they go out by themselves once it
+/// can); "3 waiting" where room is short. Tasks and goals together. Nothing at all otherwise, so it takes no room.
 struct SyncStatus: View {
     var short = false
     @Environment(TaskStore.self) private var store
+    @Environment(GoalStore.self) private var goals: GoalStore?
     @Environment(SyncState.self) private var sync: SyncState?
 
     var body: some View {
-        let waiting = store.pendingCount
-        if !store.isOnline {
+        let n = store.pendingCount + (goals?.pendingCount ?? 0)
+        let trouble = store.trouble ?? goals?.trouble
+        let waiting = short ? "\(n) waiting" : "\(Dates.plural(n, "change")) waiting"
+        if trouble == .offline {
             line {
                 Image(systemName: "icloud.slash").imageScale(.small)
-                Text(waiting > 0 ? "Offline · \(short ? "\(waiting)" : Dates.plural(waiting, "change")) waiting" : "Offline")
+                Text(n > 0 ? "Offline · \(waiting)" : "Offline")
             }
+        } else if trouble == .error, n > 0 {
+            line { Text(waiting) }
         } else if sync?.slow == true {
             line {
                 SavingDot()
@@ -285,15 +304,15 @@ private struct SavingDot: View {
     }
 }
 
-/// "Soon": a page that isn't open yet.
+/// "Soon": a page that isn't open yet (the web's `SoonTag`, a pill).
 struct SoonTag: View {
     var body: some View {
         Text("Soon")
             .font(.token(Tokens.Typography.caption2, weight: .medium))
             .foregroundStyle(.ink3)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 8)
             .frame(minHeight: 18)
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.line2, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(.line2, lineWidth: 1))
     }
 }
 

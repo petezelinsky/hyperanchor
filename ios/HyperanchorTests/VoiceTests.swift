@@ -30,7 +30,7 @@ final class VoiceTests: XCTestCase {
         }
     }
 
-    func testOnlyAPickedLanguageGoesToTheServer() {
+    func testAPickedLanguageIsABareCodeForTheDevice() {
         XCTAssertNil(SpokenLanguage.picked(nil))
         XCTAssertNil(SpokenLanguage.picked(""))
         XCTAssertEqual(SpokenLanguage.picked("ru"), "ru")
@@ -40,6 +40,18 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(SpokenLanguage.withRegion("uk"), "uk-UA")
         XCTAssertEqual(SpokenLanguage.withRegion("pt-PT"), "pt-PT")
         XCTAssertEqual(SpokenLanguage.withRegion("xx"), "xx")
+    }
+
+    /// The server hears the language itself; what it gets is the latest task titles (the web's `X-Transcribe-Context`).
+    func testTheSpeechModelGetsTheLatestTitlesNotALanguage() {
+        let titles = (1...20).map { "Task \($0)" }
+        XCTAssertEqual(SpokenLanguage.context(titles), (1...12).map { "Task \($0)" }.joined(separator: ". "))
+        XCTAssertEqual(SpokenLanguage.context([]), "")
+        XCTAssertEqual(SpokenLanguage.context([String(repeating: "a", count: 500)]).count, 400)
+        // As encodeURIComponent writes it, so the header stays ASCII and the server's decodeURIComponent reads it back.
+        XCTAssertEqual("Купить milk, 2×".addingPercentEncoding(withAllowedCharacters: .uriComponent),
+                       "%D0%9A%D1%83%D0%BF%D0%B8%D1%82%D1%8C%20milk%2C%202%C3%97")
+        XCTAssertEqual("a-b_c.d!e~f*g'h(i)".addingPercentEncoding(withAllowedCharacters: .uriComponent), "a-b_c.d!e~f*g'h(i)")
     }
 
     // MARK: When listening ends by itself
@@ -58,15 +70,15 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(watch.update(level: 0.1, live: true, now: 12.1).stop, .silence)
     }
 
-    func testAPauseAfterWordsEndsListeningAfterFiveSeconds() {
+    func testAPauseAfterWordsEndsListeningAfterThreeAndAHalfSeconds() {
         var watch = SilenceWatch(started: 0)
         XCTAssertEqual(watch.update(level: 0.2, live: true, now: 1).speaking, true)
         // Once speaking, a voice only has to stay over the lower threshold.
         XCTAssertNil(watch.update(level: 0.1, live: true, now: 1.5).speaking)
         XCTAssertNil(watch.update(level: 0.05, live: true, now: 1.6).speaking, "held for a moment after the voice")
         XCTAssertEqual(watch.update(level: 0.05, live: true, now: 2.2).speaking, false)
-        XCTAssertNil(watch.update(level: 0, live: true, now: 6.4).stop)
-        XCTAssertEqual(watch.update(level: 0, live: true, now: 6.6).stop, .silence)
+        XCTAssertNil(watch.update(level: 0, live: true, now: 4.9).stop)
+        XCTAssertEqual(watch.update(level: 0, live: true, now: 5.1).stop, .silence)
         XCTAssertTrue(watch.spoke)
     }
 
@@ -96,8 +108,8 @@ final class VoiceTests: XCTestCase {
         watch.heard(at: 3)
         XCTAssertTrue(watch.speaking(at: 3.6))
         XCTAssertFalse(watch.speaking(at: 3.8))
-        XCTAssertNil(watch.stop(at: 7.4, anything: true))
-        XCTAssertEqual(watch.stop(at: 7.6, anything: true), .silence)
+        XCTAssertNil(watch.stop(at: 6.1, anything: true))
+        XCTAssertEqual(watch.stop(at: 6.3, anything: true), .silence)
         XCTAssertEqual(watch.stop(at: 270.1, anything: true), .limit)
     }
 
@@ -251,9 +263,9 @@ private actor VoiceBackend: Backend {
 
     nonisolated func setToken(_ token: String?) {}
     func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
-    func createTask(_ task: TaskItem) async throws {}
+    func createTask(_ task: TaskItem, stepId: String?) async throws {}
     func updateTask(id: String, patch: TaskPatch) async throws {}
-    func deleteTask(id: String) async throws {}
+    func deleteTask(id: String, stepBack: Bool) async throws {}
     func signIn(provider: SignInProvider, idToken: String, nonce: String?, name: String?) async throws -> (token: String, user: AppUser) {
         ("t", AppUser(name: "", email: "", image: nil))
     }

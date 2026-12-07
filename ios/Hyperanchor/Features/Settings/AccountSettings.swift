@@ -24,7 +24,7 @@ struct AccountSettings: View {
                 if let provider {
                     SettingsRow(title: "Signed in with", last: true) { value(provider) }
                 }
-                Text("Appearance, the accent and the first day of the week are saved on this device.")
+                Text("Appearance and the first day of the week are saved on this device.")
                     .font(.token(Tokens.Typography.caption))
                     .foregroundStyle(.ink3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -136,9 +136,9 @@ struct AccountSettings: View {
             }
             try await model.session.deleteAccount(appleAuthorizationCode: code)
             router.showSettings = false
-            model.store?.reset()
-            model.accountChanged()
-            model.session.notice = nil
+            model.accountDeleted()
+        } catch APIError.unauthorized {
+            model.sessionEnded()
         } catch is APIError {
             failed = true
         } catch {

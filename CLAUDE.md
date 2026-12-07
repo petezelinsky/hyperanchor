@@ -41,18 +41,18 @@ npm run tokens                            # regenerate design tokens for web + i
 npm run i18n                              # every sentence in the code has its Russian and Polish
 ```
 
-Xcode lives at `~/Downloads/Xcode.app` (the system `xcode-select` points at the Command Line Tools), so prefix
-Xcode commands with `DEVELOPER_DIR`:
+Xcode is installed in `/Applications` and selected with `xcode-select`, so Xcode commands need no prefix. The
+Progress page's shader (`LiquidLens.metal`) needs Xcode's Metal Toolchain: after installing Xcode, run
+`xcodebuild -downloadComponent MetalToolchain` once.
 
 ```bash
-export DEVELOPER_DIR=~/Downloads/Xcode.app/Contents/Developer
 xcodebuild -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -destination 'platform=iOS Simulator,name=iPhone 17' build
 xcodebuild -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
 
 The app accepts launch arguments for working without a server: `-demo` (signed in, sample tasks, in-memory
 backend) and `-uitest` (the same, reset on every launch; used by the UI tests), plus `-signedOut`, `-offline`,
-`-today YYYY-MM-DD`, `-appearance light|dark`, `-accent …`, `-tab …` (see `ios/README.md`).
+`-today YYYY-MM-DD`, `-appearance light|dark`, `-tab …` (see `ios/README.md`).
 
 The Xcode project uses folders synchronized with disk: add files under `ios/Hyperanchor/` (or the test / widget
 folders) and they're part of the target, no project edits needed.

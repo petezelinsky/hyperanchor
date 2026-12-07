@@ -2,8 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Settings (SettingsSheet.tsx): a sheet on iPhone, a window on iPad. Sections are named, not painted: General
-/// (appearance, accent, the first day of the week, the order of tasks, sounds, the app icon's badge, and the keyboard
-/// shortcuts on iPad), Voice (the spoken language, where the server offers speaking tasks), Your data, and the account,
+/// (appearance, the first day of the week, Claude's size guesses where the server can make them, sounds, the app icon's
+/// badge, and the keyboard shortcuts on iPad; the order of tasks is on the day itself, as on the web), Voice (the spoken language, only where the device listens itself: the server's speech model hears
+/// the language, and a mix of them), Your data, and the account,
 /// which opens one level down (deleting it lives there, at the very end). Privacy · Terms · Support and Sign out at the
 /// foot. Every change applies at once. Opened on the keyboard shortcuts (`?`), that list is the first page.
 struct SettingsView: View {
@@ -61,20 +62,19 @@ private struct GeneralSettings: View {
                                     symbols: ["sun.max", "moon"], width: 176)
                         .accessibilityIdentifier("settings.appearance")
                 }
-                SettingsRow(title: "Accent", hint: "Today, progress and done tasks.") {
-                    AccentSwatches(selection: $prefs.accent)
-                        .accessibilityIdentifier("settings.accent")
-                }
-                SettingsRow(title: "Week starts on", hint: "In Week, Month and Progress.") {
+                SettingsRow(title: "Week starts on", hint: "In Week, Month and Analytics.") {
                     SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 176)
                         .accessibilityIdentifier("settings.weekStart")
                 }
-                SettingsRow(title: "Task order", hint: prefs.sort == .manual ? "Yours: drag tasks to arrange them." : "Dragging is off while tasks are sorted.") {
-                    SettingsPick(label: "Task order", options: TaskSort.options.map { ($0, $0.label) }, selection: $prefs.sort)
-                        .accessibilityIdentifier("settings.order")
+                // Only where Claude can guess: the server has the key.
+                if offer.voice == true {
+                    SettingsRow(title: "Size guesses", hint: "Claude guesses how big tasks are from their titles. Your pick always wins.") {
+                        SegmentedSwitch(label: "Size guesses", options: [(true, "On"), (false, "Off")], selection: $prefs.sizeGuesses, width: 176)
+                            .accessibilityIdentifier("settings.sizeGuesses")
+                    }
                 }
                 SettingsRow(title: "Sounds", hint: "A soft chime when the focus timer is up.") {
-                    SegmentedSwitch(label: "Sounds", options: [(true, "On"), (false, "Off")], selection: $prefs.sounds, width: 176)
+                    SegmentedSwitch(label: "Sounds", options: [(true, "On"), (false, "Off")], selection: sounds, width: 176)
                         .accessibilityIdentifier("settings.sounds")
                 }
                 SettingsRow(title: "App icon badge", hint: "How many tasks are still open today.", last: !isPad) {
@@ -89,11 +89,12 @@ private struct GeneralSettings: View {
                     .accessibilityIdentifier("settings.shortcuts")
                 }
 
-                if offer.voice == true {
+                // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
+                if offer.voice == true, offer.transcribe != true {
                     SettingsBand(title: "Voice")
                     SettingsRow(title: "Spoken language", hint: languageHint, last: true) {
                         SettingsPick(label: "Spoken language",
-                                     options: [(String?.none, offer.transcribe == true ? "Automatic" : "Automatic (\(SpokenLanguages.name(guess)))")]
+                                     options: [(String?.none, "Automatic (\(SpokenLanguages.name(guess)))")]
                                         + SpokenLanguages.all().map { (Optional($0.tag), $0.name) },
                                      selection: $prefs.voiceLanguage,
                                      value: prefs.voiceLanguage.map(SpokenLanguages.name) ?? "Automatic",
@@ -142,22 +143,24 @@ private struct GeneralSettings: View {
         }
     }
 
-    /// Privacy · Terms · Support, and Sign out: one row while it fits, then Sign out under the links, then the links
-    /// under each other too. Words are never broken. At accessibility sizes it ends the page instead of staying pinned.
+    /// Privacy · Terms · Support, and Sign out on iPhone (on iPad it is the account panel's last line, as on the web): one
+    /// row while it fits, then Sign out under the links, then the links under each other too. Words are never broken. At
+    /// accessibility sizes it ends the page instead of staying pinned. Each link answers in a 44-point square at least,
+    /// 10 points from the next.
     private var foot: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 links(stacked: false)
                 Spacer(minLength: 0)
-                signOut
+                if !isPad { signOut }
             }
             VStack(alignment: .leading, spacing: 2) {
                 links(stacked: false)
-                signOut
+                if !isPad { signOut }
             }
             VStack(alignment: .leading, spacing: 2) {
                 links(stacked: true)
-                signOut
+                if !isPad { signOut }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -168,11 +171,11 @@ private struct GeneralSettings: View {
     }
 
     private func links(stacked: Bool) -> some View {
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 14))
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
-            link("Privacy", AppConfig.privacyURL)
-            link("Terms", AppConfig.termsURL)
-            link("Support", AppConfig.supportURL)
+            link("Privacy", AppConfig.privacyURL, stacked: stacked)
+            link("Terms", AppConfig.termsURL, stacked: stacked)
+            link("Support", AppConfig.supportURL, stacked: stacked)
         }
         .fixedSize(horizontal: !stacked, vertical: false)
     }
@@ -188,14 +191,18 @@ private struct GeneralSettings: View {
         .accessibilityIdentifier("settings.signOut")
     }
 
-    private func link(_ title: String, _ url: URL) -> some View {
-        Button(title) { legal = url }
-            .font(.token(Tokens.Typography.caption))
-            .foregroundStyle(.ink3)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .buttonStyle(PressableStyle())
-            .accessibilityIdentifier("settings.\(title.lowercased())")
+    private func link(_ title: String, _ url: URL, stacked: Bool) -> some View {
+        Button { legal = url } label: {
+            Text(title)
+                .font(.token(Tokens.Typography.footnote))
+                .foregroundStyle(.ink2)
+                .lineLimit(1)
+                // In a row a short word sits in the middle of its square; under each other they line up on the left.
+                .frame(minWidth: 44, minHeight: 44, alignment: stacked ? .leading : .center)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityIdentifier("settings.\(title.lowercased())")
     }
 
     /// On asks for permission first (and stays off if it isn't given).
@@ -217,8 +224,15 @@ private struct GeneralSettings: View {
 
     private var languageHint: String {
         if prefs.voiceLanguage != nil { return "Always listens in this language." }
-        if offer.transcribe == true { return "Worked out from what you say, mixed languages too." }
         return "Worked out from your tasks and your device: \(SpokenLanguages.name(guess)) right now."
+    }
+
+    /// Turning sounds on lets you hear what it is like.
+    private var sounds: Binding<Bool> {
+        Binding(get: { prefs.sounds }, set: { on in
+            prefs.sounds = on
+            if on { Chime.shared.play() }
+        })
     }
 
     private func export() {
@@ -230,6 +244,8 @@ private struct GeneralSettings: View {
                 exported = CSVFile(data: try await model.session.backend.exportCSV())
             } catch APIError.offline {
                 exportNote = "You’re offline. Export works when you’re back."
+            } catch APIError.unauthorized {
+                model.sessionEnded()
             } catch {
                 exportNote = "Couldn’t export just now. Try again in a moment."
             }

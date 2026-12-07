@@ -5,6 +5,9 @@ import SwiftUI
 struct BarModel {
     struct Head {
         var title: String
+        /// In a narrow bar (a phone's), a day that isn't today, tomorrow or yesterday is named in one piece instead:
+        /// "Wed, Nov 11", with no date beside it.
+        var titleNarrow: String?
         /// The quiet part beside the title: the date in full, a range, the year.
         var soft: String?
         /// The same for phones ("Fri, Nov 13").
@@ -24,7 +27,8 @@ struct BarModel {
     let head: Head
     let nav: Nav?
 
-    init(router: Router, today: DayKey) {
+    /// `activeGoals`: how many goals are being worked on (the bar on Goals says it).
+    init(router: Router, today: DayKey, activeGoals: Int = 0) {
         let year = { (d: DayKey) in d.year != today.year ? ", \(d.year)" : "" }
         switch router.tab {
         case .day:
@@ -32,6 +36,7 @@ struct BarModel {
             let relative = Dates.relative(sel, today: today)
             head = Head(
                 title: relative ?? Dates.dayName(sel),
+                titleNarrow: relative == nil ? Dates.medium(sel) + year(sel) : nil,
                 soft: (relative != nil ? Dates.long(sel) : "\(Dates.months[sel.month - 1]) \(sel.day)") + year(sel),
                 softShort: (relative != nil ? Dates.medium(sel) : Dates.short(sel)) + year(sel),
                 picksDay: true
@@ -57,19 +62,16 @@ struct BarModel {
             case .month: "\(Dates.months[b.start.month - 1]) \(b.start.year)"
             case .year: String(b.start.year)
             }
-            head = Head(title: "Progress", soft: soft)
+            head = Head(title: "Analytics", soft: soft)
             let name = router.period.rawValue
             nav = Nav(prev: "Previous \(name)", next: "Next \(name)", nextDisabled: router.periodOffset == 0,
                       back: router.periodOffset != 0 ? "Back to this \(name)" : nil)
-        case .timeline:
-            head = Head(title: "Timeline")
-            nav = nil
         case .goals:
-            head = Head(title: "Goals")
+            head = Head(title: "Goals", soft: activeGoals > 0 ? "\(activeGoals) active" : nil)
             nav = nil
-        case .agent:
-            head = Head(title: "Agent")
-            nav = nil
+        case .roadmap:
+            head = Head(title: "Roadmap", soft: router.roadmapSpan)
+            nav = Nav(prev: "Earlier", next: "Later", back: router.roadmapAway ? "Back to today" : nil)
         }
     }
 }

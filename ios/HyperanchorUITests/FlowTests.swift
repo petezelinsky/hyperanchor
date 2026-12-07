@@ -1,7 +1,7 @@
 import XCTest
 
 /// The main flows, against the in-memory demo backend (`-uitest`): signing in; the bar (the view switch, the arrows,
-/// the way back, the month to pick a day from); the pages from the account panel (iPhone) or the sidebar (iPad);
+/// the way back, the month to pick a day from); the pages from the side panel (iPhone: the burger) or the sidebar (iPad);
 /// Settings; Search; and the tasks themselves (add, complete, delete, move, focus).
 /// "Today" is pinned to Thursday, October 22, 2026, so the sample data is always the same.
 @MainActor
@@ -29,22 +29,39 @@ final class FlowTests: XCTestCase {
         waitFor(match, file: file, line: line)
     }
 
-    /// A segment of the bar's switch (Day / Week / Month, or Progress's periods).
+    /// A segment of the bar's switch (Day / Week / Month, or Analytics' periods).
     private func segment(_ label: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'viewSwitch', 'periodSwitch'}")).firstMatch.buttons[label]
     }
 
-    /// iPad lists the pages in the sidebar; iPhone in the account panel.
+    private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// Nothing is written in the field. An empty field reads as its prompt up to iOS 27.1 and as "" from iOS 27.2.
+    private func assertEmpty(_ field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let written = field.value as? String
+        XCTAssertTrue(written == "" || written == "New task", "The field still holds “\(written ?? "nothing readable")”", file: file, line: line)
+    }
+
+    /// iPad lists the pages in the sidebar; iPhone in the side panel the burger opens.
     private func page(_ name: String) -> XCUIElement {
         let row = button("page.\(name)")
-        if !row.exists { button("account").tap() }
+        if !row.exists { button("menu").tap() }
         return row
     }
 
+    /// iPhone: the account (top right) opens Settings; iPad: the account's panel has the line.
     private func openSettings() {
         button("account").tap()
-        button("settings").tap()
+        if pad { button("settings").tap() }
         waitFor(app.navigationBars["Settings"])
+    }
+
+    /// Settings' last row, the account, one level down. iPad's window opens with that row partly under the foot
+    /// (Privacy · Terms · Support), where a tap at its middle lands on the foot: the list goes to its end first.
+    private func openAccount() {
+        app.scrollViews.containing(.button, identifier: "settings.account").firstMatch.swipeUp()
+        button("settings.account").tap()
+        waitFor(app.navigationBars["Account"])
     }
 
     // MARK: Signing in
@@ -91,15 +108,45 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(saturday.exists)
     }
 
-    func testPagesFromTheAccountOrTheSidebar() {
+    func testThePhonesSidePanel() throws {
+        try XCTSkipIf(pad, "iPad has the sidebar")
         app.launch()
-        page("progress").tap()
-        waitForTitle("Progress")
+        waitForTitle("Today")
+        // The burger opens it; a tap on the dimmed page closes it.
+        button("menu").tap()
+        waitFor(button("page.analytics"))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(button("page.analytics").waitForNonExistence(timeout: 3))
+        // A swipe in from the left edge opens it too.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        waitFor(button("menu.search"))
+        // Dragging it to the left closes it — started on one of its rows too, and the row is not taken as tapped.
+        let search = button("menu.search")
+        search.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: search.coordinate(withNormalizedOffset: CGVector(dx: -0.02, dy: 0.5)))
+        XCTAssertTrue(button("menu.search").waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.textFields["search.field"].exists)
+        waitForTitle("Today")
+        button("menu").tap()
+        // Search and the account are in it.
+        button("menu.search").tap()
+        waitFor(app.textFields["search.field"])
+        button("search.cancel").tap()
+        button("menu").tap()
+        button("menu.settings").tap()
+        waitFor(app.navigationBars["Settings"])
+    }
+
+    func testPagesFromTheSidePanelOrTheSidebar() {
+        app.launch()
+        page("analytics").tap()
+        waitForTitle("Analytics")
         segment("Month").tap()
-        waitForTitle("Progress, October 2026")
+        waitForTitle("Analytics, October 2026")
         page("goals").tap()
         waitForTitle("Goals")
-        page("home").tap()
+        page("tasks").tap()
         waitForTitle("Today")
     }
 
@@ -112,12 +159,7 @@ final class FlowTests: XCTestCase {
         sunday.tap()
         XCTAssertTrue(sunday.isSelected)
 
-        button("settings.order").tap()
-        button("Name A–Z").tap()
-        waitFor(app.staticTexts["Dragging is off while tasks are sorted."])
-
-        button("settings.account").tap()
-        waitFor(app.navigationBars["Account"])
+        openAccount()
         waitFor(app.staticTexts["alex@example.com"])
         button("settings.delete").tap()
         waitFor(app.staticTexts["Delete your account?"])
@@ -130,6 +172,38 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 3))
     }
 
+    /// The order of the day's tasks is on the day itself (the web's sort button), not in Settings.
+    func testTheDaysOrderIsOnTheDay() {
+        app.launch()
+        waitForTitle("Today")
+        let order = button("day.order")
+        waitFor(order)
+        order.press(forDuration: 0.1)
+        let byName = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Name A–Z")).firstMatch
+        waitFor(byName)
+        byName.press(forDuration: 0.1)
+        XCTAssertTrue(byName.waitForNonExistence(timeout: 3))
+        waitFor(app.buttons.matching(NSPredicate(format: "identifier == 'day.order' AND label ENDSWITH %@", "Name A–Z")).firstMatch)
+        order.press(forDuration: 0.1)
+        // (A line of text in a menu reads as an item of its own, not as static text.)
+        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Dragging is off while tasks are sorted.")).firstMatch)
+        let mine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "My order")).firstMatch
+        waitFor(mine)
+        mine.press(forDuration: 0.1)
+        waitFor(app.buttons.matching(NSPredicate(format: "identifier == 'day.order' AND label ENDSWITH %@", "My order")).firstMatch)
+    }
+
+    /// Deleting the account, all the way: back to the sign-in screen, without a note about a session that ended.
+    func testDeletingTheAccountSignsOut() {
+        app.launch()
+        openSettings()
+        openAccount()
+        button("settings.delete").tap()
+        button("settings.delete.confirm").tap()
+        waitFor(button("signin.apple"), 10)
+        XCTAssertFalse(app.staticTexts["Your session has ended. Please sign in again."].exists)
+    }
+
     func testKeyboardShortcutsOpenOnTheirOwn() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "A hardware keyboard's list: iPad.")
         app.launch()
@@ -138,12 +212,39 @@ final class FlowTests: XCTestCase {
         waitFor(app.staticTexts["Undo the last action"])
     }
 
+    /// The Roadmap's keys, as the web's map has them: = (or +) closer, the bar's switch following; 0 the year again. (Esc,
+    /// which closes the panel, is the app's command: Esc sent from a test never reaches the app as a key press.)
+    func testRoadmapKeysOnIPad() throws {
+        try XCTSkipUnless(pad, "A hardware keyboard's keys: iPad.")
+        app.launch()
+        waitForTitle("Today")
+        app.typeKey("r", modifierFlags: [])
+        let zoom = app.descendants(matching: .any)["zoomSwitch"]
+        let year = zoom.buttons["Year"]
+        waitFor(year)
+        XCTAssertTrue(year.isSelected)
+        for _ in 0..<4 where year.isSelected { app.typeKey("=", modifierFlags: []) }
+        XCTAssertFalse(year.isSelected)
+        app.typeKey("0", modifierFlags: [])
+        wait(for: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: year)], timeout: 3)
+    }
+
     // MARK: Search
+
+    /// Search: ⌘K on iPad's keyboard; on iPhone, its line in the side panel (a simulator may have no hardware keyboard).
+    private func openSearch() {
+        if pad {
+            app.typeKey("k", modifierFlags: .command)
+        } else {
+            button("menu").tap()
+            button("menu.search").tap()
+        }
+    }
 
     func testSearchOpensTheFoundTasksDay() {
         app.launch()
         waitForTitle("Today")
-        app.typeKey("k", modifierFlags: .command)
+        openSearch()
         let field = app.textFields["search.field"]
         waitFor(field)
         waitFor(app.staticTexts["Find any task by its title or notes, on any day."])
@@ -157,7 +258,8 @@ final class FlowTests: XCTestCase {
 
     func testSearchWithNothingFound() {
         app.launch()
-        app.typeKey("k", modifierFlags: .command)
+        waitForTitle("Today")
+        openSearch()
         let field = app.textFields["search.field"]
         waitFor(field)
         field.typeText("zebra")
@@ -185,9 +287,93 @@ final class FlowTests: XCTestCase {
         waitFor(button("Mark “Water the plants” as done"))
 
         button("Mark “Buy oat milk” as done").tap()
-        waitFor(button("Mark “Buy oat milk” as open"))
         // The day's count in the bar.
         waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.count' AND label == '3 of 7 done'")).firstMatch)
+        // Ticked, it joins Done at the foot of the list: on a small phone with the keyboard up, below what's in view.
+        let reopen = button("Mark “Buy oat milk” as open")
+        for _ in 0..<3 where !reopen.waitForExistence(timeout: 1) { app.swipeUp() }
+        waitFor(reopen)
+    }
+
+    /// iPhone's bar at the bottom: Return adds the task wherever the cursor is, tasks typed in one go land one by one,
+    /// and Return with nothing written puts the keyboard away.
+    func testTheBarAddsOnReturn() throws {
+        try XCTSkipIf(pad, "iPad writes new tasks in the row at the top")
+        app.launch()
+        waitForTitle("Today")
+        let field = app.textFields["composer.title"]
+        waitFor(field)
+        field.tap()
+        // While a task is being written, Focus steps aside.
+        XCTAssertTrue(button("focus").waitForNonExistence(timeout: 3))
+        field.typeText("Buy oat milk")
+        // The cursor goes in among the words: Return still adds them whole.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
+        app.typeText("\n")
+        waitFor(button("Mark “Buy oat milk” as done"))
+        assertEmpty(field)
+        // Typed faster than the page keeps up: each Return still ends its own task.
+        app.typeText("Second\nThird\n")
+        waitFor(button("Mark “Second” as done"))
+        waitFor(button("Mark “Third” as done"))
+        assertEmpty(field)
+        // Return with nothing written: the keyboard goes, and Focus is back.
+        app.typeText("\n")
+        waitFor(button("focus"))
+    }
+
+    /// iPhone: what's written in the bar and not added yet stays in it from page to page.
+    func testWhatIsWrittenStaysFromPageToPage() throws {
+        try XCTSkipIf(pad, "iPad writes new tasks in the row at the top")
+        app.launch()
+        waitForTitle("Today")
+        let field = app.textFields["composer.title"]
+        waitFor(field)
+        field.tap()
+        field.typeText("Dentist")
+        segment("Week").tap()
+        waitForTitle("This week")
+        XCTAssertEqual(field.value as? String, "Dentist")
+        segment("Month").tap()
+        waitForTitle("October")
+        XCTAssertEqual(field.value as? String, "Dentist")
+        page("analytics").tap()
+        waitForTitle("Analytics")
+        page("tasks").tap()
+        waitForTitle("October")
+        XCTAssertEqual(field.value as? String, "Dentist")
+        segment("Day").tap()
+        waitForTitle("Today")
+        button("composer.add").tap()
+        waitFor(button("Mark “Dentist” as done"))
+        assertEmpty(field)
+    }
+
+    /// iPad: a new task written at the top of a day in Week — Return adds it once and leaves the field empty for the
+    /// next one (with the on-screen keyboard its words used to stay in the field, to be added again).
+    func testWeekAddsOnReturnOnIPad() throws {
+        try XCTSkipUnless(pad, "iPhone writes new tasks in the bar at the bottom")
+        app.launch()
+        waitForTitle("Today")
+        segment("Week").tap()
+        waitForTitle("This week")
+        // The board (from a thousand points beside the sidebar, as the web's) names the date; the list of days, as an
+        // upright iPad has it, only the day.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New task on Thursday")).firstMatch.tap()
+        let field = app.textFields["composer.title"]
+        waitFor(field)
+        field.typeText("Alpha\n")
+        let alpha = app.buttons.matching(NSPredicate(format: "label == %@", "Mark “Alpha” as done"))
+        waitFor(alpha.firstMatch)
+        assertEmpty(field)
+        app.typeText("Beta\n")
+        waitFor(button("Mark “Beta” as done"))
+        assertEmpty(field)
+        // Return with nothing written closes the field, and nothing was added twice on the way.
+        app.typeText("\n")
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(alpha.count, 1)
+        XCTAssertFalse(button("Mark “AlphaBeta” as done").exists)
     }
 
     func testDeleteFromTheMenuAndUndo() {
@@ -222,5 +408,29 @@ final class FlowTests: XCTestCase {
         waitFor(button("focus.done"))
         button("focus.exit").tap()
         waitForTitle("Today")
+    }
+
+    // MARK: Voice
+
+    /// Speaking, with the simulated voice of `-uitest`: listening ends by itself after the pause, the tasks come up in
+    /// the sheet, one is left out, the others are added (with Undo) and land on their day.
+    func testSpeakReviewAndAdd() {
+        app.launch()
+        waitForTitle("Today")
+        button("speak").tap()
+        // Three seconds of words, three and a half of quiet, then the thinking: the sheet rises with three tasks.
+        let add = button("speak.add")
+        waitFor(add, 20)
+        XCTAssertEqual(add.label, "Add 3 tasks")
+        button("Leave out “Buy oat milk”").tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'speak.add' AND label == 'Add 2 tasks'")).firstMatch.waitForExistence(timeout: 3))
+        add.tap()
+        // Both are for Friday, October 23 ("tomorrow", and "on Friday"): the toast says so.
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added 2 tasks for'")).firstMatch)
+        waitFor(button("toast.action"))
+        button("Next day").tap()
+        waitForTitle("Tomorrow")
+        waitFor(button("Mark “Call the dentist about the crown” as done"))
+        XCTAssertFalse(button("Mark “Buy oat milk” as done").exists)
     }
 }

@@ -39,6 +39,8 @@ struct FocusView: View {
     /// A key was pressed here, so there is a keyboard (key hints show on iPad).
     @State private var keysUsed = false
     @State private var bottomInset: CGFloat = 0
+    /// The optional timer: its clock in the bar, its line round the card in hand.
+    @State private var timer = FocusClock()
     /// VoiceOver moves on to the card that comes up (or to the finish).
     @AccessibilityFocusState private var spoken: String?
 
@@ -54,7 +56,7 @@ struct FocusView: View {
         let done = all.count { $0.done && !waiting.contains($0.id) }
 
         VStack(spacing: 0) {
-            FocusBar(done: done, total: all.count, finished: queue.isEmpty, leave: leave)
+            FocusBar(done: done, total: all.count, finished: queue.isEmpty, clock: timer, leave: leave)
             stage(queue: queue, done: done, total: all.count)
             ThoughtLine(text: $thought, capturing: $capturing, kept: kept > 0, regular: regular, submit: jot)
                 .padding(.bottom, bottomInset > 80 ? 8 : max(0, (regular ? 32 : 16) - bottomInset))
@@ -113,6 +115,10 @@ struct FocusView: View {
                     .padding(.horizontal, regular ? 40 : 16)
                     .padding(.bottom, 40)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                    // A tap anywhere above the line while a thought is being written puts the keyboard away (what's
+                    // written stays).
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { if capturing { capturing = false } })
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -125,7 +131,7 @@ struct FocusView: View {
         if let top = queue.first {
             let putOff: ((TaskItem) -> Void)? = queue.count > 1 ? { putOff($0) } : nil
             VStack(spacing: 48) {
-                FocusDeck(cards: Array(queue.prefix(3)), finishing: finishing, sinking: sinking,
+                FocusDeck(cards: Array(queue.prefix(3)), finishing: finishing, sinking: sinking, clock: timer,
                           position: "Task \(min(done + 1, total)) of \(total)", spoken: $spoken,
                           tick: { finish($0) }, later: putOff, placed: { topFrame = $0 })
                 // The two ways on, quiet, under the deck (the box on the card finishes the task too).
@@ -299,36 +305,16 @@ private struct FocusActions: View {
     @available(iOS 26.0, *)
     private var glass: some View {
         GlassEffectContainer(spacing: 12) {
-            HStack(spacing: 12) {
-                Button(action: done) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark")
-                            .font(.footnote.weight(.semibold))
-                            .accessibilityHidden(true)
-                        Text("Done")
-                        if keyHints { KeyHint(key: "Space", tone: .onPrimary) }
-                    }
-                    // The accent's own ink on it: white on black, black on the light accent of dark mode.
-                    .foregroundStyle(palette.onAccent)
-                    .padding(.horizontal, 4)
+            // Side by side — or one under the other, each as wide as the page, where the words wouldn't fit whole
+            // (a narrow phone at the largest text sizes).
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    glassDone(wide: false)
+                    if canPutOff { glassLater(wide: false) }
                 }
-                .buttonStyle(.glassProminent)
-                .tint(palette.accent)
-                .accessibilityLabel("Done")
-                .accessibilityIdentifier("focus.done")
-                if canPutOff {
-                    Button(action: later) {
-                        HStack(spacing: 6) {
-                            Text("Later")
-                            if keyHints { KeyHint(key: "→") }
-                        }
-                        .foregroundStyle(.ink)
-                        .padding(.horizontal, 4)
-                    }
-                    .buttonStyle(.glass)
-                    .accessibilityLabel("Later")
-                    .accessibilityHint("Puts the task at the end of the queue")
-                    .accessibilityIdentifier("focus.later")
+                VStack(spacing: 12) {
+                    glassDone(wide: true)
+                    if canPutOff { glassLater(wide: true) }
                 }
             }
         }
@@ -337,33 +323,84 @@ private struct FocusActions: View {
         .controlSize(.large)
     }
 
-    private var quiet: some View {
-        HStack(spacing: 4) {
-            Button(action: done) {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .accessibilityHidden(true)
-                    Text("Done")
-                    if keyHints { KeyHint(key: "Space") }
-                }
+    @available(iOS 26.0, *)
+    private func glassDone(wide: Bool) -> some View {
+        Button(action: done) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark")
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityHidden(true)
+                Text("Done")
+                if keyHints { KeyHint(key: "Space", tone: .onPrimary) }
             }
-            .buttonStyle(QuietButtonStyle())
-            .accessibilityLabel("Done")
-            .accessibilityIdentifier("focus.done")
-            if canPutOff {
-                Button(action: later) {
-                    HStack(spacing: 8) {
-                        Text("Later")
-                        if keyHints { KeyHint(key: "→") }
-                    }
-                }
-                .buttonStyle(QuietButtonStyle())
-                .accessibilityLabel("Later")
-                .accessibilityHint("Puts the task at the end of the queue")
-                .accessibilityIdentifier("focus.later")
+            // The accent's own ink on it: white on black, black on the light accent of dark mode.
+            .foregroundStyle(palette.onAccent)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: wide ? .infinity : nil)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(palette.accent)
+        .accessibilityLabel("Done")
+        .accessibilityIdentifier("focus.done")
+    }
+
+    @available(iOS 26.0, *)
+    private func glassLater(wide: Bool) -> some View {
+        Button(action: later) {
+            HStack(spacing: 6) {
+                Text("Later")
+                if keyHints { KeyHint(key: "→") }
+            }
+            .foregroundStyle(.ink)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: wide ? .infinity : nil)
+        }
+        .buttonStyle(.glass)
+        .accessibilityLabel("Later")
+        .accessibilityHint("Puts the task at the end of the queue")
+        .accessibilityIdentifier("focus.later")
+    }
+
+    private var quiet: some View {
+        // One under the other where the words wouldn't fit side by side (the largest text sizes).
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                quietDone
+                if canPutOff { quietLater }
+            }
+            VStack(spacing: 4) {
+                quietDone
+                if canPutOff { quietLater }
             }
         }
+    }
+
+    private var quietDone: some View {
+        Button(action: done) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text("Done")
+                if keyHints { KeyHint(key: "Space") }
+            }
+        }
+        .buttonStyle(QuietButtonStyle())
+        .accessibilityLabel("Done")
+        .accessibilityIdentifier("focus.done")
+    }
+
+    private var quietLater: some View {
+        Button(action: later) {
+            HStack(spacing: 8) {
+                Text("Later")
+                if keyHints { KeyHint(key: "→") }
+            }
+        }
+        .buttonStyle(QuietButtonStyle())
+        .accessibilityLabel("Later")
+        .accessibilityHint("Puts the task at the end of the queue")
+        .accessibilityIdentifier("focus.later")
     }
 }
 
@@ -384,7 +421,9 @@ private struct QuietButtonStyle: ButtonStyle {
 }
 
 /// The line at the foot: a thought that comes up on the way is written down here and kept for later, without leaving.
-/// When it's kept, the line says so itself for a moment.
+/// It stays faint until it is wanted. Return keeps the thought — or the arrow that shows at the line's end once there
+/// are words, as in the bar where new tasks are written — and the keyboard stays for the next one; Return on an empty
+/// line puts the keyboard away. When the thought is kept, the line says so itself for a moment.
 private struct ThoughtLine: View {
     @Binding var text: String
     var capturing: FocusState<Bool>.Binding
@@ -394,9 +433,18 @@ private struct ThoughtLine: View {
 
     @Environment(\.showsKeyHints) private var keyHints
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    /// How far past the line's own padding the arrow sits, so it ends up as far from the line's end as from its top
+    /// and bottom: 7 points in the 44-point capsule of glass, 5 in the 40-point quiet line.
+    private var arrowOutset: CGFloat {
+        if #available(iOS 26.0, *), !reduceTransparency { return 5 }
+        return 3
+    }
 
     var body: some View {
         let focused = capturing.wrappedValue
+        let hasWords = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         HStack(spacing: 10) {
             ZStack {
                 if kept {
@@ -411,11 +459,16 @@ private struct ThoughtLine: View {
             }
             .frame(width: 16, height: 16)
             .accessibilityHidden(true)
-            TextField("", text: $text)
+            // Return keeps the thought and the keyboard (`TitleField`), as Enter keeps the cursor in the line on the web.
+            TitleField("", text: $text, prompt: Text(kept ? "Added for later" : "Jot something down for later")
+                .foregroundStyle(kept ? Color.ink : focused ? Color.ink2 : Color.ink3)) {
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { capturing.wrappedValue = false } else { submit() }
+            }
+                .lineLimit(1...3)
                 .focused(capturing)
                 .foregroundStyle(.ink)
-                .submitLabel(.done)
-                .onSubmit(submit)
+                // A plain Return (the "done" key is bright blue from iOS 26 on, the one color on this page).
+                .submitLabel(.return)
                 // Esc while typing leaves the line, not focus (as on the web).
                 .onKeyPress(.escape) {
                     capturing.wrappedValue = false
@@ -426,26 +479,40 @@ private struct ThoughtLine: View {
                 }
                 .accessibilityLabel("Add a task for later")
                 .accessibilityIdentifier("focus.capture")
-                // The words on the empty line, in the ink as on the web; "Added for later" once a thought is kept.
-                .background(alignment: .leading) {
-                    if text.isEmpty {
-                        Text(kept ? "Added for later" : "Jot something down for later")
-                            .foregroundStyle(.ink)
-                            .lineLimit(1)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
                 .font(regular ? .footnote : .callout)
             if keyHints, !focused { KeyHint(key: "N") }
+            if hasWords {
+                Button {
+                    // Kept, and the keyboard stays for the next one, as after Return.
+                    submit()
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.onPrimary)
+                        .frame(width: 30, height: 30)
+                        .background(.primaryFill, in: Circle())
+                        // A 44-point target around the 30-point disc, without taking room.
+                        .padding(7)
+                        .contentShape(Rectangle())
+                        .padding(-7)
+                }
+                .buttonStyle(PressScaleStyle())
+                .padding(.trailing, -arrowOutset)
+                .accessibilityLabel("Add for later")
+                .accessibilityIdentifier("focus.capture.add")
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            }
         }
         .foregroundStyle(focused ? Color.ink2 : Color.ink3)
+        // Faint until it's wanted (the web's 45 %), so it doesn't compete with the task.
+        .opacity(focused ? 1 : 0.45)
         .modifier(ThoughtSurface(focused: focused))
         .onTapGesture { capturing.wrappedValue = true }
         .frame(maxWidth: 400)
         .padding(.horizontal, 12)
         .animation(Motion.out(Tokens.Motion.fast), value: focused)
         .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: kept)
+        .animation(reduceMotion ? Motion.reduced : .snappy(duration: Tokens.Motion.fast), value: hasWords)
     }
 }
 

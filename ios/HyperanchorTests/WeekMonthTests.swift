@@ -1,7 +1,7 @@
 import XCTest
 @testable import Hyperanchor
 
-/// Week and Month: how a week is laid out, where the list of days draws its lines, and how long words break.
+/// Week and Month: how a week is laid out, the list of days' lines, and how long words break.
 @MainActor
 final class WeekMonthTests: XCTestCase {
     private let monday = DayKey(year: 2026, month: 11, day: 9)
@@ -38,14 +38,18 @@ final class WeekMonthTests: XCTestCase {
         XCTAssertEqual(Set(settled[0].done.map(\.id)), [a.id, b.id])
     }
 
-    func testABandHasALineAboveItOnlyAfterADayWithTasks() {
-        let a = task("a", on: monday)
-        let days = [WeekDay(day: monday, open: [a], done: []), WeekDay(day: tuesday, open: [], done: []), WeekDay(day: wednesday, open: [], done: [])]
-        let lines = WeekListRow.rows(days, composerDay: nil).compactMap { row -> Bool? in
-            if case .header(_, let lineAbove) = row.kind { return lineAbove }
-            return nil
+    func testEachDayHasItsHeadThenItsFieldAndItsTasks() {
+        let a = task("a", on: monday), b = task("b", on: monday, done: true), c = task("c", on: wednesday)
+        let days = [WeekDay(day: monday, open: [a], done: [b]), WeekDay(day: tuesday, open: [], done: []), WeekDay(day: wednesday, open: [c], done: [])]
+        let rows = WeekListRow.rows(days, composerDay: wednesday)
+        XCTAssertEqual(rows.map(\.id), [WeekListRow.bandID(monday), "a", "b", WeekListRow.bandID(tuesday),
+                                         WeekListRow.bandID(wednesday), WeekListRow.composerID(wednesday), "c"])
+        // The first card under a head (not under the field) and the last of each day get a little more room.
+        let edges = rows.compactMap { row -> String? in
+            guard case .task(let t, let first, let last) = row.kind else { return nil }
+            return "\(t.id):\(first ? "first" : "")\(last ? "last" : "")"
         }
-        XCTAssertEqual(lines, [false, true, false])
+        XCTAssertEqual(edges, ["a:first", "b:last", "c:last"])
     }
 
     func testOnlyLongWordsBreakAndNeverNearTheirEnds() {

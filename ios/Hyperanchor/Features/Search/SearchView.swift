@@ -1,8 +1,11 @@
+import GameController
 import SwiftUI
 
 /// Search across every task, on any day (SearchPalette.tsx; `/` or ⌘K). A field that has the keyboard at once; results
 /// grouped by day — today and the days ahead first, then the past — with the matches marked and finished tasks quiet.
-/// ↑ ↓ pick one, Return opens it; a tap opens its day with the task picked. Offline, it says so instead of "no tasks".
+/// A tap opens a result's day with the task picked. On a keyboard ↑ ↓ pick one and Return opens it; the on-screen
+/// keyboard's Return just puts the keyboard away, as a search field's does everywhere in iOS, and the results stay.
+/// Offline, it says so instead of "no tasks".
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
@@ -16,6 +19,9 @@ struct SearchView: View {
     @State private var failure: Failure?
     @State private var active = 0
     @State private var opening = false
+    /// ↑ ↓ were pressed, or a keyboard is attached: the result Return opens is marked.
+    @State private var keysUsed = false
+    @State private var keyboardAttached = GCKeyboard.coalesced != nil
 
     private enum Failure { case offline, other }
 
@@ -23,38 +29,76 @@ struct SearchView: View {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let groups = Self.groups(results ?? [])
         let flat = groups.flatMap(\.tasks)
+        let marks = keysUsed || keyboardAttached
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: Icon.search)
-                    .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(.ink3)
-                    .accessibilityHidden(true)
-                TextField("Search all tasks", text: $text)
-                    .font(.token(Tokens.Typography.headline))
-                    .foregroundStyle(.ink)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .focused($typing)
-                    .onSubmit { if flat.indices.contains(active) { open(flat[active]) } }
-                    .onKeyPress(.downArrow) { move(1, of: flat.count) }
-                    .onKeyPress(.upArrow) { move(-1, of: flat.count) }
-                    .onChange(of: text) { _, t in if t.count > 200 { text = String(t.prefix(200)) } }
-                    .accessibilityIdentifier("search.field")
+            HStack(spacing: 0) {
+                // The whole line takes the tap, not just the words in it.
+                HStack(spacing: 12) {
+                    Image(systemName: Icon.search)
+                        .font(.system(size: 15, weight: .regular))
+                        .foregroundStyle(.ink3)
+                        .accessibilityHidden(true)
+                    TextField("Search all tasks", text: $text)
+                        .font(.token(Tokens.Typography.headline))
+                        .foregroundStyle(.ink)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        // A plain Return: the search key is bright blue from iOS 26 on, the one color on a black and
+                        // white page, and searching needs no key (it happens as the words are typed).
+                        .submitLabel(.return)
+                        .focused($typing)
+                        // A keyboard's Return opens the result that's marked, as on the web.
+                        .onKeyPress(.return) {
+                            guard flat.indices.contains(active) else { return .ignored }
+                            open(flat[active])
+                            return .handled
+                        }
+                        .onKeyPress(.downArrow) { move(1, of: flat.count) }
+                        .onKeyPress(.upArrow) { move(-1, of: flat.count) }
+                        .onChange(of: text) { _, t in if t.count > 200 { text = String(t.prefix(200)) } }
+                        .accessibilityIdentifier("search.field")
+                }
+                .padding(.leading, 16)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { typing = true }
                 if loading {
                     ProgressView()
                         .controlSize(.small)
+                        .padding(.leading, 8)
                         .accessibilityLabel("Searching")
                 }
-                Button("Cancel") { dismiss() }
-                    .font(.token(Tokens.Typography.body))
-                    .foregroundStyle(.ink2)
-                    .keyboardShortcut(.cancelAction)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("search.cancel")
+                if !text.isEmpty {
+                    Button {
+                        text = ""
+                        typing = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundStyle(.ink4)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableStyle())
+                    .accessibilityLabel("Clear")
+                    .accessibilityIdentifier("search.clear")
+                    .transition(.opacity)
+                }
+                Button { dismiss() } label: {
+                    Text("Cancel")
+                        .font(.token(Tokens.Typography.body))
+                        .foregroundStyle(.ink2)
+                        .padding(.trailing, 16)
+                        .frame(minWidth: 44, minHeight: 56)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
+                .keyboardShortcut(.cancelAction)
+                // 8 points clear of what answers the tap before it (the cross that empties the field).
+                .padding(.leading, text.isEmpty ? 12 : 8)
+                .accessibilityIdentifier("search.cancel")
             }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 56)
+            .animation(.easeOut(duration: Tokens.Motion.fast), value: text.isEmpty)
             .hairline(.bottom)
 
             ScrollViewReader { proxy in
@@ -78,7 +122,7 @@ struct SearchView: View {
                                     .padding(.bottom, 4)
                                     .accessibilityAddTraits(.isHeader)
                                 ForEach(group.tasks) { task in
-                                    row(task, query: query, active: flat.firstIndex(of: task) == active)
+                                    row(task, query: query, active: marks && flat.firstIndex(of: task) == active)
                                         .id(task.id)
                                 }
                             }
@@ -98,6 +142,10 @@ struct SearchView: View {
         .tint(.ink)
         .onAppear { typing = true }
         .task(id: query) { await search(query) }
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect).receive(on: RunLoop.main)) { _ in keyboardAttached = true }
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect).receive(on: RunLoop.main)) { _ in
+            keyboardAttached = GCKeyboard.coalesced != nil
+        }
     }
 
     private func note(_ text: String) -> some View {
@@ -132,6 +180,8 @@ struct SearchView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            // A line to tap: 44 points at least, the box and the words in its middle.
+            .frame(minHeight: 44)
             .background(active ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -152,7 +202,9 @@ struct SearchView: View {
 
     private func move(_ direction: Int, of count: Int) -> KeyPress.Result {
         guard count > 0 else { return .ignored }
-        active = (active + direction + count) % count
+        // The first press only shows which result is picked.
+        if keysUsed || keyboardAttached { active = (active + direction + count) % count }
+        keysUsed = true
         return .handled
     }
 

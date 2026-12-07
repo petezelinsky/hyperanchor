@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Keyboard shortcuts, as on the web (TaskApp.tsx): N new task, V speak, F focus, / and ⌘K search, T today, ← → the day
-/// (week, month, period) before and after, D W M the planner's views, A Progress, [ the sidebar, ⌘Z undo, ↑ ↓ pick a
+/// (week, month, period) before and after, D W M the planner's views, G Goals, R Roadmap, A Analytics, [ the sidebar, ⌘Z undo, ↑ ↓ pick a
 /// task, ⌥↑ ⌥↓ move it, Space done, Return edit, ⌫ delete, Esc deselect, "," Settings, "?" the shortcut list.
 /// Declared as menu commands, so iPadOS lists them while ⌘ is held (and in the menu bar). Plain keys stand aside while a
 /// text field is being typed in; ⌘Z then undoes the typing, as it always does.
@@ -42,7 +42,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("/", modifiers: [])
                 .disabled(!plain || !keys.onPage)
             Divider()
-            ForEach([Router.Tab.day, .week, .month, .analytics], id: \.self) { tab in
+            ForEach([Router.Tab.day, .week, .month, .goals, .roadmap, .analytics], id: \.self) { tab in
                 Button(tab.label) { keys.show(tab) }
                     .keyboardShortcut(KeyEquivalent(Character(String(tab.rawValue.prefix(1)))), modifiers: [])
                     .disabled(!plain || keys.covered)
@@ -108,9 +108,9 @@ struct KeyboardActions {
     var signedIn: Bool { model.store != nil }
     private var router: Router { model.router }
 
-    /// Something covers the page: a sheet (Settings, Search, the month to pick a day from) or the voice screen.
+    /// Something covers the page: a sheet (Settings, Search, the month to pick a day from, a goal) or the voice screen.
     /// Focus is not counted: it takes its own keys (Space, N, F, Esc).
-    var covered: Bool { router.showSettings || router.showSearch || router.showDayPicker || router.showSpeak || router.showAccount }
+    var covered: Bool { router.showSettings || router.showSearch || router.showDayPicker || router.showSpeak || router.showAccount || router.showDrawer || router.goalOpen }
     /// The page itself has the keyboard: nothing over it, not even focus.
     var onPage: Bool { !covered && !router.focus }
     var speakOffered: Bool { AIOffer.shared.voice == true }
@@ -218,8 +218,15 @@ struct KeyboardActions {
         TaskActions(store: store, toaster: model.toaster, today: model.clock.today).delete(task)
     }
 
+    /// Esc: out of focus; on the Roadmap, its panel closes (as on the web); elsewhere the selected task is let go.
     func escape() {
-        if router.focus { router.focus = false } else { router.selectedTask = nil }
+        if router.focus {
+            router.focus = false
+        } else if router.tab == .roadmap {
+            router.roadmapRequest = .close(UUID())
+        } else {
+            router.selectedTask = nil
+        }
     }
 }
 

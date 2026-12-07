@@ -1,44 +1,43 @@
 import SwiftUI
 import UIKit
 
-/// A task in a list, as the web's row: its square box, its title with its notes quietly beside it, and "…" for its
-/// menu; a hairline under it from where the words start. A tap picks it and shows it whole (the title wraps, the notes
-/// show in full); a tap on the picked task edits it, the title in a field that grows. Swipe right: done (or open
-/// again); swipe left: tomorrow. Long press: the menu — and, where the list allows it, a drag to another place.
+/// A task in a list, as the web's card: its square box, its title with its notes quietly beside it, the goal it leads
+/// to as a gray word (under the title on iPhone, at the end on iPad; a tap on it opens the goal) and its size as a small
+/// tag at its right end (a tap on the tag changes it; a task nobody has sized shows its tag once picked). A tap picks it
+/// and shows it whole (the title wraps, the notes show in full); a tap on the picked task edits it, the title in a field
+/// that grows. Swipe right: done (or open again); swipe left: tomorrow. Long press: the menu — and, where the list
+/// allows it, a drag to another place. iPad keeps "…" at the end for the pointer; on iPhone the long press, the tag and
+/// the swipes do everything it did, and its room goes to the title.
 struct EditableTaskRow: View {
     let task: TaskItem
     let editor: ListEditor
     var focus: FocusState<TaskField?>.Binding
     let actions: TaskActions
-    /// The hairline under it: the list hides it where the row below is picked (that row's edge takes its place).
-    var hairline: Bool
     /// Move up / Move down (a day in My order): whether each way is open. Nil: not offered.
     var order: (up: Bool, down: Bool)?
 
     @Environment(Router.self) private var router
-    @Environment(\.palette) private var palette
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(GoalStore.self) private var goals
+    @Environment(\.narrowWindow) private var narrow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
     /// Grows the row's measures with the text (Dynamic Type), from the web's 50-point rows (48 on iPad).
-    @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
+    @TextScale(relativeTo: .callout) private var scale: CGFloat
 
     init(task: TaskItem, editor: ListEditor, focus: FocusState<TaskField?>.Binding, actions: TaskActions,
-         hairline: Bool = true, order: (up: Bool, down: Bool)? = nil) {
+         order: (up: Bool, down: Bool)? = nil) {
         self.task = task
         self.editor = editor
         self.focus = focus
         self.actions = actions
-        self.hairline = hairline
         self.order = order
     }
 
     var body: some View {
-        let wide = sizeClass == .regular
+        let wide = !narrow
         let editing = editor.editing == task.id
         let picked = editing || router.selectedTask == task.id
         let leaving = editor.leaving[task.id]
-        // The box and "…" center on the first line of the title.
+        // The box, the tag and "…" center on the first line of the title.
         let firstLine = (wide ? 48 : 50) * scale
         HStack(alignment: .top, spacing: 0) {
             TaskCheckbox(task: task, size: 18, toggle: toggle)
@@ -46,25 +45,34 @@ struct EditableTaskRow: View {
                 .padding(.leading, -13)
                 .padding(.trailing, -1)
                 .frame(height: firstLine)
-            words(picked: picked, editing: editing, padding: (wide ? 13 : 14) * scale)
+            words(picked: picked, editing: editing, padding: (wide ? 13 : 14) * scale, wide: wide)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            more(wide: wide)
-                .frame(height: firstLine)
+            Group {
+                if editing {
+                    finish
+                } else if SizeButton.shows(task, picked: picked) {
+                    SizeButton(task: task, height: firstLine) { actions.setSize(task, $0) }
+                }
+            }
+            .frame(height: firstLine)
+            if wide, !editing {
+                more.frame(height: firstLine)
+            }
         }
-        .padding(.leading, wide ? 12 : 16)
-        .padding(.trailing, wide ? 4 : 0)
+        .padding(.leading, 12)
+        .padding(.trailing, wide ? 4 : 6)
         .frame(minHeight: firstLine)
-        .rowHairline(hairline && !picked, wide: wide)
+        .background { TaskCardFace(done: task.done, picked: picked) }
+        .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: picked)
+        .cardShape()
         .offset(x: leaving.map { reduceMotion ? 0 : CGFloat($0.direction) * 24 } ?? 0)
         .opacity(leaving == nil ? 1 : 0)
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(RowBackground(picked: picked, wide: wide))
+        .cardRow(wide: wide)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button(action: toggle) {
                 Label(task.done ? "Open" : "Done", systemImage: "checkmark")
             }
-            .tint(palette.choice == .graphite ? SwipeTint.neutral : palette.accentSolid)
+            .tint(SwipeTint.neutral)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if task.date != actions.tomorrow {
@@ -80,10 +88,11 @@ struct EditableTaskRow: View {
 
     // MARK: Pieces
 
-    /// The title, and the notes: beside it on one quiet line; in full under it once picked; fields while edited.
-    /// `padding` is the space above and below them (part of what answers a tap).
+    /// The title, and the notes: beside it on one quiet line; in full under it once picked; fields while edited. The
+    /// goal's name under the title on iPhone, at the end on iPad (a tap on it opens the goal). `padding` is the space
+    /// above and below them (part of what answers a tap).
     @ViewBuilder
-    private func words(picked: Bool, editing: Bool, padding: CGFloat) -> some View {
+    private func words(picked: Bool, editing: Bool, padding: CGFloat, wide: Bool) -> some View {
         let title = Font.token(Tokens.Typography.callout)
         let notes = Font.token(Tokens.Typography.body)
         if editing {
@@ -92,7 +101,7 @@ struct EditableTaskRow: View {
                     .font(title)
                     .foregroundStyle(.ink)
                     .focused(focus, equals: .title(task.id))
-                    .submitLabel(.done)
+                    .submitLabel(.return)
                     .onKeyPress(.escape) { cancel() }
                     .onKeyPress(.tab) {
                         focus.wrappedValue = .notes(task.id)
@@ -120,40 +129,12 @@ struct EditableTaskRow: View {
         } else {
             // A button rather than a tap gesture: it answers at once in a row that can also be dragged.
             Button(action: tap) {
-                Group {
-                    if picked {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(task.title)
-                                .font(title)
-                                .foregroundStyle(task.done ? .ink3 : .ink)
-                            if !task.notes.isEmpty {
-                                Text(task.notes)
-                                    .font(notes)
-                                    .foregroundStyle(.ink2)
-                            }
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(task.title)
-                                .font(title)
-                                .foregroundStyle(task.done ? .ink3 : .ink)
-                                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                                .layoutPriority(1)
-                            if !task.notes.isEmpty {
-                                Text(task.notes.replacing(/\s*\n\s*/, with: " · "))
-                                    .font(notes)
-                                    .foregroundStyle(.ink3)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .padding(.vertical, padding)
-                .padding(.trailing, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
+                         goalBelow: !wide, openGoal: goal.map { goal in { router.openGoal(goal.id) } })
+                    .padding(.vertical, padding)
+                    .padding(.trailing, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(RowTapStyle())
             .accessibilityElement(children: .combine)
@@ -165,33 +146,63 @@ struct EditableTaskRow: View {
         }
     }
 
-    /// "…": the same menu as the long press.
-    private func more(wide: Bool) -> some View {
+    /// The goal the task is a step towards, if the app knows it.
+    private var goal: Goal? { goals.goal(task.goalId) }
+
+    /// iPad's "…": the same menu as the long press, for the pointer.
+    private var more: some View {
         Menu {
             menuItems
         } label: {
             Image(systemName: Icon.more)
                 .font(.system(size: 14, weight: .light))
                 .foregroundStyle(.ink2)
-                .frame(width: wide ? 36 : 44, height: 44)
+                .frame(width: 36, height: 44)
                 .accessibilityHidden(true)
-                .contentShape(Rectangle().inset(by: wide ? -4 : 0))
+                .contentShape(Rectangle().inset(by: -4))
         }
         .menuIndicator(.hidden)
         .accessibilityLabel("More actions")
         .accessibilityIdentifier("task.more")
     }
 
+    /// While the task is being edited, a check takes the place of "…": it finishes the edit (Return in the title, a
+    /// tap elsewhere and dragging the list do too).
+    private var finish: some View {
+        Button {
+            focus.wrappedValue = nil
+            // The edit ends here even where the keyboard never came to the row (leaving a field is what ends it otherwise).
+            editor.finishEditing(store: actions.store)
+        } label: {
+            Image(systemName: "checkmark")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.onPrimary)
+                .frame(width: 28, height: 28)
+                .background(.primaryFill, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel("Done editing")
+        .accessibilityIdentifier("task.editDone")
+        .transition(.scale(scale: 0.6).combined(with: .opacity))
+    }
+
     private var menuItems: some View {
         TaskMenuItems(task: task, actions: actions, toggle: toggle, edit: edit, order: order,
                       nudge: { actions.nudge(task, by: $0) },
-                      move: { editor.leave(task, to: $0, actions: actions) })
+                      move: { editor.leave(task, to: $0, actions: actions) },
+                      goals: goals.goals, openGoal: { router.openGoal($0) })
     }
 
-    /// VoiceOver: the menu's actions, on the row itself (the swipes add Done or Open and Tomorrow on their own).
+    /// VoiceOver: the menu's actions, on the row itself (the swipes add Done or Open and Tomorrow on their own; the
+    /// tag is a button of its own).
     @ViewBuilder
     private var voiceOverActions: some View {
         Button("Edit", action: edit)
+        if let goal {
+            Button("Open goal") { router.openGoal(goal.id) }
+        }
         if task.date != actions.today {
             Button("Move to today") { editor.leave(task, to: actions.today, actions: actions) }
         }
@@ -213,6 +224,12 @@ struct EditableTaskRow: View {
 
     /// The first tap picks the task (and shows it whole); a tap on the picked task edits it.
     private func tap() {
+        // While a new task is being written, a tap on a task's words only puts the keyboard away (its box and its
+        // "…" still do what they do).
+        if focus.wrappedValue == .newTitle, narrow {
+            focus.wrappedValue = nil
+            return
+        }
         if router.selectedTask == task.id {
             edit()
         } else {
@@ -257,16 +274,6 @@ struct EditableTaskRow: View {
 /// A tap on a row's words: nothing changes under the finger (the row answers by being picked).
 private struct RowTapStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
-}
-
-/// A row's background: the surface, or the box a picked row becomes.
-private struct RowBackground: View {
-    let picked: Bool
-    let wide: Bool
-
-    var body: some View {
-        if picked { RowBox(wide: wide) } else { Color.surface }
-    }
 }
 
 /// Behind a swiped row. The web's swipes are black and white (accent-solid, primary); a swipe button's label is always

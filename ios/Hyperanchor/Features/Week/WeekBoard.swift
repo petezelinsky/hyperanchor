@@ -2,12 +2,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The week as seven lanes that run the height of the screen, split by hairlines; today's lane is shaded (`WeekBoard` on
-/// the web). Each day: its name and how much is done, its date (today's on a filled tile) with + beside it (not on days
-/// gone by), a thin line that fills as tasks get done, then what's left, and what's finished below as quiet lines. A
-/// new task starts at the top of its day. A task can be dragged to another day, or to another place in its own.
+/// the web). Each day's head is centred: its name over its date (today's on a soft ring of the accent, nothing heavier),
+/// how much is done on the left and + on the right (not on days gone by), and a thin line under it that fills as tasks
+/// get done. Then what's left as small cards, and what's finished below as quiet ones. A new task starts at the top of
+/// its day. A task can be dragged to another day, or to another place in its own.
 struct WeekBoard: View {
-    /// Narrower than this the lanes get too tight for titles (112 points each), and the week becomes a list of days.
-    static let minimumWidth: CGFloat = 7 * 112
+    /// Narrower than this the lanes get too tight for titles, and the week becomes a list of days (the web's `BOARD_MIN`:
+    /// a thousand points beside the sidebar, about 143 a lane).
+    static let minimumWidth: CGFloat = 1000
 
     let days: [WeekDay]
     let work: WeekWork
@@ -59,7 +61,7 @@ private struct WeekLane: View {
             Color.clear
                 .frame(height: 0)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(day.id)).minY } action: { state.listTops[day.day] = $0 }
-            VStack(spacing: 1) {
+            VStack(spacing: TaskCard.gap) {
                 if composing {
                     LaneComposer(day: day.day, work: work)
                         .transition(.opacity)
@@ -72,10 +74,10 @@ private struct WeekLane: View {
                 }
             }
             if !day.done.isEmpty {
-                VStack(spacing: 1) {
+                VStack(spacing: TaskCard.gap) {
                     ForEach(day.done) { card($0) }
                 }
-                .padding(.top, day.open.isEmpty && !composing ? 0 : 10)
+                .padding(.top, day.open.isEmpty && !composing ? 0 : 12)
             }
         }
         .padding(.horizontal, tight ? 4 : 8)
@@ -128,63 +130,72 @@ private struct Leaving: ViewModifier {
     }
 }
 
-/// A lane's head: "Mon" and "2 of 4"; the date, today's on a filled tile, with + for today and the days ahead; a hairline
-/// that fills as the day's tasks get done.
+/// A lane's head (the web's): how much is done on the left ("2/4"), the day's name over its date in the middle — today's
+/// in the accent, on a soft ring of it — and + on the right for today and the days ahead; under it a thin line that
+/// fills as the day's tasks get done (today's in the accent).
 private struct LaneHeader: View {
     let day: WeekDay
     let today: DayKey
     let add: () -> Void
 
+    @Environment(\.palette) private var palette
+
     var body: some View {
         let isToday = day.day == today
         let past = day.day < today
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
+            // Three columns, as the web's grid: the sides share what the middle leaves, so the day stays centred and a
+            // long count is cut short rather than running under the date.
             HStack(spacing: 4) {
-                Text(Dates.dayShort(day.day))
-                    .font(.token(Tokens.Typography.footnote, weight: .medium))
-                    .foregroundStyle(isToday ? .ink : .ink3)
-                Spacer(minLength: 4)
-                if day.total > 0 {
-                    Text(verbatim: "\(day.finished) of \(day.total)")
-                        .font(.token(Tokens.Typography.caption))
+                Text(verbatim: day.total > 0 ? "\(day.finished)/\(day.total)" : "")
+                    .font(.token(Tokens.Typography.caption))
+                    .monospacedDigit()
+                    .foregroundStyle(.ink3)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+                    .padding(.leading, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(true)
+                // VoiceOver reads the day as one line ("Monday, November 9: 2 of 4 done"); + stays a button of its own.
+                VStack(spacing: 2) {
+                    Text(Dates.dayShort(day.day))
+                        .font(.token(Tokens.Typography.caption, weight: .medium))
+                        .foregroundStyle(isToday ? palette.accentInk : .ink3)
+                    Text(verbatim: "\(day.day.day)")
+                        .font(.system(size: 19, weight: isToday ? .semibold : .medium))
+                        .tracking(-0.38)
                         .monospacedDigit()
-                        .foregroundStyle(.ink3)
-                        .contentTransition(.numericText())
+                        .foregroundStyle(isToday ? palette.accentInk : past ? .ink3 : .ink)
+                        .frame(width: 32, height: 32)
+                        .background {
+                            if isToday {
+                                Circle().fill(palette.accentSoft)
+                                    .overlay(Circle().strokeBorder(palette.accentTrack, lineWidth: 1))
+                            }
+                        }
                 }
-            }
-            .lineLimit(1)
-            .frame(minHeight: 18)
-            Text(verbatim: "\(day.day.day)")
-                .font(.token(Tokens.Typography.title2, weight: .semibold))
-                .tracking(-0.4)
-                .monospacedDigit()
-                .foregroundStyle(isToday ? Color.onPrimary : past ? .ink3 : .ink)
-                .padding(.horizontal, isToday ? 6 : 0)
-                .frame(minWidth: isToday ? 30 : nil, minHeight: 30)
-                .background {
-                    if isToday {
-                        RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).fill(.primaryFill)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Self.summary(day))
+                .accessibilityAddTraits(.isHeader)
+                // A container even on a day gone by (no +), so the day stays in the middle.
+                HStack(spacing: 0) {
+                    if !past {
+                        DayPlusButton(label: "New task on \(Dates.long(day.day))", action: add)
                     }
                 }
-                .padding(.leading, isToday ? -2 : 0)
-                .padding(.top, 6)
-            DayProgressLine(fraction: day.total > 0 ? Double(day.finished) / Double(day.total) : 0)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // VoiceOver reads the day as one line ("Monday, November 9: 2 of 4 done"); + stays a button of its own.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.summary(day))
-        .accessibilityAddTraits(.isHeader)
-        .overlay(alignment: .topTrailing) {
-            if !past {
-                DayPlusButton(label: "New task on \(Dates.long(day.day))", action: add)
-                    .padding(.top, 27)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            DayProgressLine(fraction: day.total > 0 ? Double(day.finished) / Double(day.total) : 0,
+                            tint: isToday ? palette.accent : .ink3)
+                .padding(.horizontal, 4)
+                .padding(.top, 12)
+                .padding(.bottom, 10)
         }
-        .padding(.horizontal, 6)
-        .padding(.top, 16)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 2)
+        .padding(.top, 14)
     }
 
     static func summary(_ day: WeekDay) -> String {
@@ -196,14 +207,16 @@ private struct LaneHeader: View {
 /// A day's progress: a thin line that fills as its tasks get done.
 struct DayProgressLine: View {
     let fraction: Double
+    /// The fill: the accent for today, a quiet gray for other days (the web's).
+    var tint: Color = .ink3
 
     var body: some View {
         Capsule()
-            .fill(.line2)
+            .fill(.line)
             .frame(height: 2)
             .overlay(alignment: .leading) {
                 Capsule()
-                    .fill(.ink)
+                    .fill(tint)
                     .scaleEffect(x: max(0, min(1, fraction)), y: 1, anchor: .leading)
                     .animation(Motion.out(Tokens.Motion.data), value: fraction)
             }
@@ -211,13 +224,16 @@ struct DayProgressLine: View {
     }
 }
 
-/// A task on the board: a line of the day, like a row in Day (a 16-point box, the title in two lines at most, long
-/// words hyphenated calmly). Finished tasks step back to one quiet line. Picked, it shows its title whole and its ⋯.
+/// A task on the board: a small card of the day, as in Day (a 16-point box, the title in two lines at most, long words
+/// hyphenated calmly), and under the title the goal it leads to as a gray word (a tap opens the goal) and its size as a
+/// tag at the right end (a tap changes it). Finished tasks step back to one quiet line, sunk into the page; picked, a task
+/// shows its title whole, its foot and its ⋯.
 private struct LaneCard: View {
     let task: TaskItem
     let laneWidth: CGFloat
     let work: WeekWork
 
+    @Environment(GoalStore.self) private var goals
     @State private var hovering = false
 
     var body: some View {
@@ -225,54 +241,58 @@ private struct LaneCard: View {
         let editing = work.state.editing == task.id
         let compact = task.done && !selected && !editing
         let showsMenu = (selected || hovering) && !editing
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
         HStack(alignment: .top, spacing: 8) {
             TaskCheckbox(task: task, size: 16) { work.toggle(task) }
                 .padding(-14)
                 .padding(.top, 1)
-            Group {
-                if editing {
-                    TextField("Task title", text: work.titleBinding(task.id).returnSubmits { work.focus.wrappedValue = nil }, axis: .vertical)
-                        .font(.token(Tokens.Typography.footnote))
-                        .foregroundStyle(.ink)
-                        .lineLimit(1...8)
-                        .focused(work.focus, equals: .title(task.id))
-                        .submitLabel(.done)
-                        .onSubmit { work.focus.wrappedValue = nil }
-                        .accessibilityIdentifier("task.title.field")
-                } else {
-                    Text(CalmHyphens.apply(task.title))
-                        .font(.token(Tokens.Typography.footnote))
-                        .foregroundStyle(task.done ? .ink3 : .ink)
-                        .lineLimit(selected ? nil : compact ? 1 : 2)
-                        .truncationMode(.tail)
-                        .animation(Motion.out(Tokens.Motion.base), value: task.done)
-                        .accessibilityLabel(task.title)
-                        .accessibilityValue(task.done ? "Done" : "Open")
-                        .accessibilityHint(selected ? "Edits the title" : "Picks the task")
-                        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityActions { menu }
+            VStack(alignment: .leading, spacing: 4) {
+                Group {
+                    if editing {
+                        TitleField("Task title", text: work.titleBinding(task.id)) { work.focus.wrappedValue = nil }
+                            .font(.token(Tokens.Typography.footnote))
+                            .foregroundStyle(.ink)
+                            .lineLimit(1...8)
+                            .focused(work.focus, equals: .title(task.id))
+                            .submitLabel(.return)
+                            .accessibilityIdentifier("task.title.field")
+                    } else {
+                        Text(CalmHyphens.apply(task.title))
+                            .font(.token(Tokens.Typography.footnote))
+                            .foregroundStyle(task.done ? .ink3 : .ink)
+                            .lineLimit(selected ? nil : compact ? 1 : 2)
+                            .truncationMode(.tail)
+                            .animation(Motion.out(Tokens.Motion.base), value: task.done)
+                            .accessibilityLabel(task.title)
+                            .accessibilityValue(task.done ? "Done" : "Open")
+                            .accessibilityHint(selected ? "Edits the title" : "Picks the task")
+                            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityActions { menu }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, selected && !editing ? 20 : 0)
+                // Under the title, where there's something to say: the goal, the size (the web's card).
+                if !compact && !editing && (task.size != nil || goals.goal(task.goalId) != nil) {
+                    foot(selected: selected)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, selected && !editing ? 20 : 0)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, compact ? 5 : 6)
+        .padding(.leading, 6)
+        .padding(.trailing, 8)
+        .padding(.top, compact ? 6 : 7)
+        .padding(.bottom, compact ? 6 : 5)
         // A task to act on gets a full 44-point row; a finished one is a quiet line (its box still answers in 44).
         .frame(maxWidth: .infinity, minHeight: compact ? 32 : 44, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
-                .fill(selected || editing ? Color.surface3 : hovering ? Color.surface2 : Color.clear)
-        }
+        .background { TaskCardFace(done: task.done, picked: selected || editing, radius: Tokens.Radius.sm) }
         .overlay {
-            if selected || editing || hovering {
-                RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1)
-            }
+            if hovering && !(selected || editing) { shape.strokeBorder(.line2, lineWidth: 1) }
         }
         .overlay(alignment: .topTrailing) {
             if showsMenu { moreButton(selected: selected) }
         }
-        .contentShape(Rectangle())
+        .contentShape(.interaction, Rectangle())
+        .cardShape(radius: Tokens.Radius.sm)
         .onTapGesture { work.tap(task) }
         .onHover { hovering = $0 }
         .contextMenu { menu }
@@ -286,10 +306,38 @@ private struct LaneCard: View {
         .accessibilityIdentifier("task.\(task.title)")
     }
 
+    /// Under the title: the goal's name (cut short in a narrow lane), and the size tag at the card's right end (a task
+    /// nobody has sized shows its tag once picked).
+    private func foot(selected: Bool) -> some View {
+        HStack(spacing: 6) {
+            if let goal = goals.goal(task.goalId) {
+                Text(goal.title)
+                    .font(.token(Tokens.Typography.caption))
+                    .foregroundStyle(.ink3)
+                    .lineLimit(1)
+                    .contentShape(GoalReach())
+                    .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: -4))
+                    .onTapGesture { work.router.openGoal(goal.id) }
+                    .hoverEffect(.highlight)
+                    .help("Goal: \(goal.title)")
+                    .accessibilityLabel("Goal: \(goal.title)")
+                    .accessibilityHint("Opens the goal")
+                    .accessibilityAddTraits(.isButton)
+            }
+            Spacer(minLength: 0)
+            if SizeButton.shows(task, picked: selected) {
+                SizeButton(task: task, height: 30) { work.setSize(task, $0) }
+                    .padding(.vertical, -6)
+                    .padding(.trailing, -6)
+            }
+        }
+        .frame(minHeight: 22)
+    }
+
     /// ⋯ over the corner (on the picked task, and under the pointer); the title fades out before it rather than running
     /// under it.
     private func moreButton(selected: Bool) -> some View {
-        let shade: Color = selected ? .surface3 : .surface2
+        let shade: Color = selected ? .surface3 : task.done ? .canvas : .surface
         return Menu {
             menu
         } label: {
@@ -320,33 +368,52 @@ private struct LaneCard: View {
         PlannerTaskMenu(task: task, today: work.today,
                         toggle: { work.toggle(task) },
                         edit: { work.startEditing(task) },
+                        setSize: { work.setSize(task, $0) },
                         move: { work.move(task, to: $0) },
+                        goals: goals.goals,
+                        link: { work.link(task, to: $0) },
+                        openGoal: { work.router.openGoal($0) },
                         delete: { work.delete(task) })
     }
 }
 
-/// The composer at the top of a lane: Return adds the task and leaves a fresh field for the next; Esc closes it.
+/// The composer at the top of a lane, raised as a card: Return adds the task and leaves a fresh field for the next;
+/// Esc closes it. Where Claude may guess, its guess of the task's size shows at the card's foot, a tap away from the
+/// sizes; a dash holds the place until it comes, so nothing moves.
 private struct LaneComposer: View {
     let day: DayKey
     let work: WeekWork
 
     var body: some View {
         @Bindable var state = work.state
-        TextField("New task", text: $state.composerText.returnSubmits { work.submitComposer() }, axis: .vertical)
-            .font(.token(Tokens.Typography.footnote))
-            .lineLimit(2...6)
-            .focused(work.focus, equals: .composer(day))
-            .submitLabel(.done)
-            .onSubmit { work.submitComposer() }
-            .onKeyPress(.escape) {
-                work.cancelComposer()
-                return .handled
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+        VStack(alignment: .trailing, spacing: 0) {
+            TitleField("New task", text: $state.composerText) { work.submitComposer() }
+                .font(.token(Tokens.Typography.footnote))
+                .lineLimit(2...6)
+                .focused(work.focus, equals: .composer(day))
+                .submitLabel(.return)
+                .onKeyPress(.escape) {
+                    work.cancelComposer()
+                    return .handled
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("New task title")
+                .accessibilityIdentifier("composer.title")
+            if SizeGuesser.shared.sizing {
+                SizeGuessChip(guesser: .shared, look: .compact, placeholder: true)
+                    .frame(height: 22)
+                    .padding(.trailing, -12)
+                    .padding(.bottom, -2)
             }
-            .padding(6)
-            .background(.surface2, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-            .accessibilityLabel("New task title")
-            .accessibilityIdentifier("composer.title")
+        }
+        .padding(6)
+        .padding(.leading, 2)
+        .background(.surface, in: shape)
+        .overlay(shape.strokeBorder(.ink4, lineWidth: 1))
+        .sizeGuesses()
+        .onAppear { SizeGuesser.shared.write(state.composerText) }
+        .onChange(of: state.composerText) { _, words in SizeGuesser.shared.write(words) }
     }
 }
 
@@ -411,7 +478,6 @@ private struct LaneDrop: DropDelegate {
     }
 
     private func spot(at y: CGFloat, dragging id: String) -> LaneDropSpot {
-        guard work.sort.allowsReordering else { return LaneDropSpot(day: day.day, index: nil, lineY: nil) }
         let frames = work.state.rowFrames[day.day] ?? [:]
         let rows = day.open.filter { $0.id != id && !$0.done }.compactMap { frames[$0.id] }
         let index = rows.firstIndex { y < $0.midY } ?? rows.count

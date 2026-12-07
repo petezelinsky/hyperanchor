@@ -28,7 +28,7 @@ actor RecordingBackend: Backend {
         return serverTasks.values.filter { $0.date >= from && $0.date <= to }
     }
 
-    func createTask(_ task: TaskItem) async throws {
+    func createTask(_ task: TaskItem, stepId: String?) async throws {
         try check()
         calls.append(.create(task.id, task.title))
         serverTasks[task.id] = task
@@ -40,7 +40,7 @@ actor RecordingBackend: Backend {
         if let t = serverTasks[id] { serverTasks[id] = patch.applied(to: t) }
     }
 
-    func deleteTask(id: String) async throws {
+    func deleteTask(id: String, stepBack: Bool) async throws {
         try check()
         calls.append(.delete(id))
         serverTasks[id] = nil
@@ -176,15 +176,86 @@ final class TaskStoreTests: XCTestCase {
     func testARefusedChangeIsDroppedReportedAndReloaded() async {
         let store = makeStore()
         var errors: [String] = []
-        store.onError = { errors.append($0) }
+        store.onError = { message, _ in errors.append(message) }
         let t = store.create(title: "Keep", date: day)
         await settle()
         await store.load(day...day)
         await backend.setFailNext(.server(status: 400, message: "Invalid title"))
         store.edit(t.id, TaskPatch(title: "Bad"))
         await settle(300)
-        XCTAssertEqual(errors, ["Invalid title"])
+        XCTAssertEqual(errors, ["Couldn’t save “Bad”."])
         XCTAssertEqual(store.task(t.id)?.title, "Keep", "the screen matches the server again")
+        XCTAssertEqual(store.pendingCount, 0)
+        XCTAssertNil(store.trouble)
+    }
+
+    /// The web's rule: a server that can't take a change just now (5xx, 408, 429) doesn't lose it. It waits, the status
+    /// says "1 change waiting", the message comes once with Try again, and it goes out when tried again.
+    func testAServerHiccupKeepsTheChangeUntilItGoesThrough() async {
+        let store = makeStore()
+        var errors: [String] = []
+        var retry: (@MainActor () -> Void)?
+        store.onError = { message, action in
+            errors.append(message)
+            retry = action
+        }
+        let t = store.create(title: "Gym", date: day)
+        await settle()
+        await backend.setFailNext(.server(status: 503, message: "Unavailable"))
+        store.edit(t.id, TaskPatch(notes: "Legs"))
+        await settle(300)
+        XCTAssertEqual(errors, ["Couldn’t save “Gym”."])
+        XCTAssertEqual(store.trouble, .error)
+        XCTAssertEqual(store.pendingCount, 1, "the change waits")
+        XCTAssertEqual(store.task(t.id)?.notes, "Legs", "and stays on screen")
+        // More changes meanwhile wait with it, without another message.
+        store.setDone(t.id, true)
+        await settle(100)
+        XCTAssertEqual(errors.count, 1)
+
+        XCTAssertNotNil(retry)
+        retry?()
+        await settle(300)
+        let server = await backend.serverTasks
+        XCTAssertEqual(server[t.id]?.notes, "Legs")
+        XCTAssertEqual(server[t.id]?.done, true)
+        XCTAssertEqual(store.pendingCount, 0)
+        XCTAssertNil(store.trouble, "everything went out: the trouble is over")
+    }
+
+    /// Going offline is said once ("You’re offline. Your changes will save when you’re back."), however many changes wait.
+    func testOfflineIsSaidOnce() async {
+        let store = makeStore()
+        var errors: [String] = []
+        store.onError = { message, _ in errors.append(message) }
+        await backend.setOffline(true)
+        let t = store.create(title: "Plan", date: day)
+        await settle()
+        store.edit(t.id, TaskPatch(notes: "Three things"))
+        store.create(title: "Call", date: day)
+        await settle(200)
+        XCTAssertEqual(errors, ["You’re offline. Your changes will save when you’re back."])
+        XCTAssertEqual(store.trouble, .offline)
+        await backend.setOffline(false)
+        store.networkChanged(available: true)
+        await settle(300)
+        XCTAssertNil(store.trouble)
+        XCTAssertEqual(store.pendingCount, 0)
+    }
+
+    /// A change to a task deleted elsewhere (404) or a create that already got through (409) is done: it leaves the queue
+    /// quietly.
+    func testAlreadyDoneChangesLeaveQuietly() async {
+        let store = makeStore()
+        var errors: [String] = []
+        store.onError = { message, _ in errors.append(message) }
+        let t = store.create(title: "Gone", date: day)
+        await settle()
+        await backend.setFailNext(.server(status: 404, message: "Not found"))
+        store.edit(t.id, TaskPatch(title: "Gone 2"))
+        await settle(300)
+        XCTAssertEqual(errors, [])
+        XCTAssertNil(store.task(t.id), "deleted elsewhere: it goes here too")
         XCTAssertEqual(store.pendingCount, 0)
     }
 

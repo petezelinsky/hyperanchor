@@ -4,6 +4,10 @@ import Foundation
 /// no account). Behaves like the real API, including validation, so the app's sync path runs unchanged.
 actor DemoBackend: Backend {
     private var tasks: [String: TaskItem] = [:]
+    private var goals: [String: Goal] = [:]
+    private var steps: [String: GoalStep] = [:]
+    /// Which task took up which suggested step (for taking it back).
+    private var stepOfTask: [String: String] = [:]
     private let latency: Duration
     /// Simulates losing the connection (`-offline`).
     private var offline: Bool
@@ -11,7 +15,13 @@ actor DemoBackend: Backend {
     init(today: DayKey, seed: Bool = true, latency: Duration = .milliseconds(120), offline: Bool = false) {
         self.latency = latency
         self.offline = offline
-        if seed { for t in Self.sample(today: today) { tasks[t.id] = t } }
+        if seed {
+            for t in Self.sample(today: today) + Self.history(today: today) { tasks[t.id] = t }
+            let (goals, steps, linked) = Self.sampleGoals(today: today)
+            for g in goals { self.goals[g.id] = g }
+            for s in steps { self.steps[s.id] = s }
+            for t in linked { tasks[t.id] = t }
+        }
     }
 
     func setOffline(_ value: Bool) { offline = value }
@@ -28,11 +38,18 @@ actor DemoBackend: Backend {
         return tasks.values.filter { $0.date >= from && $0.date <= to }.sorted { $0.createdAt < $1.createdAt }
     }
 
-    func createTask(_ task: TaskItem) async throws {
+    func createTask(_ task: TaskItem, stepId: String?) async throws {
         try await roundTrip()
         let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title.count <= TaskItem.titleMax else { throw APIError.server(status: 400, message: "Invalid title") }
-        if tasks[task.id] == nil { tasks[task.id] = task }
+        if tasks[task.id] == nil {
+            tasks[task.id] = task
+            if let stepId, var step = steps[stepId] {
+                step.state = .added
+                steps[stepId] = step
+                stepOfTask[task.id] = stepId
+            }
+        }
     }
 
     func updateTask(id: String, patch: TaskPatch) async throws {
@@ -43,9 +60,13 @@ actor DemoBackend: Backend {
         tasks[id] = updated
     }
 
-    func deleteTask(id: String) async throws {
+    func deleteTask(id: String, stepBack: Bool) async throws {
         try await roundTrip()
         tasks[id] = nil
+        if stepBack, let stepId = stepOfTask.removeValue(forKey: id), var step = steps[stepId], step.state == .added {
+            step.state = .new
+            steps[stepId] = step
+        }
     }
 
     func signIn(provider: SignInProvider, idToken: String, nonce: String?, name: String?) async throws -> (token: String, user: AppUser) {
@@ -56,6 +77,8 @@ actor DemoBackend: Backend {
     func deleteAccount(appleAuthorizationCode: String?) async throws {
         try await roundTrip()
         tasks.removeAll()
+        goals.removeAll()
+        steps.removeAll()
     }
 
     func fetchOpenTasks(before: DayKey) async throws -> [TaskItem] {
@@ -82,8 +105,9 @@ actor DemoBackend: Backend {
         try await roundTrip()
         let cell = { (v: String) in v.contains(where: { ",\"\n\r".contains($0) }) ? "\"\(v.replacingOccurrences(of: "\"", with: "\"\""))\"" : v }
         let rows = tasks.values.sorted { $0.date != $1.date ? $0.date < $1.date : $0.createdAt < $1.createdAt }
-            .map { [$0.date.description, cell($0.title), cell($0.notes), $0.done ? "yes" : "no", $0.createdAt, $0.updatedAt].joined(separator: ",") }
-        return Data(("\u{FEFF}" + (["date,title,notes,done,created,updated"] + rows).joined(separator: "\r\n") + "\r\n").utf8)
+            .map { [$0.date.description, cell($0.title), cell($0.notes), $0.done ? "yes" : "no", $0.createdAt, $0.updatedAt, cell($0.goalId.flatMap { goals[$0]?.title } ?? ""),
+                    $0.size?.tag ?? ""].joined(separator: ",") }
+        return Data(("\u{FEFF}" + (["date,title,notes,done,created,updated,goal,size"] + rows).joined(separator: "\r\n") + "\r\n").utf8)
     }
 
     private var tokensUsed = 1840
@@ -92,7 +116,23 @@ actor DemoBackend: Backend {
     func usage() async throws -> Usage {
         try await roundTrip()
         return Usage(today: .init(used: tokensUsed, left: max(0, tokenLimit - tokensUsed), limit: tokenLimit),
-                     features: .init(voice: true, transcribe: true, summary: true))
+                     features: .init(voice: true, transcribe: true, summary: true, goals: true))
+    }
+
+    /// The last days as a person who speaks a few tasks most days would have used them, today last.
+    func usage(history days: Int) async throws -> Usage {
+        var usage = try await usage()
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let format = Date.ISO8601FormatStyle(timeZone: TimeZone(identifier: "UTC")!).year().month().day().dateSeparator(.dash)
+        let past = [3120, 0, 5400, 2210, 8960, 0, 0, 4300, 1250, 6800, 15_000, 2900, 0, 3650, 4980, 0, 7120, 2240, 980, 0]
+        let today = Date.now
+        usage.history = (0..<days).reversed().map { back in
+            let date = utc.date(byAdding: .day, value: -back, to: today) ?? today
+            let tokens = back == 0 ? tokensUsed : past[back % past.count]
+            return Usage.Day(day: date.formatted(format), tokens: tokens, requests: tokens == 0 ? 0 : max(1, tokens / 1400))
+        }
+        return usage
     }
 
     private func spend(_ tokens: Int) throws -> Int {
@@ -101,7 +141,7 @@ actor DemoBackend: Backend {
         return tokenLimit - tokensUsed
     }
 
-    func transcribe(audio: Data, mimeType: String, seconds: Double, language: String?) async throws -> (text: String, left: Int) {
+    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) {
         do { try await roundTrip() } catch { throw AIFailure.offline }
         try? await Task.sleep(for: .milliseconds(700))
         let left = try spend(Int(seconds * 17) + 150)
@@ -138,8 +178,18 @@ actor DemoBackend: Backend {
         return (drafts, left)
     }
 
-    func summarize(_ input: SummaryInput) async throws -> (summary: AISummary, tokens: Int, left: Int) {
+    /// The summaries written, oldest first (`ai_summaries`); a deleted one keeps its line, emptied, with the count of
+    /// tasks done when it was written (`deleted`).
+    private var summaries: [(saved: SavedSummary, deleted: Bool)] = []
+
+    /// As the server: a period's summary waits for its tasks done (counted here), and as many again after each one.
+    func summarize(_ input: SummaryInput) async throws -> SummaryAnswer {
         do { try await roundTrip() } catch { throw AIFailure.offline }
+        let done = tasks.values.count { $0.done && $0.date >= input.start && $0.date <= input.end }
+        let since = summaries.last { $0.saved.period == input.period.rawValue && $0.saved.start == input.start }?.saved.done
+        if input.period.toUnlock(done: done, since: since) > 0 {
+            throw SummaryLocked(done: done, need: (since ?? 0) + input.period.unlock)
+        }
         try? await Task.sleep(for: .milliseconds(1200))
         let left = try spend(2800)
         let best = input.series.max { $0.done < $1.done }
@@ -152,10 +202,199 @@ actor DemoBackend: Backend {
             ],
             next: "Put the one thing you keep moving first on the first day of the next \(input.period.rawValue)."
         )
-        return (summary, 2800, left)
+        let saved = SavedSummary(id: TaskItem.newID(), period: input.period.rawValue, start: input.start, end: input.end, label: input.label,
+                                 done: done, summary: summary, tokens: 2800, createdAt: TaskItem.timestamp())
+        summaries.append((saved, false))
+        return SummaryAnswer(summary: summary, saved: saved, tokens: 2800, left: left)
     }
 
+    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState {
+        try await roundTrip()
+        return summaryState(period.rawValue, start)
+    }
+
+    func summaryStates(_ keys: [String]) async throws -> [String: SummaryState] {
+        try await roundTrip()
+        var states: [String: SummaryState] = [:]
+        for key in keys.prefix(8) {
+            let parts = key.split(separator: ":")
+            guard parts.count == 2, let start = DayKey(String(parts[1])) else { continue }
+            states[key] = summaryState(String(parts[0]), start)
+        }
+        return states
+    }
+
+    func summaries() async throws -> [SavedSummary] {
+        try await roundTrip()
+        return summaries.filter { !$0.deleted }.map(\.saved).reversed()
+    }
+
+    func deleteSummary(id: String) async throws {
+        try await roundTrip()
+        // Already gone: as the server's 404, nothing to do.
+        guard let i = summaries.firstIndex(where: { $0.saved.id == id && !$0.deleted }) else { return }
+        summaries[i].deleted = true
+    }
+
+    private func summaryState(_ period: String, _ start: DayKey) -> SummaryState {
+        let lines = summaries.filter { $0.saved.period == period && $0.saved.start == start }
+        return SummaryState(current: lines.last { !$0.deleted }?.saved, since: lines.last?.saved.done,
+                            total: summaries.count { !$0.deleted })
+    }
+
+    // MARK: Sizes and goals
+
+    /// As the server does (`knownSize`, `likeOf` in src/lib/sizeGuess.ts): a title the person sized before is answered
+    /// from that; otherwise the demo's own sense of size, likened to the latest task of that size sharing a word with it.
+    /// Guesses have their own budget on the server, so the day's allowance isn't touched.
+    func guessSize(title: String) async throws -> SizeGuess {
+        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try? await Task.sleep(for: .milliseconds(250))
+        let key = Self.sameTitle(title)
+        let same = tasks.values.filter { $0.size != nil && Self.sameTitle($0.title) == key }.sorted { $0.updatedAt > $1.updatedAt }
+        if let known = same.first(where: { $0.sizeBy == .me }) ?? same.first, let size = known.size {
+            return SizeGuess(size: size, like: .init(title: known.title, date: known.date))
+        }
+        let size = Self.sizeOf(title) ?? .m
+        let words = Self.words(title)
+        let like = tasks.values
+            .filter { $0.size == size && Self.sameTitle($0.title) != key && !Self.words($0.title).isDisjoint(with: words) }
+            .max { $0.date < $1.date }
+            .map { SizeGuess.Like(title: $0.title, date: $0.date) }
+        return SizeGuess(size: size, like: like)
+    }
+
+    /// Sizes the tasks that have none yet and keeps each as Claude's guess (a size the person picked is never touched).
+    func guessSizes(ids: [String]) async throws -> SizeBatch {
+        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try? await Task.sleep(for: .milliseconds(300))
+        var sizes: [String: TaskSize] = [:]
+        for id in Set(ids) {
+            guard var t = tasks[id], t.size == nil else { continue }
+            t.size = Self.sizeOf(t.title) ?? .m
+            t.sizeBy = .ai
+            tasks[id] = t
+            sizes[id] = t.size
+        }
+        return SizeBatch(sizes: sizes)
+    }
+
+    func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot {
+        try await roundTrip()
+        let list = goals.values.sorted { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id < $1.id }.map { g -> Goal in
+            var g = g
+            g.doneBefore = tasks.values.count { $0.goalId == g.id && $0.done && $0.date < from }
+            return g
+        }
+        let linked = tasks.values.filter { $0.goalId != nil && $0.date >= from }.sorted { $0.date != $1.date ? $0.date < $1.date : $0.createdAt < $1.createdAt }
+        let end = week.adding(days: 6)
+        let offered = steps.values.filter { $0.state == .new && $0.day >= week && $0.day <= end }.sorted { $0.day != $1.day ? $0.day < $1.day : $0.id < $1.id }
+        return GoalsSnapshot(goals: list, tasks: linked, steps: offered)
+    }
+
+    func createGoal(_ goal: Goal) async throws -> Goal {
+        try await roundTrip()
+        if let had = goals[goal.id] { return had }
+        guard goals.count < Goal.max else { throw APIError.server(status: 422, message: "too_many") }
+        var g = goal
+        g.doneBefore = 0
+        goals[g.id] = g
+        return g
+    }
+
+    func updateGoal(id: String, patch: GoalPatch) async throws -> Goal {
+        try await roundTrip()
+        guard let g = goals[id] else { throw APIError.server(status: 404, message: "Not found") }
+        var updated = patch.applied(to: g)
+        updated.updatedAt = TaskItem.timestamp()
+        goals[id] = updated
+        return updated
+    }
+
+    func deleteGoal(id: String) async throws {
+        try await roundTrip()
+        goals[id] = nil
+        for (k, t) in tasks where t.goalId == id { tasks[k]?.goalId = nil }
+        for (k, s) in steps where s.goalId == id { steps[k] = nil }
+    }
+
+    func planSteps(today: DayKey, weekStart: Int) async throws -> StepPlan {
+        do { try await roundTrip() } catch { throw AIFailure.offline }
+        let week = today.startOfWeek
+        // Four at a time, the soonest first (`PLAN_BATCH` on the server); `more` asks for another call.
+        let waiting = goals.values.filter { $0.ai && !$0.reached && GoalMath.needsPlan($0.plannedWeek, week: week) }
+            .sorted { a, b in
+                switch (a.due, b.due) {
+                case let (x?, y?) where x != y: x < y
+                case (.some, nil): true
+                case (nil, .some): false
+                default: a.createdAt < b.createdAt
+                }
+            }
+        let due = waiting.prefix(4)
+        var planned: [String] = []
+        if !due.isEmpty {
+            try? await Task.sleep(for: .milliseconds(900))
+            let left = try spend(260 * due.count)
+            _ = left
+            let days = (0..<7).map { today.adding(days: $0) }.filter { $0.startOfWeek == week }
+            for g in due {
+                goals[g.id]?.plannedWeek = week
+                planned.append(g.id)
+                for (i, (title, minutes)) in Self.ideas(for: g.title).prefix(2).enumerated() {
+                    let s = GoalStep(id: TaskItem.newID(), goalId: g.id, title: title, day: days[min(i * 2, days.count - 1)], minutes: minutes, state: .new)
+                    steps[s.id] = s
+                }
+            }
+        }
+        let end = week.adding(days: 6)
+        let offered = steps.values.filter { $0.state == .new && $0.day >= week && $0.day <= end }.sorted { $0.day < $1.day }
+        return StepPlan(week: week, planned: planned, steps: offered, more: waiting.count > due.count, left: tokenLimit - tokensUsed)
+    }
+
+    func setStepState(id: String, state: GoalStep.State) async throws {
+        try await roundTrip()
+        steps[id]?.state = state
+    }
+
+    // MARK: Sample data
+
     static let user = AppUser(name: "Alex Morgan", email: "alex@example.com", image: nil)
+
+    private static let stopWords: Set<String> = ["the", "and", "for", "with", "from", "into", "your", "our", "this", "that", "about", "before", "after"]
+
+    /// A title as two writings of it are told to be the same (`sameTitle` in src/lib/sizes.ts).
+    private static func sameTitle(_ s: String) -> String {
+        s.precomposedStringWithCompatibilityMapping.lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
+    }
+
+    private static func words(_ s: String) -> Set<String> {
+        Set(s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 2 && !stopWords.contains($0) })
+    }
+
+    /// The demo's own sense of size: by the words a task starts with.
+    static func sizeOf(_ title: String) -> TaskSize? {
+        let t = title.lowercased()
+        let rules: [(TaskSize, [String])] = [
+            (.xs, ["water the plants", "back up", "pick up", "order", "stretch", "tidy"]),
+            (.s, ["call", "reply", "pay", "send", "book", "buy", "grocery", "read 20"]),
+            (.xl, ["write the about", "refactor", "quarterly", "two case studies", "long run"]),
+            (.xxl, ["race day", "launch", "move house"]),
+            (.l, ["slides", "draft", "write", "prepare", "review q4", "project update", "team retro", "hill"]),
+            (.m, ["plan", "review", "walk", "gym", "laundry", "clean", "dentist", "easy", "tempo", "intervals", "newsletter", "update"]),
+        ]
+        for (size, keys) in rules where keys.contains(where: { t.contains($0) }) { return size }
+        return nil
+    }
+
+    private static func ideas(for goal: String) -> [(String, Int)] {
+        let g = goal.lowercased()
+        if g.contains("marathon") || g.contains("run") { return [("Easy 5 km before breakfast", 35), ("Stretch and foam roll", 20)] }
+        if g.contains("portfolio") || g.contains("site") { return [("Pick the six best projects", 45), ("Write the first case study outline", 60)] }
+        if g.contains("polish") { return [("Ten minutes of flashcards", 10), ("Order coffee in Polish", 15)] }
+        return [("Write down the very next step", 15), ("Spend 30 minutes on it", 30)]
+    }
 
     /// A believable few weeks: mostly-finished past days, a couple of loose ends, a planned future.
     static func sample(today: DayKey) -> [TaskItem] {
@@ -166,7 +405,8 @@ actor DemoBackend: Backend {
             let day = today.adding(days: offset)
             let created = day.date().addingTimeInterval(Double(8 * 3600 + n * 97))
             let stamp = TaskItem.timestamp(created)
-            out.append(TaskItem(id: String(format: "00000000-0000-4000-8000-%012d", n), date: day, title: title, notes: notes, done: done, createdAt: stamp, updatedAt: stamp))
+            out.append(TaskItem(id: String(format: "00000000-0000-4000-8000-%012d", n), date: day, title: title, notes: notes, done: done,
+                                size: sizeOf(title), createdAt: stamp, updatedAt: stamp))
         }
         let past: [[(String, String)]] = [
             [("Plan the week", "Three things that matter most"), ("Gym — upper body", ""), ("Reply to Sam about the offsite", "")],
@@ -195,5 +435,94 @@ actor DemoBackend: Backend {
         add(4, "Pick up the dry cleaning", "", done: false)
         add(8, "Quarterly planning", "Book a room", done: false)
         return out
+    }
+
+    /// Five months before the sample's four weeks, every task done: the road behind you on the Roadmap, the rhythm in
+    /// Analytics. Deterministic, so every launch draws the same.
+    static func history(today: DayKey) -> [TaskItem] {
+        let pool: [String] = [
+            "Plan the week", "Reply to Sam", "Gym", "Grocery run", "Write the project update", "Call the bank", "Review the pull request",
+            "Water the plants", "Prepare slides for the sync", "Pay the rent", "Back up the laptop", "Read 20 pages", "Draft the newsletter",
+            "Clean the kitchen", "Book the dentist", "Update the budget sheet", "Laundry", "Tidy the inbox", "Order printer paper", "Walk 8,000 steps",
+        ]
+        var out: [TaskItem] = []
+        var seed: UInt64 = 20261207
+        func next() -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % 1000)
+        }
+        for offset in stride(from: -182, through: -28, by: 1) {
+            let day = today.adding(days: offset)
+            // Quieter weekends, a lighter stretch in the summer and a busy one before it, a week off in between.
+            let base = day.isWeekend ? 1 : 3
+            let swing = offset > -110 && offset < -96 ? -2 : offset > -150 && offset < -130 ? 2 : 0
+            let count = max(0, base + swing + next() % 3 - 1)
+            for i in 0..<count {
+                let title = pool[next() % pool.count]
+                let created = day.date().addingTimeInterval(Double(8 * 3600 + i * 1800))
+                let stamp = TaskItem.timestamp(created)
+                // Sizes the person picked where the demo knows the words; Claude's guesses for the rest.
+                let known = sizeOf(title)
+                out.append(TaskItem(id: String(format: "00000000-0000-4000-9000-%012d", -offset * 10 + i), date: day, title: title, notes: "", done: true,
+                                    size: known ?? TaskSize(rawValue: next() % 4), sizeBy: known == nil ? .ai : .me, createdAt: stamp, updatedAt: stamp))
+            }
+        }
+        return out
+    }
+
+    /// Three goals in the works and one reached, their steps over the last weeks, and what the AI suggests this week.
+    static func sampleGoals(today: DayKey) -> (goals: [Goal], steps: [GoalStep], tasks: [TaskItem]) {
+        func iso(_ day: DayKey) -> String { TaskItem.timestamp(day.date().addingTimeInterval(9 * 3600)) }
+        func monthEnd(_ ahead: Int) -> DayKey {
+            let first = DayKey(year: today.year, month: today.month, day: 1).addingMonths(ahead)
+            return DayKey(year: first.year, month: first.month, day: DayKey.daysIn(year: first.year, month: first.month))
+        }
+        let run = Goal(id: "10000000-0000-4000-8000-000000000001", title: "Half-marathon in April",
+                       notes: "Run 21 km with Dana, without walking breaks. I want to feel strong again.",
+                       due: monthEnd(4), dueKind: .month, ai: true, plannedWeek: today.startOfWeek, createdAt: iso(today.adding(days: -84)))
+        let site = Goal(id: "10000000-0000-4000-8000-000000000002", title: "Portfolio site",
+                        notes: "So studios can see my work: six best projects, two case studies and an About page.",
+                        due: monthEnd(2), dueKind: .month, createdAt: iso(today.adding(days: -45)))
+        let polish = Goal(id: "10000000-0000-4000-8000-000000000003", title: "Speak Polish at the market",
+                          notes: "Order, ask and joke at the corner shop without switching to English.",
+                          due: monthEnd(5), dueKind: .month, createdAt: iso(today.adding(days: -20)))
+        let books = Goal(id: "10000000-0000-4000-8000-000000000004", title: "Read 12 books this year", notes: "One a month. Fiction counts.",
+                         reachedAt: iso(today.adding(days: -9)), createdAt: iso(today.adding(days: -170)))
+        var tasks: [TaskItem] = []
+        var n = 0
+        func step(_ goal: Goal, _ offset: Int, _ title: String, _ size: TaskSize, done: Bool) {
+            n += 1
+            let day = today.adding(days: offset)
+            let stamp = TaskItem.timestamp(day.date().addingTimeInterval(Double(7 * 3600 + n * 60)))
+            tasks.append(TaskItem(id: String(format: "00000000-0000-4000-a000-%012d", n), date: day, title: title, notes: "", done: done,
+                                  goalId: goal.id, size: size, createdAt: stamp, updatedAt: stamp))
+        }
+        let runs: [(String, TaskSize)] = [("Easy 5 km", .m), ("Intervals, 6 × 400 m", .l), ("Long run, 8 km", .l), ("Stretching and core", .s),
+                                          ("Easy 6 km", .m), ("Tempo run, 4 km", .m), ("Long run, 10 km", .xl), ("Hill repeats", .l)]
+        for (i, offset) in [-80, -76, -72, -66, -62, -58, -52, -48, -44, -38, -34, -30, -24, -20, -16, -12, -8, -5, -3].enumerated() {
+            let r = runs[i % runs.count]
+            step(run, offset, r.0, r.1, done: true)
+        }
+        step(run, 3, "Long run, 12 km", .xl, done: false)
+        step(run, 6, "Sign up for the April race", .s, done: false)
+        for (i, offset) in [-40, -33, -26, -19, -12, -6].enumerated() {
+            step(site, offset, ["Pick a domain", "Hero section copy", "Two case studies: outline", "Photograph the prints", "Write the About page draft", "Choose a template"][i],
+                 [.s, .m, .xl, .l, .l, .m][i], done: true)
+        }
+        step(site, 5, "Write the About page", .xl, done: false)
+        for (i, offset) in [-15, -11, -7, -2].enumerated() {
+            step(polish, offset, ["Learn the numbers to 100", "Flashcards: fruit and vegetables", "Listen to a podcast episode", "Ask for bread at the bakery"][i],
+                 [.s, .s, .m, .s][i], done: true)
+        }
+        for (i, offset) in [-160, -140, -120, -100, -85, -70, -55, -42, -30, -18, -12, -9].enumerated() {
+            step(books, offset, "Finish book \(i + 1)", .l, done: true)
+        }
+        let week = today.startOfWeek
+        let days = (0..<7).map { week.adding(days: $0) }.filter { $0 >= today }
+        let offered = [
+            GoalStep(id: "20000000-0000-4000-8000-000000000001", goalId: run.id, title: "Easy 4 km before breakfast", day: days.first ?? today, minutes: 30, state: .new),
+            GoalStep(id: "20000000-0000-4000-8000-000000000002", goalId: run.id, title: "Foam roll for 15 minutes", day: days.dropFirst().first ?? today, minutes: 15, state: .new),
+        ]
+        return ([run, site, polish, books], offered, tasks)
     }
 }

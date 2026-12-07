@@ -141,7 +141,8 @@ extension SettingsGoRow where Lead == EmptyView {
 }
 
 /// A choice among several (the web's Pick): a framed button showing the current one; it opens the list, the current one
-/// ticked. Native menu, the web's look.
+/// ticked. Native menu, the web's look. On iPhone it is 36 points tall, as the switches beside the other settings are
+/// (32 on iPad); its taps reach 44.
 struct SettingsPick<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, label: String)]
@@ -151,6 +152,7 @@ struct SettingsPick<Value: Hashable>: View {
     /// A divider after the first option (the language list: Automatic, then the languages).
     var dividerAfterFirst = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
         Menu {
@@ -183,45 +185,15 @@ struct SettingsPick<Value: Hashable>: View {
             // 176 points beside the row's title; at accessibility sizes, under it, the row's whole width.
             .frame(width: typeSize.isAccessibilitySize ? nil : 176)
             .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
-            .frame(minHeight: 32)
+            .frame(minHeight: narrow ? 36 : 32)
             .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-            .contentShape(TallerShape(by: 6))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .menuOrder(.fixed)
         .accessibilityLabel(label)
         .accessibilityValue(value ?? options.first { $0.value == selection }?.label ?? "")
-    }
-}
-
-/// The accent, as four swatches (iOS keeps a choice of accent; the web is graphite only): the picked one ringed.
-struct AccentSwatches: View {
-    @Binding var selection: AccentChoice
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(AccentChoice.allCases) { choice in
-                let on = choice == selection
-                Button {
-                    selection = choice
-                } label: {
-                    Circle()
-                        .fill(choice.palette.accent.color)
-                        .frame(width: 22, height: 22)
-                        .overlay(Circle().strokeBorder(.line2, lineWidth: 1).opacity(choice == .graphite ? 1 : 0))
-                        .padding(3)
-                        .overlay(Circle().strokeBorder(.ink, lineWidth: 1.5).opacity(on ? 1 : 0))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle())
-                .accessibilityLabel(choice.label)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .sensoryFeedback(.selection, trigger: selection)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Accent")
     }
 }
 

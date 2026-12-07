@@ -13,7 +13,9 @@ struct ShortcutsView: View {
                 ("T", "Go to today"),
                 ("← →", "Previous / next"),
                 ("D W M", "Day, week, month"),
-                ("A", "Progress"),
+                ("G", "Goals"),
+                ("R", "Roadmap"),
+                ("A", "Analytics"),
                 ("[", "Show or hide the sidebar"),
                 ("⌘ Z", "Undo the last action"),
                 ("?", "Keyboard shortcuts"),
@@ -32,6 +34,15 @@ struct ShortcutsView: View {
                 ("→", "Later"),
                 ("N", "Jot something down"),
                 ("Esc", "Leave focus"),
+            ]),
+            // `PageKeys` on the page and on a goal open.
+            ("In Goals", [
+                ("← →", "Go through the cards"),
+                ("↵", "Open a goal"),
+                ("↓", "What was done"),
+                ("N", "New goal"),
+                ("⌘ ↵", "Save"),
+                ("Esc", "Close"),
             ]),
         ]
     }
