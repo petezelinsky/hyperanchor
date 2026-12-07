@@ -220,17 +220,15 @@ final class GoalsTour: XCTestCase {
         sleep(1)
     }
 
-    /// iPhone: swipes the rail until the card stands in the middle.
+    /// iPhone: swipes the rail until the card stands in the middle. (Across the middle of the screen: a swipe from a card
+    /// peeking in at the left edge would open the menu.)
     private func center(_ card: XCUIElement) {
         let middle = app.windows.firstMatch.frame.midX
         for _ in 0..<5 {
             guard card.waitForExistence(timeout: 2) else { return }
             let x = card.frame.midX
             if abs(x - middle) < 40 { return }
-            let current = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["goals.card", "goals.new"]))
-                .allElementsBoundByIndex.first { abs($0.frame.midX - middle) < 40 }
-            let from = current ?? card
-            if x > middle { from.swipeLeft() } else { from.swipeRight() }
+            if x > middle { app.swipeLeft() } else { app.swipeRight() }
             sleep(1)
         }
     }
