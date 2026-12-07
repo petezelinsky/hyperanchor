@@ -164,7 +164,7 @@ struct PhoneDrawer: View {
                         AgentSoonCard()
                             .padding(.horizontal, 16)
                             .padding(.top, 14)
-                            .padding(.bottom, 10)
+                            .padding(.bottom, 6)
                             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.surface))
                             .elevation(Tokens.Shadow.lift, cornerRadius: 14)
                             .padding(.horizontal, 2)

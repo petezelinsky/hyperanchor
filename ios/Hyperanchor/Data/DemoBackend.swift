@@ -105,8 +105,9 @@ actor DemoBackend: Backend {
         try await roundTrip()
         let cell = { (v: String) in v.contains(where: { ",\"\n\r".contains($0) }) ? "\"\(v.replacingOccurrences(of: "\"", with: "\"\""))\"" : v }
         let rows = tasks.values.sorted { $0.date != $1.date ? $0.date < $1.date : $0.createdAt < $1.createdAt }
-            .map { [$0.date.description, cell($0.title), cell($0.notes), $0.done ? "yes" : "no", $0.createdAt, $0.updatedAt, cell($0.goalId.flatMap { goals[$0]?.title } ?? "")].joined(separator: ",") }
-        return Data(("\u{FEFF}" + (["date,title,notes,done,created,updated,goal"] + rows).joined(separator: "\r\n") + "\r\n").utf8)
+            .map { [$0.date.description, cell($0.title), cell($0.notes), $0.done ? "yes" : "no", $0.createdAt, $0.updatedAt, cell($0.goalId.flatMap { goals[$0]?.title } ?? ""),
+                    $0.size?.tag ?? ""].joined(separator: ",") }
+        return Data(("\u{FEFF}" + (["date,title,notes,done,created,updated,goal,size"] + rows).joined(separator: "\r\n") + "\r\n").utf8)
     }
 
     private var tokensUsed = 1840
@@ -274,7 +275,7 @@ actor DemoBackend: Backend {
         do { try await roundTrip() } catch { throw AIFailure.offline }
         let week = today.startOfWeek
         // Four at a time, the soonest first (`PLAN_BATCH` on the server); `more` asks for another call.
-        let waiting = goals.values.filter { $0.ai && !$0.reached && ($0.plannedWeek ?? DayKey(ordinal: 0)) < week }
+        let waiting = goals.values.filter { $0.ai && !$0.reached && GoalMath.needsPlan($0.plannedWeek, week: week) }
             .sorted { a, b in
                 switch (a.due, b.due) {
                 case let (x?, y?) where x != y: x < y

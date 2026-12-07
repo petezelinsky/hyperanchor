@@ -72,7 +72,8 @@ protocol Backend: Sendable {
 
     /// `GET /api/goals?from=&week=`: the goals, their tasks from `from` on, the steps on offer for `week`.
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot
-    /// `POST /api/goals`. Throws `APIError.server(422, "too_many")` past the open goals' limit.
+    /// `POST /api/goals`. As many as a person needs; only past a thousand in all (a guard against runaway scripts) it
+    /// throws `APIError.server(422, "too_many")`.
     func createGoal(_ goal: Goal) async throws -> Goal
     /// `PATCH /api/goals/:id`.
     func updateGoal(id: String, patch: GoalPatch) async throws -> Goal
