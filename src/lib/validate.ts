@@ -23,7 +23,7 @@ export function isUuid(v: unknown): v is string {
  */
 export const plain = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
 
-export type TaskPatch = { title?: string; description?: string; date?: string; done?: boolean; position?: number | null; goalId?: string | null };
+export type TaskPatch = { title?: string; description?: string; date?: string; done?: boolean; position?: number | null; goalId?: string | null; size?: number | null };
 
 /** Validates the editable task fields. Returns an error message or the cleaned patch. */
 export function parsePatch(body: unknown): { patch: TaskPatch } | { error: string } {
@@ -58,6 +58,10 @@ export function parsePatch(body: unknown): { patch: TaskPatch } | { error: strin
   if ("goalId" in b) {
     if (b.goalId !== null && !isUuid(b.goalId)) return { error: "Invalid goal" };
     patch.goalId = b.goalId;
+  }
+  if ("size" in b) {
+    if (b.size !== null && !(Number.isInteger(b.size) && (b.size as number) >= 0 && (b.size as number) <= 5)) return { error: "Invalid size" };
+    patch.size = b.size as number | null;
   }
   return { patch };
 }

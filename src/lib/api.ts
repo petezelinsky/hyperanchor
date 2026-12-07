@@ -47,6 +47,6 @@ export const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, {
 export const badRequest = (error: string) => NextResponse.json({ error }, { status: 400 });
 export const notFound = () => NextResponse.json({ error: "Not found" }, { status: 404 });
 
-export const TASK_COLUMNS = `id, date::text as date, title, description, done, "position", goal_id as "goalId", created_at as "createdAt", updated_at as "updatedAt"`;
+export const TASK_COLUMNS = `id, date::text as date, title, description, done, "position", goal_id as "goalId", size, created_at as "createdAt", updated_at as "updatedAt"`;
 export const GOAL_COLUMNS = `id, title, description, due::text as due, due_kind as "dueKind", ai, planned_week::text as "plannedWeek", reached_at as "reachedAt", created_at as "createdAt", updated_at as "updatedAt"`;
 export const STEP_COLUMNS = `id, goal_id as "goalId", title, day::text as day, minutes, state`;

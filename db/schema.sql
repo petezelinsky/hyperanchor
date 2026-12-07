@@ -116,6 +116,10 @@ alter table tasks add column if not exists goal_id uuid;
 
 create index if not exists tasks_goal_idx on tasks (user_id, goal_id) where goal_id is not null;
 
+-- How big a task is, as on a clothes tag: 0 = XS (a minute) … 5 = XXL (a day or more). Claude guesses it as the task is
+-- written (POST /api/tasks/size), and the person's pick wins. Null for a task nobody has sized.
+alter table tasks add column if not exists size smallint check (size between 0 and 5);
+
 -- The steps the AI suggested for a goal, each for a day of the week it was asked in: shown in Tasks until the person
 -- adds one (it becomes a task, kept in task_id) or waves it away. Old ones are cleared when a new week is planned.
 create table if not exists goal_steps (

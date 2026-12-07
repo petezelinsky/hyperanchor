@@ -8,6 +8,8 @@ export type Task = {
   position: number | null;
   /** The goal this task is a step towards, if any: done, it counts in the goal's week. */
   goalId?: string | null;
+  /** How big it is, as on a clothes tag: 0 = XS (a minute) … 5 = XXL (a day or more); null when nobody has sized it. */
+  size?: number | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -63,7 +65,7 @@ export type AppUser = {
  */
 export type Usage = {
   today: { used: number; left: number; limit: number };
-  features?: { voice: boolean; transcribe: boolean; summary: boolean; goals?: boolean };
+  features?: { voice: boolean; transcribe: boolean; summary: boolean; goals?: boolean; size?: boolean };
   /** With `?history=N`: each of the last N days (UTC, oldest first, today last). */
   history?: { day: string; tokens: number; requests: number }[];
 };
