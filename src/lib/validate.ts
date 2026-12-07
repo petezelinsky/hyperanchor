@@ -1,3 +1,5 @@
+import { isSize } from "./sizes";
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -23,7 +25,17 @@ export function isUuid(v: unknown): v is string {
  */
 export const plain = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
 
-export type TaskPatch = { title?: string; description?: string; date?: string; done?: boolean; position?: number | null; goalId?: string | null };
+export type TaskPatch = {
+  title?: string;
+  description?: string;
+  date?: string;
+  done?: boolean;
+  position?: number | null;
+  goalId?: string | null;
+  /** 0 to 5 (XS to XXL) or null, always with who said so (null with it). */
+  size?: number | null;
+  sizeBy?: "me" | "ai" | null;
+};
 
 /** Validates the editable task fields. Returns an error message or the cleaned patch. */
 export function parsePatch(body: unknown): { patch: TaskPatch } | { error: string } {
@@ -59,22 +71,38 @@ export function parsePatch(body: unknown): { patch: TaskPatch } | { error: strin
     if (b.goalId !== null && !isUuid(b.goalId)) return { error: "Invalid goal" };
     patch.goalId = b.goalId;
   }
+  // A size comes with who gave it: the person unless it says it was Claude's guess. Who, on its own, means nothing (an
+  // empty one is let pass; a named one without a size is a mistake).
+  if ("size" in b && b.size !== undefined) {
+    if (b.size !== null && !isSize(b.size)) return { error: "Invalid size" };
+    if ("sizeBy" in b && b.sizeBy != null && b.sizeBy !== "me" && b.sizeBy !== "ai") return { error: "Invalid size" };
+    patch.size = b.size as number | null;
+    patch.sizeBy = b.size === null ? null : b.sizeBy === "ai" ? "ai" : "me";
+  } else if (b.sizeBy != null) {
+    return { error: "Invalid size" };
+  }
   return { patch };
 }
 
-/** A task's fields as the table names them (`goalId` is the column `goal_id`). */
+/** A task's fields as the table names them (`goalId` is the column `goal_id`, `sizeBy` is `size_by`). */
 export function taskColumns(patch: TaskPatch): Record<string, string | number | boolean | null | undefined> {
-  const { goalId, ...rest } = patch;
-  return goalId === undefined ? rest : { ...rest, goal_id: goalId };
+  const { goalId, sizeBy, ...rest } = patch;
+  return {
+    ...rest,
+    ...(goalId === undefined ? {} : { goal_id: goalId }),
+    ...(sizeBy === undefined ? {} : { size_by: sizeBy }),
+  };
 }
 
 // ── Goals ──
 
 export const GOAL_TITLE_MAX = 140;
 export const GOAL_NOTE_MAX = 500;
-/** How many goals can be open at once (reached ones don't count), and how many an account can keep in all. */
-export const GOALS_ACTIVE_MAX = 3;
-export const GOALS_MAX = 60;
+/**
+ * As many goals as a person needs: none is turned away for being one too many. Only a guard against runaway scripts
+ * stays, far past what anyone keeps (reached ones count too).
+ */
+export const GOALS_MAX = 1000;
 
 export type GoalPatch = {
   title?: string;

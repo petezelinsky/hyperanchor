@@ -1,3 +1,6 @@
+/** Who gave a task its size: the person, or Claude's guess. */
+export type SizeBy = "me" | "ai";
+
 export type Task = {
   id: string;
   date: string; // YYYY-MM-DD, local
@@ -8,6 +11,10 @@ export type Task = {
   position: number | null;
   /** The goal this task is a step towards, if any: done, it counts in the goal's week. */
   goalId?: string | null;
+  /** How big it is, 0 to 5 (XS to XXL, see sizes.ts); null until someone says. */
+  size?: number | null;
+  /** Who said: the person ("me") or Claude's guess from the title ("ai"). A size the person picked is never guessed over. */
+  sizeBy?: SizeBy | null;
   createdAt: string;
   updatedAt: string;
 };

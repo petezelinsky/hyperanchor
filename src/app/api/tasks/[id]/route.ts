@@ -18,10 +18,16 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const keys = Object.keys(columns);
   if (!keys.length) return badRequest("Nothing to update");
 
+  // Claude's guess never takes the place of a size the person picked: the task stays as it is.
+  const guess = parsed.patch.sizeBy === "ai";
   const [task] = await sql<Task[]>`
     update tasks set ${sql(columns, keys)}, updated_at = now()
-    where id = ${id} and user_id = ${userId}
+    where id = ${id} and user_id = ${userId} ${guess ? sql`and size_by is distinct from 'me'` : sql``}
     returning ${sql.unsafe(TASK_COLUMNS)}`;
+  if (!task && guess) {
+    const [kept] = await sql<Task[]>`select ${sql.unsafe(TASK_COLUMNS)} from tasks where id = ${id} and user_id = ${userId}`;
+    if (kept) return NextResponse.json({ task: kept });
+  }
   if (!task) return notFound();
   return NextResponse.json({ task });
 }
