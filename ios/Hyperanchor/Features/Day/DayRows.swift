@@ -10,7 +10,7 @@ struct DayNewTaskRow: View {
     let open: () -> Void
 
     @Environment(\.narrowWindow) private var narrow
-    @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
+    @TextScale(relativeTo: .callout) private var scale: CGFloat
 
     var body: some View {
         let wide = !narrow
@@ -61,7 +61,7 @@ struct DayFoldRow: View {
 
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
+    @TextScale(relativeTo: .footnote) private var scale: CGFloat
 
     var body: some View {
         let wide = !narrow

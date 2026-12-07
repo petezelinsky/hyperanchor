@@ -13,7 +13,7 @@ struct RoadmapScreen: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.pageTopInset) private var topInset
-    @RoadmapTextScale private var textScale: CGFloat
+    @TextScale private var textScale: CGFloat
     @State private var model = RoadmapModel(scale: .year)
     /// The year back and ahead has come from the server.
     @State private var loaded = false

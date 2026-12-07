@@ -78,7 +78,7 @@ struct RoadmapBanner: View {
     let reduceMotion: Bool
     let onTick: @MainActor (String) -> Void
     let onGo: @MainActor (RoadmapNextStep.Go) -> Void
-    @RoadmapTextScale private var scale: CGFloat
+    @TextScale private var scale: CGFloat
     @State private var ticks = 0
 
     var body: some View {
@@ -185,7 +185,7 @@ private struct RoadmapTickStyle: ButtonStyle {
 struct RoadmapPill: View {
     let today: RoadmapToday
     let wide: Bool
-    @RoadmapTextScale private var scale: CGFloat
+    @TextScale private var scale: CGFloat
 
     var body: some View {
         HStack(spacing: 0) {

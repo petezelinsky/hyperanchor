@@ -17,7 +17,7 @@ struct DayStepRow: View {
     @Environment(Router.self) private var router
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
+    @TextScale(relativeTo: .callout) private var scale: CGFloat
 
     var body: some View {
         Group {

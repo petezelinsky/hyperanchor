@@ -77,7 +77,7 @@ extension View {
 /// The app's name as text, the web's Wordmark: "hyperanchor", semibold, tight.
 struct Wordmark: View {
     var size: CGFloat = 17
-    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    @TextScale(relativeTo: .body) private var scale: CGFloat
 
     var body: some View {
         Text(verbatim: "hyperanchor")

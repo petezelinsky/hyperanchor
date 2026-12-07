@@ -62,7 +62,7 @@ struct SizeTag: View {
     var done = false
 
     /// Grows a little with the text size, every tag alike, so the column holds.
-    @ScaledMetric(relativeTo: .caption2) private var scale: CGFloat = 1
+    @TextScale(relativeTo: .caption2) private var scale: CGFloat
 
     var body: some View {
         let k = min(scale, 1.4)

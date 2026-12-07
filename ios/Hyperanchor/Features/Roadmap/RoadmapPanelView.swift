@@ -62,7 +62,7 @@ private struct RoadmapPanelHead: View {
     let onClose: @MainActor () -> Void
     let onLink: @MainActor (RoadmapPanel.Link) -> Void
     let onBar: @MainActor (Int) -> Void
-    @RoadmapTextScale private var scale: CGFloat
+    @TextScale private var scale: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -179,7 +179,7 @@ private struct RoadmapBars: View {
     let bars: [RoadmapPanel.Bar]
     let month: Bool
     let onBar: @MainActor (Int) -> Void
-    @RoadmapTextScale private var scale: CGFloat
+    @TextScale private var scale: CGFloat
 
     var body: some View {
         let h = RoadmapPanel.barHeight
@@ -230,7 +230,7 @@ private struct RoadmapBars: View {
 /// How far along a goal (or a day) is: a thin bar, and the words under it.
 private struct RoadmapMeter: View {
     let meter: RoadmapPanel.Meter
-    @RoadmapTextScale private var scale: CGFloat
+    @TextScale private var scale: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -265,7 +265,7 @@ private struct RoadmapMeter: View {
 private struct RoadmapPanelList: View {
     let panel: RoadmapPanel
     let sheet: Bool
-    @RoadmapTextScale private var scale: CGFloat
+    @TextScale private var scale: CGFloat
 
     /// The rows under their heads (a day's own panel has none).
     private var groups: [(head: RoadmapPanel.Row?, tasks: [RoadmapPanel.Task])] {
@@ -329,7 +329,7 @@ private struct RoadmapPanelList: View {
 /// it leads to or a note, and its size.
 private struct RoadmapTaskRow: View {
     let task: RoadmapPanel.Task
-    @RoadmapTextScale private var scale: CGFloat
+    @TextScale private var scale: CGFloat
 
     var body: some View {
         HStack(spacing: 4) {
@@ -376,7 +376,7 @@ private struct RoadmapTaskRow: View {
 /// The card for a stretch under the pointer (iPad): its name, and what it held.
 struct RoadmapHoverCard: View {
     let words: RoadmapWords.Card
-    @RoadmapTextScale private var scale: CGFloat
+    @TextScale private var scale: CGFloat
 
     var body: some View {
         RoadmapCap(max: 300) {

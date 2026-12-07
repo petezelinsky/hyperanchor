@@ -21,7 +21,7 @@ struct EditableTaskRow: View {
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Grows the row's measures with the text (Dynamic Type), from the web's 50-point rows (48 on iPad).
-    @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
+    @TextScale(relativeTo: .callout) private var scale: CGFloat
 
     init(task: TaskItem, editor: ListEditor, focus: FocusState<TaskField?>.Binding, actions: TaskActions,
          order: (up: Bool, down: Bool)? = nil) {

@@ -5,7 +5,7 @@ import SwiftUI
 struct RoadmapSizeTag: View {
     let size: TaskSize?
     var done = false
-    @RoadmapTextScale(relativeTo: .caption2) private var scale: CGFloat
+    @TextScale(relativeTo: .caption2) private var scale: CGFloat
 
     var body: some View {
         let quiet = done || size == nil
