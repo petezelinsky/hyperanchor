@@ -40,9 +40,10 @@ final class DayEntriesTests: XCTestCase {
         XCTAssertEqual(lines.count, 12)
         guard case .more(let n) = rows.last?.kind else { return XCTFail("no Show more") }
         XCTAssertEqual(n, 3)
-        // The framed list: rounded at its ends; the fold's space goes under "Show more", not the last line.
-        guard case .earlier(_, .first) = lines.first?.kind, case .earlier(_, .last) = lines.last?.kind else { return XCTFail("edges") }
+        // The fold's space goes under "Show more", not the last card; with nothing more, under the last card.
         XCTAssertFalse(lines.last!.foot)
+        let few = DayEntry.rows(.init(day: today, today: today, stored: [], carried: Array(earlier.prefix(3)), earlierOpen: true))
+        XCTAssertEqual(few.filter(\.foot).map(\.id), ["old3"])
     }
 
     func testEarlierDaysAreMostRecentFirstAndInTheOrderAddedWithinADay() {
@@ -99,12 +100,54 @@ final class DayEntriesTests: XCTestCase {
         XCTAssertTrue(byName.allSatisfy { if case .task(_, let o) = $0.kind { o == nil && !$0.draggable } else { true } })
     }
 
-    func testAPickedRowsEdgeTakesThePlaceOfTheHairlineAboveIt() {
-        let stored = [task("a", today, minute: 1), task("b", today, minute: 2)]
-        let rows = DayEntry.rows(.init(day: today, today: today, stored: stored, picked: ["b"]))
-        XCTAssertEqual(rows.map(\.hairline), [true, false, true])
-        let first = DayEntry.rows(.init(day: today, today: today, stored: stored, picked: ["a"]))
-        XCTAssertEqual(first.map(\.hairline), [false, true, true])
+    // MARK: From your goals
+
+    private func step(_ id: String, goal: String, _ day: DayKey, minutes: Int = 30) -> GoalStep {
+        GoalStep(id: id, goalId: goal, title: "Step \(id)", day: day, minutes: minutes, state: .new)
+    }
+
+    func testTheGoalsStepsComeBetweenWhatsLeftAndTheEarlierDays() {
+        let stored = [task("a", today, minute: 1), task("b", today, done: true, minute: 2)]
+        let earlier = [task("old", today.adding(days: -2))]
+        let steps = [step("s1", goal: "g", today), step("s2", goal: "g", today.adding(days: 1))]
+        let rows = DayEntry.rows(.init(day: today, today: today, stored: stored, steps: steps, carried: earlier))
+        XCTAssertEqual(ids(rows), ["new", "a", "fold.goals", "step.s1", "step.s2", "steps.note", "fold.earlier", "fold.done", "b"])
+        guard case .fold(.goals, let count, true) = rows[2].kind else { return XCTFail("no fold") }
+        XCTAssertEqual(count, 2)
+        // Folded, only its line shows (with how many there are); without steps there is no fold at all.
+        let folded = DayEntry.rows(.init(day: today, today: today, stored: stored, steps: steps, goalsOpen: false, carried: earlier))
+        XCTAssertEqual(ids(folded), ["new", "a", "fold.goals", "fold.earlier", "fold.done", "b"])
+        XCTAssertFalse(ids(DayEntry.rows(.init(day: today, today: today, stored: stored))).contains("fold.goals"))
+    }
+
+    func testTheGoalsStepsFollowTheSentenceWhereNothingIsLeft() {
+        let steps = [step("s1", goal: "g", today)]
+        let rows = DayEntry.rows(.init(day: today, today: today, stored: [], newTaskRow: false, steps: steps))
+        XCTAssertEqual(ids(rows), ["cleared", "fold.goals", "step.s1", "steps.note"])
+    }
+
+    func testTodayOffersTheWeeksStepsAndAnotherDayItsOwn() {
+        let planned = Goal(id: "g", title: "Half-marathon in April", ai: true)
+        let manual = Goal(id: "m", title: "Portfolio site", ai: false)
+        let reached = Goal(id: "r", title: "Read 12 books", ai: true, reachedAt: "2026-11-01T10:00:00.000Z")
+        let tomorrow = today.adding(days: 1)
+        let all = [step("past", goal: "g", today.adding(days: -1)), step("now", goal: "g", today), step("next", goal: "g", tomorrow),
+                   step("mine", goal: "m", today), step("done", goal: "r", today), step("gone", goal: "x", today)]
+        let goals = [planned, manual, reached]
+        // Today: every step of the open goals with "Plan with AI" on, a day gone by's too (it's today's now).
+        XCTAssertEqual(DayEntry.steps(all, of: goals, on: today, today: today, offered: true).map(\.id), ["past", "now", "next"])
+        // Another day: its own.
+        XCTAssertEqual(DayEntry.steps(all, of: goals, on: tomorrow, today: today, offered: true).map(\.id), ["next"])
+        // Where the server doesn't offer the AI, nothing.
+        XCTAssertEqual(DayEntry.steps(all, of: goals, on: today, today: today, offered: false).map(\.id), [])
+    }
+
+    func testAStepSaysWhenItsMeantForAndHowLongItTakes() {
+        // 2026-11-13 is a Friday.
+        XCTAssertEqual(DayEntry.when(step("a", goal: "g", today, minutes: 30), today: today), "30 min")
+        XCTAssertEqual(DayEntry.when(step("b", goal: "g", today.adding(days: -2), minutes: 20), today: today), "20 min")
+        XCTAssertEqual(DayEntry.when(step("c", goal: "g", today.adding(days: 1), minutes: 15), today: today), "Tomorrow · 15 min")
+        XCTAssertEqual(DayEntry.when(step("d", goal: "g", today.adding(days: 6), minutes: 45), today: today), "Thursday · 45 min")
     }
 
     func testOnIPhoneNewTasksAreWrittenAtTheBottomSoTheListHasNoNewTaskRow() {

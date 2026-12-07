@@ -641,8 +641,8 @@ extension TaskStore {
         guard let task = tasks[id], task.size != size else { return }
         edit(id, TaskPatch(size: size))
         remember("Size changed back") { [weak self] in
-            guard let self, self.tasks[id] != nil, let old = task.size else { return false }
-            self.edit(id, TaskPatch(size: old))
+            guard let self, self.tasks[id] != nil else { return false }
+            self.edit(id, task.size.map { TaskPatch(size: $0) } ?? TaskPatch(sizeCleared: true))
             return true
         }
     }

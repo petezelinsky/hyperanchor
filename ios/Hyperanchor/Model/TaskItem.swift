@@ -85,13 +85,15 @@ struct TaskPatch: Codable, Hashable, Sendable {
     /// Tied to a goal, or let go of it.
     var goal: GoalLink?
     var size: TaskSize?
+    /// The size taken off again (`size: null`; Undo of a task's first size).
+    var sizeCleared = false
 
     enum CodingKeys: String, CodingKey {
         case title, notes = "description", date, done, position, goalId, size
     }
 
     init(title: String? = nil, notes: String? = nil, date: DayKey? = nil, done: Bool? = nil, position: Double? = nil,
-         goal: GoalLink? = nil, size: TaskSize? = nil) {
+         goal: GoalLink? = nil, size: TaskSize? = nil, sizeCleared: Bool = false) {
         self.title = title
         self.notes = notes
         self.date = date
@@ -99,6 +101,7 @@ struct TaskPatch: Codable, Hashable, Sendable {
         self.position = position
         self.goal = goal
         self.size = size
+        self.sizeCleared = sizeCleared && size == nil
     }
 
     init(from decoder: Decoder) throws {
@@ -112,6 +115,7 @@ struct TaskPatch: Codable, Hashable, Sendable {
             goal = try c.decodeNil(forKey: .goalId) ? .cleared : .to(try c.decode(String.self, forKey: .goalId))
         }
         size = try c.decodeIfPresent(Int.self, forKey: .size).flatMap(TaskSize.init(rawValue:))
+        sizeCleared = c.contains(.size) ? try c.decodeNil(forKey: .size) : false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -127,15 +131,22 @@ struct TaskPatch: Codable, Hashable, Sendable {
             case .cleared: try c.encodeNil(forKey: .goalId)
             }
         }
-        try c.encodeIfPresent(size?.rawValue, forKey: .size)
+        if sizeCleared {
+            try c.encodeNil(forKey: .size)
+        } else {
+            try c.encodeIfPresent(size?.rawValue, forKey: .size)
+        }
     }
 
-    var isEmpty: Bool { title == nil && notes == nil && date == nil && done == nil && position == nil && goal == nil && size == nil }
+    var isEmpty: Bool {
+        title == nil && notes == nil && date == nil && done == nil && position == nil && goal == nil && size == nil && !sizeCleared
+    }
 
     /// `other`'s fields win.
     func merged(with other: TaskPatch) -> TaskPatch {
         TaskPatch(title: other.title ?? title, notes: other.notes ?? notes, date: other.date ?? date, done: other.done ?? done,
-                  position: other.position ?? position, goal: other.goal ?? goal, size: other.size ?? size)
+                  position: other.position ?? position, goal: other.goal ?? goal, size: other.size ?? (other.sizeCleared ? nil : size),
+                  sizeCleared: other.sizeCleared || (other.size == nil && sizeCleared))
     }
 
     func applied(to task: TaskItem) -> TaskItem {
@@ -147,6 +158,7 @@ struct TaskPatch: Codable, Hashable, Sendable {
         if let position { t.position = position }
         if let goal { t.goalId = goal.id }
         if let size { t.size = size }
+        if sizeCleared { t.size = nil }
         return t
     }
 
@@ -160,7 +172,9 @@ struct TaskPatch: Codable, Hashable, Sendable {
         if old.done != task.done { p.done = old.done }
         if old.position != task.position { p.position = TaskSorting.place(of: old) }
         if old.goalId != task.goalId { p.goal = old.goalId.map(GoalLink.to) ?? .cleared }
-        if old.size != task.size, let size = old.size { p.size = size }
+        if old.size != task.size {
+            if let size = old.size { p.size = size } else { p.sizeCleared = true }
+        }
         return p
     }
 }

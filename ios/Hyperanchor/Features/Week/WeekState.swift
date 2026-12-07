@@ -188,7 +188,9 @@ struct WeekWork {
         state.lastSubmit = .now
         state.composerText = ""
         var created: TaskItem?
-        animate(Motion.travel) { created = actions.create(text, on: day, after: state.composerAfter) }
+        let size = SizeGuesser.shared.size
+        animate(Motion.travel) { created = actions.create(text, on: day, after: state.composerAfter, size: size) }
+        guessed(created, sized: size != nil)
         if let created {
             state.composerAfter = created.id
             // The field stays for the next one (a list redrawing around it can take the keyboard for a moment).
@@ -203,8 +205,9 @@ struct WeekWork {
     func closeComposer() {
         guard let day = state.composerDay else { return }
         let text = state.composerText
+        let size = SizeGuesser.shared.size
         animate(Motion.travel) {
-            actions.create(text, on: day, after: state.composerAfter)
+            guessed(actions.create(text, on: day, after: state.composerAfter, size: size), sized: size != nil)
             state.composerText = ""
             state.composerAfter = nil
             state.composerDay = nil
@@ -213,10 +216,11 @@ struct WeekWork {
 
     /// iPhone: Return or the arrow in the bar adds the task at the end of the picked day's open tasks (a run keeps
     /// the order it was written in) and brings it into view just above the bar; the field stays for the next one.
-    func addFromBar(_ title: String, _ proxy: ScrollViewProxy) {
+    @discardableResult
+    func addFromBar(_ title: String, size: TaskSize?, _ proxy: ScrollViewProxy) -> TaskItem? {
         var created: TaskItem?
-        animate(Motion.out()) { created = actions.createAtEnd(title, on: router.selected) }
-        guard let created else { return }
+        animate(Motion.out()) { created = actions.createAtEnd(title, on: router.selected, size: size) }
+        guard let created else { return nil }
         state.justWritten.note(created.id)
         let settle = Motion.choose(Motion.settle, reduceMotion: reduceMotion)
         Task {
@@ -227,6 +231,15 @@ struct WeekWork {
             // Return took it away for a moment: see `JustWritten`).
             withAnimation(settle) { proxy.scrollTo(created.id) }
         }
+        return created
+    }
+
+    /// A task written in a day's field was added (or nothing was): the guess of its size, if it was still on its way,
+    /// lands on it; the field's next words start afresh.
+    private func guessed(_ task: TaskItem?, sized: Bool) {
+        guard let task else { return SizeGuesser.shared.clear() }
+        let store = store
+        SizeGuesser.shared.added(task.title, sized: sized) { store.fillSize(task.id, $0) }
     }
 
     /// iPhone: a tap anywhere in the list while a new task is being written puts the keyboard away; what's written
@@ -245,6 +258,7 @@ struct WeekWork {
     /// Esc: the composer closes without adding anything.
     func cancelComposer() {
         state.composerText = ""
+        SizeGuesser.shared.clear()
         state.composerAfter = nil
         animate(Motion.exit) { state.composerDay = nil }
         focus.wrappedValue = nil
@@ -344,6 +358,16 @@ struct WeekWork {
         state.dropSpot = nil
         animate(Motion.travel) { actions.place(id, on: day, at: sort.allowsReordering ? index : nil) }
         router.selectedTask = id
+    }
+
+    /// A size picked from the tag or the menu (no toast, as on the web: ⌘Z takes it back).
+    func setSize(_ task: TaskItem, _ size: TaskSize) {
+        actions.setSize(task, size)
+    }
+
+    /// Ties the task to a goal, or lets it go (nil).
+    func link(_ task: TaskItem, to goalId: String?) {
+        actions.link(task, to: goalId)
     }
 
     /// ⌥↑ / ⌥↓: the picked task one place up or down its day, in the person's own order.

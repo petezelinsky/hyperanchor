@@ -1,13 +1,12 @@
 import SwiftUI
 
-// The day's rows other than its tasks, as the web's: "New task" (with Speak), the folds, the quiet lines, and the list
-// of tasks from earlier days. Every row lines up with the tasks: its words start where theirs do (46 points in on
-// iPhone, 42 on iPad), and its hairline too.
+// The day's rows other than its tasks, as the web's: "New task" (with Speak), the folds, the quiet lines, the steps
+// the goals suggest and the tasks from earlier days. Every row lines up with the task cards: its mark where their box
+// is (24 points in on iPhone, 12 on iPad), its words where theirs start (54 and 42).
 
 /// The first row: a new task starts here, at the top; speaking them is the small button at its other end.
 struct DayNewTaskRow: View {
     let speaks: Bool
-    let hairline: Bool
     let open: () -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -39,20 +38,19 @@ struct DayNewTaskRow: View {
             .accessibilityIdentifier("newTask")
             if speaks { SpeakButton() }
         }
-        .padding(.horizontal, wide ? 12 : 16)
-        .rowHairline(hairline, wide: wide)
-        .listRowInsets(EdgeInsets())
+        .padding(.horizontal, wide ? 12 : 24)
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: TaskCard.gap / 2, trailing: 0))
         .listRowSeparator(.hidden)
-        .listRowBackground(Color.surface)
+        .listRowBackground(Color.clear)
     }
 }
 
-/// A folded group under the list (earlier days, done): a square with a chevron, the name, how many.
+/// A folded group under the list (the goals' steps, earlier days, done): a square with a chevron where the tasks' boxes
+/// are, the name, how many.
 struct DayFoldRow: View {
     let label: String
     let count: Int
     let open: Bool
-    var hairline = true
     let identifier: String
     let toggle: () -> Void
 
@@ -81,9 +79,10 @@ struct DayFoldRow: View {
                     .font(.token(Tokens.Typography.caption))
                     .monospacedDigit()
                     .foregroundStyle(.ink3)
+                    .contentTransition(.numericText())
             }
-            .padding(.horizontal, wide ? 12 : 16)
-            .frame(minHeight: (wide ? 44 : 46) * scale)
+            .padding(.horizontal, wide ? 12 : 24)
+            .frame(minHeight: max(44, (wide ? 40 : 42) * scale))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
@@ -91,10 +90,9 @@ struct DayFoldRow: View {
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityIdentifier(identifier)
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: open)
-        .rowHairline(hairline, wide: wide)
-        .listRowInsets(EdgeInsets())
+        .listRowInsets(EdgeInsets(top: 8 - TaskCard.gap / 2, leading: 0, bottom: TaskCard.gap / 2, trailing: 0))
         .listRowSeparator(.hidden)
-        .listRowBackground(Color.surface)
+        .listRowBackground(Color.clear)
     }
 }
 
@@ -126,7 +124,7 @@ struct DayLeftOpenNotice: View {
         .padding(.bottom, 4)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
-        .listRowBackground(Color.surface)
+        .listRowBackground(Color.clear)
         .accessibilityElement(children: .contain)
     }
 }
@@ -143,11 +141,11 @@ struct DayClearedLine: View {
             .font(.token(Tokens.Typography.body))
             .foregroundStyle(.ink3)
             .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-            .padding(.leading, sizeClass == .regular ? 42 : 46)
+            .padding(.leading, sizeClass == .regular ? 42 : 54)
             .padding(.trailing, 16)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
-            .listRowBackground(Color.surface)
+            .listRowBackground(Color.clear)
     }
 }
 
@@ -173,27 +171,27 @@ struct DayEarlierHead: View {
                 .accessibilityIdentifier("moveToToday")
         }
         .frame(minHeight: 36)
-        .padding(.leading, wide ? 42 : 46)
-        .padding(.trailing, wide ? 12 : 16)
+        .padding(.leading, wide ? 12 : 24)
+        .padding(.trailing, wide ? 2 : 14)
         .padding(.top, 4)
-        .padding(.bottom, 4)
+        .padding(.bottom, 4 - TaskCard.gap / 2)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
-        .listRowBackground(Color.surface)
+        .listRowBackground(Color.clear)
     }
 }
 
-/// A task from an earlier day: its box, its title and when it was planned, "Today →" and delete — a line of the framed
-/// list under "From earlier days".
+/// A task from an earlier day, as a card of its own: its box, its title and when it was planned, its size, "Today →" and
+/// delete.
 struct DayEarlierRow: View {
     let task: TaskItem
-    let edge: DayEntry.Edge
     let today: DayKey
-    /// The list's last line: the fold's space follows it.
+    /// The list's last card: the fold's space follows it.
     let foot: Bool
     let toggle: () -> Void
     let bring: () -> Void
     let delete: () -> Void
+    let setSize: (TaskSize) -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -202,7 +200,7 @@ struct DayEarlierRow: View {
         let wide = sizeClass == .regular
         Group {
             if typeSize.isAccessibilitySize {
-                // Large text: the title gets the width, the two buttons a line under it.
+                // Large text: the title gets the width, the buttons a line under it.
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 12) {
                         box
@@ -222,15 +220,12 @@ struct DayEarlierRow: View {
             }
         }
         .padding(.vertical, 6)
-        .padding(.leading, 14)
-        .padding(.trailing, 8)
-        .background { EarlierBox(edge: edge) }
-        .padding(.leading, wide ? 42 : 46)
-        .padding(.trailing, wide ? 12 : 16)
-        .padding(.bottom, foot ? 12 : 0)
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.surface)
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .frame(minHeight: 50)
+        .background { TaskCardFace(done: task.done, picked: false) }
+        .cardShape()
+        .cardRow(wide: wide, bottom: foot ? 12 : TaskCard.gap / 2)
     }
 
     private var box: some View {
@@ -254,6 +249,8 @@ struct DayEarlierRow: View {
 
     @ViewBuilder
     private var buttons: some View {
+        SizeButton(task: task, pick: setSize)
+            .padding(.horizontal, -6)
         DayMoveButton(label: "Today", action: bring)
             .accessibilityLabel("Move “\(task.title)” to today")
         Button(action: delete) {
@@ -275,29 +272,6 @@ struct DayEarlierRow: View {
     }
 }
 
-/// The part of the earlier days' framed list that one line draws: its sides, its rounded top or bottom where the list
-/// begins or ends, and the hairline between it and the line above.
-private struct EarlierBox: View {
-    let edge: DayEntry.Edge
-
-    var body: some View {
-        let top = edge == .only || edge == .first
-        let bottom = edge == .only || edge == .last
-        let r = Tokens.Radius.lg
-        UnevenRoundedRectangle(topLeadingRadius: top ? r : 0, bottomLeadingRadius: bottom ? r : 0,
-                               bottomTrailingRadius: bottom ? r : 0, topTrailingRadius: top ? r : 0, style: .continuous)
-            .strokeBorder(.line, lineWidth: 1)
-            // The edges it shares with its neighbours reach past it, out of sight; the line between them is drawn once.
-            .padding(.top, top ? 0 : -1)
-            .padding(.bottom, bottom ? 0 : -1)
-            .overlay(alignment: .top) {
-                if !top { Rectangle().fill(.line).frame(height: 1) }
-            }
-            .clipped()
-            .accessibilityHidden(true)
-    }
-}
-
 /// "Show 40 more": the next of the earlier days' tasks (hundreds of old tasks cost nothing until someone asks).
 struct DayShowMore: View {
     let count: Int
@@ -316,12 +290,12 @@ struct DayShowMore: View {
         }
         .buttonStyle(PressableStyle())
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, sizeClass == .regular ? 42 : 46)
+        .padding(.leading, sizeClass == .regular ? 12 : 24)
         .padding(.top, 4)
-        .padding(.bottom, 6)
+        .padding(.bottom, 12)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
-        .listRowBackground(Color.surface)
+        .listRowBackground(Color.clear)
     }
 }
 

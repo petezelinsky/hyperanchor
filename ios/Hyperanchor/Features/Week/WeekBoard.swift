@@ -3,8 +3,9 @@ import UniformTypeIdentifiers
 
 /// The week as seven lanes that run the height of the screen, split by hairlines; today's lane is shaded (`WeekBoard` on
 /// the web). Each day: its name and how much is done, its date (today's on a filled tile) with + beside it (not on days
-/// gone by), a thin line that fills as tasks get done, then what's left, and what's finished below as quiet lines. A
-/// new task starts at the top of its day. A task can be dragged to another day, or to another place in its own.
+/// gone by), a thin line that fills as tasks get done, then what's left as small cards, and what's finished below as
+/// quiet ones. A new task starts at the top of its day. A task can be dragged to another day, or to another place in its
+/// own.
 struct WeekBoard: View {
     /// Narrower than this the lanes get too tight for titles (112 points each), and the week becomes a list of days.
     static let minimumWidth: CGFloat = 7 * 112
@@ -59,7 +60,7 @@ private struct WeekLane: View {
             Color.clear
                 .frame(height: 0)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(day.id)).minY } action: { state.listTops[day.day] = $0 }
-            VStack(spacing: 1) {
+            VStack(spacing: TaskCard.gap) {
                 if composing {
                     LaneComposer(day: day.day, work: work)
                         .transition(.opacity)
@@ -72,10 +73,10 @@ private struct WeekLane: View {
                 }
             }
             if !day.done.isEmpty {
-                VStack(spacing: 1) {
+                VStack(spacing: TaskCard.gap) {
                     ForEach(day.done) { card($0) }
                 }
-                .padding(.top, day.open.isEmpty && !composing ? 0 : 10)
+                .padding(.top, day.open.isEmpty && !composing ? 0 : 12)
             }
         }
         .padding(.horizontal, tight ? 4 : 8)
@@ -211,13 +212,16 @@ struct DayProgressLine: View {
     }
 }
 
-/// A task on the board: a line of the day, like a row in Day (a 16-point box, the title in two lines at most, long
-/// words hyphenated calmly). Finished tasks step back to one quiet line. Picked, it shows its title whole and its ⋯.
+/// A task on the board: a small card of the day, as in Day (a 16-point box, the title in two lines at most, long words
+/// hyphenated calmly), and under the title the goal it leads to as a gray word (a tap opens the goal) and its size as a
+/// tag at the right end (a tap changes it). Finished tasks step back to one quiet line, sunk into the page; picked, a task
+/// shows its title whole, its foot and its ⋯.
 private struct LaneCard: View {
     let task: TaskItem
     let laneWidth: CGFloat
     let work: WeekWork
 
+    @Environment(GoalStore.self) private var goals
     @State private var hovering = false
 
     var body: some View {
@@ -225,52 +229,56 @@ private struct LaneCard: View {
         let editing = work.state.editing == task.id
         let compact = task.done && !selected && !editing
         let showsMenu = (selected || hovering) && !editing
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
         HStack(alignment: .top, spacing: 8) {
             TaskCheckbox(task: task, size: 16) { work.toggle(task) }
                 .padding(-14)
                 .padding(.top, 1)
-            Group {
-                if editing {
-                    TitleField("Task title", text: work.titleBinding(task.id)) { work.focus.wrappedValue = nil }
-                        .font(.token(Tokens.Typography.footnote))
-                        .foregroundStyle(.ink)
-                        .lineLimit(1...8)
-                        .focused(work.focus, equals: .title(task.id))
-                        .submitLabel(.return)
-                        .accessibilityIdentifier("task.title.field")
-                } else {
-                    Text(CalmHyphens.apply(task.title))
-                        .font(.token(Tokens.Typography.footnote))
-                        .foregroundStyle(task.done ? .ink3 : .ink)
-                        .lineLimit(selected ? nil : compact ? 1 : 2)
-                        .truncationMode(.tail)
-                        .animation(Motion.out(Tokens.Motion.base), value: task.done)
-                        .accessibilityLabel(task.title)
-                        .accessibilityValue(task.done ? "Done" : "Open")
-                        .accessibilityHint(selected ? "Edits the title" : "Picks the task")
-                        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityActions { menu }
+            VStack(alignment: .leading, spacing: 4) {
+                Group {
+                    if editing {
+                        TitleField("Task title", text: work.titleBinding(task.id)) { work.focus.wrappedValue = nil }
+                            .font(.token(Tokens.Typography.footnote))
+                            .foregroundStyle(.ink)
+                            .lineLimit(1...8)
+                            .focused(work.focus, equals: .title(task.id))
+                            .submitLabel(.return)
+                            .accessibilityIdentifier("task.title.field")
+                    } else {
+                        Text(CalmHyphens.apply(task.title))
+                            .font(.token(Tokens.Typography.footnote))
+                            .foregroundStyle(task.done ? .ink3 : .ink)
+                            .lineLimit(selected ? nil : compact ? 1 : 2)
+                            .truncationMode(.tail)
+                            .animation(Motion.out(Tokens.Motion.base), value: task.done)
+                            .accessibilityLabel(task.title)
+                            .accessibilityValue(task.done ? "Done" : "Open")
+                            .accessibilityHint(selected ? "Edits the title" : "Picks the task")
+                            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityActions { menu }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, selected && !editing ? 20 : 0)
+                if !compact && !editing {
+                    foot
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, selected && !editing ? 20 : 0)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, compact ? 5 : 6)
+        .padding(.leading, 6)
+        .padding(.trailing, 8)
+        .padding(.top, compact ? 6 : 7)
+        .padding(.bottom, compact ? 6 : 5)
         // A task to act on gets a full 44-point row; a finished one is a quiet line (its box still answers in 44).
         .frame(maxWidth: .infinity, minHeight: compact ? 32 : 44, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
-                .fill(selected || editing ? Color.surface3 : hovering ? Color.surface2 : Color.clear)
-        }
+        .background { TaskCardFace(done: task.done, picked: selected || editing, radius: Tokens.Radius.sm) }
         .overlay {
-            if selected || editing || hovering {
-                RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1)
-            }
+            if hovering && !(selected || editing) { shape.strokeBorder(.line2, lineWidth: 1) }
         }
         .overlay(alignment: .topTrailing) {
             if showsMenu { moreButton(selected: selected) }
         }
+        .cardShape(radius: Tokens.Radius.sm)
         .contentShape(Rectangle())
         .onTapGesture { work.tap(task) }
         .onHover { hovering = $0 }
@@ -285,10 +293,32 @@ private struct LaneCard: View {
         .accessibilityIdentifier("task.\(task.title)")
     }
 
+    /// Under the title: the goal's name (cut short in a narrow lane), and the size tag at the card's right end.
+    private var foot: some View {
+        HStack(spacing: 6) {
+            if let goal = goals.goal(task.goalId) {
+                Text(goal.title)
+                    .font(.token(Tokens.Typography.caption))
+                    .foregroundStyle(.ink3)
+                    .lineLimit(1)
+                    .contentShape(Rectangle().inset(by: -8))
+                    .onTapGesture { work.router.openGoal(goal.id) }
+                    .hoverEffect(.highlight)
+                    .accessibilityLabel("Goal: \(goal.title)")
+                    .accessibilityHint("Opens the goal")
+                    .accessibilityAddTraits(.isButton)
+            }
+            Spacer(minLength: 0)
+            SizeButton(task: task, height: 30) { work.setSize(task, $0) }
+                .padding(.vertical, -6)
+                .padding(.trailing, -6)
+        }
+    }
+
     /// ⋯ over the corner (on the picked task, and under the pointer); the title fades out before it rather than running
     /// under it.
     private func moreButton(selected: Bool) -> some View {
-        let shade: Color = selected ? .surface3 : .surface2
+        let shade: Color = selected ? .surface3 : task.done ? .canvas : .surface
         return Menu {
             menu
         } label: {
@@ -319,32 +349,49 @@ private struct LaneCard: View {
         PlannerTaskMenu(task: task, today: work.today,
                         toggle: { work.toggle(task) },
                         edit: { work.startEditing(task) },
+                        setSize: { work.setSize(task, $0) },
                         move: { work.move(task, to: $0) },
+                        goals: goals.goals,
+                        link: { work.link(task, to: $0) },
+                        openGoal: { work.router.openGoal($0) },
                         delete: { work.delete(task) })
     }
 }
 
-/// The composer at the top of a lane: Return adds the task and leaves a fresh field for the next; Esc closes it.
+/// The composer at the top of a lane, raised as a card: Return adds the task and leaves a fresh field for the next;
+/// Esc closes it. Once the words rest, Claude's guess of the task's size shows at its foot, a tap away from the sizes.
 private struct LaneComposer: View {
     let day: DayKey
     let work: WeekWork
 
     var body: some View {
         @Bindable var state = work.state
-        TitleField("New task", text: $state.composerText) { work.submitComposer() }
-            .font(.token(Tokens.Typography.footnote))
-            .lineLimit(2...6)
-            .focused(work.focus, equals: .composer(day))
-            .submitLabel(.return)
-            .onKeyPress(.escape) {
-                work.cancelComposer()
-                return .handled
-            }
-            .padding(6)
-            .background(.surface2, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-            .accessibilityLabel("New task title")
-            .accessibilityIdentifier("composer.title")
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+        VStack(alignment: .trailing, spacing: 0) {
+            TitleField("New task", text: $state.composerText) { work.submitComposer() }
+                .font(.token(Tokens.Typography.footnote))
+                .lineLimit(2...6)
+                .focused(work.focus, equals: .composer(day))
+                .submitLabel(.return)
+                .onKeyPress(.escape) {
+                    work.cancelComposer()
+                    return .handled
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("New task title")
+                .accessibilityIdentifier("composer.title")
+            SizeGuessChip(guesser: .shared, look: .compact)
+                .frame(height: 24)
+                .padding(.trailing, -12)
+                .padding(.bottom, -2)
+        }
+        .padding(6)
+        .padding(.leading, 2)
+        .background(.surface, in: shape)
+        .overlay(shape.strokeBorder(.ink4, lineWidth: 1))
+        .sizeGuesses()
+        .onAppear { SizeGuesser.shared.write(state.composerText) }
+        .onChange(of: state.composerText) { _, words in SizeGuesser.shared.write(words) }
     }
 }
 

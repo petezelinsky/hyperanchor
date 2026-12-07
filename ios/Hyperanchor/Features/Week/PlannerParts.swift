@@ -43,20 +43,33 @@ struct PlannerActions {
 
     /// A new task at the top of its day, after the one written just before it (so a run lands in the order written).
     @discardableResult
-    func create(_ title: String, on day: DayKey, after: String?) -> TaskItem? {
+    func create(_ title: String, on day: DayKey, after: String?, size: TaskSize? = nil) -> TaskItem? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
-        return store.createAtTop(title: String(t.prefix(TaskItem.titleMax)), date: day, after: after)
+        return store.createAtTop(title: String(t.prefix(TaskItem.titleMax)), date: day, after: after, size: size)
     }
 
     /// iPhone, from the bar at the bottom: a new task after the last of its day's open tasks, so a run of them lands
     /// in the order written (as in Day).
     @discardableResult
-    func createAtEnd(_ title: String, on day: DayKey) -> TaskItem? {
+    func createAtEnd(_ title: String, on day: DayKey, size: TaskSize? = nil) -> TaskItem? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         let last = store.openInOrder(on: day).last
-        return store.create(title: String(t.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil))
+        return store.create(title: String(t.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil), size: size)
+    }
+
+    /// A size picked from the tag or the menu, felt lightly. As on the web there's no toast: ⌘Z (or a shake) takes it
+    /// back.
+    func setSize(_ task: TaskItem, _ size: TaskSize) {
+        guard task.size != size else { return }
+        store.setSize(task.id, size)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    /// Ties a task to a goal, or lets it go (nil). As on the web there's no toast: ⌘Z takes it back.
+    func link(_ task: TaskItem, to goalId: String?) {
+        store.link(task.id, to: goalId)
     }
 
     private func announce(_ notice: TaskStore.Notice?) {
@@ -69,13 +82,19 @@ struct PlannerActions {
     }
 }
 
-/// A task's actions, as the web's menu (⋯ and the long press): done or open, edit, three moves, delete.
+/// A task's actions, as the web's menu (⋯ and the long press): done or open, edit, its size, three moves, the goal it is
+/// a step towards, delete.
 struct PlannerTaskMenu: View {
     let task: TaskItem
     let today: DayKey
     let toggle: () -> Void
     var edit: (() -> Void)?
+    let setSize: (TaskSize) -> Void
     let move: (DayKey) -> Void
+    /// The goals it can be a step towards, tying it to one (nil lets it go), and the way to one.
+    var goals: [Goal] = []
+    var link: (String?) -> Void = { _ in }
+    var openGoal: (String) -> Void = { _ in }
     let delete: () -> Void
 
     var body: some View {
@@ -85,6 +104,7 @@ struct PlannerTaskMenu: View {
         if let edit {
             Button("Edit", systemImage: "pencil", action: edit)
         }
+        SizeMenu(task: task, pick: setSize)
         Divider()
         Button("Move to today", systemImage: "arrow.down.to.line") { move(today) }
             .disabled(task.date == today)
@@ -92,6 +112,7 @@ struct PlannerTaskMenu: View {
             .disabled(task.date == tomorrow)
         Button("Move to next week", systemImage: "arrow.right.to.line") { move(nextWeek) }
             .disabled(task.date == nextWeek)
+        GoalChoices(task: task, goals: goals, link: link, open: openGoal)
         Divider()
         Button("Delete", systemImage: "trash", role: .destructive, action: delete)
     }
@@ -181,23 +202,28 @@ enum TaskDrop {
     }
 }
 
-/// What a dragged task looks like under the finger: a lifted card with its box and its title (the web's drag ghost).
+/// What a dragged task looks like under the finger: its card, lifted, with its box, its title and its size tag (the
+/// web's drag ghost).
 struct TaskDragPreview: View {
     let task: TaskItem
     var width: CGFloat = 260
 
     var body: some View {
+        let card = RoundedRectangle(cornerRadius: TaskCard.radius, style: .continuous)
         HStack(spacing: 12) {
             CheckCircle(checked: task.done, size: 18)
             Text(task.title)
                 .font(.token(Tokens.Typography.body))
                 .foregroundStyle(task.done ? .ink3 : .ink)
                 .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            SizeTag(size: task.size, done: task.done)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(width: width, alignment: .leading)
-        .background(.elevated, in: RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
+        .background(.surface, in: card)
+        .overlay(card.strokeBorder(.line2, lineWidth: 1))
     }
 }
 

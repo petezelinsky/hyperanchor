@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The week as a list of days, where seven lanes don't fit (iPhone, a narrow iPad window): a band per day with its name,
 /// its date and how much is done (today marked), + on today and the days ahead, then the day's tasks — what's left, then
-/// what's done. A day without tasks is just its band. Swipe right: done (or open again); swipe left: tomorrow; hold a
-/// task (or tap its ⋯) for its menu.
+/// what's done, each a card as in Day. A day without tasks is just its band. Swipe right: done (or open again); swipe
+/// left: tomorrow; hold a task for its menu (a narrow iPad window also shows its ⋯); its tag changes its size.
 ///
 /// iPhone: new tasks are written in the bar at the bottom, where the thumb is, as in Day. They go to the day picked
 /// (`router.selected`), whose + is filled; any other day's + picks that day and puts the keyboard in the bar. A narrow
@@ -30,8 +30,8 @@ struct WeekList: View {
                         BandHeader(day: day, lineAbove: lineAbove, chosen: day.day == chosen, work: work)
                     case .composer(let day):
                         BandComposer(day: day, work: work)
-                    case .task(let task, let last):
-                        BandRow(task: task, hairline: !last, work: work)
+                    case .task(let task, let first, let last):
+                        BandRow(task: task, first: first, last: last, work: work)
                     }
                 }
             }
@@ -66,7 +66,7 @@ struct WeekList: View {
                                 placeholder: ComposerPlace.placeholder(for: work.router.selected, today: work.today, week: work.week,
                                                                        room: .init(width: width, typeSize: typeSize)),
                                 spoken: ComposerPlace.spoken(for: work.router.selected, today: work.today, week: work.week),
-                                speaks: AIOffer.shared.offered) { work.addFromBar($0, proxy) }
+                                speaks: AIOffer.shared.offered) { work.addFromBar($0, size: $1, proxy) }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -95,8 +95,8 @@ struct WeekListRow: Identifiable {
         /// `lineAbove`: the day before ends in a task (an empty day's band already ends in a line).
         case header(WeekDay, lineAbove: Bool)
         case composer(DayKey)
-        /// `last`: the day's last task (the next band's line closes it).
-        case task(TaskItem, last: Bool)
+        /// `first` / `last`: the day's first task (under its band, or under the field) and its last.
+        case task(TaskItem, first: Bool, last: Bool)
     }
 
     let id: String
@@ -119,9 +119,8 @@ struct WeekListRow: Identifiable {
             if composerDay == day.day { rows.append(WeekListRow(id: composerID(day.day), kind: .composer(day.day))) }
             let tasks = day.open + day.done
             for (j, task) in tasks.enumerated() {
-                // The week's very last row keeps its line; elsewhere the next band draws one.
-                let last = j == tasks.count - 1 && i < days.count - 1
-                rows.append(WeekListRow(id: task.id, kind: .task(task, last: last)))
+                let first = j == 0 && composerDay != day.day
+                rows.append(WeekListRow(id: task.id, kind: .task(task, first: first, last: j == tasks.count - 1)))
             }
         }
         return rows
@@ -205,18 +204,19 @@ private struct BandHeader: View {
     }
 }
 
-/// A narrow iPad window: the composer under a day's band — an empty box and the field. Return adds the task at the top
-/// of the day and leaves a fresh field for the next one. (iPhone writes new tasks in the bar at the bottom.)
+/// A narrow iPad window: the composer under a day's band, raised as a card — an empty box and the field, and Claude's
+/// guess of the task's size at its end once the words rest. Return adds the task at the top of the day and leaves a
+/// fresh field for the next one. (iPhone writes new tasks in the bar at the bottom.)
 private struct BandComposer: View {
     let day: DayKey
     let work: WeekWork
 
     var body: some View {
         @Bindable var state = work.state
+        let card = RoundedRectangle(cornerRadius: TaskCard.radius, style: .continuous)
         HStack(alignment: .top, spacing: 0) {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(.checkRing, lineWidth: 1.5)
-                .background(.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .strokeBorder(.line2, lineWidth: 1.5)
                 .frame(width: 18, height: 18)
                 .frame(width: 30, height: 22, alignment: .leading)
                 .accessibilityHidden(true)
@@ -231,36 +231,48 @@ private struct BandComposer: View {
                 }
                 .accessibilityLabel("New task title")
                 .accessibilityIdentifier("composer.title")
+                .padding(.trailing, 8)
+            SizeGuessChip(guesser: .shared, look: .compact)
+                .frame(height: 22)
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 16)
+        .padding(.leading, 12)
+        .padding(.trailing, 2)
         .padding(.vertical, 14)
         .frame(minHeight: 50)
+        .background {
+            card.fill(.surface)
+                .overlay { card.strokeBorder(.ink4, lineWidth: 1) }
+        }
         .contentShape(Rectangle())
         .onTapGesture { work.focus.wrappedValue = .composer(day) }
-        .overlay(Rectangle().strokeBorder(.line2, lineWidth: 1))
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.surface2)
+        .sizeGuesses()
+        .onAppear { SizeGuesser.shared.write(state.composerText) }
+        .onChange(of: state.composerText) { _, words in SizeGuesser.shared.write(words) }
+        .cardRow(wide: false, top: 8, bottom: 3)
     }
 }
 
-/// A task in the list, as in Day: its box, its title on one line (whole once picked), ⋯ for its menu, a hairline under
-/// it from where the text starts. The first tap picks it; a tap on the picked task edits it — its title in a field, and
-/// a check in place of ⋯ that finishes the edit (Return does too).
+/// A task in the list, as a card as in Day: its box, its title on one line (whole once picked), the goal it leads to as a
+/// gray word and its size as a tag at the end (a tap on the tag changes it). The first tap picks it; a tap on the picked
+/// task edits it — its title in a field, and a check in place of the tag that finishes the edit (Return does too). A
+/// narrow iPad window keeps ⋯ for the pointer; on iPhone the long press, the tag and the swipes do what it did.
 private struct BandRow: View {
     let task: TaskItem
-    let hairline: Bool
+    /// The day's first and last task: a little more room toward the bands.
+    let first: Bool
+    let last: Bool
     let work: WeekWork
 
+    @Environment(GoalStore.self) private var goals
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let selected = work.router.selectedTask == task.id
         let editing = work.state.editing == task.id
         let tomorrow = work.today.adding(days: 1)
+        let goal = goals.goal(task.goalId)
         HStack(alignment: .top, spacing: 0) {
             TaskCheckbox(task: task, size: 18) { work.toggle(task) }
                 .padding(-13)
@@ -276,55 +288,54 @@ private struct BandRow: View {
                         .accessibilityLabel("Task title")
                         .accessibilityIdentifier("task.title.field")
                 } else {
-                    Text(task.title)
-                        .font(.token(Tokens.Typography.callout))
-                        .foregroundStyle(task.done ? .ink3 : .ink)
-                        // One line, as in Day; huge text gets three before it's cut.
-                        .lineLimit(selected ? nil : typeSize.isAccessibilitySize ? 3 : 1)
+                    TaskLine(title: task.title, goal: goal?.title, done: task.done, whole: selected,
+                             openGoal: work.phone ? nil : goal.map { goal in { work.router.openGoal(goal.id) } })
                         .animation(Motion.out(Tokens.Motion.base), value: task.done)
+                        .accessibilityElement(children: .combine)
                         .accessibilityValue(task.done ? "Done" : "Open")
                         .accessibilityHint(selected ? "Edits the title" : "Picks the task")
                         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityActions { menu }
+                        .accessibilityActions {
+                            menu
+                            if let goal { Button("Open goal") { work.router.openGoal(goal.id) } }
+                        }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
             .padding(.trailing, 8)
-            // ⋯ (the check while editing) answers in a 44-point column, its middle under the band's +.
+            // The tag (the check while editing) answers in a 44-point column, its middle under the band's +.
             if editing {
                 EditDoneButton { work.endEditing() }
                     .padding(.vertical, -11)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             } else {
-                Menu {
-                    menu
-                } label: {
-                    Image(systemName: Icon.more)
-                        .font(.system(size: 14, weight: .light))
-                        .foregroundStyle(.ink2)
-                        .frame(width: 44, height: 50)
-                        .contentShape(Rectangle())
+                SizeButton(task: task, height: 44) { work.setSize(task, $0) }
+                    .padding(.vertical, -11)
+                if !work.phone {
+                    Menu {
+                        menu
+                    } label: {
+                        Image(systemName: Icon.more)
+                            .font(.system(size: 14, weight: .light))
+                            .foregroundStyle(.ink2)
+                            .frame(width: 36, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -11)
+                    .accessibilityLabel("More actions")
+                    .accessibilityIdentifier("task.more")
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .padding(.vertical, -14)
-                .accessibilityLabel("More actions")
-                .accessibilityIdentifier("task.more")
             }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 2)
+        .padding(.leading, 12)
+        .padding(.trailing, work.phone ? 6 : 2)
         .padding(.vertical, 14)
         .frame(minHeight: 50)
-        .background(selected || editing ? Color.surface3 : Color.surface)
-        .overlay {
-            if selected || editing { Rectangle().strokeBorder(.line2, lineWidth: 1) }
-        }
-        .overlay(alignment: .bottom) {
-            if hairline && !(selected || editing) {
-                Rectangle().fill(.line).frame(height: 1).padding(.leading, 46).padding(.trailing, 16)
-            }
-        }
+        .background { TaskCardFace(done: task.done, picked: selected || editing) }
+        .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: selected || editing)
+        .cardShape()
         .contentShape(Rectangle())
         .onTapGesture { work.tap(task) }
         .contextMenu { menu }
@@ -342,9 +353,7 @@ private struct BandRow: View {
                 .tint(tomorrowTint)
             }
         }
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(selected || editing ? Color.surface3 : Color.surface)
+        .cardRow(wide: false, top: first ? 8 : TaskCard.gap / 2, bottom: last ? 10 : TaskCard.gap / 2)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("task.\(task.title)")
     }
@@ -365,7 +374,11 @@ private struct BandRow: View {
         PlannerTaskMenu(task: task, today: work.today,
                         toggle: { work.toggle(task) },
                         edit: { work.startEditing(task) },
+                        setSize: { work.setSize(task, $0) },
                         move: { work.move(task, to: $0) },
+                        goals: goals.goals,
+                        link: { work.link(task, to: $0) },
+                        openGoal: { work.router.openGoal($0) },
                         delete: { work.delete(task) })
     }
 }
