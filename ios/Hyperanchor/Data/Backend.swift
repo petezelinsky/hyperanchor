@@ -52,6 +52,8 @@ protocol Backend: Sendable {
     func exportCSV() async throws -> Data
     /// `GET /api/usage`: today's AI allowance and what the server offers.
     func usage() async throws -> Usage
+    /// `GET /api/usage?history=N`: the same, with what was used on each of the last N days (UTC, today last).
+    func usage(history days: Int) async throws -> Usage
     /// `POST /api/voice/transcribe`: a recording → what was said. No language is named: the speech model hears it, and a
     /// mix of them stays a mix. `context` is the person's latest task titles, the words that came before. Throws
     /// `AIFailure`.
@@ -170,6 +172,12 @@ final class HTTPBackend: Backend {
 
     func usage() async throws -> Usage {
         try JSONDecoder().decode(Usage.self, from: try await send(URLRequest(url: baseURL.appending(path: "api/usage"))))
+    }
+
+    func usage(history days: Int) async throws -> Usage {
+        var c = URLComponents(url: baseURL.appending(path: "api/usage"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "history", value: String(days))]
+        return try JSONDecoder().decode(Usage.self, from: try await send(URLRequest(url: c.url!)))
     }
 
     func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) {
@@ -329,6 +337,7 @@ extension Backend {
     func searchTasks(_ query: String, today: DayKey) async throws -> [TaskItem] { [] }
     func exportCSV() async throws -> Data { Data() }
     func usage() async throws -> Usage { Usage(today: .init(used: 0, left: 0, limit: 0), features: .init(voice: false, transcribe: false, summary: false)) }
+    func usage(history days: Int) async throws -> Usage { try await usage() }
     func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) { throw AIFailure.notConfigured }
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) { throw AIFailure.notConfigured }
     func summarize(_ input: SummaryInput) async throws -> (summary: AISummary, tokens: Int, left: Int) { throw AIFailure.notConfigured }

@@ -66,6 +66,8 @@ struct MainView: View {
             .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0)
         }
         .background(.surface)
+        // Narrower than 1024 points, the sidebar keeps its own answer (and starts hidden).
+        .onGeometryChange(for: Bool.self) { $0.size.width < 1024 } action: { prefs.narrowSidebarWindow = $0 }
         // iPhone: the side panel, over everything (pages, Search, the account).
         .overlay {
             if !wide { DrawerLayer(user: user) }
@@ -74,6 +76,9 @@ struct MainView: View {
         .environment(sync)
         .sheet(isPresented: $router.showSettings) {
             SettingsView(user: user)
+        }
+        .sheet(isPresented: $router.showUsage) {
+            UsageView()
         }
         .sheet(isPresented: $router.showSearch) {
             SearchView()
@@ -93,7 +98,7 @@ struct MainView: View {
             Button("Undo") { model.keyboard.undo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, !router.showSettings, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak else { return }
+            guard store.undoCount > 0, !router.showSettings, !router.showUsage, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak else { return }
             askUndo = true
         }
         // The keyboard shortcut list now lives in Settings.

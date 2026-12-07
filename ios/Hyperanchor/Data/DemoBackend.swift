@@ -118,6 +118,22 @@ actor DemoBackend: Backend {
                      features: .init(voice: true, transcribe: true, summary: true, goals: true, size: true))
     }
 
+    /// The last days as a person who speaks a few tasks most days would have used them, today last.
+    func usage(history days: Int) async throws -> Usage {
+        var usage = try await usage()
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let format = Date.ISO8601FormatStyle(timeZone: TimeZone(identifier: "UTC")!).year().month().day().dateSeparator(.dash)
+        let past = [3120, 0, 5400, 2210, 8960, 0, 0, 4300, 1250, 6800, 15_000, 2900, 0, 3650, 4980, 0, 7120, 2240, 980, 0]
+        let today = Date.now
+        usage.history = (0..<days).reversed().map { back in
+            let date = utc.date(byAdding: .day, value: -back, to: today) ?? today
+            let tokens = back == 0 ? tokensUsed : past[back % past.count]
+            return Usage.Day(day: date.formatted(format), tokens: tokens, requests: tokens == 0 ? 0 : max(1, tokens / 1400))
+        }
+        return usage
+    }
+
     private func spend(_ tokens: Int) throws -> Int {
         guard tokenLimit - tokensUsed >= tokens else { throw AIFailure.limit }
         tokensUsed += tokens

@@ -140,23 +140,24 @@ private struct GeneralSettings: View {
         }
     }
 
-    /// Privacy · Terms · Support, and Sign out: one row while it fits, then Sign out under the links, then the links
-    /// under each other too. Words are never broken. At accessibility sizes it ends the page instead of staying pinned.
-    /// Each link answers in a 44-point square at least, 10 points from the next.
+    /// Privacy · Terms · Support, and Sign out on iPhone (on iPad it is the account panel's last line, as on the web): one
+    /// row while it fits, then Sign out under the links, then the links under each other too. Words are never broken. At
+    /// accessibility sizes it ends the page instead of staying pinned. Each link answers in a 44-point square at least,
+    /// 10 points from the next.
     private var foot: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 links(stacked: false)
                 Spacer(minLength: 0)
-                signOut
+                if !isPad { signOut }
             }
             VStack(alignment: .leading, spacing: 2) {
                 links(stacked: false)
-                signOut
+                if !isPad { signOut }
             }
             VStack(alignment: .leading, spacing: 2) {
                 links(stacked: true)
-                signOut
+                if !isPad { signOut }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
