@@ -167,3 +167,20 @@ export function saveFocusMinutes(n: number) {
     // As above.
   }
 }
+
+const REST_KEY = "hyperanchor:goals-rested";
+
+/** The goals whose step for today was already added or waved away (Tasks offers one a day for each goal). */
+export function readRested(todayKey: string): ReadonlySet<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(REST_KEY) ?? "null");
+    if (v && v.day === todayKey && Array.isArray(v.goals)) return new Set(v.goals.filter((g: unknown): g is string => typeof g === "string"));
+  } catch {}
+  return new Set();
+}
+
+export function saveRested(todayKey: string, goals: ReadonlySet<string>) {
+  try {
+    localStorage.setItem(REST_KEY, JSON.stringify({ day: todayKey, goals: [...goals] }));
+  } catch {}
+}

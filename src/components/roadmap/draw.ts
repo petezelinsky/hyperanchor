@@ -1,9 +1,12 @@
 /*
  * Painting the road. Ahead it is one line, from you up to your last goal: every goal a circle on it at its date, and
- * every obstacle Claude sees coming a diamond on it at the day it is likely to start. The goals say their names to the
- * right of the line, the obstacles theirs to the left (on a narrow screen to the right too, under the goals' weight).
+ * every obstacle Claude sees coming a small diamond on it at the day it is likely to start. The goals say their names to
+ * the right of the line, the obstacles theirs to the left (on a narrow screen to the right too, under the goals' weight).
  * Behind you is the road you walked, light, as wide as the effort of what got done there; a goal you reached lies on it,
  * a disc. No tasks on the line: the day under the pointer lights up, and opens with its tasks.
+ *
+ * Arriving, the line draws itself from you up to the last goal, and each circle and diamond lands as the line reaches it,
+ * its words a moment after. One that comes later (Claude has just looked ahead) lands the same way.
  */
 import { MONTHS, MONTHS_SHORT, dayShort, formatShort, shortRange } from "@/lib/dates";
 import { tr } from "@/lib/i18n";
@@ -13,13 +16,34 @@ const TAU = 2 * Math.PI;
 const ROAD = 28; // behind you, the road at its widest
 const LINE = 10; // ahead, the line
 export const GOAL_R = 7; // a goal: a ring; a goal you reached: a disc
-const OB_R = 8; // an obstacle: a diamond, this far from its middle to a corner
+const OB_R = 6.6; // an obstacle: a diamond, this far from its middle to a corner
 const HALF_MIN = 1.5; // behind you: half the road's width after days off, and after the hardest days
 const HALF_MAX = ROAD / 2;
 /** The ruler's words take up to about this much of the left edge: an obstacle's name stops short of it. */
 const RULER_W = 150;
 /** The family the page is set in, when it can't be read. */
 export const FAM = '-apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+
+/* Arriving, in ms. The page settles for a moment, then the line draws itself; a circle or a diamond lands as the line
+   comes within a few pixels of it, and its words follow. */
+const ENTER_WAIT = 70;
+const LINE_MS = 620;
+const LAND_MS = 260;
+const WORDS_WAIT = 80;
+const WORDS_MS = 220;
+const LEAD_PX = 14;
+/** How long a circle or a diamond takes to land, words and all. */
+export const LANDING_MS = WORDS_WAIT + WORDS_MS;
+/** How long arriving takes, from the first frame to the last word. */
+export const ARRIVING_MS = ENTER_WAIT + LINE_MS + LANDING_MS;
+/* The line's tip along its way, 0…1 in → 0…1 out: a soft start (a slow first frame never shows as a jump), most of the
+   way in the first half, and a long, quiet end. `tipWhen` is the same curve read backwards: when the tip gets that far. */
+const tipAt = (k: number) => 1 - Math.pow(1 - Math.pow(clamp(k, 0, 1), 1.5), 2.4);
+const tipWhen = (p: number) => Math.pow(1 - Math.pow(1 - clamp(p, 0, 1), 1 / 2.4), 1 / 1.5);
+const easeOut = (k: number) => 1 - Math.pow(1 - clamp(k, 0, 1), 3);
+/** How a goal and an obstacle are named to the engine: what tells one that has just come from the ones that stood. */
+export const goalKey = (id: string) => `g:${id}`;
+export const obstacleKey = (id: string) => `o:${id}`;
 
 export type Pal = {
   land: string;
@@ -84,8 +108,10 @@ export type DrawOpts = {
   inset: number;
   /** Where you stand, while you move after a step is done. */
   now?: number | null;
-  /** Arriving: the road grows up from you, 0…1. */
-  grow?: number | null;
+  /** Arriving: how long the map has been open, in ms (null once everything stands). */
+  enter?: number | null;
+  /** A goal or an obstacle that came after the map opened: how long ago it began to land, in ms (below zero: not yet). */
+  since?: ((key: string) => number | null) | null;
   /** A glint running up the line to a goal, 0…1. */
   lit?: { g: string; k: number; strong?: boolean } | null;
 };
@@ -161,8 +187,11 @@ type Spot = {
   x: number;
   y: number;
   t: number;
-  /** How far it has appeared (arriving), 0…1. */
+  /** How long ago it began to land, in ms (Infinity: it stands). */
+  age: number;
+  /** As it lands: how much of it shows, 0…1, and its size, 0.5…1. */
   a: number;
+  s: number;
   side: "L" | "R";
   text?: string;
   lx?: number;
@@ -210,12 +239,7 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
 
-  // ── arriving: the road grows up from where you are
-  const gk = o.grow ?? 1;
-  const front = gk >= 1 ? Infinity : nowT + (END - nowT) * (1 - Math.pow(1 - gk, 2.2));
   const you = { x: X0, y: Y(nowT) };
-  const born = (x: number, y: number) => (gk >= 1 ? 1 : smooth(0, 1, (gk * 1500 - Math.hypot(x - you.x, y - you.y)) / 70));
-  const shows = (t: number) => (gk >= 1 ? 1 : smooth(0, 1, ((front - t) * z) / 30));
 
   function rrect(r: Rect, rad: number) {
     rad = Math.max(0, Math.min(rad, r.w / 2, r.h / 2));
@@ -259,9 +283,11 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
   // ── what stands on the line: the goals ahead (a ring at their date), the goals reached (a disc on the road behind
   //    you), and the obstacles (a diamond at their day)
   const goals: Spot[] = [];
+  const tips = new Map<string, number>();
   for (const s of W.strands) {
     const y = Y(s.tip);
-    goals.push({ mark: { kind: "goal", goal: s.g }, g: s.g, name: s.name, sub: s.sub, done: false, ob: null, x: X0, y, t: s.tip, a: shows(s.tip), side: "R" });
+    tips.set(s.g, s.tip);
+    goals.push({ mark: { kind: "goal", goal: s.g }, g: s.g, name: s.name, sub: s.sub, done: false, ob: null, x: X0, y, t: s.tip, age: Infinity, a: 1, s: 1, side: "R" });
   }
   for (const r of W.reached) {
     let t = r.tip;
@@ -270,8 +296,27 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
       y = you.y + 26; // right beside you: it stands clear of you
       t = TY(y);
     }
-    goals.push({ mark: { kind: "goal", goal: r.g }, g: r.g, name: r.name, sub: r.sub, done: true, ob: null, x: X0, y, t, a: born(X0, y), side: "R" });
+    goals.push({ mark: { kind: "goal", goal: r.g }, g: r.g, name: r.name, sub: r.sub, done: true, ob: null, x: X0, y, t, age: Infinity, a: 1, s: 1, side: "R" });
   }
+  let lastM: Spot | null = null;
+  for (const m of goals) if (!m.done && (!lastM || m.y < lastM.y)) lastM = m;
+  // the line ahead ends at the last goal; with none, it runs on and fades
+  const topT = lastM ? lastM.t : END;
+  const topY = lastM ? lastM.y + GOAL_R : Y(Math.min(END, tTop + pad));
+
+  // ── arriving: the line draws itself from you up to its end (as much of it as is in view), and what stands on it lands
+  //    as the tip comes near. What came after the map opened lands by itself. The past lies still.
+  const enter = o.enter ?? null;
+  const run = Math.max(1, you.y - Math.max(topY, -40));
+  const tipY = enter === null ? -Infinity : you.y - run * tipAt((enter - ENTER_WAIT) / LINE_MS);
+  function settle(m: Spot, key: string) {
+    const late = o.since?.(key) ?? null;
+    const first = enter === null ? Infinity : enter - ENTER_WAIT - LINE_MS * tipWhen((you.y - m.y - LEAD_PX) / run);
+    m.age = late === null ? first : Math.min(first, late);
+    m.a = clamp((m.age / LAND_MS) * 2.2, 0, 1);
+    m.s = 0.5 + 0.5 * easeOut(m.age / LAND_MS);
+  }
+  for (const m of goals) if (!m.done) settle(m, goalKey(m.g));
   // The obstacles' words go to the left of the line where there is room for them before the ruler, else to the right.
   const obLeft = X0 - LINE / 2 - 14 - RULER_W >= 110;
   const obs: Spot[] = [];
@@ -282,12 +327,14 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
   for (const h of W.hurdles.slice().sort((p, q) => rank(p) - rank(q) || p.t - q.t)) {
     const y = Y(h.t);
     if (y < -40 || y > VH + 40) continue;
-    if (Math.abs(y - you.y) < 22 || goals.some((m) => !m.done && Math.abs(m.y - y) < GOAL_R + OB_R + 2) || taken.some((q) => Math.abs(q - y) < 2 * OB_R + 3)) continue;
+    // while its goal is still on its way to where it now stands (see the engine), the line doesn't reach this far yet
+    if (h.t > (tips.get(h.g) ?? Infinity)) continue;
+    if (Math.abs(y - you.y) < 22 || goals.some((m) => !m.done && Math.abs(m.y - y) < GOAL_R + OB_R + 3) || taken.some((q) => Math.abs(q - y) < 2 * OB_R + 4)) continue;
     taken.push(y);
-    obs.push({ mark: { kind: "obstacle", id: h.id }, g: h.g, name: h.o.title, sub: "", done: false, ob: h, x: X0, y, t: h.t, a: shows(h.t), side: obLeft ? "L" : "R" });
+    const m: Spot = { mark: { kind: "obstacle", id: h.id }, g: h.g, name: h.o.title, sub: "", done: false, ob: h, x: X0, y, t: h.t, age: Infinity, a: 1, s: 1, side: obLeft ? "L" : "R" };
+    settle(m, obstacleKey(h.id));
+    obs.push(m);
   }
-  let lastM: Spot | null = null;
-  for (const m of goals) if (!m.done && (!lastM || m.y < lastM.y)) lastM = m;
 
   // ── words. A goal says its name, and nothing else until you point at it: then its date too. An obstacle says what it
   //    is, more quietly. Laid out first, so the ruler can give way to them; names that would sit on each other move up,
@@ -332,10 +379,11 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
     m.box = box;
     tops[m.side] = cy;
     // under the next step or the panel, over another mark, or off the edge: the words wait
-    const hid = !s || blocked(box) || box.x + box.w > EW - 4 || box.x < 4 || spots.some((q) => q !== m && !q.ob && q.a > 0.02 && overlap(box, ringBox(q)));
-    if (m.a < 0.02 || hid) continue;
+    const hid = !s || blocked(box) || box.x + box.w > EW - 4 || box.x < 4 || spots.some((q) => q !== m && !q.ob && overlap(box, ringBox(q)));
+    if (hid) continue;
+    // the ruler gives way to the words from the first frame, before they have landed: nothing has to move aside later
     boxes.push(box);
-    m.shown = true;
+    m.shown = m.age > WORDS_WAIT;
   }
 
   // ── time: a ruler at the left edge. From far away it counts months, closer weeks, close up days. Its words open the panel.
@@ -409,10 +457,6 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
     for (let d = Math.floor(tBot); d < tTop; d++) rule(aDy, d, d + 1, d === NOW ? tr("Today") : `${dayShort(dayDate(d))} ${ymdOf(d).d}`, d === NOW, "day");
   ctx.globalAlpha = 1;
   ctx.lineCap = "round";
-
-  // the line ahead ends at the last goal; with none, it runs on and fades
-  const topT = lastM ? lastM.t : END;
-  const topY = lastM ? lastM.y + GOAL_R : Y(Math.min(END, tTop + pad));
 
   // ── a day (or a stretch) pointed at or open: soft ground under the line there, a little wider than the line, so even a
   //    day too thin to see shows where it is
@@ -501,6 +545,9 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
   // ── ahead: the line, from you to the last goal. A goal pointed at or open keeps its way dark; past it the line steps
   //    back. With no goal ahead, the line runs on and fades out.
   function single(ya: number, yb: number, color: string) {
+    // arriving, the line reaches as far as its tip, and is round there
+    const tip = yb < tipY;
+    if (tip) yb = tipY;
     if (!(ya > yb)) return;
     ctx.beginPath();
     ctx.moveTo(X0, ya);
@@ -509,16 +556,16 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
     ctx.lineWidth = LINE;
     ctx.strokeStyle = color;
     ctx.stroke();
+    if (tip) {
+      ctx.beginPath();
+      ctx.arc(X0, yb, LINE / 2, 0, TAU);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
   }
   const fm = focus ? (goals.find((m) => m.g === focus && !m.done) ?? null) : null;
   const pm = fm ?? (point ? (goals.find((m) => m.g === point && !m.done) ?? null) : null);
   if (you.y > -200 && tBot - pad < END) {
-    if (front < Infinity) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, Y(front), VW, VH + 400);
-      ctx.clip();
-    }
     single(you.y, topY, pm ? (fm ? pal.dim : pal.dimHov) : ink);
     if (pm) single(you.y, pm.y + GOAL_R, ink);
     if (!lastM) {
@@ -560,7 +607,6 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
         ctx.stroke();
       }
     }
-    if (front < Infinity) ctx.restore();
   }
   ctx.lineCap = "round";
 
@@ -582,7 +628,7 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
     ctx.strokeStyle = ink;
     ctx.stroke();
   }
-  if (gk >= 1) {
+  if (enter === null) {
     if (!sameStretch) bead(hov, false);
     bead(sel, true);
   }
@@ -590,7 +636,7 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
   // what steps back: everything not of the goal that is open, or pointed at
   const stepsBack = (g: string) => (focus ? focus !== g && point !== g : !!point && point !== g);
 
-  // ── the obstacles: a diamond on the line, white inside, with a short stroke and a dot (a "!") in it
+  // ── the obstacles: a small diamond on the line, white inside like a goal's ring
   for (const m of obs) {
     if (m.y < -30 || m.y > VH + 30 || m.a < 0.02 || !m.ob) continue;
     const on = obOn(m.ob.id);
@@ -598,28 +644,17 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
     if (on) {
       // under the diamond, never over it
       ctx.beginPath();
-      ctx.arc(m.x, m.y, OB_R + 9, 0, TAU);
+      ctx.arc(m.x, m.y, OB_R + 10, 0, TAU);
       ctx.fillStyle = obSelected(m.ob.id) ? pal.sel : pal.halo;
       ctx.fill();
     }
-    const tone = stepsBack(m.g) && !on ? pal.tick : ink;
-    diamond(m.x, m.y, OB_R);
+    diamond(m.x, m.y, (on ? OB_R + 0.6 : OB_R) * m.s);
     ctx.fillStyle = land;
     ctx.fill();
     ctx.lineJoin = "round";
-    ctx.lineWidth = on ? 2.4 : 2;
-    ctx.strokeStyle = tone;
+    ctx.lineWidth = on ? 2.6 : 2.2;
+    ctx.strokeStyle = stepsBack(m.g) && !on ? pal.tick : ink;
     ctx.stroke();
-    ctx.lineCap = "round";
-    ctx.lineWidth = 1.7;
-    ctx.beginPath();
-    ctx.moveTo(m.x, m.y - 3.4);
-    ctx.lineTo(m.x, m.y + 0.6);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(m.x, m.y + 3.1, 0.95, 0, TAU);
-    ctx.fillStyle = tone;
-    ctx.fill();
   }
   ctx.globalAlpha = 1;
 
@@ -627,7 +662,7 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
   for (const m of goals) {
     if (m.y < -30 || m.y > VH + 30 || m.a < 0.02) continue;
     const on = point === m.g || focus === m.g;
-    const R = GOAL_R;
+    const R = GOAL_R * m.s;
     ctx.globalAlpha = m.a;
     if (on || nearGoal === m.g) {
       // under the ring, never over it
@@ -673,9 +708,11 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
   function words(m: Spot, on: boolean) {
     const isOb = !!m.ob;
     const back = stepsBack(m.g) && !on;
-    const lx = m.lx ?? 0;
+    // landing, the words come out of the line into their place
+    const k = easeOut((m.age - WORDS_WAIT) / WORDS_MS);
+    const lx = (m.lx ?? 0) + (m.side === "L" ? 1 : -1) * 6 * (1 - k);
     const ly = m.ly ?? 0;
-    ctx.globalAlpha = m.a;
+    ctx.globalAlpha = k;
     if (m.y - ly > 7) {
       // the words moved up from their mark: a hairline joins them
       const x1 = m.side === "L" ? m.x - (isOb ? OB_R : GOAL_R) - 3 : m.x + (isOb ? OB_R : GOAL_R) + 3;
@@ -724,10 +761,13 @@ export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: nu
     you,
     x0: X0,
     reach: (t: number) => (t <= nowT ? Math.max(18, half(clamp(t, T0, nowT)) + 8) : 18),
-    end: topT,
+    // arriving, the line ends at its tip
+    end: enter === null ? topT : Math.min(topT, TY(tipY)),
     rules,
+    // what has landed can be pointed at
     hits: goals
+      .filter((m) => m.age >= LAND_MS)
       .map((m): Hit => ({ mark: m.mark, x: m.x, y: m.y, r: 15, box: m.shown ? (m.box ?? null) : null }))
-      .concat(obs.map((m): Hit => ({ mark: m.mark, x: m.x, y: m.y, r: 13, box: m.shown ? (m.box ?? null) : null }))),
+      .concat(obs.filter((m) => m.age >= LAND_MS).map((m): Hit => ({ mark: m.mark, x: m.x, y: m.y, r: 13, box: m.shown ? (m.box ?? null) : null }))),
   };
 }

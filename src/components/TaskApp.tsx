@@ -20,7 +20,7 @@ import { useGoals } from "./goals/useGoals";
 import { FocusIcon } from "./icons";
 import { MonthView } from "./MonthView";
 import { appearOnRender, cancelLeaving, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
-import { readObstacles, readSizeGuesses, readSort, readWeekStart, saveSort, saveWeekStart } from "./prefs";
+import { readObstacles, readRested, readSizeGuesses, readSort, readWeekStart, saveRested, saveSort, saveWeekStart } from "./prefs";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsSheet, type SettingsTab } from "./SettingsSheet";
 import { useSizeGuesses } from "./sizing";
@@ -43,6 +43,8 @@ type Draft = { title: string; description: string; size: number | null; sizeBy: 
 const EMPTY_DRAFT: Draft = { title: "", description: "", size: null, sizeBy: null };
 /** No obstacles on the Roadmap (looks turned off): one list, so the map isn't built again on every render. */
 const NO_OBSTACLES: Obstacle[] = [];
+/** No goal rests yet today (see `rested`). */
+const NO_GOALS: ReadonlySet<string> = new Set();
 type Toast = { id: number; message: string; action?: { label: string; run: () => void } };
 
 /** Today's local date key; refreshes periodically and when the tab regains focus (e.g. after midnight). */
@@ -231,8 +233,9 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   // Goals, and the steps the AI suggests for them. Read once the app opens: tasks name their goal, and Today offers the
   // week's steps. (Planning needs the server's AI, like speaking tasks.)
   const goalStore = useGoals(account, notify, { ai: voice, todayKey, weekStart, onLinked: linked, tasksMark: mark, stepsTaken, onGone: untie });
-  // The obstacles Claude sees on the way to the goals (the Roadmap shows them): looked for while the Roadmap is open,
-  // where the server can and unless the person turned it off in Settings, once the goals are saved.
+  // The obstacles Claude sees on the way to the goals (the Roadmap shows them), where the server can and unless the
+  // person turned it off in Settings: read once there are goals to read them for (the Roadmap opens with them in
+  // place), and looked for again while the Roadmap is open, once the goals are saved.
   const [obstaclesOn, setObstaclesOn] = useState(true);
   useEffect(() => {
     const read = () => setObstaclesOn(readObstacles());
@@ -240,8 +243,13 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
     window.addEventListener("hyperanchor:obstacles", read);
     return () => window.removeEventListener("hyperanchor:obstacles", read);
   }, []);
-  const obstacles = useObstacles({
-    on: voice && obstaclesOn && view === "roadmap" && goalStore.ready && goalStore.waiting === 0,
+  const {
+    obstacles,
+    remove: takeOff,
+    restore: putBack,
+  } = useObstacles({
+    read: voice && obstaclesOn && goalStore.ready && goalStore.goals.some((g) => !g.reachedAt),
+    look: view === "roadmap" && goalStore.waiting === 0,
     goals: goalStore.goals,
     todayKey,
     account,
@@ -690,6 +698,19 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
     return placeBetween(undefined, first);
   }, []);
   const { take, giveBack, dismiss, offer } = goalStore;
+  // Tasks offers one step a day for each goal: a goal whose step was added or waved away today rests until tomorrow.
+  const [rested, setRested] = useState<ReadonlySet<string>>(NO_GOALS);
+  useEffect(() => setRested(readRested(todayKey)), [todayKey, account]);
+  const rest = useCallback((goalId: string, on: boolean) => {
+    setRested((prev) => {
+      if (prev.has(goalId) === on) return prev;
+      const next = new Set(prev);
+      if (on) next.add(goalId);
+      else next.delete(goalId);
+      saveRested(latest.current.todayKey, next);
+      return next;
+    });
+  }, []);
   /** A step the AI suggested for a goal becomes a task on its day (today, if that day has passed). Undo takes it back. */
   const addStep = useCallback(
     (step: GoalStep) => {
@@ -701,31 +722,35 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
         step.id,
       );
       take(step);
+      rest(step.goalId, true);
       pulseDayOnRender(date);
       const u = remember(() => {
         if (!latest.current.tasks[id]) return false;
         prepareFlip();
         takeBack(id);
         giveBack(step);
+        rest(step.goalId, false);
         return true;
       }, tr("Step taken back"));
       notify(date === today ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) }), { label: tr("Undo"), run: () => undoThis(u) });
     },
-    [create, takeBack, take, giveBack, atTop, remember, undoThis, notify, dayLabel],
+    [create, takeBack, take, giveBack, rest, atTop, remember, undoThis, notify, dayLabel],
   );
   /** A suggested step waved away. */
   const dismissStep = useCallback(
     (step: GoalStep) => {
       prepareFlip();
       dismiss(step);
+      rest(step.goalId, true);
       const u = remember(() => {
         prepareFlip();
         offer(step);
+        rest(step.goalId, false);
         return true;
       }, tr("Step brought back"));
       notify(tr("Step dismissed"), { label: tr("Undo"), run: () => undoThis(u) });
     },
-    [dismiss, offer, remember, undoThis, notify],
+    [dismiss, offer, rest, remember, undoThis, notify],
   );
   /** A step of the person's own, written on a goal's sheet: a task for today, tied to the goal. */
   const newStep = useCallback(
@@ -744,6 +769,17 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       notify(date === latest.current.todayKey ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) }), { label: tr("Undo"), run: () => undoThis(u) });
     },
     [create, remove, atTop, remember, notify, undoThis, dayLabel],
+  );
+  /** An obstacle that isn't the person's, taken off the Roadmap. Undo puts it back. */
+  const removeObstacle = useCallback(
+    (o: Obstacle) => {
+      void takeOff(o).then((ok) => {
+        if (!ok) notify(tr("Couldn’t remove it just now. Try again in a moment."));
+      });
+      const u = remember(() => (void putBack(o), true), tr("Obstacle put back"));
+      notify(tr("Obstacle removed"), { label: tr("Undo"), run: () => undoThis(u) });
+    },
+    [takeOff, putBack, remember, undoThis, notify],
   );
   // What Today offers from the goals: the steps suggested for the open ones that have AI planning on.
   const suggested = useMemo(() => {
@@ -1277,6 +1313,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
                 tools={<SortButton sort={sort} onSort={setSort} />}
                 welcome={welcome}
                 suggested={suggested}
+                rested={rested}
                 onAddStep={addStep}
                 onDismissStep={dismissStep}
               />
@@ -1347,6 +1384,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
                 }}
                 onToggle={actions.toggle}
                 onAddTask={addFromMap}
+                onRemoveObstacle={removeObstacle}
                 onGoals={() => showView("goals")}
               />
             )}

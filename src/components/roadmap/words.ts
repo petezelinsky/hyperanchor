@@ -4,6 +4,7 @@
  */
 import { MONTHS, MONTHS_SHORT, dowIndex, formatLong, formatMedium, formatShort, midSentence, relativeDay, shortRange, weekdayNames, yearAfter } from "@/lib/dates";
 import { tr, trn } from "@/lib/i18n";
+import type { Obstacle } from "@/lib/types";
 import type { Mark, Stretch } from "./draw";
 import { dueShort, reachedOn } from "../goals/words";
 import { clamp, dayDate, dayKey, monthStart, ymdOf, type Hurdle, type Item, type Stats, type World } from "./world";
@@ -31,6 +32,8 @@ export type Panel = {
   /** An obstacle's way through: the step to take ahead of time, and the day it goes to in Tasks; `planned` says where it
    *  already is, once it is there. */
   todo: { step: string; goal: string; date: string; add: string; planned: string } | null;
+  /** The obstacle this panel is for (the person can take it off the Roadmap). */
+  obstacle: Obstacle | null;
 };
 
 /** "Today", "Tomorrow", "Yesterday", "In 3 days", "3 days ago". */
@@ -168,7 +171,7 @@ function row(W: World, t: Item, note: string, withGoal: boolean): Row {
 
 /** Everything the panel shows for a goal or a stretch of days. */
 export function panelOf(W: World, sel: Mark, todayKey: string): Panel {
-  const d: Panel = { over: "", title: "", sum: "", why: "", kind: sel.kind, rows: [], bars: [], meter: null, empty: "", link: null, todo: null };
+  const d: Panel = { over: "", title: "", sum: "", why: "", kind: sel.kind, rows: [], bars: [], meter: null, empty: "", link: null, todo: null, obstacle: null };
   if (sel.kind === "obstacle") {
     const h = W.hurdles.find((x) => x.id === sel.id);
     if (!h) return d;
@@ -177,6 +180,7 @@ export function panelOf(W: World, sel: Mark, todayKey: string): Panel {
     d.sum = `${tr("Around {date}", { date: shortDay(h.n, W.NOW) })} · ${h.goal}`;
     d.why = h.o.why;
     d.link = { goal: h.g };
+    d.obstacle = h.o;
     if (h.o.step) {
       const n = stepDay(W, h);
       d.todo = { step: h.o.step, goal: h.g, date: dayKey(n), add: n === W.NOW ? tr("Add to today") : tr("Add for {day}", { day: dayIn(n, W.NOW) }), planned: stepAt(W, h) };

@@ -459,7 +459,7 @@ export const pl: Dict = {
   "Add": "Dodaj",
   "Not now": "Nie teraz",
   "Goal: {title}": "Cel: {title}",
-  "Suggested for goals with “Plan with AI” on. Add what fits your day.": "Propozycje dla celów z włączonym „Planuj z AI”. Dodaj to, co pasuje do twojego dnia.",
+  "One step a day for each goal with “Plan with AI” on. Add what fits.": "Jeden krok dziennie dla każdego celu z włączonym „Planuj z AI”. Dodaj to, co pasuje.",
   "A step towards": "Krok do celu",
   "Goal change undone": "Cofnięto zmianę celu",
   "Step taken back": "Krok wrócił do propozycji",
@@ -620,4 +620,8 @@ export const pl: Dict = {
   "Add to today": "Dodaj na dziś",
   "Add for {day}": "Dodaj na {day}",
   "Obstacles ahead": "Przeszkody na drodze",
+  "Not an obstacle": "To nie przeszkoda",
+  "Obstacle removed": "Przeszkoda usunięta",
+  "Obstacle put back": "Przeszkoda przywrócona",
+  "Couldn’t remove it just now. Try again in a moment.": "Nie udało się teraz usunąć. Spróbuj za chwilę.",
 };

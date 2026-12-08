@@ -91,10 +91,10 @@ export async function settleSizing(hold: Hold, spend: Spend | null) {
 
 /**
  * Claude's looks ahead at goals for obstacles (obstacles.ts) don't draw on the allowance either: they come on their own
- * when the Roadmap opens, about once a month a goal. Their own small budget, this many tokens a day (a first look at a
- * dozen goals, and plenty more), counted on the same line.
+ * when the Roadmap opens, about once a month a goal. Their own small budget, this many tokens a day (a look takes some
+ * 2,500 with the thinking before it, so a first look at a dozen goals fits), counted on the same line.
  */
-export const LOOK_TOKENS = 20_000;
+export const LOOK_TOKENS = 30_000;
 
 /** Sets `estimate` tokens aside from today's looks before a call; null when there aren't that many left. */
 export async function reserveLook(userId: string, estimate: number, goals: number): Promise<Hold | null> {
