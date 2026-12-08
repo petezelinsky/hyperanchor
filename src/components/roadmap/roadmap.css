@@ -49,6 +49,26 @@
   outline-offset: -2px;
 }
 
+/* ── arriving: the map, you and the next step come in softly together; then the line draws itself (see the engine) */
+.rm-cv,
+.rm-you {
+  animation: rm-arrive var(--duration-base) var(--ease-out) both;
+}
+.rm-top {
+  animation: rm-settle var(--duration-move) var(--ease-out) both;
+}
+@keyframes rm-arrive {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rm-settle {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
 /* ── you: a dot on the road, breathing */
 .rm-you {
   position: absolute;
@@ -93,6 +113,12 @@
   background: var(--ink);
   border: 5px solid var(--surface);
   box-shadow: var(--shadow-pin);
+  animation: rm-you var(--duration-move) var(--ease-out) both;
+}
+@keyframes rm-you {
+  from {
+    transform: scale(0.6);
+  }
 }
 
 /* ── the next step, over the road, and how today goes under it */
@@ -208,12 +234,15 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  animation: rm-in 0.4s var(--ease-out);
 }
 button.rm-go {
   cursor: pointer;
 }
-/* A new next step comes up from below while the one before it (done, say) leaves upward. */
+/* A new next step comes up from below while the one before it (done, say) leaves upward. The step the page opens with
+   stands still: it comes in with the rest. */
+.rm-go.rm-swap {
+  animation: rm-in 0.4s var(--ease-out);
+}
 .rm-words {
   position: relative;
   display: flex;
@@ -721,6 +750,23 @@ button.rm-go {
 }
 .rm-link svg {
   color: var(--ink-3);
+}
+/* what the panel leads to, and (for an obstacle) the way to say it isn't one: a quiet button at the other end */
+.rm-dr-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 8px;
+}
+.rm-off {
+  margin-left: auto;
+  margin-right: -6px;
+  padding: 0 8px;
+  color: var(--ink-3);
+}
+.rm-off:hover {
+  color: var(--ink);
 }
 
 /* a week or a month as bars: one for a day */

@@ -16,12 +16,10 @@ const Check = () => (
   </svg>
 );
 
-/** An obstacle, as it stands on the line: a diamond with a "!" in it. */
+/** An obstacle, as it stands on the line: a small diamond, empty inside like a goal's ring. */
 export const Diamond = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
-    <path d="M8 1.6 14.4 8 8 14.4 1.6 8Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-    <path d="M8 5.2v3.3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    <circle cx="8" cy="10.6" r="0.85" fill="currentColor" />
+    <path d="M8 2.3 13.7 8 8 13.7 2.3 8Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
   </svg>
 );
 
@@ -33,6 +31,7 @@ export function PanelHead({
   onLink,
   onBar,
   onAdd,
+  onRemove,
   prevOff,
   nextOff,
 }: {
@@ -44,6 +43,8 @@ export function PanelHead({
   onBar: (n: number) => void;
   /** Puts an obstacle's step into Tasks. Without it the step is only shown. */
   onAdd?: () => void;
+  /** Takes an obstacle that isn't the person's off the Roadmap. Without it there is no such button. */
+  onRemove?: () => void;
   prevOff: boolean;
   nextOff: boolean;
 }) {
@@ -127,11 +128,20 @@ export function PanelHead({
           )}
         </div>
       )}
-      {p.link && (
-        <button type="button" className="rm-link" onClick={onLink}>
-          {"goal" in p.link ? tr("Open in Goals") : tr("Open in Tasks")}
-          <OpenIcon size={14} />
-        </button>
+      {(p.link || (p.obstacle && onRemove)) && (
+        <div className="rm-dr-acts">
+          {p.link && (
+            <button type="button" className="rm-link" onClick={onLink}>
+              {"goal" in p.link ? tr("Open in Goals") : tr("Open in Tasks")}
+              <OpenIcon size={14} />
+            </button>
+          )}
+          {p.obstacle && onRemove && (
+            <button type="button" className="rm-link rm-off" onClick={onRemove}>
+              {tr("Not an obstacle")}
+            </button>
+          )}
+        </div>
       )}
     </header>
   );

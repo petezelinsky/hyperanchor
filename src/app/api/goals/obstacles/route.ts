@@ -5,16 +5,19 @@ import { badRequest, currentUserId, unauthorized, isJson, OBSTACLE_COLUMNS } fro
 import { reserveLook, settleLook, type Spend } from "@/lib/budget";
 import { AiError, statusOf, type AiFailure } from "@/lib/claude";
 import { shiftDay } from "@/lib/drafts";
-import { lookAhead, lookConfigured, lookEstimate, LOOK_TIMEOUT_MS, type FoundObstacle, type LookGoal } from "@/lib/obstacles";
+import { lookAhead, lookConfigured, lookEstimate, LOOK_TIMEOUT_MS, type FoundObstacle, type LookGoal, type OtherGoal } from "@/lib/obstacles";
 import type { DueKind, Obstacle } from "@/lib/types";
 import { isDate } from "@/lib/validate";
 
-// Claude usually answers in a second or two; the look itself stops well before the function's minute is up.
+// Claude thinks before it answers here (ten to twenty seconds); the look itself stops before the function's minute is up.
 export const maxDuration = 60;
-/** No call to the model starts later than this into the request (with a call's own limit, it is over by about 50 s). */
-const LAST_CALL_MS = 50_000 - LOOK_TIMEOUT_MS;
-/** How many goals one call looks at: the soonest first. The rest wait for the page to ask again (`more`). */
-const LOOK_BATCH = 3;
+/** No call to the model starts later than this into the request (with a call's own limit, it is over by about 52 s):
+ *  the first always does, and one more after it only when the service turned the first away at once. */
+const LAST_CALL_MS = 52_000 - LOOK_TIMEOUT_MS;
+/** How many goals one call looks at. One: the model thinks before it answers, so a goal takes ten to twenty seconds, and
+ *  each goal's obstacles reach the Roadmap as soon as they are ready. The soonest goal first; the rest wait for the page
+ *  to ask again (`more`). */
+const LOOK_BATCH = 1;
 
 type Failure = AiFailure | "limit";
 const failure = (code: Failure) => NextResponse.json({ error: code }, { status: statusOf(code) });
@@ -22,17 +25,23 @@ const failure = (code: Failure) => NextResponse.json({ error: code }, { status: 
 type Claimed = { id: string; title: string; description: string; due: string | null; dueKind: DueKind | null; since: string; wasFor: string | null; wasAt: Date | null };
 type Attempt = { found: FoundObstacle[] } | { error: Failure; unspent: boolean };
 
-// What a look was for: a goal's words and date. When they change, the goal is looked at again.
-const print = sql`md5(g.title || chr(31) || g.description || chr(31) || coalesce(g.due::text, '') || chr(31) || coalesce(g.due_kind, ''))`;
+// What a look was for: a goal's words and date, and the way of looking (LOOK). When any of them changes, the goal is
+// looked at again; so a better way of looking reaches every goal the next time its Roadmap opens.
+const LOOK = "2";
+const printOf = (g: "g." | "") => {
+  const col = (name: string) => sql.unsafe(`${g}${name}`);
+  return sql`md5(${LOOK} || chr(31) || ${col("title")} || chr(31) || ${col("description")} || chr(31) || coalesce(${col("due")}::text, '') || chr(31) || coalesce(${col("due_kind")}, ''))`;
+};
+const print = printOf("g.");
 // A goal still open with a way left to it (two days or more, or no deadline) that was never looked at, has changed
 // since, or was last looked at a month ago.
 const dueFor = (today: string) =>
   sql`g.reached_at is null and (g.due is null or g.due >= ${today}::date + 2) and (g.looked_for is distinct from ${print} or g.looked_at is null or g.looked_at < now() - interval '30 days')`;
 
-/** The obstacles of the goals still open, soonest first. */
+/** The obstacles of the goals still open, soonest first (without the ones the person took off). */
 const stored = (userId: string) => sql<Obstacle[]>`
   select ${sql.unsafe(OBSTACLE_COLUMNS)} from goal_obstacles o
-  where o.user_id = ${userId}
+  where o.user_id = ${userId} and o.removed_at is null
     and exists (select 1 from goals g where g.id = o.goal_id and g.user_id = ${userId} and g.reached_at is null)
   order by o.day, o.created_at, o.id`;
 
@@ -44,12 +53,12 @@ export async function GET() {
 }
 
 /** One call for `goals`, paid from the day's budget for looks. `unspent`: no answer came, so nothing was used up. */
-async function once(userId: string, goals: LookGoal[], today: string): Promise<Attempt> {
-  const hold = await reserveLook(userId, lookEstimate(goals, today), goals.length);
+async function once(userId: string, goals: LookGoal[], others: OtherGoal[], today: string): Promise<Attempt> {
+  const hold = await reserveLook(userId, lookEstimate(goals, today, others), goals.length);
   if (!hold) return { error: "limit", unspent: true };
   const cost: { spend: Spend | null } = { spend: null };
   try {
-    return { found: await lookAhead(goals, today, (spend) => (cost.spend = spend)) };
+    return { found: await lookAhead(goals, today, others, (spend) => (cost.spend = spend)) };
   } catch (e) {
     if (e instanceof AiError) return { error: e.kind, unspent: cost.spend === null };
     if (cost.spend === null) throw e;
@@ -61,19 +70,20 @@ async function once(userId: string, goals: LookGoal[], today: string): Promise<A
 }
 
 /** `once`, and once more after a moment when the service was busy and there is still time for another call. */
-async function attempt(userId: string, goals: LookGoal[], today: string, inTime: () => boolean): Promise<Attempt> {
-  const first = await once(userId, goals, today);
+async function attempt(userId: string, goals: LookGoal[], others: OtherGoal[], today: string, inTime: () => boolean): Promise<Attempt> {
+  const first = await once(userId, goals, others, today);
   if ("found" in first || first.error !== "busy" || !inTime()) return first;
   await new Promise((resolve) => setTimeout(resolve, 1200));
-  return once(userId, goals, today);
+  return once(userId, goals, others, today);
 }
 
 /**
  * Looks ahead at the goals that need it, and answers with the obstacles of every goal still open: `{ today }` →
  * `{ obstacles: [...], looked: [goal ids], more }`. A goal is looked at when it is new, when its words or date changed,
- * and once a month while it is open; the call marks it first (so two tabs never look twice), asks Claude about up to
- * three of them (the soonest first) in one request, and puts what comes back in place of the goal's obstacles. `more`
- * says other goals still wait, so the page asks again. With nothing to look at it answers at once and costs nothing.
+ * and once a month while it is open; the call marks it first (so two tabs never look twice), asks Claude about the
+ * soonest of them (and tells it what else the person is after), and puts what comes back in place of the goal's
+ * obstacles (the ones the person took off stay off, and Claude is told about them). `more` says other goals still wait,
+ * so the page asks again. With nothing to look at it answers at once and costs nothing.
  * Looks are paid from a small budget of their own, not the day's allowance. Errors carry a code: `not_configured`
  * (503), `limit` (429), `refused` (422), `busy` (503), `failed` (502); after `limit` and `busy` the goals can be asked
  * about again, after `refused` and `failed` they wait until they change or a month has passed.
@@ -109,7 +119,7 @@ export async function POST(req: NextRequest) {
   const release = async (ids: Set<string>) => {
     for (const g of claimed)
       if (ids.has(g.id))
-        await sql`update goals set looked_for = ${g.wasFor}, looked_at = ${g.wasAt} where id = ${g.id} and user_id = ${userId} and looked_for is not distinct from ${sql`md5(title || chr(31) || description || chr(31) || coalesce(due::text, '') || chr(31) || coalesce(due_kind, ''))`}`;
+        await sql`update goals set looked_for = ${g.wasFor}, looked_at = ${g.wasAt} where id = ${g.id} and user_id = ${userId} and looked_for is not distinct from ${printOf("")}`;
   };
 
   // The goals the model was asked about and answered for, usable or not: their look is paid for.
@@ -131,6 +141,16 @@ export async function POST(req: NextRequest) {
         select goal_id as "goalId", title, date::text as day, row_number() over (partition by goal_id order by date, created_at) as n
         from tasks where user_id = ${userId} and goal_id in ${sql(ids)} and not done and date >= ${today}
       ) t where n <= 4 order by n`;
+    // What the person took off before (the last few for each goal), and what else they are after.
+    const off = await sql<{ goalId: string; title: string }[]>`
+      select "goalId", title from (
+        select goal_id as "goalId", title, row_number() over (partition by goal_id order by removed_at desc) as n
+        from goal_obstacles where user_id = ${userId} and goal_id in ${sql(ids)} and removed_at is not null
+      ) t where n <= 6 order by n`;
+    const others = await sql<OtherGoal[]>`
+      select title, due::text as due, due_kind as "dueKind" from goals
+      where user_id = ${userId} and reached_at is null and id not in ${sql(ids)}
+      order by due nulls last, created_at limit 6`;
     const asking: LookGoal[] = claimed.map((g) => ({
       id: g.id,
       title: g.title,
@@ -141,13 +161,14 @@ export async function POST(req: NextRequest) {
       doneCount: counts.find((c) => c.goalId === g.id)?.n ?? 0,
       done: done.filter((t) => t.goalId === g.id).map((t) => t.title),
       planned: open.filter((t) => t.goalId === g.id).map(({ title, day }) => ({ title, day })),
+      removed: off.filter((t) => t.goalId === g.id).map((t) => t.title),
     }));
 
     const found: FoundObstacle[] = [];
     const answered = new Set<string>();
     const again = new Set<string>();
     let error: Failure | null = null;
-    const all = await attempt(userId, asking, today, inTime);
+    const all = await attempt(userId, asking, others, today, inTime);
     if ("found" in all) {
       found.push(...all.found);
       for (const g of asking) answered.add(g.id);
@@ -155,7 +176,7 @@ export async function POST(req: NextRequest) {
       // One goal's words stopped the whole answer (or it came back unusable): each is asked about alone, so the others
       // still get theirs.
       for (const [i, goal] of asking.entries()) {
-        const one: Attempt = inTime() ? await attempt(userId, [goal], today, inTime) : { error: "busy", unspent: true };
+        const one: Attempt = inTime() ? await attempt(userId, [goal], [...others, ...asking.filter((g) => g !== goal)].slice(0, 8), today, inTime) : { error: "busy", unspent: true };
         if ("found" in one) {
           found.push(...one.found);
           answered.add(goal.id);
@@ -176,8 +197,9 @@ export async function POST(req: NextRequest) {
 
     if (answered.size)
       await sql.begin(async (tx) => {
-        // A new look replaces what the goal had; a goal deleted while Claude was answering gets nothing.
-        await tx`delete from goal_obstacles where user_id = ${userId} and goal_id in ${tx([...answered])}`;
+        // A new look replaces what the goal had (what the person took off stays, to be told again next time); a goal
+        // deleted while Claude was answering gets nothing.
+        await tx`delete from goal_obstacles where user_id = ${userId} and goal_id in ${tx([...answered])} and removed_at is null`;
         for (const o of found)
           await tx`
             insert into goal_obstacles (id, user_id, goal_id, day, title, why, step)

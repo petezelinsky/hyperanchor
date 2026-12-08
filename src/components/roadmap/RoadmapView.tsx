@@ -2,7 +2,7 @@
 
 /*
  * Roadmap: your days as one line, from the first thing you did to your last goal. Ahead of you every goal is a circle on
- * it at its date, and the obstacles Claude sees coming on the way are diamonds at the days they are likely to start;
+ * it at its date, and the obstacles Claude sees coming on the way are small diamonds at the days they are likely to start;
  * behind you lies what got done, as wide as it was hard. The next step stands over the line. Point at a day, a goal or an
  * obstacle for what it is; click it and the panel opens with everything in it.
  */
@@ -51,6 +51,8 @@ export type RoadmapProps = {
   onToggle?: (task: Task) => void;
   /** Puts what to do about an obstacle into Tasks, on a day, tied to its goal. Without it the step is only shown. */
   onAddTask?: (goalId: string, title: string, date: string) => void;
+  /** Takes an obstacle that isn't the person's off the map (Claude is told, and doesn't name it again). */
+  onRemoveObstacle?: (o: Obstacle) => void;
   /** Opens Goals, for a person who has none yet. */
   onGoals?: () => void;
 };
@@ -82,7 +84,7 @@ const RING = 2 * Math.PI * 6;
 type Shown = { key: string; title: string; sub: string[]; line: string };
 
 /** The Roadmap: the way behind (what was done, as wide as the work it took) and the way ahead to each goal. */
-export function RoadmapView({ ref, tasks, goals, steps, obstacles, todayKey, ready, scale, onScale, onSpan, onOpenDay, onOpenGoal, onToggle, onAddTask, onGoals }: RoadmapProps) {
+export function RoadmapView({ ref, tasks, goals, steps, obstacles, todayKey, ready, scale, onScale, onSpan, onOpenDay, onOpenGoal, onToggle, onAddTask, onRemoveObstacle, onGoals }: RoadmapProps) {
   const lang = useLang();
   const wide = useWide();
   // The words in the world (a goal's date, "No rush") are in the language on screen: a new one builds it again.
@@ -251,10 +253,17 @@ export function RoadmapView({ ref, tasks, goals, steps, obstacles, todayKey, rea
   const line = sub.join("\u0001");
   const [was, setWas] = useState<Shown | null>(null);
   const [leaving, setLeaving] = useState<Shown | null>(null);
+  // The words the page opens with stand still (the whole step comes in with the map); only a step that takes another's
+  // place comes up from below.
+  const [swapped, setSwapped] = useState(false);
   if (!was || was.key !== nextKey || was.title !== title || was.line !== line) {
-    if (was && was.key !== nextKey && was.key !== "none") setLeaving(was);
+    if (was && was.key !== nextKey) {
+      if (was.key !== "none") setLeaving(was);
+      setSwapped(true);
+    }
     setWas({ key: nextKey, title, sub, line });
   }
+  const goClass = swapped ? "rm-go rm-swap" : "rm-go";
 
   // the words over the road changed size: the map measures again
   useEffect(() => {
@@ -267,6 +276,7 @@ export function RoadmapView({ ref, tasks, goals, steps, obstacles, todayKey, rea
     .concat(world.hurdles.map((h) => ({ mark: { kind: "obstacle", id: h.id } as Mark, key: `o${h.id}`, words: `${tr("Obstacle ahead")}: ${h.o.title} · ${h.goal} · ${relDay(h.n, world.NOW)}` })))
     .concat(world.reached.map((r) => ({ mark: { kind: "goal", goal: r.g } as Mark, key: r.g, words: `${r.name}: ${r.sub}` })));
   const todo = shownPanel?.todo;
+  const mine = shownPanel?.obstacle;
   const head = shownPanel && {
     p: shownPanel,
     onPrev: () => shift(-1),
@@ -279,6 +289,7 @@ export function RoadmapView({ ref, tasks, goals, steps, obstacles, todayKey, rea
       engine.current?.reveal(m);
     },
     onAdd: onAddTask && todo ? () => onAddTask(todo.goal, todo.step, todo.date) : undefined,
+    onRemove: onRemoveObstacle && mine ? () => onRemoveObstacle(mine) : undefined,
     prevOff: !sel || !shifted(world, sel, -1),
     nextOff: !sel || !shifted(world, sel, 1),
   };
@@ -328,12 +339,12 @@ export function RoadmapView({ ref, tasks, goals, steps, obstacles, todayKey, rea
                   </span>
                 )}
                 {go ? (
-                  <button key={nextKey} type="button" className="rm-go" onClick={go} data-tip={nx ? tr("Open in Tasks") : undefined}>
+                  <button key={nextKey} type="button" className={goClass} onClick={go} data-tip={nx ? tr("Open in Tasks") : undefined}>
                     <span className="rm-b1">{title}</span>
                     <Sub parts={sub} />
                   </button>
                 ) : (
-                  <span key={nextKey} className="rm-go">
+                  <span key={nextKey} className={goClass}>
                     <span className="rm-b1">{title}</span>
                     <Sub parts={sub} />
                   </span>

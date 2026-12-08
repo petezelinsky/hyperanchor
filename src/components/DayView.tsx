@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { dayDiff, dayName, formatMedium, parseYmd, relativeDay, yearAfter } from "@/lib/dates";
+import { stepsToOffer } from "@/lib/goals";
 import type { Goal, GoalStep, Task } from "@/lib/types";
 import { tr, trn } from "@/lib/i18n";
 import { ArrowRightIcon, GoalIcon, PlusIcon, SparkIcon, TrashIcon, XIcon } from "./icons";
@@ -41,6 +42,7 @@ export function DayView({
   tools,
   welcome,
   suggested,
+  rested,
   onAddStep,
   onDismissStep,
 }: {
@@ -61,6 +63,8 @@ export function DayView({
   welcome: Welcome;
   /** The steps the AI suggests for goals this week, still on offer. */
   suggested: GoalStep[];
+  /** The goals whose step for today was already added or waved away. */
+  rested: ReadonlySet<string>;
   onAddStep: (step: GoalStep) => void;
   onDismissStep: (step: GoalStep) => void;
 }) {
@@ -71,8 +75,9 @@ export function DayView({
   const past = selected < todayKey;
   const isToday = selected === todayKey;
 
-  // Today offers every step still suggested this week (ones meant for days gone by too); a day ahead, its own.
-  const offered = isToday ? suggested : suggested.filter((s) => s.day === selected);
+  // One step for a goal: today its nearest one (a goal whose step was taken or waved away today rests until tomorrow);
+  // a day ahead, its own.
+  const offered = stepsToOffer(suggested, selected, todayKey, rested);
 
   // A day with nothing on it (and nothing left over from earlier days): the way to add stands in the middle of the page.
   if (!welcome && !all.length && !(isToday && carried.length) && !offered.length && state.composer?.date !== selected)
@@ -312,7 +317,7 @@ function FromGoals({
           </ul>
           <p className="mt-2 flex items-center gap-1.5 pl-3 text-caption text-ink-3">
             <SparkIcon size={12} className="flex-none" />
-            {tr("Suggested for goals with “Plan with AI” on. Add what fits your day.")}
+            {tr("One step a day for each goal with “Plan with AI” on. Add what fits.")}
           </p>
         </div>
       </Accordion>

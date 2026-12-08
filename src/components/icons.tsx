@@ -240,10 +240,11 @@ export const FocusIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Goals: a milestone, the diamond a plan marks its goals with, its corners softened like the family's frames. */
+/** A goal: a ring with its centre, as in the sidebar and on the Roadmap's line (a diamond is an obstacle's mark). */
 export const GoalIcon = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M8.85 3.05 12.95 7.15a1.2 1.2 0 0 1 0 1.7l-4.1 4.1a1.2 1.2 0 0 1-1.7 0l-4.1-4.1a1.2 1.2 0 0 1 0-1.7l4.1-4.1a1.2 1.2 0 0 1 1.7 0Z" />
+    <circle cx="8" cy="8" r="5.4" />
+    <circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none" />
   </Svg>
 );
 

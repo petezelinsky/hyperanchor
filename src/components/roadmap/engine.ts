@@ -3,7 +3,7 @@
  * the little animations. It paints on its own, frame by frame, and tells the page only what the page shows: the card
  * under the pointer, what to open, the days in view and the scale.
  */
-import { FAM, PAL_TOKENS, draw, isStretch, trunkX, type Hit, type Mark, type Pal, type Rect, type Seen, type View } from "./draw";
+import { ARRIVING_MS, FAM, LANDING_MS, PAL_TOKENS, draw, goalKey, isStretch, obstacleKey, trunkX, type Hit, type Mark, type Pal, type Rect, type Seen, type View } from "./draw";
 import { S, back, clamp, warp, type World } from "./world";
 
 export type Scale = "week" | "month" | "year";
@@ -17,6 +17,12 @@ const Z_MONTH = 26;
 export const DRAWER = 352;
 const CARD_H = 86;
 const OB_CARD_H = 156; // an obstacle's card: what it is, why, and what to do
+/** A goal that stands elsewhere now (one with no date stands past its obstacles, and they have just come) goes there in this long. */
+const MOVE_MS = 520;
+/** Obstacles that come together land one after another, the nearest first, this far apart. */
+const LAND_GAP_MS = 70;
+/** The map's clock never moves by more than this in one frame (two frames at 60 a second). */
+const FRAME_MAX_MS = 34;
 
 export const scaleOf = (z: number): Scale => (z >= 60 ? "week" : z >= 9 ? "month" : "year");
 
@@ -67,7 +73,16 @@ export class MapEngine {
   private pa = 0; // the glint
   private wa = 0; // arriving
   private beat = 0;
-  private grow: number | null = null;
+  /** The map's own clock for what arrives, in ms. It moves with the frames and never by more than two frames' worth at
+   *  once: when the page is busy (it is, as it opens) the motion waits for it instead of skipping ahead. */
+  private clock = 0;
+  private ticked = 0;
+  /** Arriving: when the map opened, on that clock (null once everything stands). */
+  private entered: number | null = null;
+  /** What came after the map opened: when it begins to land. */
+  private landing = new Map<string, number>();
+  /** A goal on its way to where it now stands: from where, and since when. */
+  private moving = new Map<string, { from: number; at: number }>();
   private flow: { g: string; k: number } | null = null;
   private anim: { now: number; glint: number; g: string; strong: boolean } | null = null;
   private drag: { x: number; y: number; t: number; moved: boolean; touch: boolean } | null = null;
@@ -162,12 +177,57 @@ export class MapEngine {
     const fromNow = this.anim ? this.anim.now : old.nowT;
     this.W = W;
     if (this.view && keep !== null) this.view = this.hold(this.put(keep, this.vh / 2, this.view.z));
+    if (this.view && !calm()) this.greet(old, W);
+    // The far end of the road moved while the person hadn't touched the map: its frame takes all of it in again.
+    if (this.view && !this.touched && !this.sel && Math.abs(W.last - old.last) > 0.5) {
+      const to = this.frame(this.scaleNow);
+      if (Math.abs(Math.log(to.z / this.view.z)) > 0.004 || Math.abs(to.cy - this.view.cy) * this.view.z > 1) this.fly(to);
+    }
     // a step of today done (or undone): you move along the line, and a light runs on to its goal
     if (old.NOW === W.NOW && Math.abs(old.nowT - W.nowT) > 1e-6 && this.view && !calm()) {
       const done = W.day(W.NOW).done > old.day(old.NOW).done;
       const g = W.next?.kind === "task" ? W.next.item.g : (W.dest?.g ?? null);
       this.moveYou(fromNow, W.nowT, done, g ?? "_");
     } else this.paint();
+  }
+
+  /** What the new world has that the one before it had not lands on the line (Claude has just looked ahead), the nearest
+   *  first; a goal that stands elsewhere now goes there, and what is new waits until it is nearly there. While the map
+   *  is still arriving the line brings them, as it brings everything else: only what it has passed lands by itself. */
+  private greet(old: World, W: World) {
+    const had = new Set<string>();
+    const was = new Map<string, number>();
+    for (const s of old.strands) {
+      had.add(goalKey(s.g));
+      was.set(s.g, this.tipNow(s.g, s.tip));
+    }
+    for (const h of old.hurdles) had.add(obstacleKey(h.id));
+    let wait = 0;
+    for (const s of W.strands) {
+      const from = was.get(s.g);
+      if (from === undefined || Math.abs(from - s.tip) < 0.01) continue;
+      this.moving.set(s.g, { from, at: this.clock });
+      wait = MOVE_MS * 0.6;
+    }
+    const gap = this.entered === null ? LAND_GAP_MS : LAND_GAP_MS / 2;
+    const fresh = [
+      ...W.strands.filter((s) => !had.has(goalKey(s.g))).map((s) => ({ key: goalKey(s.g), t: s.tip })),
+      ...W.hurdles.filter((h) => !had.has(obstacleKey(h.id))).map((h) => ({ key: obstacleKey(h.id), t: h.t })),
+    ].sort((p, q) => p.t - q.t);
+    fresh.forEach((m, i) => this.landing.set(m.key, this.clock + wait + i * gap));
+    if (this.landing.size || this.moving.size) this.tick();
+  }
+  /** Where a goal stands on the line right now: on its way, when it is moving. */
+  private tipNow(g: string, tip: number) {
+    const m = this.moving.get(g);
+    if (!m) return tip;
+    const k = 1 - Math.pow(1 - clamp((this.clock - m.at) / MOVE_MS, 0, 1), 3);
+    return m.from + (tip - m.from) * k;
+  }
+  /** The world as it is painted: a goal on its way to a new place is where it has got to. */
+  private staged(): World {
+    if (!this.moving.size) return this.W;
+    return { ...this.W, strands: this.W.strands.map((s) => (this.moving.has(s.g) ? { ...s, tip: this.tipNow(s.g, s.tip) } : s)) };
   }
 
   setSel(sel: Mark | null, inset: number) {
@@ -369,7 +429,10 @@ export class MapEngine {
     this.placeTop();
     if (born) {
       this.view = this.frame(this.scaleNow);
-      if (!calm()) this.sprout();
+      if (!calm()) {
+        this.entered = this.clock;
+        this.tick();
+      }
     } else if (resized && this.view) {
       // untouched, the view keeps its frame; moved, it keeps the moment in the middle
       this.view = this.touched || keep === null ? this.hold(this.put(keep ?? this.W.nowT, h / 2, this.view.z)) : this.frame(this.scaleNow);
@@ -409,14 +472,21 @@ export class MapEngine {
     if (!ctx) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const an = this.anim;
-    const seen = draw(ctx, this.W, this.vw, this.vh, v, this.pal, {
+    const landing = this.landing;
+    const seen = draw(ctx, this.staged(), this.vw, this.vh, v, this.pal, {
       font: this.font,
       hover: this.hover ?? this.pointed,
       sel: this.sel,
       blocks: this.blocks(),
       inset: this.inset,
       now: an ? an.now : null,
-      grow: this.grow,
+      enter: this.entered === null ? null : this.clock - this.entered,
+      since: landing.size
+        ? (key) => {
+            const at = landing.get(key);
+            return at === undefined ? null : this.clock - at;
+          }
+        : null,
       lit: an ? { g: an.g, k: an.glint, strong: an.strong } : this.flow ? { g: this.flow.g, k: this.flow.k } : null,
     });
     this.seen = seen;
@@ -434,16 +504,20 @@ export class MapEngine {
     }
   }
 
-  /** Arriving: the road grows up from where you are. */
-  private sprout() {
-    const t0 = performance.now();
-    cancelAnimationFrame(this.wa);
-    this.grow = 0;
-    const run = () => {
-      const k = Math.min(1, (performance.now() - t0) / 1300);
-      this.grow = k < 1 ? k : null;
-      this.wa = k < 1 ? requestAnimationFrame(run) : 0;
-      this.drawNow();
+  /** Runs the map's clock while something arrives (the line as the map opens, what lands on it, a goal going to a new
+   *  place), and paints every frame of it. */
+  private tick() {
+    if (this.wa) return;
+    this.ticked = performance.now();
+    const run = (now: number) => {
+      this.clock += clamp(now - this.ticked, 0, FRAME_MAX_MS);
+      this.ticked = now;
+      if (this.entered !== null && this.clock - this.entered >= ARRIVING_MS) this.entered = null;
+      for (const [key, at] of this.landing) if (this.clock - at >= LANDING_MS) this.landing.delete(key);
+      for (const [g, m] of this.moving) if (this.clock - m.at >= MOVE_MS) this.moving.delete(g);
+      this.wa = this.entered !== null || this.landing.size || this.moving.size ? requestAnimationFrame(run) : 0;
+      // flying, or you moving along the line: those paint every frame themselves
+      if (!this.fa && !this.ga) this.drawNow();
     };
     this.wa = requestAnimationFrame(run);
   }
@@ -599,20 +673,18 @@ export class MapEngine {
     if (!G || !v || p.x > this.vw - this.inset) return null;
     const W = this.W;
     for (const h of G.rules) if (p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h) return { kind: h.kind, a: h.a, b: h.b, rule: true };
-    if (this.grow === null) {
-      // the nearest circle or diamond in reach, else the words the point is on
-      let best: Hit | null = null;
-      let bd = Infinity;
-      for (const h of G.hits) {
-        const d = Math.hypot(p.x - h.x, p.y - h.y);
-        if (d <= h.r && d < bd) {
-          best = h;
-          bd = d;
-        }
+    // the nearest circle or diamond in reach (once it has landed), else the words the point is on
+    let best: Hit | null = null;
+    let bd = Infinity;
+    for (const h of G.hits) {
+      const d = Math.hypot(p.x - h.x, p.y - h.y);
+      if (d <= h.r && d < bd) {
+        best = h;
+        bd = d;
       }
-      if (!best) best = G.hits.find((h) => h.box && p.x >= h.box.x - 4 && p.x <= h.box.x + h.box.w + 4 && p.y >= h.box.y - 2 && p.y <= h.box.y + h.box.h + 2) ?? null;
-      if (best) return best.mark;
     }
+    if (!best) best = G.hits.find((h) => h.box && p.x >= h.box.x - 4 && p.x <= h.box.x + h.box.w + 4 && p.y >= h.box.y - 2 && p.y <= h.box.y + h.box.h + 2) ?? null;
+    if (best) return best.mark;
     const t = this.ty(p.y);
     if (t < W.T0 || t > G.end || Math.abs(p.x - G.x0) > G.reach(t)) return null;
     const n = Math.floor(t);
