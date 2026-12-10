@@ -168,3 +168,66 @@ alter table goal_obstacles enable row level security;
 
 alter table goals add column if not exists looked_for text;
 alter table goals add column if not exists looked_at timestamptz;
+
+-- Apps a person connects to Hyperanchor through the connector (/mcp), such as Claude. OAuth 2.1: an app registers
+-- itself (dynamic client registration) with a name and the addresses it may send the person back to; the person signs
+-- in and says yes on /oauth/authorize; the app trades the one-time code for an access token (a signed hour-long JWT,
+-- never stored) and a refresh token (stored as a hash only).
+-- ip_hash: an HMAC of the address that registered it, only to limit registrations from one address.
+create table if not exists oauth_clients (
+  id            text primary key,
+  name          text not null check (char_length(name) between 1 and 100),
+  redirect_uris text[] not null,
+  ip_hash       text,
+  created_at    timestamptz not null default now()
+);
+
+alter table oauth_clients enable row level security;
+
+-- A person's yes to an app: it lasts while the app keeps using it, until the person disconnects the app in Settings
+-- (revoked_at) or deletes their account.
+create table if not exists oauth_grants (
+  id         uuid primary key,
+  user_id    text not null,
+  client_id  text not null references oauth_clients (id) on delete cascade,
+  scope      text not null,
+  resource   text not null,
+  created_at timestamptz not null default now(),
+  used_at    timestamptz,
+  revoked_at timestamptz
+);
+
+create index if not exists oauth_grants_user_idx on oauth_grants (user_id);
+
+alter table oauth_grants enable row level security;
+
+-- The one-time code an app trades for its tokens: a hash of it, good for ten minutes, bound to the PKCE challenge.
+-- ticket: the consent page it came from, so one yes gives one code.
+create table if not exists oauth_codes (
+  hash         text primary key,
+  client_id    text not null references oauth_clients (id) on delete cascade,
+  user_id      text not null,
+  redirect_uri text not null,
+  challenge    text not null,
+  scope        text not null,
+  resource     text not null,
+  expires_at   timestamptz not null,
+  used_at      timestamptz,
+  grant_id     uuid,
+  ticket       text not null unique
+);
+
+alter table oauth_codes enable row level security;
+
+-- Refresh tokens, as hashes. Each works once: using it gives a new one and marks the old one replaced, so a copy used
+-- again later (a stolen one) ends the whole connection.
+create table if not exists oauth_refresh (
+  hash        text primary key,
+  grant_id    uuid not null references oauth_grants (id) on delete cascade,
+  expires_at  timestamptz not null,
+  replaced_at timestamptz
+);
+
+create index if not exists oauth_refresh_grant_idx on oauth_refresh (grant_id);
+
+alter table oauth_refresh enable row level security;

@@ -51,9 +51,9 @@ export function LegalPage({
   );
 }
 
-export function LegalSection({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+export function LegalSection({ n, title, id, children }: { n: number; title: string; id?: string; children: React.ReactNode }) {
   return (
-    <section id={`section-${n}`} className="scroll-mt-6 pt-9 first:pt-0">
+    <section id={id ?? `section-${n}`} className="scroll-mt-6 pt-9 first:pt-0">
       <h2 className="text-headline font-semibold">
         <span className="tabular">{n}.</span> {title}
       </h2>
