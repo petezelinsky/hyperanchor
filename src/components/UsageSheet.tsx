@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { DAILY_TOKENS } from "@/lib/allowance";
+import { allowanceResets, DAILY_TOKENS } from "@/lib/allowance";
 import { formatShort, formatTime, parseYmd } from "@/lib/dates";
 import type { Usage } from "@/lib/types";
 import { num, tr, trn } from "@/lib/i18n";
@@ -14,12 +14,8 @@ const DAYS = 14;
 /** "Nov 14" for a UTC day key. */
 const dayLabel = (key: string) => formatShort(parseYmd(key));
 
-/** When the allowance starts over (midnight UTC), on the person's own clock: "at 1:00 AM". */
-function resetsAt() {
-  const now = new Date();
-  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
-  return formatTime(next);
-}
+/** When the allowance starts over (midnight UTC), on the person's own clock: "1:00 AM". */
+const resetsAt = () => formatTime(allowanceResets());
 
 /**
  * Usage: a window of its own (from the account's panel), on what the AI has used. Today against the day's allowance

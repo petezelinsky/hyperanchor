@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { signOutAction } from "@/app/actions";
 import { formatStamp, ymd, type WeekStart } from "@/lib/dates";
 import type { AppUser } from "@/lib/types";
 import { LANGS, setLang, tr } from "@/lib/i18n";
 import { Avatar } from "./Avatar";
-import { ArrowLeftIcon, ChevronDown, ChevronRight, DownloadIcon, XIcon } from "./icons";
+import { ArrowLeftIcon, CheckIcon, ChevronDown, ChevronRight, DownloadIcon, OpenIcon, SparkIcon, XIcon } from "./icons";
 import { useLang } from "./lang";
 import { applyTheme, readObstacles, readSizeGuesses, readSounds, readTheme, saveObstacles, saveSizeGuesses, saveSounds, type Theme } from "./prefs";
 import { THEMES } from "./ThemeSwitch";
@@ -16,7 +16,7 @@ import { canListen, guessLanguage, languageName, readLanguageChoice, saveLanguag
 import { canRecord } from "./voice/recorder";
 import { primeSound, soundTimer } from "./voice/sound";
 
-type Page = "settings" | "shortcuts" | "account";
+type Page = "settings" | "shortcuts" | "account" | "claude";
 
 export type SettingsTab = "general" | "shortcuts";
 
@@ -80,8 +80,9 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
 /**
  * Settings: a window. Sections are named, not painted: General (appearance, the first day of the week, sounds, the
  * keyboard shortcuts on computers; the order of tasks is on the task pages themselves), Voice (the spoken language: worked out by itself unless one is
- * named here), your data, and the account, which opens one level down (where deleting it lives, at the very end).
- * Signing out is in the account's panel, not here. Every change applies at once.
+ * named here), your data, Connections (Claude: how to connect it, one level down) and the account, which opens one
+ * level down too (where deleting it lives, at the very end). Signing out is in the account's panel, not here. Every
+ * change applies at once.
  */
 export function SettingsSheet({
   tab,
@@ -112,14 +113,28 @@ export function SettingsSheet({
   const [obstacles, setObstacles] = useState(readObstacles);
   const [language, setLanguage] = useState(readLanguageChoice);
   const lang = useLang();
+  const [connections, setConnections] = useConnections();
   const guessed = languageName(guessLanguage(sample));
+  // Each page opens at its top; Back returns to where the first page was left. (The window itself scrolls, so a page
+  // would otherwise open as far down as the first one was: past its own heading.)
+  const head = useRef<HTMLDivElement>(null);
+  const firstScroll = useRef(0);
+  const go = (next: Page) => {
+    const panel = head.current?.parentElement;
+    if (page === "settings" && panel) firstScroll.current = panel.scrollTop;
+    setPage(next);
+  };
+  useLayoutEffect(() => {
+    const panel = head.current?.parentElement;
+    if (panel) panel.scrollTop = page === "settings" ? firstScroll.current : 0;
+  }, [page]);
   // Opened straight on the shortcuts (?), Back closes; from Settings, it goes back to Settings.
-  const back = tab === "shortcuts" && page === "shortcuts" ? null : () => setPage("settings");
-  const title = page === "shortcuts" ? tr("Keyboard shortcuts") : page === "account" ? tr("Account") : tr("Settings");
+  const back = tab === "shortcuts" && page === "shortcuts" ? null : () => go("settings");
+  const title = page === "shortcuts" ? tr("Keyboard shortcuts") : page === "account" ? tr("Account") : page === "claude" ? "Claude" : tr("Settings");
 
   return (
     <Modal label={title} onClose={onClose} top sheet className="flex max-w-[560px] flex-col">
-      <div className="flex h-[60px] flex-none items-center gap-2.5 border-b border-line px-4 md:px-6">
+      <div ref={head} className="flex h-[60px] flex-none items-center gap-2.5 border-b border-line px-4 md:px-6">
         {page !== "settings" && back && (
           <IconButton label={tr("Back")} onClick={back} className="-ml-1.5 shadow-[inset_0_0_0_1px_var(--line-2)]">
             <ArrowLeftIcon size={15} />
@@ -222,7 +237,7 @@ export function SettingsSheet({
               />
             </Row>
             <div className="pointer-coarse:hidden">
-              <Go title={tr("Keyboard shortcuts")} onClick={() => setPage("shortcuts")} top />
+              <Go title={tr("Keyboard shortcuts")} onClick={() => go("shortcuts")} top />
             </div>
 
             {/* Heard on the server, the language needs no setting: the model hears it, and a mix of them. */}
@@ -269,14 +284,22 @@ export function SettingsSheet({
               </a>
             </Row>
 
-            <ConnectedApps />
+            <Band>{tr("Connections")}</Band>
+            <Go
+              title="Claude"
+              hint={tr("Plan your day and add tasks from a chat.")}
+              lead={<ClaudeTile />}
+              trail={connections?.length ? tr("Connected") : undefined}
+              onClick={() => go("claude")}
+              last
+            />
 
             <Band>{tr("Account")}</Band>
             <Go
               title={user.name}
               hint={user.email}
               lead={<Avatar name={user.name} image={user.image} size={36} />}
-              onClick={() => setPage("account")}
+              onClick={() => go("account")}
               last
             />
           </div>
@@ -294,6 +317,8 @@ export function SettingsSheet({
             </nav>
           </div>
         </>
+      ) : page === "claude" ? (
+        <ClaudePage connections={connections} onDisconnected={(id) => setConnections((l) => l?.filter((c) => c.id !== id) ?? null)} />
       ) : page === "account" ? (
         <div className="pb-2">
           <div className="h-1.5" />
@@ -358,8 +383,24 @@ function Band({ children }: { children: React.ReactNode }) {
   return <div className="px-4 pt-5 pb-1.5 text-caption-2 font-semibold tracking-[0.06em] text-ink-3 uppercase md:px-6">{children}</div>;
 }
 
-/** A line that opens a page one level down. */
-function Go({ title, hint, lead, onClick, top = false, last = false }: { title: string; hint?: string; lead?: React.ReactNode; onClick: () => void; top?: boolean; last?: boolean }) {
+/** A line that opens a page one level down; `trail` is a word of state before the chevron ("Connected"). */
+function Go({
+  title,
+  hint,
+  lead,
+  trail,
+  onClick,
+  top = false,
+  last = false,
+}: {
+  title: string;
+  hint?: string;
+  lead?: React.ReactNode;
+  trail?: string;
+  onClick: () => void;
+  top?: boolean;
+  last?: boolean;
+}) {
   return (
     <button
       type="button"
@@ -373,8 +414,11 @@ function Go({ title, hint, lead, onClick, top = false, last = false }: { title: 
           {hint && <span className="block truncate text-caption text-ink-3">{hint}</span>}
         </span>
       </span>
-      <span aria-hidden="true" className="flex size-7 flex-none items-center justify-center rounded-[7px] text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)] transition-colors group-hover:text-ink">
-        <ChevronRight size={14} />
+      <span className="flex flex-none items-center gap-2.5">
+        {trail && <span className="animate-[fade_var(--duration-base)_var(--ease-out)_both] text-caption text-ink-3">{trail}</span>}
+        <span aria-hidden="true" className="flex size-7 flex-none items-center justify-center rounded-[7px] text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)] transition-colors group-hover:text-ink">
+          <ChevronRight size={14} />
+        </span>
       </span>
     </button>
   );
@@ -398,31 +442,61 @@ function Row({ title, hint, children, last = false }: { title: string; hint?: st
 
 type Connection = { id: string; name: string; connectedAt: string; usedAt: string | null };
 
-/**
- * Apps connected to Hyperanchor through its connector (Claude, for one): each with Disconnect, which stops it at once.
- * Under them, how to connect Claude: the connector's address, to paste in Claude's settings.
- */
-function ConnectedApps() {
-  const [list, setList] = useState<Connection[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  const address = `${window.location.origin}/mcp`;
-  const today = ymd(new Date());
-
+/** The apps connected through Hyperanchor's connector (Claude, for one): asked when Settings opens and again when the
+ *  tab comes back to the front (from adding Hyperanchor in Claude, say). null until the server has answered; an ask that
+ *  fails keeps what was there. */
+function useConnections() {
+  const [list, setList] = useState<Connection[] | null>(null);
   useEffect(() => {
     let live = true;
-    fetch("/api/connections")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((b: { connections?: Connection[] } | null) => {
-        if (live && Array.isArray(b?.connections)) setList(b.connections);
-      })
-      .catch(() => {});
+    const load = () =>
+      fetch("/api/connections")
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((b: { connections?: Connection[] }) => {
+          if (live) setList(Array.isArray(b?.connections) ? b.connections : []);
+        })
+        .catch(() => {
+          if (live) setList((l) => l ?? []);
+        });
+    const back = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    load();
+    document.addEventListener("visibilitychange", back);
     return () => {
       live = false;
+      document.removeEventListener("visibilitychange", back);
     };
   }, []);
+  return [list, setList] as const;
+}
+
+/** Claude, as the row before its page shows it: the spark that marks anything the AI does, in a small tile. */
+function ClaudeTile() {
+  return (
+    <span aria-hidden="true" className="flex size-9 flex-none items-center justify-center rounded-[10px] bg-surface text-ink shadow-[inset_0_0_0_1px_var(--line-2)]">
+      <SparkIcon size={17} />
+    </span>
+  );
+}
+
+/** Claude's dialog for adding a connector, with Hyperanchor and its address filled in: one press of Add there. */
+const addToClaude = (address: string) =>
+  `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Hyperanchor&connectorUrl=${encodeURIComponent(address)}`;
+
+/**
+ * Claude, one level down from Settings: what connecting it gives (Hyperanchor and Claude side by side, a dashed line
+ * between them until they're connected), Add to Claude (Claude's own dialog, filled in), the three steps, things to
+ * ask, the apps connected now (each with Disconnect, which stops it at once), the address to paste by hand, and the
+ * same connector in other apps (Claude Code's command; any app that takes a remote MCP server).
+ */
+function ClaudePage({ connections, onDisconnected }: { connections: Connection[] | null; onDisconnected: (id: string) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const address = `${window.location.origin}/mcp`;
+  const command = `claude mcp add --transport http hyperanchor ${address}`;
+  const connected = !!connections?.length;
+  const today = ymd(new Date());
 
   async function disconnect(id: string) {
     setBusy(id);
@@ -431,57 +505,169 @@ function ConnectedApps() {
     setBusy(null);
     // Already gone (disconnected elsewhere) counts as done.
     if (!res || (!res.ok && res.status !== 404)) return setFailed(true);
-    setList((l) => l.filter((c) => c.id !== id));
-  }
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(address);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Where copying isn't allowed, the address is selected, ready to copy by hand.
-      field.current?.select();
-    }
+    onDisconnected(id);
   }
 
   return (
-    <>
-      <Band>{tr("Connected apps")}</Band>
-      {list.map((c) => (
-        <Row
-          key={c.id}
-          title={c.name}
-          hint={c.usedAt ? tr("Last used {when}", { when: formatStamp(c.usedAt, today) }) : tr("Connected {when}", { when: formatStamp(c.connectedAt, today) })}
-        >
-          <Button onClick={() => disconnect(c.id)} disabled={busy === c.id}>
-            {busy === c.id ? tr("Disconnecting…") : tr("Disconnect")}
-          </Button>
-        </Row>
-      ))}
-      {failed && (
-        <p role="alert" className="border-b border-line px-4 py-2.5 text-footnote font-medium text-red-ink md:px-6">
-          {tr("Couldn’t disconnect. Check your connection and try again.")}
+    <div className="pb-4">
+      <div className="px-4 pt-6 pb-6 md:px-6">
+        <Bridge connected={connected} />
+        <h3 className="mt-5 font-display text-title-2 font-semibold tracking-[-0.02em]">
+          {connected ? tr("Hyperanchor is connected to Claude") : tr("Use Hyperanchor in Claude")}
+        </h3>
+        <p className="mt-1.5 max-w-[440px] text-body text-ink-2">
+          {tr("Ask Claude to plan your day, add tasks or say what’s left. It works with your real tasks and goals.")}
         </p>
-      )}
-      <div className="px-4 py-2.5 md:px-6">
-        <div className="text-body font-medium">{tr("Connect Claude")}</div>
-        <div className="mt-0.5 text-caption text-ink-3">{tr("In Claude, open Customize → Connectors, choose Add → Add custom connector, and paste this address.")}</div>
-        <div className="mt-2.5 mb-1 flex items-center gap-2">
-          <input
-            ref={field}
-            readOnly
-            value={address}
-            aria-label={tr("Connector address")}
-            onFocus={(e) => e.currentTarget.select()}
-            className="h-9 min-w-0 flex-1 rounded-sm bg-surface-2 px-3 text-footnote text-ink shadow-[inset_0_0_0_1px_var(--line)] outline-none focus-visible:shadow-[inset_0_0_0_1.5px_var(--ink)]"
-          />
-          <Button onClick={copy} className="min-w-[88px] flex-none">
-            {copied ? tr("Copied") : tr("Copy")}
-          </Button>
-        </div>
+        <a
+          href={connected ? "https://claude.ai/new" : addToClaude(address)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`${buttonClass(connected ? "secondary" : "primary", "lg")} mt-5 no-underline`}
+        >
+          {connected ? tr("Open Claude") : tr("Add to Claude")}
+          <OpenIcon size={15} />
+        </a>
       </div>
-    </>
+
+      {connections !== null && !connected && (
+        <>
+          <Band>{tr("How to connect")}</Band>
+          <ol>
+            <Step n={1} title={tr("Press Add to Claude")} hint={tr("Claude opens with Hyperanchor filled in. Press Add there.")} />
+            <Step n={2} title={tr("Allow access")} hint={tr("Sign in to Hyperanchor if asked, then press Allow.")} />
+            <Step n={3} title={tr("Ask Claude")} hint={tr("In any chat, in your own words.")} last />
+          </ol>
+        </>
+      )}
+
+      <Band>{tr("Try asking")}</Band>
+      <ul className="flex flex-col items-start gap-2 px-4 pt-1 pb-3 md:px-6">
+        {[tr("What’s on my plate today?"), tr("Move everything unfinished to tomorrow."), tr("Plan next week around my goals.")].map((q) => (
+          <li key={q} className="max-w-full rounded-[16px] rounded-bl-[6px] bg-surface-2 px-3.5 py-2 text-footnote text-ink shadow-[inset_0_0_0_1px_var(--line)]">
+            {tr("“{words}”", { words: q })}
+          </li>
+        ))}
+      </ul>
+
+      {connected && (
+        <>
+          <Band>{tr("Connected apps")}</Band>
+          {connections.map((c, i) => (
+            <Row
+              key={c.id}
+              title={c.name}
+              hint={c.usedAt ? tr("Last used {when}", { when: formatStamp(c.usedAt, today) }) : tr("Connected {when}", { when: formatStamp(c.connectedAt, today) })}
+              last={i === connections.length - 1 && !failed}
+            >
+              <Button onClick={() => disconnect(c.id)} disabled={busy === c.id} aria-label={tr("Disconnect {app}", { app: c.name })}>
+                {busy === c.id ? tr("Disconnecting…") : tr("Disconnect")}
+              </Button>
+            </Row>
+          ))}
+          {failed && (
+            <p role="alert" className="px-4 py-2.5 text-footnote font-medium text-red-ink md:px-6">
+              {tr("Couldn’t disconnect. Check your connection and try again.")}
+            </p>
+          )}
+          <p className="px-4 pt-1 pb-2 text-caption text-ink-3 md:px-6">{tr("Disconnect any time: the app loses access at once.")}</p>
+        </>
+      )}
+
+      <Band>{tr("Add it by hand")}</Band>
+      <div className="px-4 pt-1 pb-3 md:px-6">
+        <div className="text-caption text-ink-3">{tr("In Claude, open Customize → Connectors, choose Add → Add custom connector, and paste this address.")}</div>
+        <Copyable text={address} label={tr("Connector address")} />
+      </div>
+
+      <Band>{tr("Other apps")}</Band>
+      <div className="px-4 pt-1 pb-3 md:px-6">
+        <div className="text-body font-medium">Claude Code</div>
+        <div className="mt-0.5 text-caption text-ink-3">{tr("Run this in a terminal, then sign in when the browser opens.")}</div>
+        <Copyable text={command} label={tr("Command for Claude Code")} mono />
+      </div>
+      <div className="px-4 pt-2 pb-2 md:px-6">
+        <div className="text-body font-medium">{tr("Cursor, VS Code and others")}</div>
+        <div className="mt-0.5 text-caption text-ink-3">{tr("Add a remote MCP server with the address above. Sign-in opens in the browser.")}</div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Hyperanchor and Claude side by side: Hyperanchor's icon, Claude's spark, and between them a dashed line while they
+ * aren't connected, a solid one with a tick once they are (it draws itself across when the page opens).
+ */
+function Bridge({ connected }: { connected: boolean }) {
+  return (
+    <div aria-hidden="true" className="flex items-center">
+      {/* The app's own icon, as on a home screen (white in dark mode too), its ring drawn over it. */}
+      <span className="relative size-12 flex-none overflow-hidden rounded-[13px] bg-white">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/icon-192.png" alt="" width={48} height={48} className="size-12" />
+        <span className="absolute inset-0 rounded-[13px] shadow-[inset_0_0_0_1px_var(--line-2)]" />
+      </span>
+      <span className="relative mx-2 flex h-5 w-[72px] items-center">
+        {connected ? (
+          <>
+            <span className="h-px w-full origin-left animate-[grow-x_var(--duration-data)_var(--ease-out)_both] bg-ink" />
+            <span className="absolute top-1/2 left-1/2 flex size-5 -translate-1/2 animate-[check-pop_var(--duration-base)_var(--ease-out)_both] items-center justify-center rounded-full bg-primary text-on-primary [animation-delay:var(--duration-data)]">
+              <CheckIcon size={9} />
+            </span>
+          </>
+        ) : (
+          <span className="h-px w-full bg-[repeating-linear-gradient(90deg,var(--ink-4)_0_4px,transparent_4px_8px)]" />
+        )}
+      </span>
+      <span className="flex size-12 flex-none items-center justify-center rounded-[13px] bg-surface text-ink shadow-[inset_0_0_0_1px_var(--line-2)]">
+        <SparkIcon size={22} />
+      </span>
+    </div>
+  );
+}
+
+/** One step of connecting: its number in a ring, what to do, and a line on it. */
+function Step({ n, title, hint, last = false }: { n: number; title: string; hint: string; last?: boolean }) {
+  return (
+    <li className={`flex gap-3.5 px-4 py-3 md:px-6 ${last ? "" : "border-b border-line"}`}>
+      <span aria-hidden="true" className="mt-px flex size-6 flex-none items-center justify-center rounded-full text-caption font-semibold text-ink tabular-nums shadow-[inset_0_0_0_1px_var(--line-2)]">
+        {n}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-body font-medium">{title}</span>
+        <span className="mt-0.5 block text-caption text-ink-3">{hint}</span>
+      </span>
+    </li>
+  );
+}
+
+/** A line of text to copy (an address, a command): shown whole, selected on focus, with Copy beside it. */
+function Copyable({ text, label, mono = false }: { text: string; label: string; mono?: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Where copying isn't allowed, the text is selected, ready to copy by hand.
+      field.current?.select();
+    }
+  }
+  return (
+    <div className="mt-2.5 flex items-center gap-2">
+      <input
+        ref={field}
+        readOnly
+        value={text}
+        aria-label={label}
+        onFocus={(e) => e.currentTarget.select()}
+        className={`h-9 min-w-0 flex-1 rounded-sm bg-surface-2 px-3 text-ink shadow-[inset_0_0_0_1px_var(--line)] outline-none focus-visible:shadow-[inset_0_0_0_1.5px_var(--ink)] ${mono ? "font-mono text-caption" : "text-footnote"}`}
+      />
+      <Button onClick={copy} className="min-w-[88px] flex-none">
+        {copied ? tr("Copied") : tr("Copy")}
+      </Button>
+    </div>
   );
 }
 

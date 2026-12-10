@@ -2,9 +2,11 @@ import SwiftUI
 import UIKit
 
 /// Speak your tasks: the whole screen, plain (white, or near-black in dark mode). The sphere listens in the middle and
-/// moves to every sound; listening stops by itself after a pause, or with Done. What was said comes back as tasks on their
-/// days in a window over the screen, to look over and add. Typing (or pasting) works the same way. The screen makes no
-/// sounds of its own; the start and end of listening are felt.
+/// moves to every sound; listening ends with Done, after a long silence, or at a minute (counted down over its last
+/// seconds), and what was said comes back as tasks on their days in a window over the screen, to look over and add.
+/// Typing (or pasting) works the same way. With today's AI tokens used up, the sphere rests in gray, the screen says
+/// when speaking is back, and New task writes one by hand. The screen makes no sounds of its own; the start and end of
+/// listening are felt.
 struct SpeakView: View {
     var body: some View {
         SpeakScreen()
@@ -18,6 +20,7 @@ private struct SpeakScreen: View {
     @Environment(TodayClock.self) private var clock
     @Environment(Preferences.self) private var prefs
     @Environment(Toaster.self) private var toaster
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -103,7 +106,8 @@ private struct SpeakScreen: View {
             .keyboardShortcut(model.review ? nil : .cancelAction)
             .accessibilityIdentifier("speak.cancel")
             Spacer(minLength: 8)
-            if model.hears {
+            // Typing is sorted by the AI too: with today's tokens used up there's nothing to switch to.
+            if model.hears, !(model.out && !model.typing) {
                 VoiceButton(model.typing ? "Speak instead" : "Type instead", variant: .plain, size: .md) { model.type(!model.typing) }
                     .tapTarget()
                     .disabled(model.busy || model.hearing)
@@ -138,7 +142,9 @@ private struct SpeakScreen: View {
         return VStack(spacing: 0) {
             Sphere(ring: model.ring(diameter: diameter, reduced: reduceMotion), lively: model.phase != .idle)
                 .frame(width: diameter, height: diameter)
-                .foregroundStyle(Color.ink)
+                // Today's tokens are used up: the sphere rests, in gray, until they start over.
+                .foregroundStyle(model.resting ? Color.ink4 : Color.ink)
+                .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.base), value: model.resting)
             Caption(model: model)
                 .padding(.top, 4)
             words
@@ -146,10 +152,18 @@ private struct SpeakScreen: View {
         }
     }
 
-    /// What was heard, or what went wrong, or what to do.
+    /// What was heard, or what went wrong, or what to do (or, with today's tokens used up, when speaking is back).
     private var words: some View {
         Group {
-            if let problem = model.problem, model.phase != .listening, !model.review {
+            if model.resting, !model.review {
+                VStack(spacing: 6) {
+                    Text(VoiceCopy.usedUp).foregroundStyle(Color.ink)
+                    Text(VoiceCopy.untilThen)
+                        .font(.token(Tokens.Typography.footnote))
+                        .foregroundStyle(Color.ink3)
+                }
+                .transition(.opacity)
+            } else if let problem = model.problem, model.phase != .listening, !model.review {
                 Text(problem.message).fontWeight(.regular).foregroundStyle(Color.ink2)
             } else if !model.said.isEmpty || !model.saying.isEmpty {
                 Text(model.said).foregroundStyle(model.busy ? Color.ink2 : .ink)
@@ -213,10 +227,21 @@ private struct SpeakScreen: View {
         let bottom: CGFloat = bottomInset > 100 ? 8 : max(wide ? 16 : 0, (wide ? 36 : 16) - bottomInset)
         return HStack(spacing: 8) {
             if n > 0, !model.review {
-                VoiceButton("Review \(VoiceCopy.tasks(n))", variant: .secondary, fill: !wide, wide: wide) { model.review = true }
+                VoiceButton("Review \(VoiceCopy.tasks(n))", variant: model.resting ? .primary : .secondary, fill: !wide, wide: wide) { model.review = true }
                     .accessibilityIdentifier("speak.review")
             }
-            if model.typing {
+            if model.resting {
+                // Speaking is over for today: a task written by hand is the way on (the tasks already sorted come first).
+                if n == 0 {
+                    VoiceButton(variant: .primary, fill: !wide, wide: wide, action: writeInstead) {
+                        HStack(spacing: 8) {
+                            Image(systemName: Icon.plus).font(.system(size: 13, weight: .medium))
+                            Text("New task")
+                        }
+                    }
+                    .accessibilityIdentifier("speak.newTask")
+                }
+            } else if model.typing {
                 VoiceButton("Sort into tasks", variant: .primary, fill: !wide, wide: wide) { Task { await model.sort(model.text) } }
                     .disabled(model.busy || model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -242,7 +267,7 @@ private struct SpeakScreen: View {
                 .accessibilityIdentifier("speak.done")
             } else {
                 VoiceButton(variant: .primary, fill: !wide, wide: wide, action: model.listen) { speakAgain }
-                    .disabled(model.busy || model.hearing || model.spent || model.starting)
+                    .disabled(model.busy || model.hearing || model.out || model.starting)
                     .accessibilityIdentifier("speak.again")
             }
         }
@@ -260,6 +285,15 @@ private struct SpeakScreen: View {
     }
 
     // MARK: Adding
+
+    /// Today's tokens are used up: the screen gives way to a task written by hand (as N would open it), once it's down.
+    private func writeInstead() {
+        model.close()
+        Task { [router] in
+            try? await Task.sleep(for: .milliseconds(350))
+            router.newTask()
+        }
+    }
 
     /// What was sorted becomes tasks, in the order it was said; one Undo takes all of them back.
     private func add() {

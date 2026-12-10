@@ -1,6 +1,9 @@
+import { LISTEN_SECONDS } from "@/lib/allowance";
+
 /**
  * Listening: the browser's own speech recognition (Web Speech API) turns what is said into text. Where the browser has
- * none (Firefox), the voice screen offers typing instead.
+ * none (Firefox), the voice screen offers typing instead. Listening ends with Done, after a long silence, or at a minute
+ * (`limitTo`); a pause to think never ends it.
  *
  * Browsers differ, so this keeps to what they share: recognition is restarted when the browser ends it by itself (it
  * does after a pause, and on phones after every phrase), the text of earlier stretches is kept, and words still
@@ -28,8 +31,8 @@ const recognitionClass = (): (new () => Recognition) | null => {
 
 export const canListen = () => !!recognitionClass();
 
-/** Why listening ended: the person stopped it, a long silence, or something in the way. */
-export type StopReason = "stopped" | "silence" | "denied" | "no-microphone" | "network" | "error";
+/** Why listening ended: the person stopped it, a long silence, the time ran out, or something in the way. */
+export type StopReason = "stopped" | "silence" | "limit" | "denied" | "no-microphone" | "network" | "error";
 
 type Handlers = {
   /** What has been heard in this stretch of listening: confirmed words, and the ones still being worked out. */
@@ -40,10 +43,10 @@ type Handlers = {
   onStop: (reason: StopReason, text: string) => void;
 };
 
-/** A pause this long after something was said ends the listening by itself. */
-const SILENCE_AFTER_WORDS = 3200;
+/** A silence this long after something was said ends the listening by itself: longer than a pause to think. */
+const SILENCE_AFTER_WORDS = 10_000;
 /** Nothing said at all for this long: there's no point in listening on. */
-const SILENCE_AT_START = 12_000;
+const SILENCE_AT_START = 15_000;
 const SPEAKING_HOLD = 700;
 
 const join = (...parts: string[]) => parts.map((p) => p.trim()).filter(Boolean).join(" ");
@@ -60,18 +63,36 @@ export class Dictation {
   private silence: ReturnType<typeof setTimeout> | undefined;
   private hold: ReturnType<typeof setTimeout> | undefined;
   private giveUp: ReturnType<typeof setTimeout> | undefined;
+  private limit: ReturnType<typeof setTimeout> | undefined;
+  private started = 0;
 
+  /** `longest`: seconds before listening ends by itself and what was heard is sorted (see `limitTo`). */
   constructor(
     private readonly lang: string,
     private readonly on: Handlers,
+    private readonly longest = LISTEN_SECONDS,
   ) {}
 
   start() {
     const Rec = recognitionClass();
     if (!Rec) return this.finish("error");
     this.wanted = true;
+    this.started = performance.now();
     this.open(Rec);
     this.waitForSilence();
+    this.limitTo(this.longest);
+  }
+
+  /** Seconds since listening started. */
+  get elapsed() {
+    return this.started ? (performance.now() - this.started) / 1000 : 0;
+  }
+
+  /** Listening ends by itself `seconds` after it started (sooner than planned, when the day's tokens run low). */
+  limitTo(seconds: number) {
+    clearTimeout(this.limit);
+    if (!this.wanted) return;
+    this.limit = setTimeout(() => this.end("limit"), Math.max(0, seconds * 1000 - (performance.now() - this.started)));
   }
 
   /** The person is done: the last words are still collected, then `onStop` is called. */
@@ -80,6 +101,7 @@ export class Dictation {
     this.wanted = false;
     this.ended = "stopped";
     clearTimeout(this.silence);
+    clearTimeout(this.limit);
     try {
       this.rec?.stop();
     } catch {}
@@ -163,24 +185,27 @@ export class Dictation {
     clearTimeout(this.silence);
     if (!this.wanted) return;
     const heard = !!join(this.kept, this.said, this.saying);
-    this.silence = setTimeout(
-      () => {
-        if (!this.wanted) return;
-        this.wanted = false;
-        this.ended = "silence";
-        try {
-          this.rec?.stop();
-        } catch {}
-        this.giveUp = setTimeout(() => this.finish("silence"), 1500);
-      },
-      heard ? SILENCE_AFTER_WORDS : SILENCE_AT_START,
-    );
+    this.silence = setTimeout(() => this.end("silence"), heard ? SILENCE_AFTER_WORDS : SILENCE_AT_START);
+  }
+
+  /** Listening ends by itself: the last words are still collected, as with Done. */
+  private end(reason: "silence" | "limit") {
+    if (!this.wanted) return;
+    this.wanted = false;
+    this.ended = reason;
+    clearTimeout(this.silence);
+    clearTimeout(this.limit);
+    try {
+      this.rec?.stop();
+    } catch {}
+    this.giveUp = setTimeout(() => this.finish(reason), 1500);
   }
 
   private clearTimers() {
     clearTimeout(this.silence);
     clearTimeout(this.hold);
     clearTimeout(this.giveUp);
+    clearTimeout(this.limit);
   }
 
   private finish(reason: StopReason) {

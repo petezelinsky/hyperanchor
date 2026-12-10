@@ -3,7 +3,22 @@ import Foundation
 /// The voice screen's words, as the web says them (VoiceScreen.tsx), each failure in the words of the step it happened
 /// in (writing down, or sorting). Where the web points at the address bar, the app points at Settings.
 enum VoiceCopy {
-    static let limit = "That’s all of today’s AI tokens. More tomorrow."
+    /// Today's tokens ran out on the way, and when speaking is back.
+    static var limit: String {
+        let (time, tomorrow) = backAgain()
+        return tomorrow
+            ? "That’s all of today’s AI tokens. Speaking is back tomorrow at \(time)."
+            : "That’s all of today’s AI tokens. Speaking is back at \(time)."
+    }
+    /// Speaking is over for today: the title of the resting screen.
+    static let usedUp = "Today’s AI tokens are used up"
+    /// Under it: when speaking is back, and what can be done meanwhile.
+    static var untilThen: String {
+        let (time, tomorrow) = backAgain()
+        return tomorrow
+            ? "Speaking is back tomorrow at \(time). Until then, add tasks by hand."
+            : "Speaking is back at \(time). Until then, add tasks by hand."
+    }
     static let offline = "You’re offline. What you said is kept: try again when you’re back."
     static let nothingHeard = "Nothing was heard. Try again a little closer to the microphone."
     static let noTasks = "No tasks in that. Say what you need to do, and when."
@@ -43,6 +58,12 @@ enum VoiceCopy {
         case .error: "Listening didn’t start. Try again, or type instead."
         case .stopped, .silence, .limit: nothingHeard
         }
+    }
+
+    /// When the day's tokens start over (midnight UTC) on this device's clock, and whether that's tomorrow here.
+    private static func backAgain() -> (time: String, tomorrow: Bool) {
+        let at = Speaking.resets()
+        return (at.formatted(date: .omitted, time: .shortened), !Calendar.current.isDateInToday(at))
     }
 
     /// "1 task", "3 tasks".

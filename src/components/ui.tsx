@@ -617,8 +617,12 @@ type Unfold = { anims: Animation[]; from: number; to: number };
  * it closes), and the list fades in from the top as it is uncovered, its lower edge soft rather than cut. It is laid out
  * once, at its full size, and nothing is laid out again frame by frame, so a long list opens as smoothly as a short one.
  * Its content exists only while open or closing.
+ *
+ * With `resize`, the space itself opens and closes frame by frame instead. That is for a box above something that takes
+ * the rest of the screen (the chart on Analytics): it shrinks and grows with the box in real time, rather than jumping
+ * to its new size at the start of an opening or the end of a closing.
  */
-export function Accordion({ open, children }: { open: boolean; children: React.ReactNode }) {
+export function Accordion({ open, resize = false, children }: { open: boolean; resize?: boolean; children: React.ReactNode }) {
   const [mounted, setMounted] = useState(open);
   // Opening mounts the content in the same render, so the first frame already has it in place (hidden).
   if (open && !mounted) setMounted(true);
@@ -633,6 +637,7 @@ export function Accordion({ open, children }: { open: boolean; children: React.R
     if (el) {
       el.style.maskImage = "";
       el.style.maskRepeat = "";
+      el.style.overflow = "";
     }
   };
 
@@ -660,6 +665,32 @@ export function Accordion({ open, children }: { open: boolean; children: React.R
       return;
     }
     const to = open ? 1 : 0;
+    if (resize) {
+      // The space itself, frame by frame: what's under it moves with it, and what fills the rest of the screen resizes.
+      const span = Math.max(140, m.move * Math.abs(to - now));
+      el.style.overflow = "hidden";
+      const anims = [el.animate([{ height: `${h * now}px` }, { height: `${h * to}px` }], { duration: span, easing: open ? m.out : m.fold, fill: "both" })];
+      const inner = el.firstElementChild;
+      if (inner)
+        anims.push(
+          inner.animate(open ? [{ opacity: now, transform: `translateY(${-6 * (1 - now)}px)` }, { opacity: 1, transform: "none" }] : [{ opacity: now }, { opacity: 0 }], {
+            duration: open ? span : span * 0.6,
+            easing: open ? m.out : m.in,
+            fill: "both",
+          }),
+        );
+      const run: Unfold = { anims, from: now, to };
+      running.current = run;
+      void anims[0].finished.then(
+        () => {
+          if (running.current !== run) return;
+          if (open) stop();
+          else setMounted(false);
+        },
+        () => {},
+      );
+      return;
+    }
     const duration = Math.max(120, m.base * 1.15 * Math.abs(to - now));
     const timing: KeyframeAnimationOptions = { duration, easing: open ? m.out : m.in, fill: "both" };
     // The edge: solid down to a soft band that ends where the rows below begin. The band narrows away as the last rows

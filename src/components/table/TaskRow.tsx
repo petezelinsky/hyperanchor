@@ -12,8 +12,9 @@ import { Checkbox, IconButton } from "../ui";
 import type { Field, TableActions } from "./types";
 
 // A row's columns: check | task (the title) | menu. The box and its gap make 30px, so text starts 12px + 30px into the
-// task's card.
-export const COLS = "grid grid-cols-[30px_minmax(0,1fr)_36px] pr-1.5 pl-3 md:pr-1";
+// task's card. The ⋯ tile (28px) keeps the same 12px from the card's right edge as the box keeps from its left, so under
+// the pointer the two read as a pair. On touch there is no tile, only the dots, so they mirror the box instead.
+export const COLS = "grid grid-cols-[30px_minmax(0,1fr)_28px] px-3 pointer-coarse:pr-1";
 
 /** A task in a list is a card of its own: a soft rounded box with a pale hairline edge. */
 export const CARD = "rounded-[10px] bg-surface shadow-[0_0_0_1px_var(--line)]";
@@ -250,7 +251,7 @@ export const TaskRow = memo(function TaskRow({
         e.stopPropagation();
         onMenu(task, e.currentTarget.getBoundingClientRect(), e.currentTarget);
       }}
-      className={`text-ink-2! hover:bg-surface! hover:text-ink! hover:shadow-[inset_0_0_0_1px_var(--line-2)] ${card ? "size-6 bg-(--row-bg) " : ""}${
+      className={`text-ink-2! hover:bg-surface! hover:text-ink! hover:shadow-[inset_0_0_0_1px_var(--line-2)] ${card ? "size-6! bg-(--row-bg) " : ""}${
         active ? "bg-surface! text-ink! shadow-[inset_0_0_0_1px_var(--line-2)] opacity-100" : selected ? "opacity-100" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
       }`}
     >
@@ -319,7 +320,7 @@ export const TaskRow = memo(function TaskRow({
             {checkbox}
           </div>
           {/* The ⋯ button shows over the corner on hover, so titles keep the card's full width (touch keeps room for it). */}
-          <div role="gridcell" className="min-w-0 flex-1 pointer-coarse:pr-5">
+          <div role="gridcell" className="min-w-0 flex-1 pointer-coarse:pr-6">
             {title}
           </div>
         </div>
@@ -329,7 +330,8 @@ export const TaskRow = memo(function TaskRow({
             {sizeButton}
           </div>
         )}
-        <div role="gridcell" className="absolute top-1 right-1 flex">
+        {/* 8px from the right edge, as the box is from the left; centred on the first line of the title. */}
+        <div role="gridcell" className="absolute top-1 right-2 flex">
           {/* Under the pointer the title fades out before the ⋯, rather than running under it. */}
           <span
             aria-hidden="true"
@@ -369,7 +371,7 @@ export const TaskRow = memo(function TaskRow({
         <div role="gridcell" className="col-start-1 row-start-1 flex h-[50px] items-center md:h-12">
           {checkbox}
         </div>
-        <div role="gridcell" className="col-start-2 row-start-1 flex min-w-0 items-start gap-3 py-[14px] pr-2 md:py-[13px]">
+        <div role="gridcell" className="col-start-2 row-start-1 flex min-w-0 items-start gap-3 py-[14px] pr-4 md:py-[13px]">
           <div className="min-w-0 flex-1">
             {title}
             {!editing && goal && <div className="mt-0.5 flex md:hidden">{goalLink("text-footnote")}</div>}

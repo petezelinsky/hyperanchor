@@ -59,7 +59,7 @@ final class Router {
     }
 
     /// Settings' own pages.
-    enum SettingsPage: Hashable { case settings, account, shortcuts }
+    enum SettingsPage: Hashable { case settings, account, shortcuts, claude }
 
     var tab: Tab {
         didSet { if tab.isPlanner { lastPlanner = tab } }

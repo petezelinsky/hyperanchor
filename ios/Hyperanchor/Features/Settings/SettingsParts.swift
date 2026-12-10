@@ -82,10 +82,14 @@ struct SettingsRow<Control: View>: View {
     }
 }
 
-/// A line that opens a page one level down: its name (a hint under it, something before it), and a framed chevron.
+/// A line that opens a page one level down: its name (a hint under it, something before it), a word of state before
+/// the framed chevron ("Connected"), if any. A hint that is an address stays on one line; one that is a sentence
+/// (`wraps`) may take two.
 struct SettingsGoRow<Lead: View>: View {
     let title: String
     var hint: String?
+    var trail: String?
+    var wraps = false
     var top = false
     var last = false
     @ViewBuilder let lead: Lead
@@ -107,19 +111,30 @@ struct SettingsGoRow<Lead: View>: View {
                         Text(hint)
                             .font(.token(Tokens.Typography.caption))
                             .foregroundStyle(.ink3)
-                            .lineLimit(1)
-                            .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.5 : 1)
+                            .lineLimit(wraps ? 2 : 1)
+                            .fixedSize(horizontal: false, vertical: wraps)
+                            .minimumScaleFactor(typeSize.isAccessibilitySize && !wraps ? 0.5 : 1)
                     }
                 }
-                .truncationMode(.middle)
+                .truncationMode(wraps ? .tail : .middle)
             }
             Spacer(minLength: 0)
-            Image(systemName: Icon.next)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.ink2)
-                .frame(width: 28, height: 28)
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-                .accessibilityHidden(true)
+            HStack(spacing: 10) {
+                if let trail {
+                    Text(trail)
+                        .font(.token(Tokens.Typography.caption))
+                        .foregroundStyle(.ink3)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.opacity)
+                }
+                Image(systemName: Icon.next)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.ink2)
+                    .frame(width: 28, height: 28)
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.line2, lineWidth: 1))
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, margin)
         .padding(.vertical, 8)
@@ -131,6 +146,7 @@ struct SettingsGoRow<Lead: View>: View {
             if !last { Rectangle().fill(.line).frame(height: 1) }
         }
         .contentShape(Rectangle())
+        .animation(.easeOut(duration: Tokens.Motion.base), value: trail)
     }
 }
 

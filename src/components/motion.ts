@@ -6,7 +6,7 @@
  * opening or closing and a deleted row folding away. With reduced motion a move becomes a short fade.
  */
 
-type Tokens = { press: number; fast: number; base: number; move: number; data: number; reduced: number; out: string; in: string; spring: string };
+type Tokens = { press: number; fast: number; base: number; move: number; data: number; reduced: number; out: string; in: string; spring: string; fold: string };
 
 let tokens: Tokens | null = null;
 export function motion(): Tokens {
@@ -29,6 +29,7 @@ export function motion(): Tokens {
     out: ease("out"),
     in: ease("in"),
     spring: ease("spring"),
+    fold: ease("fold"),
   });
 }
 

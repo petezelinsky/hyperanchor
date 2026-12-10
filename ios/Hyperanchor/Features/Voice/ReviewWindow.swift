@@ -99,6 +99,14 @@ struct ReviewWindow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
+            } else if model.out, !model.busy, !items.isEmpty {
+                // Why there's no speaking more: said once, quietly, under the tasks.
+                Text(VoiceCopy.limit)
+                    .font(.token(Tokens.Typography.footnote))
+                    .foregroundStyle(Color.ink3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
             }
         }
         .animation(reduceMotion ? Motion.reduced : Motion.out(), value: items.map(\.id))
@@ -159,7 +167,7 @@ struct ReviewWindow: View {
                     Text(model.typing ? "Type more" : n > 0 ? "Speak more" : "Speak again")
                 }
             }
-            .disabled(model.busy || model.spent)
+            .disabled(model.busy || model.out)
             .accessibilityIdentifier("speak.more")
         }
         if wide { Spacer(minLength: 0) }

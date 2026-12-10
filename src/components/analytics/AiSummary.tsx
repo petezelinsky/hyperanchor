@@ -334,6 +334,10 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
   const body = useRef<View>(view);
   if (view.kind !== "none") body.current = view;
   const shown = body.current;
+  // The note's last words stay while it folds away.
+  const said = useRef(problem);
+  if (problem) said.current = problem;
+  const note = said.current;
 
   const line = writing
     ? tr(WORDS.reading[period])
@@ -391,13 +395,15 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
         </div>
       </div>
 
-      {problem && !writing && (
+      {/* A note under the row (why it's off, what went wrong) opens and closes the same way, so the chart never jumps. */}
+      <Accordion open={!!problem && !writing} resize>
         <p role="status" className="an-ai-note">
-          {problem}
+          {note}
         </p>
-      )}
+      </Accordion>
 
-      <Accordion open={view.kind !== "none"}>
+      {/* The chart below takes the rest of the screen: it shrinks and grows with the summary, frame by frame. */}
+      <Accordion open={view.kind !== "none"} resize>
         <Morph k={shown.kind === "summary" ? shown.s.id : shown.kind}>
           {shown.kind === "skeleton" ? <Skeleton /> : shown.kind === "summary" ? <Told s={shown.s} noun={noun} fresh={shown.fresh} /> : null}
         </Morph>
