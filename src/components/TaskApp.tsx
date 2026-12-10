@@ -185,19 +185,23 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   }, []);
   // The account panel, opened from the sidebar's foot (computers) or the avatar in the bar (phones).
   const [accountMenu, setAccountMenu] = useState<HTMLElement | null>(null);
-  // What speaking tasks has cost, asked for each time the panel opens (the last answer stays while the next one loads).
+  // What the AI has used today: asked as the app opens, each time the panel opens and after speaking (the last answer
+  // stays while the next one loads). The voice screen opens knowing whether there's anything left to speak with.
   const [usage, setUsage] = useState<Usage | null>(null);
-  useEffect(() => {
-    if (!accountMenu || !voice) return;
-    let alive = true;
+  const usageAsked = useRef(0);
+  const askUsage = useCallback(() => {
+    const asked = ++usageAsked.current;
     fetch("/api/usage")
       .then((r) => (r.ok ? (r.json() as Promise<Usage>) : null))
-      .then((u) => alive && u && setUsage(u))
+      .then((u) => u && asked === usageAsked.current && setUsage(u))
       .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [accountMenu, voice]);
+  }, []);
+  useEffect(() => {
+    if (voice) askUsage();
+  }, [voice, askUsage]);
+  useEffect(() => {
+    if (accountMenu && voice) askUsage();
+  }, [accountMenu, voice, askUsage]);
   // The month to pick a day from, opened from the title in the bar.
   const [picking, setPicking] = useState<HTMLElement | null>(null);
   // The voice screen: say (or type) everything at once, and it comes back as tasks on their days.
@@ -798,6 +802,17 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   }, [actions]);
   // Offered only where the server can do the sorting (it has an Anthropic key).
   const speak = voice ? openVoice : undefined;
+  const closeVoice = useCallback(() => {
+    setSpeaking(false);
+    askUsage();
+  }, [askUsage]);
+  // Today's AI tokens are used up: the voice screen gives way to a task written by hand (as N would open it).
+  const writeInstead = useCallback(() => {
+    closeVoice();
+    const l = latest.current;
+    if (l.view !== "day" && l.view !== "week") setView("day");
+    actions.openComposer(l.selected);
+  }, [closeVoice, actions]);
   // What the spoken language is guessed from: the latest task titles (gathered only while someone needs them).
   const wantsSample = speaking || !!sheet;
   const sample = useMemo(
@@ -1460,7 +1475,18 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       )}
       {usageOpen && <UsageSheet onClose={() => setUsageOpen(false)} />}
       {searching && <SearchPalette todayKey={todayKey} onOpen={openFound} onClose={() => setSearching(false)} />}
-      {speaking && <VoiceScreen todayKey={todayKey} weekStart={weekStart} server={transcribe} sample={sample} onAdd={addDrafts} onClose={() => setSpeaking(false)} />}
+      {speaking && (
+        <VoiceScreen
+          todayKey={todayKey}
+          weekStart={weekStart}
+          server={transcribe}
+          sample={sample}
+          left={usage?.today.left ?? null}
+          onAdd={addDrafts}
+          onNewTask={writeInstead}
+          onClose={closeVoice}
+        />
+      )}
 
       {/* One toast at a time: a new one takes the place of the last at once; the last one leaves gently. */}
       <div

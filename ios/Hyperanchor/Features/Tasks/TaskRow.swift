@@ -1,6 +1,16 @@
 import SwiftUI
 import UIKit
 
+/// The pointer's tile around a row's "…" (iPad): 28 points, centred on the dots, `trailing` points from the row's edge.
+private struct MoreTile: Shape {
+    var trailing: CGFloat
+    func path(in rect: CGRect) -> Path {
+        let side: CGFloat = 28
+        let tile = CGRect(x: rect.maxX - trailing - side, y: rect.midY - side / 2, width: side, height: side)
+        return Path(roundedRect: tile, cornerRadius: 6, style: .continuous)
+    }
+}
+
 /// A task in a list, as the web's row: its square box, its title with its notes quietly beside it, and "…" for its
 /// menu; a hairline under it from where the words start. A tap picks it and shows it whole (the title wraps, the notes
 /// show in full); a tap on the picked task edits it, the title in a field that grows. Swipe right: done (or open
@@ -52,7 +62,6 @@ struct EditableTaskRow: View {
                 .frame(height: firstLine)
         }
         .padding(.leading, wide ? 12 : 16)
-        .padding(.trailing, wide ? 4 : 0)
         .frame(minHeight: firstLine)
         .rowHairline(hairline && !picked, wide: wide)
         .offset(x: leaving.map { reduceMotion ? 0 : CGFloat($0.direction) * 24 } ?? 0)
@@ -165,7 +174,8 @@ struct EditableTaskRow: View {
         }
     }
 
-    /// "…": the same menu as the long press.
+    /// "…": the same menu as the long press. On iPad its pointer tile (28 points) keeps the same 12 points from the row's
+    /// edge as the box keeps from the other edge, as on the web; on iPhone the dots mirror the box.
     private func more(wide: Bool) -> some View {
         Menu {
             menuItems
@@ -173,11 +183,16 @@ struct EditableTaskRow: View {
             Image(systemName: Icon.more)
                 .font(.system(size: 14, weight: .light))
                 .foregroundStyle(.ink2)
-                .frame(width: wide ? 36 : 44, height: 44)
+                .frame(width: 28, height: 28)
+                .padding(.leading, wide ? 0 : 8)
+                .padding(.trailing, wide ? 12 : 8)
+                .frame(height: 44)
                 .accessibilityHidden(true)
-                .contentShape(Rectangle().inset(by: wide ? -4 : 0))
+                .contentShape(.interaction, Rectangle().inset(by: wide ? -4 : 0))
         }
         .menuIndicator(.hidden)
+        .contentShape(.hoverEffect, MoreTile(trailing: wide ? 12 : 8))
+        .hoverEffect(.highlight)
         .accessibilityLabel("More actions")
         .accessibilityIdentifier("task.more")
     }

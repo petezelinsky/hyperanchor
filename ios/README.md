@@ -63,7 +63,9 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
 - **Settings** — лист (iPhone) / окно (iPad): General — Appearance, Accent (в iOS остаётся выбор: Graphite по умолчанию,
   Blue, Orange, Green), Week starts on, Task order, Sounds, бейдж на иконке, Keyboard shortcuts (iPad); Voice — язык речи
   (Automatic или конкретный; раздел есть, только если сервер предлагает голос); Your data — выгрузка всех задач в CSV
-  (`GET /api/export` → «Сохранить в Файлы»); Account — уровнем ниже: имя, почта, чем вошли, и в самом конце удаление
+  (`GET /api/export` → «Сохранить в Файлы»); Connections — строка Claude («Connected», если подключено), уровнем ниже —
+  как подключить Claude (Add to Claude, шаги, примеры, Connected apps с Disconnect, адрес и команда для Claude Code с
+  Copy; см. README сайта, «Коннектор»); Account — уровнем ниже: имя, почта, чем вошли, и в самом конце удаление
   аккаунта в два шага. Внизу Privacy · Terms · Support и Sign out (не влезают в строку — Sign out под ссылками; при
   размерах текста для универсального доступа они в конце страницы, а не прикреплены), в конце — версия.
 - **Поиск** (`/` и ⌘K с клавиатуры, как на сайте; на iPhone ещё строка Search в панели аккаунта): поле сразу с

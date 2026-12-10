@@ -767,6 +767,12 @@ svg[data-icon] * {
     transform: scaleY(0);
   }
 }
+/* A line drawing itself across, from its left end (Claude in Settings, once connected). */
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
 
 /* The showcase's pause button stops every looping animation on the page (marked data-motion), the headline included. */
 :root[data-motion="paused"] [data-motion] {

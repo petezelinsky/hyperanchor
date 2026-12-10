@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { addDays, formatMedium, parseYmd, relativeDay, startOfWeek, ymd, type WeekStart } from "@/lib/dates";
+import { allowanceResets, LISTEN_LEAST, LISTEN_SECONDS, speakableSeconds } from "@/lib/allowance";
+import { addDays, formatMedium, formatTime, parseYmd, relativeDay, startOfWeek, ymd, type WeekStart } from "@/lib/dates";
 import type { TaskDraft, Usage } from "@/lib/types";
 import { DRAFT_TEXT_MAX as TEXT_MAX } from "@/lib/validate";
 import { m, tr, trn } from "@/lib/i18n";
 import { AutoTextarea } from "../AutoTextarea";
-import { ChevronDown, XIcon } from "../icons";
+import { ChevronDown, PlusIcon, XIcon } from "../icons";
 import { reducedMotion } from "../motion";
 import { MiniMonth } from "../Sidebar";
 import { Button, IconButton, Kbd, Menu, Popover, type MenuEntry } from "../ui";
@@ -27,24 +28,35 @@ type Phase = "listening" | "hearing" | "sorting" | "idle";
  */
 type Problem = { message: string; again?: string; audio?: Recorded } | null;
 
-const LIMIT = m("That’s all of today’s AI tokens. More tomorrow.");
-/** About the least a short note costs to hear and sort: with less left today, listening doesn't start. */
-const ENOUGH = 2100;
 const PROBLEMS: Record<string, string> = {
-  limit: LIMIT,
   not_configured: m("Sorting into tasks isn’t set up on this server yet."),
   refused: m("That couldn’t be sorted into tasks. Try saying it another way."),
   busy: m("The sorter is busy right now."),
   failed: m("That couldn’t be sorted into tasks."),
 };
 const HEARING: Record<string, string> = {
-  limit: LIMIT,
   not_configured: m("Listening isn’t set up on this server yet. Type instead."),
   too_long: m("That was too long to write down at once. Say it in two or three parts."),
   busy: m("Couldn’t write that down right now. Try again in a moment."),
   failed: m("That couldn’t be written down. Try again."),
 };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+/** The last seconds of listening are counted down, so its end by itself is never a surprise. */
+const COUNTDOWN = 10;
+
+/** When speaking works again: the day's tokens start over at midnight UTC, which is later today or tomorrow here. */
+function backAgain(todayKey: string) {
+  const at = allowanceResets();
+  return { time: formatTime(at), tomorrow: ymd(at) !== todayKey };
+}
+
+/** Today's tokens ran out on the way: said in the sheet, beside the tasks already sorted. */
+function limitMessage(todayKey: string) {
+  const { time, tomorrow } = backAgain(todayKey);
+  return tomorrow
+    ? tr("That’s all of today’s AI tokens. Speaking is back tomorrow at {time}.", { time })
+    : tr("That’s all of today’s AI tokens. Speaking is back at {time}.", { time });
+}
 /** The least time the sphere spends thinking: about one turn of its wave, so the pause reads as thought, not as a stall. */
 const THINK_MS = 1900;
 
@@ -58,6 +70,9 @@ const THINK_MS = 1900;
  * the screen (a long list scrolls inside it). Each task can be reworded, moved to another day (any day, from a
  * calendar) or left out. The sheet can be pulled down and brought back. From there it's one step to add them, to speak
  * some more, or to leave.
+ * Listening ends with Done, after a long silence, or at a minute, counted down over its last seconds; then what was
+ * said is written down and sorted by itself. Near the end of the day's AI tokens it runs only as long as what's left can
+ * hear and sort, and once they're used up the screen says when speaking is back and offers a task written by hand.
  * Typing (or pasting) works the same way, and takes over where the browser can't listen.
  */
 export function VoiceScreen({
@@ -65,7 +80,9 @@ export function VoiceScreen({
   weekStart,
   server,
   sample,
+  left: known = null,
   onAdd,
+  onNewTask,
   onClose,
 }: {
   todayKey: string;
@@ -74,7 +91,11 @@ export function VoiceScreen({
   server: boolean;
   /** The person's latest task titles: what the spoken language is guessed from. */
   sample: string[];
+  /** Today's AI tokens left, as last heard (null: not known); asked again as the screen opens. */
+  left?: number | null;
   onAdd: (drafts: TaskDraft[]) => void;
+  /** With today's tokens used up: the screen closes and a task is written by hand instead. */
+  onNewTask: () => void;
   onClose: () => void;
 }) {
   // Recorded and written down on the server where it can, else heard by the browser itself.
@@ -89,8 +110,13 @@ export function VoiceScreen({
   const [text, setText] = useState("");
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [problem, setProblem] = useState<Problem>(null);
-  // Today's tokens are used up: nothing more can be heard or sorted until tomorrow.
+  // What's left of today's tokens, as last heard (null: not known); and whether a call was refused for want of them.
+  const [left, setLeft] = useState<number | null>(known);
   const [spent, setSpent] = useState(false);
+  // Today's tokens are used up (or too few are left for even a short note): nothing more can be heard or sorted today.
+  const out = spent || (left !== null && speakableSeconds(left) < LISTEN_LEAST);
+  // How long this listening may run, in seconds: a minute, or what's left of today's tokens can pay for.
+  const [cap, setCap] = useState(LISTEN_SECONDS);
   // The window with the tasks: up from the moment sorting starts.
   const [review, setReview] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -111,8 +137,8 @@ export function VoiceScreen({
   const alive = useRef(true);
   const nextKey = useRef(1);
   // Latest values for handlers that outlive a render (recognition callbacks, key listeners).
-  const latest = useRef({ todayKey, weekStart, drafts, phase, typing, text, problem, review, confirming });
-  latest.current = { todayKey, weekStart, drafts, phase, typing, text, problem, review, confirming };
+  const latest = useRef({ todayKey, weekStart, drafts, phase, typing, text, problem, review, confirming, left, out });
+  latest.current = { todayKey, weekStart, drafts, phase, typing, text, problem, review, confirming, left, out };
 
   /** The microphone closes: the recording (if any) is dropped, the meter stops. */
   const hush = useCallback(() => {
@@ -161,10 +187,12 @@ export function VoiceScreen({
       if (!res.ok) {
         const code = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "failed";
         if (code === "limit") setSpent(true);
-        setProblem({ message: tr(PROBLEMS[code] ?? PROBLEMS.failed), again: code === "busy" || code === "failed" ? clean : undefined });
+        const message = code === "limit" ? limitMessage(latest.current.todayKey) : tr(PROBLEMS[code] ?? PROBLEMS.failed);
+        setProblem({ message, again: code === "busy" || code === "failed" ? clean : undefined });
       } else {
-        const { tasks } = (await res.json()) as { tasks: TaskDraft[] };
+        const { tasks, left } = (await res.json()) as { tasks: TaskDraft[]; left?: number };
         if (!alive.current) return;
+        if (typeof left === "number") setLeft(left);
         await settle();
         if (!alive.current) return;
         setSaid("");
@@ -231,10 +259,12 @@ export function VoiceScreen({
           const code = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "failed";
           if (code === "limit") setSpent(true);
           setPhase("idle");
-          return setProblem({ message: tr(HEARING[code] ?? HEARING.failed), audio: code === "busy" || code === "failed" ? audio : undefined });
+          const message = code === "limit" ? limitMessage(latest.current.todayKey) : tr(HEARING[code] ?? HEARING.failed);
+          return setProblem({ message, audio: code === "busy" || code === "failed" ? audio : undefined });
         }
-        const { text } = (await res.json()) as { text: string };
+        const { text, left } = (await res.json()) as { text: string; left?: number };
         if (!alive.current) return;
+        if (typeof left === "number") setLeft(left);
         if (!text.trim()) {
           setPhase("idle");
           return setProblem({ message: tr("Nothing was heard. Try again a little closer to the microphone.") });
@@ -271,7 +301,10 @@ export function VoiceScreen({
     [hear, hush],
   );
 
-  /** Starts listening. `keepSheet`: the sheet is on its way down by itself (it leaves when its slide is over). */
+  /**
+   * Starts listening, for a minute at most (less when today's tokens are running low). `keepSheet`: the sheet is on its
+   * way down by itself (it leaves when its slide is over).
+   */
   const listen = useCallback((keepSheet = false) => {
     dictation.current?.cancel();
     hush();
@@ -281,22 +314,29 @@ export function VoiceScreen({
     setSaid("");
     setSaying("");
     setPhase("listening");
+    const { left } = latest.current;
+    const seconds = left === null ? LISTEN_SECONDS : speakableSeconds(left);
+    setCap(seconds);
+    setElapsed(0);
     if (record) {
-      const r = new Recorder({ onSpeaking: setSpeaking, onStop: recorded });
+      const r = new Recorder({ onSpeaking: setSpeaking, onStop: recorded }, seconds);
       recorder.current = r;
       meter.current = r.meter;
-      setElapsed(0);
       void r.start();
       return;
     }
-    const d = new Dictation(language, {
-      onText: (a, b) => {
-        setSaid(a);
-        setSaying(b);
+    const d = new Dictation(
+      language,
+      {
+        onText: (a, b) => {
+          setSaid(a);
+          setSaying(b);
+        },
+        onSpeaking: setSpeaking,
+        onStop: heard,
       },
-      onSpeaking: setSpeaking,
-      onStop: heard,
-    });
+      seconds,
+    );
     dictation.current = d;
     d.start();
     // Computers: the microphone's level moves the sphere (the same permission the recognition has just asked for).
@@ -311,12 +351,12 @@ export function VoiceScreen({
 
   const stop = useCallback(() => (recorder.current ? recorder.current.stop() : dictation.current?.stop()), []);
 
-  // The time spoken so far, while recording.
+  // The time spoken so far, while listening.
   useEffect(() => {
-    if (phase !== "listening" || !record) return;
-    const id = setInterval(() => setElapsed(recorder.current?.elapsed ?? 0), 250);
+    if (phase !== "listening") return;
+    const id = setInterval(() => setElapsed(recorder.current?.elapsed ?? dictation.current?.elapsed ?? 0), 250);
     return () => clearInterval(id);
-  }, [phase, record]);
+  }, [phase]);
 
   const close = useCallback(() => {
     dictation.current?.cancel();
@@ -355,16 +395,25 @@ export function VoiceScreen({
     onClose();
   }, [onAdd, onClose, hush]);
 
-  // Opens listening (the press that opened this screen is the gesture browsers ask for). Meanwhile it asks what's left of
-  // today's tokens: with too little for even a short note, listening stops at once and says so, before anything is said.
+  // Opens listening (the press that opened this screen is the gesture browsers ask for), unless today's tokens are known to
+  // be used up. Meanwhile it asks what's left of them: listening runs only as long as that can pay for, and with too
+  // little for even a short note it stops at once, before anything is said.
   useEffect(() => {
     alive.current = true;
     dialog.current?.focus();
-    if (hears) listen();
+    if (hears && !latest.current.out) listen();
     fetch("/api/usage")
       .then((r) => (r.ok ? (r.json() as Promise<Usage>) : null))
       .then((u) => {
-        if (!alive.current || !u || u.today.left >= ENOUGH) return;
+        if (!alive.current || !u) return;
+        setLeft(u.today.left);
+        const seconds = speakableSeconds(u.today.left);
+        if (seconds >= LISTEN_LEAST) {
+          if (recorder.current) recorder.current.longest = seconds;
+          dictation.current?.limitTo(seconds);
+          if (latest.current.phase === "listening") setCap(seconds);
+          return;
+        }
         dictation.current?.cancel();
         dictation.current = null;
         recorder.current?.cancel();
@@ -373,9 +422,7 @@ export function VoiceScreen({
         meter.current = null;
         setSpeaking(false);
         setSaying("");
-        setSpent(true);
-        setPhase("idle");
-        setProblem({ message: tr(LIMIT) });
+        if (latest.current.phase === "listening") setPhase("idle");
       })
       .catch(() => {});
     return () => {
@@ -430,6 +477,8 @@ export function VoiceScreen({
     };
   }, [showRing]);
   const mode: RingMode = phase === "listening" ? "speech" : phase === "sorting" || phase === "hearing" ? "think" : "silent";
+  // Today's tokens are used up: the sphere rests, in gray, until they start over.
+  const resting = out && phase === "idle" && !typing;
   useEffect(() => {
     const r = ring.current;
     if (!r) return;
@@ -437,7 +486,7 @@ export function VoiceScreen({
     r.o.intensity = mode === "think" ? 0.8 : 1;
     r.gate = mode === "speech" ? (speaking ? 1 : 0) : null;
     r.o.color = getComputedStyle(r.canvas).color;
-  }, [mode, speaking, showRing]);
+  }, [mode, speaking, showRing, resting]);
 
   // Esc steps back (the day menu, the question, the window, the screen); Enter is the next step: done speaking, or add.
   useEffect(() => {
@@ -559,12 +608,28 @@ export function VoiceScreen({
   const busy = phase === "sorting";
   const hearing = phase === "hearing";
 
+  // The time spoken so far, and over the last seconds the time left before listening ends by itself.
+  const remaining = Math.max(1, Math.ceil(cap - elapsed));
   const caption =
-    phase === "listening" ? (record ? `${tr("Listening")} · ${clock(elapsed)}` : tr("Listening")) : hearing ? tr("Writing it down…") : busy ? tr("Sorting into tasks…") : "";
-  // What to say: a quiet line under the sphere, and an example under it, smaller still.
+    phase === "listening"
+      ? remaining <= COUNTDOWN
+        ? trn(remaining, "Listening · {n} second left", "Listening · {n} seconds left")
+        : `${tr("Listening")} · ${clock(elapsed)}`
+      : hearing
+        ? tr("Writing it down…")
+        : busy
+          ? tr("Sorting into tasks…")
+          : "";
+  // What to say: a quiet line under the sphere, and an example under it, smaller still (or, with few tokens left, how
+  // long there is to speak).
   const hint: [string, string] | null =
     phase === "listening"
-      ? [tr("Say what you’re going to do, and when."), tr("“Call the bank tomorrow morning, book the dentist on Friday.”")]
+      ? [
+          tr("Say what you’re going to do, and when."),
+          cap < LISTEN_SECONDS
+            ? trn(cap, "Few AI tokens left today: up to {n} second this time.", "Few AI tokens left today: up to {n} seconds this time.")
+            : tr("“Call the bank tomorrow morning, book the dentist on Friday.”"),
+        ]
       : typing || hearing || busy
         ? null
         : n
@@ -589,7 +654,7 @@ export function VoiceScreen({
             <Kbd>{tr("Esc")}</Kbd>
           </span>
         </Button>
-        {hears && (
+        {hears && !(out && !typing) && (
           <Button variant="plain" onClick={() => type(!typing)} disabled={busy || hearing}>
             {typing ? tr("Speak instead") : tr("Type instead")}
           </Button>
@@ -620,7 +685,11 @@ export function VoiceScreen({
             </div>
           ) : (
             <>
-              <canvas ref={canvas} aria-hidden="true" className={`flex-none text-ink ${review ? "size-[min(240px,84cqh)] md:size-[min(300px,84cqh)]" : "size-[min(240px,56cqh)] md:size-[min(300px,60cqh)]"}`} />
+              <canvas
+                ref={canvas}
+                aria-hidden="true"
+                className={`flex-none ${resting ? "text-ink-4" : "text-ink"} ${review ? "size-[min(240px,84cqh)] md:size-[min(300px,84cqh)]" : "size-[min(240px,56cqh)] md:size-[min(300px,60cqh)]"}`}
+              />
               <p className={`tabular mt-1 min-h-[18px] text-caption text-ink-3 ${review ? "hidden" : ""}`}>{caption}</p>
               <p
                 ref={words}
@@ -629,7 +698,9 @@ export function VoiceScreen({
                   busy ? "text-ink-3" : ""
                 } ${review ? "hidden" : ""}`}
               >
-                {problem && phase !== "listening" && !review ? (
+                {resting && !review ? (
+                  <Spent todayKey={todayKey} />
+                ) : problem && phase !== "listening" && !review ? (
                   <span className="text-callout font-normal text-ink-2 md:text-[17px] md:leading-6">{problem.message}</span>
                 ) : said || saying ? (
                   <>
@@ -651,11 +722,19 @@ export function VoiceScreen({
       {/* The foot: the next step, in the middle, on the same white (the sheet brings its own). */}
       <div className={`flex-none items-center justify-center gap-2 px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6 md:pt-3 md:pb-9 ${review ? "hidden" : "flex"}`}>
         {n > 0 && !review && (
-          <Button size="lg" onClick={() => setReview(true)} className="max-sm:flex-1 md:h-10 md:rounded-[10px]">
+          <Button size="lg" variant={resting ? "primary" : undefined} onClick={() => setReview(true)} className="max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
             {trn(n, "Review {n} task", "Review {n} tasks")}
           </Button>
         )}
-        {typing ? (
+        {resting ? (
+          // Speaking is over for today: a task written by hand is the way on (the tasks already sorted come first).
+          !n && (
+            <Button size="lg" variant="primary" onClick={onNewTask} className="gap-2 max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
+              <PlusIcon size={14} />
+              {tr("New task")}
+            </Button>
+          )
+        ) : typing ? (
           <Button size="lg" variant="primary" disabled={busy || !text.trim()} onClick={() => sort(text)} className="max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
             {tr("Sort into tasks")}
           </Button>
@@ -677,7 +756,7 @@ export function VoiceScreen({
             </span>
           </Button>
         ) : (
-          <Button size="lg" variant="primary" disabled={busy || hearing || spent} onClick={() => listen()} className="gap-2 max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
+          <Button size="lg" variant="primary" disabled={busy || hearing || out} onClick={() => listen()} className="gap-2 max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
             <Orb size={20} />
             {tr("Speak again")}
           </Button>
@@ -754,6 +833,8 @@ export function VoiceScreen({
                   ))}
               </ul>
               {problem && !busy && <p className="px-5 py-4 text-body text-ink-2">{problem.message}</p>}
+              {/* Why there's no speaking more: said once, quietly, under the tasks. */}
+              {out && !problem && !busy && n > 0 && <p className="px-5 py-3 text-footnote text-pretty text-ink-3">{limitMessage(todayKey)}</p>}
             </div>
 
             <footer className="flex min-h-16 flex-none items-center gap-2 border-t border-line px-5 py-3">
@@ -774,7 +855,7 @@ export function VoiceScreen({
                       {tr("Try again")}
                     </Button>
                   ) : (
-                    <Button size="lg" disabled={busy || spent} onClick={more} className="gap-2 max-sm:flex-1 md:h-10 md:rounded-[10px]">
+                    <Button size="lg" disabled={busy || out} onClick={more} className="gap-2 max-sm:flex-1 md:h-10 md:rounded-[10px]">
                       {!typing && <Orb size={20} />}
                       {typing ? tr("Type more") : n ? tr("Speak more") : tr("Speak again")}
                     </Button>
@@ -796,7 +877,19 @@ export function VoiceScreen({
 
       {/* For assistive tech: what state the screen is in, without reading every word as it is heard. */}
       <p role="status" className="sr-only">
-        {busy ? tr("Sorting into tasks") : hearing ? tr("Writing down what you said") : phase === "listening" ? tr("Listening") : problem ? problem.message : n ? trn(n, "{n} task ready to add", "{n} tasks ready to add") : ""}
+        {busy
+          ? tr("Sorting into tasks")
+          : hearing
+            ? tr("Writing down what you said")
+            : phase === "listening"
+              ? tr("Listening")
+              : problem
+                ? problem.message
+                : n
+                  ? trn(n, "{n} task ready to add", "{n} tasks ready to add")
+                  : resting
+                    ? tr("Today’s AI tokens are used up")
+                    : ""}
       </p>
 
       {openDayMenu && dayMenu && <Menu anchor={dayMenu.anchor} trigger={dayMenu.trigger} align="end" label={tr("Day")} entries={dayEntries(openDayMenu)} onClose={() => setDayMenu(null)} />}
@@ -819,6 +912,21 @@ export function VoiceScreen({
       )}
     </div>,
     document.body,
+  );
+}
+
+/** Today's tokens are used up: said once, calmly, with when speaking is back and what can be done meanwhile. */
+function Spent({ todayKey }: { todayKey: string }) {
+  const { time, tomorrow } = backAgain(todayKey);
+  return (
+    <span className="block animate-[fade_var(--duration-base)_var(--ease-out)_both]">
+      <span className="block text-callout text-ink md:text-[17px] md:leading-6">{tr("Today’s AI tokens are used up")}</span>
+      <span className="mt-1.5 block text-footnote font-normal text-pretty text-ink-3">
+        {tomorrow
+          ? tr("Speaking is back tomorrow at {time}. Until then, add tasks by hand.", { time })
+          : tr("Speaking is back at {time}. Until then, add tasks by hand.", { time })}
+      </span>
+    </span>
   );
 }
 

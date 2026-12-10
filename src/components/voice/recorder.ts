@@ -1,21 +1,20 @@
+import { LISTEN_SECONDS } from "@/lib/allowance";
 import { Meter } from "./meter";
 
 /**
  * Listening, with the hearing done on the server: the microphone is recorded here, and once the person is done the
  * recording goes to /api/voice/transcribe, where a speech model writes it down — far better than a browser's own
- * recognition, in any language, mixed ones too. The same microphone moves the sphere (the meter) and tells when the
- * person has stopped talking, so listening ends by itself after a pause, as it did before.
+ * recognition, in any language, mixed ones too. The same microphone moves the sphere (the meter) and hears the pauses.
+ * Listening ends with Done, after a long silence, or at a minute (`longest`); a pause to think never ends it.
  */
 
 export const canRecord = () =>
   typeof window !== "undefined" && typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 
-/** The longest one recording runs (the server takes five minutes at a time). */
-const RECORD_MAX_MS = 4.5 * 60_000;
-/** A pause this long after something was said ends the listening by itself. */
-const SILENCE_AFTER_WORDS = 3500;
+/** A silence this long after something was said ends the listening by itself: longer than a pause to think. */
+const SILENCE_AFTER_WORDS = 10_000;
 /** Nothing said at all for this long: there's no point in listening on. */
-const SILENCE_AT_START = 12_000;
+const SILENCE_AT_START = 15_000;
 /** The meter's level (0…1) that counts as a voice, and the lower one it has to fall under to count as a pause. */
 const VOICE_ON = 0.16;
 const VOICE_OFF = 0.08;
@@ -24,7 +23,7 @@ const SPEAKING_HOLD = 600;
 /** What browsers record, best first: Opus in WebM (Chrome, Firefox, Edge), AAC in MP4 (Safari). */
 const TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
 
-/** Why listening ended: the person stopped it, a long pause, the time ran out, or something in the way. */
+/** Why listening ended: the person stopped it, a long silence, the time ran out, or something in the way. */
 export type RecordStop = "stopped" | "silence" | "limit" | "denied" | "no-microphone" | "error";
 /** A finished recording: the audio and how long it is. */
 export type Recorded = { blob: Blob; seconds: number };
@@ -49,7 +48,14 @@ export class Recorder {
   private reason: RecordStop | null = null;
   private over = false;
 
-  constructor(private readonly on: Handlers) {}
+  /**
+   * `longest`: how many seconds listening may run before it ends by itself and what was said is sent (a minute, or less
+   * when the day's tokens are running low). It can be lowered while listening.
+   */
+  constructor(
+    private readonly on: Handlers,
+    public longest = LISTEN_SECONDS,
+  ) {}
 
   async start() {
     let stream: MediaStream;
@@ -114,10 +120,10 @@ export class Recorder {
     return this.started ? (performance.now() - this.started) / 1000 : 0;
   }
 
-  /** The voice and the pauses, from the meter: a pause after words, or no words at all, ends the listening. */
+  /** The voice and the pauses, from the meter: a long silence after words, or no words at all, ends the listening. */
   private watch() {
     const now = performance.now();
-    if (now - this.started > RECORD_MAX_MS) return this.stop("limit");
+    if (now - this.started >= this.longest * 1000) return this.stop("limit");
     const m = this.meter;
     // The sphere reads the meter every frame; when it doesn't (a hidden tab), this does.
     if (now - m.at > 90) m.read();

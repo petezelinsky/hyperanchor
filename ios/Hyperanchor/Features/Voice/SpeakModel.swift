@@ -9,6 +9,9 @@ import UIKit
 /// writes the words under the sphere as they come. Then a window comes up at once, with lines filling in while the words
 /// are sorted, then the tasks on their days: each can be reworded, moved to another day or left out. From there it's one
 /// step to add them, to speak some more, or to leave. Typing (or pasting) works the same way.
+/// Listening ends with Done, after a long silence, or at a minute, counted down over its last seconds; then what was
+/// said is written down and sorted by itself. Near the end of the day's AI tokens it runs only as long as what's left
+/// can hear and sort, and once they're used up the screen says when speaking is back and offers a task written by hand.
 @MainActor
 @Observable
 final class SpeakModel {
@@ -43,8 +46,6 @@ final class SpeakModel {
         let close: @MainActor () -> Void
     }
 
-    /// About the least a short note costs to hear and sort: with less left today, listening doesn't start.
-    static let enough = 2100
     /// The most that is sorted at once (the server's limit).
     static let textMax = 6000
 
@@ -66,8 +67,10 @@ final class SpeakModel {
     var text = ""
     var drafts = DraftList()
     private(set) var problem: Problem?
-    /// Today's tokens are used up: nothing more can be heard or sorted until tomorrow.
+    /// A call was refused for want of today's tokens.
     private(set) var spent = false
+    /// How long this listening may run, in seconds: a minute, or what's left of today's tokens can pay for.
+    private(set) var cap = Speaking.longest
     /// The window with the tasks: up from the moment sorting starts.
     var review = false
     /// Asking before leaving with tasks in hand.
@@ -94,22 +97,33 @@ final class SpeakModel {
 
     var busy: Bool { phase == .sorting }
     var hearing: Bool { phase == .hearing }
+    /// Today's tokens are used up (or too few are left for even a short note): nothing more can be heard or sorted today.
+    var out: Bool { spent || AIOffer.shared.left.map { Speaking.seconds(left: $0) < Speaking.least } ?? false }
+    /// Speaking is over for today: the sphere rests, in gray, and the screen says when it's back.
+    var resting: Bool { out && phase == .idle && !typing }
     /// How many tasks would be added.
     var count: Int { drafts.count }
 
-    /// Under the sphere: what's happening.
+    /// Under the sphere: what's happening; over the last seconds of listening, the time left before it ends by itself.
     var caption: String {
         switch phase {
-        case .listening: records ? "Listening · \(listeningClock(elapsed))" : "Listening"
+        case .listening:
+            let left = max(1, Int((cap - elapsed).rounded(.up)))
+            return TimeInterval(left) <= Speaking.countdown
+                ? "Listening · \(left) \(left == 1 ? "second" : "seconds") left"
+                : "Listening · \(listeningClock(elapsed))"
         case .hearing: "Writing it down…"
         case .sorting: "Sorting into tasks…"
         case .idle: ""
         }
     }
 
-    /// Under the sphere when there are no words to show.
+    /// Under the sphere when there are no words to show (and, with few tokens left, how long there is to speak).
     var hint: String {
-        if phase == .listening { return "Say what you need to do, and when." }
+        if phase == .listening {
+            guard cap < Speaking.longest else { return "Say what you need to do, and when." }
+            return "Say what you need to do, and when.\nFew AI tokens left today: up to \(Int(cap)) seconds this time."
+        }
         if typing || hearing || starting { return "" }
         return count > 0 ? "Anything else? Speak again, or add what you have." : "Press Speak again and say what you need to do."
     }
@@ -120,14 +134,15 @@ final class SpeakModel {
         case .sorting: "Sorting into tasks"
         case .hearing: "Writing down what you said"
         case .listening: "Listening"
-        case .idle: problem?.message ?? (count > 0 ? "\(VoiceCopy.tasks(count)) ready to add" : "")
+        case .idle: problem?.message ?? (count > 0 ? "\(VoiceCopy.tasks(count)) ready to add" : resting ? VoiceCopy.usedUp : "")
         }
     }
 
     // MARK: Opening and closing
 
-    /// Opens listening at once. Meanwhile it asks what's left of today's tokens: with too little for even a short note,
-    /// listening stops and says so, before anything is said.
+    /// Opens listening at once, unless today's tokens are known to be used up. Meanwhile it asks what's left of them:
+    /// listening runs only as long as that can pay for, and with too little for even a short note it stops before
+    /// anything is said.
     func open(_ context: Context) {
         guard !alive else { return }
         alive = true
@@ -160,17 +175,24 @@ final class SpeakModel {
         // Typing was picked while the server was being asked: it stays.
         guard !chose else { return }
         typing = !hears
-        if hears { listen() } else { typeFocus += 1 }
+        if !hears { typeFocus += 1 } else if !out { listen() }
     }
 
+    /// What's left of today's tokens, heard again: listening may run longer or shorter, or not at all.
     private func check(_ usage: Usage?) {
-        guard alive, let usage, usage.today.left < Self.enough, phase == .listening || phase == .idle else { return }
+        guard alive, let usage else { return }
+        let seconds = Speaking.seconds(left: usage.today.left)
+        if seconds >= Speaking.least {
+            recorder?.limit(to: seconds)
+            dictation?.limit(to: seconds)
+            if phase == .listening { cap = seconds }
+            return
+        }
+        guard phase == .listening else { return }
         cancelListening()
         speaking = false
         saying = ""
-        spent = true
         phase = .idle
-        problem = Problem(message: VoiceCopy.limit)
     }
 
     /// The screen is gone: the microphone closes and nothing more is reported.
@@ -227,18 +249,20 @@ final class SpeakModel {
         confirming = false
         said = ""
         saying = ""
+        let seconds = AIOffer.shared.left.map { Speaking.seconds(left: $0) } ?? Speaking.longest
+        cap = seconds
+        elapsed = 0
         phase = .listening
         if records {
-            let recorder = Recorder(simulated: context.simulated, handlers: .init(
+            let recorder = Recorder(simulated: context.simulated, longest: seconds, handlers: .init(
                 speaking: { [weak self] in self?.speaking = $0 },
                 stop: { [weak self] reason, audio in self?.recorded(reason, audio) }
             ))
             self.recorder = recorder
-            elapsed = 0
             startClock()
             Task { await recorder.start() }
         } else {
-            let dictation = Dictation(language: language, simulated: context.simulated, handlers: .init(
+            let dictation = Dictation(language: language, simulated: context.simulated, longest: seconds, handlers: .init(
                 text: { [weak self] said, saying in
                     self?.said = said
                     self?.saying = saying
@@ -247,6 +271,7 @@ final class SpeakModel {
                 stop: { [weak self] reason, words in self?.heard(reason, words) }
             ))
             self.dictation = dictation
+            startClock()
             Task { await dictation.start() }
         }
     }
@@ -264,13 +289,13 @@ final class SpeakModel {
         clock?.cancel()
     }
 
-    /// The time spoken so far, while recording.
+    /// The time spoken so far, while listening.
     private func startClock() {
         clock?.cancel()
         clock = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self, self.phase == .listening, let recorder = self.recorder else { return }
-                self.elapsed = recorder.elapsed
+                guard let self, self.phase == .listening, self.recorder != nil || self.dictation != nil else { return }
+                self.elapsed = self.recorder?.elapsed ?? self.dictation?.elapsed ?? 0
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
@@ -292,6 +317,7 @@ final class SpeakModel {
     /// Whatever ended the listening, words that were heard are sorted: nothing said is lost to a late hiccup.
     private func heard(_ reason: ListenStop, _ words: String) {
         dictation = nil
+        clock?.cancel()
         saying = ""
         speaking = false
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

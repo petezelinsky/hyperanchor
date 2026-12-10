@@ -200,7 +200,6 @@
   font-size: 13px;
   line-height: 19px;
   color: var(--ink-2);
-  animation: fade var(--duration-fast) var(--ease-out) both;
 }
 .an-ai-skel {
   display: grid;

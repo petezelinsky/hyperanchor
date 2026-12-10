@@ -46,59 +46,100 @@ final class VoiceTests: XCTestCase {
 
     func testARecordingWaitsWhileNoSoundComesThrough() {
         var watch = SilenceWatch(started: 0)
-        for t in stride(from: 0.1, through: 60, by: 0.1) {
+        for t in stride(from: 0.1, through: 59.9, by: 0.1) {
             XCTAssertNil(watch.update(level: 0, live: false, now: t).stop, "no telling a pause from a voice: wait for Done")
         }
-        XCTAssertEqual(watch.update(level: 0, live: false, now: 270.1).stop, .limit)
+        XCTAssertEqual(watch.update(level: 0, live: false, now: 60.1).stop, .limit)
     }
 
-    func testNothingSaidEndsListeningAfterTwelveSeconds() {
+    func testNothingSaidEndsListeningAfterFifteenSeconds() {
         var watch = SilenceWatch(started: 0)
-        XCTAssertNil(watch.update(level: 0.1, live: true, now: 11.9).stop, "0.1 is under the voice threshold")
-        XCTAssertEqual(watch.update(level: 0.1, live: true, now: 12.1).stop, .silence)
+        XCTAssertNil(watch.update(level: 0.1, live: true, now: 14.9).stop, "0.1 is under the voice threshold")
+        XCTAssertEqual(watch.update(level: 0.1, live: true, now: 15.1).stop, .silence)
     }
 
-    func testAPauseAfterWordsEndsListeningAfterFiveSeconds() {
+    func testAPauseAfterWordsEndsListeningAfterTenSeconds() {
         var watch = SilenceWatch(started: 0)
         XCTAssertEqual(watch.update(level: 0.2, live: true, now: 1).speaking, true)
         // Once speaking, a voice only has to stay over the lower threshold.
         XCTAssertNil(watch.update(level: 0.1, live: true, now: 1.5).speaking)
         XCTAssertNil(watch.update(level: 0.05, live: true, now: 1.6).speaking, "held for a moment after the voice")
         XCTAssertEqual(watch.update(level: 0.05, live: true, now: 2.2).speaking, false)
-        XCTAssertNil(watch.update(level: 0, live: true, now: 6.4).stop)
-        XCTAssertEqual(watch.update(level: 0, live: true, now: 6.6).stop, .silence)
+        XCTAssertNil(watch.update(level: 0, live: true, now: 8).stop, "a pause to think goes on listening")
+        XCTAssertNil(watch.update(level: 0, live: true, now: 11.4).stop)
+        XCTAssertEqual(watch.update(level: 0, live: true, now: 11.6).stop, .silence)
         XCTAssertTrue(watch.spoke)
     }
 
-    func testListeningStopsAtFourAndAHalfMinutes() {
+    func testListeningStopsAtAMinute() {
         var watch = SilenceWatch(started: 10)
         var t = 10.0
-        while t < 279 {
+        while t < 69 {
             t += 1
             XCTAssertNil(watch.update(level: 0.5, live: true, now: t).stop)
         }
-        XCTAssertEqual(watch.update(level: 0.5, live: true, now: 280.1).stop, .limit)
+        XCTAssertEqual(watch.update(level: 0.5, live: true, now: 70.1).stop, .limit)
+    }
+
+    func testListeningEndsSoonerWhenFewTokensAreLeft() {
+        var watch = SilenceWatch(started: 0, longest: 12)
+        XCTAssertNil(watch.update(level: 0.5, live: true, now: 11.9).stop)
+        XCTAssertEqual(watch.update(level: 0.5, live: true, now: 12).stop, .limit)
+
+        // Today's tokens heard again while listening: the end moves.
+        var later = SilenceWatch(started: 0)
+        XCTAssertNil(later.update(level: 0.5, live: true, now: 20).stop)
+        later.longest = 20
+        XCTAssertEqual(later.update(level: 0.5, live: true, now: 20.1).stop, .limit)
     }
 
     func testWhatIsWorthSending() {
         XCTAssertTrue(SilenceWatch.worthSending(reason: .stopped, seconds: 3, bytes: 900, live: true, spoke: false), "Done: a quiet voice may be there")
         XCTAssertFalse(SilenceWatch.worthSending(reason: .silence, seconds: 12, bytes: 900, live: true, spoke: false), "only silence")
         XCTAssertTrue(SilenceWatch.worthSending(reason: .silence, seconds: 9, bytes: 900, live: true, spoke: true))
-        XCTAssertTrue(SilenceWatch.worthSending(reason: .limit, seconds: 270, bytes: 900, live: false, spoke: false), "no meter to go by")
+        XCTAssertTrue(SilenceWatch.worthSending(reason: .limit, seconds: 60, bytes: 900, live: false, spoke: false), "no meter to go by")
         XCTAssertFalse(SilenceWatch.worthSending(reason: .stopped, seconds: 0.5, bytes: 900, live: true, spoke: true), "too short")
         XCTAssertFalse(SilenceWatch.worthSending(reason: .stopped, seconds: 3, bytes: 0, live: true, spoke: true), "nothing recorded")
     }
 
     func testListeningOnTheDeviceGoesByTheWords() {
         var watch = WordsWatch(started: 0)
-        XCTAssertNil(watch.stop(at: 11.9, anything: false))
-        XCTAssertEqual(watch.stop(at: 12.1, anything: false), .silence)
+        XCTAssertNil(watch.stop(at: 14.9, anything: false))
+        XCTAssertEqual(watch.stop(at: 15.1, anything: false), .silence)
         watch.heard(at: 3)
         XCTAssertTrue(watch.speaking(at: 3.6))
         XCTAssertFalse(watch.speaking(at: 3.8))
-        XCTAssertNil(watch.stop(at: 7.4, anything: true))
-        XCTAssertEqual(watch.stop(at: 7.6, anything: true), .silence)
-        XCTAssertEqual(watch.stop(at: 270.1, anything: true), .limit)
+        XCTAssertNil(watch.stop(at: 12.9, anything: true))
+        XCTAssertEqual(watch.stop(at: 13.1, anything: true), .silence)
+        watch.heard(at: 55)
+        XCTAssertNil(watch.stop(at: 59.9, anything: true))
+        XCTAssertEqual(watch.stop(at: 60.1, anything: true), .limit)
+
+        var low = WordsWatch(started: 0, longest: 12)
+        low.heard(at: 11)
+        XCTAssertEqual(low.stop(at: 12, anything: true), .limit)
+    }
+
+    // MARK: What today's tokens allow
+
+    func testHowLongSomeoneCanSpeakOnWhatIsLeft() {
+        XCTAssertEqual(Speaking.seconds(left: 15_000), 60)
+        XCTAssertEqual(Speaking.seconds(left: 3_900), 60)
+        XCTAssertEqual(Speaking.seconds(left: 3_899), 59)
+        XCTAssertEqual(Speaking.seconds(left: 2_460), 12)
+        XCTAssertEqual(Speaking.seconds(left: 2_250), 5)
+        XCTAssertEqual(Speaking.seconds(left: 2_249), 4, "under the least worth starting")
+        XCTAssertLessThan(Speaking.seconds(left: 2_249), Speaking.least)
+        XCTAssertEqual(Speaking.seconds(left: 1_000), 0)
+        XCTAssertEqual(Speaking.seconds(left: 0), 0)
+    }
+
+    func testTodaysTokensStartOverAtMidnightUTC() {
+        let iso = ISO8601DateFormatter()
+        func at(_ s: String) -> Date { iso.date(from: s)! }
+        XCTAssertEqual(Speaking.resets(after: at("2026-12-10T15:30:00Z")), at("2026-12-11T00:00:00Z"))
+        XCTAssertEqual(Speaking.resets(after: at("2026-12-10T23:59:59Z")), at("2026-12-11T00:00:00Z"))
+        XCTAssertEqual(Speaking.resets(after: at("2026-12-11T00:00:00Z")), at("2026-12-12T00:00:00Z"))
     }
 
     func testListeningClock() {
@@ -244,10 +285,12 @@ final class VoiceTests: XCTestCase {
 private actor VoiceBackend: Backend {
     var drafts: [TaskDraft] = []
     var failure: AIFailure?
+    var left = 10_000
     private(set) var sorted: [String] = []
 
     func set(drafts: [TaskDraft]) { self.drafts = drafts }
     func set(failure: AIFailure?) { self.failure = failure }
+    func set(left: Int) { self.left = left }
 
     nonisolated func setToken(_ token: String?) {}
     func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
@@ -260,7 +303,7 @@ private actor VoiceBackend: Backend {
     func deleteAccount(appleAuthorizationCode: String?) async throws {}
 
     func usage() async throws -> Usage {
-        Usage(today: .init(used: 0, left: 10_000, limit: 10_000), features: .init(voice: true, transcribe: true, summary: true))
+        Usage(today: .init(used: 10_000 - left, left: left, limit: 10_000), features: .init(voice: true, transcribe: true, summary: true))
     }
 
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) {
@@ -360,5 +403,39 @@ final class SpeakModelTests: XCTestCase {
         other.leave()
         XCTAssertTrue(other.review, "the tasks are shown instead of lost")
         XCTAssertEqual(closed, 1)
+    }
+
+    func testWithTodaysTokensUsedUpTheMicrophoneStaysShut() async {
+        await backend.set(left: 1_000)
+        AIOffer.shared.reset()
+        await AIOffer.shared.refresh(backend)
+        defer { AIOffer.shared.reset() }
+
+        let model = SpeakModel()
+        model.open(SpeakModel.Context(
+            backend: backend, today: { [today] in today }, weekStart: { 1 }, language: nil, sample: [],
+            simulated: true, onDevice: false, unauthorized: {}, close: {}))
+        XCTAssertTrue(model.out)
+        XCTAssertTrue(model.resting, "the sphere rests and the screen says when speaking is back")
+        XCTAssertEqual(model.phase, .idle, "nothing listens")
+        XCTAssertEqual(model.status, VoiceCopy.usedUp)
+        model.end()
+    }
+
+    func testFewTokensLeftShortenListening() async {
+        await backend.set(left: 2_460)
+        AIOffer.shared.reset()
+        await AIOffer.shared.refresh(backend)
+        defer { AIOffer.shared.reset() }
+
+        let model = SpeakModel()
+        model.open(SpeakModel.Context(
+            backend: backend, today: { [today] in today }, weekStart: { 1 }, language: nil, sample: [],
+            simulated: true, onDevice: false, unauthorized: {}, close: {}))
+        XCTAssertFalse(model.out)
+        XCTAssertEqual(model.phase, .listening)
+        XCTAssertEqual(model.cap, 12)
+        XCTAssertTrue(model.hint.contains("up to 12 seconds"))
+        model.end()
     }
 }
