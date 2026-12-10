@@ -156,6 +156,51 @@ begin
     alter table ai_usage add column if not exists looked integer not null default 0;
     alter table ai_usage add column if not exists looked_tokens bigint not null default 0;
   end if;
+  -- Apps connected through the connector (OAuth): see db/schema.sql.
+  if to_regclass('oauth_refresh') is null then
+    create table if not exists oauth_clients (
+      id            text primary key,
+      name          text not null check (char_length(name) between 1 and 100),
+      redirect_uris text[] not null,
+      ip_hash       text,
+      created_at    timestamptz not null default now()
+    );
+    alter table oauth_clients enable row level security;
+    create table if not exists oauth_grants (
+      id         uuid primary key,
+      user_id    text not null,
+      client_id  text not null references oauth_clients (id) on delete cascade,
+      scope      text not null,
+      resource   text not null,
+      created_at timestamptz not null default now(),
+      used_at    timestamptz,
+      revoked_at timestamptz
+    );
+    create index if not exists oauth_grants_user_idx on oauth_grants (user_id);
+    alter table oauth_grants enable row level security;
+    create table if not exists oauth_codes (
+      hash         text primary key,
+      client_id    text not null references oauth_clients (id) on delete cascade,
+      user_id      text not null,
+      redirect_uri text not null,
+      challenge    text not null,
+      scope        text not null,
+      resource     text not null,
+      expires_at   timestamptz not null,
+      used_at      timestamptz,
+      grant_id     uuid,
+      ticket       text not null unique
+    );
+    alter table oauth_codes enable row level security;
+    create table if not exists oauth_refresh (
+      hash        text primary key,
+      grant_id    uuid not null references oauth_grants (id) on delete cascade,
+      expires_at  timestamptz not null,
+      replaced_at timestamptz
+    );
+    create index if not exists oauth_refresh_grant_idx on oauth_refresh (grant_id);
+    alter table oauth_refresh enable row level security;
+  end if;
   -- Nov 14, 2026, with the allowance going up to 15,000: everyone's tokens for the day start again from zero.
   if not exists (select 1 from maintenance where key = 'ai-usage-reset-2026-11-14') then
     insert into maintenance (key) values ('ai-usage-reset-2026-11-14') on conflict (key) do nothing;

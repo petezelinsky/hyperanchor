@@ -56,6 +56,19 @@ protocol Backend: Sendable {
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int)
     /// `POST /api/summary`: Progress's numbers → a short summary. Throws `AIFailure`.
     func summarize(_ input: SummaryInput) async throws -> (summary: AISummary, tokens: Int, left: Int)
+    /// `GET /api/connections`: the apps connected through the connector (Claude, for one).
+    func connections() async throws -> [ConnectedApp]
+    /// `DELETE /api/connections/:id`: disconnects one; what it was given stops working at once.
+    func disconnect(id: String) async throws
+}
+
+/// An app connected to Hyperanchor through its connector (`/mcp`), as Settings lists it.
+struct ConnectedApp: Codable, Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    /// ISO 8601 timestamps.
+    let connectedAt: String
+    let usedAt: String?
 }
 
 /// The real server, over HTTPS with a bearer token.
@@ -143,6 +156,19 @@ final class HTTPBackend: Backend {
 
     func usage() async throws -> Usage {
         try JSONDecoder().decode(Usage.self, from: try await send(URLRequest(url: baseURL.appending(path: "api/usage"))))
+    }
+
+    func connections() async throws -> [ConnectedApp] {
+        struct Answer: Decodable { let connections: [ConnectedApp] }
+        return try JSONDecoder().decode(Answer.self, from: try await send(URLRequest(url: baseURL.appending(path: "api/connections")))).connections
+    }
+
+    func disconnect(id: String) async throws {
+        do {
+            _ = try await send(request("api/connections/\(id)", method: "DELETE"))
+        } catch APIError.server(404, _) {
+            // Already disconnected.
+        }
     }
 
     func transcribe(audio: Data, mimeType: String, seconds: Double, language: String?) async throws -> (text: String, left: Int) {
@@ -241,4 +267,6 @@ extension Backend {
     func transcribe(audio: Data, mimeType: String, seconds: Double, language: String?) async throws -> (text: String, left: Int) { throw AIFailure.notConfigured }
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) { throw AIFailure.notConfigured }
     func summarize(_ input: SummaryInput) async throws -> (summary: AISummary, tokens: Int, left: Int) { throw AIFailure.notConfigured }
+    func connections() async throws -> [ConnectedApp] { [] }
+    func disconnect(id: String) async throws {}
 }

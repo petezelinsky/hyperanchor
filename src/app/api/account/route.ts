@@ -43,6 +43,9 @@ export async function DELETE(req: NextRequest) {
     await tx`delete from goal_steps where user_id = ${userId}`;
     await tx`delete from goal_obstacles where user_id = ${userId}`;
     await tx`delete from goals where user_id = ${userId}`;
+    // Apps connected through the connector (their refresh tokens go with them).
+    await tx`delete from oauth_grants where user_id = ${userId}`;
+    await tx`delete from oauth_codes where user_id = ${userId}`;
     // Every session and app token signed in until now stops working, on every device.
     await revokeAll(tx, userId);
     await tx`delete from users where id = ${userId}`;

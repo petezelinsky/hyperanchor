@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { signOutAction } from "@/app/actions";
-import type { WeekStart } from "@/lib/dates";
+import { formatStamp, ymd, type WeekStart } from "@/lib/dates";
 import type { AppUser } from "@/lib/types";
 import { LANGS, setLang, tr } from "@/lib/i18n";
 import { Avatar } from "./Avatar";
@@ -269,6 +269,8 @@ export function SettingsSheet({
               </a>
             </Row>
 
+            <ConnectedApps />
+
             <Band>{tr("Account")}</Band>
             <Go
               title={user.name}
@@ -391,6 +393,95 @@ function Row({ title, hint, children, last = false }: { title: string; hint?: st
       </div>
       {children}
     </div>
+  );
+}
+
+type Connection = { id: string; name: string; connectedAt: string; usedAt: string | null };
+
+/**
+ * Apps connected to Hyperanchor through its connector (Claude, for one): each with Disconnect, which stops it at once.
+ * Under them, how to connect Claude: the connector's address, to paste in Claude's settings.
+ */
+function ConnectedApps() {
+  const [list, setList] = useState<Connection[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const address = `${window.location.origin}/mcp`;
+  const today = ymd(new Date());
+
+  useEffect(() => {
+    let live = true;
+    fetch("/api/connections")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b: { connections?: Connection[] } | null) => {
+        if (live && Array.isArray(b?.connections)) setList(b.connections);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function disconnect(id: string) {
+    setBusy(id);
+    setFailed(false);
+    const res = await fetch(`/api/connections/${id}`, { method: "DELETE" }).catch(() => null);
+    setBusy(null);
+    // Already gone (disconnected elsewhere) counts as done.
+    if (!res || (!res.ok && res.status !== 404)) return setFailed(true);
+    setList((l) => l.filter((c) => c.id !== id));
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Where copying isn't allowed, the address is selected, ready to copy by hand.
+      field.current?.select();
+    }
+  }
+
+  return (
+    <>
+      <Band>{tr("Connected apps")}</Band>
+      {list.map((c) => (
+        <Row
+          key={c.id}
+          title={c.name}
+          hint={c.usedAt ? tr("Last used {when}", { when: formatStamp(c.usedAt, today) }) : tr("Connected {when}", { when: formatStamp(c.connectedAt, today) })}
+        >
+          <Button onClick={() => disconnect(c.id)} disabled={busy === c.id}>
+            {busy === c.id ? tr("Disconnecting…") : tr("Disconnect")}
+          </Button>
+        </Row>
+      ))}
+      {failed && (
+        <p role="alert" className="border-b border-line px-4 py-2.5 text-footnote font-medium text-red-ink md:px-6">
+          {tr("Couldn’t disconnect. Check your connection and try again.")}
+        </p>
+      )}
+      <div className="px-4 py-2.5 md:px-6">
+        <div className="text-body font-medium">{tr("Connect Claude")}</div>
+        <div className="mt-0.5 text-caption text-ink-3">{tr("In Claude, open Customize → Connectors, choose Add → Add custom connector, and paste this address.")}</div>
+        <div className="mt-2.5 mb-1 flex items-center gap-2">
+          <input
+            ref={field}
+            readOnly
+            value={address}
+            aria-label={tr("Connector address")}
+            onFocus={(e) => e.currentTarget.select()}
+            className="h-9 min-w-0 flex-1 rounded-sm bg-surface-2 px-3 text-footnote text-ink shadow-[inset_0_0_0_1px_var(--line)] outline-none focus-visible:shadow-[inset_0_0_0_1.5px_var(--ink)]"
+          />
+          <Button onClick={copy} className="min-w-[88px] flex-none">
+            {copied ? tr("Copied") : tr("Copy")}
+          </Button>
+        </div>
+      </div>
+    </>
   );
 }
 

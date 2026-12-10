@@ -7,7 +7,7 @@ const CONTACT_EMAIL = "privacy@hyperanchor.app";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" effective="December 7, 2026">
+    <LegalPage title="Privacy Policy" effective="December 10, 2026">
       <LegalSection n={1} title="Overview">
         <p>
           Hyperanchor (“we”, “us”) is a task planner. This policy explains what information we collect when you use Hyperanchor, how we use it
@@ -60,6 +60,10 @@ export default function PrivacyPage() {
             apply a daily limit and to show you what is left. Never what was said or written.
           </li>
           <li>
+            <Strong>Connected apps.</Strong> If you connect an app such as Claude to Hyperanchor, we keep which app it is (the name it gives
+            itself), when you connected it and when it was last used, and its access codes, stored so that they can’t be read back.
+          </li>
+          <li>
             <Strong>Technical data.</Strong> Basic server logs such as IP address, browser or app version and request times, used to run and
             secure the service.
           </li>
@@ -95,6 +99,11 @@ export default function PrivacyPage() {
           that text into tasks, guess how big your tasks are, suggest steps for your goals and write the summary in Analytics. They may use it only to provide those services to us. We may also disclose
           information if required by law.
         </p>
+        <p>
+          When you connect an app such as Claude to Hyperanchor, that app can read, add, change and delete your tasks and goals for as long as
+          you keep it connected, at your request. What it does with them is governed by its own terms and privacy policy (for Claude,
+          Anthropic’s). Nothing is shared with an app you haven’t connected yourself.
+        </p>
       </LegalSection>
 
       <LegalSection n={6} title="Storage and security">
@@ -112,8 +121,8 @@ export default function PrivacyPage() {
       <LegalSection n={8} title="Your choices">
         <p>
           You can export all of your tasks as a CSV file in Settings on the web, and delete your account at any time in Settings, on the web or
-          in the iPhone app: your tasks, goals, summaries and profile are deleted right away (copies in our providers’ backups expire within 30 days),
-          you are signed out on every device and, if you use Sign in with Apple, Hyperanchor’s access to your Apple account is revoked. You can also ask us to access, export, correct or delete
+          in the iPhone app: your tasks, goals, summaries and profile are deleted and every connected app is disconnected, right away (copies in our providers’ backups expire within 30 days),
+          you are signed out on every device and, if you use Sign in with Apple, Hyperanchor’s access to your Apple account is revoked. You can disconnect a connected app at any time in Settings → Connected apps: it loses access at once. You can also ask us to access, export, correct or delete
           your data by contacting us, and revoke Hyperanchor’s access in your{" "}
           <a href="https://myaccount.google.com/permissions">Google account settings</a> or in your Apple account’s Sign in with Apple settings.
         </p>
