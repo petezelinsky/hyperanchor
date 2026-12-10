@@ -36,7 +36,7 @@ export default function SupportPage() {
           tomorrow, or how your goals are going.
         </p>
         <ol className="flex list-decimal flex-col gap-1.5 pl-5 marker:text-ink-3">
-          <li>In Claude, on the web or in the app, open Settings → Connectors and choose Add custom connector.</li>
+          <li>In Claude, on the web or in the app, open Customize → Connectors, choose Add, then Add custom connector. On a Team or Enterprise plan, an owner of the organization adds it in Organization settings → Connectors.</li>
           <li>
             Name it Hyperanchor and paste <strong className="font-semibold break-all">https://hyperanchor.app/mcp</strong> as its URL. The same
             address is in Hyperanchor’s Settings, under Connected apps, with a Copy button.

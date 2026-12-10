@@ -466,7 +466,7 @@ function ConnectedApps() {
       )}
       <div className="px-4 py-2.5 md:px-6">
         <div className="text-body font-medium">{tr("Connect Claude")}</div>
-        <div className="mt-0.5 text-caption text-ink-3">{tr("In Claude, open Settings → Connectors → Add custom connector, and paste this address.")}</div>
+        <div className="mt-0.5 text-caption text-ink-3">{tr("In Claude, open Customize → Connectors, choose Add → Add custom connector, and paste this address.")}</div>
         <div className="mt-2.5 mb-1 flex items-center gap-2">
           <input
             ref={field}

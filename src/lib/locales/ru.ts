@@ -138,7 +138,7 @@ export const ru: Dict = {
   "Disconnecting…": "Отключение…",
   "Couldn’t disconnect. Check your connection and try again.": "Не удалось отключить. Проверьте соединение и попробуйте ещё раз.",
   "Connect Claude": "Подключить Claude",
-  "In Claude, open Settings → Connectors → Add custom connector, and paste this address.": "В Claude откройте Settings → Connectors → Add custom connector и вставьте этот адрес.",
+  "In Claude, open Customize → Connectors, choose Add → Add custom connector, and paste this address.": "В Claude откройте Customize → Connectors, выберите Add → Add custom connector и вставьте этот адрес.",
   "Connector address": "Адрес коннектора",
   "Copied": "Скопировано",
   "Copy": "Копировать",

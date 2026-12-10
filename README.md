@@ -175,8 +175,10 @@ select count(*) from users where last_seen_at > now() - interval '7 days';  -- �
 
 ## Коннектор: Hyperanchor в Claude (MCP)
 
-Hyperanchor можно подключить к Claude как свой коннектор (custom connector): в Claude — Settings → Connectors → Add custom
-connector, адрес `https://hyperanchor.app/mcp`. Claude откроет страницу входа Hyperanchor; после «Allow» он видит задачи и
+Hyperanchor можно подключить к Claude как свой коннектор (custom connector): в Claude — Customize → Connectors
+(claude.ai/customize/connectors) → Add → Add custom connector, адрес `https://hyperanchor.app/mcp` (на Team и Enterprise
+коннектор добавляет владелец организации: Organization settings → Connectors). Не в Settings → Plugins — там только
+список уже добавленного. Claude откроет страницу входа Hyperanchor; после «Allow» он видит задачи и
 цели человека и может добавлять, менять, закрывать и удалять их. В Claude Code: `claude mcp add --transport http
 hyperanchor https://hyperanchor.app/mcp`, затем `/mcp` → войти. Отключить — Settings → Connected apps → Disconnect (сайт и
 iOS-приложение) или в самом Claude; удаление аккаунта отключает все приложения.

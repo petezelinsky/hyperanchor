@@ -284,7 +284,7 @@ private struct ConnectedAppsSection: View {
                 Text("Connect Claude")
                     .font(.token(Tokens.Typography.body, weight: .medium))
                     .foregroundStyle(.ink)
-                Text("In Claude, open Settings → Connectors → Add custom connector, and paste this address.")
+                Text("In Claude, open Customize → Connectors, choose Add → Add custom connector, and paste this address.")
                     .font(.token(Tokens.Typography.caption))
                     .foregroundStyle(.ink3)
                     .fixedSize(horizontal: false, vertical: true)
