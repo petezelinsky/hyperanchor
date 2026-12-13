@@ -6,7 +6,7 @@ import { dayStats, monthStats, periodBounds, summarize, weekdayStats, type DaySt
 import type { SummaryInput } from "@/lib/summary";
 import type { Task } from "@/lib/types";
 import { m, num, tr, trn } from "@/lib/i18n";
-import { AiSummary, preloadSummaries } from "./AiSummary";
+import { AiSummary, preloadSummaries, type Dock } from "./AiSummary";
 import { DoneChart } from "./DoneChart";
 import { Effort } from "./Effort";
 import { fmt1 } from "./format";
@@ -101,13 +101,13 @@ function Head({ page, name }: { page: Page; name: string }) {
 }
 
 /**
- * Analytics: one screen on a computer, made to be read at a glance. First the AI summary (written on request); then
- * the period's result, how it compares, and four plain numbers (pace, active days, effort, left open) in one block;
- * then the chart, taking what the rest leaves: a bar a day (a month, for a year), done in ink, left open in gray,
- * planned paler, the average dashed, today named; under it the effort of the period by size, and the rhythm of the last
- * sixteen weeks. Pointing at a bar says what it held; a click opens that day (that month, from a year). Another period
- * arrives as one page, softly; until its tasks have come from the server, the page shows its shape. The page's name,
- * its dates, the period switch and the arrows are in the bar above.
+ * Analytics: one screen on a computer, made to be read at a glance. First the period's result, how it compares, and
+ * four plain numbers (pace, active days, effort, left open) in one block; then, sharing the rest of the screen half and
+ * half, the chart (a bar a day, a month for a year: done in ink, left open in gray, planned paler, the average dashed,
+ * today named) and, under it, the effort of the period by size beside the rhythm of the last sixteen weeks. Pointing at
+ * a bar says what it held; a click opens that day (that month, from a year). Another period arrives as one page, softly;
+ * until its tasks have come from the server, the page shows its shape. The page's name, its dates, the period switch and
+ * the arrows are in the bar above; so is the button that opens the AI summary, a sidebar on the right (AiSummary).
  */
 export function AnalyticsView({
   period,
@@ -122,6 +122,7 @@ export function AnalyticsView({
   onDrill,
   onOpenDay,
   onPlan,
+  dock,
 }: {
   period: Period;
   offset: number;
@@ -143,6 +144,8 @@ export function AnalyticsView({
   onMove?: (t: Task, date: string) => void;
   /** Goes to where this period gets planned (Week or Month). */
   onPlan: () => void;
+  /** Where the AI summary is shown, and whether it is open (the app's sidebar on the right, or a sheet on a phone). */
+  dock: Dock;
 }) {
   // Analytics shows weeks, months and years; a day (from before) is read as its week.
   const view: View = period === "day" ? "week" : period;
@@ -197,14 +200,15 @@ export function AnalyticsView({
   const monthOffset = (d: Date) => (d.getFullYear() - today.getFullYear()) * 12 + (d.getMonth() - today.getMonth());
 
   return (
-    // White, like the task pages, edge to edge of the work area (the lens takes its picture from here). The layout
-    // follows the width of this area, not of the window: a sidebar or a narrow window folds it the same way.
-    <div data-lens="" className="an">
+    // White, like the task pages, edge to edge of the work area. The layout follows the width of this area, not of the
+    // window: a sidebar on either side or a narrow window folds it the same way.
+    <div className="an">
+      {/* The summary draws itself into the sidebar on the right (or a sheet): it is about the period on screen. */}
+      {ai && <AiSummary key={`${view}:${ymd(start)}`} input={summaryInput} done={ready ? page.total.done : null} noun={view} name={name} account={account} dock={dock} />}
       {!ready ? (
-        <Shape ai={ai} key="shape" />
+        <Shape key="shape" />
       ) : (
         <div key={`${view}:${offset}`} className="an-col">
-          {ai && <AiSummary key={`${view}:${ymd(start)}`} input={summaryInput} done={page.total.done} noun={view} account={account} />}
           <Head page={page} name={name} />
           <DoneChart
             page={page}
@@ -226,21 +230,9 @@ export function AnalyticsView({
 }
 
 /** The page before its tasks have come: its shape, with a soft band of light passing over it. */
-function Shape({ ai }: { ai: boolean }) {
+function Shape() {
   return (
     <div aria-hidden="true" className="an-col an-shape">
-      {ai && (
-        <div className="an-card an-ai">
-          <div className="an-ai-row">
-            <span className="an-ai-i skeleton" style={{ borderRadius: 10 }} />
-            <span className="an-ai-t">
-              <span className="skeleton" style={{ width: 96, height: 12 }} />
-              <span className="skeleton" style={{ width: "46%", height: 11, marginTop: 9 }} />
-            </span>
-            <span className="skeleton" style={{ width: 118, height: 34, borderRadius: 10 }} />
-          </div>
-        </div>
-      )}
       <div className="an-card an-head" style={{ height: 128 }}>
         <div className="an-res">
           <span className="skeleton" style={{ width: 72, height: 11, marginTop: 4 }} />
@@ -259,11 +251,11 @@ function Shape({ ai }: { ai: boolean }) {
         </div>
       </div>
       <div className="an-two">
-        <div className="an-card an-mix" style={{ height: 229 }}>
+        <div className="an-card an-mix">
           <span className="skeleton" style={{ width: 64, height: 13, marginTop: 5 }} />
           <span className="skeleton" style={{ width: "62%", height: 11, marginTop: 11 }} />
         </div>
-        <div className="an-card an-rh-card" style={{ height: 229 }}>
+        <div className="an-card an-rh-card">
           <span className="skeleton" style={{ width: 64, height: 13, marginTop: 5 }} />
           <span className="skeleton" style={{ width: "58%", height: 11, marginTop: 11 }} />
         </div>

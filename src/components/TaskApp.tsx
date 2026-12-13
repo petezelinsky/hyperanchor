@@ -7,6 +7,7 @@ import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib
 import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, Task, TaskDraft, Usage } from "@/lib/types";
 import { minutesToSize } from "@/lib/sizes";
 import { initLang, m, tr, trn } from "@/lib/i18n";
+import { SummaryToggle, type Dock } from "./analytics/AiSummary";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
 import { DayView, type Focus, type Welcome } from "./DayView";
@@ -62,6 +63,32 @@ function useTodayKey() {
   return key;
 }
 
+/** Whether a media query matches, kept up to date as the window changes. */
+function useMedia(query: string) {
+  const [on, setOn] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const update = () => setOn(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, [query]);
+  return on;
+}
+
+/** Whether an element is at least `px` wide, kept up to date as it changes (measured before it is first seen). */
+function useWide(el: HTMLElement | null, px: number) {
+  const [on, setOn] = useState(false);
+  useLayoutEffect(() => {
+    if (!el) return;
+    setOn(el.getBoundingClientRect().width >= px);
+    const ro = new ResizeObserver(([e]) => setOn(e.contentRect.width >= px));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el, px]);
+  return on;
+}
+
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
 
@@ -94,6 +121,11 @@ type Undo = { run: () => boolean; done: string };
 
 /** Wide enough for the sidebar to sit beside the work by default. */
 const WIDE = "(min-width: 1024px)";
+/**
+ * How wide the work area must be for the AI summary's sidebar (380px) to stand beside Analytics, the page keeping room
+ * for its two columns; narrower, the sidebar lies over the page's right side.
+ */
+const DOCK_BESIDE = 1100;
 
 /** The arrows' names and the way back, for each of Analytics' periods. */
 const PERIOD_WORDS = {
@@ -183,6 +215,47 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       return isWide ? { ...p, wide: shown } : { ...p, narrow: shown };
     });
   }, []);
+  // The AI summary of Analytics: a sidebar on the right on a computer (beside the page on a wide window, over its right
+  // side on a narrower one), a sheet on a phone. A computer remembers whether it was left open; a phone opens it when
+  // asked. `summarySlot` is the place in the sidebar the summary is drawn into; `summaryMark`, whether the period on
+  // screen has one written (the button in the bar shows a dot).
+  const onPhone = useMedia("(max-width: 767px)");
+  const [workArea, setWorkArea] = useState<HTMLElement | null>(null);
+  const dockBeside = useWide(workArea, DOCK_BESIDE);
+  const besideNow = useRef(dockBeside);
+  besideNow.current = dockBeside;
+  const [summaryOpen, setSummaryOpen] = useState(() => {
+    try {
+      return !window.matchMedia("(max-width: 767px)").matches && localStorage.getItem("hyperanchor:summary") === "open";
+    } catch {
+      return false;
+    }
+  });
+  const summaryNow = useRef(summaryOpen);
+  summaryNow.current = summaryOpen;
+  const [summarySlot, setSummarySlot] = useState<HTMLElement | null>(null);
+  const [summaryMark, setSummaryMark] = useState(false);
+  const toggleSummary = useCallback((next?: boolean) => {
+    const open = next ?? !summaryNow.current;
+    const inside = !!document.getElementById("ai-summary-panel")?.contains(document.activeElement);
+    setSummaryOpen(open);
+    if (!window.matchMedia("(max-width: 767px)").matches)
+      try {
+        localStorage.setItem("hyperanchor:summary", open ? "open" : "closed");
+      } catch {}
+    // Opened: reading starts in the sidebar. Closed from inside it: back to the button that opens it again.
+    requestAnimationFrame(() => {
+      if (open) document.getElementById("ai-summary-panel")?.focus({ preventScroll: true });
+      // (The bar is drawn twice, for computers and for phones: the button that can be seen.)
+      else if (inside) Array.from(document.querySelectorAll<HTMLElement>("[data-summary-toggle]")).find((b) => b.offsetParent)?.focus({ preventScroll: true });
+    });
+  }, []);
+  const closeSummary = useCallback(() => toggleSummary(false), [toggleSummary]);
+  // A window narrowed to a phone's width doesn't open the summary's sheet by itself: it opens when asked.
+  useEffect(() => {
+    if (onPhone) setSummaryOpen(false);
+  }, [onPhone]);
+  const dock = useMemo<Dock>(() => ({ open: summaryOpen, slot: summarySlot, phone: onPhone, onClose: closeSummary, onMark: setSummaryMark }), [summaryOpen, summarySlot, onPhone, closeSummary]);
   // The account panel, opened from the sidebar's foot (computers) or the avatar in the bar (phones).
   const [accountMenu, setAccountMenu] = useState<HTMLElement | null>(null);
   // What the AI has used today: asked as the app opens, each time the panel opens and after speaking (the last answer
@@ -1048,10 +1121,14 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       else if (table && sel && (k === "Backspace" || k === "Delete")) actions.remove(sel);
       else if (k === "/") setSearching(true);
       else if (k === "[") toggleSidebar();
+      else if (k === "]" && l.view === "analytics" && voice) toggleSummary();
       else if (k === "?") setSheet("shortcuts");
       else if (k === ",") setSheet("general");
-      else if (k === "Escape") setSelectedId(null);
-      else return;
+      else if (k === "Escape") {
+        // The summary lying over the page (a narrower window) goes with Esc, as anything over the page does.
+        if (l.view === "analytics" && summaryNow.current && !besideNow.current) toggleSummary(false);
+        setSelectedId(null);
+      } else return;
       e.preventDefault();
     };
     window.addEventListener("pointerdown", onDown);
@@ -1060,7 +1137,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [actions, selectDate, showView, setFocus, nudge, undoLast, speak, toggleSidebar]);
+  }, [actions, selectDate, showView, setFocus, nudge, undoLast, speak, toggleSidebar, toggleSummary, voice]);
 
   // The address follows the view and the date. A new view is a step in history, so Back returns to the last one; a new
   // date only replaces the address. A reload or a bookmark comes back to the same place.
@@ -1258,6 +1335,9 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       <FocusIcon size={15} />
       <span className="@max-[700px]/appbar:hidden">{tr("Focus")}</span>
     </Button>
+  ) : view === "analytics" && voice && (!summaryOpen || onPhone) ? (
+    // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
+    <SummaryToggle open={summaryOpen} mark={summaryMark} onOpen={() => toggleSummary(true)} />
   ) : undefined;
   const phone = typeof window !== "undefined" && !window.matchMedia("(min-width: 768px)").matches;
   const monthPicker = (large: boolean) => (
@@ -1292,136 +1372,147 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
             accountOpen={!!accountMenu}
           />
         )}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <AppBar
-            user={user}
-            sync={sync}
-            head={head}
-            nav={nav}
-            center={center}
-            meter={barMeter}
-            actions={barActions}
-            sidebar={sidebar}
-            onShowSidebar={toggleSidebar}
-            onAccount={openAccount}
-            accountOpen={!!accountMenu}
-          />
-          {/* Computers: the work area scrolls inside. Phones: the page scrolls. */}
-          <main ref={scroller} className="min-h-0 flex-1 overflow-x-clip pb-[calc(env(safe-area-inset-bottom)+24px)] md:scroll-pt-4 md:overflow-y-auto md:pb-0">
-            {view === "day" && (
-              <DayView
-                selected={selected}
-                section={sections[0] ?? { date: selected, tasks: [] }}
-                state={tableState}
-                actions={actions}
-                completedOpen={completedOpen}
-                onCompletedOpen={(open) => {
-                  setCompletedOpen(open);
-                  try {
-                    localStorage.setItem("hyperanchor:completed", open ? "shown" : "hidden");
-                  } catch {}
-                }}
-                byDate={byDate}
-                onMoveToToday={moveAllToToday}
-                carried={carried}
-                onSpeak={speak}
-                tools={<SortButton sort={sort} onSort={setSort} />}
-                welcome={welcome}
-                suggested={suggested}
-                rested={rested}
-                onAddStep={addStep}
-                onDismissStep={dismissStep}
-              />
-            )}
-            {view === "goals" && (
-              <GoalsView
-                goals={goalStore.goals}
-                steps={suggested}
-                tasks={tasks}
-                todayKey={todayKey}
-                ready={goalStore.ready}
-                loadError={goalStore.loadError}
-                planning={goalStore.planning}
-                ai={voice}
-                focus={goalFocus}
-                onFocused={() => setGoalFocus(null)}
-                scroller={scroller}
-                onCreate={goalStore.create}
-                onUpdate={goalStore.update}
-                onRemove={goalStore.remove}
-                onAddStep={addStep}
-                onNewStep={newStep}
-                onOpenTasks={() => {
-                  goToday();
-                  showView("day");
-                }}
-                onReload={goalStore.reload}
-              />
-            )}
-            {view === "week" && <WeekView selected={selected} sections={sections} state={tableState} actions={actions} />}
-            {view === "month" && (
-              <MonthView
-                year={cal.y}
-                month={cal.m}
-                selected={selected}
-                todayKey={todayKey}
-                byDate={byDate}
-                onShift={(n) => setCal(({ y, m }) => monthOf(ymd(new Date(y, m + n, 1))))}
-                onSelectDate={selectDate}
-                onOpenDay={openDay}
-                onToggle={actions.toggle}
-                onCreate={(date, title) => {
-                  // At the top of the day, as everywhere a task is written above its list.
-                  const first = sortTasks(
-                    byDate(date).filter((t) => !t.done),
-                    DEFAULT_SORT,
-                  )[0];
-                  create({ title, description: "", date, done: false, position: placeBetween(undefined, first) });
-                }}
-              />
-            )}
-            {view === "roadmap" && (
-              <RoadmapView
-                ref={roadmapRef}
-                tasks={tasks}
-                goals={goalStore.goals}
-                steps={suggested}
-                obstacles={voice && obstaclesOn ? obstacles : NO_OBSTACLES}
-                todayKey={todayKey}
-                ready={covers(...roadmapRange(todayKey)) && goalStore.ready}
-                scale={roadmap.scale}
-                onScale={(scale) => setRoadmap((r) => (r.scale === scale ? r : { ...r, scale }))}
-                onSpan={(span) => setRoadmap((r) => (r.span?.label === span.label && r.span.today === span.today ? r : { ...r, span }))}
-                onOpenDay={openDay}
-                onOpenGoal={(id) => {
-                  setGoalFocus(id);
-                  showView("goals");
-                }}
-                onToggle={actions.toggle}
-                onAddTask={addFromMap}
-                onRemoveObstacle={removeObstacle}
-                onGoals={() => showView("goals")}
-              />
-            )}
-            {view === "analytics" && (
-              <AnalyticsView
-                period={stats.period}
-                offset={stats.offset}
-                todayKey={todayKey}
-                firstDay={firstDay}
-                ready={covers(...analyticsRange(stats.period, stats.offset, todayKey))}
-                ai={voice}
-                account={account}
-                byDate={byDate}
-                onOffset={(offset) => setStats((s) => ({ ...s, offset: Math.min(0, offset) }))}
-                onDrill={(period, offset) => setStats({ period, offset })}
-                onOpenDay={openDay}
-                onToggle={actions.toggle}
-                onMove={actions.move}
-                onPlan={() => showView(stats.period === "day" ? "day" : stats.period === "week" ? "week" : "month")}
-              />
-            )}
-          </main>
+        {/* The work area and, on Analytics, the AI summary beside it: the lens of the summary rolls over the two. */}
+        <div ref={setWorkArea} data-lens="" className="min-w-0 bg-surface md:flex md:flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <AppBar
+              user={user}
+              sync={sync}
+              head={head}
+              nav={nav}
+              center={center}
+              meter={barMeter}
+              actions={barActions}
+              sidebar={sidebar}
+              onShowSidebar={toggleSidebar}
+              onAccount={openAccount}
+              accountOpen={!!accountMenu}
+            />
+            {/* Computers: the work area scrolls inside. Phones: the page scrolls. */}
+            <main ref={scroller} className="min-h-0 flex-1 overflow-x-clip pb-[calc(env(safe-area-inset-bottom)+24px)] md:scroll-pt-4 md:overflow-y-auto md:pb-0">
+              {view === "day" && (
+                <DayView
+                  selected={selected}
+                  section={sections[0] ?? { date: selected, tasks: [] }}
+                  state={tableState}
+                  actions={actions}
+                  completedOpen={completedOpen}
+                  onCompletedOpen={(open) => {
+                    setCompletedOpen(open);
+                    try {
+                      localStorage.setItem("hyperanchor:completed", open ? "shown" : "hidden");
+                    } catch {}
+                  }}
+                  byDate={byDate}
+                  onMoveToToday={moveAllToToday}
+                  carried={carried}
+                  onSpeak={speak}
+                  tools={<SortButton sort={sort} onSort={setSort} />}
+                  welcome={welcome}
+                  suggested={suggested}
+                  rested={rested}
+                  onAddStep={addStep}
+                  onDismissStep={dismissStep}
+                />
+              )}
+              {view === "goals" && (
+                <GoalsView
+                  goals={goalStore.goals}
+                  steps={suggested}
+                  tasks={tasks}
+                  todayKey={todayKey}
+                  ready={goalStore.ready}
+                  loadError={goalStore.loadError}
+                  planning={goalStore.planning}
+                  ai={voice}
+                  focus={goalFocus}
+                  onFocused={() => setGoalFocus(null)}
+                  scroller={scroller}
+                  onCreate={goalStore.create}
+                  onUpdate={goalStore.update}
+                  onRemove={goalStore.remove}
+                  onAddStep={addStep}
+                  onNewStep={newStep}
+                  onOpenTasks={() => {
+                    goToday();
+                    showView("day");
+                  }}
+                  onReload={goalStore.reload}
+                />
+              )}
+              {view === "week" && <WeekView selected={selected} sections={sections} state={tableState} actions={actions} />}
+              {view === "month" && (
+                <MonthView
+                  year={cal.y}
+                  month={cal.m}
+                  selected={selected}
+                  todayKey={todayKey}
+                  byDate={byDate}
+                  onShift={(n) => setCal(({ y, m }) => monthOf(ymd(new Date(y, m + n, 1))))}
+                  onSelectDate={selectDate}
+                  onOpenDay={openDay}
+                  onToggle={actions.toggle}
+                  onCreate={(date, title) => {
+                    // At the top of the day, as everywhere a task is written above its list.
+                    const first = sortTasks(
+                      byDate(date).filter((t) => !t.done),
+                      DEFAULT_SORT,
+                    )[0];
+                    create({ title, description: "", date, done: false, position: placeBetween(undefined, first) });
+                  }}
+                />
+              )}
+              {view === "roadmap" && (
+                <RoadmapView
+                  ref={roadmapRef}
+                  tasks={tasks}
+                  goals={goalStore.goals}
+                  steps={suggested}
+                  obstacles={voice && obstaclesOn ? obstacles : NO_OBSTACLES}
+                  todayKey={todayKey}
+                  ready={covers(...roadmapRange(todayKey)) && goalStore.ready}
+                  scale={roadmap.scale}
+                  onScale={(scale) => setRoadmap((r) => (r.scale === scale ? r : { ...r, scale }))}
+                  onSpan={(span) => setRoadmap((r) => (r.span?.label === span.label && r.span.today === span.today ? r : { ...r, span }))}
+                  onOpenDay={openDay}
+                  onOpenGoal={(id) => {
+                    setGoalFocus(id);
+                    showView("goals");
+                  }}
+                  onToggle={actions.toggle}
+                  onAddTask={addFromMap}
+                  onRemoveObstacle={removeObstacle}
+                  onGoals={() => showView("goals")}
+                />
+              )}
+              {view === "analytics" && (
+                <AnalyticsView
+                  period={stats.period}
+                  offset={stats.offset}
+                  todayKey={todayKey}
+                  firstDay={firstDay}
+                  ready={covers(...analyticsRange(stats.period, stats.offset, todayKey))}
+                  ai={voice}
+                  account={account}
+                  byDate={byDate}
+                  onOffset={(offset) => setStats((s) => ({ ...s, offset: Math.min(0, offset) }))}
+                  onDrill={(period, offset) => setStats({ period, offset })}
+                  onOpenDay={openDay}
+                  onToggle={actions.toggle}
+                  onMove={actions.move}
+                  onPlan={() => showView(stats.period === "day" ? "day" : stats.period === "week" ? "week" : "month")}
+                  dock={dock}
+                />
+              )}
+            </main>
+          </div>
+          {view === "analytics" && voice && (
+            // The sidebar on the right: the summary draws itself into it (AiSummary). Closed, it takes no room and can't be
+            // reached; it opens beside the page on a wide window and over its right side on a narrower one.
+            <aside aria-label={tr("AI summary")} data-open={summaryOpen} data-beside={dockBeside} inert={!summaryOpen} className="an-dock">
+              <div ref={setSummarySlot} className="an-dock-in" />
+            </aside>
+          )}
         </div>
       </div>
 

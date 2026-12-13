@@ -38,6 +38,7 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
         ["R", tr("Roadmap")],
         ["A", tr("Analytics")],
         ["[", tr("Show or hide the sidebar")],
+        ...(voice ? ([["]", tr("Show or hide the AI summary")]] as [string, string][]) : []),
         [`${mac ? "⌘" : "Ctrl"} Z`, tr("Undo the last action")],
         ["?", tr("Keyboard shortcuts")],
         [",", tr("Settings")],
