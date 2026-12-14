@@ -8,6 +8,7 @@ import type { Usage } from "@/lib/types";
 import { getLang, m, num, tr, trn } from "@/lib/i18n";
 import { ArrowRightIcon, HistoryIcon, SidebarIcon, SparkIcon, XIcon } from "../icons";
 import { LiquidLens } from "../lens";
+import { barSquare } from "../Toolbar";
 import { IconButton, Modal } from "../ui";
 import { writtenAt } from "./SummaryBody";
 import { SummaryHistory } from "./SummaryHistory";
@@ -84,9 +85,8 @@ export type Dock = {
 export type SummaryMark = "none" | "written" | "writing";
 
 /**
- * The button in the bar that opens the summary: the sidebar's own header folded into the bar, its sign in a tile and
- * its name. The tile is filled once the period has a summary written (and its spark breathes while one is being
- * written), so a look says there's something to read; the sidebar's header does the same.
+ * The button in the bar that opens the summary: a small square with its sign, framed like the arrows beside the title.
+ * Its spark breathes while Claude writes a summary of the period on screen.
  */
 export function SummaryToggle({ open, mark, onOpen }: { open: boolean; mark: SummaryMark; onOpen: () => void }) {
   return (
@@ -99,12 +99,9 @@ export function SummaryToggle({ open, mark, onOpen }: { open: boolean; mark: Sum
       aria-controls="ai-summary-panel"
       aria-label={mark === "written" ? tr("AI summary: one is written for this period") : mark === "writing" ? tr("AI summary: Claude is writing it") : tr("AI summary")}
       data-tip={tr("Show AI summary (])")}
-      className="an-toggle tap @max-[380px]/appbar:w-8 @max-[380px]/appbar:justify-center @max-[380px]/appbar:px-0"
+      className={barSquare}
     >
-      <span aria-hidden="true" className="an-sign">
-        <SparkIcon size={13} />
-      </span>
-      <span className="@max-[380px]/appbar:hidden">{tr("AI summary")}</span>
+      <SparkIcon size={15} />
     </button>
   );
 }
@@ -436,7 +433,7 @@ export function AiSummary({
       className="an-sum"
     >
       <header className="an-sum-h">
-        <span aria-hidden="true" data-mark={mark} className="an-sign">
+        <span aria-hidden="true" className="an-sum-i">
           <SparkIcon size={15} />
         </span>
         <h2 id="ai-summary">{tr("AI summary")}</h2>

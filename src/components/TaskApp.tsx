@@ -218,7 +218,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   // The AI summary of Analytics: a sidebar on the right on a computer (beside the page on a wide window, over its right
   // side on a narrower one), a sheet on a phone. A computer remembers whether it was left open; a phone opens it when
   // asked. `summarySlot` is the place in the sidebar the summary is drawn into; `summaryMark`, whether the period on
-  // screen has one written or being written (the button in the bar fills its sign).
+  // screen has one written or being written (the button's name says which; its spark breathes while Claude writes).
   const onPhone = useMedia("(max-width: 767px)");
   const [workArea, setWorkArea] = useState<HTMLElement | null>(null);
   const dockBeside = useWide(workArea, DOCK_BESIDE);

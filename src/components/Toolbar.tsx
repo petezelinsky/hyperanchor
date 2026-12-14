@@ -32,6 +32,10 @@ export function Stepper({
   );
 }
 
+/** A small square button in the bar, framed like the arrows: the way back to the present, the AI summary. */
+export const barSquare =
+  "tap relative flex size-8 flex-none items-center justify-center rounded-sm bg-surface text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)] transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line";
+
 /** The way back to the present, shown only away from it: an arrow that turns round (today, this week, this month). */
 export function ReturnButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
@@ -40,7 +44,7 @@ export function ReturnButton({ label, onClick }: { label: string; onClick: () =>
       aria-label={label}
       data-tip={`${label} (T)`}
       onClick={onClick}
-      className="tap relative flex size-8 flex-none animate-pop-in items-center justify-center rounded-sm bg-surface text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)] transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line"
+      className={`${barSquare} animate-pop-in`}
     >
       <ReturnIcon size={15} />
     </button>
