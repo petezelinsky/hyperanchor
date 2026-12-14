@@ -8,7 +8,7 @@ import type { Usage } from "@/lib/types";
 import { getLang, m, num, tr, trn } from "@/lib/i18n";
 import { ArrowRightIcon, HistoryIcon, SidebarIcon, SparkIcon, XIcon } from "../icons";
 import { LiquidLens } from "../lens";
-import { Button, IconButton, Modal } from "../ui";
+import { IconButton, Modal } from "../ui";
 import { writtenAt } from "./SummaryBody";
 import { SummaryHistory } from "./SummaryHistory";
 
@@ -76,28 +76,36 @@ export type Dock = {
   /** A phone: the summary opens in a sheet instead. */
   phone: boolean;
   onClose: () => void;
-  /** Whether the period on screen has a summary written (the button in the bar shows a dot then). */
-  onMark: (written: boolean) => void;
+  /** Whether the period on screen has a summary written, or one being written (the button in the bar shows it). */
+  onMark: (mark: SummaryMark) => void;
 };
 
-/** The button in the bar that opens the summary: its sign and its name, and a dot when this period has one written. */
-export function SummaryToggle({ open, mark, onOpen }: { open: boolean; mark: boolean; onOpen: () => void }) {
+/** The period on screen: no summary yet, one written, or one being written. */
+export type SummaryMark = "none" | "written" | "writing";
+
+/**
+ * The button in the bar that opens the summary: the sidebar's own header folded into the bar, its sign in a tile and
+ * its name. The tile is filled once the period has a summary written (and its spark breathes while one is being
+ * written), so a look says there's something to read; the sidebar's header does the same.
+ */
+export function SummaryToggle({ open, mark, onOpen }: { open: boolean; mark: SummaryMark; onOpen: () => void }) {
   return (
-    <Button
+    <button
+      type="button"
       data-summary-toggle=""
+      data-mark={mark}
       onClick={onOpen}
       aria-expanded={open}
       aria-controls="ai-summary-panel"
-      aria-label={mark ? tr("AI summary: one is written for this period") : tr("AI summary")}
+      aria-label={mark === "written" ? tr("AI summary: one is written for this period") : mark === "writing" ? tr("AI summary: Claude is writing it") : tr("AI summary")}
       data-tip={tr("Show AI summary (])")}
-      className="@max-[380px]/appbar:w-8 @max-[380px]/appbar:px-0 @min-[380px]/appbar:pr-3 @min-[380px]/appbar:pl-2.5"
+      className="an-toggle tap @max-[380px]/appbar:w-8 @max-[380px]/appbar:justify-center @max-[380px]/appbar:px-0"
     >
-      <span className="relative flex">
-        <SparkIcon size={15} />
-        {mark && <i aria-hidden="true" className="an-mark" />}
+      <span aria-hidden="true" className="an-sign">
+        <SparkIcon size={13} />
       </span>
       <span className="@max-[380px]/appbar:hidden">{tr("AI summary")}</span>
-    </Button>
+    </button>
   );
 }
 
@@ -243,11 +251,12 @@ export function AiSummary({
     };
   }, [key, period, start]);
 
-  // The bar's button marks a period that has a summary written; a period that's gone from the page takes its mark along.
+  // The bar's button shows whether the period has a summary written (or one on its way); a period that's gone from the
+  // page takes its mark along.
   const { onMark } = dock;
-  const written = !!state?.current;
-  useEffect(() => onMark(written), [onMark, written]);
-  useEffect(() => () => onMark(false), [onMark]);
+  const mark: SummaryMark = writing ? "writing" : state?.current ? "written" : "none";
+  useEffect(() => onMark(mark), [onMark, mark]);
+  useEffect(() => () => onMark("none"), [onMark]);
 
   const keep = (s: SummaryState) => {
     known.set(key, s);
@@ -427,7 +436,7 @@ export function AiSummary({
       className="an-sum"
     >
       <header className="an-sum-h">
-        <span aria-hidden="true" className="an-sum-i">
+        <span aria-hidden="true" data-mark={mark} className="an-sign">
           <SparkIcon size={15} />
         </span>
         <h2 id="ai-summary">{tr("AI summary")}</h2>

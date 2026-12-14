@@ -101,16 +101,57 @@
   }
 }
 
-/* The dot on the bar's button: this period has a summary written. */
-.an-mark {
-  position: absolute;
-  top: -2px;
-  right: -3px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ink);
-  box-shadow: 0 0 0 2px var(--surface);
+/* The summary's sign: the spark in a small tile, on its button in the bar and at the head of the sidebar. The tile is
+   filled once the period has a summary written, and the spark breathes while one is being written. */
+.an-sign {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink);
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    color var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
+}
+.an-sign:is([data-mark="written"], [data-mark="writing"]),
+[data-mark="written"] > .an-sign,
+[data-mark="writing"] > .an-sign {
+  background: var(--primary);
+  box-shadow: none;
+  color: var(--on-primary);
+}
+.an-sign[data-mark="writing"] svg,
+[data-mark="writing"] > .an-sign svg {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+/* The button in the bar that opens it: the sidebar's header folded into the bar, the sign and the name, no frame of
+   its own (a gray ground under the pointer). */
+.an-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 11px 0 4px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-footnote);
+  line-height: var(--text-footnote--line-height);
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) ease-out;
+}
+.an-toggle:hover {
+  background: var(--surface-3);
+}
+.an-toggle:active {
+  background: var(--line);
 }
 
 /* The summary itself: its name on top (in line with the bar), then the period, what Claude wrote and the button. */
@@ -130,19 +171,11 @@
   padding: 0 12px 1px 18px;
   box-shadow: inset 0 -1px 0 var(--line);
 }
-.an-sum-i {
-  flex: none;
-  display: grid;
-  place-items: center;
+/* (At the head of the sidebar the tile is a little larger, beside the larger name.) */
+.an-sum-h .an-sign {
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  color: var(--ink);
-}
-.an-sum[aria-busy="true"] .an-sum-i svg {
-  animation: breathe 1.6s ease-in-out infinite;
 }
 .an-sum-h h2 {
   flex: 1;
@@ -462,16 +495,24 @@
   padding-bottom: 20px;
 }
 
-/* ── The period: its result and four plain numbers in one block, a hairline between them ───────────────────────── */
+/* ── The period: its result and four plain numbers in one block ─────────────────────────────────────────────────── */
 
+/* The result on the left; the four numbers beside it in columns of one width (the widest of them sets it), a short
+   line between each, clear of the frame. The four numbers stand on the line the big one stands on, and the words under
+   them on the line of the comparison: one row of numbers, one row of words. (--big-fs and --big-lh are the big
+   number's size; Inter's baseline sits at half the line plus 0.3633 of the size, which places the four.) */
 .an-head {
-  display: flex;
-  align-items: stretch;
+  --pad: 18px;
+  --big-fs: 58px;
+  --big-lh: 60px;
+  --rule: 22px;
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) auto;
 }
+/* (20 on its right, as on each side of the four: a long result keeps that much clear of the first line.) */
 .an-res {
-  flex: 1;
   min-width: 0;
-  padding: 18px 24px;
+  padding: var(--pad) 20px var(--pad) 24px;
 }
 .an-k {
   margin: 0;
@@ -487,8 +528,8 @@
   margin: 2px 0 0 -3px;
 }
 .an-big b {
-  font-size: 58px;
-  line-height: 60px;
+  font-size: var(--big-fs);
+  line-height: var(--big-lh);
   font-weight: 250;
   letter-spacing: -0.055em;
   font-variant-numeric: tabular-nums;
@@ -502,39 +543,51 @@
 }
 .an-vs {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   margin: 4px 0 0;
   font-size: 14px;
   line-height: 20px;
   color: var(--ink-2);
+  text-wrap: balance;
 }
 .an-vs svg {
   flex: none;
+  margin-top: 4px;
   color: var(--ink);
 }
 .an-vs[data-dir="down"] svg {
   transform: rotate(180deg);
 }
 .an-stats {
-  flex: none;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 0;
+  padding-right: 4px;
 }
+/* A number: its name, the number, and the words under it. Its name and number sit above the big number's baseline by
+   as much as they are tall (17 + 6 + the number's own 24 to its baseline). */
 .an-stat {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  min-width: 104px;
-  padding: 18px 24px 20px 22px;
-  box-shadow: inset 1px 0 0 var(--line);
+  position: relative;
+  min-width: 0;
+  padding: calc(var(--pad) + 20px + var(--big-lh) / 2 + var(--big-fs) * 0.3633 - 47.05px) 20px var(--pad);
+}
+/* The short line on its left: as tall as the block less a margin above and below, so it never meets the frame. */
+.an-stat::before {
+  content: "";
+  position: absolute;
+  top: var(--rule);
+  bottom: var(--rule);
+  left: 0;
+  width: 1px;
+  background: var(--line);
 }
 .an-stat dt {
   font-size: 12.5px;
   line-height: 17px;
   font-weight: 500;
   color: var(--ink-3);
-  white-space: nowrap;
+  text-wrap: balance;
 }
 .an-stat dd {
   margin: 6px 0 0;
@@ -548,13 +601,26 @@
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
+/* (On the comparison's line: under the big number's baseline by the rest of its line, 4px and the comparison's own
+   15.1 to its baseline; the number's line and this one take 18.6 of that.) */
 .an-stat dd > span {
   display: block;
-  margin-top: 2px;
+  margin-top: calc(var(--big-lh) / 2 - var(--big-fs) * 0.3633 + 0.5px);
   font-size: 12.5px;
   line-height: 17px;
   color: var(--ink-3);
-  white-space: nowrap;
+  text-wrap: balance;
+}
+/* The widest words any period has under a number (unseen, no height): they set the columns' width, so the lines don't
+   move from period to period. */
+.an-stat dd > .an-stat-w {
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.an-stat-w > span {
+  display: block;
 }
 
 /* ── The chart: a bar a day (a month, for a year) ──────────────────────────────────────────────────────────────── */
@@ -1103,17 +1169,11 @@
     gap: 12px;
     padding: 14px 0 16px;
   }
-  .an-res {
-    padding-top: 14px;
-    padding-bottom: 14px;
-  }
-  .an-big b {
-    font-size: 50px;
-    line-height: 52px;
-  }
-  .an-stat {
-    padding-top: 14px;
-    padding-bottom: 16px;
+  .an-head {
+    --pad: 14px;
+    --big-fs: 50px;
+    --big-lh: 52px;
+    --rule: 18px;
   }
   .an-chart {
     padding-top: 14px;
@@ -1142,41 +1202,58 @@
     margin-top: 10px;
   }
 }
-/* The two cards side by side (a work area wide enough): they take half of what is left, as tall as the chart, and what
-   is in them grows with them: the effort's bars reach up their lanes, the rhythm's squares grow as large as the card
-   allows (its width, or its height), standing at its foot. */
+/* The two cards side by side (a work area wide enough): the chart and the two are one height, and what is in the cards
+   grows with them: the effort's bars reach up their lanes, the rhythm's squares grow as large as the card allows (its
+   width, or its height), standing at its foot. On a page that scrolls (a tablet, a narrow window) all three are the
+   chart's own height; on a computer they share what is left of the screen, below. */
+@container an (min-width: 721px) {
+  .an-col > .an-chart,
+  .an-col > .an-two {
+    height: 330px;
+  }
+  .an-col > .an-chart .an-area {
+    flex: 1;
+    height: auto;
+    min-height: 90px;
+  }
+  .an-two {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .an-mix {
+    display: flex;
+    flex-direction: column;
+  }
+  .an-mix-bars {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-rows: minmax(52px, 1fr) auto;
+  }
+  .an-lv-col {
+    height: auto;
+  }
+  .an-rh-card {
+    container: an-rh / size;
+    display: flex;
+    flex-direction: column;
+  }
+  .an-rh {
+    --cell: clamp(9px, min((100cqw - 18px - 15 * var(--gap)) / 16, (100cqh - 75px - 6 * var(--gap)) / 7), 22px);
+    margin-top: auto;
+    padding-top: 12px;
+  }
+  .an-shape .an-mix,
+  .an-shape .an-rh-card {
+    min-height: 0;
+  }
+}
+/* (One floor for the three, so a short window keeps them one height too: the column grows and the area scrolls.) */
 @media (min-width: 1024px) and (min-height: 700px) {
   @container an (min-width: 721px) {
+    .an-col > .an-chart,
     .an-col > .an-two {
       flex: 1 1 100px;
-      min-height: 220px;
-      grid-template-rows: minmax(0, 1fr);
-    }
-    .an-mix {
-      display: flex;
-      flex-direction: column;
-    }
-    .an-mix-bars {
-      flex: 1 1 auto;
-      min-height: 0;
-      grid-template-rows: minmax(52px, 1fr) auto;
-    }
-    .an-lv-col {
       height: auto;
-    }
-    .an-rh-card {
-      container: an-rh / size;
-      display: flex;
-      flex-direction: column;
-    }
-    .an-rh {
-      --cell: clamp(9px, min((100cqw - 18px - 15 * var(--gap)) / 16, (100cqh - 75px - 6 * var(--gap)) / 7), 22px);
-      margin-top: auto;
-      padding-top: 12px;
-    }
-    .an-shape .an-mix,
-    .an-shape .an-rh-card {
-      min-height: 0;
+      min-height: 200px;
     }
   }
 }
@@ -1199,19 +1276,6 @@
 
 /* A little less air in the block of numbers and the cards. */
 @container an (max-width: 940px) {
-  .an-res {
-    padding-left: 20px;
-    padding-right: 20px;
-  }
-  .an-stat {
-    min-width: 0;
-    padding-left: 18px;
-    padding-right: 18px;
-  }
-  .an-big b {
-    font-size: 52px;
-    line-height: 56px;
-  }
   .an-mix,
   .an-rh-card {
     padding-left: 20px;
@@ -1222,31 +1286,41 @@
     font-size: 11px;
   }
 }
-@container an (max-width: 820px) {
-  .an-stat {
-    padding-left: 14px;
-    padding-right: 14px;
-  }
-}
-/* The numbers go under the result. */
-@container an (max-width: 700px) {
+/* Too narrow for the result and four columns side by side (in every language): the numbers go under the result, four
+   columns across the whole block, a short line above them and between them. */
+@container an (max-width: 939px) {
   .an-head {
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .an-res {
+    padding-bottom: 16px;
   }
   .an-stats {
-    display: grid;
+    position: relative;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    box-shadow: inset 0 1px 0 var(--line);
+    padding: 0 8px;
   }
-  .an-stat:first-child {
-    box-shadow: none;
+  .an-stats::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 24px;
+    right: 24px;
+    height: 1px;
+    background: var(--line);
   }
   .an-stat {
-    padding: 14px 18px 16px;
+    padding: 15px 16px 17px;
   }
-  .an-stat dd > span,
-  .an-stat dt {
-    white-space: normal;
+  .an-stat::before {
+    top: 16px;
+    bottom: 16px;
+  }
+  .an-stat:first-child::before {
+    display: none;
+  }
+  .an-stat dd > span {
+    margin-top: 2px;
   }
 }
 /* Tablets and phones: the page scrolls; the chart keeps a height of its own, effort and rhythm one under the other. */
@@ -1261,26 +1335,42 @@
     gap: 12px;
     padding: 12px 0 28px;
   }
+  .an-head {
+    --big-fs: 48px;
+    --big-lh: 52px;
+  }
   .an-res {
-    padding: 16px 18px;
+    padding: 16px 18px 14px;
   }
-  .an-big b {
-    font-size: 48px;
-    line-height: 52px;
-  }
+  /* Two by two: a short line between the columns and one between the rows, crossing without meeting. */
   .an-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0;
+  }
+  .an-stats::before {
+    left: 18px;
+    right: 18px;
   }
   .an-stat {
-    padding: 14px 18px 16px;
+    padding: 14px 18px 15px;
   }
-  .an-stat:nth-child(3) {
-    box-shadow: inset 0 1px 0 var(--line);
+  .an-stat:nth-child(odd)::before {
+    display: none;
   }
-  .an-stat:nth-child(4) {
-    box-shadow:
-      inset 1px 0 0 var(--line),
-      inset 0 1px 0 var(--line);
+  .an-stat:nth-child(n + 3)::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 18px;
+    right: 18px;
+    height: 1px;
+    background: var(--line);
+  }
+  .an-stat:nth-child(3)::after {
+    right: 12px;
+  }
+  .an-stat:nth-child(4)::after {
+    left: 12px;
   }
   .an-chart {
     padding: 16px 14px 10px 10px;
@@ -1332,8 +1422,8 @@
   .an-stack,
   .an-lv-col i,
   .an-sum-in,
-  .an-sum[aria-busy="true"] .an-sum-i svg {
-    animation: none;
+  .an-sign svg {
+    animation: none !important;
   }
   .an-stack i,
   .an-lv-col i,

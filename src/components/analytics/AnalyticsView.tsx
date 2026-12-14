@@ -45,6 +45,28 @@ function Arrow() {
   );
 }
 
+/**
+ * The words a number can have under it in any period, unseen under the first number: the four columns take the width
+ * of the widest, so in this language they stand in the same place in a week, a month and a year.
+ */
+function Widest() {
+  const lines = [
+    tr("through yesterday"),
+    tr("so far"),
+    tr("on average"),
+    tr("of {n} so far", { n: num(365) }),
+    tr("{each} of 5 per task", { each: fmt1(4.5) }),
+    tr("on days gone by"),
+  ];
+  return (
+    <span aria-hidden="true" className="an-stat-w">
+      {lines.map((line) => (
+        <span key={line}>{line}</span>
+      ))}
+    </span>
+  );
+}
+
 /** The period's result, one comparison under it, and four plain numbers beside it: one block, a hairline between them. */
 function Head({ page, name }: { page: Page; name: string }) {
   const { view, current, total, versus, pace, leftOpen } = page;
@@ -86,12 +108,13 @@ function Head({ page, name }: { page: Page; name: string }) {
         </p>
       </div>
       <dl className="an-stats">
-        {stats.map((s) => (
+        {stats.map((s, i) => (
           <div key={s.k} className="an-stat">
             <dt>{s.k}</dt>
             <dd>
               <b>{s.v}</b>
               <span>{s.s}</span>
+              {i === 0 && <Widest />}
             </dd>
           </div>
         ))}
@@ -233,12 +256,33 @@ export function AnalyticsView({
 function Shape() {
   return (
     <div aria-hidden="true" className="an-col an-shape">
-      <div className="an-card an-head" style={{ height: 128 }}>
+      {/* (The block's own parts, each the height of its line, so it is as tall as the block in every layout.) */}
+      <div className="an-card an-head">
         <div className="an-res">
-          <span className="skeleton" style={{ width: 72, height: 11, marginTop: 4 }} />
-          <span className="skeleton" style={{ width: 150, height: 44, marginTop: 14, borderRadius: 10 }} />
-          <span className="skeleton" style={{ width: 210, height: 11, marginTop: 14 }} />
+          {/* (The big number's line is --big-lh tall: its bar stands in the middle of it.) */}
+          <span className="skeleton" style={{ width: 72, height: 11, marginTop: 3.5 }} />
+          <span className="skeleton" style={{ width: 150, height: 44, marginTop: "calc(5.5px + (var(--big-lh) - 44px) / 2)", borderRadius: 10 }} />
+          <span className="skeleton" style={{ width: 210, height: 11, margin: "calc(8.5px + (var(--big-lh) - 44px) / 2) 0 4.5px" }} />
         </div>
+        <dl className="an-stats">
+          {[56, 64, 48, 60].map((w, i) => (
+            // (Each bar sits in the line of what it stands for, so the lines keep their real heights.)
+            <div key={i} className="an-stat">
+              <dt>
+                <span className="skeleton" style={{ display: "inline-block", verticalAlign: "middle", width: w, height: 10, animationDelay: `${i * 60}ms` }} />
+              </dt>
+              <dd>
+                <b>
+                  <span className="skeleton" style={{ display: "inline-block", verticalAlign: "middle", width: 36, height: 22, borderRadius: 7, animationDelay: `${i * 60 + 30}ms` }} />
+                </b>
+                <span>
+                  <span className="skeleton" style={{ display: "inline-block", verticalAlign: "middle", width: w + 30, height: 10, animationDelay: `${i * 60 + 60}ms` }} />
+                </span>
+                {i === 0 && <Widest />}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </div>
       <div className="an-card an-chart">
         <span className="skeleton" style={{ width: 110, height: 13, marginTop: 5 }} />

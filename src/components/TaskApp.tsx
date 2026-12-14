@@ -7,7 +7,7 @@ import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib
 import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, Task, TaskDraft, Usage } from "@/lib/types";
 import { minutesToSize } from "@/lib/sizes";
 import { initLang, m, tr, trn } from "@/lib/i18n";
-import { SummaryToggle, type Dock } from "./analytics/AiSummary";
+import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
 import { DayView, type Focus, type Welcome } from "./DayView";
@@ -218,7 +218,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   // The AI summary of Analytics: a sidebar on the right on a computer (beside the page on a wide window, over its right
   // side on a narrower one), a sheet on a phone. A computer remembers whether it was left open; a phone opens it when
   // asked. `summarySlot` is the place in the sidebar the summary is drawn into; `summaryMark`, whether the period on
-  // screen has one written (the button in the bar shows a dot).
+  // screen has one written or being written (the button in the bar fills its sign).
   const onPhone = useMedia("(max-width: 767px)");
   const [workArea, setWorkArea] = useState<HTMLElement | null>(null);
   const dockBeside = useWide(workArea, DOCK_BESIDE);
@@ -234,7 +234,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   const summaryNow = useRef(summaryOpen);
   summaryNow.current = summaryOpen;
   const [summarySlot, setSummarySlot] = useState<HTMLElement | null>(null);
-  const [summaryMark, setSummaryMark] = useState(false);
+  const [summaryMark, setSummaryMark] = useState<SummaryMark>("none");
   const toggleSummary = useCallback((next?: boolean) => {
     const open = next ?? !summaryNow.current;
     const inside = !!document.getElementById("ai-summary-panel")?.contains(document.activeElement);
