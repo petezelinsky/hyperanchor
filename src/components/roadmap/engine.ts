@@ -3,7 +3,7 @@
  * the little animations. It paints on its own, frame by frame, and tells the page only what the page shows: the card
  * under the pointer, what to open, the days in view and the scale.
  */
-import { ARRIVING_MS, FAM, LANDING_MS, PAL_TOKENS, draw, goalKey, isStretch, obstacleKey, trunkX, type Hit, type Mark, type Pal, type Rect, type Seen, type View } from "./draw";
+import { ARRIVING_MS, FADE, FAM, LANDING_MS, PAL_TOKENS, RULE_X, draw, goalKey, isStretch, obstacleKey, trunkX, type Hit, type Mark, type Pal, type Rect, type Seen, type View } from "./draw";
 import { S, back, clamp, warp, type World } from "./world";
 
 export type Scale = "week" | "month" | "year";
@@ -267,10 +267,11 @@ export class MapEngine {
   private aim(t: number, z: number, ahead: boolean) {
     return this.put(clamp(t, this.W.T0, this.W.END), this.vh * (ahead ? 0.66 : 0.5), z);
   }
-  /** How far down the next step and its pill reach: the road's far end stays clear of them. */
+  /** How far down the next step and its pill reach, and the stretch under them where the line goes out of sight: the
+   *  road's far end stays clear of both. */
   private topClear() {
     const t = this.topEl;
-    return t ? Math.max(96, t.offsetTop + t.offsetHeight + 28) : 178;
+    return t ? Math.max(96, t.offsetTop + t.offsetHeight + 16 + FADE) : 178;
   }
   private frame(s: Scale | "all"): View {
     const W = this.W;
@@ -697,9 +698,9 @@ export class MapEngine {
     this.cb.card(h && h.kind !== "goal" ? this.place(h) : null);
     this.paint();
   }
-  /** Where the card stands: beside its word on the ruler; for a day, to the left of the line level with it; for an
-   *  obstacle, to the right of the line where there is room (its own words are on the left); on a narrow screen at the
-   *  bottom. */
+  /** Where the card stands. For a word of the time, to the left of the word; for a day, to the left of the line level
+   *  with it (over the time said there); for an obstacle, to the right of the line, where its own words begin (the card
+   *  says them again). Where there is no room on that side, on the other; on a narrow screen at the bottom. */
   private place(h: Exclude<Mark, { kind: "goal" }>): Card {
     if (this.vw < 560) return { mark: h, x: 12, y: 0, side: "bottom" };
     const G = this.seen;
@@ -715,14 +716,17 @@ export class MapEngine {
     if (h.kind === "obstacle") {
       const o = W.hurdles.find((x) => x.id === h.id);
       const y = o ? this.ys(o.t) : this.vh / 2;
-      const right = x0 + 26 + 300 <= this.vw - this.inset - 8;
-      return fit(y, right ? x0 + 26 : x0 - 26, right ? "left" : "right", OB_CARD_H);
+      const right = x0 + 20 + 300 <= this.vw - this.inset - 8;
+      return fit(y, right ? x0 + 20 : x0 - 20, right ? "left" : "right", OB_CARD_H);
     }
+    const across = x0 + 26 + 300 <= this.vw - this.inset - 8;
     if (h.rule) {
-      const r = G?.rules.find((x) => x.a === h.a && x.b === h.b) ?? { x: 20, y: this.vh / 2, w: 90, h: 20 };
-      return { mark: h, x: Math.round(r.x + r.w + 8), y: Math.round(clamp(r.y + r.h / 2 - CARD_H / 2, 12, this.vh - CARD_H - 12)), side: "left" };
+      const r = G?.rules.find((x) => x.a === h.a && x.b === h.b) ?? { x: x0 - RULE_X - 90, y: this.vh / 2 - 10, w: 90, h: 20 };
+      const left = r.x - 8 - 300 >= 12 || !across;
+      return fit(r.y + r.h / 2, left ? r.x - 8 : x0 + 26, left ? "right" : "left");
     }
-    return fit(this.ys((Math.max(h.a, W.T0) + Math.min(h.b, W.END)) / 2), x0 - 56, "right");
+    const left = x0 - 26 - 300 >= 12 || !across;
+    return fit(this.ys((Math.max(h.a, W.T0) + Math.min(h.b, W.END)) / 2), left ? x0 - 26 : x0 + 26, left ? "right" : "left");
   }
   private wheel(e: WheelEvent) {
     if (!this.view) return;

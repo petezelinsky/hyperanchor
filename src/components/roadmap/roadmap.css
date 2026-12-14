@@ -69,7 +69,7 @@
   }
 }
 
-/* ── you: a dot on the road, breathing */
+/* ── you: a navigator's arrow on the road, pointing the way you go, breathing */
 .rm-you {
   position: absolute;
   left: 0;
@@ -105,15 +105,25 @@
   }
 }
 .rm-dot {
-  width: 30px;
-  height: 30px;
-  margin: -15px 0 0 -15px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -16px 0 0 -16px;
   box-sizing: border-box;
   border-radius: 50%;
   background: var(--ink);
-  border: 5px solid var(--surface);
+  border: 4px solid var(--surface);
   box-shadow: var(--shadow-pin);
   animation: rm-you var(--duration-move) var(--ease-out) both;
+}
+.rm-dot svg {
+  width: 18px;
+  height: 18px;
+  fill: var(--surface);
+  stroke: var(--surface);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
 }
 @keyframes rm-you {
   from {

@@ -310,7 +310,11 @@ export function RoadmapView({ ref, tasks, goals, steps, obstacles, todayKey, rea
           />
           <div ref={you} className="rm-you" aria-hidden="true">
             <span className="rm-halo" />
-            <span className="rm-dot" />
+            <span className="rm-dot">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 4.6 18.1 18.4 12 15.5 5.9 18.4Z" />
+              </svg>
+            </span>
           </div>
 
           <div ref={top} className="rm-top">
