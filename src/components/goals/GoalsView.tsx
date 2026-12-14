@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { parseYmd, startOfWeek, ymd } from "@/lib/dates";
-import { goalProgress, type GoalProgress } from "@/lib/goals";
-import { tr, trn } from "@/lib/i18n";
+import { byPriority, goalProgress, type GoalProgress } from "@/lib/goals";
+import { num, tr } from "@/lib/i18n";
 import type { Goal, GoalStep, Task } from "@/lib/types";
 import { ChevronDown } from "../icons";
 import { reducedMotion } from "../motion";
-import { Button, Menu } from "../ui";
+import { Button } from "../ui";
 import { Face } from "./Face";
 import { DetailsPage, GoalFoot, GoalTools, HistoryPage, NextPage } from "./pages";
 import type { GoalChange, GoalDraft, LoadError, Planning } from "./useGoals";
@@ -18,17 +18,148 @@ const CARD_H = 424;
 const MIN_SCALE = 0.85;
 /** Narrower than this (and on phones), a goal opens as a page of its own instead of unfolding. */
 const WIDE = 560;
-/** How many reached goals stay in the deck (the latest); earlier ones are a click away. */
-const REACHED_SHOWN = 3;
 const NEW = "new";
+
+/*
+ * The arc: the goals in progress, a card each, on one circle. The most pressing goal is in front, in the middle, at the
+ * top of the arc; the next ones sit to its left and its right in turn, as on a podium, so the farther out a card is, the
+ * less its goal presses. The empty card for the next goal is always the last one on the right. The cards lie at even
+ * steps along the circle, the arc as a whole in the middle of the page, each card turned to the circle and lying on the
+ * one to its left, as cards held in a hand do, so every card shows where its words begin. The card in front stands
+ * straight, a little larger, on top of the rest, and its two neighbours make room for it.
+ */
+/** The radius of the circle the cards' centers lie on: one curve, larger only so the cards at the ends never lean too far. */
+const ARC_RADIUS = 2800;
+/** The most the cards at the ends lean (degrees). */
+const ARC_TILT = 10;
+/** From one card's center to the next along the arc, at most (closer when there are more of them). */
+const ARC_STEP = 232;
+/** From the card in front to each of its neighbours: they slip under it no farther than its margin, so their words are clear. */
+const ARC_NEAR = 276;
+/** The closest two cards come at full size: with more cards than that leaves room for, the whole arc is drawn smaller… */
+const ARC_MIN = 72;
+/** …down to this… */
+const ARC_SCALE = 0.8;
+/** …and then the cards come closer still, down to this; only past it do the neighbours of the card in front give up room. */
+const ARC_FLOOR = 28;
+/** Room kept free on either side of the arc. */
+const ARC_SIDE = 32;
+/** Cards that aren't in front are a little smaller. */
+const BACK = 0.92;
+/** Goals reached: a row of smaller cards under the arc (on phones a row that scrolls, smaller still)… */
+const SHELF = 0.72;
+const SHELF_PHONE = 0.62;
+/** …this far apart, and no more of them in a row than this. */
+const SHELF_GAP = 24;
+const SHELF_COLS = 5;
 
 type Item = { key: string; goal: Goal | null };
 
+/** Where a card (or the sheet) lies, in the deck's own coordinates: its center, how far it is turned (degrees), its size. */
+type Place = { x: number; y: number; r: number; s: number };
+
+const px = (n: number) => `${Math.round(n * 100) / 100}px`;
+/**
+ * The transform that lays a card-sized box at `p`, for a box whose transform-origin is `o`: the sheet's is its corner, a
+ * card's its own center (so a press or a lift happens where the card is). Always the same four steps, so one place
+ * turns into another smoothly.
+ */
+const placed = (p: Place, o: { x: number; y: number } = { x: 0, y: 0 }) =>
+  `translate(${px(p.x - o.x)}, ${px(p.y - o.y)}) rotate(${Math.round(p.r * 1000) / 1000}deg) scale(${Math.round(p.s * 10000) / 10000}) translate(${px(o.x - CARD_W / 2)}, ${px(o.y - CARD_H / 2)})`;
+
+/** A goal's place along the arc, by how pressing it is (0: the most): the middle, then left and right of it in turn. */
+const slotOf = (rank: number) => (rank % 2 ? -(rank + 1) / 2 : rank / 2);
+/** Every card's place along the arc: the goals by how pressing they are, then the empty card, last on the right. */
+const slotsOf = (count: number) => Array.from({ length: count }, (_, i) => (i < count - 1 ? slotOf(i) : count > 1 ? Math.floor((count - 2) / 2) + 1 : 0));
+
+const DEG = Math.PI / 180;
+/**
+ * How the cards lie: in what order from left to right, how far apart (the card in front and its neighbours `near`, any
+ * other two `step`), on how large a circle, and how large the whole arc is drawn (`k`). Worked out once for the arc at
+ * rest, with the most pressing goal in front, so the cards keep their spacing whichever one is in front.
+ */
+type Fan = { order: number[]; near: number; step: number; radius: number; k: number };
+
+/** The arc for cards at `slots` on a stage `width` wide: as wide as there is room for, closer together with more cards. */
+function fanOf(slots: number[], width: number): Fan {
+  const order = slots.map((_, i) => i).sort((a, b) => slots[a] - slots[b]);
+  const gaps = order.length - 1;
+  if (gaps < 1) return { order, near: 0, step: 0, radius: ARC_RADIUS, k: 1 };
+  const f = order.findIndex((i) => slots[i] === 0);
+  const near = (f > 0 ? 1 : 0) + (f < gaps ? 1 : 0);
+  const far = gaps - near;
+  const radiusFor = (reach: number) => Math.max(ARC_RADIUS, reach / (ARC_TILT * DEG));
+  // The cards at the ends lean out, and take a little more room than their width (the one in front stands straight).
+  const ends = (span: number) => {
+    const t = span / 2 / radiusFor(span / 2);
+    const half = (i: number) => (slots[i] === 0 ? CARD_W / 2 : BACK * ((CARD_W / 2) * Math.cos(t) + (CARD_H / 2) * Math.sin(t)));
+    return half(order[0]) + half(order[gaps]);
+  };
+  const spaced = (room: number) => {
+    if (!far) return { d: Math.min(ARC_NEAR, room / near), u: ARC_STEP };
+    const u = Math.min(ARC_STEP, (room - near * ARC_NEAR) / far);
+    if (u >= ARC_FLOOR) return { d: ARC_NEAR, u };
+    const even = Math.max(0, room / gaps);
+    return even <= ARC_FLOOR ? { d: even, u: even } : { d: (room - far * ARC_FLOOR) / near, u: ARC_FLOOR };
+  };
+  // Room for the gaps, in the cards' own units, with the arc drawn at `k`.
+  const fit = (k: number) => {
+    let at = spaced((width - 2 * ARC_SIDE) / k - CARD_W);
+    for (let i = 0; i < 3; i++) at = spaced((width - 2 * ARC_SIDE) / k - ends(near * at.d + far * at.u));
+    return at;
+  };
+  let k = 1;
+  let { d, u } = fit(k);
+  if (far && u < ARC_MIN) {
+    const need = near * ARC_NEAR + far * ARC_MIN;
+    k = Math.max(ARC_SCALE, Math.min(1, (width - 2 * ARC_SIDE) / (need + ends(need))));
+    ({ d, u } = fit(k));
+  }
+  return { order, near: d, step: u, radius: radiusFor((near * d + far * u) / 2), k };
+}
+
+/** Each card's distance along the circle from its top, with the card `front` in front: the arc centered as a whole. */
+function alongOf(fan: Fan, front: number): number[] {
+  const f = fan.order.indexOf(front);
+  const along: number[] = [];
+  let x = 0;
+  fan.order.forEach((i, j) => {
+    if (j) x += j === f || j - 1 === f ? fan.near : fan.step;
+    along[i] = x;
+  });
+  return along.map((a) => a - x / 2);
+}
+
+/**
+ * Where card `i` lies: on the circle, turned to it; the one in front straight and full size (`s` another size, 1 being
+ * full size). The top of the arc is the top of the deck.
+ */
+function fanPlace(fan: Fan, along: number[], i: number, front: number, s?: number): Place {
+  const t = (along[i] ?? 0) / fan.radius;
+  const lead = i === front;
+  const { k, radius: R } = fan;
+  return { x: CARD_W / 2 + k * R * Math.sin(t), y: k * (CARD_H / 2 + R * (1 - Math.cos(t))), r: lead ? 0 : t / DEG, s: k * (s ?? (lead ? 1 : BACK)) };
+}
+
+/** How far a card at `p` reaches above and below its center. */
+const halfHeight = (p: Place) => ((CARD_H / 2) * Math.cos(p.r * DEG) + (CARD_W / 2) * Math.abs(Math.sin(p.r * DEG))) * p.s;
+
+/** How long a card takes to find its place, and to fly to the other row, and how. */
+function cardMotion() {
+  const css = getComputedStyle(document.documentElement);
+  const ms = (name: string, fallback: number) => {
+    const v = css.getPropertyValue(name).trim();
+    const n = parseFloat(v);
+    return Number.isNaN(n) ? fallback : v.endsWith("ms") ? n : n * 1000;
+  };
+  return { place: ms("--duration-fold", 500), fly: ms("--duration-turn", 620), out: css.getPropertyValue("--ease-out").trim() || "ease", turn: css.getPropertyValue("--ease-turn").trim() || "ease" };
+}
+
 /**
  * The open sheet. `key`: the goal it shows (null: a new one). `R`, `D`: which halves are unfolded. It first lies on
- * its card (`lie`), then moves to the middle and unfolds (`open`), and folds back onto the card (`back`). The corner
- * page hangs on the bottom edge (`hx`) or the right one (`hy`): whichever was unfolded last. `still`: one frame without
- * motion, in which the sheet is laid on its card or the corner page changes edges.
+ * its card (`lie`), then moves to the middle of the screen and unfolds (`open`), and folds back onto the card (`back`).
+ * The corner page hangs on the bottom edge (`hx`) or the right one (`hy`): whichever was unfolded last. `still`: one
+ * frame without motion, in which the sheet is laid on its card or the corner page changes edges.
  */
 type Sheet = {
   key: string | null;
@@ -41,8 +172,12 @@ type Sheet = {
   late: boolean;
   /** Where the eye is, for the turning pages. */
   persp: string;
-  lieX: number;
-  lieS: number;
+  /** Where its card lies: in the arc, or among the goals reached under it. */
+  home: "arc" | "shelf";
+  /** The card it lay on when it opened (for a reached goal, also where it folds back to). */
+  lie: Place;
+  /** How far the page was scrolled when it opened: it opens in the middle of what is on screen, and the page comes back there. */
+  view: number;
   /** The room the sheet needed when it began to fold back (the page keeps it until the sheet is home). */
   need: number;
 };
@@ -53,10 +188,11 @@ const draftOf = (g: Goal | null): GoalDraft => (g ? { title: g.title, descriptio
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
 
 /**
- * Goals: as many as a person needs, each a card, and after the last one an empty card to write the next one on. The
- * cards lie spread out, the chosen one in front; a click opens it as a sheet that unfolds to the right (its details),
- * downward (what was done) or both ways (with what is next in the corner). On a phone the cards sit side by side and a
- * goal opens as a page.
+ * Goals: as many as a person needs, each a card. On top, the goals in progress, on one even arc, the most pressing one
+ * in the middle; after them an empty card to write the next one on. Under them, a little smaller, every goal reached,
+ * the latest first. A click opens a goal as a sheet that unfolds to the right (its details), downward (what was done)
+ * or both ways (with what is next in the corner). On a phone the cards of each row sit side by side and a goal opens as
+ * a page.
  */
 export function GoalsView({
   goals,
@@ -102,26 +238,34 @@ export function GoalsView({
   onReload: () => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
+  const deckEl = useRef<HTMLDivElement>(null);
   const sheetEl = useRef<HTMLDivElement>(null);
   const titleEl = useRef<HTMLTextAreaElement>(null);
   const notesEl = useRef<HTMLTextAreaElement>(null);
   const cardEls = useRef(new Map<string, HTMLElement>());
+  const shelfEls = useRef(new Map<string, HTMLElement>());
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const busy = useRef(false);
 
   const [size, setSize] = useState({ w: 0, h: 0, desk: true });
-  const [front, setFront] = useState(-1);
+  // The card in front, by its goal (null: the most pressing one).
+  const [frontKey, setFrontKey] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const queued = useRef<Sheet | null>(null);
   const [draft, setDraft] = useState<GoalDraft>(blank);
   const [foot, setFoot] = useState<"save" | "delete">("save");
-  // A goal being marked reached (ink rises through its card) or opened again (it drains).
-  const [wash, setWash] = useState<{ id: string; on: boolean } | null>(null);
-  // A deleted goal's card, dropping out of the deck.
-  const [leaving, setLeaving] = useState<{ goal: Goal; x: number } | null>(null);
-  // An earlier reached goal asked back into the deck.
-  const [pinned, setPinned] = useState<string | null>(null);
-  const [older, setOlder] = useState<{ rect: DOMRect; trigger: HTMLElement } | null>(null);
+  // A goal being marked reached (ink rises through its card) or opened again (it drains). `was`: when it had been
+  // reached, so its card keeps its place in the row while the ink drains.
+  const [wash, setWash] = useState<{ id: string; on: boolean; was: string | null } | null>(null);
+  // A deleted goal's card, dropping out of its row.
+  const [leaving, setLeaving] = useState<{ goal: Goal; place: Place; mini: boolean } | null>(null);
+  // A card about to change rows (reached, or opened again): where it was on screen, to fly from there.
+  const fly = useRef<{ id: string; from: Place } | null>(null);
+  // Where each reached card was (in the stage), so the row can glide when one comes or goes.
+  const shelfAt = useRef(new Map<string, { x: number; y: number }>());
+  const shelfSig = useRef("");
+  // Every goal reached in view, not only the latest row of them.
+  const [allReached, setAllReached] = useState(false);
   // Phones: the goal open as a page (null key: a new one).
   const [page, setPage] = useState<{ key: string | null; to?: "done" } | null>(null);
 
@@ -136,22 +280,20 @@ export function GoalsView({
   }, []);
 
   // ── What there is ──────────────────────────────────────────────────────────────
-  // While ink rises (or drains), the deck stays as it was; it makes room when the card is done.
+  // While ink rises (or drains), a goal stays in its row as it was; it changes rows when the card is done.
   const isReached = (g: Goal) => (wash?.id === g.id ? !wash.on : !!g.reachedAt);
-  const active = goals.filter((g) => !isReached(g));
-  const reached = goals.filter(isReached).sort((a, b) => ((a.reachedAt ?? "") < (b.reachedAt ?? "") ? -1 : 1));
-  const latest = reached.slice(-REACHED_SHOWN);
-  const pin = pinned && !latest.some((g) => g.id === pinned) ? reached.find((g) => g.id === pinned) : undefined;
-  const kept = pin ? [pin, ...latest.slice(1)] : latest;
-  const earlier = reached.filter((g) => !kept.includes(g));
+  const reachedAt = (g: Goal) => (wash?.id === g.id && !wash.on ? wash.was : g.reachedAt) ?? "";
+  const active = goals.filter((g) => !isReached(g)).sort(byPriority);
+  const reached = goals.filter(isReached).sort((a, b) => (reachedAt(a) < reachedAt(b) ? 1 : reachedAt(a) > reachedAt(b) ? -1 : byPriority(a, b)));
   const items: Item[] = [
-    ...goals.filter((g) => active.includes(g) || kept.includes(g)).map((g) => ({ key: g.id, goal: g })),
+    ...active.map((g) => ({ key: g.id, goal: g })),
     // After the last goal, always, an empty card for the next one: a fresh one after each goal made or deleted (it
     // appears in its place, it doesn't slide there).
     { key: `${NEW}-${goals.length}`, goal: null },
   ];
   const n = items.length;
-  const at = front < 0 ? Math.floor((n - 1) / 2) : Math.min(front, n - 1);
+  const found = frontKey ? items.findIndex((it) => it.key === frontKey) : -1;
+  const at = found < 0 ? 0 : found;
 
   const linked = useMemo(() => {
     const map = new Map<string, Task[]>();
@@ -190,26 +332,57 @@ export function GoalsView({
     };
   }, [scroller, ready]);
   const wide = size.desk && size.w >= WIDE;
+  // The goals reached under the arc: one row of the latest; the rest a click away.
+  const cols = Math.max(1, Math.min(SHELF_COLS, reached.length, Math.floor((size.w - 64 + SHELF_GAP) / (CARD_W * SHELF + SHELF_GAP))));
+  const onShelf = wide && !allReached ? reached.slice(0, cols) : reached;
 
-  /**
-   * Where a card lies when n are spread out: evenly around the middle, the outer ones tilted and a little lower. With
-   * many cards they lie closer together, and the tilt and the drop stop growing past the third card out, so the deck
-   * stays a fan and doesn't curl.
-   */
-  const spread = (count: number, i: number) => {
-    const step = count > 1 ? Math.min(184, (size.w - 360) / (count - 1)) : 0;
-    const k = i - (count - 1) / 2;
-    const out = Math.sign(k) * Math.min(Math.abs(k), 3);
-    return { x: Math.round(k * step), y: Math.round(18 + Math.abs(out) * 8), r: out * 3 };
+  // ── The arc ────────────────────────────────────────────────────────────────────
+  const slots = useMemo(() => slotsOf(n), [n]);
+  const fan = useMemo(() => fanOf(slots, size.w), [slots, size.w]);
+  const along = useMemo(() => alongOf(fan, at), [fan, at]);
+  const placeOf = (i: number, s?: number) => fanPlace(fan, along, i, at, s);
+  // How tall the arc is: as it lies with the most pressing goal in front, every card full size (so the row under it
+  // doesn't move with the card in front).
+  const arcH = useMemo(() => {
+    const rest = alongOf(fan, 0);
+    let low = 0;
+    for (let i = 0; i < slots.length; i++) {
+      const p = fanPlace(fan, rest, i, 0, 1);
+      low = Math.max(low, p.y + halfHeight(p));
+    }
+    return Math.ceil(low);
+  }, [fan, slots]);
+  const shelfOn = reached.length > 0;
+  // With goals reached the arc sits near the top, and the row of them shows below it; without, the arc is in the middle.
+  const deckTop = shelfOn ? Math.max(36, Math.min(88, Math.round((size.h - arcH - 280) / 2))) : Math.max(24, Math.round((size.h - arcH) / 2 - 10));
+  const shelfTop = deckTop + arcH + 52;
+
+  /** Where the card of a reached goal is, in the deck's coordinates (it is laid out with the page, not placed). */
+  const shelfPlace = (id: string): Place | null => {
+    const el = shelfEls.current.get(id);
+    const deck = deckEl.current;
+    if (!el || !deck) return null;
+    const r = el.getBoundingClientRect();
+    const d = deck.getBoundingClientRect();
+    return { x: r.left + r.width / 2 - d.left, y: r.top + r.height / 2 - d.top, r: 0, s: r.width / CARD_W };
   };
-  const deckTop = Math.max(24, Math.round((size.h - CARD_H) / 2 - 10));
+  /** Where a goal's card is on screen now, in either row. */
+  const screenPlace = (id: string): Place | null => {
+    const deck = deckEl.current;
+    if (!deck) return null;
+    const d = deck.getBoundingClientRect();
+    const i = items.findIndex((it) => it.key === id);
+    const p = i >= 0 ? placeOf(i) : shelfPlace(id);
+    return p && { ...p, x: p.x + d.left, y: p.y + d.top };
+  };
+
   /** Where the open sheet lies (from the deck's corner), how large, and how much room it needs. */
-  const fitOf = (R: boolean, D: boolean) => {
+  const fitOf = (R: boolean, D: boolean, view: number) => {
     const w = R ? CARD_W * 2 : CARD_W;
     const h = D ? CARD_H * 2 : CARD_H;
     const s = Math.max(MIN_SCALE, Math.min(1, (size.w - 32) / w, (size.h - 32) / h));
     const top = Math.max(16, Math.round((size.h - h * s) / 2));
-    return { s, x: Math.round(CARD_W / 2 - (w * s) / 2), y: top - deckTop, need: Math.round(top + h * s + 16) };
+    return { s, x: Math.round(CARD_W / 2 - (w * s) / 2), y: top - deckTop + view, need: Math.round(top + h * s + 16 + view) };
   };
 
   // ── The sheet ──────────────────────────────────────────────────────────────────
@@ -239,19 +412,12 @@ export function GoalsView({
       el.setSelectionRange(el.value.length, el.value.length);
     });
 
-  const open = (dir: "r" | "d", index = at) => {
-    if (sheet || busy.current || !wide) return;
-    const it = items[index];
-    if (!it) return;
-    const way = dir === "d" && !it.goal ? "r" : dir;
-    setDraft(draftOf(it.goal));
+  /** The sheet lies on a card (`lie`), then moves to the middle of what is on screen and unfolds. */
+  const start = (g: Goal | null, way: "r" | "d", lie: Place, home: Sheet["home"]) => {
+    setDraft(draftOf(g));
     setFoot("save");
-    // It lies exactly on the card (pressed a little, as the card is under the pointer), then moves and unfolds.
-    const el = cardEls.current.get(it.key);
-    const pressed = el ? parseFloat(getComputedStyle(el).scale) || 1 : 1;
-    const p = spread(n, index);
     const lying: Sheet = {
-      key: it.goal?.id ?? null,
+      key: g?.id ?? null,
       R: false,
       D: false,
       phase: "lie",
@@ -259,12 +425,29 @@ export function GoalsView({
       still: true,
       late: false,
       persp: way === "r" ? PERSP.r : PERSP.d,
-      lieX: p.x + (CARD_W / 2) * (1 - pressed),
-      lieS: pressed,
+      home,
+      lie,
+      view: scroller.current?.scrollTop ?? 0,
       need: 0,
     };
     stageTo(lying, { ...lying, phase: "open", still: false, R: way === "r", D: way === "d" });
-    if (way === "r") focusLater(it.goal ? "notes" : "title");
+    if (way === "r") focusLater(g ? "notes" : "title");
+  };
+  const open = (dir: "r" | "d", index = at) => {
+    if (sheet || busy.current || !wide) return;
+    const it = items[index];
+    if (!it) return;
+    // It lies exactly on the card (pressed a little, as the card is under the pointer), then moves and unfolds.
+    const el = cardEls.current.get(it.key);
+    const pressed = el ? parseFloat(getComputedStyle(el).scale) || 1 : 1;
+    const p = placeOf(index);
+    start(it.goal, dir === "d" && !it.goal ? "r" : dir, { ...p, s: p.s * pressed }, "arc");
+  };
+  /** A reached goal opens from its card under the arc. */
+  const openShelf = (g: Goal, dir: "r" | "d") => {
+    if (sheet || busy.current || !wide) return;
+    const p = shelfPlace(g.id);
+    if (p) start(g, dir, p, "shelf");
   };
   /** With the details open: the lower half unfolds — what was done, and what is next. */
   const unfoldD = () => {
@@ -327,16 +510,20 @@ export function GoalsView({
     if (f instanceof HTMLElement && sheetEl.current?.contains(f)) f.blur();
     const both = sheet.R && sheet.D;
     busy.current = true;
-    const folding: Sheet = { ...sheet, key, R: false, D: false, phase: "back", late: both, hinge: both ? "hx" : sheet.hinge, still: false, need: fitOf(sheet.R, sheet.D).need };
+    // A reached goal's card is where the page lays it out: it is looked up again, in case the page moved.
+    const lie = sheet.home === "shelf" && key ? (shelfPlace(key) ?? sheet.lie) : sheet.lie;
+    const folding: Sheet = { ...sheet, key, lie, R: false, D: false, phase: "back", late: both, hinge: both ? "hx" : sheet.hinge, still: false, need: fitOf(sheet.R, sheet.D, sheet.view).need };
     if (both && sheet.hinge !== "hx") stageTo({ ...sheet, key, hinge: "hx", still: true }, folding);
     else setSheet(folding);
     if (both) later(120, () => setSheet((s) => (s && s.phase === "back" ? { ...s, persp: PERSP.r } : s)));
-    scroller.current?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+    scroller.current?.scrollTo({ top: sheet.view, behavior: reducedMotion() ? "auto" : "smooth" });
+    const home = sheet.home;
     later(both ? 660 : 540, () => {
       setSheet(null);
       busy.current = false;
       // Focus goes back to the card, for whoever came by keyboard.
-      if (document.activeElement === document.body) cardEls.current.get(key ?? emptyKey ?? "")?.querySelector<HTMLElement>(".gl-hit")?.focus({ preventScroll: true });
+      const card = home === "shelf" && key ? shelfEls.current.get(key) : cardEls.current.get(key ?? emptyKey ?? "");
+      if (document.activeElement === document.body) card?.querySelector<HTMLElement>(".gl-hit")?.focus({ preventScroll: true });
       after?.(key);
     });
   };
@@ -344,24 +531,43 @@ export function GoalsView({
     if (!draft.title.trim()) return titleEl.current?.focus({ preventScroll: true });
     close(true);
   };
-  /** Reached: once the sheet is back, ink rises through the card; then the deck makes room for an empty one. */
+
+  // What the latest render knows, for what runs later (once a sheet is home, once the ink is done).
+  const now = useRef({ items, placeOf, shelfPlace, screenPlace });
+  now.current = { items, placeOf, shelfPlace, screenPlace };
+
+  /**
+   * Reached: once the sheet is back, ink rises through the card; then the card flies down to the goals reached, the
+   * first of them. Opened again: the ink drains, and the card flies up into its place in the arc, in front.
+   */
   const reach = (g: Goal) => {
     const on = !g.reachedAt;
     const run = () => {
-      setWash({ id: g.id, on });
+      setWash({ id: g.id, on, was: g.reachedAt });
       onUpdate(g.id, { reached: on });
-      later(on ? 1080 : 820, () => setWash(null));
+      later(on ? 1080 : 820, () => {
+        const from = wide ? now.current.screenPlace(g.id) : null;
+        fly.current = from && { id: g.id, from };
+        if (!on) {
+          setFrontKey(g.id);
+          // It flies up into the arc: the arc comes into view, if the page was scrolled down to the goals reached.
+          const host = scroller.current;
+          if (from && host && host.scrollTop > 0) host.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+        }
+        setWash(null);
+      });
     };
     if (sheet) close(true, run);
     else run();
   };
-  /** Deleted: the sheet folds back, the card drops out, the deck closes up behind it. */
+  /** Deleted: the sheet folds back, the card drops out, its row closes up behind it. */
   const drop = (g: Goal) => {
     const run = () => {
-      const i = items.findIndex((it) => it.key === g.id);
-      setLeaving({ goal: g, x: spread(n, Math.max(0, i)).x });
+      const { items: list, placeOf: arcAt, shelfPlace: shelfAt_ } = now.current;
+      const i = list.findIndex((it) => it.key === g.id);
+      const place = i >= 0 ? arcAt(i, 1) : shelfAt_(g.id);
+      if (place) setLeaving({ goal: g, place, mini: i < 0 });
       onRemove(g.id);
-      setFront((f) => Math.max(0, Math.min(f < 0 ? at : f, n - 2)));
       later(360, () => setLeaving(null));
     };
     if (sheet) close(false, run);
@@ -369,31 +575,95 @@ export function GoalsView({
   };
   const bring = (i: number) => {
     if (sheet || busy.current || i === at || i < 0 || i >= n) return;
-    setFront(i);
+    setFrontKey(items[i].key);
+    // Whoever goes by keyboard: the focus goes with the card in front, so Enter opens the goal that is in front.
+    const f = document.activeElement;
+    if (f instanceof HTMLElement && f.matches(".gl-deck .gl-hit")) cardEls.current.get(items[i].key)?.querySelector<HTMLElement>(".gl-hit")?.focus({ preventScroll: true });
   };
 
   // The card of the goal on the sheet is the one in front (a new goal's card too, once it exists).
   useEffect(() => {
-    if (!heldKey) return;
-    const i = items.findIndex((it) => it.key === heldKey);
-    if (i >= 0 && i !== at) setFront(i);
+    if (!heldKey || items[at]?.key === heldKey || !items.some((it) => it.key === heldKey)) return;
+    setFrontKey(heldKey);
   });
-  // Asked for from Tasks: that goal comes to the front (an earlier reached one comes back into the deck for it).
+  // Asked for from Tasks: that goal comes to the front; a reached one, under the arc, comes into view.
   useEffect(() => {
-    if (!focus || !ready) return;
-    const i = items.findIndex((it) => it.key === focus);
-    if (i >= 0) {
-      if (!sheet && !busy.current) setFront(i);
-      onFocused();
-    } else if (goals.some((g) => g.id === focus)) setPinned(focus);
-    else onFocused();
+    if (!focus || !ready || !size.w) return;
+    if (items.some((it) => it.key === focus)) {
+      if (!sheet && !busy.current) setFrontKey(focus);
+    } else if (goals.some((g) => g.id === focus)) {
+      // One that isn't in view under the arc: every goal reached comes into view first.
+      if (!onShelf.some((g) => g.id === focus)) return setAllReached(true);
+      const el = document.getElementById(`gl-r-${focus}`);
+      el?.scrollIntoView({ block: "center", inline: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+      el?.querySelector<HTMLElement>(".gl-hit")?.focus({ preventScroll: true });
+    }
+    onFocused();
+  });
+
+  // The goals reached glide when one comes or goes; a card that changes rows flies from where it was.
+  const sig = `${onShelf.map((g) => g.id).join()}|${size.w}|${shelfTop}|${wide}`;
+  useLayoutEffect(() => {
+    const f = fly.current;
+    if (sig === shelfSig.current && !f) return;
+    shelfSig.current = sig;
+    fly.current = null;
+    const st = stage.current;
+    if (!st) return;
+    const base = st.getBoundingClientRect();
+    const go = !reducedMotion();
+    const m = go ? cardMotion() : null;
+    const next = new Map<string, { x: number; y: number }>();
+    for (const [id, el] of shelfEls.current) {
+      const r = el.getBoundingClientRect();
+      const c = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      next.set(id, { x: c.x - base.left, y: c.y - base.top });
+      if (!m) continue;
+      if (f?.id === id) {
+        // Reached: from its place in the arc, turned and full size, down to its place in the row.
+        const card = el.firstElementChild as HTMLElement | null;
+        if (card) card.style.animation = "none";
+        el.style.zIndex = "600";
+        const k = f.from.s / (r.width / CARD_W);
+        const a = el.animate(
+          [{ transform: `translate(${px(f.from.x - c.x)}, ${px(f.from.y - c.y)}) rotate(${f.from.r}deg) scale(${k})` }, { transform: "translate(0px, 0px) rotate(0deg) scale(1)" }],
+          { duration: m.fly, easing: m.turn },
+        );
+        a.onfinish = a.oncancel = () => (el.style.zIndex = "");
+        continue;
+      }
+      const was = shelfAt.current.get(id);
+      const dx = was ? was.x - (c.x - base.left) : 0;
+      const dy = was ? was.y - (c.y - base.top) : 0;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) el.animate([{ transform: `translate(${px(dx)}, ${px(dy)})` }, { transform: "translate(0px, 0px)" }], { duration: m.place, easing: m.out });
+    }
+    shelfAt.current = next;
+    // Opened again: from its card in the row up into its place in the arc.
+    const el = f && m ? cardEls.current.get(f.id) : null;
+    const deck = deckEl.current;
+    const i = f ? items.findIndex((it) => it.key === f.id) : -1;
+    if (f && m && el && deck && i >= 0) {
+      const d = deck.getBoundingClientRect();
+      const to = placeOf(i);
+      el.style.animation = "none";
+      el.animate([{ transform: placed({ ...f.from, x: f.from.x - d.left, y: f.from.y - d.top }, to) }, { transform: placed(to, to) }], { duration: m.fly, easing: m.turn });
+    }
+  });
+  // The cards dealt with the arc fade in with it, as one picture (one by one, the ones beneath would show through); a
+  // card that comes later fades in on its own.
+  const dealt = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const deck = deckEl.current;
+    if (!deck || dealt.current === deck) return;
+    dealt.current = deck;
+    for (const el of cardEls.current.values()) for (const a of el.getAnimations()) a.finish();
   });
 
   // ── Keys ───────────────────────────────────────────────────────────────────────
   const live = useRef({ open, close, save, unfoldD, unfoldR, foldD, bring, setFoot });
   live.current = { open, close, save, unfoldD, unfoldR, foldD, bring, setFoot };
-  const state = useRef({ sheet, at, n, items, foot, wide, emptyKey });
-  state.current = { sheet, at, n, items, foot, wide, emptyKey };
+  const state = useRef({ sheet, at, slots, items, foot, wide, emptyKey });
+  state.current = { sheet, at, slots, items, foot, wide, emptyKey };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // A menu or a popover (the calendar, the sheet's menu) handles its own keys.
@@ -427,8 +697,10 @@ export function GoalsView({
       if (typing || !plain) return;
       // A focused button answers Enter and Space itself.
       const onButton = e.target instanceof HTMLElement && !!e.target.closest("button, a");
-      if (e.key === "ArrowRight" && s.at < s.n - 1) do_.bring(s.at + 1);
-      else if (e.key === "ArrowLeft" && s.at > 0) do_.bring(s.at - 1);
+      // The arrows go along the arc, as the cards lie.
+      const beside = (dir: number) => s.slots.indexOf(s.slots[s.at] + dir);
+      if (e.key === "ArrowRight" && beside(1) >= 0) do_.bring(beside(1));
+      else if (e.key === "ArrowLeft" && beside(-1) >= 0) do_.bring(beside(-1));
       else if (e.key === "ArrowDown" && s.items[s.at]?.goal) do_.open("d");
       else if ((e.key === "Enter" || e.key === " ") && !onButton) do_.open("r");
       else if (e.key.toLowerCase() === "n" && s.emptyKey) do_.open("r", s.items.findIndex((it) => it.key === s.emptyKey));
@@ -463,33 +735,44 @@ export function GoalsView({
     return { id: g?.id ?? NEW, title: g?.title ?? "", description: g?.description ?? "", due: { due: g?.due ?? null, dueKind: g?.dueKind ?? null }, ai: ai && !!g?.ai, reachedAt: g?.reachedAt ?? null, weeks: p.weeks, inWeeks: p.inWeeks, todayKey, won, empty: !g };
   };
   const hint = !goals.length && <p className="mx-auto max-w-[340px] text-center text-footnote text-balance text-ink-3">{tr("As many goals as you need. Each one moves by small steps you tick off in Tasks.")}</p>;
-  const olderLink = earlier.length > 0 && (
-    <button
-      type="button"
-      onClick={(e) => {
-        const el = e.currentTarget;
-        setOlder((o) => (o ? null : { rect: el.getBoundingClientRect(), trigger: el }));
-      }}
-      aria-haspopup="menu"
-      aria-expanded={!!older}
-      className="tap relative mx-auto flex items-center gap-1 text-caption font-medium text-ink-2 transition-colors duration-(--duration-fast) hover:text-ink"
-    >
-      {trn(earlier.length, "{n} more reached", "{n} more reached")}
-      <ChevronDown size={12} />
-    </button>
+  const shelfHead = (more?: ReactNode) => (
+    <div className="gl-shelf-head">
+      <h2 className="text-callout font-semibold text-ink">
+        {tr("Reached|goals")}
+        <span className="tabular ml-1.5 font-normal text-ink-3">{num(reached.length)}</span>
+      </h2>
+      {more}
+    </div>
   );
-  const olderMenu = older && (
-    <Menu
-      anchor={older.rect}
-      trigger={older.trigger}
-      label={tr("Reached")}
-      className="max-w-[280px] min-w-[200px]"
-      onClose={() => setOlder(null)}
-      entries={[...earlier].reverse().map((g) => ({ label: g.title.length > 34 ? `${g.title.slice(0, 33)}…` : g.title, onSelect: () => setPinned(g.id) }))}
-    />
-  );
+  /** A reached goal's card, smaller, in the row under the arc. */
+  const shelved = (g: Goal, scale: number, onOpen: (to: "r" | "d") => void) => {
+    const it = { key: g.id, goal: g };
+    const f = faceOf(it);
+    return (
+      <div
+        key={g.id}
+        id={`gl-r-${g.id}`}
+        ref={(el) => {
+          if (el && wide) shelfEls.current.set(g.id, el);
+          else shelfEls.current.delete(g.id);
+        }}
+        className="gl-slot gl-shelved"
+        style={{ width: CARD_W * scale, height: CARD_H * scale }}
+      >
+        <div className={`gl-card gl-mini${f.won ? " gl-won" : ""}${g.id === heldKey ? " hold" : ""}`} style={{ transform: `scale(${scale})` }}>
+          <Face {...f} onWeeks={() => onOpen("d")} weeksLabel={tr("What was done")} weeksOpen={false} />
+          <button type="button" className="gl-hit" aria-label={openTitle(g)} onClick={() => onOpen("r")} />
+          {wash?.id === g.id && (
+            <Wash on={wash.on}>
+              <Face {...faceOf(it, { won: true })} reachedAt={g.reachedAt ?? wash.was ?? new Date().toISOString()} />
+            </Wash>
+          )}
+        </div>
+      </div>
+    );
+  };
 
-  // ── Phones: the cards side by side; a goal opens as a page ─────────────────────
+  // ── Phones: the cards side by side, a row for each; a goal opens as a page ─────
   if (!wide) {
     const k = size.w ? Math.min(1, (size.w - 56) / CARD_W) : 1;
     const side = Math.max(16, Math.round((size.w - CARD_W * k) / 2));
@@ -521,11 +804,13 @@ export function GoalsView({
             })}
           </Rail>
         )}
-        <div className="flex flex-col gap-3 px-6">
-          {hint}
-          {olderLink}
-        </div>
-        {olderMenu}
+        {hint && <div className="px-6">{hint}</div>}
+        {shelfOn && size.w > 0 && (
+          <section className="gl-shelf phone" aria-label={tr("Reached|goals")}>
+            {shelfHead()}
+            <div className="gl-rail gl-shelf-rail">{reached.map((g) => shelved(g, SHELF_PHONE, (to) => openPage({ key: g.id, goal: g }, to === "d" ? "done" : undefined)))}</div>
+          </section>
+        )}
         {page && (
           <PhonePage
             title={pageGoal ? tr("Goal") : tr("New goal")}
@@ -613,24 +898,29 @@ export function GoalsView({
     );
   }
 
-  // ── Computers: the deck and the sheet ──────────────────────────────────────────
-  const fit = sheet ? fitOf(sheet.R, sheet.D) : null;
+  // ── Computers: the arc, the goals reached under it, and the sheet ──────────────
+  const fit = sheet ? fitOf(sheet.R, sheet.D, sheet.view) : null;
   const heldAt = heldKey ? Math.max(0, items.findIndex((it) => it.key === heldKey)) : 0;
+  const home = sheet?.home === "shelf" ? sheet.lie : placeOf(heldAt, 1);
   const transform = !sheet
     ? undefined
     : sheet.phase === "lie"
-      ? `translate(${sheet.lieX.toFixed(2)}px, 0px) scale(${sheet.lieS})`
+      ? placed(sheet.lie)
       : sheet.phase === "open" && fit
-        ? `translate(${fit.x}px, ${fit.y}px) scale(${fit.s})`
-        : `translate(${spread(n, heldAt).x}px, 0px)`;
-  const minHeight = Math.max(size.h, deckTop + CARD_H + 56, sheet?.phase === "open" && fit ? fit.need : 0, sheet?.phase === "back" ? sheet.need : 0);
+        ? placed({ x: fit.x + (CARD_W / 2) * fit.s, y: fit.y + (CARD_H / 2) * fit.s, r: 0, s: fit.s })
+        : placed(home);
+  const minHeight = Math.max(size.h, deckTop + arcH + 56, sheet?.phase === "open" && fit ? fit.need : 0, sheet?.phase === "back" ? sheet.need : 0);
   const patch = (c: Partial<GoalDraft>) => setDraft((d) => ({ ...d, ...c }));
   const coverWon = !!sheetGoal?.reachedAt && wash?.id !== sheetGoal.id;
+  const lowest = Math.min(...slots);
+  const away = sheet?.home === "shelf" && sheet.phase !== "back";
+  // Lying on (or folding back to) a reached goal's card: its small words are the card's size, and grow as it opens.
+  const mini = sheet?.home === "shelf" && sheet.phase !== "open";
 
   return (
     <div
       ref={stage}
-      className={`gl${sheet?.phase === "open" || sheet?.phase === "lie" ? " gl-open" : ""}${sheet?.phase === "back" ? " gl-closing" : ""}`}
+      className={`gl${sheet?.phase === "open" || sheet?.phase === "lie" ? " gl-open" : ""}${sheet?.phase === "back" ? " gl-closing" : ""}${away ? " gl-away" : ""}`}
       style={{ minHeight: size.h ? minHeight : "100%", "--gl-top": `${deckTop}px` } as CSSProperties}
       onClick={(e) => {
         // A click beside the open sheet folds it back, unless something was written and not saved. (A click in a menu
@@ -641,37 +931,43 @@ export function GoalsView({
       }}
     >
       {size.w > 0 && (
-        <div className="gl-deck">
-          {items.map((it, i) => {
-            const off = i - at;
-            const p = spread(n, i);
-            const f = faceOf(it);
-            return (
-              <div
-                key={it.key}
-                ref={(el) => {
-                  if (el) cardEls.current.set(it.key, el);
-                  else cardEls.current.delete(it.key);
-                }}
-                inert={!!sheet}
-                className={`gl-card${off === 0 ? " front" : off < 0 ? " l" : " r"}${it.key === heldKey ? " hold" : ""}${f.won ? " gl-won" : ""}`}
-                style={{
-                  transform: off === 0 ? `translate(${p.x}px, 0px) rotate(0deg) scale(1)` : `translate(${p.x}px, ${p.y}px) rotate(${p.r}deg) scale(0.9)`,
-                  zIndex: off === 0 ? 50 : 40 - Math.abs(off) * 2 - (off > 0 ? 1 : 0),
-                }}
-              >
-                <Face {...f} onWeeks={it.goal ? () => (off === 0 ? open("d") : bring(i)) : undefined} weeksLabel={tr("What was done")} weeksOpen={false} />
-                <button type="button" className="gl-hit" aria-label={openTitle(it.goal)} onClick={() => (off === 0 ? open("r") : bring(i))} />
-                {it.goal && wash?.id === it.goal.id && (
-                  <Wash on={wash.on}>
-                    <Face {...faceOf(it, { won: true })} reachedAt={it.goal.reachedAt ?? new Date().toISOString()} />
-                  </Wash>
-                )}
-              </div>
-            );
-          })}
+        <div ref={deckEl} className="gl-deck">
+          <div className="gl-fan">
+            {items.map((it, i) => {
+              const off = slots[i] - slots[at];
+              const p = placeOf(i);
+              const f = faceOf(it);
+              return (
+                <div
+                  key={it.key}
+                  ref={(el) => {
+                    if (el) cardEls.current.set(it.key, el);
+                    else cardEls.current.delete(it.key);
+                  }}
+                  inert={!!sheet}
+                  className={`gl-card${off === 0 ? " front" : off < 0 ? " l" : " r"}${it.key === heldKey ? " hold" : ""}${f.won ? " gl-won" : ""}`}
+                  // Each card lies on the one to its left, as cards held in a hand do: every one shows its left side, where
+                  // its words begin. The one in front lies on all of them.
+                  style={{ transformOrigin: `${px(p.x)} ${px(p.y)}`, transform: placed(p, p), zIndex: off === 0 ? 500 : 10 + slots[i] - lowest }}
+                >
+                  <Face {...f} onWeeks={it.goal ? () => (off === 0 ? open("d") : bring(i)) : undefined} weeksLabel={tr("What was done")} weeksOpen={false} />
+                  <button type="button" className="gl-hit" aria-label={openTitle(it.goal)} onClick={() => (off === 0 ? open("r") : bring(i))} />
+                  {it.goal && wash?.id === it.goal.id && (
+                    <Wash on={wash.on}>
+                      <Face {...faceOf(it, { won: true })} reachedAt={it.goal.reachedAt ?? new Date().toISOString()} />
+                    </Wash>
+                  )}
+                </div>
+              );
+            })}
+          </div>
           {leaving && (
-            <div key={leaving.goal.id} aria-hidden="true" className={`gl-card front leaving${leaving.goal.reachedAt ? " gl-won" : ""}`} style={{ transform: `translate(${leaving.x}px, 0px) rotate(0deg) scale(1)`, zIndex: 60 }}>
+            <div
+              key={leaving.goal.id}
+              aria-hidden="true"
+              className={`gl-card front leaving${leaving.goal.reachedAt ? " gl-won" : ""}${leaving.mini ? " gl-mini" : ""}`}
+              style={{ transformOrigin: `${px(leaving.place.x)} ${px(leaving.place.y)}`, transform: placed(leaving.place, leaving.place), zIndex: 600 }}
+            >
               <Face {...faceOf({ key: leaving.goal.id, goal: leaving.goal })} />
             </div>
           )}
@@ -684,7 +980,7 @@ export function GoalsView({
             data-floating={sheet?.phase === "open" ? "" : undefined}
             className={`gl-sheet${sheet ? " live" : ""}${sheet?.phase === "open" ? " open move" : ""}${sheet?.phase === "back" ? ` back${sheet.late ? " late" : ""}` : ""}${sheet?.R ? " R" : ""}${sheet?.D ? " D" : ""}${
               sheet && !sheet.key ? " nog" : ""
-            }${sheet?.still ? " still" : ""}`}
+            }${sheet?.still ? " still" : ""}${mini ? " mini" : ""}`}
             style={{ transform, perspectiveOrigin: sheet?.persp, "--gl-rdelay": sheet?.late ? "120ms" : undefined } as CSSProperties}
           >
             <div className="gl-tw tc" />
@@ -772,13 +1068,27 @@ export function GoalsView({
           </div>
         </div>
       )}
-      {(hint || olderLink) && !sheet && (
-        <div className="absolute inset-x-6 flex animate-rise flex-col gap-3" style={{ top: deckTop + CARD_H + 44 }}>
+      {hint && !sheet && (
+        <div className="absolute inset-x-6 animate-rise" style={{ top: deckTop + arcH + 36 }}>
           {hint}
-          {olderLink}
         </div>
       )}
-      {olderMenu}
+      {shelfOn && size.w > 0 && (
+        <section className="gl-shelf" aria-label={tr("Reached|goals")} inert={!!sheet} style={{ paddingTop: shelfTop }}>
+          <div className="gl-shelf-in" style={{ width: cols * CARD_W * SHELF + (cols - 1) * SHELF_GAP }}>
+            {shelfHead(
+              reached.length > cols && (
+                <Button variant="plain" size="sm" className="-mr-2.5" aria-expanded={allReached} onClick={() => setAllReached((a) => !a)}>
+                  {allReached ? tr("Show less") : tr("Show {n} more", { n: num(reached.length - cols) })}
+                </Button>
+              ),
+            )}
+            <div className="gl-shelf-row" style={{ gridTemplateColumns: `repeat(${cols}, ${CARD_W * SHELF}px)`, gap: `32px ${SHELF_GAP}px` }}>
+              {onShelf.map((g) => shelved(g, SHELF, (to) => openShelf(g, to)))}
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
@@ -798,14 +1108,14 @@ function Wash({ on, children }: { on: boolean; children: ReactNode }) {
   );
 }
 
-/** Phones: the cards in a row that snaps, one to a screen, starting on the middle one. */
+/** Phones: the cards in a row that snaps, one to a screen, starting on the first (the most pressing goal). */
 function Rail({ side, start, count, children }: { side: number; start: number; count: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     const slot = el?.children[start] as HTMLElement | undefined;
     if (el && slot) el.scrollLeft = slot.offsetLeft - (el.clientWidth - slot.offsetWidth) / 2;
-    // Only when the deck is first laid out (or a card comes or goes), not on every draw.
+    // Only when the row is first laid out (or a card comes or goes), not on every draw.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count]);
   return (
