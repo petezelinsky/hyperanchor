@@ -336,6 +336,15 @@ export const SidebarIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Settings of a page: two sliders, each with its knob. */
+export const SlidersIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2.5 5h4.75M11.25 5h2.25M2.5 11h2.25M8.75 11h4.75" />
+    <circle cx="9.25" cy="5" r="1.75" />
+    <circle cx="6.75" cy="11" r="1.75" />
+  </Svg>
+);
+
 /** Open in full: an arrow up and to the right. */
 export const OpenIcon = (p: IconProps) => (
   <Svg {...p}>

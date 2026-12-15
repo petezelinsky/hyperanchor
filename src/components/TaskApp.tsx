@@ -8,6 +8,9 @@ import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, SplitPart, Task, TaskDr
 import { offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/parts";
 import { minutesToSize } from "@/lib/sizes";
 import { initLang, m, num, tr, trn } from "@/lib/i18n";
+import { AgentSheet } from "./agent/AgentSheet";
+import { AgentBarActions, AgentView } from "./agent/AgentView";
+import { useAgent } from "./agent/useAgent";
 import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
@@ -101,15 +104,18 @@ const monthOf = (key: string) => {
   return { y: d.getFullYear(), m: d.getMonth() };
 };
 
-const VIEW_NAMES: View[] = ["day", "week", "month", "goals", "roadmap", "analytics"];
+const VIEW_NAMES: View[] = ["day", "week", "month", "goals", "roadmap", "analytics", "agent"];
 
-/** The view and the date in the address (?view=week&date=2026-11-12). A plain address is Day, today. */
-function fromAddress(): { view: View; date: string | null } {
+/**
+ * The view and the date in the address (?view=week&date=2026-11-12). A plain address is Day, today; so is the Agent
+ * page's where the server has no AI (`agent` false).
+ */
+function fromAddress(agent: boolean): { view: View; date: string | null } {
   const q = new URLSearchParams(window.location.search);
   const view = q.get("view") as View | null;
   const date = q.get("date");
   return {
-    view: view && VIEW_NAMES.includes(view) ? view : "day",
+    view: view && VIEW_NAMES.includes(view) && (agent || view !== "agent") ? view : "day",
     date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) && ymd(parseYmd(date)) === date ? date : null,
   };
 }
@@ -148,7 +154,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
   // Who is signed in; the name changes in Settings → Account.
   const [user, setUser] = useState(signedIn);
   const todayKey = useTodayKey();
-  const [address] = useState(fromAddress);
+  const [address] = useState(() => fromAddress(voice));
   const [view, setView] = useState<View>(address.view);
   const [selected, setSelected] = useState(address.date ?? todayKey);
   const [cal, setCal] = useState(() => monthOf(address.date ?? todayKey));
@@ -342,6 +348,16 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
   });
   // A goal asked for by name (on a task): the Goals page brings its card to the front.
   const [goalFocus, setGoalFocus] = useState<string | null>(null);
+  // The agent (where the server has the AI): it lives with the app, so the first open of the day can start the morning
+  // from any page, and the sidebar shows it at work. Its settings open from its page's bar.
+  const agent = useAgent({ on: voice, todayKey, notify, onTask: (t) => merge([t]), onSpent: askUsage });
+  const [agentSheet, setAgentSheet] = useState<HTMLElement | null>(null);
+  // Its questions still waiting for the person (a task done or moved to another day since no longer asks).
+  const asks = (agent.page?.items ?? []).filter((i) => {
+    const t = tasks[i.taskId];
+    return i.kind === "ask" && !i.answer && (!t || (!t.done && t.date === todayKey));
+  }).length;
+  const agentMark = voice ? { asks, working: agent.working } : undefined;
 
   // ── Undo ────────────────────────────────────────────────────────────────────
   // The last 20 actions can be taken back: ⌘Z / Ctrl Z takes back the latest, a toast's Undo its own.
@@ -366,6 +382,8 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
     if (view === "analytics") return analyticsRange(stats.period, stats.offset, todayKey);
     // The Roadmap: the way behind (a year of done work) and the way ahead (a year of what's planned).
     if (view === "roadmap") return roadmapRange(todayKey);
+    // The agent works on today.
+    if (view === "agent") return [todayKey, todayKey];
     // Goals count by this week's steps, whichever day was last looked at.
     if (view === "goals") {
       const ws = startOfWeek(parseYmd(todayKey));
@@ -1146,7 +1164,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
       if (l.view === "day" || l.view === "week") selectDate(ymd(addDays(parseYmd(l.selected), dir * (l.view === "day" ? 1 : 7))));
       else if (l.view === "month") setCal(({ y, m }) => monthOf(ymd(new Date(y, m + dir, 1))));
       else if (l.view === "roadmap") roadmapRef.current?.shift(dir < 0 ? -1 : 1);
-      else setStats((s) => ({ ...s, offset: Math.min(0, s.offset + dir) }));
+      else if (l.view === "analytics") setStats((s) => ({ ...s, offset: Math.min(0, s.offset + dir) }));
     };
     const onKey = (e: KeyboardEvent) => {
       // ⌘K / Ctrl K searches from anywhere, even mid-typing.
@@ -1250,12 +1268,12 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
     if (isPlanner(view) && date !== todayKey) q.set("date", date);
     const search = q.toString() ? `?${q}` : "";
     if (search === window.location.search) return;
-    if (fromAddress().view !== view) window.history.pushState(null, "", search || window.location.pathname);
+    if (fromAddress(voice).view !== view) window.history.pushState(null, "", search || window.location.pathname);
     else window.history.replaceState(null, "", search || window.location.pathname);
-  }, [view, selected, cal, todayKey]);
+  }, [view, selected, cal, todayKey, voice]);
   useEffect(() => {
     const back = () => {
-      const { view: v, date } = fromAddress();
+      const { view: v, date } = fromAddress(voice);
       const key = date ?? latest.current.todayKey;
       if (v !== "day" && latest.current.focusOn) setFocus(false);
       setSelected(key);
@@ -1266,7 +1284,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
     };
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
-  }, [setFocus]);
+  }, [setFocus, voice]);
 
   // A new view starts at the top (the sheet scrolls on desktop, the page on phones).
   useEffect(() => {
@@ -1352,6 +1370,9 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
   } else if (view === "goals") {
     const open = goalStore.goals.filter((g) => !g.reachedAt).length;
     head = { title: tr("Goals"), soft: open ? trn(open, "{n} active", "{n} active") : undefined };
+  } else if (view === "agent") {
+    // The agent's page is today's.
+    head = { title: tr("Agent"), soft: formatLong(now), softShort: formatMedium(now) };
   } else if (view === "roadmap") {
     head = { title: tr("Roadmap"), soft: roadmap.span?.label };
     nav = {
@@ -1456,6 +1477,8 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
   ) : view === "analytics" && voice && (!summaryOpen || onPhone) ? (
     // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
     <SummaryToggle open={summaryOpen} mark={summaryMark} onOpen={() => toggleSummary(true)} />
+  ) : view === "agent" && voice ? (
+    <AgentBarActions agent={agent} onSettings={setAgentSheet} />
   ) : undefined;
   const phone = typeof window !== "undefined" && !window.matchMedia("(min-width: 768px)").matches;
   const monthPicker = (large: boolean) => (
@@ -1484,6 +1507,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
             user={user}
             sync={sync}
             view={view}
+            agent={agentMark}
             onPage={goPage}
             onHide={toggleSidebar}
             onAccount={openAccount}
@@ -1599,6 +1623,9 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
                   onGoals={() => showView("goals")}
                 />
               )}
+              {view === "agent" && voice && (
+                <AgentView agent={agent} tasks={byDate(todayKey)} ready={covers(todayKey, todayKey)} settling={settling} actions={actions} notify={notify} />
+              )}
               {view === "analytics" && (
                 <AnalyticsView
                   period={stats.period}
@@ -1658,6 +1685,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
           anchor={accountMenu}
           phone={phone}
           view={view}
+          agent={agentMark}
           usage={voice ? usage : undefined}
           onPage={goPage}
           onSettings={() => setSheet("general")}
@@ -1680,6 +1708,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
         />
       )}
       {usageOpen && <UsageSheet onClose={() => setUsageOpen(false)} />}
+      {agentSheet && <AgentSheet agent={agent} opener={agentSheet} onClose={() => setAgentSheet(null)} />}
       {searching && <SearchPalette todayKey={todayKey} onOpen={openFound} onClose={() => setSearching(false)} />}
       {speaking && (
         <VoiceScreen

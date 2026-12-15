@@ -81,6 +81,62 @@ export type Obstacle = {
   step: string;
 };
 
+/**
+ * What the agent made for a task (the Agent page), one for each task it went through: a question for the person
+ * ("ask"), a letter, parts for a big task, things to ask on a call ("questions"), a prompt for Claude when the task
+ * needs the web, or nothing it can do ("none": left to the person).
+ */
+export type AgentKind = "ask" | "letter" | "parts" | "questions" | "web" | "none";
+
+/** The result itself: a letter or a web prompt is `text`, a big task's `parts` are as Claude offers them, a call `items`. */
+export type AgentBody = { text?: string; parts?: SplitPart[]; items?: string[] };
+
+export type AgentItem = {
+  taskId: string;
+  kind: AgentKind;
+  /** What the agent asked, when it knew too little: kept with the answer once the task is done. */
+  question: string | null;
+  body: AgentBody;
+  /** The person's answer to the question; while the kind is still "ask", it waits for tokens. */
+  answer: string | null;
+  /** The call's questions already asked, by their words: a line stays ticked while its words stay. */
+  ticks: string[];
+  /** When the web prompt was opened in Claude. */
+  openedAt: string | null;
+  /** How many earlier results Undo can bring back after a change, and Redo after an Undo. */
+  undo: number;
+  redo: number;
+  createdAt: string;
+};
+
+/**
+ * The agent's morning: when it began and finished (null until it has), whether it is going through the tasks right now,
+ * how many tasks it went through and how many it started, and what it took in tokens.
+ */
+export type AgentRun = {
+  day: string;
+  startedAt: string;
+  endedAt: string | null;
+  working: boolean;
+  seen: number;
+  started: number;
+  tokens: number;
+};
+
+/** The Agent page for a day: the settings, the morning, what the agent made for the day's tasks, and today's tokens. */
+export type AgentDay = {
+  /** This server can reach Claude. */
+  ready: boolean;
+  /** It goes through the day every morning. */
+  auto: boolean;
+  /** What the agent should know, read with every task. */
+  notes: string;
+  run: AgentRun | null;
+  items: AgentItem[];
+  left: number;
+  limit: number;
+};
+
 /** A task understood from what was said or typed: shown for review, and saved only when the person adds it. */
 export type TaskDraft = Pick<Task, "title" | "description" | "date">;
 

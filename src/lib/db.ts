@@ -164,6 +164,43 @@ begin
     alter table ai_usage add column if not exists looked integer not null default 0;
     alter table ai_usage add column if not exists looked_tokens bigint not null default 0;
   end if;
+  -- The agent: its settings, its mornings and what it made for each task (see db/schema.sql).
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'users' and column_name = 'agent_notes') then
+    alter table users add column if not exists agent_auto boolean not null default false;
+    alter table users add column if not exists agent_notes text not null default '' check (char_length(agent_notes) <= 300);
+  end if;
+  if to_regclass('agent_runs') is null then
+    create table if not exists agent_runs (
+      user_id    text not null,
+      day        date not null,
+      started_at timestamptz not null default now(),
+      working_at timestamptz,
+      ended_at   timestamptz,
+      seen       integer not null default 0,
+      started    integer not null default 0,
+      tokens     integer not null default 0,
+      primary key (user_id, day)
+    );
+    alter table agent_runs enable row level security;
+  end if;
+  if to_regclass('agent_items') is null then
+    create table if not exists agent_items (
+      task_id    uuid primary key references tasks (id) on delete cascade,
+      user_id    text not null,
+      kind       text not null check (kind in ('ask', 'letter', 'parts', 'questions', 'web', 'none')),
+      question   text check (char_length(question) <= 300),
+      body       jsonb not null default '{}',
+      versions   jsonb not null default '[]',
+      redo       jsonb not null default '[]',
+      answer     text check (char_length(answer) <= 500),
+      ticks      jsonb not null default '[]',
+      opened_at  timestamptz,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+    create index if not exists agent_items_user_idx on agent_items (user_id);
+    alter table agent_items enable row level security;
+  end if;
   -- Apps connected through the connector (OAuth): see db/schema.sql.
   if to_regclass('oauth_refresh') is null then
     create table if not exists oauth_clients (
