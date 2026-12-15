@@ -181,10 +181,3 @@ export function shortRange(start: Date, end: Date, thisYear: number) {
 
 /** A clock time the way the language writes it: "9:41 AM" / "9:41". */
 export const formatTime = (d: Date) => d.toLocaleTimeString(W.tag, { hour: "numeric", minute: "2-digit" });
-
-/** Time for today ("9:41 AM"), otherwise a short date ("Oct 21"), for timestamps like createdAt. */
-export function formatStamp(iso: string, todayKey: string) {
-  const d = new Date(iso);
-  if (ymd(d) === todayKey) return formatTime(d);
-  return formatShort(d);
-}
