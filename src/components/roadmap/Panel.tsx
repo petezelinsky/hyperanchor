@@ -7,6 +7,7 @@
 import { useEffect, useRef } from "react";
 import { tr, trn } from "@/lib/i18n";
 import type { Obstacle } from "@/lib/types";
+import { CheckIcon, ChevronLeft, ChevronRight, SparkIcon, XIcon } from "../icons";
 import { SizeTag } from "../SizeTag";
 import type { Bar, PanelWords, Row } from "./panel";
 import type { Plan } from "./usePlans";
@@ -69,27 +70,11 @@ function Strip({ strip, sheet }: { strip: NonNullable<PanelWords["strip"]>; shee
   );
 }
 
-const Check = () => (
-  <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="m4.6 8.2 2.2 2.2 4.6-4.8" />
-  </svg>
-);
-const Spark = () => (
-  <svg width="16" height="16" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
-    <path d="M9 3.25c.45 3.7 1.8 5.05 5.5 5.5-3.7.45-5.05 1.8-5.5 5.5-.45-3.7-1.8-5.05-5.5-5.5 3.7-.45 5.05-1.8 5.5-5.5Z" />
-  </svg>
-);
-const Icon = ({ d }: { d: string }) => (
-  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d={d} />
-  </svg>
-);
-
 function TaskRow({ r, idea = false, on }: { r: Extract<Row, { kind: "task" }>; idea?: boolean; on: boolean }) {
   return (
     <li className="rm-li" data-kind={idea ? "idea" : "task"} data-done={r.done} data-on={on} data-row={r.key}>
       <span className="rm-is" role="img" aria-label={idea ? tr("Suggested") : r.done ? tr("Done") : tr("Planned")}>
-        <i>{r.done && <Check />}</i>
+        <i>{r.done && <CheckIcon size={9} />}</i>
       </span>
       <span className="rm-li-main">
         <span className="rm-li-t">{r.t}</span>
@@ -143,21 +128,19 @@ export function Panel(p: PanelProps) {
       <div className="rm-dr-top">
         <p className="rm-dr-over">{w.over}</p>
         {sheet ? (
-          <button type="button" className="rm-x" aria-label={tr("Close")} onClick={p.onClose}>
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-              <path d="m4 4 8 8M12 4l-8 8" />
-            </svg>
+          <button type="button" className="rm-x tap relative" aria-label={tr("Close")} onClick={p.onClose}>
+            <XIcon size={14} />
           </button>
         ) : (
           <div className="rm-dr-nav">
-            <button type="button" className="rm-ib" aria-label={w.prev} data-tip={w.prev} disabled={p.prevOff} onClick={p.onPrev}>
-              <Icon d="m9.75 3.5-4.5 4.5 4.5 4.5" />
+            <button type="button" className="rm-ib tap relative" aria-label={w.prev} data-tip={w.prev} disabled={p.prevOff} onClick={p.onPrev}>
+              <ChevronLeft size={16} />
             </button>
-            <button type="button" className="rm-ib" aria-label={w.next} data-tip={w.next} disabled={p.nextOff} onClick={p.onNext}>
-              <Icon d="m6.25 3.5 4.5 4.5-4.5 4.5" />
+            <button type="button" className="rm-ib tap relative" aria-label={w.next} data-tip={w.next} disabled={p.nextOff} onClick={p.onNext}>
+              <ChevronRight size={16} />
             </button>
-            <button type="button" className="rm-ib" aria-label={tr("Close")} data-tip={`${tr("Close")} (Esc)`} onClick={p.onClose}>
-              <Icon d="m4 4 8 8M12 4l-8 8" />
+            <button type="button" className="rm-ib tap relative" aria-label={tr("Close")} data-tip={`${tr("Close")} (Esc)`} onClick={p.onClose}>
+              <XIcon size={14} />
             </button>
           </div>
         )}
@@ -207,14 +190,14 @@ export function Panel(p: PanelProps) {
                 <p className="rm-gp-s">{gap.sub}</p>
                 {plan?.phase === "think" ? (
                   <p className="rm-think" role="status">
-                    <Spark />
+                    <SparkIcon size={14} />
                     {tr("Looking at your weeks…")}
                   </p>
                 ) : (
                   p.ai &&
                   !offer && (
-                    <button type="button" className="rm-plan" onClick={p.onPlan}>
-                      <Spark />
+                    <button type="button" className="rm-plan tap relative" onClick={p.onPlan}>
+                      <SparkIcon size={14} />
                       {plan?.phase === "error" ? tr("Try again") : tr("Plan next steps")}
                     </button>
                   )
@@ -225,10 +208,10 @@ export function Panel(p: PanelProps) {
           {offer?.map((r) => <TaskRow key={r.key} r={r} idea on={p.row === r.key} />)}
           {offer && (
             <li className="rm-li" data-kind="acts">
-              <button type="button" className="rm-plan" onClick={p.onTake}>
+              <button type="button" className="rm-plan tap relative" onClick={p.onTake}>
                 {trn(offer.length, "Add {n} step", "Add {n} steps")}
               </button>
-              <button type="button" className="rm-plan" data-ghost="true" onClick={p.onSkip}>
+              <button type="button" className="rm-plan tap relative" data-ghost="true" onClick={p.onSkip}>
                 {tr("Not now")}
               </button>
             </li>
@@ -259,14 +242,14 @@ export function Panel(p: PanelProps) {
                         {r.fix || r.h.o.step}
                       </p>
                       {!r.fix && (
-                        <button type="button" className="rm-plan" data-ghost="true" onClick={() => p.onFix(r.h)}>
+                        <button type="button" className="rm-plan tap relative" data-ghost="true" onClick={() => p.onFix(r.h)}>
                           {tr("Add step")}
                         </button>
                       )}
                     </div>
                   )}
                   {!r.fix && (
-                    <button type="button" className="rm-not" onClick={() => p.onRemove(r.h.o)}>
+                    <button type="button" className="rm-not tap relative" onClick={() => p.onRemove(r.h.o)}>
                       {tr("Not an obstacle")}
                     </button>
                   )}

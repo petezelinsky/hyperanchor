@@ -146,6 +146,14 @@ export const ReturnIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** What comes after the next: an arrow that goes down, then turns on, as a navigator shows the turn after this one. */
+export const TurnIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3.5 2.75V7.5a2.75 2.75 0 0 0 2.75 2.75h6.25" />
+    <path d="m9.5 7.25 3 3-3 3" />
+  </Svg>
+);
+
 export const TrashIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M2.8 4.3h10.4M6.4 4.3V3a1 1 0 0 1 1-1h1.2a1 1 0 0 1 1 1v1.3M4.2 4.3l.6 8.6a1.3 1.3 0 0 0 1.3 1.2h3.8a1.3 1.3 0 0 0 1.3-1.2l.6-8.6" />

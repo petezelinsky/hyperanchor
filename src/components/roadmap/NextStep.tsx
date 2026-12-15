@@ -7,6 +7,7 @@
  */
 import { tr } from "@/lib/i18n";
 import type { Task } from "@/lib/types";
+import { ArrowRightIcon, CheckIcon, TurnIcon } from "../icons";
 import { relDay } from "./words";
 import type { World } from "./world";
 
@@ -36,17 +37,12 @@ export function NextStep({
         {task ? (
           <button type="button" className="rm-do" aria-label={tr("Mark “{title}” as done", { title })} onClick={() => onTick(task)}>
             <span className="rm-box">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="m4.6 8.2 2.2 2.2 4.6-4.8" />
-              </svg>
+              <CheckIcon size={11} />
             </span>
           </button>
         ) : (
           <span className="rm-wait" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 8h9.5" />
-              <path d="m8.5 4 4 4-4 4" />
-            </svg>
+            <ArrowRightIcon size={18} />
           </span>
         )}
         <button type="button" className="rm-go" onClick={onOpen}>
@@ -63,10 +59,7 @@ export function NextStep({
       </div>
       {then && (
         <div className="rm-then">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M3.2 2.4v4.3a2.3 2.3 0 0 0 2.3 2.3h5.9" />
-            <path d="m8.9 6.4 2.6 2.6-2.6 2.6" />
-          </svg>
+          <TurnIcon size={14} />
           <b>{tr("Then")}</b>
           <span>{then.step.title || tr("Untitled")}</span>
           <em>{relDay(then.step.n, W.NOW)}</em>

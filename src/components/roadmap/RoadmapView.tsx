@@ -26,9 +26,10 @@ export type RoadmapScale = Scale;
 /** What the map shows now, for the bar: its span in words ("Aug 2026 – Jul 2027"), and whether it can go further back or on. */
 export type RoadmapSpan = { label: string; start: boolean; end: boolean };
 
-/** What the bar asks of the map: its arrows move it most of a screen; Today brings today back into view; a scale
- *  picked again (the one already on) brings back its view, after the map was moved or zoomed away from it. */
-export type RoadmapHandle = { shift: (dir: -1 | 1) => void; today: () => void; zoom: (scale: RoadmapScale) => void };
+/** What the page asks of the map: the bar's arrows move it most of a screen; Today brings today back into view; a
+ *  scale picked again (the one already on) brings back its view, after the map was moved or zoomed away from it; Esc,
+ *  wherever the keyboard is, closes the goal or week open (the map and the panel answer it themselves first). */
+export type RoadmapHandle = { shift: (dir: -1 | 1) => void; today: () => void; zoom: (scale: RoadmapScale) => void; close: () => void };
 
 /** A step put into Tasks from the map: one of Claude's for where a goal's plan runs out, or the way round an obstacle. */
 export type MapStep = { goalId: string; title: string; date: string; minutes?: number };
@@ -212,22 +213,10 @@ export function RoadmapView({ ref, tasks, goals, obstacles, todayKey, ready, ai,
         told.current = s;
         engine.current?.setScale(s);
       },
+      close,
     }),
-    [],
+    [close],
   );
-
-  // Escape closes what is open, wherever the keyboard is (the map and the panel handle it themselves first).
-  const isOpen = !!sel;
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("[data-floating]")) return;
-      e.preventDefault();
-      close();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, close]);
 
   const plan = sel?.kind === "goal" ? plans.plans.get(sel.id) : undefined;
   const words = sel ? panelOf(world, sel, todayKey, plan) : null;
