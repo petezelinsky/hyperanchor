@@ -392,6 +392,8 @@ export const pl: Dict = {
   "Listening": "Słucham",
   "Writing it down…": "Zapisuję…",
   "Sorting into tasks…": "Porządkuję w zadania…",
+  "Listening…": "Słucham…",
+  "Finding tasks…": "Szukam zadań…",
   "Say what you’re going to do, and when.": "Powiedz, co zamierzasz zrobić i kiedy.",
   "“Call the bank tomorrow morning, book the dentist on Friday.”": "„Jutro rano zadzwonić do banku, w piątek umówić dentystę”.",
   "Anything else? Speak again, or add what you have.": "Coś jeszcze? Powiedz więcej albo dodaj to, co już jest.",

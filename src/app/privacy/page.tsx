@@ -40,7 +40,7 @@ export default function PrivacyPage() {
             your browser turns your speech into text itself, which may involve the browser maker’s own speech service (for example Google’s
             in Chrome or Apple’s in Safari). The text, or anything you type on that screen, is then sent to our AI provider to be sorted into
             tasks. We do not keep the recording or the text: only the tasks you choose to add are saved. The screen also reads how loud the
-            microphone is, to move the sphere to your voice; that is worked out in your browser and is never sent or kept.
+            microphone is, to move the sphere or the stars to your voice; that is worked out in your browser and is never sent or kept.
           </li>
           <li>
             <Strong>Size guesses.</Strong> Unless you turn them off in Settings, the title of a task you are writing, and the titles of

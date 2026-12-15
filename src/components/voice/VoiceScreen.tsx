@@ -11,12 +11,17 @@ import { AutoTextarea } from "../AutoTextarea";
 import { ChevronDown, PlusIcon, XIcon } from "../icons";
 import { reducedMotion } from "../motion";
 import { MiniMonth } from "../Sidebar";
+import { SKY_BANDS, type SkyMode } from "../sky/engine";
+import { murmur } from "../sky/murmur";
+import { Sky } from "../sky/Sky";
+import { SkyMark } from "../sky/SkyMark";
 import { Button, IconButton, Kbd, Menu, Popover, type MenuEntry } from "../ui";
 import { canListen, Dictation, spokenLanguage, type StopReason } from "./dictation";
+import { land, type Arrival } from "./landing";
 import { canMeter, Meter } from "./meter";
-import { Orb } from "./Orb";
 import { ParticleRing, type RingMode } from "./ParticleRing";
 import { canRecord, Recorder, type Recorded, type RecordStop } from "./recorder";
+import { SpokenWords } from "./SpokenWords";
 
 /** A task understood from what was said; `fresh` until it has come into the sheet once. */
 type Draft = TaskDraft & { key: number; fresh?: boolean };
@@ -57,19 +62,52 @@ function limitMessage(todayKey: string) {
     ? tr("That’s all of today’s AI tokens. Speaking is back tomorrow at {time}.", { time })
     : tr("That’s all of today’s AI tokens. Speaking is back at {time}.", { time });
 }
-/** The least time the sphere spends thinking: about one turn of its wave, so the pause reads as thought, not as a stall. */
+/**
+ * The least time the sphere (or the sky) spends thinking: about one turn of its wave, so the pause reads as thought,
+ * not as a stall.
+ */
 const THINK_MS = 1900;
 
+/** Computers and tablets see the starry sky; phones keep the sphere. */
+const DESK = "(min-width: 768px)";
+/** Beside its tasks the sky is this much smaller (the dots keep their size). */
+const SMALL = 0.54;
+/** While it writes down or finds the tasks, a way out shows after this long (ms). */
+const PATIENCE = 4000;
+/** A voice acted out for the sky, while words come and there's no microphone to read. */
+const acted = new Float32Array(SKY_BANDS);
+/** The computer's buttons at the foot: round, and one size. */
+const PILL = "min-w-[112px] gap-2 rounded-full! px-5";
+const QUIET = `${PILL} bg-surface-3! shadow-none! hover:bg-line-2!`;
+
+/** Whether the window is a computer's (or a tablet's), kept up to date as it changes. */
+function useDesk() {
+  const [desk, setDesk] = useState(() => typeof window !== "undefined" && window.matchMedia(DESK).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(DESK);
+    const on = () => setDesk(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return desk;
+}
+
 /**
- * Speak your tasks: the whole screen, plain. The sphere listens in the middle and moves to every sound. Where the server
- * hears speech itself (`server`), the voice is recorded and written down there once the person stops — in any language,
- * worked out without asking (Settings can name one); elsewhere the browser's own recognition writes the words under the
- * sphere as they come. Once the person stops, the sphere thinks (one smooth wave goes round it, clockwise, and the dots
- * it passes swell) while the words are written down and sorted; then a sheet with the tasks comes up from under the
- * screen and lifts the stage with it: the sphere stays in sight above, smaller, and the sheet never takes more than half
- * the screen (a long list scrolls inside it). Each task can be reworded, moved to another day (any day, from a
- * calendar) or left out. The sheet can be pulled down and brought back. From there it's one step to add them, to speak
- * some more, or to leave.
+ * Speak your tasks: the whole screen, plain. Where the server hears speech itself (`server`), the voice is recorded and
+ * written down there once the person stops — in any language, worked out without asking (Settings can name one);
+ * elsewhere the browser's own recognition writes the words as they come.
+ * On a computer the starry sky listens (../sky): the voice spreads over its stars as clouds of light, and each word comes
+ * into focus under it. Once the person stops, clouds drift through the stars while the words are written down and the
+ * tasks found; when they are, the stars flare, the sky steps up and gets smaller, and the words said become the tasks,
+ * in rows right under it.
+ * On a phone the sphere listens in the middle and moves to every sound. Once the person stops, it thinks (one smooth
+ * wave goes round it, clockwise, and the dots it passes swell) while the words are written down and sorted; then a
+ * sheet with the tasks comes up from under the screen and lifts the stage with it: the sphere stays in sight above,
+ * smaller, and the sheet never takes more than half the screen (a long list scrolls inside it). The sheet can be pulled
+ * down and brought back.
+ * Each task can be reworded, moved to another day (any day, from a calendar) or left out. From there it's one step to
+ * add them, to speak some more, or to leave.
  * Listening ends with Done, after a long silence, or at a minute, counted down over its last seconds; then what was
  * said is written down and sorted by itself. Near the end of the day's AI tokens it runs only as long as what's left can
  * hear and sort, and once they're used up the screen says when speaking is back and offers a task written by hand.
@@ -102,6 +140,7 @@ export function VoiceScreen({
   const record = useMemo(() => server && canRecord(), []);
   const hears = useMemo(() => record || canListen(), []);
   const language = useMemo(() => spokenLanguage(sample), []); // for this opening of the screen
+  const desk = useDesk();
   const [typing, setTyping] = useState(!hears);
   const [phase, setPhase] = useState<Phase>(hears ? "listening" : "idle");
   const [said, setSaid] = useState("");
@@ -127,7 +166,6 @@ export function VoiceScreen({
 
   const dialog = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const words = useRef<HTMLParagraphElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const ring = useRef<ParticleRing | null>(null);
   const dictation = useRef<Dictation | null>(null);
@@ -137,8 +175,8 @@ export function VoiceScreen({
   const alive = useRef(true);
   const nextKey = useRef(1);
   // Latest values for handlers that outlive a render (recognition callbacks, key listeners).
-  const latest = useRef({ todayKey, weekStart, drafts, phase, typing, text, problem, review, confirming, left, out });
-  latest.current = { todayKey, weekStart, drafts, phase, typing, text, problem, review, confirming, left, out };
+  const latest = useRef({ todayKey, weekStart, drafts, phase, typing, text, problem, review, confirming, left, out, desk, speaking });
+  latest.current = { todayKey, weekStart, drafts, phase, typing, text, problem, review, confirming, left, out, desk, speaking };
 
   /** The microphone closes: the recording (if any) is dropped, the meter stops. */
   const hush = useCallback(() => {
@@ -149,8 +187,9 @@ export function VoiceScreen({
   }, []);
 
   /**
-   * Sends `words` to be sorted; the tasks that come back join the ones already there. Spoken, the sphere thinks for at
-   * least a moment, breathes out, and the sheet comes up; typed, the sheet comes up at once with lines filling in.
+   * Sends `words` to be sorted; the tasks that come back join the ones already there. Spoken, the sphere (or the sky)
+   * thinks for at least a moment, breathes out (or flares), and the tasks come up; typed, on a phone, the sheet comes up
+   * at once with lines filling in, and on a computer the tasks come when they're found.
    */
   const sort = useCallback(async (words: string) => {
     const clean = words.trim();
@@ -160,14 +199,14 @@ export function VoiceScreen({
       setReview(true);
       return setProblem({ message: tr("That’s too much for one go. Sort it in two or three parts.") });
     }
-    const spoken = !latest.current.typing && !!canvas.current;
+    const { typing, desk } = latest.current;
+    const spoken = !typing && (desk || !!canvas.current);
     const began = performance.now();
     setPhase("sorting");
     setProblem(null);
     setConfirming(false);
-    if (spoken) setReview(false);
-    else setReview(true);
-    // Spoken: the sheet waits for the sphere to have thought for a moment, then comes up as it breathes out.
+    setReview(!spoken && !desk);
+    // Spoken: the tasks wait for it to have thought for a moment, then come up as the sphere breathes out (the sky flares).
     const settle = async () => {
       if (!spoken) return;
       const wait = THINK_MS - (performance.now() - began);
@@ -195,7 +234,8 @@ export function VoiceScreen({
         if (typeof left === "number") setLeft(left);
         await settle();
         if (!alive.current) return;
-        setSaid("");
+        // (On a computer the words stay where they were said, to become the tasks.)
+        if (!latest.current.desk) setSaid("");
         setText("");
         if (tasks.length) setDrafts((list) => [...list, ...tasks.map((t) => ({ ...t, key: nextKey.current++, fresh: true }))]);
         else setProblem({ message: tr("No tasks in that. Say what you need to do, and when.") });
@@ -339,7 +379,7 @@ export function VoiceScreen({
     );
     dictation.current = d;
     d.start();
-    // Computers: the microphone's level moves the sphere (the same permission the recognition has just asked for).
+    // Computers: the microphone's level moves the sky (the same permission the recognition has just asked for).
     if (canMeter()) {
       const m = new Meter();
       meter.current = m;
@@ -451,8 +491,8 @@ export function VoiceScreen({
     };
   }, []);
 
-  // The sphere: built for the size it is shown at, so the dots keep their size on any screen.
-  const showRing = !typing;
+  // The sphere (phones): built for the size it is shown at, so the dots keep their size on any screen.
+  const showRing = !typing && !desk;
   useLayoutEffect(() => {
     const el = canvas.current;
     if (!el || !showRing) return;
@@ -540,7 +580,7 @@ export function VoiceScreen({
   const more = () => {
     if (typing) {
       setProblem(null);
-      lower(() => field.current?.focus());
+      lower(() => requestAnimationFrame(() => field.current?.focus()));
     } else {
       listen(true);
       lower();
@@ -608,6 +648,68 @@ export function VoiceScreen({
   const busy = phase === "sorting";
   const hearing = phase === "hearing";
 
+  // ── On a computer: the sky, the words said, and the tasks they become
+
+  // The tasks are up, under a smaller sky.
+  const lifted = desk && review && drafts.length > 0 && !typing;
+  const skyMode: SkyMode = resting ? "off" : phase === "listening" ? "voice" : busy || hearing ? "think" : lifted ? "found" : "rest";
+  // What the sky hears: the microphone when there is one to read, else (words coming, no microphone) a voice acted out.
+  const hearSky = useCallback(() => {
+    const m = meter.current;
+    if (m && m.read()) return m.bands;
+    return latest.current.speaking ? murmur(performance.now() / 1000, acted) : null;
+  }, []);
+
+  // Writing down or finding the tasks takes long: a way out shows.
+  const working = busy || hearing;
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!working) return;
+    const id = setTimeout(() => setWaited(true), PATIENCE);
+    return () => {
+      clearTimeout(id);
+      setWaited(false);
+    };
+  }, [working]);
+
+  // The words said become the tasks: new rows land once (and a moment later they're no longer new).
+  const landed = useRef(new Set<number>());
+  useLayoutEffect(() => {
+    const root = dialog.current;
+    if (!desk || !review || !root) return;
+    const arriving = drafts.filter((d) => d.fresh && !landed.current.has(d.key));
+    if (!arriving.length) return;
+    for (const d of arriving) landed.current.add(d.key);
+    const rows = arriving.flatMap((d): Arrival[] => {
+      const row = root.querySelector<HTMLElement>(`[data-draft="${d.key}"]`);
+      const card = row?.querySelector<HTMLElement>("[data-card]");
+      const title = row?.querySelector("textarea");
+      const day = row?.querySelector<HTMLElement>("[data-day]");
+      return row && card && title && day ? [{ row, card, title, day, label: dayLabel(d.date), rest: [...row.querySelectorAll("[data-rest]"), ...day.querySelectorAll("svg")] }] : [];
+    });
+    // the new rows in sight, as many as fit (the ones from before scroll up out of the way)
+    const list = root.querySelector<HTMLElement>("[data-rows]");
+    const first = rows[0]?.row;
+    const last = rows[rows.length - 1]?.row;
+    if (list && first && last) {
+      const need = last.offsetTop + last.offsetHeight + 4 - list.clientHeight;
+      if (need > list.scrollTop) list.scrollTop = Math.min(need, first.offsetTop - 4);
+    }
+    if (reducedMotion()) return;
+    const area = root.querySelector<HTMLElement>("[data-words]");
+    const top = area?.getBoundingClientRect().top ?? 0;
+    const spoken = typing || !area ? [] : Array.from(area.querySelectorAll<HTMLElement>("[data-word]"));
+    const before = drafts.filter((d) => !arriving.includes(d)).flatMap((d) => root.querySelector<HTMLElement>(`[data-draft="${d.key}"]`) ?? []);
+    // a word clipped at the top of the words (said long ago) has no place to fly from
+    land(rows, spoken, (el) => el.getBoundingClientRect().bottom > top + 4, before);
+  }, [desk, review, drafts, typing]);
+  const fresh = drafts.some((d) => d.fresh);
+  useEffect(() => {
+    if (!desk || !fresh) return;
+    const id = setTimeout(() => setDrafts((list) => list.map((d) => (d.fresh ? { ...d, fresh: false } : d))), 1600);
+    return () => clearTimeout(id);
+  }, [desk, fresh]);
+
   // The time spoken so far, and over the last seconds the time left before listening ends by itself.
   const remaining = Math.max(1, Math.ceil(cap - elapsed));
   const caption =
@@ -636,6 +738,253 @@ export function VoiceScreen({
           ? [tr("Anything else? Speak again, or add what you have."), ""]
           : [tr("Press Speak again and say what you’re going to do."), ""];
 
+  // On a computer, under the sky: time, only when it matters (few tokens left, then the last seconds counted down).
+  const countdown = phase === "listening" && remaining <= COUNTDOWN;
+  const note = countdown ? caption : phase === "listening" && cap < LISTEN_SECONDS ? (hint?.[1] ?? "") : "";
+  const calm = reducedMotion();
+
+  // The typing box, the same on both.
+  const typeBox = (
+    <>
+      <h1 className="font-display text-title-2 font-semibold tracking-[-0.02em]">{tr("Type your tasks")}</h1>
+      <p className="mt-1 text-body text-ink-2">
+        {hears ? tr("In any order, as it comes. Each thing to do becomes a task on its day.") : tr("This browser can’t listen, so type or paste. Each thing to do becomes a task on its day.")}
+      </p>
+      <AutoTextarea
+        ref={field}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={TEXT_MAX}
+        disabled={busy}
+        autoFocus={!hears}
+        aria-label={tr("What you need to do")}
+        placeholder={tr("Tomorrow morning call the bank. On Friday book the dentist…")}
+        className="mt-4 max-h-[36dvh] min-h-[112px] overflow-y-auto! rounded-lg bg-surface-2 p-3.5! text-[16px] leading-6 shadow-ring-line focus-visible:shadow-ring-line-2 md:text-callout"
+      />
+    </>
+  );
+
+  /** The computer's foot: the next step, as round buttons in the middle (or the line saying what it is doing). */
+  const deskFoot = (): [string, number, React.ReactNode] => {
+    const cancel = (
+      <Button size="lg" onClick={review ? discard : leave} className={QUIET}>
+        {tr("Cancel")}
+      </Button>
+    );
+    const retry = problem?.audio ? () => hear(problem.audio!) : problem?.again ? () => sort(problem.again!) : null;
+    if (confirming)
+      return [
+        "confirm",
+        0,
+        <>
+          <span className="mr-2 text-callout text-ink">{trn(n, "Leave without adding this task?", "Leave without adding these {n} tasks?")}</span>
+          <Button size="lg" autoFocus onClick={() => setConfirming(false)} className={QUIET}>
+            {tr("Keep")}
+          </Button>
+          <Button size="lg" variant="danger-quiet" onClick={close} className={PILL}>
+            {tr("Leave")}
+          </Button>
+        </>,
+      ];
+    if (phase === "listening")
+      return [
+        "listen",
+        450,
+        <>
+          {cancel}
+          <Button size="lg" variant="primary" onClick={stop} aria-label={tr("Done speaking")} className={PILL}>
+            {tr("Done|speaking")}
+          </Button>
+        </>,
+      ];
+    if (working)
+      return [
+        "work",
+        220,
+        <>
+          <span className="text-callout text-ink-3">{hearing ? tr("Writing it down…") : tr("Finding tasks…")}</span>
+          {waited && <span className="ml-2 animate-[fade_var(--duration-base)_var(--ease-out)_both]">{cancel}</span>}
+        </>,
+      ];
+    if (review && drafts.length)
+      return [
+        "act",
+        fresh && !typing ? 1100 : 200,
+        <>
+          {cancel}
+          {problem?.again ? (
+            <Button size="lg" onClick={() => sort(problem.again!)} className={QUIET}>
+              {tr("Try again")}
+            </Button>
+          ) : (
+            <Button size="lg" disabled={out} onClick={more} className={QUIET}>
+              {!typing && <SkyMark />}
+              {typing ? tr("Type more") : n ? tr("Speak more") : tr("Speak again")}
+            </Button>
+          )}
+          <Button size="lg" variant="primary" disabled={!n} onClick={add} className={PILL}>
+            {n ? trn(n, "Add {n} task", "Add {n} tasks") : tr("Add tasks")}
+          </Button>
+        </>,
+      ];
+    const review_ = n > 0 && (
+      <Button size="lg" onClick={() => setReview(true)} className={QUIET}>
+        {trn(n, "Review {n} task", "Review {n} tasks")}
+      </Button>
+    );
+    if (typing)
+      return [
+        "type",
+        0,
+        <>
+          {cancel}
+          {review_}
+          <Button size="lg" variant="primary" disabled={!text.trim()} onClick={() => sort(text)} className={PILL}>
+            {tr("Sort into tasks")}
+          </Button>
+        </>,
+      ];
+    if (resting)
+      // Speaking is over for today: a task written by hand is the way on (the tasks already sorted come first).
+      return [
+        "rest",
+        0,
+        <>
+          {cancel}
+          {review_ || (
+            <Button size="lg" variant="primary" onClick={onNewTask} className={PILL}>
+              <PlusIcon size={14} />
+              {tr("New task")}
+            </Button>
+          )}
+        </>,
+      ];
+    return [
+      "idle",
+      0,
+      <>
+        {cancel}
+        {review_}
+        <Button size="lg" variant={retry ? "secondary" : "primary"} disabled={out} onClick={() => listen()} className={retry ? QUIET : PILL}>
+          <SkyMark />
+          {tr("Speak again")}
+        </Button>
+        {retry && (
+          <Button size="lg" variant="primary" onClick={retry} className={PILL}>
+            {tr("Try again")}
+          </Button>
+        )}
+      </>,
+    ];
+  };
+
+  const desktop = () => {
+    const [footKey, footDelay, foot] = deskFoot();
+    return (
+      <div className="relative min-h-0 flex-1 [--sky:min(400px,44.5dvh)] [--top:13.8dvh]">
+        {hears && !(out && !typing) && (
+          <Button variant="plain" onClick={() => type(!typing)} disabled={working} className="absolute! top-4 right-4">
+            {typing ? tr("Speak instead") : tr("Type instead")}
+          </Button>
+        )}
+
+        {typing ? (
+          // typed tasks take the box's place once they're found
+          !(review && drafts.length > 0) && (
+            <div className="absolute inset-x-0 top-(--top) mx-auto w-full max-w-[648px] px-6">
+              {typeBox}
+              {problem && !busy && <p className="mt-3 text-body text-pretty text-ink-2">{problem.message}</p>}
+            </div>
+          )
+        ) : (
+          <>
+            {/* The sky: it opens from its middle; beside the tasks it is smaller (the engine) and higher (here). */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-(--top) left-[calc(50%_-_var(--sky)/2)] size-(--sky) transition-transform duration-[850ms] ease-[cubic-bezier(.65,0,.15,1)]"
+              style={lifted ? { transform: "translateY(calc(var(--sky) * -0.29))" } : undefined}
+            >
+              <Sky mode={skyMode} size={lifted ? SMALL : 1} listen={hearSky} className="size-full" />
+            </div>
+            <p className="tabular absolute inset-x-0 top-[calc(var(--top)_+_var(--sky)_-_6px)] px-6 text-center text-footnote text-ink-3">{note}</p>
+            {/* What was said, word by word; once the tasks are found it becomes them (the words that became nothing fade). */}
+            <div
+              aria-hidden={lifted || undefined}
+              className={`absolute inset-x-0 top-[calc(var(--top)_+_var(--sky)_*_1.07)] mx-auto w-full max-w-[688px] px-6 text-center transition-opacity duration-[250ms] ${lifted ? "opacity-0" : ""}`}
+            >
+              {resting ? (
+                <Spent todayKey={todayKey} />
+              ) : problem && phase !== "listening" ? (
+                <span key={problem.message} className="block animate-[fade_var(--duration-base)_var(--ease-out)_both] text-[17px] leading-6 text-pretty text-ink-2">
+                  {problem.message}
+                </span>
+              ) : (said || saying) && (!review || lifted) ? (
+                <SpokenWords said={said} saying={saying} />
+              ) : phase === "listening" ? (
+                !countdown && <span className="block animate-[fade_500ms_ease_550ms_both] text-[22px] leading-8 tracking-[-0.011em] text-ink-3">{tr("Listening…")}</span>
+              ) : (
+                hint && (
+                  <span key={hint[0]} className="block animate-[fade_var(--duration-base)_var(--ease-out)_both] text-[17px] leading-6 text-ink-2">
+                    {hint[0]}
+                  </span>
+                )
+              )}
+            </div>
+          </>
+        )}
+
+        {/* The tasks, right under the sky (or where the typing was): each can be reworded, moved, or left out. */}
+        {review && drafts.length > 0 && (
+          // (as wide as the screen, so the words flying in from where they were said aren't cut off at its sides)
+          <div data-rows="" className={`absolute inset-x-0 bottom-[134px] overflow-y-auto overscroll-contain py-1 ${typing ? "top-(--top)" : "top-[calc(var(--top)_+_var(--sky)_*_0.62)]"}`}>
+            <ul aria-label={tr("Tasks to add")} aria-busy={busy} className="mx-auto flex w-full max-w-[584px] flex-col gap-1.5 px-3">
+              {drafts.map((d) => (
+                <li key={d.key} data-draft={d.key} className="relative flex min-h-[50px] items-center gap-1 py-1.5 pr-2 pl-1.5">
+                  <span data-card="" aria-hidden="true" className="absolute inset-0 rounded-[12px] bg-surface shadow-[inset_0_0_0_1px_var(--line)]" />
+                  <AutoTextarea
+                    value={d.title}
+                    onChange={(e) => setDrafts((list) => list.map((x) => (x.key === d.key ? { ...x, title: e.target.value.replace(/\n/g, " ") } : x)))}
+                    maxLength={500}
+                    aria-label={tr("Task")}
+                    dir="auto"
+                    className="relative min-w-0 flex-1 rounded-sm px-2! py-1.5! text-callout leading-[22px] text-ink transition-shadow duration-(--duration-fast) hover:shadow-ring-line focus-visible:bg-surface-2 focus-visible:shadow-ring-line-2"
+                  />
+                  <Button
+                    data-day=""
+                    size="sm"
+                    variant="plain"
+                    aria-haspopup="menu"
+                    aria-label={tr("Day: {day}. Change", { day: dayLabel(d.date) })}
+                    onClick={(e) => setDayMenu({ key: d.key, anchor: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget })}
+                    className="flex-none gap-1 pr-2"
+                  >
+                    {dayLabel(d.date)}
+                    <ChevronDown size={11} className="text-ink-3" />
+                  </Button>
+                  <IconButton data-rest="" size="sm" label={tr("Leave out “{title}”", { title: d.title })} tip={tr("Leave out")} onClick={() => setDrafts((list) => list.filter((x) => x.key !== d.key))}>
+                    <XIcon size={13} />
+                  </IconButton>
+                </li>
+              ))}
+            </ul>
+            {problem && !busy && <p className="mx-auto max-w-[584px] px-5 pt-4 text-body text-pretty text-ink-2">{problem.message}</p>}
+            {/* Why there's no speaking more: said once, quietly, under the tasks. */}
+            {out && !problem && !busy && n > 0 && <p className="mx-auto max-w-[584px] px-5 pt-3 text-footnote text-pretty text-ink-3">{limitMessage(todayKey)}</p>}
+          </div>
+        )}
+
+        {/* The foot: one thing at a time; each comes once what it follows is there. */}
+        <div
+          key={footKey}
+          className="absolute inset-x-0 bottom-[66px] flex h-11 animate-[fade_400ms_ease_both] items-center justify-center gap-2.5 px-6"
+          style={{ animationDelay: `${calm ? 0 : footDelay}ms` }}
+        >
+          {foot}
+        </div>
+      </div>
+    );
+  };
+
   return createPortal(
     <div
       ref={dialog}
@@ -646,234 +995,215 @@ export function VoiceScreen({
       data-floating=""
       className="fixed inset-0 z-[90] flex animate-[fade_var(--duration-base)_var(--ease-out)_both] flex-col bg-surface outline-none"
     >
-      <header className="flex h-[52px] flex-none items-center justify-between gap-2 px-3 md:h-14 md:px-4">
-        <Button onClick={leave} className="gap-2 pl-2.5">
-          <XIcon size={14} />
-          {tr("Cancel")}
-          <span className="pointer-coarse:hidden">
-            <Kbd>{tr("Esc")}</Kbd>
-          </span>
-        </Button>
-        {hears && !(out && !typing) && (
-          <Button variant="plain" onClick={() => type(!typing)} disabled={busy || hearing}>
-            {typing ? tr("Speak instead") : tr("Type instead")}
-          </Button>
-        )}
-      </header>
-
-      {/* The stage: the sphere and the words, or a box to type into, in the middle of the room it has. When the sheet
-          comes up the room gets smaller, and the sphere with it (it is sized by the stage's own height). */}
-      <div className={`flex min-h-0 flex-1 flex-col overscroll-contain [container-type:size] ${typing ? "overflow-y-auto" : "overflow-hidden"}`}>
-        <div className={`my-auto flex w-full flex-col items-center px-4 md:px-6 ${review && !typing ? "py-2" : "pt-2 pb-4 md:pb-6"}`}>
-          {typing ? (
-            <div className="w-full max-w-[600px] pt-4">
-              <h1 className="font-display text-title-2 font-semibold tracking-[-0.02em]">{tr("Type your tasks")}</h1>
-              <p className="mt-1 text-body text-ink-2">
-                {hears ? tr("In any order, as it comes. Each thing to do becomes a task on its day.") : tr("This browser can’t listen, so type or paste. Each thing to do becomes a task on its day.")}
-              </p>
-              <AutoTextarea
-                ref={field}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                maxLength={TEXT_MAX}
-                disabled={busy}
-                autoFocus={!hears}
-                aria-label={tr("What you need to do")}
-                placeholder={tr("Tomorrow morning call the bank. On Friday book the dentist…")}
-                className="mt-4 max-h-[36dvh] min-h-[112px] overflow-y-auto! rounded-lg bg-surface-2 p-3.5! text-[16px] leading-6 shadow-ring-line focus-visible:shadow-ring-line-2 md:text-callout"
-              />
-            </div>
-          ) : (
-            <>
-              <canvas
-                ref={canvas}
-                aria-hidden="true"
-                className={`flex-none ${resting ? "text-ink-4" : "text-ink"} ${review ? "size-[min(240px,84cqh)] md:size-[min(300px,84cqh)]" : "size-[min(240px,56cqh)] md:size-[min(300px,60cqh)]"}`}
-              />
-              <p className={`tabular mt-1 min-h-[18px] text-caption text-ink-3 ${review ? "hidden" : ""}`}>{caption}</p>
-              <p
-                ref={words}
-                aria-live="off"
-                className={`mt-2 line-clamp-4 min-h-[52px] w-full max-w-[560px] text-center text-headline font-medium text-balance transition-colors duration-(--duration-base) md:min-h-[60px] md:text-[20px] md:leading-[30px] md:tracking-[-0.014em] ${
-                  busy ? "text-ink-3" : ""
-                } ${review ? "hidden" : ""}`}
-              >
-                {resting && !review ? (
-                  <Spent todayKey={todayKey} />
-                ) : problem && phase !== "listening" && !review ? (
-                  <span className="text-callout font-normal text-ink-2 md:text-[17px] md:leading-6">{problem.message}</span>
-                ) : said || saying ? (
-                  <>
-                    <span>{said}</span>
-                    {saying && <span className="text-ink-3"> {saying}</span>}
-                  </>
-                ) : hint ? (
-                  <span key={hint[0]} className="block animate-[fade_var(--duration-base)_var(--ease-out)_both] font-normal">
-                    <span className="block text-callout text-ink-2 md:text-[16px] md:leading-6">{hint[0]}</span>
-                    {hint[1] && <span className="mt-1.5 block text-footnote text-ink-3">{hint[1]}</span>}
-                  </span>
-                ) : null}
-              </p>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* The foot: the next step, in the middle, on the same white (the sheet brings its own). */}
-      <div className={`flex-none items-center justify-center gap-2 px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6 md:pt-3 md:pb-9 ${review ? "hidden" : "flex"}`}>
-        {n > 0 && !review && (
-          <Button size="lg" variant={resting ? "primary" : undefined} onClick={() => setReview(true)} className="max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
-            {trn(n, "Review {n} task", "Review {n} tasks")}
-          </Button>
-        )}
-        {resting ? (
-          // Speaking is over for today: a task written by hand is the way on (the tasks already sorted come first).
-          !n && (
-            <Button size="lg" variant="primary" onClick={onNewTask} className="gap-2 max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
-              <PlusIcon size={14} />
-              {tr("New task")}
+      {desk ? (
+        desktop()
+      ) : (
+        <>
+          <header className="flex h-[52px] flex-none items-center justify-between gap-2 px-3">
+            <Button onClick={leave} className="gap-2 pl-2.5">
+              <XIcon size={14} />
+              {tr("Cancel")}
+              <span className="pointer-coarse:hidden">
+                <Kbd>{tr("Esc")}</Kbd>
+              </span>
             </Button>
-          )
-        ) : typing ? (
-          <Button size="lg" variant="primary" disabled={busy || !text.trim()} onClick={() => sort(text)} className="max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
-            {tr("Sort into tasks")}
-          </Button>
-        ) : problem?.audio && phase === "idle" ? (
-          <>
-            <Button size="lg" onClick={() => listen()} className="gap-2 max-sm:flex-1 md:h-10 md:rounded-[10px]">
-              <Orb size={20} />
-              {tr("Speak again")}
-            </Button>
-            <Button size="lg" variant="primary" onClick={() => hear(problem.audio!)} className="max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
-              {tr("Try again")}
-            </Button>
-          </>
-        ) : phase === "listening" ? (
-          <Button size="lg" variant="primary" onClick={stop} aria-label={tr("Done speaking")} className="gap-2 max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
-            {tr("Done|speaking")}
-            <span className="pointer-coarse:hidden">
-              <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] bg-on-primary/18 px-1.5 font-sans text-caption-2 font-medium">↵</kbd>
-            </span>
-          </Button>
-        ) : (
-          <Button size="lg" variant="primary" disabled={busy || hearing || out} onClick={() => listen()} className="gap-2 max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
-            <Orb size={20} />
-            {tr("Speak again")}
-          </Button>
-        )}
-      </div>
+            {hears && !(out && !typing) && (
+              <Button variant="plain" onClick={() => type(!typing)} disabled={busy || hearing}>
+                {typing ? tr("Speak instead") : tr("Type instead")}
+              </Button>
+            )}
+          </header>
 
-      {/* The sheet: it comes up from under the screen and lifts the stage with it, never past half the screen (a long
-          list scrolls inside). Its handle pulls it back down (the tasks stay, a button on the stage brings them back). */}
-      <Rise open={review}>
-          <section
-            role="dialog"
-            aria-label={tr("Tasks to add")}
-            aria-busy={busy}
-            className="mx-auto flex max-h-[50dvh] w-full max-w-[720px] flex-col overflow-hidden rounded-t-[24px] bg-elevated pb-[env(safe-area-inset-bottom)] shadow-[0_0_0_1px_var(--line),0_-16px_48px_-20px_rgba(0,0,0,0.22)]"
-            style={pull ? { transform: `translateY(${pull}px)` } : { transition: "transform var(--duration-base) var(--ease-out)" }}
-          >
-            <div
-              onPointerDown={hold}
-              aria-hidden="true"
-              className="flex h-6 flex-none cursor-grab touch-none items-end justify-center active:cursor-grabbing"
-            >
-              <span className="h-[5px] w-10 rounded-full bg-line-2" />
-            </div>
-            <header onPointerDown={(e) => !(e.target as HTMLElement).closest("button") && hold(e)} className="flex h-14 flex-none touch-none items-center gap-3 pr-3 pl-5">
-              {busy && <span aria-hidden="true" className="size-4 flex-none animate-spin rounded-full border-[1.5px] border-line-2 border-t-ink" />}
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate text-headline font-semibold">{busy ? tr("Sorting into tasks…") : n ? trn(n, "{n} task to add", "{n} tasks to add") : tr("Nothing to add yet")}</h2>
-                {!busy && n > 0 && <p className="truncate text-caption text-ink-3">{tr("Edit a task, change its day, or leave it out.")}</p>}
-              </div>
-              <IconButton label={tr("Close")} onClick={discard} className="shadow-[inset_0_0_0_1px_var(--line-2)]">
-                <XIcon size={14} />
-              </IconButton>
-            </header>
-
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-line">
-              <ul aria-label={tr("Tasks to add")}>
-                {drafts.map((d, i) => (
-                  <li
-                    key={d.key}
-                    onAnimationEnd={() => d.fresh && setDrafts((list) => list.map((x) => (x.key === d.key ? { ...x, fresh: false } : x)))}
-                    style={d.fresh ? { animationDelay: `${120 + i * 70}ms` } : undefined}
-                    className={`flex min-h-[52px] items-center gap-2 border-b border-line pr-3 pl-5 ${d.fresh ? "summary-in" : ""}`}
-                  >
-                    <AutoTextarea
-                      value={d.title}
-                      onChange={(e) => setDrafts((list) => list.map((x) => (x.key === d.key ? { ...x, title: e.target.value.replace(/\n/g, " ") } : x)))}
-                      maxLength={500}
-                      aria-label={tr("Task")}
-                      dir="auto"
-                      className="-ml-2 min-w-0 flex-1 rounded-sm px-2! py-1.5! text-[16px] leading-[22px] text-ink transition-shadow duration-(--duration-fast) hover:shadow-ring-line focus-visible:bg-surface-2 focus-visible:shadow-ring-line-2 md:text-callout"
-                    />
-                    <Button
-                      size="sm"
-                      aria-haspopup="menu"
-                      aria-label={tr("Day: {day}. Change", { day: dayLabel(d.date) })}
-                      onClick={(e) => setDayMenu({ key: d.key, anchor: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget })}
-                      className="flex-none gap-1 pr-2"
-                    >
-                      {dayLabel(d.date)}
-                      <ChevronDown size={11} className="text-ink-3" />
-                    </Button>
-                    <IconButton size="sm" label={tr("Leave out “{title}”", { title: d.title })} tip={tr("Leave out")} onClick={() => setDrafts((list) => list.filter((x) => x.key !== d.key))} className="flex-none">
-                      <XIcon size={13} />
-                    </IconButton>
-                  </li>
-                ))}
-                {/* While it sorts: lines where the tasks will be. */}
-                {busy &&
-                  [72, 54, 63].map((w, i) => (
-                    <li key={`wait-${i}`} aria-hidden="true" className="flex h-[52px] items-center justify-between gap-6 border-b border-line pr-5 pl-5 last:border-0">
-                      <span className="skeleton h-3 rounded-full" style={{ width: `${w}%`, animationDelay: `${i * 140}ms` }} />
-                      <span className="skeleton h-3 w-14 flex-none rounded-full" style={{ animationDelay: `${i * 140 + 70}ms` }} />
-                    </li>
-                  ))}
-              </ul>
-              {problem && !busy && <p className="px-5 py-4 text-body text-ink-2">{problem.message}</p>}
-              {/* Why there's no speaking more: said once, quietly, under the tasks. */}
-              {out && !problem && !busy && n > 0 && <p className="px-5 py-3 text-footnote text-pretty text-ink-3">{limitMessage(todayKey)}</p>}
-            </div>
-
-            <footer className="flex min-h-16 flex-none items-center gap-2 border-t border-line px-5 py-3">
-              {confirming ? (
-                <>
-                  <span className="min-w-0 flex-1 text-body text-ink">{trn(n, "Leave without adding this task?", "Leave without adding these {n} tasks?")}</span>
-                  <Button size="lg" autoFocus onClick={() => setConfirming(false)} className="md:h-10 md:rounded-[10px]">
-                    {tr("Keep")}
-                  </Button>
-                  <Button size="lg" variant="danger-quiet" onClick={close} className="md:h-10 md:rounded-[10px]">
-                    {tr("Leave")}
-                  </Button>
-                </>
+          {/* The stage: the sphere and the words, or a box to type into, in the middle of the room it has. When the sheet
+              comes up the room gets smaller, and the sphere with it (it is sized by the stage's own height). */}
+          <div className={`flex min-h-0 flex-1 flex-col overscroll-contain [container-type:size] ${typing ? "overflow-y-auto" : "overflow-hidden"}`}>
+            <div className={`my-auto flex w-full flex-col items-center px-4 ${review && !typing ? "py-2" : "pt-2 pb-4"}`}>
+              {typing ? (
+                <div className="w-full max-w-[600px] pt-4">{typeBox}</div>
               ) : (
                 <>
-                  {problem?.again && !busy ? (
-                    <Button size="lg" onClick={() => sort(problem.again!)} className="max-sm:flex-1 md:h-10 md:rounded-[10px]">
-                      {tr("Try again")}
-                    </Button>
-                  ) : (
-                    <Button size="lg" disabled={busy || out} onClick={more} className="gap-2 max-sm:flex-1 md:h-10 md:rounded-[10px]">
-                      {!typing && <Orb size={20} />}
-                      {typing ? tr("Type more") : n ? tr("Speak more") : tr("Speak again")}
-                    </Button>
-                  )}
-                  <span className="flex-1 max-sm:hidden" />
-                  <Button size="lg" variant="primary" disabled={!n || busy} onClick={add} className="gap-2 max-sm:flex-1 md:h-10 md:min-w-[140px] md:rounded-[10px]">
-                    {n ? trn(n, "Add {n} task", "Add {n} tasks") : tr("Add tasks")}
-                    {n > 0 && !busy && (
-                      <span className="pointer-coarse:hidden">
-                        <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] bg-on-primary/18 px-1.5 font-sans text-caption-2 font-medium">↵</kbd>
+                  <canvas ref={canvas} aria-hidden="true" className={`flex-none ${resting ? "text-ink-4" : "text-ink"} ${review ? "size-[min(240px,84cqh)]" : "size-[min(240px,56cqh)]"}`} />
+                  <p className={`tabular mt-1 min-h-[18px] text-caption text-ink-3 ${review ? "hidden" : ""}`}>{caption}</p>
+                  <p
+                    aria-live="off"
+                    className={`mt-2 line-clamp-4 min-h-[52px] w-full max-w-[560px] text-center text-headline font-medium text-balance transition-colors duration-(--duration-base) ${
+                      busy ? "text-ink-3" : ""
+                    } ${review ? "hidden" : ""}`}
+                  >
+                    {resting && !review ? (
+                      <Spent todayKey={todayKey} />
+                    ) : problem && phase !== "listening" && !review ? (
+                      <span className="text-callout font-normal text-ink-2">{problem.message}</span>
+                    ) : said || saying ? (
+                      <>
+                        <span>{said}</span>
+                        {saying && <span className="text-ink-3"> {saying}</span>}
+                      </>
+                    ) : hint ? (
+                      <span key={hint[0]} className="block animate-[fade_var(--duration-base)_var(--ease-out)_both] font-normal">
+                        <span className="block text-callout text-ink-2">{hint[0]}</span>
+                        {hint[1] && <span className="mt-1.5 block text-footnote text-ink-3">{hint[1]}</span>}
                       </span>
-                    )}
-                  </Button>
+                    ) : null}
+                  </p>
                 </>
               )}
-            </footer>
-          </section>
-      </Rise>
+            </div>
+          </div>
+
+          {/* The foot: the next step, in the middle, on the same white (the sheet brings its own). */}
+          <div className={`flex-none items-center justify-center gap-2 px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] ${review ? "hidden" : "flex"}`}>
+            {n > 0 && !review && (
+              <Button size="lg" variant={resting ? "primary" : undefined} onClick={() => setReview(true)} className="max-sm:flex-1">
+                {trn(n, "Review {n} task", "Review {n} tasks")}
+              </Button>
+            )}
+            {resting ? (
+              // Speaking is over for today: a task written by hand is the way on (the tasks already sorted come first).
+              !n && (
+                <Button size="lg" variant="primary" onClick={onNewTask} className="gap-2 max-sm:flex-1">
+                  <PlusIcon size={14} />
+                  {tr("New task")}
+                </Button>
+              )
+            ) : typing ? (
+              <Button size="lg" variant="primary" disabled={busy || !text.trim()} onClick={() => sort(text)} className="max-sm:flex-1">
+                {tr("Sort into tasks")}
+              </Button>
+            ) : problem?.audio && phase === "idle" ? (
+              <>
+                <Button size="lg" onClick={() => listen()} className="gap-2 max-sm:flex-1">
+                  <SkyMark />
+                  {tr("Speak again")}
+                </Button>
+                <Button size="lg" variant="primary" onClick={() => hear(problem.audio!)} className="max-sm:flex-1">
+                  {tr("Try again")}
+                </Button>
+              </>
+            ) : phase === "listening" ? (
+              <Button size="lg" variant="primary" onClick={stop} aria-label={tr("Done speaking")} className="gap-2 max-sm:flex-1">
+                {tr("Done|speaking")}
+                <span className="pointer-coarse:hidden">
+                  <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] bg-on-primary/18 px-1.5 font-sans text-caption-2 font-medium">↵</kbd>
+                </span>
+              </Button>
+            ) : (
+              <Button size="lg" variant="primary" disabled={busy || hearing || out} onClick={() => listen()} className="gap-2 max-sm:flex-1">
+                <SkyMark />
+                {tr("Speak again")}
+              </Button>
+            )}
+          </div>
+
+          {/* The sheet: it comes up from under the screen and lifts the stage with it, never past half the screen (a long
+              list scrolls inside). Its handle pulls it back down (the tasks stay, a button on the stage brings them back). */}
+          <Rise open={review}>
+            <section
+              role="dialog"
+              aria-label={tr("Tasks to add")}
+              aria-busy={busy}
+              className="mx-auto flex max-h-[50dvh] w-full max-w-[720px] flex-col overflow-hidden rounded-t-[24px] bg-elevated pb-[env(safe-area-inset-bottom)] shadow-[0_0_0_1px_var(--line),0_-16px_48px_-20px_rgba(0,0,0,0.22)]"
+              style={pull ? { transform: `translateY(${pull}px)` } : { transition: "transform var(--duration-base) var(--ease-out)" }}
+            >
+              <div onPointerDown={hold} aria-hidden="true" className="flex h-6 flex-none cursor-grab touch-none items-end justify-center active:cursor-grabbing">
+                <span className="h-[5px] w-10 rounded-full bg-line-2" />
+              </div>
+              <header onPointerDown={(e) => !(e.target as HTMLElement).closest("button") && hold(e)} className="flex h-14 flex-none touch-none items-center gap-3 pr-3 pl-5">
+                {busy && <span aria-hidden="true" className="size-4 flex-none animate-spin rounded-full border-[1.5px] border-line-2 border-t-ink" />}
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-headline font-semibold">{busy ? tr("Sorting into tasks…") : n ? trn(n, "{n} task to add", "{n} tasks to add") : tr("Nothing to add yet")}</h2>
+                  {!busy && n > 0 && <p className="truncate text-caption text-ink-3">{tr("Edit a task, change its day, or leave it out.")}</p>}
+                </div>
+                <IconButton label={tr("Close")} onClick={discard} className="shadow-[inset_0_0_0_1px_var(--line-2)]">
+                  <XIcon size={14} />
+                </IconButton>
+              </header>
+
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-line">
+                <ul aria-label={tr("Tasks to add")}>
+                  {drafts.map((d, i) => (
+                    <li
+                      key={d.key}
+                      onAnimationEnd={() => d.fresh && setDrafts((list) => list.map((x) => (x.key === d.key ? { ...x, fresh: false } : x)))}
+                      style={d.fresh ? { animationDelay: `${120 + i * 70}ms` } : undefined}
+                      className={`flex min-h-[52px] items-center gap-2 border-b border-line pr-3 pl-5 ${d.fresh ? "summary-in" : ""}`}
+                    >
+                      <AutoTextarea
+                        value={d.title}
+                        onChange={(e) => setDrafts((list) => list.map((x) => (x.key === d.key ? { ...x, title: e.target.value.replace(/\n/g, " ") } : x)))}
+                        maxLength={500}
+                        aria-label={tr("Task")}
+                        dir="auto"
+                        className="-ml-2 min-w-0 flex-1 rounded-sm px-2! py-1.5! text-[16px] leading-[22px] text-ink transition-shadow duration-(--duration-fast) hover:shadow-ring-line focus-visible:bg-surface-2 focus-visible:shadow-ring-line-2"
+                      />
+                      <Button
+                        size="sm"
+                        aria-haspopup="menu"
+                        aria-label={tr("Day: {day}. Change", { day: dayLabel(d.date) })}
+                        onClick={(e) => setDayMenu({ key: d.key, anchor: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget })}
+                        className="flex-none gap-1 pr-2"
+                      >
+                        {dayLabel(d.date)}
+                        <ChevronDown size={11} className="text-ink-3" />
+                      </Button>
+                      <IconButton size="sm" label={tr("Leave out “{title}”", { title: d.title })} tip={tr("Leave out")} onClick={() => setDrafts((list) => list.filter((x) => x.key !== d.key))} className="flex-none">
+                        <XIcon size={13} />
+                      </IconButton>
+                    </li>
+                  ))}
+                  {/* While it sorts: lines where the tasks will be. */}
+                  {busy &&
+                    [72, 54, 63].map((w, i) => (
+                      <li key={`wait-${i}`} aria-hidden="true" className="flex h-[52px] items-center justify-between gap-6 border-b border-line pr-5 pl-5 last:border-0">
+                        <span className="skeleton h-3 rounded-full" style={{ width: `${w}%`, animationDelay: `${i * 140}ms` }} />
+                        <span className="skeleton h-3 w-14 flex-none rounded-full" style={{ animationDelay: `${i * 140 + 70}ms` }} />
+                      </li>
+                    ))}
+                </ul>
+                {problem && !busy && <p className="px-5 py-4 text-body text-ink-2">{problem.message}</p>}
+                {/* Why there's no speaking more: said once, quietly, under the tasks. */}
+                {out && !problem && !busy && n > 0 && <p className="px-5 py-3 text-footnote text-pretty text-ink-3">{limitMessage(todayKey)}</p>}
+              </div>
+
+              <footer className="flex min-h-16 flex-none items-center gap-2 border-t border-line px-5 py-3">
+                {confirming ? (
+                  <>
+                    <span className="min-w-0 flex-1 text-body text-ink">{trn(n, "Leave without adding this task?", "Leave without adding these {n} tasks?")}</span>
+                    <Button size="lg" autoFocus onClick={() => setConfirming(false)}>
+                      {tr("Keep")}
+                    </Button>
+                    <Button size="lg" variant="danger-quiet" onClick={close}>
+                      {tr("Leave")}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    {problem?.again && !busy ? (
+                      <Button size="lg" onClick={() => sort(problem.again!)} className="max-sm:flex-1">
+                        {tr("Try again")}
+                      </Button>
+                    ) : (
+                      <Button size="lg" disabled={busy || out} onClick={more} className="gap-2 max-sm:flex-1">
+                        {!typing && <SkyMark />}
+                        {typing ? tr("Type more") : n ? tr("Speak more") : tr("Speak again")}
+                      </Button>
+                    )}
+                    <span className="flex-1 max-sm:hidden" />
+                    <Button size="lg" variant="primary" disabled={!n || busy} onClick={add} className="gap-2 max-sm:flex-1">
+                      {n ? trn(n, "Add {n} task", "Add {n} tasks") : tr("Add tasks")}
+                      {n > 0 && !busy && (
+                        <span className="pointer-coarse:hidden">
+                          <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] bg-on-primary/18 px-1.5 font-sans text-caption-2 font-medium">↵</kbd>
+                        </span>
+                      )}
+                    </Button>
+                  </>
+                )}
+              </footer>
+            </section>
+          </Rise>
+        </>
+      )}
 
       {/* For assistive tech: what state the screen is in, without reading every word as it is heard. */}
       <p role="status" className="sr-only">
@@ -955,7 +1285,7 @@ function Rise({ open, children }: { open: boolean; children: React.ReactNode }) 
   if (!mounted) return null;
   return (
     <div
-      className="grid flex-none px-0 transition-[grid-template-rows] duration-[520ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none md:px-4"
+      className="grid flex-none px-0 transition-[grid-template-rows] duration-[520ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
       style={{ gridTemplateRows: up ? "1fr" : "0fr" }}
       onTransitionEnd={(e) => e.target === e.currentTarget && !open && setMounted(false)}
     >

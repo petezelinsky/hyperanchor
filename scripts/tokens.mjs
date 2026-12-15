@@ -26,6 +26,7 @@ const GROUPS = [
   ["Accent", ["on-accent", "heat-0"]],
   ["Rises and drops (analytics), destructive actions", ["green-ink", "green-soft", "red-ink", "red-soft"]],
   ["A goal reached: the material", ["material", "material-top", "material-bottom", "material-light", "material-ink", "material-ink-2", "material-ink-3", "material-well", "material-soft"]],
+  ["Speak's starry sky: the stars and the voice's light", ["sky-star", "sky-cloud", "sky-hot"]],
   ["Analytics: the chart's bars and the rhythm's five steps of gray", ["chart-open", "chart-planned", "rhythm-0", "rhythm-1", "rhythm-2", "rhythm-3", "rhythm-4"]],
   ["The Roadmap: the map's grays, and the edges of what stands over it", ["map-faint", "map-rail", "map-rail-dots", "map-past", "map-dot", "map-ring", "map-tick", "map-band", "map-band-on", "map-edge", "map-bar", "map-button"]],
 ];
