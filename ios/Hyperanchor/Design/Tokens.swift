@@ -422,6 +422,15 @@ enum Tokens {
                 ShadowLayer(x: 0, y: 26, blur: 50, spread: -18, color: RGBA(hex: 0x000000, opacity: 0.8)),
             ]
         )
+        static let tile = ThemeShadow(
+            light: [
+                ShadowLayer(x: 0, y: 0, blur: 0, spread: 1, color: RGBA(hex: 0x000000, opacity: 0.05)),
+                ShadowLayer(x: 0, y: 12, blur: 22, spread: -16, color: RGBA(hex: 0x000000, opacity: 0.45)),
+            ],
+            dark: [
+                ShadowLayer(x: 0, y: 14, blur: 26, spread: -16, color: RGBA(hex: 0x000000, opacity: 0.8)),
+            ]
+        )
         static let write = ThemeShadow(
             light: [
                 ShadowLayer(x: 0, y: 8, blur: 22, spread: -12, color: RGBA(hex: 0x000000, opacity: 0.22)),

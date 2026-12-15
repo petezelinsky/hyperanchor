@@ -69,9 +69,9 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
     {
       title: tr("In Goals"),
       items: [
-        ["← →", tr("Go through the cards")],
+        ["← → ↑ ↓", tr("Go through the cards")],
         ["↵", tr("Open a goal")],
-        ["↓", tr("What was done")],
+        ["↓", tr("What was done, in an open goal")],
         ["N", tr("New goal")],
         [`${mac ? "⌘" : "Ctrl"} ↵`, tr("Save")],
         ["Esc", tr("Close")],

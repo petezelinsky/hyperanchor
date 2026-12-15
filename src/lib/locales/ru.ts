@@ -456,6 +456,8 @@ export const ru: Dict = {
   "What was done": "Что сделано",
   "Details": "Детали",
   "Reached|goals": "Достигнутые",
+  "In progress": "В работе",
+  "Show all": "Показать все",
   "You’re offline.": "Нет сети.",
   "Your goals will show up when you’re back.": "Цели появятся, когда сеть вернётся.",
   "Couldn’t load your goals.": "Не удалось загрузить цели.",
@@ -512,6 +514,7 @@ export const ru: Dict = {
   "In Goals": "В «Целях»",
   "Go through the cards": "Листать карточки",
   "Open a goal": "Открыть цель",
+  "What was done, in an open goal": "Что сделано — в открытой цели",
   // Sizes, the roadmap, the agent
   "Roadmap": "Маршрут",
   "Earlier": "Раньше",
