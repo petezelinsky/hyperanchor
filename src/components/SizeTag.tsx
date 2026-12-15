@@ -5,17 +5,13 @@ import { createPortal } from "react-dom";
 import { tr } from "@/lib/i18n";
 import type { SizeBy } from "@/lib/types";
 import { isSize, SIZE_TIMES, SIZE_WORDS, SIZES } from "@/lib/sizes";
+import { SIZE_TAG, sizeTagInk } from "./sizeTagStyle";
 import { useDismiss, useFloating, useLeaveGently } from "./ui";
+
+export { SIZE_TAG, sizeTagInk };
 
 /** What a size means, for its tooltip: "Some effort · about an hour". */
 export const sizeTip = (size: number) => `${tr(SIZE_WORDS[size])} · ${tr(SIZE_TIMES[size])}`;
-
-/** The tag's shape: a small outlined chip, the letters in the middle (a button that changes the size uses it too). */
-export const SIZE_TAG = "grid h-[18px] w-8 flex-none place-items-center rounded-[5px] text-[10.5px] leading-none font-semibold tracking-[0.02em] tabular-nums";
-
-/** Its ink: quiet once the task is done, or while nobody has said how big it is. */
-export const sizeTagInk = (size: number | null, done: boolean) =>
-  done || size === null ? "text-ink-4 shadow-[inset_0_0_0_1px_var(--line)]" : "text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)]";
 
 /** A task's size, XS to XXL, as a small outlined tag; a dash when nobody has said. Its tooltip says what it means. */
 export function SizeTag({ size, done = false, className = "" }: { size: number | null | undefined; done?: boolean; className?: string }) {

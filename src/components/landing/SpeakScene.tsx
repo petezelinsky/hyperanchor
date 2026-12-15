@@ -4,7 +4,7 @@ import { Fragment, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { SIZES } from "@/lib/sizes";
 import { CheckIcon } from "../icons";
 import { reducedMotion } from "../motion";
-import { SIZE_TAG, sizeTagInk } from "../SizeTag";
+import { SIZE_TAG, sizeTagInk } from "../sizeTagStyle";
 import { SKY_BANDS } from "../sky/engine";
 import { murmur } from "../sky/murmur";
 import { Sky } from "../sky/Sky";

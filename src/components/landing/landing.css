@@ -35,15 +35,18 @@
   }
 }
 
-.wl-scene {
-  container: wl-scene / inline-size;
-  position: relative;
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 380px;
-  text-align: left;
+/* The server draws the first scene finished (Showcase.tsx): so a person who asked for less motion sees it from the
+   start, as does anyone whose browser runs no scripts. Anyone else sees it play from its beginning once the scenes are
+   in; until then its place stays empty and its dot unfilled. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  [data-stand-in] .wl-scene {
+    opacity: 0;
+  }
+  [data-stand-in] .wl-fill {
+    transform: scaleX(0);
+  }
 }
+
 .wl-card {
   position: relative;
   width: 100%;
@@ -120,8 +123,10 @@
   text-align: center;
   color: var(--ink);
 }
+/* A line wider than the scene (on a small phone) stays centred: it runs over both its sides alike. */
 .wl-said-line {
-  display: block;
+  display: flex;
+  justify-content: center;
 }
 .wl-said-run {
   display: inline-block;
@@ -331,6 +336,8 @@
 }
 .wl-new-text {
   position: relative;
+  display: flex;
+  justify-content: flex-end;
   flex: 1;
   min-width: 0;
   height: 22px;
@@ -338,6 +345,11 @@
   font-size: 15px;
   line-height: 22px;
   white-space: nowrap;
+}
+/* Like a text field, it keeps the end of a line too long for it in view, where the caret is: the line fills the field
+   and never shrinks, so only a line that overflows is held by its end. */
+.wl-new-text > * {
+  flex: 1 0 auto;
 }
 .wl-caret {
   display: inline-block;
@@ -355,6 +367,7 @@
   align-items: center;
   gap: 9px;
   height: 34px;
+  margin-left: 10px;
   padding-right: 6px;
   font-size: 13px;
   line-height: 18px;
@@ -1069,10 +1082,10 @@
   }
   .wl-rhythm {
     grid-area: 1 / 2 / 3 / 3;
-    width: 144px;
+    width: 134px;
   }
   .wl-stars {
-    --cell: 7.8px;
+    --cell: 7.2px;
   }
   .wl-chart,
   .wl-days {
@@ -1080,6 +1093,43 @@
   }
   .wl-summary-text {
     min-height: 66px;
+  }
+}
+
+/* The narrowest (a small phone): a found task's day goes under its words, the guess is the tag alone (as in the app's
+   narrow cards), and the week's number stands over its words. */
+@container wl-scene (width < 320px) {
+  .wl-found-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-content: center;
+    padding-right: 10px;
+  }
+  .wl-found-row .wl-box {
+    grid-row: span 2;
+  }
+  .wl-found-meta {
+    display: contents;
+  }
+  /* (positioned, like the row's other parts, to stand on its card) */
+  .wl-found-day {
+    position: relative;
+    grid-area: 2 / 2;
+    justify-self: start;
+  }
+  .wl-found-row .wl-tag {
+    position: relative;
+    grid-area: 1 / 3 / 3;
+    align-self: center;
+    margin-left: 10px;
+  }
+  .wl-guess-word {
+    display: none;
+  }
+  .wl-week-count {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
   }
 }
 
