@@ -367,7 +367,7 @@ export function useAgent({
           if (error === "empty") {
             // Nothing open today; from now on it goes through every morning all the same.
             setPage((p) => p && { ...p, auto: true });
-            if (!quiet) latest.current.notify(tr("No open tasks today. From now on the agent goes through your day every morning."));
+            if (!quiet) latest.current.notify(tr("No open tasks today. The agent will go through your day every morning."));
             return false;
           }
           if (!quiet) say(error);
@@ -559,7 +559,7 @@ export function useAgent({
         if (!link.cut) latest.current.notify(tr("That needs the web"), { label: tr("Open in Claude"), run: () => open(link.href) });
         // Too long for a link: all of it is copied, then Claude opens with nothing asked yet, to paste it there.
         else
-          latest.current.notify(tr("That needs the web, and it’s too long for a link. Copy it, then paste it in Claude."), {
+          latest.current.notify(tr("That needs the web. Copy it, then paste it in Claude."), {
             label: tr("Copy"),
             run: () =>
               void navigator.clipboard.writeText(web).then(
@@ -602,8 +602,8 @@ export function useAgent({
         const { time, tomorrow } = backAt();
         latest.current.notify(
           tomorrow
-            ? tr("Added to today. Not enough AI tokens left to read it: give it to the agent again tomorrow after {time}.", { time })
-            : tr("Added to today. Not enough AI tokens left to read it: give it to the agent again after {time}.", { time }),
+            ? tr("Added to today. Give it to the agent again tomorrow after {time}.", { time })
+            : tr("Added to today. Give it to the agent again after {time}.", { time }),
         );
       } else if (r.error !== "working") say(r.error);
       if (r.error === "limit" || r.error === "exists") void load();
