@@ -1,9 +1,22 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
-import { currentUserId, unauthorized } from "@/lib/api";
+import { badRequest, currentUserId, isJson, unauthorized } from "@/lib/api";
 import { sql } from "@/lib/db";
 import { exchangeAppleCode, revokeAppleToken, appleBundleId } from "@/lib/identity";
 import { revokeAll } from "@/lib/revocations";
+import { renameUser } from "@/lib/users";
+import { parseName } from "@/lib/validate";
+
+/** Renames the account: `{ name }` → `{ name }`, the name shown from now on instead of the one from Google or Apple. */
+export async function PATCH(req: NextRequest) {
+  const userId = await currentUserId();
+  if (!userId) return unauthorized();
+  if (!isJson(req)) return badRequest("JSON only");
+  const parsed = parseName(await req.json().catch(() => null));
+  if ("error" in parsed) return badRequest(parsed.error);
+  await renameUser(userId, parsed.name);
+  return NextResponse.json({ name: parsed.name });
+}
 
 /**
  * Deletes the account: every task and goal of the signed-in user, their profile, their AI usage counts and summaries, and every

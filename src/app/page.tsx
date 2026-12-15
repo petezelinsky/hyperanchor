@@ -25,10 +25,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   }
   const { name, email, image } = session.user;
   const user = { name: name ?? email ?? "", email: email ?? "", image: image ?? null };
-  await touchUser(session.user.id, user);
+  // The name the person gave themselves in Settings wins over the one they signed in with.
+  const chosen = await touchUser(session.user.id, user);
   // The AI (speaking tasks, the summary in Analytics) needs the server's Anthropic key: without one the app simply
   // doesn't offer it. Speech is heard on the server when it has an OpenAI key, else by the browser itself.
   return (
-    <TaskAppLoader user={user} account={session.user.id} voice={!!process.env.ANTHROPIC_API_KEY} transcribe={!!process.env.ANTHROPIC_API_KEY && !!process.env.OPENAI_API_KEY} />
+    <TaskAppLoader user={chosen ? { ...user, name: chosen } : user} account={session.user.id} voice={!!process.env.ANTHROPIC_API_KEY} transcribe={!!process.env.ANTHROPIC_API_KEY && !!process.env.OPENAI_API_KEY} />
   );
 }

@@ -56,15 +56,6 @@ export const ChartIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Settings: two sliders. */
-export const SlidersIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M2.5 5H8.4M11.6 5H13.5M2.5 11h1.9M7.6 11h5.9" />
-    <circle cx="10" cy="5" r="1.6" />
-    <circle cx="6" cy="11" r="1.6" />
-  </Svg>
-);
-
 /** Keyboard shortcuts: a keyboard with a row of keys and the space bar. */
 export const KeyboardIcon = (p: IconProps) => (
   <Svg {...p}>
@@ -91,6 +82,13 @@ export const ChevronDown = (p: IconProps) => (
   </Svg>
 );
 
+/** A choice from a list: up and down, the list opens over it. */
+export const ChevronUpDownIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5.5 6.25 8 3.75l2.5 2.5M5.5 9.75 8 12.25l2.5-2.5" />
+  </Svg>
+);
+
 export const ChevronUp = (p: IconProps) => (
   <Svg {...p}>
     <path d="M3.5 10 8 5.5l4.5 4.5" />
@@ -110,15 +108,6 @@ export const EllipsisIcon = ({ size = 16, className }: IconProps) => (
     <circle cx="8" cy="8" r="0.95" />
     <circle cx="12.4" cy="8" r="0.95" />
   </svg>
-);
-
-/** Usage: a gauge, its hand part of the way round. */
-export const UsageIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M2.6 11.4a5.900 5.900 0 1 1 10.8 0" />
-    <path d="M8 9.2 10.500 5.800" />
-    <circle cx="8" cy="9.2" r="0.500" />
-  </Svg>
 );
 
 /** History: a clock whose hand turns back. */
@@ -149,13 +138,6 @@ export const ArrowRightIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Back: an arrow to the left. */
-export const ArrowLeftIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M13 8H3M7 4 3 8l4 4" />
-  </Svg>
-);
-
 /** Back to the present (today, this week, this month): an arrow that turns round. */
 export const ReturnIcon = (p: IconProps) => (
   <Svg {...p}>
@@ -167,12 +149,6 @@ export const ReturnIcon = (p: IconProps) => (
 export const TrashIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M2.8 4.3h10.4M6.4 4.3V3a1 1 0 0 1 1-1h1.2a1 1 0 0 1 1 1v1.3M4.2 4.3l.6 8.6a1.3 1.3 0 0 0 1.3 1.2h3.8a1.3 1.3 0 0 0 1.3-1.2l.6-8.6" />
-  </Svg>
-);
-
-export const SignOutIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M6.5 2.5H4a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 4 13.5h2.5M10.5 11 13.5 8l-3-3M13.5 8H6.5" />
   </Svg>
 );
 

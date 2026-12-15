@@ -25,6 +25,17 @@ export function isUuid(v: unknown): v is string {
  */
 export const plain = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
 
+export const NAME_MAX = 100;
+
+/** The name a person gives themselves: one line, never blank. Returns an error message or the cleaned name. */
+export function parseName(body: unknown): { name: string } | { error: string } {
+  const raw = body && typeof body === "object" ? (body as Record<string, unknown>).name : undefined;
+  if (typeof raw !== "string") return { error: "Invalid name" };
+  const name = plain(raw).replace(/\s+/g, " ").trim();
+  if (!name || name.length > NAME_MAX) return { error: "Invalid name" };
+  return { name };
+}
+
 export type TaskPatch = {
   title?: string;
   description?: string;

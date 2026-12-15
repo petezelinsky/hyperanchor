@@ -9,11 +9,11 @@ import { Avatar } from "./Avatar";
 import { Wordmark } from "./Brand";
 import { useDrag } from "./drag";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, EllipsisVerticalIcon, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SearchIcon, SidebarIcon, SignOutIcon, SlidersIcon, UsageIcon } from "./icons";
-import { SOON, SoonCard, type Soon } from "./Soon";
+import { ChevronLeft, ChevronRight, EllipsisVerticalIcon, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SidebarIcon } from "./icons";
+import { SOON, SoonCard, SoonTag, type Soon } from "./Soon";
 import { SyncStatus, type Sync } from "./SyncStatus";
 import { ReturnButton, Stepper } from "./Toolbar";
-import { Burst, IconButton, Popover, ProgressRing } from "./ui";
+import { Burst, IconButton, ProgressRing, useDismiss, useFloating, useLeaveGently } from "./ui";
 
 export type View = "day" | "week" | "month" | "goals" | "roadmap" | "analytics";
 
@@ -128,7 +128,7 @@ export function Sidebar({
       <div className="flex-none p-2.5">
         <button
           type="button"
-          aria-haspopup="dialog"
+          aria-haspopup="menu"
           aria-expanded={accountOpen}
           aria-label={tr("{name}: account", { name: user.name })}
           onClick={(e) => onAccount(e.currentTarget)}
@@ -141,7 +141,9 @@ export function Sidebar({
             <span className="block truncate text-footnote font-semibold">{user.name}</span>
             <span className="block truncate text-caption text-ink-3">{user.email}</span>
           </span>
-          <EllipsisVerticalIcon size={16} className={`flex-none transition-colors duration-(--duration-fast) ${accountOpen ? "text-ink" : "text-ink-3 group-hover:text-ink"}`} />
+          <span data-dots="" className="flex-none">
+            <EllipsisVerticalIcon size={16} className={`transition-colors duration-(--duration-fast) ${accountOpen ? "text-ink" : "text-ink-3 group-hover:text-ink"}`} />
+          </span>
         </button>
       </div>
       {/* The edge: drag it to make the sidebar wider or narrower; the arrow keys work too, and a double click sets it back. */}
@@ -509,7 +511,7 @@ export function AppBar({
         <div className="flex min-w-0 flex-auto justify-end">{center}</div>
         <button
           type="button"
-          aria-haspopup="dialog"
+          aria-haspopup="menu"
           aria-expanded={accountOpen}
           aria-label={tr("{name}: account", { name: user.name })}
           onClick={(e) => onAccount(e.currentTarget)}
@@ -551,9 +553,11 @@ export function DayCount({ done, total }: { done: number; total: number }) {
 }
 
 /**
- * The account's panel: who is signed in; how many tokens of the day's allowance are left for the AI (speaking tasks, the
- * summary); Settings (the keyboard shortcuts are in there); and signing out as the last line. Phones, which have no
- * sidebar (nor a keyboard for / and Ctrl K), also find the pages, what's coming, and Search here.
+ * The account's menu, lying over the page: Usage (how much of the day's AI allowance is left), Settings (the keyboard
+ * shortcuts are in there) and Sign out, last and set apart. On computers it opens from the three dots by the name and
+ * sits above them, so the dots stay in view (a second click closes it) and nothing lands under the pointer. Phones open
+ * it from the avatar, and as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in,
+ * the pages, Search and what's coming. The arrow keys move through it; Escape closes it and hands focus back.
  */
 export function AccountPanel({
   user,
@@ -582,90 +586,144 @@ export function AccountPanel({
 }) {
   const [, startSignOut] = useTransition();
   const [soonOpen, setSoonOpen] = useState<Soon | null>(null);
-  const [rect] = useState(() => anchor.getBoundingClientRect());
+  // Computers: it starts at the dots (the square around them), not at the start of the row.
+  const [rect] = useState(() => {
+    const row = anchor.getBoundingClientRect();
+    const dots = phone ? undefined : anchor.querySelector("[data-dots]")?.getBoundingClientRect();
+    return dots ? new DOMRect(dots.left - 8, row.top, row.right - dots.left + 8, row.height) : row;
+  });
+  const { ref, style, ready } = useFloating(rect, phone ? "end" : "start");
+  useDismiss(ref, onClose, true, anchor);
+  useLeaveGently(ref);
+  const items = () => [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+
+  // Opened from the keyboard, the first item takes focus, so the arrow keys and Enter work right away; opened with
+  // the pointer, the menu itself does, with nothing lit. Closing hands focus back to the dots (or the avatar) unless
+  // what the menu opened (Settings, Usage) has taken it.
+  useEffect(() => {
+    if (!ready) return;
+    if (anchor.matches(":focus-visible")) ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    else ref.current?.focus();
+    return () => {
+      if (anchor.isConnected && document.activeElement === document.body) anchor.focus({ preventScroll: true });
+    };
+  }, [ready, ref, anchor]);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const list = items();
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    const down = at < 0 ? 0 : (at + 1) % list.length;
+    const up = at < 0 ? list.length - 1 : (at - 1 + list.length) % list.length;
+    const to = { ArrowDown: down, ArrowUp: up, Home: 0, End: list.length - 1 }[e.key];
+    if (to !== undefined) {
+      e.preventDefault();
+      list[to]?.focus();
+    } else if (e.key === "Tab") onClose();
+  };
+
   const go = (run: () => void) => () => {
     onClose();
     run();
   };
   const page = pageOf(view);
-  return (
-    <Popover anchor={rect} trigger={anchor} align={phone ? "end" : "start"} label={tr("Account")} onClose={onClose} className="w-[300px] max-w-[calc(100vw-16px)] p-1.5">
-      <div className="flex items-center gap-3 px-2.5 pt-2 pb-2.5">
-        <Avatar name={user.name} image={user.image} size={36} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-footnote font-semibold text-ink">{user.name}</div>
-          <div className="truncate text-caption text-ink-3">{user.email}</div>
-        </div>
-      </div>
-
-      <Rule />
+  return createPortal(
+    <div
+      ref={ref}
+      role="menu"
+      aria-label={tr("Account")}
+      tabIndex={-1}
+      data-floating=""
+      onKeyDown={onKeyDown}
+      style={style}
+      className={`fixed z-[100] max-w-[calc(100vw-16px)] animate-pop-in bg-elevated p-1.5 shadow-float outline-none ${phone ? "w-[270px] rounded-[14px]" : "w-[240px] rounded-lg"}`}
+    >
       {phone && (
         <>
+          <div className="flex items-center gap-3 px-2.5 pt-2 pb-2.5">
+            <Avatar name={user.name} image={user.image} size={36} />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-callout leading-5 font-semibold text-ink">{user.name}</div>
+              <div className="truncate text-footnote text-ink-3">{user.email}</div>
+            </div>
+          </div>
+          <Rule />
           {PAGES.map((p) => (
-            <PanelRow key={p.page} icon={p.icon} label={tr(p.label)} current={page === p.page} onClick={go(() => onPage(p.page))} />
+            <Item key={p.page} phone current={page === p.page} onClick={go(() => onPage(p.page))}>
+              {tr(p.label)}
+            </Item>
           ))}
-          <PanelRow icon={<SearchIcon size={16} />} label={tr("Search")} onClick={go(onSearch)} />
-          <div className="px-2.5 pt-3 pb-1 text-caption-2 font-medium text-ink-3">{tr("Soon")}</div>
+          <Item phone onClick={go(onSearch)}>
+            {tr("Search")}
+          </Item>
           {SOONS.map((s) => (
-            <div key={s.soon}>
-              <PanelRow icon={s.icon} label={tr(SOON[s.soon].title)} soon expanded={soonOpen === s.soon} onClick={() => setSoonOpen((o) => (o === s.soon ? null : s.soon))} />
-              {soonOpen === s.soon && <SoonCard soon={s.soon} className="animate-rise px-2 pt-1.5 pb-3" />}
+            <div key={s.soon} role="none">
+              <Item phone soon expanded={soonOpen === s.soon} onClick={() => setSoonOpen((o) => (o === s.soon ? null : s.soon))}>
+                {tr(SOON[s.soon].title)}
+              </Item>
+              {soonOpen === s.soon && <SoonCard soon={s.soon} className="animate-rise px-2.5 pt-1.5 pb-3" />}
             </div>
           ))}
           <Rule />
         </>
       )}
       {usage !== undefined && (
-        // What the AI has used, in a window of its own; the row itself says how much of today is left.
-        <PanelRow
-          icon={<UsageIcon size={16} />}
-          label={tr("Usage")}
-          note={usage ? tr("{n} left today", { n: num(usage.today.left) }) : undefined}
-          onClick={go(onUsage)}
-        />
+        // What the AI has used, in a window of its own; the item itself says how much of today is left.
+        <Item phone={phone} note={usage ? tr("{n} left today", { n: num(usage.today.left) }) : undefined} onClick={go(onUsage)}>
+          {tr("Usage")}
+        </Item>
       )}
-      <PanelRow icon={<SlidersIcon size={16} />} label={tr("Settings")} onClick={go(onSettings)} />
+      <Item phone={phone} onClick={go(onSettings)}>
+        {tr("Settings")}
+      </Item>
       <Rule />
-      <PanelRow icon={<SignOutIcon size={16} />} label={tr("Sign out")} onClick={() => startSignOut(() => signOutAction())} />
-    </Popover>
+      <Item phone={phone} onClick={() => startSignOut(() => signOutAction())}>
+        {tr("Sign out")}
+      </Item>
+    </div>,
+    document.body,
   );
 }
 
-const Rule = () => <div aria-hidden="true" className="-mx-1.5 my-1.5 h-px bg-line" />;
+const Rule = () => <div role="separator" className="-mx-1.5 my-1.5 h-px bg-line" />;
 
-function PanelRow({
-  icon,
-  label,
+/** One line of the account menu: the pointer resting on it gives it the focus, so the arrow keys go on from there. */
+function Item({
+  phone = false,
   note,
   soon = false,
   expanded,
   current = false,
   onClick,
+  children,
 }: {
-  icon: React.ReactNode;
-  label: string;
-  /** A quiet word at the end of the row. */
+  phone?: boolean;
+  /** A quiet word at the end of the line. */
   note?: string;
-  /** Not open yet: quiet, and it shows what it will be instead of going anywhere. */
+  /** Not open yet: quiet, with its tag; it shows what it will be instead of going anywhere. */
   soon?: boolean;
   expanded?: boolean;
   current?: boolean;
   onClick: () => void;
+  children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
+      role="menuitem"
+      tabIndex={-1}
       onClick={onClick}
+      onPointerMove={(e) => e.pointerType === "mouse" && e.currentTarget.focus({ preventScroll: true })}
+      onPointerLeave={(e) => e.pointerType === "mouse" && e.currentTarget.closest<HTMLElement>('[role="menu"]')?.focus({ preventScroll: true })}
       aria-current={current ? "page" : undefined}
       aria-expanded={soon ? expanded : undefined}
-      className={`flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-footnote font-medium transition-colors duration-(--duration-fast) pointer-coarse:h-11 ${
-        soon ? "text-ink-3" : "text-ink hover:bg-surface-3"
+      className={`flex w-full items-center gap-3 rounded-sm px-2.5 text-left text-body font-medium outline-none focus:bg-surface-3 ${phone ? "h-11" : "h-9 pointer-coarse:h-11"} ${
+        soon ? "text-ink-3" : "text-ink"
       }`}
     >
-      <span className={`flex size-[18px] flex-none items-center justify-center ${soon ? "text-ink-4" : "text-ink-2"}`}>{icon}</span>
-      <span className="flex-1">{label}</span>
+      <span className="min-w-0 flex-1 truncate">{children}</span>
       {note && <span className="tabular text-caption font-normal text-ink-3">{note}</span>}
-      {current && <span aria-hidden="true" className="size-1.5 rounded-full bg-ink" />}
+      {soon && <SoonTag />}
+      {current && <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-ink" />}
     </button>
   );
 }
