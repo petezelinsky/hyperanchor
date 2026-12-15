@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
-import { badRequest, currentUserId, isJson, unauthorized } from "@/lib/api";
+import { badRequest, currentUserId, isJson, notFound, unauthorized } from "@/lib/api";
 import { sql } from "@/lib/db";
 import { exchangeAppleCode, revokeAppleToken, appleBundleId } from "@/lib/identity";
 import { revokeAll } from "@/lib/revocations";
@@ -14,7 +14,7 @@ export async function PATCH(req: NextRequest) {
   if (!isJson(req)) return badRequest("JSON only");
   const parsed = parseName(await req.json().catch(() => null));
   if ("error" in parsed) return badRequest(parsed.error);
-  await renameUser(userId, parsed.name);
+  if (!(await renameUser(userId, parsed.name))) return notFound();
   return NextResponse.json({ name: parsed.name });
 }
 

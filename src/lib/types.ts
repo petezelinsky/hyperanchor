@@ -23,8 +23,11 @@ export type Task = {
   updatedAt: string;
 };
 
-/** One part of a task: its own words, its own size (0 to 5, or null) and its own box. Parts never have parts. */
-export type Part = { id: string; title: string; size: number | null; done: boolean };
+/**
+ * One part of a task: its own words, its own size (0 to 5, or null) and its own box. Parts never have parts. `withTask`
+ * marks a part ticked along with its whole task rather than on its own: opening the task again opens it again (parts.ts).
+ */
+export type Part = { id: string; title: string; size: number | null; done: boolean; withTask?: true };
 
 /** A part as Claude offers it: words that start with a verb, and a size, L at most. */
 export type SplitPart = { title: string; size: number };

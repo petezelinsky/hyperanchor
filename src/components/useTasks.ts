@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { SplitPart, Task } from "@/lib/types";
+import type { Part, SplitPart, Task } from "@/lib/types";
 import { tr } from "@/lib/i18n";
+import { mergeParts, sameParts, settleParts } from "@/lib/parts";
 
 type Fields = Pick<Task, "title" | "description" | "date" | "done" | "position" | "goalId" | "size" | "sizeBy" | "parts" | "split">;
+/** A change to a task. New parts go with the list they were made from (`partsBase`), so only what changed goes in. */
+type Patch = Partial<Fields> & { partsBase?: Part[] | null };
 export type Notify = (message: string, action?: { label: string; run: () => void }) => void;
 
 /**
@@ -13,10 +16,20 @@ export type Notify = (message: string, action?: { label: string; run: () => void
  */
 type Change = { id: string; title: string } & (
   | { kind: "create"; body: Task; /** The step the AI suggested for a goal that this task takes up. */ stepId?: string }
-  | { kind: "patch"; body: Partial<Fields> & { restore?: true } }
+  | { kind: "patch"; body: Patch & { restore?: true } }
   | { kind: "delete"; /** Taking back a task that came from a suggested step: the step goes back on offer. */ stepBack?: boolean }
 );
 type Op = Change & { n: string };
+
+/**
+ * A change made to a task here as the server makes it there (taskUpdate.ts): new parts are merged into the ones the
+ * task has (another tab or device may have changed them), and whether it is done follows its parts (parts.ts). What
+ * only the server reads stays out of the task.
+ */
+function applied(task: Task, { partsBase, restore: _, ...change }: Patch & { restore?: true }): Task {
+  const parts = change.parts === undefined || partsBase === undefined ? change.parts : mergeParts(task.parts ?? null, partsBase, change.parts);
+  return { ...task, ...change, ...settleParts(task, { done: change.done, parts }) };
+}
 
 /** Why saving stopped: no network, or the server refused for now. */
 export type Trouble = "offline" | "error" | null;
@@ -93,7 +106,7 @@ export function useTasks(account: string, notify: Notify) {
     // Ranges loaded recently (main view, mini calendar, analytics…); all are re-fetched when the network is back.
     const ranges = new Map<string, [string, string]>();
     // Typing is batched: a pending patch per task, sent after a pause.
-    const pendingPatch = new Map<string, Partial<Fields>>();
+    const pendingPatch = new Map<string, Patch>();
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
     const tab = Math.random().toString(36).slice(2, 8);
     let seq = 0;
@@ -114,7 +127,7 @@ export function useTasks(account: string, notify: Notify) {
       for (const op of box.read()) {
         if (op.kind === "delete") delete next[op.id];
         else if (op.kind === "create") next[op.id] = { ...next[op.id], ...op.body };
-        else if (next[op.id]) next[op.id] = { ...next[op.id], ...op.body };
+        else if (next[op.id]) next[op.id] = applied(next[op.id], op.body);
       }
       for (const id of timers.keys()) if (prev[id]) next[id] = prev[id];
       return next;
@@ -206,14 +219,16 @@ export function useTasks(account: string, notify: Notify) {
               .slice(0, 6);
             if (!batch.length) break;
             const gone = new Set<string>();
+            const worked: Task[] = [];
             await Promise.all(
               batch.map(async (op) => {
                 setInFlight((k) => k + 1);
                 try {
-                  await send(op);
+                  const answer = (await send(op)) as { task?: Task } | null;
                   reached();
                   confirmed++;
                   gone.add(op.n);
+                  if (op.kind === "patch" && (op.body.parts !== undefined || op.body.done !== undefined) && answer?.task) worked.push(answer.task);
                 } catch (e) {
                   if (settled(op, e)) gone.add(op.n);
                 } finally {
@@ -223,6 +238,7 @@ export function useTasks(account: string, notify: Notify) {
             );
             box.write(box.read().filter((op) => !gone.has(op.n)));
             counted();
+            if (worked.length) adopt(worked);
           }
         } while (again && !paused);
         // Everything went out: whatever the trouble was, it's over.
@@ -242,6 +258,24 @@ export function useTasks(account: string, notify: Notify) {
         draining = false;
       }
     }
+
+    /**
+     * The parts and done the server worked out for changes that went through (merged with what other tabs and devices
+     * did to the parts): shown here, unless a newer change to the task is waiting or being typed.
+     */
+    const adopt = (worked: Task[]) => {
+      const waiting = new Set(box.read().map((op) => op.id));
+      setTasks((prev) => {
+        let next: Record<string, Task> | null = null;
+        for (const t of worked) {
+          const mine = prev[t.id];
+          if (!mine || waiting.has(t.id) || timers.has(t.id) || (mine.done === t.done && sameParts(mine.parts, t.parts))) continue;
+          next ??= { ...prev };
+          next[t.id] = { ...mine, done: t.done, parts: t.parts ?? null };
+        }
+        return next ?? prev;
+      });
+    };
 
     const push = (change: Change) => {
       box.write([...box.read(), { ...change, n: `${tab}.${++seq}` }]);
@@ -349,9 +383,11 @@ export function useTasks(account: string, notify: Notify) {
       },
 
       /** Applies `patch` locally and saves it — now, or after `delay` ms of inactivity (for typing). */
-      edit: (id: string, patch: Partial<Fields>, delay = 0) => {
-        if (Object.keys(patch).length) setTasks((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], ...patch } } : prev));
-        pendingPatch.set(id, { ...pendingPatch.get(id), ...patch });
+      edit: (id: string, patch: Patch, delay = 0) => {
+        if (Object.keys(patch).length) setTasks((prev) => (prev[id] ? { ...prev, [id]: applied(prev[id], patch) } : prev));
+        // Changes waiting together go as one, their parts measured from the list the first of them was made from.
+        const waiting = pendingPatch.get(id);
+        pendingPatch.set(id, { ...waiting, ...patch, ...(waiting?.parts !== undefined ? { partsBase: waiting.partsBase } : {}) });
         if (delay > 0) {
           clearTimeout(timers.get(id));
           timers.set(id, setTimeout(() => flush(id), delay));

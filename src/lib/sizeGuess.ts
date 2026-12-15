@@ -156,13 +156,18 @@ export function sizePrompt(titles: string[], examples: Sized[]) {
 }
 
 /**
- * About what sizing costs in tokens, set aside before the call (the real cost replaces it after): the instructions and
- * the answer's shape (about 550), the prompt itself (a token is two to four characters), some 30 for every size written
- * (12 for the size, and the parts that come with a big task now and then), and, for a model that thinks first, room for
- * that.
+ * The longest answer allowed: a number and a size for each title, and room for the few short parts a big task may bring
+ * (for a model that thinks first, room for that as well).
+ */
+const answerMax = (count: number) => (DIRECT ? 60 : 2000) + 140 * count;
+
+/**
+ * What sizing may cost in tokens, set aside before the call (the real cost replaces it after, usually far less): the
+ * instructions and the answer's shape (about 550), the prompt itself (a token is two to four characters), and the
+ * longest answer allowed, so that calls side by side can never spend past the day's budget.
  */
 export const sizeEstimate = (titles: string[], examples: Sized[]) =>
-  550 + Math.ceil(sizePrompt(titles, examples).length / 2.5) + 30 * titles.length + (DIRECT ? 0 : 1500);
+  550 + Math.ceil(sizePrompt(titles, examples).length / 2.5) + answerMax(titles.length);
 
 /** A guess: the size (0 to 5), and for a big task of several jobs the parts Claude offers, or null. */
 export type SizeGuess = { size: number; split: SplitPart[] | null };
@@ -215,7 +220,7 @@ export async function guessSizes(titles: string[], examples: Sized[], onUsage: (
     response = await anthropic().messages.create({
       model: MODEL,
       // The answer is a number and a size for each title, and nothing else; a big task may bring a few short parts.
-      max_tokens: (DIRECT ? 60 : 2000) + 140 * titles.length,
+      max_tokens: answerMax(titles.length),
       ...(DIRECT ? { thinking: { type: "disabled" as const } } : {}),
       output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
       system: SYSTEM,

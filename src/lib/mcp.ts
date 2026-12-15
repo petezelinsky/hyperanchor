@@ -350,7 +350,7 @@ export const TOOLS: Tool[] = [
     name: "update_task",
     title: "Change a task",
     description:
-      "Changes one task: its title, notes, date (to move it to another day), whether it is done (to complete it or open it again; a task in parts ticks all its parts, or opens them all again), or its goal (goal_id; null to untie it from its goal). Only the fields given change. Returns the task as it is now.",
+      "Changes one task: its title, notes, date (to move it to another day), whether it is done (to complete it or open it again; a task in parts ticks its open parts, and opening it again opens those again), or its goal (goal_id; null to untie it from its goal). Only the fields given change. Returns the task as it is now.",
     inputSchema: {
       type: "object",
       properties: {

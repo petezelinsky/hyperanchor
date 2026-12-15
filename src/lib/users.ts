@@ -25,10 +25,12 @@ export async function touchUser(id: string, user: AppUser): Promise<string | nul
   }
 }
 
-/** Saves the name the person typed in Settings → Account: from now on it's shown instead of the one they signed in with. */
-export async function renameUser(id: string, name: string): Promise<void> {
+/**
+ * Saves the name the person typed in Settings → Account: from now on it's shown instead of the one they signed in with.
+ * False when there is no such person (every visit adds them, so the account was just deleted, maybe on another device).
+ */
+export async function renameUser(id: string, name: string): Promise<boolean> {
   await ensureSchema();
-  await sql`
-    insert into users (id, chosen_name) values (${id}, ${name})
-    on conflict (id) do update set chosen_name = excluded.chosen_name`;
+  const rows = await sql`update users set chosen_name = ${name} where id = ${id} returning id`;
+  return rows.length > 0;
 }

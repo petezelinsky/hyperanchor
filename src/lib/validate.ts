@@ -48,8 +48,12 @@ export type TaskPatch = {
   /** 0 to 5 (XS to XXL) or null, always with who said so (null with it). */
   size?: number | null;
   sizeBy?: "me" | "ai" | null;
-  /** The whole list of the task's parts (null: none). Whether the task is done follows them (parts.ts). */
+  /**
+   * The whole list of the task's parts (null: none). Whether the task is done follows them (parts.ts). With `partsBase`,
+   * the list they were made from: only what changed from it is changed (another device may have changed the rest).
+   */
   parts?: Part[] | null;
+  partsBase?: Part[] | null;
   /** Claude's offer: null waves it away for good; a list puts it back (Undo). */
   split?: SplitPart[] | null;
 };
@@ -64,8 +68,9 @@ function partTitle(v: unknown) {
 const PART_ID_RE = /^[\w-]{1,32}$/;
 
 /**
- * A task's parts: each with an id of its own, its words, a size (0 to 5, or none) and its box; a part never has parts of
- * its own. An empty list is no parts (null). Undefined when the list isn't one.
+ * A task's parts: each with an id of its own, its words, a size (0 to 5, or none), its box, and whether it was ticked
+ * along with its task; a part never has parts of its own. An empty list is no parts (null). Undefined when the list isn't
+ * one.
  */
 export function parseParts(v: unknown): Part[] | null | undefined {
   if (v === null) return null;
@@ -74,12 +79,12 @@ export function parseParts(v: unknown): Part[] | null | undefined {
   const parts: Part[] = [];
   for (const item of v) {
     if (!item || typeof item !== "object" || "parts" in item) return undefined;
-    const { id, title, size = null, done } = item as Record<string, unknown>;
+    const { id, title, size = null, done, withTask } = item as Record<string, unknown>;
     const words = partTitle(title);
     if (typeof id !== "string" || !PART_ID_RE.test(id) || ids.has(id) || !words || (size !== null && !isSize(size)) || typeof done !== "boolean")
       return undefined;
     ids.add(id);
-    parts.push({ id, title: words, size: size as number | null, done });
+    parts.push({ id, title: words, size: size as number | null, done, ...(done && withTask === true ? { withTask } : {}) });
   }
   return parts.length ? parts : null;
 }
@@ -148,6 +153,11 @@ export function parsePatch(body: unknown): { patch: TaskPatch; restore: boolean 
     if (parts === undefined) return { error: "Invalid parts" };
     patch.parts = parts;
   }
+  if ("partsBase" in b) {
+    const base = parseParts(b.partsBase);
+    if (base === undefined || patch.parts === undefined) return { error: "Invalid parts" };
+    patch.partsBase = base;
+  }
   if ("split" in b) {
     const split = parseSplit(b.split);
     if (split === undefined) return { error: "Invalid split" };
@@ -162,7 +172,7 @@ export function parsePatch(body: unknown): { patch: TaskPatch; restore: boolean 
  * the offer are JSON, which the server writes itself (taskUpdate.ts).
  */
 export function taskColumns(patch: TaskPatch): Record<string, string | number | boolean | null | undefined> {
-  const { goalId, sizeBy, parts: _parts, split: _split, ...rest } = patch;
+  const { goalId, sizeBy, parts: _parts, partsBase: _base, split: _split, ...rest } = patch;
   return {
     ...rest,
     ...(goalId === undefined ? {} : { goal_id: goalId }),

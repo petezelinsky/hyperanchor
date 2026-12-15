@@ -5,7 +5,7 @@ import { addDays, dayDiff, dayName, formatDayMonth, formatLong, formatMedium, fo
 import { periodBounds, type Period } from "@/lib/stats";
 import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib/tasks";
 import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, SplitPart, Task, TaskDraft, Usage } from "@/lib/types";
-import { offerOf, partsFrom, settleParts, SPLIT_FROM } from "@/lib/parts";
+import { offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/parts";
 import { minutesToSize } from "@/lib/sizes";
 import { initLang, m, tr, trn } from "@/lib/i18n";
 import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
@@ -638,30 +638,31 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
       toggle: (task) => {
         // Reopened: it travels back up to what's left at once.
         if (task.done) prepareFlip(task.id);
-        // A task in parts takes them along: all ticked, or (a finished one) all open again.
-        edit(task.id, settleParts(task, { done: !task.done }));
+        // A task in parts takes them along: ticked, its open parts are ticked with it; opened again, so are they (parts.ts).
+        edit(task.id, { done: !task.done });
         remember(() => {
           const t = latest.current.tasks[task.id];
           if (!t || t.done === task.done) return false;
           prepareFlip(task.id);
-          edit(task.id, { done: task.done, ...(task.parts?.length ? { parts: task.parts } : {}) });
+          edit(task.id, { done: task.done });
           return true;
         }, task.done ? tr("“{title}” is done again", { title: task.title }) : tr("“{title}” is open again", { title: task.title }));
         if (!task.done) settle(task.id);
       },
       parts: (task, next, undone, toast) => {
         const was = { done: task.done, parts: task.parts ?? null, ...(task.split ? { split: task.split } : {}) };
-        // Parts written by hand answer Claude's offer as well: it goes for good.
-        const change = { ...settleParts(was, { parts: next }), ...(task.split && next?.length ? { split: null } : {}) };
-        if (change.done === false && was.done) prepareFlip(task.id);
-        edit(task.id, change);
+        const { done } = settleParts(was, { parts: next });
+        if (done === false && was.done) prepareFlip(task.id);
+        // Sent with the parts they were made from, so only this change goes in. Parts written by hand answer Claude's
+        // offer as well: it goes for good.
+        edit(task.id, { parts: next, partsBase: was.parts, ...(task.split && next?.length ? { split: null } : {}) });
         // The last part done: the task ticks itself, then goes down to Done as a ticked task does.
-        if (change.done && !was.done) settle(task.id);
+        if (done && !was.done) settle(task.id);
         const u = remember(() => {
           const t = latest.current.tasks[task.id];
-          if (!t || JSON.stringify(t.parts ?? null) === JSON.stringify(was.parts)) return false;
+          if (!t || sameParts(t.parts, was.parts)) return false;
           if (t.done !== was.done) prepareFlip(task.id);
-          edit(task.id, was);
+          edit(task.id, { ...was, partsBase: t.parts ?? null });
           return true;
         }, undone);
         if (toast) notify(toast, { label: tr("Undo"), run: () => undoThis(u) });
@@ -669,11 +670,11 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
       split: (task) => {
         const offer = offerOf(task);
         if (!offer) return;
-        edit(task.id, { parts: partsFrom(offer), split: null });
+        edit(task.id, { parts: partsFrom(offer), partsBase: null, split: null });
         remember(() => {
           const t = latest.current.tasks[task.id];
           if (!t || !t.parts?.length || t.split) return false;
-          edit(task.id, { parts: null, split: offer });
+          edit(task.id, { parts: null, partsBase: t.parts, split: offer });
           return true;
         }, tr("Split undone"));
       },
