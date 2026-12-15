@@ -150,7 +150,7 @@ export function Switch({ on, onChange, label, labelledBy }: { on: boolean; onCha
     >
       <span
         aria-hidden="true"
-        className={`absolute top-[3px] left-[3px] size-[18px] rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.18)] transition-[translate,background-color] duration-(--duration-base) ease-(--ease-spring) ${
+        className={`absolute top-[3px] left-[3px] size-[18px] rounded-full shadow-(--shadow-knob) transition-[translate,background-color] duration-(--duration-base) ease-(--ease-spring) ${
           on ? "translate-x-4 bg-elevated" : "bg-knob"
         }`}
       />

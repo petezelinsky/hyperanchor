@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { signOutAction } from "@/app/actions";
 import { addDays, formatLong, monthGrid, MONTHS, weekdayNames, ymd } from "@/lib/dates";
 import type { AppUser, Task, Usage } from "@/lib/types";
@@ -558,7 +558,8 @@ export function DayCount({ done, total }: { done: number; total: number }) {
  * shortcuts are in there) and Sign out, last and set apart. On computers it opens from the three dots by the name and
  * sits above them, so the dots stay in view (a second click closes it) and nothing lands under the pointer. Phones open
  * it from the avatar, and as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in,
- * the pages, Search and what's coming. The arrow keys move through it; Escape closes it and hands focus back.
+ * the pages, Search and what's coming. Who is signed in sits above the menu itself (and describes it), so the menu holds
+ * only its items. The arrow keys move through it; Escape closes it and hands focus back.
  */
 export function AccountPanel({
   user,
@@ -596,19 +597,21 @@ export function AccountPanel({
   const { ref, style, ready } = useFloating(rect, phone ? "end" : "start");
   useDismiss(ref, onClose, true, anchor);
   useLeaveGently(ref);
-  const items = () => [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+  const menu = useRef<HTMLDivElement>(null);
+  const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+  const who = useId();
 
   // Opened from the keyboard, the first item takes focus, so the arrow keys and Enter work right away; opened with
   // the pointer, the menu itself does, with nothing lit. Closing hands focus back to the dots (or the avatar) unless
   // what the menu opened (Settings, Usage) has taken it.
   useEffect(() => {
     if (!ready) return;
-    if (anchor.matches(":focus-visible")) ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    else ref.current?.focus();
+    if (anchor.matches(":focus-visible")) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    else menu.current?.focus();
     return () => {
       if (anchor.isConnected && document.activeElement === document.body) anchor.focus({ preventScroll: true });
     };
-  }, [ready, ref, anchor]);
+  }, [ready, anchor]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const list = items();
@@ -630,56 +633,61 @@ export function AccountPanel({
   return createPortal(
     <div
       ref={ref}
-      role="menu"
-      aria-label={tr("Account")}
-      tabIndex={-1}
       data-floating=""
-      onKeyDown={onKeyDown}
       style={style}
-      className={`fixed z-[100] max-w-[calc(100vw-16px)] animate-pop-in bg-elevated p-1.5 shadow-float outline-none ${phone ? "w-[270px] rounded-[14px]" : "w-[240px] rounded-lg"}`}
+      className={`fixed z-[100] max-w-[calc(100vw-16px)] animate-pop-in bg-elevated p-1.5 shadow-float ${phone ? "w-[270px] rounded-[14px]" : "w-[240px] rounded-lg"}`}
     >
       {phone && (
         <>
           <div className="flex items-center gap-3 px-2.5 pt-2 pb-2.5">
             <Avatar name={user.name} image={user.image} size={36} />
-            <div className="min-w-0 flex-1">
+            <div id={who} className="min-w-0 flex-1">
               <div className="truncate text-callout leading-5 font-semibold text-ink">{user.name}</div>
               <div className="truncate text-footnote text-ink-3">{user.email}</div>
             </div>
           </div>
           <Rule />
-          {PAGES.map((p) => (
-            <Item key={p.page} phone current={page === p.page} onClick={go(() => onPage(p.page))}>
-              {tr(p.label)}
-            </Item>
-          ))}
-          <Item phone onClick={go(onSearch)}>
-            {tr("Search")}
-          </Item>
-          {SOONS.map((s) => (
-            <div key={s.soon} role="none">
-              <Item phone soon expanded={soonOpen === s.soon} onClick={() => setSoonOpen((o) => (o === s.soon ? null : s.soon))}>
-                {tr(SOON[s.soon].title)}
-              </Item>
-              {soonOpen === s.soon && <SoonCard soon={s.soon} className="animate-rise px-2.5 pt-1.5 pb-3" />}
-            </div>
-          ))}
-          <Rule />
         </>
       )}
-      {usage !== undefined && (
-        // What the AI has used, in a window of its own; the item itself says how much of today is left.
-        <Item phone={phone} note={usage ? tr("{n} left today", { n: num(usage.today.left) }) : undefined} onClick={go(onUsage)}>
-          {tr("Usage")}
+      <div
+        ref={menu}
+        role="menu"
+        aria-label={tr("Account")}
+        aria-describedby={phone ? who : undefined}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        className="outline-none"
+      >
+        {phone && (
+          <>
+            {PAGES.map((p) => (
+              <Item key={p.page} phone current={page === p.page} onClick={go(() => onPage(p.page))}>
+                {tr(p.label)}
+              </Item>
+            ))}
+            <Item phone onClick={go(onSearch)}>
+              {tr("Search")}
+            </Item>
+            {SOONS.map((s) => (
+              <SoonItem key={s.soon} soon={s.soon} open={soonOpen === s.soon} onToggle={() => setSoonOpen((o) => (o === s.soon ? null : s.soon))} />
+            ))}
+            <Rule />
+          </>
+        )}
+        {usage !== undefined && (
+          // What the AI has used, in a window of its own; the item itself says how much of today is left.
+          <Item phone={phone} note={usage ? tr("{n} left today", { n: num(usage.today.left) }) : undefined} onClick={go(onUsage)}>
+            {tr("Usage")}
+          </Item>
+        )}
+        <Item phone={phone} onClick={go(onSettings)}>
+          {tr("Settings")}
         </Item>
-      )}
-      <Item phone={phone} onClick={go(onSettings)}>
-        {tr("Settings")}
-      </Item>
-      <Rule />
-      <Item phone={phone} onClick={() => startSignOut(() => signOutAction())}>
-        {tr("Sign out")}
-      </Item>
+        <Rule />
+        <Item phone={phone} onClick={() => startSignOut(() => signOutAction())}>
+          {tr("Sign out")}
+        </Item>
+      </div>
     </div>,
     document.body,
   );
@@ -687,12 +695,31 @@ export function AccountPanel({
 
 const Rule = () => <div role="separator" className="-mx-1.5 my-1.5 h-px bg-line" />;
 
+/** Something coming, on the phone's menu: the item unfolds, under it, what it will be. A menu holds only its items, so
+ *  what unfolds is read as the item's description rather than as more of the menu. */
+function SoonItem({ soon, open, onToggle }: { soon: Soon; open: boolean; onToggle: () => void }) {
+  const id = useId();
+  return (
+    <div role="none">
+      <Item phone soon expanded={open} describedBy={open ? id : undefined} onClick={onToggle}>
+        {tr(SOON[soon].title)}
+      </Item>
+      {open && (
+        <div id={id} aria-hidden="true" className="animate-rise px-2.5 pt-1.5 pb-3">
+          <SoonCard soon={soon} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** One line of the account menu: the pointer resting on it gives it the focus, so the arrow keys go on from there. */
 function Item({
   phone = false,
   note,
   soon = false,
   expanded,
+  describedBy,
   current = false,
   onClick,
   children,
@@ -703,6 +730,7 @@ function Item({
   /** Not open yet: quiet, with its tag; it shows what it will be instead of going anywhere. */
   soon?: boolean;
   expanded?: boolean;
+  describedBy?: string;
   current?: boolean;
   onClick: () => void;
   children: React.ReactNode;
@@ -717,6 +745,7 @@ function Item({
       onPointerLeave={(e) => e.pointerType === "mouse" && e.currentTarget.closest<HTMLElement>('[role="menu"]')?.focus({ preventScroll: true })}
       aria-current={current ? "page" : undefined}
       aria-expanded={soon ? expanded : undefined}
+      aria-describedby={describedBy}
       className={`flex w-full items-center gap-3 rounded-sm px-2.5 text-left text-body font-medium outline-none focus:bg-surface-3 ${phone ? "h-11" : "h-9 pointer-coarse:h-11"} ${
         soon ? "text-ink-3" : "text-ink"
       }`}

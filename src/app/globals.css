@@ -100,6 +100,7 @@
   --shadow-tile: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 12px 22px -16px rgba(0, 0, 0, 0.45);
   --shadow-write: 0 8px 22px -12px rgba(0, 0, 0, 0.22);
   --shadow-pin: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.24);
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.18);
 
   /* Motion. One family of movements. Durations in ms; curves as cubic-bezier control points. Exits take about 70% of the entrance and ease in. */
   --duration-press: 100ms; /* a press, a tick */
@@ -245,6 +246,7 @@
   --shadow-tile: 0 14px 26px -16px rgba(0, 0, 0, 0.8);
   --shadow-write: 0 8px 22px -12px rgba(0, 0, 0, 0.7);
   --shadow-pin: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.24);
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
 :root[data-theme="dark"][data-accent="orange"] {

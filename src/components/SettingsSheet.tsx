@@ -47,6 +47,15 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
       ],
     },
     {
+      // The map's own keys, once it has the keyboard (a click on it, or Tab); Esc closes what is open, as everywhere.
+      title: tr("On the Roadmap"),
+      items: [
+        ["↑ ↓", tr("Later / earlier")],
+        ["+ −", tr("Zoom in or out")],
+        ["← →", tr("From goal to goal")],
+      ],
+    },
+    {
       title: tr("In a list"),
       items: [
         ["↑ ↓", tr("Select a task")],
@@ -360,12 +369,15 @@ function Pick({ label, value, entries }: { label: string; value: string; entries
   );
 }
 
-/** The keyboard shortcuts in two columns: what works anywhere, and what works in a list, in focus and in Goals. */
+/**
+ * The keyboard shortcuts in two columns: what works anywhere (and the Roadmap's few keys under it, so the columns come
+ * out even), and what works in a list, in focus and in Goals.
+ */
 function Shortcuts({ voice }: { voice: boolean }) {
   const groups = shortcuts(voice);
   return (
     <div className="grid grid-cols-1 items-start gap-x-8 sm:grid-cols-2">
-      {[groups.slice(0, 1), groups.slice(1)].map((column, c) => (
+      {[groups.slice(0, 2), groups.slice(2)].map((column, c) => (
         <div key={c}>
           {column.map((g, i) => (
             // Side by side, each column starts at the top; one under the other, the second keeps its distance.
