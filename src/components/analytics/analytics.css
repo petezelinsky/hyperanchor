@@ -1,8 +1,9 @@
 /* Analytics: its own styles, beside the tokens in globals.css.
    One screen on a computer: the period's result and four numbers in one framed block; then, half and half of what is
    left, the chart, and the effort by size beside the rhythm of the last sixteen weeks. The AI summary is a sidebar on
-   the right (a sheet on a phone), opened from the bar. Black and white: done is ink, left open a gray, planned paler,
-   the rhythm five steps of gray. */
+   the right (a sheet on a phone), opened from the bar. Ink on paper, and one light: the light of Speak's starry sky
+   (--sky, heating up to --sky-hot). It lights what got done (the chart's bars, the effort's, the rhythm's stars: the
+   more done, the hotter) and Claude's spark; left open stays a gray, planned a paler one, and no text takes it. */
 
 .an {
   container: an / inline-size;
@@ -101,10 +102,73 @@
   }
 }
 
-/* The button in the bar that opens it (framed like the arrows beside the title): its spark breathes while Claude writes
-   a summary of the period on screen. */
-[data-summary-toggle][data-mark="writing"] svg {
-  animation: breathe 1.6s ease-in-out infinite;
+/* The button in the bar that opens it, framed like the arrows beside the title, with Claude's spark in the sky's light
+   (glowing a little, in the dark). The spark is an outline until the period on screen has a summary, and filled once it
+   does. Under the pointer the frame takes a little of the light and the spark turns a quarter; while Claude writes, the
+   spark twinkles and a light runs round the frame. */
+[data-summary-toggle] {
+  color: var(--sky);
+}
+[data-summary-toggle] svg,
+.an-sum-i svg {
+  filter: drop-shadow(0 0 4px var(--sky-glow));
+}
+[data-summary-toggle] svg {
+  transition: transform 0.6s var(--ease-out);
+}
+[data-summary-toggle][data-mark="written"] svg,
+.an-sum-i[data-lit="true"] svg {
+  fill: currentColor;
+}
+[data-summary-toggle]:active {
+  background: var(--sky-soft);
+}
+@media (hover: hover) {
+  [data-summary-toggle]:hover {
+    background: var(--sky-soft);
+    color: var(--sky);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sky) 42%, var(--line-2));
+  }
+  [data-summary-toggle]:hover svg {
+    transform: rotate(90deg) scale(1.12);
+  }
+}
+[data-summary-toggle][data-mark="writing"] svg,
+.an-sum[aria-busy="true"] .an-sum-i svg {
+  animation: an-spark 1.6s ease-in-out infinite;
+}
+@keyframes an-spark {
+  50% {
+    transform: rotate(90deg) scale(0.78);
+  }
+}
+/* (The light on the frame: a short arc of it, cool at its tail and hot at its head, going round.) */
+@property --an-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+[data-summary-toggle][data-mark="writing"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--an-turn), transparent 0deg 190deg, var(--sky) 300deg, var(--sky-hot) 352deg, transparent 360deg);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  animation: an-turn 1.8s linear infinite;
+  pointer-events: none;
+}
+@keyframes an-turn {
+  to {
+    --an-turn: 360deg;
+  }
 }
 
 /* The summary itself: its name on top (in line with the bar), then the period, what Claude wrote and the button. */
@@ -124,19 +188,15 @@
   padding: 0 12px 1px 18px;
   box-shadow: inset 0 -1px 0 var(--line);
 }
+/* (Its sign: Claude's spark in the sky's light, as on the button in the bar.) */
 .an-sum-i {
   flex: none;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  color: var(--ink);
-}
-.an-sum[aria-busy="true"] .an-sum-i svg {
-  animation: breathe 1.6s ease-in-out infinite;
+  width: 20px;
+  height: 20px;
+  margin-right: -2px;
+  color: var(--sky);
 }
 .an-sum-h h2 {
   flex: 1;
@@ -171,78 +231,62 @@
   animation: page-in var(--duration-base) var(--ease-out) both;
 }
 
-/* What Claude wrote: the gist, large; what it saw, numbered, in one card; the one thing to try, the one dark block. */
+/* What Claude wrote, as plain text: the gist, large; what it saw, a line each with a small star before it; and the one
+   thing to try next, after an arrow, in the darker ink. No cards, no blocks: the size and the weight of the words carry it. */
+.an-sum-told > :first-child {
+  margin-top: 0;
+}
 .an-sum-gist {
   margin: 0;
-  font-size: 18px;
-  line-height: 26px;
+  font-size: 19px;
+  line-height: 27px;
   font-weight: 600;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.014em;
   color: var(--ink);
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 .an-sum-pts {
+  display: grid;
+  gap: 10px;
   margin: 16px 0 0;
   padding: 0;
   list-style: none;
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
+}
+.an-sum-pts li,
+.an-sum-next {
+  position: relative;
+  margin: 0;
+  padding-left: 22px;
+  font-size: 14.5px;
+  line-height: 22px;
+  text-wrap: pretty;
 }
 .an-sum-pts li {
-  display: flex;
-  gap: 12px;
-  padding: 13px 16px 14px 14px;
-}
-.an-sum-pts li + li {
-  box-shadow: inset 0 1px 0 var(--line);
-}
-.an-sum-pts li > span {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
-  border-radius: 6px;
-  background: var(--surface-3);
-  font-size: 11.5px;
-  line-height: 1;
-  font-weight: 600;
   color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
 }
-.an-sum-pts p {
-  min-width: 0;
-  margin: 0;
-  font-size: 14px;
-  line-height: 21px;
-  color: var(--ink);
-  text-wrap: pretty;
+.an-sum-pts li::before {
+  content: "";
+  position: absolute;
+  top: 8.5px;
+  left: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--sky);
+  box-shadow: 0 0 6px var(--sky-glow);
 }
 .an-sum-next {
-  display: flex;
-  gap: 10px;
-  margin-top: 12px;
-  padding: 14px 16px 15px 14px;
-  border-radius: 14px;
-  background: var(--primary);
-  color: var(--on-primary);
+  margin-top: 14px;
+  color: var(--ink);
 }
 .an-sum-next svg {
-  flex: none;
-  margin-top: 3px;
-}
-.an-sum-next p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 21px;
-  color: color-mix(in srgb, var(--on-primary) 80%, transparent);
-  text-wrap: pretty;
+  position: absolute;
+  top: 4px;
+  left: 0;
+  color: var(--sky);
 }
 .an-sum-next b {
   font-weight: 600;
-  color: var(--on-primary);
 }
 
 /* Before it is written: what it will be, and how far the period has come towards it. */
@@ -273,7 +317,7 @@
   bottom: 0;
   left: 0;
   border-radius: inherit;
-  background: var(--ink);
+  background: linear-gradient(to right, var(--sky), var(--sky-hot) 160%);
   transition: width var(--duration-data) var(--ease-out);
 }
 .an-sum-frac {
@@ -301,33 +345,19 @@
 }
 .an-sum-skel .skeleton {
   display: block;
-  height: 15px;
+  height: 11px;
   border-radius: 99px;
-}
-.an-sum-skel > .skeleton,
-.an-sum-skel .an-sum-skel-next {
   background-image: linear-gradient(90deg, var(--line-2) 0%, color-mix(in srgb, var(--line-2) 55%, var(--ink-4)) 45%, var(--line-2) 90%);
 }
 .an-sum-skel-pts {
   display: grid;
   gap: 16px;
-  margin-top: 18px;
-  padding: 16px;
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
+  margin-top: 22px;
+  padding-left: 22px;
 }
 .an-sum-skel-pts > div {
   display: grid;
-  gap: 8px;
-}
-.an-sum-skel-pts .skeleton {
-  height: 11px;
-}
-.an-sum-skel .an-sum-skel-next {
-  height: 64px;
-  margin-top: 12px;
-  border-radius: 14px;
+  gap: 9px;
 }
 
 /* Under it: what went wrong, when it was written, the button, what it costs. */
@@ -346,14 +376,13 @@
   flex: 1 1 100%;
   margin: 0;
 }
+/* (What went wrong is said in plain words too, in the darker ink.) */
 .an-sum-note {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line-2);
   font-size: 13px;
   line-height: 19px;
+  font-weight: 500;
   color: var(--ink);
+  text-wrap: pretty;
 }
 .an-sum-f > .an-sum-meta {
   font-size: 12.5px;
@@ -621,7 +650,7 @@
   width: 10px;
   height: 10px;
   border-radius: 3px;
-  background: var(--ink);
+  background: linear-gradient(to top, var(--sky), var(--sky-hot) 160%);
 }
 .an-legend i.o {
   background: var(--chart-open);
@@ -630,13 +659,6 @@
   background: var(--chart-planned);
   box-shadow: inset 0 0 0 1px var(--line);
 }
-.an-legend i.avg {
-  width: 14px;
-  height: 0;
-  border-radius: 0;
-  background: none;
-  border-top: 1.5px dashed var(--ink-3);
-}
 .an-plot {
   position: relative;
   flex: 1 1 auto;
@@ -644,7 +666,9 @@
   flex-direction: column;
   padding: 8px 50px 34px 38px;
 }
+/* (The plot measures itself: a bar's light runs from the foot of the plot to its top, so a taller bar is hotter.) */
 .an-area {
+  container-type: size;
   position: relative;
   height: 220px;
 }
@@ -774,7 +798,7 @@
   flex: none;
   width: 100%;
   min-height: 3px;
-  background: var(--ink);
+  background: linear-gradient(to top, var(--sky), var(--sky-hot) 135%) bottom / 100% 100cqh no-repeat;
   transition: height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .an-stack i.o {
@@ -951,7 +975,7 @@
   width: 30px;
   height: max(3px, var(--h, 0) * (100cqh - 22px));
   border-radius: 6px 6px 0 0;
-  background: var(--ink);
+  background: linear-gradient(to top, var(--sky), var(--sky-hot) 135%) bottom / 100% calc(100cqh - 22px) no-repeat;
   transform-origin: 50% 100%;
   animation: an-grow 0.62s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s backwards;
   transition: height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -1000,40 +1024,50 @@
 .an-rh-k {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   font-size: 11px;
   line-height: 14px;
   color: var(--ink-3);
 }
+/* (Its five stars, from a quiet point to the brightest: larger and hotter, as in the sky below.) */
 .an-rh-k i {
   display: block;
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
   background: var(--rhythm-0);
 }
 .an-rh-k i:nth-of-type(2) {
+  width: 5px;
+  height: 5px;
   background: var(--rhythm-1);
 }
 .an-rh-k i:nth-of-type(3) {
+  width: 7px;
+  height: 7px;
   background: var(--rhythm-2);
 }
 .an-rh-k i:nth-of-type(4) {
+  width: 9px;
+  height: 9px;
   background: var(--rhythm-3);
 }
 .an-rh-k i:nth-of-type(5) {
+  width: 11px;
+  height: 11px;
   background: var(--rhythm-4);
+  box-shadow: 0 0 6px var(--sky-glow);
 }
 .an-rh-k > span:first-child {
-  margin-right: 3px;
+  margin-right: 2px;
 }
 .an-rh-k > span:last-child {
-  margin-left: 3px;
+  margin-left: 2px;
 }
-/* The squares: 14px with a 4px gap, smaller when the card is narrow, so all sixteen weeks always fit. */
+/* The sky: a place a day, 18px with a 2px gap, smaller when the card is narrow, so all sixteen weeks always fit. */
 .an-rh {
-  --gap: 4px;
-  --cell: clamp(9px, (100cqw - 18px - 15 * var(--gap)) / 16, 14px);
+  --gap: 2px;
+  --cell: clamp(9px, (100cqw - 18px - 15 * var(--gap)) / 16, 18px);
   display: flex;
   gap: 8px;
   margin-top: 12px;
@@ -1071,32 +1105,72 @@
   grid-auto-columns: var(--cell);
   gap: var(--gap);
 }
+/* A day's place, and the star in the middle of it: a quiet point when nothing got done, larger and hotter the more
+   did (the brightest glow, in the dark). A day still ahead, or before the first one, is a small empty ring. The stars
+   come out week by week when the page arrives, and the brightest twinkle, slowly, each at its own pace. */
 .an-rh-g i {
+  position: relative;
   display: block;
-  border-radius: calc(var(--cell) * 0.29);
-  background: var(--rhythm-0);
+  border-radius: 50%;
   transition: transform 0.15s ease;
 }
-.an-rh-g i[data-s="1"] {
+.an-rh-g i::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: var(--star, 24%);
+  height: var(--star, 24%);
+  margin: auto;
+  border-radius: 50%;
+  background: var(--rhythm-0);
+  animation: an-star 0.52s var(--ease-out) calc(120ms + var(--w, 0) * 26ms + var(--r, 0) * 9ms) backwards;
+}
+.an-rh-g i[data-s="1"]::before {
+  --star: 42%;
   background: var(--rhythm-1);
 }
-.an-rh-g i[data-s="2"] {
+.an-rh-g i[data-s="2"]::before {
+  --star: 58%;
   background: var(--rhythm-2);
 }
-.an-rh-g i[data-s="3"] {
+.an-rh-g i[data-s="3"]::before {
+  --star: 74%;
   background: var(--rhythm-3);
 }
-.an-rh-g i[data-s="4"] {
+.an-rh-g i[data-s="4"]::before {
+  --star: 90%;
   background: var(--rhythm-4);
+  box-shadow: 0 0 calc(var(--cell) * 0.4) var(--sky-glow);
+  animation:
+    an-twinkle var(--tw, 5s) ease-in-out var(--td, 0s) infinite,
+    an-star 0.52s var(--ease-out) calc(120ms + var(--w, 0) * 26ms + var(--r, 0) * 9ms) backwards;
 }
-.an-rh-g i[data-s="x"] {
+.an-rh-g i[data-s="x"]::before {
+  --star: 30%;
   background: none;
-  box-shadow: inset 0 0 0 1px var(--line);
+  box-shadow: inset 0 0 0 1px var(--line-2);
 }
+@keyframes an-star {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+}
+@keyframes an-twinkle {
+  50% {
+    opacity: 0.7;
+    transform: scale(0.9);
+  }
+}
+/* Today: a ring round its place, a little clear of the star. */
 .an-rh-g i[data-now="true"] {
   box-shadow:
-    0 0 0 1.5px var(--surface),
-    0 0 0 3px var(--ink);
+    0 0 0 1px var(--surface),
+    0 0 0 2.5px var(--ink);
 }
 @media (hover: hover) {
   .an-rh-g i:hover {
@@ -1158,13 +1232,12 @@
     height: 70px;
   }
   .an-rh {
-    --gap: 3px;
-    --cell: clamp(9px, (100cqw - 18px - 15 * var(--gap)) / 16, 12px);
+    --cell: clamp(9px, (100cqw - 18px - 15 * var(--gap)) / 16, 14px);
     margin-top: 10px;
   }
 }
 /* The two cards side by side (a work area wide enough): the chart and the two are one height, and what is in the cards
-   grows with them: the effort's bars reach up their lanes, the rhythm's squares grow as large as the card allows (its
+   grows with them: the effort's bars reach up their lanes, the rhythm's sky grows as large as the card allows (its
    width, or its height), standing at its foot. On a page that scrolls (a tablet, a narrow window) all three are the
    chart's own height; on a computer they share what is left of the screen, below. */
 @container an (min-width: 721px) {
@@ -1198,7 +1271,7 @@
     flex-direction: column;
   }
   .an-rh {
-    --cell: clamp(9px, min((100cqw - 18px - 15 * var(--gap)) / 16, (100cqh - 75px - 6 * var(--gap)) / 7), 22px);
+    --cell: clamp(9px, min((100cqw - 18px - 15 * var(--gap)) / 16, (100cqh - 75px - 6 * var(--gap)) / 7), 24px);
     margin-top: auto;
     padding-top: 12px;
   }
@@ -1382,10 +1455,16 @@
   .an-col,
   .an-stack,
   .an-lv-col i,
+  .an-rh-g i::before,
+  .an-rh-g i[data-s="4"]::before,
   .an-sum-in,
   .an-sum[aria-busy="true"] .an-sum-i svg,
-  [data-summary-toggle][data-mark="writing"] svg {
+  [data-summary-toggle][data-mark="writing"] svg,
+  [data-summary-toggle][data-mark="writing"]::before {
     animation: none;
+  }
+  [data-summary-toggle] svg {
+    transition: none;
   }
   .an-stack i,
   .an-lv-col i,

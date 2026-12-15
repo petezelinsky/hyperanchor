@@ -17,15 +17,14 @@ export function writtenAt(iso: string) {
 }
 
 /**
- * The summary itself: the gist as a headline, the observations side by side, numbered, and the one thing to try next.
- * Freshly written, each part comes into focus in turn.
+ * The summary itself, as plain text: the gist, large; what Claude saw, a line each with a small star before it; and the
+ * one thing to try next, after an arrow. Freshly written, each part comes into focus in turn.
  */
 export function SummaryBody({
   s,
   noun,
   fresh = false,
   headline = true,
-  className = "",
 }: {
   s: SavedSummary;
   /** The period it is about: "day", "week", "month" or "year". */
@@ -33,41 +32,32 @@ export function SummaryBody({
   fresh?: boolean;
   /** Off where the headline is already on show (the history's list). */
   headline?: boolean;
-  className?: string;
 }) {
   const at = (ms: number) => (fresh ? ({ animationDelay: `${ms}ms` } as React.CSSProperties) : undefined);
   const enter = fresh ? "summary-in" : "";
   const n = s.summary.points.length;
   return (
-    <div className={className}>
+    <div className="an-sum-told">
       {headline && (
-        <p style={at(0)} className={`max-w-[34ch] font-display text-[22px] leading-[30px] font-semibold tracking-[-0.02em] text-balance text-ink md:text-[26px] md:leading-[34px] ${enter}`}>
+        <p style={at(0)} className={`an-sum-gist ${enter}`}>
           {s.summary.headline}
         </p>
       )}
       {n > 0 && (
-        <ol className={`${headline ? "mt-5" : ""} grid gap-2.5 ${n >= 3 ? "@3xl/analytics:grid-cols-3" : n === 2 ? "@2xl/analytics:grid-cols-2" : ""}`}>
+        <ul role="list" className="an-sum-pts">
           {s.summary.points.map((p, i) => (
-            <li key={i} style={at(140 + i * 90)} className={`flex min-w-0 gap-3 rounded-[12px] bg-surface-2 p-4 shadow-[inset_0_0_0_1px_var(--line)] ${enter}`}>
-              <span aria-hidden="true" className="tabular flex size-5 flex-none items-center justify-center rounded-full bg-surface text-caption-2 font-semibold text-ink-2 shadow-ring-line">
-                {i + 1}
-              </span>
-              <span className="min-w-0 text-body text-pretty text-ink">{p}</span>
+            <li key={i} style={at(140 + i * 90)} className={enter}>
+              {p}
             </li>
           ))}
-        </ol>
+        </ul>
       )}
       {s.summary.next && (
-        // The one thing to try: the only dark line of the panel.
-        <div style={at(200 + n * 90)} className={`mt-2.5 flex items-start gap-3 rounded-[12px] bg-primary px-4 py-3.5 text-on-primary ${enter}`}>
-          <ArrowRightIcon size={14} className="mt-[3px] flex-none opacity-70" />
-          <p className="text-body text-pretty">
-            <span className="font-semibold">{tr(NEXT[noun] ?? NEXT.week)}{" "}</span>
-            <span className="opacity-85">{s.summary.next}</span>
-          </p>
-        </div>
+        <p style={at(200 + n * 90)} className={`an-sum-next ${enter}`}>
+          <ArrowRightIcon size={14} />
+          <b>{tr(NEXT[noun] ?? NEXT.week)}</b> {s.summary.next}
+        </p>
       )}
     </div>
   );
 }
-

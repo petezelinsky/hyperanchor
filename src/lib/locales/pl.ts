@@ -655,7 +655,7 @@ export const pl: Dict = {
   "{n} task done, sized by you": ["{n} zrobione zadanie, rozmiar od ciebie", "{n} zrobione zadania, rozmiary od ciebie", "{n} zrobionych zadań, rozmiary od ciebie"],
   "{n} task done, sized by you and Claude": ["{n} zrobione zadanie, rozmiary od ciebie i Claude’a", "{n} zrobione zadania, rozmiary od ciebie i Claude’a", "{n} zrobionych zadań, rozmiary od ciebie i Claude’a"],
   "Rhythm": "Rytm",
-  "The last 16 weeks, a square a day": "Ostatnie 16 tygodni, kratka na dzień",
+  "The last 16 weeks, a star a day": "Ostatnie 16 tygodni, gwiazda na dzień",
   "Tasks done each day over the last 16 weeks": "Zadania zrobione każdego dnia przez ostatnie 16 tygodni",
   "before you started": "przed twoim pierwszym dniem",
   "Obstacles": "Przeszkody",

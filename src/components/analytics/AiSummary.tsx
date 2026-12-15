@@ -6,11 +6,11 @@ import type { SummaryInput } from "@/lib/summary";
 import { toUnlock, UNLOCK, type SavedSummary, type SummaryState } from "@/lib/summaries";
 import type { Usage } from "@/lib/types";
 import { getLang, m, num, tr, trn } from "@/lib/i18n";
-import { ArrowRightIcon, HistoryIcon, SidebarIcon, SparkIcon, XIcon } from "../icons";
+import { HistoryIcon, SidebarIcon, SparkIcon, XIcon } from "../icons";
 import { LiquidLens } from "../lens";
 import { barSquare } from "../Toolbar";
 import { IconButton, Modal } from "../ui";
-import { writtenAt } from "./SummaryBody";
+import { SummaryBody, writtenAt } from "./SummaryBody";
 import { SummaryHistory } from "./SummaryHistory";
 
 /** About what a summary costs (the server sets this much aside, and counts what it really cost). */
@@ -62,9 +62,6 @@ const WORDS = {
   },
 } as const;
 
-/** What the one thing to try is for. */
-const NEXT: Record<string, string> = { day: m("Next day:"), week: m("Next week:"), month: m("Next month:"), year: m("Next year:") };
-
 /**
  * Where the summary is shown. On a computer it is a sidebar on the right of Analytics (TaskApp draws the sidebar and
  * hands over `slot`, the place inside it); on a phone it opens in a sheet. Open or not is the app's to say: the button
@@ -85,8 +82,9 @@ export type Dock = {
 export type SummaryMark = "none" | "written" | "writing";
 
 /**
- * The button in the bar that opens the summary: a small square with its sign, framed like the arrows beside the title.
- * Its spark breathes while Claude writes a summary of the period on screen.
+ * The button in the bar that opens the summary: a small square framed like the arrows beside the title, with Claude's
+ * spark in the sky's light. The spark is an outline until the period on screen has a summary, and filled once it does;
+ * it turns under the pointer, and while Claude writes it twinkles and a light runs round the frame.
  */
 export function SummaryToggle({ open, mark, onOpen }: { open: boolean; mark: SummaryMark; onOpen: () => void }) {
   return (
@@ -106,57 +104,20 @@ export function SummaryToggle({ open, mark, onOpen }: { open: boolean; mark: Sum
   );
 }
 
-/** While Claude reads: the shape of what it will write (the gist, three points, one thing to try), with light passing over it. */
+/** While Claude reads: the shape of what it will write (the gist, three lines of what it saw, one thing to try), with light passing over it. */
 function Skeleton() {
   return (
     <div aria-hidden="true" className="an-sum-skel">
-      <span className="skeleton" style={{ width: "94%", height: 15 }} />
-      <span className="skeleton" style={{ width: "58%", height: 15, marginTop: 10, animationDelay: "80ms" }} />
+      <span className="skeleton" style={{ width: "94%", height: 16 }} />
+      <span className="skeleton" style={{ width: "58%", height: 16, marginTop: 11, animationDelay: "80ms" }} />
       <div className="an-sum-skel-pts">
-        {[0, 1, 2].map((i) => (
+        {[0, 1, 2, 3].map((i) => (
           <div key={i}>
-            <span className="skeleton" style={{ width: "92%", animationDelay: `${160 + i * 120}ms` }} />
-            <span className="skeleton" style={{ width: "64%", animationDelay: `${220 + i * 120}ms` }} />
+            <span className="skeleton" style={{ width: i === 3 ? "86%" : "92%", animationDelay: `${160 + i * 120}ms` }} />
+            <span className="skeleton" style={{ width: i === 3 ? "48%" : "64%", animationDelay: `${220 + i * 120}ms` }} />
           </div>
         ))}
       </div>
-      <span className="skeleton an-sum-skel-next" style={{ animationDelay: "560ms" }} />
-    </div>
-  );
-}
-
-/**
- * What Claude wrote: the gist, large; what it saw, numbered; the one thing to try, the one dark block. Freshly written,
- * each part comes into focus in turn.
- */
-function Told({ s, noun, fresh }: { s: SavedSummary; noun: string; fresh: boolean }) {
-  const at = (ms: number) => (fresh ? ({ animationDelay: `${ms}ms` } as React.CSSProperties) : undefined);
-  const enter = fresh ? "summary-in" : "";
-  const n = s.summary.points.length;
-  return (
-    <div className="an-sum-told">
-      <p style={at(0)} className={`an-sum-gist ${enter}`}>
-        {s.summary.headline}
-      </p>
-      {n > 0 && (
-        // The card arrives with its first point, not before it.
-        <ol style={at(140)} className={`an-sum-pts ${enter}`}>
-          {s.summary.points.map((p, i) => (
-            <li key={i} style={at(140 + i * 90)} className={enter}>
-              <span aria-hidden="true">{i + 1}</span>
-              <p>{p}</p>
-            </li>
-          ))}
-        </ol>
-      )}
-      {s.summary.next && (
-        <div style={at(200 + n * 90)} className={`an-sum-next ${enter}`}>
-          <ArrowRightIcon size={15} />
-          <p>
-            <b>{tr(NEXT[noun] ?? NEXT.week)}</b> {s.summary.next}
-          </p>
-        </div>
-      )}
     </div>
   );
 }
@@ -171,8 +132,8 @@ const scrolled = (scene: HTMLElement) => Array.from(scene.querySelectorAll<HTMLE
  * what stood out, and one thing to try next.
  *
  * It waits for the period to have something in it: UNLOCK tasks done (8 for a week, 32 for a month, 128 for a year),
- * and after each summary as many more again before the next one. Until then a line fills towards it and the button is
- * off. Once there are two summaries, they gather in a history where each can be read again or deleted. The press that
+ * and after each summary as many more again before the next one. Until then a line fills towards it, in the sky's
+ * light, and the button is off. Once there are two summaries, they gather in a history where each can be read again or deleted. The press that
  * asks for one sends a ring of liquid glass over the page and the sidebar (lens.ts); the sidebar shows the shape of the
  * summary while Claude reads, and the summary comes into focus in its place.
  */
@@ -433,8 +394,8 @@ export function AiSummary({
       className="an-sum"
     >
       <header className="an-sum-h">
-        <span aria-hidden="true" className="an-sum-i">
-          <SparkIcon size={15} />
+        <span aria-hidden="true" className="an-sum-i" data-lit={!!current}>
+          <SparkIcon size={16} />
         </span>
         <h2 id="ai-summary">{tr("AI summary")}</h2>
         <div className="an-sum-acts">
@@ -464,7 +425,7 @@ export function AiSummary({
               <Skeleton />
             </>
           ) : view.kind === "summary" ? (
-            <Told s={view.s} noun={noun} fresh={view.fresh} />
+            <SummaryBody s={view.s} noun={noun} fresh={view.fresh} />
           ) : (
             <div className="an-sum-intro">
               <p className="an-sum-lead">{tr((input.current ? WORDS.going : WORDS.went)[period])}</p>

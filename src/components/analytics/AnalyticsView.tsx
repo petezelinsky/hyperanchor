@@ -126,11 +126,12 @@ function Head({ page, name }: { page: Page; name: string }) {
 /**
  * Analytics: one screen on a computer, made to be read at a glance. First the period's result, how it compares, and
  * four plain numbers (pace, active days, effort, left open) in one block; then, sharing the rest of the screen half and
- * half, the chart (a bar a day, a month for a year: done in ink, left open in gray, planned paler, the average dashed,
- * today named) and, under it, the effort of the period by size beside the rhythm of the last sixteen weeks. Pointing at
- * a bar says what it held; a click opens that day (that month, from a year). Another period arrives as one page, softly;
- * until its tasks have come from the server, the page shows its shape. The page's name, its dates, the period switch and
- * the arrows are in the bar above; so is the button that opens the AI summary, a sidebar on the right (AiSummary).
+ * half, the chart (a bar a day, a month for a year: done in the sky's light, left open in gray, planned paler, the
+ * average dashed, today named) and, under it, the effort of the period by size beside the rhythm of the last sixteen
+ * weeks, a star a day. Pointing at a bar says what it held; a click opens that day (that month, from a year). Another
+ * period arrives as one page, softly; until its tasks have come from the server, the page shows its shape. The page's
+ * name, its dates, the period switch and the arrows are in the bar above; so is the button that opens the AI summary, a
+ * sidebar on the right (AiSummary).
  */
 export function AnalyticsView({
   period,
@@ -285,7 +286,8 @@ function Shape() {
         </dl>
       </div>
       <div className="an-card an-chart">
-        <span className="skeleton" style={{ width: 110, height: 13, marginTop: 5 }} />
+        {/* (The chart's heading stands 4px in from the plot: the same edge as the other cards' headings.) */}
+        <span className="skeleton" style={{ width: 110, height: 13, margin: "5px 0 0 4px" }} />
         <div className="an-plot">
           <div className="an-area" style={{ display: "flex", alignItems: "flex-end", gap: "8%", padding: "0 3%" }}>
             {[46, 72, 38, 88, 60, 30, 52].map((h, i) => (
