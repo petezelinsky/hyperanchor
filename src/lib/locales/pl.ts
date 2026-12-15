@@ -269,7 +269,7 @@ export const pl: Dict = {
   "nothing yet": "jeszcze nic",
   "Days with AI": "Dni z AI",
   "{n} request": ["{n} zapytanie", "{n} zapytania", "{n} zapytań"],
-  "Speaking tasks, sorting them, the AI summary and the steps planned for your goals all draw on the same {n} tokens a day. A minute of speech takes about {speech}, sorting it about {sorting}, a summary about {summary}, a week of steps for your goals about {steps}.": "Dyktowanie zadań, ich porządkowanie, podsumowanie AI i kroki do celów korzystają z tych samych {n} tokenów dziennie. Minuta mowy to około {speech}, jej uporządkowanie około {sorting}, podsumowanie około {summary}, tydzień kroków do celów około {steps}.",
+  "Speaking tasks, sorting them, the AI summary, the steps planned for your goals and the agent all draw on the same {n} tokens a day. A minute of speech takes about {speech}, sorting it about {sorting}, a summary about {summary}, a week of steps for your goals about {steps}, the agent’s morning about {morning} and each answer or change about {change}.": "Dyktowanie zadań, ich porządkowanie, podsumowanie AI, kroki do celów i agent korzystają z tych samych {n} tokenów dziennie. Minuta mowy to około {speech}, jej uporządkowanie około {sorting}, podsumowanie około {summary}, tydzień kroków do celów około {steps}, poranek agenta około {morning}, a każda odpowiedź lub poprawka około {change}.",
   "Unlimited": "Bez limitu",
   "A subscription without the daily limit is on its way: speak and summarize as much as you like.": "Subskrypcja bez dziennego limitu jest w drodze: dyktuj i podsumowuj, ile chcesz.",
   "The day’s {n}": "Limit dnia: {n}",

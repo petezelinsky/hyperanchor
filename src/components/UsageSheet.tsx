@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { MORNING_TOKENS, NEED_TOKENS } from "@/lib/agent";
 import { allowanceResets, DAILY_TOKENS } from "@/lib/allowance";
 import { formatShort, formatTime, parseYmd } from "@/lib/dates";
 import type { Usage } from "@/lib/types";
@@ -212,8 +213,16 @@ function LastDays({ days, limit }: { days: UsageDay[] | null; limit: number }) {
       </div>
       <p className="mt-1.5 text-footnote text-pretty text-ink-3">
         {tr(
-          "Speaking tasks, sorting them, the AI summary and the steps planned for your goals all draw on the same {n} tokens a day. A minute of speech takes about {speech}, sorting it about {sorting}, a summary about {summary}, a week of steps for your goals about {steps}.",
-          { n: num(limit), speech: num(1000), sorting: num(2000), summary: num(3000), steps: num(1000) },
+          "Speaking tasks, sorting them, the AI summary, the steps planned for your goals and the agent all draw on the same {n} tokens a day. A minute of speech takes about {speech}, sorting it about {sorting}, a summary about {summary}, a week of steps for your goals about {steps}, the agent’s morning about {morning} and each answer or change about {change}.",
+          {
+            n: num(limit),
+            speech: num(1000),
+            sorting: num(2000),
+            summary: num(3000),
+            steps: num(1000),
+            morning: num(MORNING_TOKENS),
+            change: num(NEED_TOKENS),
+          },
         )}
       </p>
     </section>

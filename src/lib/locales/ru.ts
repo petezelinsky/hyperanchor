@@ -269,7 +269,7 @@ export const ru: Dict = {
   "nothing yet": "пока ничего",
   "Days with AI": "Дни с AI",
   "{n} request": ["{n} запрос", "{n} запроса", "{n} запросов"],
-  "Speaking tasks, sorting them, the AI summary and the steps planned for your goals all draw on the same {n} tokens a day. A minute of speech takes about {speech}, sorting it about {sorting}, a summary about {summary}, a week of steps for your goals about {steps}.": "Диктовка задач, их разбор, AI-сводка и шаги к целям расходуют одни и те же {n} токенов в день. Минута речи — примерно {speech}, её разбор — около {sorting}, сводка — около {summary}, шаги к целям на неделю — около {steps}.",
+  "Speaking tasks, sorting them, the AI summary, the steps planned for your goals and the agent all draw on the same {n} tokens a day. A minute of speech takes about {speech}, sorting it about {sorting}, a summary about {summary}, a week of steps for your goals about {steps}, the agent’s morning about {morning} and each answer or change about {change}.": "Диктовка задач, их разбор, AI-сводка, шаги к целям и агент расходуют одни и те же {n} токенов в день. Минута речи — примерно {speech}, её разбор — около {sorting}, сводка — около {summary}, шаги к целям на неделю — около {steps}, утро агента — около {morning}, каждый ответ ему или правка — около {change}.",
   "Unlimited": "Безлимит",
   "A subscription without the daily limit is on its way: speak and summarize as much as you like.": "Скоро появится подписка без дневного лимита: диктуйте и подводите итоги сколько угодно.",
   "The day’s {n}": "Лимит на день: {n}",
