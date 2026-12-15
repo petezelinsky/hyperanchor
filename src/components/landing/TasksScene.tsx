@@ -2,7 +2,7 @@
 
 import { SIZE_WORDS, SIZES } from "@/lib/sizes";
 import { PlusIcon } from "../icons";
-import { SIZE_TAG, sizeTagInk } from "../SizeTag";
+import { SIZE_TAG, sizeTagInk } from "../sizeTagStyle";
 import { SkyMark } from "../sky/SkyMark";
 import { Checkbox, ProgressRing } from "../ui";
 import { GUESS, LIST, TICKED, TYPED, tasksAt } from "./scenes";
@@ -38,10 +38,10 @@ export function TasksScene({ t }: { t: number }) {
         </span>
         <span className="wl-new-text">
           {s.typing ? (
-            <>
+            <span>
               {s.typed}
               <i data-motion="" className="wl-caret" />
-            </>
+            </span>
           ) : (
             <span className="text-ink-3">New task</span>
           )}

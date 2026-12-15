@@ -54,7 +54,7 @@ export const SPEAK = {
 /** How small the sky gets once the tasks are found (it moves up beside them, see landing.css). */
 export const SKY_SMALL = 0.5;
 
-export type SpeakPhase = "listen" | "think" | "found" | "added";
+type SpeakPhase = "listen" | "think" | "found" | "added";
 
 export function speakAt(t: number) {
   const phase: SpeakPhase = t < SPEAK.think ? "listen" : t < SPEAK.found ? "think" : t < SPEAK.added ? "found" : "added";
