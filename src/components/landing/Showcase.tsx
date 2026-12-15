@@ -1,255 +1,50 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CheckIcon, PauseIcon, PlayIcon, PlusIcon } from "../icons";
-import { Burst, Checkbox, ProgressRing } from "../ui";
+import { PauseIcon, PlayIcon } from "../icons";
+import "./landing.css";
+import { RoadScene } from "./RoadScene";
+import { ROAD, SIZING, SPEAK, STEP, WEEK } from "./scenes";
+import { SpeakScene } from "./SpeakScene";
+import { TasksScene } from "./TasksScene";
+import { WeekScene } from "./WeekScene";
 
-// Each slide is a short scene drawn from its own clock `t` (ms since the slide appeared), so a scene can be
-// replayed, frozen while it fades out, or shown finished (reduced motion) just by choosing `t`.
-const STEP = 50;
-
-// ── 1 · Today: the list ticks itself off ──────────────────────────────────────
-
-const TASKS = [
-  { title: "Plan the week", note: "Three things that matter most" },
-  { title: "Send the proposal to Dana", note: "" },
-  { title: "Gym, 45 minutes", note: "" },
-  { title: "Pick up flowers for Sam", note: "Peonies, if they have them" },
-];
-const TICK_AT = [1600, 2550, 3500, 4450];
-
-function TodayScene({ t }: { t: number }) {
-  const done = TICK_AT.filter((at) => t >= at).length;
-  const all = done === TASKS.length;
-  return (
-    <div className="rounded-card bg-surface p-5 shadow-float">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="font-display text-title-2 font-bold">Today</div>
-          <div className={`tabular mt-0.5 text-footnote transition-colors duration-(--duration-base) ${all ? "font-medium text-ink" : "text-ink-3"}`}>
-            {all ? "All done." : `${done} of ${TASKS.length} done`}
-          </div>
-        </div>
-        <Burst active={all}>
-          <ProgressRing value={done / TASKS.length} size={36} stroke={3.5} />
-        </Burst>
-      </div>
-      <ul className="mt-4">
-        {TASKS.map((task, i) => (
-          <li key={task.title} className="flex items-start gap-3 border-t border-line py-2.5">
-            <Checkbox checked={i < done} onToggle={() => {}} label={task.title} className="mt-px" />
-            <div className="min-w-0">
-              <div className={`truncate text-body transition-colors duration-(--duration-base) ${i < done ? "text-ink-3" : "text-ink"}`}>{task.title}</div>
-              {task.note && <div className="truncate text-caption text-ink-3">{task.note}</div>}
-            </div>
-          </li>
-        ))}
-      </ul>
-      <div className="flex items-center gap-3 border-t border-line pt-2.5 text-body text-ink-3">
-        <span className="flex size-5 items-center justify-center">
-          <PlusIcon size={15} />
-        </span>
-        New task
-      </div>
-    </div>
-  );
-}
-
-// ── 2 · Capture: a task types itself, Enter lights up, it drops into the list ──
-
-const PHRASE = "Book flights to Lisbon";
-const CHAR_AT: number[] = [];
-for (let k = 0, at = 500; k < PHRASE.length; k++) CHAR_AT.push((at += 45 + (k % 4) * 18));
-const ENTER_AT = CHAR_AT[CHAR_AT.length - 1] + 450;
-const ADDED_AT = ENTER_AT + 320;
-
-function Tick({ done = false }: { done?: boolean }) {
-  return (
-    <span className={`flex size-[18px] flex-none items-center justify-center rounded-[6px] ${done ? "bg-accent text-on-accent" : "border-[1.5px] border-check-ring"}`}>
-      {done && <CheckIcon size={9} />}
-    </span>
-  );
-}
-
-function CaptureScene({ t }: { t: number }) {
-  const typed = CHAR_AT.filter((at) => t >= at).length;
-  const added = t >= ADDED_AT;
-  const row = "flex h-9 items-center gap-2.5 rounded-sm px-2.5 text-body";
-  return (
-    <div className="rounded-card bg-surface p-3.5 shadow-float">
-      <div className="flex h-12 items-center gap-2.5 rounded-sm bg-surface-2 pr-2.5 pl-3.5 shadow-ring-line-2">
-        <PlusIcon size={15} className="flex-none text-ink-3" />
-        <span className="min-w-0 flex-1 truncate text-body">
-          {added ? (
-            <span className="text-ink-3">New task</span>
-          ) : (
-            <>
-              {PHRASE.slice(0, typed)}
-              <span data-motion className="ml-px inline-block h-4 w-[1.5px] translate-y-[3px] bg-accent" style={{ animation: "caret 1s steps(1) infinite" }} />
-            </>
-          )}
-        </span>
-        <kbd
-          className={`flex h-[26px] min-w-[26px] items-center justify-center rounded-xs px-1.5 font-sans text-caption font-medium transition-[background-color,color,transform] duration-(--duration-fast) ${
-            t >= ENTER_AT && !added ? "translate-y-px bg-accent text-on-accent" : "bg-surface-3 text-ink-2"
-          }`}
-        >
-          ↵
-        </kbd>
-      </div>
-      {/* Four rows in a three-row window: the new task slides the list down into view. */}
-      <div className="mt-2.5 h-28 overflow-hidden">
-        <div className="flex flex-col gap-0.5 transition-transform duration-(--duration-move) ease-out" style={{ transform: `translateY(${added ? 0 : -38}px)` }}>
-          <div
-            className={row}
-            style={{ opacity: added ? 1 : 0, backgroundColor: added && t < ADDED_AT + 1600 ? "var(--surface-3)" : "transparent", transition: "opacity var(--duration-move), background-color var(--duration-data)" }}
-          >
-            <Tick />
-            {PHRASE}
-          </div>
-          <div className={`${row} text-ink-3`}>
-            <Tick done />
-            Renew passport
-          </div>
-          <div className={row}>
-            <Tick />
-            Pack for the weekend
-          </div>
-          <div className={row}>
-            <Tick />
-            Water the plants
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── 3 · Focus: one task; Done is pressed, it's ticked, the next one slides in ──
-
-const QUEUE = ["Send the proposal to Dana", "Gym, 45 minutes", "Pick up flowers for Sam"];
-const FOCUS_STEP = 2800;
-const FOCUS_DONE = 1900;
-
-function FocusScene({ t }: { t: number }) {
-  const i = Math.min(QUEUE.length - 1, Math.floor(t / FOCUS_STEP));
-  const local = t - i * FOCUS_STEP;
-  const done = local >= FOCUS_DONE;
-  const pressed = local >= FOCUS_DONE - 220 && !done;
-  const finished = i + (done ? 1 : 0);
-  const key = "ml-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-xs px-1 text-caption-2 font-medium pointer-coarse:hidden";
-  return (
-    <div className="flex flex-col items-center">
-      <div className="flex items-center gap-3 text-caption text-ink-3">
-        <span className="flex gap-1">
-          {QUEUE.map((_, n) => (
-            <span key={n} className={`h-1.5 w-5 rounded-full transition-colors duration-(--duration-data) ${n < finished ? "bg-accent" : n === finished ? "bg-accent/45" : "bg-accent-track"}`} />
-          ))}
-        </span>
-        <span className="tabular">
-          Task {Math.min(finished + 1, QUEUE.length)} of {QUEUE.length}
-        </span>
-      </div>
-      {/* The edges below the card are the tasks still waiting, as in the real focus mode. */}
-      <div className="relative mt-4 w-full pb-[18px]">
-        <span className="absolute inset-x-[9%] bottom-0 h-16 rounded-card bg-surface-2 shadow-lift" />
-        <span className="absolute inset-x-[4.5%] bottom-[9px] h-16 rounded-card bg-surface shadow-lift" />
-        <div key={i} className="relative animate-[focus-in_var(--duration-move)_var(--ease-spring)_both] rounded-card bg-surface p-6 shadow-float">
-          <div className="flex items-start gap-3.5">
-            <Checkbox checked={done} onToggle={() => {}} label={QUEUE[i]} size={24} className="mt-px" />
-            <div className={`text-title-2 font-semibold transition-colors duration-(--duration-base) ${done ? "text-ink-3" : "text-ink"}`}>{QUEUE[i]}</div>
-          </div>
-          <div className="mt-5 flex gap-2 pl-[38px]">
-            <span
-              className={`inline-flex h-9 items-center gap-1.5 rounded-sm pr-2 pl-3 text-footnote font-medium text-on-primary transition-[transform,background-color] duration-(--duration-fast) pointer-coarse:pr-3.5 ${
-                pressed ? "scale-95 bg-primary-hover" : "bg-primary"
-              }`}
-            >
-              <CheckIcon size={11} />
-              Done
-              <span className={`${key} bg-on-primary/15 text-on-primary/75`}>Space</span>
-            </span>
-            <span className="inline-flex h-9 items-center gap-1.5 rounded-sm bg-surface pr-2 pl-3.5 text-footnote font-medium shadow-lift pointer-coarse:pr-3.5">
-              Not now
-              <span className={`${key} bg-surface-3 text-ink-3`}>→</span>
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── 4 · Week: the days fill in one by one ─────────────────────────────────────
-
-// 1 = done, 0 = still open; Thursday is "today".
-const WEEK = [[1, 1], [1, 1, 1], [1, 0], [1, 1, 0], [0, 0], [0], []];
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const TODAY = 3;
-
-function WeekScene({ t }: { t: number }) {
-  const shown = t < 500 ? 0 : Math.floor((t - 500) / 140) + 1;
-  let k = 0;
-  return (
-    <div className="grid grid-cols-7 gap-1 rounded-card bg-surface p-3.5 shadow-float">
-      {WEEK.map((tasks, d) => (
-        <div key={d} className={`flex h-[152px] flex-col items-center gap-1.5 rounded-xs px-1 pt-3 sm:px-1.5 ${d === TODAY ? "bg-surface-3" : ""}`}>
-          <span className={`text-caption-2 font-medium ${d === TODAY ? "text-accent-ink" : "text-ink-3"}`}>{DAYS[d]}</span>
-          <span
-            className={`flex h-7 items-center font-semibold ${d === TODAY ? "w-7 justify-center rounded-sm bg-accent-solid text-body text-on-accent" : "text-callout text-ink-2"}`}
-          >
-            {19 + d}
-          </span>
-          <div className="mt-1.5 flex w-full flex-col gap-[5px]">
-            {tasks.map((done, j) => {
-              const visible = k++ < shown;
-              return (
-                <span
-                  key={j}
-                  className={`h-[7px] rounded-full transition-[opacity,transform] duration-(--duration-base) ease-out ${done ? "bg-accent" : "bg-accent-track"} ${
-                    visible ? "scale-100 opacity-100" : "scale-75 opacity-0"
-                  }`}
-                />
-              );
-            })}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// ── The carousel ───────────────────────────────────────────────────────────────
-
+// Each scene is drawn from its own clock `t` (ms since it began; see scenes.ts), so it can be replayed, frozen where it
+// is, or shown finished (reduced motion) just by choosing `t`.
 const SLIDES = [
-  { name: "Your day", title: "Today on one list", text: "Everything planned for today in one quiet list. Tick things off as you go.", ms: 7600, Scene: TodayScene },
-  { name: "Quick capture", title: "Press N, type, Enter", text: "A new task from anywhere in the app, without reaching for the mouse.", ms: 6200, Scene: CaptureScene },
-  { name: "Focus mode", title: "One thing at a time", text: "Focus shows just the next task. Finish it or set it aside; the rest waits.", ms: 5400, Scene: FocusScene },
-  { name: "Your week", title: "The week, side by side", text: "Move anything to tomorrow or next week in a click.", ms: 5000, Scene: WeekScene },
+  { name: "Speak", title: "Say your day out loud", text: "Speak for a minute. Your words become tasks, each one on its own day.", ms: SPEAK.end, Scene: SpeakScene },
+  { name: "Task sizes", title: "A size on every task", text: "Claude reads a new task and guesses how long it will take. One tap changes it.", ms: SIZING.end, Scene: TasksScene },
+  { name: "Roadmap", title: "One road to every goal", text: "Every goal has its lane on one map. Where the plan runs out, Claude suggests the next steps.", ms: ROAD.end, Scene: RoadScene },
+  { name: "Analytics", title: "See how the week went", text: "What got done, how much effort it took, and a short summary written by Claude.", ms: WEEK.end, Scene: WeekScene },
 ];
 const finished = (i: number) => SLIDES[i].ms - STEP;
 
-type Clock = { slide: number; t: number; prev: number; prevAt: number; fade: number };
+/**
+ * The slide on show and its moment; `run` tells one showing of a scene from the next (a scene starts afresh each time).
+ * The slide fading out keeps the moment it left at.
+ */
+type Clock = { slide: number; t: number; run: number; prev: number; prevAt: number; prevRun: number; fade: number };
 
 /**
- * The sign-in page's showcase: short animated scenes of the app, one at a time, each with a caption.
- * It moves on by itself and holds while focus is inside it; the pause button stops all motion on the page.
- * With reduced motion it shows each scene finished and only changes slides when asked.
+ * The sign-in page's showcase: four scenes from the app's pages (Speak, task sizes, the Roadmap, Analytics), one at a
+ * time on the app's canvas, each with a caption. It moves on by itself and holds a scene (it plays again) while focus is
+ * inside it; the dots pick a scene, the button beside them pauses all motion on the page. With reduced motion every
+ * scene is shown finished and only changes when asked. It plays only while it can be seen.
  */
 export function Showcase() {
-  const [clock, setClock] = useState<Clock>({ slide: 0, t: 0, prev: -1, prevAt: 0, fade: 0 });
+  const [clock, setClock] = useState<Clock>({ slide: 0, t: 0, run: 0, prev: -1, prevAt: 0, prevRun: 0, fade: 0 });
   const [still, setStill] = useState(false);
   const [paused, setPaused] = useState(false);
   const [held, setHeld] = useState(false);
   const [onScreen, setOnScreen] = useState(true);
   const ref = useRef<HTMLDivElement>(null);
-  const { slide, t, prev, prevAt } = clock;
+  const { slide, t, run, prev, prevAt, prevRun } = clock;
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const sync = () => {
       setStill(mq.matches);
-      if (mq.matches) setClock((c) => ({ ...c, t: finished(c.slide), prev: -1 }));
+      if (mq.matches) setClock((c) => ({ ...c, t: finished(c.slide), run: c.run + 1, prev: -1 }));
     };
     sync();
     mq.addEventListener("change", sync);
@@ -273,7 +68,7 @@ export function Showcase() {
     };
   }, []);
 
-  // Paused also stops the headline's rotating word (`data-motion`, see globals.css).
+  // Paused also stops the headline's rotating word and the scenes' loops (`data-motion`, see globals.css).
   useEffect(() => {
     const root = document.documentElement;
     if (paused) root.dataset.motion = "paused";
@@ -290,22 +85,27 @@ export function Showcase() {
         const next = { ...c, t: c.t + STEP };
         // The slide that faded out is dropped once its fade is over.
         if (next.prev >= 0 && (next.fade += STEP) >= 600) Object.assign(next, { prev: -1, fade: 0 });
-        if (next.t >= SLIDES[next.slide].ms) {
-          // Held: replay the scene instead of moving on.
-          if (!held) Object.assign(next, { prev: next.slide, prevAt: finished(next.slide), fade: 0, slide: (next.slide + 1) % SLIDES.length });
-          next.t = 0;
-        }
-        return next;
+        if (next.t < SLIDES[c.slide].ms) return next;
+        // Held: the scene plays again instead of moving on.
+        if (held) return { ...next, t: 0, run: c.run + 1 };
+        return { slide: (c.slide + 1) % SLIDES.length, t: 0, run: c.run + 1, prev: c.slide, prevAt: finished(c.slide), prevRun: c.run, fade: 0 };
       });
     }, STEP);
     return () => clearInterval(id);
   }, [still, paused, onScreen, held]);
 
-  // Without autoplay (paused, reduced motion) a chosen slide shows its scene finished, with no cross-fade.
+  // Without autoplay (paused, reduced motion) a chosen scene is shown finished, with no cross-fade.
   const pick = (i: number) =>
-    setClock((c) => (i === c.slide ? c : { slide: i, t: still || paused ? finished(i) : 0, prev: still || paused ? -1 : c.slide, prevAt: c.t, fade: 0 }));
+    setClock((c) =>
+      i === c.slide
+        ? c
+        : still || paused
+          ? { slide: i, t: finished(i), run: c.run + 1, prev: -1, prevAt: 0, prevRun: 0, fade: 0 }
+          : { slide: i, t: 0, run: c.run + 1, prev: c.slide, prevAt: c.t, prevRun: c.run, fade: 0 },
+    );
+  // Pausing freezes the scene where it is; playing again starts it over.
   const togglePause = () => {
-    setClock((c) => ({ ...c, t: paused ? 0 : c.t, prev: -1 }));
+    setClock((c) => (paused ? { ...c, t: 0, run: c.run + 1, prev: -1 } : { ...c, prev: -1 }));
     setPaused(!paused);
   };
   const moving = !still && !paused && !held;
@@ -337,20 +137,21 @@ export function Showcase() {
               aria-roledescription="slide"
               aria-label={`${i + 1} of ${SLIDES.length}`}
               aria-hidden={leaving || undefined}
-              className={`flex w-full max-w-[400px] flex-col items-center text-center [grid-area:1/1] ${
-                leaving ? "pointer-events-none animate-[slide-out_var(--duration-base)_var(--ease-in)_both]" : "animate-[slide-in_var(--duration-data)_var(--ease-out)_both]"
-              }`}
+              data-st={leaving ? "out" : "in"}
+              className={`wl-slide flex w-full max-w-[440px] flex-col items-center text-center [grid-area:1/1] ${leaving ? "pointer-events-none" : ""}`}
             >
-              <div inert className="w-full text-left">
-                <Scene t={leaving ? prevAt : t} />
+              <div key={leaving ? prevRun : run} inert className="wl-scene">
+                <Scene t={leaving ? prevAt : t} paused={paused} />
               </div>
               <h2 className="mt-9 font-display text-title-2 font-semibold">{title}</h2>
-              <p className="mt-2 max-w-[340px] text-callout text-balance text-ink-2">{text}</p>
+              {/* Room for the longest caption, so the scenes stand still from one to the next. */}
+              <p className="mt-2 min-h-11 max-w-[340px] text-callout text-balance text-ink-2 @max-md:min-h-[66px]">{text}</p>
             </div>
           );
         })}
       </div>
 
+      {/* A dot answers a finger above and below it, never beside it, where its neighbour is. */}
       <div className="absolute inset-x-0 bottom-7 flex justify-center gap-0.5 lg:bottom-8">
         {SLIDES.map((s, i) => (
           <button
@@ -359,9 +160,11 @@ export function Showcase() {
             onClick={() => pick(i)}
             aria-label={`Show slide ${i + 1} of ${SLIDES.length}: ${s.name}`}
             aria-current={i === slide || undefined}
-            className="tap relative flex h-6 items-center rounded-full px-1"
+            className="relative flex h-6 items-center rounded-full px-1 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-['']"
           >
-            <span className={`relative block h-1.5 overflow-hidden rounded-full bg-ink-3 ${i === slide ? "w-7" : "w-1.5"}`}>
+            <span
+              className={`relative block h-1.5 overflow-hidden rounded-full bg-ink-3 transition-[width] duration-(--duration-base) ease-out ${i === slide ? "w-7" : "w-1.5"}`}
+            >
               {i === slide && (
                 <span
                   className="absolute inset-0 origin-left rounded-full bg-ink transition-transform duration-[50ms] ease-linear"

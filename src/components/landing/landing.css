@@ -1,0 +1,1099 @@
+/* The sign-in page's showcase (Showcase.tsx): four scenes from the app's pages, one at a time on the app's own canvas,
+   each with its caption. A scene is drawn from its own clock (scenes.ts): its parts say what the moment is in data
+   attributes, and the moves from one moment to the next are here. Where the panel is narrower than a scene (a phone),
+   the scenes are set for it rather than shrunk: the same type and the same sky. With reduced motion every scene stands
+   finished and nothing in it moves. */
+
+/* ── A slide: it arrives the way the app's summary does, rising a little into focus, and leaves upward ── */
+
+@media (prefers-reduced-motion: no-preference) {
+  .wl-slide[data-st="in"] > * {
+    animation: wl-in 0.62s 100ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .wl-slide[data-st="in"] > h2 {
+    animation-delay: 170ms;
+  }
+  .wl-slide[data-st="in"] > p {
+    animation-delay: 230ms;
+  }
+  .wl-slide[data-st="out"] {
+    animation: wl-out 0.26s var(--ease-in) both;
+  }
+}
+@keyframes wl-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(8px);
+  }
+}
+@keyframes wl-out {
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+    filter: blur(6px);
+  }
+}
+
+.wl-scene {
+  container: wl-scene / inline-size;
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 380px;
+  text-align: left;
+}
+.wl-card {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+}
+/* A task's check, in the room a row gives it. */
+.wl-box {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-right: 4px;
+}
+/* A button in a scene being pressed. */
+.wl-press[data-press="true"] {
+  transform: scale(0.95);
+}
+@keyframes wl-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(6px);
+  }
+}
+/* Claude at work on something small: it fades in and out. */
+@keyframes wl-wait {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ── 1 · Speak: the sky hears the words and writes them under it, then they become the tasks ── */
+
+.wl-speak {
+  position: relative;
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+}
+/* The sky is Speak's own (Sky.tsx): it opens from its middle and gets smaller beside the tasks; here it only moves up,
+   on Speak's own curve. */
+.wl-sky {
+  position: absolute;
+  top: -76px;
+  left: 50%;
+  width: 296px;
+  height: 296px;
+  margin-left: -148px;
+  pointer-events: none;
+  transition: transform 0.85s cubic-bezier(0.65, 0, 0.15, 1);
+}
+.wl-speak:is([data-phase="found"], [data-phase="added"]) .wl-sky {
+  transform: translateY(-24px);
+}
+.wl-said {
+  position: absolute;
+  top: 232px;
+  right: 0;
+  left: 0;
+  margin: 0;
+  font-size: 21px;
+  line-height: 31px;
+  letter-spacing: -0.011em;
+  text-align: center;
+  color: var(--ink);
+}
+.wl-said-line {
+  display: block;
+}
+.wl-said-run {
+  display: inline-block;
+  white-space: nowrap;
+}
+.wl-hint {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  color: var(--ink-3);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.wl-hint[data-on="true"] {
+  opacity: 1;
+  transition: opacity 0.5s ease 0.2s;
+}
+.wl-word {
+  display: inline-block;
+  animation: word-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+/* The words that become a task leave at once (their task takes them over); the little words between them fade. */
+.wl-speak:is([data-phase="found"], [data-phase="added"]) :is(.wl-said-task, .wl-said-day) {
+  visibility: hidden;
+}
+.wl-speak:is([data-phase="found"], [data-phase="added"]) .wl-said-by {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.wl-found {
+  position: absolute;
+  top: 116px;
+  right: 20px;
+  left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  visibility: hidden;
+}
+.wl-speak:is([data-phase="found"], [data-phase="added"]) .wl-found {
+  visibility: visible;
+}
+.wl-found-row {
+  --d: calc(var(--i) * 90ms + 520ms);
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 50px;
+  padding: 0 14px 0 6px;
+}
+/* Speak's own row; it settles in around the words that just landed in it. */
+.wl-found-card {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lift);
+}
+.wl-found-title {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 22px;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.wl-found-meta {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: 16px;
+}
+.wl-found-day {
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+/* What flies in from where it was said (SpeakScene.tsx). */
+.wl-fly {
+  display: inline-block;
+  transform-origin: 0 0;
+}
+.wl-speak[data-phase="found"] :is(.wl-found-card, .wl-found-row .wl-box, .wl-found-row .wl-tag) {
+  animation: fade 0.4s ease both;
+  animation-delay: var(--d);
+}
+.wl-speak[data-phase="found"] .wl-found-lead {
+  animation: fade 0.35s ease both;
+  animation-delay: calc(var(--d) + 80ms);
+}
+/* Added: the rows take a breath of gray and let it go. */
+.wl-speak[data-phase="added"] .wl-found-card {
+  animation: wl-added 1.5s ease both;
+  animation-delay: calc(var(--i) * 70ms);
+}
+@keyframes wl-added {
+  0%,
+  18% {
+    background: var(--surface-3);
+  }
+}
+
+/* What to do next: under the words while it listens and works, right under the tasks once they are found. */
+.wl-ctl {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 44px;
+}
+.wl-ctl.wl-up {
+  top: 304px;
+  bottom: auto;
+}
+.wl-ctl > div {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.wl-ctl > div[data-on="true"] {
+  opacity: 1;
+}
+.wl-ctl > .wl-listen[data-on="true"] {
+  transition: opacity 0.45s ease 0.3s;
+}
+.wl-ctl > .wl-busy[data-on="true"] {
+  transition: opacity 0.3s ease 0.22s;
+}
+.wl-ctl > .wl-act[data-on="true"] {
+  transition: opacity 0.4s ease 1s;
+}
+.wl-ctl > .wl-ok[data-on="true"] {
+  transition: opacity 0.35s ease 0.2s;
+}
+.wl-busy,
+.wl-ok {
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+.wl-ok {
+  gap: 8px;
+}
+.wl-ok svg {
+  color: var(--ink);
+}
+
+/* ── 2 · A size on every task: the new task gets its size as it is written ── */
+
+.wl-tasks {
+  height: 354px;
+  padding: 14px 14px 0;
+}
+.wl-tasks::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 34px;
+  background: linear-gradient(transparent, var(--surface));
+  pointer-events: none;
+}
+.wl-tasks-head {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 6px 0 8px;
+}
+.wl-tasks-count {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+/* The new task's line: the app's composer once something is typed in it. */
+.wl-new {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 50px;
+  margin-top: 6px;
+  padding: 0 8px 0 6px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px transparent;
+  transition: box-shadow 0.22s ease;
+}
+.wl-new[data-on="true"] {
+  box-shadow:
+    0 0 0 1px var(--ink-4),
+    var(--shadow-write);
+}
+.wl-new-text {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 22px;
+  white-space: nowrap;
+}
+.wl-caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 18px;
+  margin-left: 1px;
+  vertical-align: -3px;
+  background: var(--ink);
+  animation: caret 1.06s steps(1) infinite;
+}
+/* Claude's guess: the tag waits while it reads the words, then the size lands with its word. */
+.wl-guess {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding-right: 6px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.wl-guess-word {
+  font-weight: 500;
+  color: var(--ink);
+}
+.wl-guess-by {
+  color: var(--ink-3);
+}
+.wl-guess[data-st="wait"] :is(.wl-guess-word, .wl-guess-by) {
+  visibility: hidden;
+}
+.wl-guess[data-st="wait"] .wl-tag {
+  color: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  animation: wl-wait 1s ease-in-out infinite;
+}
+.wl-guess[data-st="on"] .wl-tag {
+  animation: check-pop 0.4s var(--ease-out) both;
+}
+.wl-guess[data-st="on"] .wl-guess-word {
+  animation: wl-rise 0.5s 60ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.wl-guess[data-st="on"] .wl-guess-by {
+  animation: wl-rise 0.5s 120ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Today's list: it makes room at the top when the new task is put on it. */
+.wl-tasks-window {
+  height: 242px;
+  margin: 4px -14px 0;
+  padding: 0 14px;
+  overflow: hidden;
+}
+.wl-tasks-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transform: translateY(-54px);
+  transition: transform 0.44s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+.wl-tasks-rows[data-on="true"] {
+  transform: none;
+}
+.wl-task {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 50px;
+  padding: 0 14px 0 6px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition:
+    background-color 0.5s ease,
+    box-shadow 0.3s ease,
+    opacity 0.3s ease;
+}
+.wl-task[data-done="true"] {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px transparent;
+}
+.wl-task[data-new="true"] {
+  opacity: 0;
+}
+.wl-task[data-new="true"][data-on="true"] {
+  opacity: 1;
+}
+.wl-task[data-lit="true"] {
+  background: var(--surface-3);
+}
+.wl-task-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  transition: color 0.24s;
+}
+.wl-task[data-done="true"] .wl-task-title {
+  color: var(--ink-3);
+}
+.wl-task-meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: 16px;
+}
+.wl-task-goal {
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+
+/* ── 3 · The Roadmap: one road that goes up, the next step in ink, and Claude's next steps ── */
+
+.wl-road {
+  height: 356px;
+}
+.wl-map {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: visible;
+}
+.wl-map text {
+  font-size: 11px;
+  fill: var(--ink-3);
+}
+.wl-map .wl-now {
+  font-weight: 600;
+  fill: var(--ink);
+}
+.wl-map .wl-year {
+  font-weight: 600;
+  fill: var(--ink-2);
+}
+.wl-map .wl-name {
+  font-size: 12.5px;
+  fill: var(--ink-2);
+}
+.wl-map .wl-name.wl-lead {
+  font-weight: 600;
+  fill: var(--ink);
+}
+.wl-map .wl-name.wl-reached {
+  fill: var(--ink-3);
+}
+.wl-today {
+  stroke: var(--ink-3);
+  stroke-width: 1;
+  opacity: 0.55;
+}
+.wl-lane {
+  fill: none;
+  stroke: var(--map-rail);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+.wl-lane.wl-dots {
+  stroke: var(--map-rail-dots);
+  stroke-dasharray: 0.1 3.4;
+}
+.wl-lane.wl-past {
+  stroke: var(--map-past);
+}
+.wl-lane.wl-lead {
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+.wl-lane.wl-lead.wl-dots {
+  stroke-width: 1.5;
+  stroke-dasharray: 0.1 4.2;
+}
+.wl-ring {
+  fill: var(--surface);
+  stroke: var(--ink-2);
+  stroke-width: 1.2;
+}
+.wl-ring.wl-lead {
+  stroke: var(--ink);
+  stroke-width: 1.4;
+}
+.wl-core,
+.wl-arrow {
+  fill: var(--ink);
+}
+.wl-week-dot {
+  fill: var(--map-dot);
+}
+.wl-reached-disc {
+  fill: var(--ink-3);
+}
+.wl-reached-tick {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Arriving: every lane draws itself from today up to its goal; the ring lands when the line gets there, its name a
+   moment after. */
+.wl-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+.wl-road[data-on="true"] .wl-draw {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition:
+    stroke-dashoffset var(--t, 0.7s) cubic-bezier(0.45, 0, 0.2, 1) var(--d, 0s),
+    opacity 0s linear var(--d, 0s);
+}
+.wl-land {
+  opacity: 0;
+  transform: scale(0.3);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.wl-road[data-on="true"] .wl-land {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.2s ease var(--d, 0s),
+    transform 0.34s var(--ease-spring) var(--d, 0s);
+}
+.wl-say {
+  opacity: 0;
+}
+.wl-road[data-on="true"] .wl-say {
+  opacity: 1;
+  transition: opacity 0.3s ease var(--d, 0s);
+}
+.wl-base {
+  opacity: 0;
+}
+.wl-road[data-on="true"] .wl-base {
+  opacity: 1;
+  transition: opacity 0.5s ease;
+}
+/* A step done: this week gets its dot on the road behind you. */
+.wl-step {
+  opacity: 0;
+  transform: scale(0.2);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.wl-step[data-on="true"] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.2s ease,
+    transform 0.4s var(--ease-spring);
+}
+/* Add 3 steps: the dotted part of the lane turns solid, and the three steps land on it. */
+.wl-fill {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+.wl-fill[data-on="true"] {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition: stroke-dashoffset 0.8s cubic-bezier(0.45, 0, 0.2, 1);
+}
+.wl-new-step {
+  fill: var(--surface);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  opacity: 0;
+  transform: scale(0.2);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.wl-new-step[data-on="true"] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.2s ease var(--d, 0s),
+    transform 0.4s var(--ease-spring) var(--d, 0s);
+}
+
+/* The next step waits in the chip in ink, as on the Roadmap: it is ticked off right there. */
+.wl-chip {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 214px;
+  height: 46px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.wl-chip-box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--on-primary) 55%, transparent);
+  color: transparent;
+  transition:
+    background-color 0.16s,
+    box-shadow 0.16s,
+    color 0.16s;
+}
+.wl-chip-box[data-on="true"] {
+  background: var(--on-primary);
+  box-shadow: none;
+  color: var(--primary);
+  animation: check-pop 0.36s var(--ease-out);
+}
+.wl-chip-steps {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  overflow: hidden;
+}
+.wl-chip-steps > span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  transition:
+    transform 0.42s cubic-bezier(0.3, 0.9, 0.3, 1),
+    opacity 0.3s ease;
+}
+.wl-chip-steps b {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wl-chip-steps small {
+  font-size: 11.5px;
+  line-height: 15px;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--on-primary) 62%, transparent);
+}
+.wl-chip-steps > span + span {
+  opacity: 0;
+  transform: translateY(34px);
+}
+.wl-chip-steps[data-on="true"] > span:first-child {
+  opacity: 0;
+  transform: translateY(-34px);
+}
+.wl-chip-steps[data-on="true"] > span + span {
+  opacity: 1;
+  transform: none;
+}
+
+/* What Claude suggests, beside the goal you are heading for. */
+.wl-tip {
+  position: absolute;
+  top: 224px;
+  left: 146px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 282px;
+  height: 44px;
+  padding: 0 8px 0 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  opacity: 0;
+  transform: translateY(6px) scale(0.98);
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease;
+}
+.wl-tip:is([data-st="wait"], [data-st="on"]) {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.3s ease,
+    transform 0.4s var(--ease-out);
+}
+.wl-tip > svg {
+  flex: none;
+  color: var(--ink);
+}
+.wl-tip[data-st="wait"] > svg {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+.wl-tip-text {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.wl-tip-text > span {
+  position: absolute;
+  inset: 0;
+  white-space: nowrap;
+}
+.wl-tip-wait {
+  color: var(--ink-3);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.wl-tip[data-st="wait"] .wl-tip-wait {
+  opacity: 1;
+}
+.wl-tip-found {
+  font-weight: 500;
+  color: var(--ink);
+  opacity: 0;
+}
+.wl-tip:is([data-st="on"], [data-st="gone"]) .wl-tip-found {
+  opacity: 1;
+}
+.wl-tip[data-st="on"] .wl-tip-found {
+  animation: wl-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.wl-add {
+  opacity: 0;
+  transition:
+    transform 0.14s ease,
+    opacity 0.2s ease;
+}
+.wl-tip:is([data-st="on"], [data-st="gone"]) .wl-add {
+  opacity: 1;
+}
+.wl-tip[data-st="on"] .wl-add {
+  animation: wl-rise 0.5s 90ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.wl-add[data-press="true"] {
+  transform: scale(0.94);
+}
+
+/* ── 4 · Analytics: the week, and a few words about it from Claude ── */
+
+.wl-week {
+  padding: 18px 20px 0;
+}
+.wl-week-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.wl-week-label {
+  display: block;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ink-3);
+}
+.wl-week-count {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 2px;
+}
+.wl-week-count > b {
+  min-width: 54px;
+  font-size: 46px;
+  line-height: 48px;
+  font-weight: 300;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.wl-week-count > span {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+.wl-week-delta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ink-2);
+  opacity: 0;
+  transition: opacity 0.4s ease 0.7s;
+}
+.wl-week[data-on="true"] .wl-week-delta {
+  opacity: 1;
+}
+.wl-rhythm {
+  flex: none;
+  width: 154px;
+  text-align: right;
+}
+/* The rhythm is Analytics' own (analytics.css): a star a day, larger and darker the more got done, coming out week by
+   week, the fullest days twinkling. Here it is small. */
+.wl-stars {
+  --cell: 8.4px;
+  --gap: 1.2px;
+  justify-content: end;
+  margin-top: 8px;
+}
+.wl-chart {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  column-gap: 14px;
+  align-items: end;
+  height: 88px;
+  margin-top: 16px;
+  padding-right: 52px;
+  border-bottom: 1px solid var(--line-2);
+}
+.wl-bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 100%;
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform 0.6s var(--ease-out) calc(var(--c) * 55ms);
+}
+.wl-week[data-on="true"] .wl-bar {
+  transform: none;
+}
+.wl-bar i {
+  display: block;
+  background: var(--ink);
+}
+.wl-bar i:first-child {
+  border-radius: 5px 5px 0 0;
+}
+.wl-bar i.wl-open {
+  background: var(--chart-open);
+}
+.wl-avg {
+  position: absolute;
+  right: 0;
+  bottom: 71.5px;
+  left: 0;
+  height: 0;
+  border-top: 1px dashed var(--ink-3);
+  opacity: 0;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition:
+    opacity 0.3s ease 0.55s,
+    transform 0.7s cubic-bezier(0.45, 0, 0.2, 1) 0.55s;
+}
+.wl-week[data-on="true"] .wl-avg {
+  opacity: 1;
+  transform: none;
+}
+.wl-avg span {
+  position: absolute;
+  top: -8px;
+  right: 0;
+  padding-left: 6px;
+  background: var(--surface);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+.wl-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  column-gap: 14px;
+  margin-top: 6px;
+  padding-right: 52px;
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+  color: var(--ink-3);
+}
+.wl-days b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.wl-summary {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 80px;
+  margin: 14px -20px 0;
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--line);
+}
+.wl-spark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink);
+  transition:
+    transform 0.14s ease,
+    background-color 0.2s ease;
+}
+.wl-spark[data-press="true"] {
+  transform: scale(0.9);
+  background: var(--surface-3);
+}
+/* While Claude writes, its spark turns as it does on Analytics (analytics.css). */
+.wl-summary[data-st="wait"] .wl-spark svg {
+  animation: an-spark 1.6s ease-in-out infinite;
+}
+.wl-summary-text {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+}
+.wl-summary-text > * {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  margin: 0;
+}
+.wl-summary-idle {
+  padding-top: 5px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-3);
+  transition: opacity 0.2s ease;
+}
+.wl-summary-idle b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.wl-summary:not([data-st="idle"]) .wl-summary-idle {
+  opacity: 0;
+}
+.wl-summary-wait {
+  padding-top: 6px;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.wl-summary-wait i {
+  display: block;
+  height: 9px;
+  margin-bottom: 9px;
+  border-radius: 5px;
+}
+.wl-summary-wait i + i {
+  width: 68%;
+}
+.wl-summary[data-st="wait"] .wl-summary-wait {
+  opacity: 1;
+}
+.wl-summary-line {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: -0.006em;
+  color: var(--ink);
+  opacity: 0;
+}
+.wl-summary[data-st="on"] .wl-summary-line {
+  opacity: 1;
+  animation: summary-in 0.62s var(--ease-out) both;
+}
+
+/* ── A narrow panel (a phone): the scenes are set for it, not shrunk ── */
+
+@container wl-scene (width < 440px) {
+  .wl-found {
+    right: 0;
+    left: 0;
+  }
+  /* no goal names in the rows, and the size's word without "Claude's guess" */
+  .wl-task-goal,
+  .wl-guess-by {
+    display: none;
+  }
+  /* the suggestion is short: the spark and "Planning…", then the spark and its one button */
+  .wl-tip {
+    right: 12px;
+    left: auto;
+    width: 142px;
+  }
+  .wl-tip-more,
+  .wl-tip-found,
+  .wl-tip:is([data-st="off"], [data-st="wait"]) .wl-add,
+  .wl-tip:is([data-st="on"], [data-st="gone"]) .wl-tip-text {
+    display: none;
+  }
+  .wl-tip:is([data-st="on"], [data-st="gone"]) {
+    justify-content: space-between;
+  }
+  /* the week: the stars stand beside the number, the comparison runs under both */
+  .wl-week-top {
+    display: grid;
+    grid-template-rows: 18px auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .wl-week-top > div:first-child {
+    display: contents;
+  }
+  .wl-week-top > div:first-child > .wl-week-label {
+    grid-area: 1 / 1;
+  }
+  .wl-week-top > div:first-child > .wl-week-count {
+    grid-area: 2 / 1;
+    align-self: end;
+    margin-top: 0;
+  }
+  .wl-week-delta {
+    grid-area: 3 / 1 / 4 / 3;
+  }
+  .wl-rhythm {
+    grid-area: 1 / 2 / 3 / 3;
+    width: 144px;
+  }
+  .wl-stars {
+    --cell: 7.8px;
+  }
+  .wl-chart,
+  .wl-days {
+    column-gap: 10px;
+  }
+  .wl-summary-text {
+    min-height: 66px;
+  }
+}
+
+/* The showcase's pause stops the scenes' loops too (most carry data-motion; these are icons, or drawn by a ::before). */
+:root[data-motion="paused"] :is(.wl-tip, .wl-spark) svg,
+:root[data-motion="paused"] .wl-stars i::before {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wl-scene *,
+  .wl-scene *::before,
+  .wl-scene *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

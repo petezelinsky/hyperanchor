@@ -14,8 +14,9 @@
  * · off: gray and still.
  * Nothing switches: every dot changes color and size without a step, and one state eases into the next. `size` makes the
  * circle smaller without touching the dots (the fade moves in); `shown` brings the stars out from the middle, or folds
- * them back. With reduced motion nothing drifts and nothing sparkles: the clouds stay where they are and only brighten
- * and dim with the voice.
+ * them back; `paused` holds every star still where it is (a page's pause: it hears nothing, though an opening or a
+ * change of size it has begun still finishes). With reduced motion nothing drifts and nothing sparkles: the clouds stay
+ * where they are and only brighten and dim with the voice.
  *
  * Use (any page, any source of sound):
  *   const sky = new SkyEngine(canvas, { mode: "rest" });
@@ -30,7 +31,7 @@ import { HEAT_STEPS, TAKE_STEPS, oklab, palette, parseColor, type Rgb } from "./
 import { TAU, bezier, clamp, gnoise, hash3, smooth, smoother } from "./noise";
 
 export type SkyMode = "rest" | "voice" | "think" | "found" | "off";
-export type SkyState = { mode: SkyMode; size: number; shown: boolean };
+export type SkyState = { mode: SkyMode; size: number; shown: boolean; paused: boolean };
 /** What the sky hears this frame: SKY_BANDS values 0…1 from a voice's low end to its high, or null in silence. */
 export type SkyListen = () => ArrayLike<number> | null;
 
@@ -161,6 +162,7 @@ export class SkyEngine {
   private readonly ctx: CanvasRenderingContext2D;
   private mode: SkyMode;
   private shown: boolean;
+  private paused: boolean;
   private slow: boolean;
 
   // the clock, the clouds' change and outward drift, the twinkle, and the quiet dots' slow drift
@@ -254,6 +256,7 @@ export class SkyEngine {
     this.ctx = ctx;
     this.mode = state.mode ?? "rest";
     this.shown = state.shown ?? true;
+    this.paused = state.paused ?? false;
     this.size = this.sizeFrom = this.sizeTo = clamp(state.size ?? 1, 0.05, 1);
     const w = WEIGHT[this.mode];
     this.wt.fill(0);
@@ -303,7 +306,7 @@ export class SkyEngine {
     this.wake();
   }
 
-  /** Changes what it does: its mode, the circle's size (0…1, eased), whether it is out. */
+  /** Changes what it does: its mode, the circle's size (0…1, eased), whether it is out, whether it is paused. */
   set(state: Partial<SkyState>) {
     if (state.mode && state.mode !== this.mode) {
       // the light starts flowing from where it is; the stars flare from the moment it is found
@@ -321,6 +324,7 @@ export class SkyEngine {
       }
     }
     if (state.shown !== undefined) this.shown = state.shown;
+    if (state.paused !== undefined) this.paused = state.paused;
     this.wake();
   }
 
@@ -358,6 +362,12 @@ export class SkyEngine {
     if (this.sizeQ < 1) {
       this.sizeQ = Math.min(1, this.sizeQ + dt / MOVE_S);
       this.size = this.sizeFrom + (this.sizeTo - this.sizeFrom) * moveEase(this.sizeQ);
+    }
+    // paused, its clocks stop and it hears nothing: the dots only move while an opening or a change of size it has
+    // begun finishes, and then stay exactly where they are
+    if (this.paused) {
+      this.dt = this.openQ !== (this.shown ? 1 : 0) || this.sizeQ < 1 ? dt : 0;
+      return;
     }
     const bands = this.mode === "voice" && this.listen ? this.listen() : null;
     this.step(dt, bands);
@@ -914,9 +924,10 @@ export class SkyEngine {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-    // Still: nothing twinkles, nothing is heard, nothing is on its way, and no dot is moving any more.
+    // Still: nothing twinkles, nothing is heard, nothing is on its way, and no dot is moving any more; paused, it is
+    // still as soon as it has opened and has its size.
     const twinkles = !slow && still < 0.999;
-    const arrived = Math.abs(ws[WEIGHT[this.mode]] - 1) < 1e-3 && this.openQ === (this.shown ? 1 : 0) && this.sizeQ >= 1 && !gOn;
-    this.settled = !twinkles && this.mode !== "voice" && arrived && moving < 1e-3;
+    const quiet = this.paused || (!twinkles && this.mode !== "voice" && Math.abs(ws[WEIGHT[this.mode]] - 1) < 1e-3 && !gOn && moving < 1e-3);
+    this.settled = quiet && this.openQ === (this.shown ? 1 : 0) && this.sizeQ >= 1;
   }
 }
