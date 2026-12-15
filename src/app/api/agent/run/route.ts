@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { langOf, nearToday, type RunEvent } from "@/lib/agent";
-import { claimRun, countRun, runOf, saveItem, saveSettings, settingsOf, stopRun, unseenTasks } from "@/lib/agentStore";
+import { claimRun, keepMorning, runOf, saveSettings, settingsOf, stopRun, unseenTasks } from "@/lib/agentStore";
 import { agentConfigured, goThrough, LEFT, MORNING_MAX, morningEstimate, morningPrompt, type Made } from "@/lib/agentWork";
 import { badRequest, currentUserId, errorCode, isJson, unauthorized } from "@/lib/api";
 import { reserve, settle, today, type Spend } from "@/lib/budget";
@@ -36,13 +37,14 @@ export async function POST(req: NextRequest) {
   if (!settings.auto) await saveSettings(userId, { auto: true });
   const was = await runOf(userId, day);
   if (was?.endedAt || was?.working) return failure("ran", 409, { run: was });
-  const tasks = (await unseenTasks(userId, day)).slice(0, MORNING_MAX);
+  const tasks = await unseenTasks(userId, day, MORNING_MAX);
   if (!tasks.length && !was) return failure("empty", 422);
 
   const ctx = { today: day, name: settings.name, notes: settings.notes, lang: langOf(body.lang) };
   const hold = tasks.length ? await reserve(userId, morningEstimate(morningPrompt(tasks, ctx), tasks.length)) : null;
   if (tasks.length && !hold) return failure("limit", 429);
-  if (!(await claimRun(userId, day))) {
+  const claim = randomUUID();
+  if (!(await claimRun(userId, day, claim))) {
     if (hold) await settle(hold, null);
     return failure("ran", 409, { run: await runOf(userId, day) });
   }
@@ -72,11 +74,20 @@ export async function POST(req: NextRequest) {
     const cost: { spend: Spend | null } = { spend: null };
     const handed = new Set<number>();
     let error: string | null = null;
+    /**
+     * What was made for a task, kept, and the morning goes on: a task deleted meanwhile is passed over, and so is one
+     * that can't be kept for any other reason. False when the morning isn't this request's any more.
+     */
     const keep = async (i: number, made: Made) => {
       handed.add(i);
-      const item = await saveItem(userId, tasks[i].id, made, false);
-      await countRun(userId, day, made.kind);
-      send({ type: "item", item });
+      try {
+        const item = await keepMorning(userId, day, claim, tasks[i].id, made);
+        if (item === "lost") return false;
+        if (item) send({ type: "item", item });
+      } catch (e) {
+        console.error("The agent couldn't keep what it made for a task:", errorCode(e));
+      }
+      return true;
     };
     try {
       send({ type: "start", tasks: tasks.map((t) => t.id) });
@@ -89,7 +100,7 @@ export async function POST(req: NextRequest) {
       // What the answer said nothing about is left to the person; so is the whole day when Claude wouldn't read it.
       if (!error || error === "refused") {
         error = null;
-        for (let i = 0; i < tasks.length; i++) if (!handed.has(i)) await keep(i, LEFT);
+        for (let i = 0; i < tasks.length && !error; i++) if (!handed.has(i) && !(await keep(i, LEFT))) error = "failed";
       }
     } catch (e) {
       console.error("The agent's morning failed:", errorCode(e));
@@ -97,7 +108,7 @@ export async function POST(req: NextRequest) {
     }
     if (hold) await settle(hold, cost.spend);
     try {
-      const run = await stopRun(userId, day, cost.spend ? cost.spend.input + cost.spend.output : 0, !error);
+      const run = await stopRun(userId, day, claim, cost.spend ? cost.spend.input + cost.spend.output : 0, !error);
       if (error || !run) send({ type: "error", error: error ?? "failed" });
       else send({ type: "done", run, left: (await today(userId)).left });
     } catch (e) {

@@ -166,10 +166,14 @@ function about(ctx: Context) {
   return `${lines.join(" ")}${notes}`;
 }
 
+/** How much of a task the model reads: the start of its title, and of its description (the store reads no more). */
+export const TITLE_READ = 200;
+export const NOTE_READ = 300;
+
 /** A task as the model reads it: its title, the start of its description, and whether it is in parts already. */
 function taskText(t: AgentTask) {
-  const note = line(t.description, 300);
-  return `${line(t.title, 200)}${t.inParts ? " (already in parts)" : ""}${note ? `\n   Note: ${note}` : ""}`;
+  const note = line(t.description, NOTE_READ);
+  return `${line(t.title, TITLE_READ)}${t.inParts ? " (already in parts)" : ""}${note ? `\n   Note: ${note}` : ""}`;
 }
 
 /** What was made, as the model wrote it, for a change. */
@@ -199,6 +203,8 @@ export function changePrompt(task: AgentTask, ctx: Context, made: Made, asked: {
  * model that thinks first, room for that.
  */
 const THINKING = 1500;
+/** The most a morning writes: a letter is the longest thing it makes, some 400 tokens. */
+const morningWrite = (tasks: number) => 100 + 400 * tasks;
 export const morningEstimate = (prompt: string, tasks: number) => 650 + Math.ceil(prompt.length / 3) + 110 * tasks + (DIRECT ? 0 : THINKING);
 export const taskEstimate = (prompt: string) => 650 + Math.ceil(prompt.length / 3) + 150 + (DIRECT ? 0 : THINKING);
 
@@ -211,7 +217,10 @@ const anthropic = () => (client ??= new Anthropic({ timeout: 30_000, maxRetries:
 
 export const agentConfigured = () => !!process.env.ANTHROPIC_API_KEY;
 
-const spendOf = (u: Anthropic.Usage): Spend => ({
+/** What a request used, as the API counts it: the tokens it read (cached or not) and wrote. */
+type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number | null; cache_creation_input_tokens: number | null };
+
+const spendOf = (u: Usage): Spend => ({
   input: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
   output: u.output_tokens,
 });
@@ -294,43 +303,76 @@ function entries() {
   };
 }
 
+/** The longest the morning's answer is read: what was made by then is kept, and the rest can go on in another request. */
+const MORNING_MS = 50_000;
+
+/** A token is two and a half characters at the least (as sizeGuess.ts counts): what was written, never counted short. */
+const tokensIn = (chars: number) => Math.ceil(chars / 2.5);
+
 /**
  * The morning: goes through `tasks` (at most MORNING_MAX) and hands over what it makes for each, by the task's place in
- * the list, as soon as it is written. A task it says nothing about is not handed over. Throws AiError with what went
- * wrong (what was handed over before stays made). `onUsage` hears what the request cost, finished or not.
+ * the list, as soon as it is written; `onMade` says whether to go on (false: the morning isn't this request's any more).
+ * A task it says nothing about is not handed over. Throws AiError with what went wrong (what was handed over before
+ * stays made). `onUsage` hears what the request cost once the API took it, finished or not.
  */
 export async function goThrough(
   tasks: AgentTask[],
   ctx: Context,
-  onMade: (index: number, made: Made) => Promise<void>,
+  onMade: (index: number, made: Made) => Promise<boolean>,
   onUsage: (spend: Spend) => void,
 ) {
   if (!agentConfigured()) throw new AiError("not_configured");
   const take = entries();
   const handed = new Set<number>();
-  // A letter is the longest thing written: some 400 tokens at most.
-  const stream = anthropic().messages.stream(params(morningPrompt(tasks, ctx), MORNING_SCHEMA, 100 + 400 * tasks.length));
+  const stream = anthropic().messages.stream(params(morningPrompt(tasks, ctx), MORNING_SCHEMA, morningWrite(tasks.length)));
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    stream.abort();
+  }, MORNING_MS);
+  // The cost, from the stream's own events: the usage it starts with, then each update; until the last one comes (a
+  // stream that broke off), what was written so far counts, by its characters.
+  let usage: Usage | null = null;
+  let counted = false;
+  let written = 0;
   let message: Anthropic.Message;
   try {
     for await (const event of stream) {
-      if (event.type !== "content_block_delta" || event.delta.type !== "text_delta") continue;
-      for (const raw of take(event.delta.text)) {
-        const n = (raw as { task?: unknown } | null)?.task;
-        const i = typeof n === "number" && Number.isInteger(n) ? n - 1 : -1;
-        if (i < 0 || i >= tasks.length || handed.has(i)) continue;
-        handed.add(i);
-        await onMade(i, madeOf(raw, tasks[i]));
+      if (event.type === "message_start") usage = { ...event.message.usage };
+      else if (event.type === "message_delta" && usage) {
+        const u = event.usage;
+        usage = {
+          input_tokens: u.input_tokens ?? usage.input_tokens,
+          output_tokens: u.output_tokens,
+          cache_read_input_tokens: u.cache_read_input_tokens ?? usage.cache_read_input_tokens,
+          cache_creation_input_tokens: u.cache_creation_input_tokens ?? usage.cache_creation_input_tokens,
+        };
+        counted = true;
+      } else if (event.type === "content_block_delta" && event.delta.type === "thinking_delta") written += event.delta.thinking.length;
+      else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+        written += event.delta.text.length;
+        for (const raw of take(event.delta.text)) {
+          const n = (raw as { task?: unknown } | null)?.task;
+          const i = typeof n === "number" && Number.isInteger(n) ? n - 1 : -1;
+          if (i < 0 || i >= tasks.length || handed.has(i)) continue;
+          handed.add(i);
+          if (!(await onMade(i, madeOf(raw, tasks[i])))) throw new AiError("failed");
+        }
       }
     }
     message = await stream.finalMessage();
   } catch (e) {
-    const partial = stream.currentMessage;
-    if (partial) onUsage(spendOf(partial.usage));
-    throw new AiError(failureOf(e));
+    if (e instanceof AiError) throw e;
+    throw new AiError(late ? "busy" : failureOf(e));
+  } finally {
+    clearTimeout(timer);
+    if (usage) {
+      const spend = spendOf(usage);
+      onUsage(counted ? spend : { ...spend, output: Math.max(spend.output, tokensIn(written)) });
+    }
   }
   const spend = spendOf(message.usage);
   console.info(`agent morning: ${tasks.length} tasks, ${spend.input} in, ${spend.output} out, ${message.stop_reason}`);
-  onUsage(spend);
   answerOf(message);
 }
 

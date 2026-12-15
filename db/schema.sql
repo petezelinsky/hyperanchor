@@ -186,8 +186,8 @@ alter table users add column if not exists agent_notes text not null default '' 
 
 -- The agent's mornings, one a day per person: when it began and finished (`ended_at` is null until then), how many of
 -- the day's tasks it went through and started, and what that cost in tokens. `working_at` is set while a request is
--- going through the tasks; a morning that stopped half way (no `ended_at`, nobody working) can be run again, and goes on
--- with the tasks still left.
+-- going through the tasks (`claim` says which one), and again with each task it keeps; a morning that stopped half way
+-- (no `ended_at`, nobody working) can be run again, and goes on with the tasks still left.
 create table if not exists agent_runs (
   user_id    text not null,
   day        date not null,
@@ -201,6 +201,8 @@ create table if not exists agent_runs (
 );
 
 alter table agent_runs enable row level security;
+
+alter table agent_runs add column if not exists claim uuid;
 
 -- What the agent made for a task, one per task, gone with the task: a question for the person ('ask', with their answer
 -- once they give it), a letter, parts, things to ask on a call, a prompt for Claude when the task needs the web, or

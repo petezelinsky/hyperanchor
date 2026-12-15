@@ -1,7 +1,7 @@
 import { started } from "./agent";
-import type { AgentTask, Made } from "./agentWork";
+import { NOTE_READ, type AgentTask, type Made } from "./agentWork";
 import { sql } from "./db";
-import type { AgentBody, AgentItem, AgentKind, AgentRun } from "./types";
+import type { AgentBody, AgentItem, AgentRun } from "./types";
 
 /*
  * What the agent keeps (db/schema.sql): its settings on the person's profile, its morning for each day (agent_runs), and
@@ -26,7 +26,8 @@ export async function saveSettings(userId: string, change: { auto?: boolean; not
   return row;
 }
 
-// A request going through the tasks lasts a minute at most (the route's maxDuration): past this, nobody is working.
+// A request going through the tasks lasts a minute at most (the route's maxDuration), and says it is still at work with
+// each task it keeps: past this, nobody is working.
 const RUN_COLUMNS = `day::text as day, started_at as "startedAt", ended_at as "endedAt",
   coalesce(working_at > now() - interval '90 seconds', false) as working, seen, started, tokens`;
 
@@ -39,29 +40,54 @@ export async function runOf(userId: string, day: string): Promise<AgentRun | nul
 }
 
 /**
- * Takes the day's morning for one request: a new morning, or one that stopped half way. Null when the morning is done,
- * or another request is going through it right now.
+ * Takes the day's morning for one request, by its `claim` (a fresh id): a new morning, or one that stopped half way. Null
+ * when the morning is done, or another request is going through it right now.
  */
-export async function claimRun(userId: string, day: string): Promise<AgentRun | null> {
+export async function claimRun(userId: string, day: string, claim: string): Promise<AgentRun | null> {
   const [row] = await sql<RunRow[]>`
-    insert into agent_runs (user_id, day, working_at) values (${userId}, ${day}, now())
-    on conflict (user_id, day) do update set working_at = now()
+    insert into agent_runs (user_id, day, working_at, claim) values (${userId}, ${day}, now(), ${claim})
+    on conflict (user_id, day) do update set working_at = now(), claim = excluded.claim
       where agent_runs.ended_at is null and (agent_runs.working_at is null or agent_runs.working_at < now() - interval '90 seconds')
     returning ${sql.unsafe(RUN_COLUMNS)}`;
   return row ? toRun(row) : null;
 }
 
-/** A task the morning went through: counted, and as started when the agent made something for it. */
-export async function countRun(userId: string, day: string, kind: AgentKind) {
-  await sql`
-    update agent_runs set seen = seen + 1, started = started + ${started(kind) ? 1 : 0}
-    where user_id = ${userId} and day = ${day}`;
+/**
+ * What the morning made for a task, kept and counted (as started when the agent made something the person can use), by
+ * the request that holds the morning: each one tells the others it is still at work. Null when there is nothing to keep
+ * it for: the task was deleted meanwhile, or the agent was given it meanwhile and has something for it already. "lost"
+ * when the morning isn't this request's any more.
+ */
+export async function keepMorning(userId: string, day: string, claim: string, taskId: string, made: Made): Promise<AgentItem | null | "lost"> {
+  return sql.begin(async (tx) => {
+    const [held] = await tx`
+      update agent_runs set working_at = now() where user_id = ${userId} and day = ${day} and claim = ${claim} and ended_at is null
+      returning 1 as held`;
+    if (!held) return "lost" as const;
+    const [row] = await tx<ItemRow[]>`
+      insert into agent_items (task_id, user_id, kind, question, body)
+      select id, user_id, ${made.kind}, ${made.question}, ${sql.json(made.body)} from tasks where id = ${taskId} and user_id = ${userId}
+      on conflict (task_id) do nothing
+      returning ${sql.unsafe(ITEM_COLUMNS)}`;
+    if (!row) return null;
+    await tx`
+      update agent_runs set seen = seen + 1, started = started + ${started(made.kind) ? 1 : 0}
+      where user_id = ${userId} and day = ${day}`;
+    return toItem(row);
+  });
 }
 
-/** The request going through the morning is over: what it cost is added, and with `ended` the morning is done. */
-export async function stopRun(userId: string, day: string, tokens: number, ended: boolean): Promise<AgentRun | null> {
+/**
+ * The request going through the morning is over: what it cost is added, and while the morning is still its own, it lets
+ * go of it (with `ended`, the morning is done).
+ */
+export async function stopRun(userId: string, day: string, claim: string, tokens: number, ended: boolean): Promise<AgentRun | null> {
   const [row] = await sql<RunRow[]>`
-    update agent_runs set working_at = null, tokens = tokens + ${tokens}, ended_at = ${ended ? sql`now()` : sql`ended_at`}
+    update agent_runs set
+      tokens = tokens + ${tokens},
+      ended_at = case when claim = ${claim} and ${ended}::boolean then now() else ended_at end,
+      working_at = case when claim = ${claim} then null else working_at end,
+      claim = case when claim = ${claim} then null else claim end
     where user_id = ${userId} and day = ${day}
     returning ${sql.unsafe(RUN_COLUMNS)}`;
   return row ? toRun(row) : null;
@@ -70,7 +96,8 @@ export async function stopRun(userId: string, day: string, tokens: number, ended
 /** A task of the day's, as the agent reads it, with its id and whether it is done. */
 export type DayTask = AgentTask & { id: string; date: string; done: boolean };
 
-const TASK_FIELDS = `id, date::text as date, title, description, done,
+// Only the start of a description: the agent reads a few lines of it (twice as many characters, for the spaces it folds).
+const TASK_FIELDS = `id, date::text as date, title, left(description, ${NOTE_READ * 2}) as description, done,
   case when jsonb_typeof(parts) = 'array' then jsonb_array_length(parts) > 0 else false end as "inParts"`;
 
 export async function taskOf(userId: string, id: string): Promise<DayTask | null> {
@@ -78,12 +105,13 @@ export async function taskOf(userId: string, id: string): Promise<DayTask | null
   return row ?? null;
 }
 
-/** The day's tasks the agent hasn't seen yet and that are still open, in the person's own order (as in Tasks). */
-export async function unseenTasks(userId: string, day: string): Promise<DayTask[]> {
+/** The first `limit` of the day's tasks the agent hasn't seen yet and that are still open, in the person's own order. */
+export async function unseenTasks(userId: string, day: string, limit: number): Promise<DayTask[]> {
   return sql<DayTask[]>`
     select ${sql.unsafe(TASK_FIELDS)} from tasks t
     where user_id = ${userId} and date = ${day} and not done and not exists (select 1 from agent_items i where i.task_id = t.id)
-    order by coalesce("position", extract(epoch from created_at) * 1000), created_at, id`;
+    order by coalesce("position", extract(epoch from created_at) * 1000), created_at, id
+    limit ${limit}`;
 }
 
 /** All the day's tasks, oldest first (to find one by its words: see sameTitle). */
