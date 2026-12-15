@@ -147,6 +147,11 @@ export type AgentDay = {
    * are tokens for; 0 when no task waits for it) and for a task given to it. With fewer left, it isn't offered.
    */
   need: { morning: number; task: number };
+  /**
+   * The person's answers that wait for tokens, on whatever day their task is (the oldest few): each is sent to the agent
+   * once today's tokens cover what it needs.
+   */
+  waiting: { taskId: string; answer: string; need: number }[];
 };
 
 /** A task understood from what was said or typed: shown for review, and saved only when the person adds it. */

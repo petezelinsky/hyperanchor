@@ -10,7 +10,7 @@ import { minutesToSize } from "@/lib/sizes";
 import { initLang, m, num, tr, trn } from "@/lib/i18n";
 import { AgentSheet } from "./agent/AgentSheet";
 import { AgentBarActions, AgentView } from "./agent/AgentView";
-import { useAgent } from "./agent/useAgent";
+import { asksYou, useAgent } from "./agent/useAgent";
 import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
@@ -350,12 +350,13 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
   const [goalFocus, setGoalFocus] = useState<string | null>(null);
   // The agent (where the server has the AI): it lives with the app, so the first open of the day can start the morning
   // from any page, and the sidebar shows it at work. Its settings open from its page's bar.
-  const agent = useAgent({ on: voice, todayKey, notify, onTask: (t) => merge([t]), onSpent: askUsage });
+  const agent = useAgent({ on: voice, account, todayKey, notify, onTask: (t) => merge([t]), onSpent: askUsage });
   const [agentSheet, setAgentSheet] = useState<HTMLElement | null>(null);
-  // Its questions still waiting for the person (a task done or moved to another day since no longer asks).
+  // Its questions still waiting for the person, as their rows say (a task done or moved to another day since no longer
+  // asks; an answer kept for later waits for tokens, not for the person, until they start over).
   const asks = (agent.page?.items ?? []).filter((i) => {
     const t = tasks[i.taskId];
-    return i.kind === "ask" && !i.answer && !i.working && (!t || (!t.done && t.date === todayKey));
+    return asksYou(i, agent.page?.left ?? 0) && !agent.busy[i.taskId] && (!t || (!t.done && t.date === todayKey));
   }).length;
   const agentMark = voice ? { asks, working: agent.working } : undefined;
 

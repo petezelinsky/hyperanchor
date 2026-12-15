@@ -21,7 +21,8 @@ const failure = (error: string, status: number, more: object = {}) => NextRespon
  * Errors, each with the item as it is after them: `answered` (409: there is no question waiting), `working` (409),
  * `not_configured` (503), `limit` (429: too few tokens left today; the answer waits with the question, and the page
  * sends it again once there are), `refused` (422: Claude wouldn't help, and the task is left to the person, with the
- * question and the answer), `busy` (503) and `failed` (502): nothing waits, the question is as it was.
+ * question and the answer), `busy` (503) and `failed` (502): this answer doesn't wait, the question is as it was. Only an
+ * answer that waited for tokens already goes on waiting after `busy` (the page sends it again with its next look).
  */
 export async function POST(req: NextRequest) {
   const userId = await currentUserId();
@@ -68,9 +69,10 @@ export async function POST(req: NextRequest) {
       return out(await saveAnswer(userId, taskId, claim, answer, made));
     } catch (e) {
       if (!(e instanceof AiError)) throw e;
-      // Claude wouldn't help: the task is the person's. Anything else: nothing waits, and one tap sends the answer again.
+      // Claude wouldn't help: the task is the person's. Claude busy with an answer that waited for tokens: it waits on.
+      // Anything else: nothing waits, and one tap sends the answer again.
       if (e.kind === "refused") return out(await saveAnswer(userId, taskId, claim, answer, LEFT), e.kind);
-      return out(await keepAnswer(userId, taskId, claim, null), e.kind);
+      return out(await keepAnswer(userId, taskId, claim, e.kind === "busy" && held.answer === answer ? answer : null), e.kind);
     }
   } finally {
     if (hold) await settle(hold, cost.spend);

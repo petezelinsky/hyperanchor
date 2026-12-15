@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ANSWER_MAX, CALL_MAX, changeable, claudeLink, TEXT_MAX, WORDS_MAX } from "@/lib/agent";
-import { m, tr, trn } from "@/lib/i18n";
+import { m, num, tr, trn } from "@/lib/i18n";
 import { partsFrom, progressOf, tally } from "@/lib/parts";
 import type { AgentItem, Task } from "@/lib/types";
 import { AutoTextarea } from "../AutoTextarea";
@@ -24,7 +24,7 @@ import type { Agent, Busy } from "./useAgent";
 type Label = { text: string; tone?: "quiet" | "you"; working?: boolean };
 
 /** What the agent has for the task, in a word or two at the end of its row (`short`: too few tokens to ask more of it). */
-function labelOf(task: Task, item: AgentItem | null, busy: Busy | undefined, reading: boolean, short: boolean): Label | null {
+function labelOf(task: Pick<Task, "parts">, item: AgentItem | null, busy: Busy | undefined, reading: boolean, short: boolean): Label | null {
   if (busy) return { text: busy === "answer" ? tr("Preparing…") : tr("Changing…"), tone: "quiet", working: true };
   if (!item) return reading ? { text: tr("Reading…"), tone: "quiet", working: true } : null;
   // On it from another tab or device: an answer, a change, a task just given.
@@ -39,7 +39,7 @@ function labelOf(task: Task, item: AgentItem | null, busy: Busy | undefined, rea
     case "parts": {
       if (task.parts?.length) {
         const { got, of } = tally(task.parts);
-        return { text: tr("{done} of {total}", { done: got, total: of }) };
+        return { text: tr("{done} of {total}", { done: num(got), total: num(of) }) };
       }
       return { text: trn(item.body.parts?.length ?? 0, "{n} part", "{n} parts") };
     }
@@ -50,6 +50,12 @@ function labelOf(task: Task, item: AgentItem | null, busy: Busy | undefined, rea
     default:
       return { text: tr("Left to you"), tone: "quiet" };
   }
+}
+
+/** What the agent made for a task, as screen readers hear it once it is there: the task's words, and the row's word or two. */
+export function saidOf(task: Pick<Task, "title" | "parts">, item: AgentItem, left: number) {
+  const label = labelOf(task, item, undefined, false, item.need > left);
+  return label ? tr("“{title}”: {what}", { title: task.title, what: label.text }) : task.title;
 }
 
 /** The line under the title: what the agent made, as much of it as fits. */
@@ -105,7 +111,8 @@ export function AgentRow({
   left: number;
   open: boolean;
   onToggle: () => void;
-  onAnswer: (taskId: string, words: string) => void;
+  /** The person answered the agent's question. */
+  onAnswer: (words: string) => void;
   agent: Agent;
   actions: TableActions;
 }) {
@@ -286,8 +293,9 @@ function Made({
   short: boolean;
   agent: Agent;
   actions: TableActions;
-  onAnswer: (taskId: string, words: string) => void;
+  onAnswer: (words: string) => void;
 }) {
+  const ids = useId();
   const split = item.kind === "parts" && !!task.parts?.length;
   const stamp = stampOf(item, split);
   const [known, setKnown] = useState(stamp);
@@ -367,12 +375,35 @@ function Made({
   const sendChange = async () => {
     const words = ask.replace(/\s+/g, " ").trim();
     if (!words || busy) return;
-    if (await agent.change(item.taskId, words, item.kind === "letter" ? edited() : undefined)) cancel();
+    const got = await agent.change(item.taskId, words, item.kind === "letter" ? edited() : undefined);
+    if (!got) return;
+    cancel();
+    if (typeof got === "object") agent.tell(saidOf(task, got, Infinity));
   };
+
+  // Undo and Redo: a button that goes once there is nothing more to take back (or bring back) hands the focus to the other.
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const redoButton = useRef<HTMLButtonElement>(null);
+  const stepped = useRef<"undo" | "redo" | null>(null);
   const step = (s: "undo" | "redo") => {
     keep();
+    stepped.current = s;
     void agent.edit(item.taskId, { step: s });
   };
+  useLayoutEffect(() => {
+    const s = stepped.current;
+    stepped.current = null;
+    if (!s || (document.activeElement && document.activeElement !== document.body)) return;
+    const other = (s === "undo" ? redoButton : undoButton).current;
+    (other ?? anew.current?.closest("li")?.querySelector<HTMLElement>("button.ag-main"))?.focus({ preventScroll: true });
+  }, [item.undo, item.redo]);
+  // Split: the suggestions give way to the task's own parts, and the focus goes to the first of them.
+  const splitting = useRef(false);
+  useLayoutEffect(() => {
+    if (!split || !splitting.current) return;
+    splitting.current = false;
+    anew.current?.querySelector<HTMLElement>(".ag-items button")?.focus({ preventScroll: true });
+  }, [split]);
 
   // The answer waiting with the question, or one that didn't go through (it stays, ready to send again).
   const [answer, setAnswer] = useState(item.answer ?? agent.drafts[item.taskId] ?? "");
@@ -393,12 +424,12 @@ function Made({
         </Button>
       )}
       {item.undo > 0 && !split && (
-        <Button variant="plain" size="sm" disabled={off} onClick={() => step("undo")}>
+        <Button ref={undoButton} variant="plain" size="sm" disabled={off} onClick={() => step("undo")}>
           {tr("Undo")}
         </Button>
       )}
       {item.redo > 0 && !split && (
-        <Button variant="plain" size="sm" disabled={off} onClick={() => step("redo")}>
+        <Button ref={redoButton} variant="plain" size="sm" disabled={off} onClick={() => step("redo")}>
           {tr("Redo")}
         </Button>
       )}
@@ -420,26 +451,30 @@ function Made({
         void sendChange();
       }}
     >
-      <input
-        autoFocus
-        className="ag-in"
-        value={ask}
-        onChange={(e) => setAsk(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
-          e.preventDefault();
-          e.stopPropagation();
-          cancel();
-        }}
-        aria-label={tr("What should the agent change?")}
-        placeholder={item.kind === "letter" || item.kind === "parts" || item.kind === "questions" ? tr(PLACEHOLDERS[item.kind]) : undefined}
-        maxLength={WORDS_MAX}
-        disabled={off}
-        autoComplete="off"
-        enterKeyHint="send"
-        dir="auto"
-      />
-      <Button type="submit" variant="primary" size="sm" className="px-[13px]" disabled={off || !ask.trim()}>
+      {/* While the agent changes it, the field and its button stay where the focus is, only not to be used. */}
+      <label className="ag-in-at">
+        <input
+          autoFocus
+          className="ag-in"
+          value={ask}
+          onChange={(e) => setAsk(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            e.stopPropagation();
+            cancel();
+          }}
+          aria-label={tr("What should the agent change?")}
+          placeholder={item.kind === "letter" || item.kind === "parts" || item.kind === "questions" ? tr(PLACEHOLDERS[item.kind]) : undefined}
+          maxLength={WORDS_MAX}
+          readOnly={off}
+          aria-disabled={off || undefined}
+          autoComplete="off"
+          enterKeyHint="send"
+          dir="auto"
+        />
+      </label>
+      <Button type="submit" variant="primary" size="sm" className="px-[13px] aria-disabled:opacity-40" disabled={!ask.trim()} aria-disabled={off || undefined}>
         {tr("Change")}
       </Button>
       <Button variant="plain" size="sm" onClick={cancel}>
@@ -452,7 +487,7 @@ function Made({
   if (item.kind === "ask") {
     content = (
       <>
-        <p className="ag-q" dir="auto">
+        <p id={`${ids}q`} className="ag-q" dir="auto">
           {item.question}
         </p>
         <form
@@ -460,23 +495,35 @@ function Made({
           data-q=""
           onSubmit={(e) => {
             e.preventDefault();
-            if (answerWords && !off) onAnswer(item.taskId, answerWords);
+            if (answerWords && !off) onAnswer(answerWords);
           }}
         >
-          <input
-            className="ag-in"
-            value={answer}
-            onChange={(e) => setAnswer(e.target.value)}
-            aria-label={tr("Your answer")}
-            placeholder={tr("A few words")}
-            maxLength={ANSWER_MAX}
-            disabled={off}
-            autoComplete="off"
-            enterKeyHint="send"
-            dir="auto"
-          />
+          {/* While the agent works on the answer, the field and its button keep the focus, only not to be used. */}
+          <label className="ag-in-at">
+            <input
+              className="ag-in"
+              value={answer}
+              onChange={(e) => setAnswer(e.target.value)}
+              aria-label={tr("Your answer")}
+              aria-describedby={`${ids}q`}
+              placeholder={tr("A few words")}
+              maxLength={ANSWER_MAX}
+              readOnly={off}
+              aria-disabled={off || undefined}
+              autoComplete="off"
+              enterKeyHint="send"
+              dir="auto"
+            />
+          </label>
           {/* Out of tokens, the answer is kept: the agent picks it up once they start over. */}
-          <Button type="submit" variant="primary" size="sm" className="px-[13px]" disabled={off || !answerWords || (short && answerWords === item.answer)}>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            className="px-[13px] aria-disabled:opacity-40"
+            disabled={!answerWords || (short && answerWords === item.answer)}
+            aria-disabled={off || undefined}
+          >
             {short ? tr("Save") : tr("Answer")}
           </Button>
         </form>
@@ -612,9 +659,10 @@ function Made({
               size="sm"
               className="px-[13px]"
               disabled={off}
-              onClick={() =>
-                actions.parts(task, partsFrom(parts), tr("Split undone"), trn(parts.length, "Split into {n} part", "Split into {n} parts"))
-              }
+              onClick={() => {
+                splitting.current = true;
+                actions.parts(task, partsFrom(parts), tr("Split undone"), trn(parts.length, "Split into {n} part", "Split into {n} parts"));
+              }}
             >
               {tr("Split")}
             </Button>

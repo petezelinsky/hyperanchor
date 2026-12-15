@@ -1,17 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { parseSettings } from "@/lib/agent";
-import { itemsOn, runOf, saveSettings, settingsOf, tasksOn, unseenTasks } from "@/lib/agentStore";
+import { itemsOn, runOf, saveSettings, settingsOf, tasksOn, unseenTasks, waitingAnswers } from "@/lib/agentStore";
 import { agentConfigured, dayNeeds, withNeed } from "@/lib/agentWork";
 import { badRequest, currentUserId, isJson, notFound, unauthorized } from "@/lib/api";
 import { today } from "@/lib/budget";
 import type { AgentDay } from "@/lib/types";
 import { isDate } from "@/lib/validate";
 
+/** Answers waiting for tokens that come with the page: the oldest few (the page sends them one by one, as tokens allow). */
+const WAITING_MAX = 5;
+
 /**
  * The Agent page for a day (`?day=YYYY-MM-DD`, the person's own date): `{ ready, auto, notes, run, items, left, limit,
- * need }` (see AgentDay). `ready`: this server can reach Claude; `run`: the day's morning, or null; `items`: what the
- * agent made for the day's tasks, each with the tokens one more request about it needs; `left` and `limit`: today's AI
- * tokens; `need`: the tokens a morning and a task given to the agent need right now.
+ * need, waiting }` (see AgentDay). `ready`: this server can reach Claude; `run`: the day's morning, or null; `items`:
+ * what the agent made for the day's tasks, each with the tokens one more request about it needs; `left` and `limit`:
+ * today's AI tokens; `need`: the tokens a morning and a task given to the agent need right now; `waiting`: the person's
+ * answers kept for when there are tokens, on any day's task, each with what it needs.
  */
 export async function GET(req: NextRequest) {
   const userId = await currentUserId();
@@ -27,6 +31,11 @@ export async function GET(req: NextRequest) {
     return task ? [withNeed(i, task, person)] : [];
   });
   const [next] = await unseenTasks(userId, day, 1);
+  const waiting = (await waitingAnswers(userId, WAITING_MAX)).map(({ item, task }) => ({
+    taskId: item.taskId,
+    answer: item.answer ?? "",
+    need: withNeed(item, task, person).need,
+  }));
   const { left, limit } = await today(userId);
   const page: AgentDay = {
     ready: agentConfigured(),
@@ -37,6 +46,7 @@ export async function GET(req: NextRequest) {
     left,
     limit,
     need: dayNeeds(next ?? null, person),
+    waiting,
   };
   return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
 }

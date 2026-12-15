@@ -143,6 +143,26 @@ export async function itemsOn(userId: string, day: string): Promise<StoredItem[]
   return rows.map(toItem);
 }
 
+/**
+ * The person's answers that wait for tokens (kept with the agent's question when there were too few), whatever day their
+ * task is on: the oldest `limit` of open tasks that no request is on, each with its task as the agent reads it.
+ */
+export async function waitingAnswers(userId: string, limit: number): Promise<{ item: StoredItem; task: DayTask }[]> {
+  const rows = await sql<ItemRow[]>`
+    select ${sql.unsafe(ITEM_COLUMNS)} from agent_items i
+    where user_id = ${userId} and kind = 'ask' and answer is not null and (working_at is null or working_at < now() - interval '75 seconds')
+      and exists (select 1 from tasks t where t.id = i.task_id and t.user_id = ${userId} and not t.done)
+    order by updated_at, task_id
+    limit ${limit}`;
+  if (!rows.length) return [];
+  const tasks = await sql<DayTask[]>`select ${sql.unsafe(TASK_FIELDS)} from tasks where user_id = ${userId} and id in ${sql(rows.map((r) => r.taskId))}`;
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  return rows.flatMap((r) => {
+    const task = byId.get(r.taskId);
+    return task ? [{ item: toItem(r), task }] : [];
+  });
+}
+
 export async function itemOf(userId: string, taskId: string): Promise<StoredItem | null> {
   const [row] = await sql<ItemRow[]>`select ${sql.unsafe(ITEM_COLUMNS)} from agent_items where task_id = ${taskId} and user_id = ${userId}`;
   return row ? toItem(row) : null;

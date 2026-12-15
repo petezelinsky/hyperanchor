@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MORNING_ABOUT } from "@/lib/agent";
 import { num, tr, trn } from "@/lib/i18n";
 import { sameTitle } from "@/lib/sizes";
@@ -11,7 +11,7 @@ import { FoldRow } from "../table/TaskTable";
 import type { TableActions } from "../table/types";
 import type { Notify } from "../useTasks";
 import { Accordion, Button, Kbd } from "../ui";
-import { AgentRow, PendingRow, PlainRow } from "./AgentRow";
+import { AgentRow, PendingRow, PlainRow, saidOf } from "./AgentRow";
 import { spentText, troubleText, type Agent } from "./useAgent";
 
 /*
@@ -45,13 +45,40 @@ export function AgentView({
   actions: TableActions;
   notify: Notify;
 }) {
-  const { page } = agent;
+  const { page, tell } = agent;
+  const head = useRef<HTMLHeadingElement>(null);
+  const leftFold = useRef<HTMLDivElement>(null);
+  // Go through my day, or Go on: the button goes as the morning starts, and the focus goes to what replaces it.
+  const toHead = useRef(false);
   // One result open at a time; the agent's questions stay open (with their fields) unless folded away.
   const [openId, setOpenId] = useState<string | null>(null);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const [leftOpen, setLeftOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
   const items = useMemo(() => new Map((page?.items ?? []).map((i) => [i.taskId, i])), [page]);
+
+  const running = agent.working;
+  // What the page says of the morning, in words: its heading, and the line under it.
+  let said: { head: string; sub: string | null } | null = null;
+  if (page && ready && !running && page.run) {
+    const run = page.run;
+    if (run.endedAt) said = { head: endedHead(run.seen, run.started), sub: endedSub(agent, run.tokens, page.left, page.limit) };
+    else said = { head: tr("The agent stopped half way"), sub: stoppedWhy(agent, page.left, page.need.morning) };
+  }
+  const closing = said && [said.head, said.sub].filter(Boolean).join(". ");
+  // Screen readers hear the morning start and end (not each task: the list says it is busy while it fills).
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current === running) return;
+    wasRunning.current = running;
+    if (running) tell(tr("Going through your day…"));
+    else if (closing) tell(closing);
+  }, [running, closing, tell]);
+  useEffect(() => {
+    if (!running || !toHead.current) return;
+    toHead.current = false;
+    head.current?.focus({ preventScroll: true });
+  }, [running]);
 
   if (!page || !ready) {
     if (!agent.failed) return null;
@@ -68,7 +95,6 @@ export function AgentView({
   }
 
   const run = page.run;
-  const running = agent.working;
   const ended = !running && !!run?.endedAt;
   const giving = new Set(agent.giving.map((g) => g.id));
   const finished = (t: Task) => t.done && !settling.includes(t.id);
@@ -128,18 +154,57 @@ export function AgentView({
         return next.delete(item.taskId) ? next : f;
       });
   };
-  const answer = async (taskId: string, words: string) => {
-    const item = await agent.answer(taskId, words);
-    if (item) show(item);
+  /** What the agent made, said to screen readers (left to the person, the toast says so). */
+  const tellMade = (task: Pick<Task, "title" | "parts">, item: AgentItem) => {
+    if (item.kind !== "none") tell(saidOf(task, item, page.left));
   };
-  /** A task for the agent: a new one joins the day; the day's own task by these words gets another go, or opens. */
+  /**
+   * After an answer the form goes (the result takes its place, or the task goes down to those left to the person): when
+   * the focus went with it, it goes to the row's main button, or to the fold the task went to. A frame later, once the
+   * page shows it.
+   */
+  const refocus = (taskId: string) =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const row = document.querySelector<HTMLElement>(`li[data-flip="${CSS.escape(taskId)}"] button.ag-main`);
+        (row ?? leftFold.current?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+      }),
+    );
+  const answer = async (task: Task, words: string) => {
+    const item = await agent.answer(task.id, words);
+    if (item) {
+      show(item);
+      tellMade(task, item);
+    }
+    refocus(task.id);
+  };
+  /**
+   * A task for the agent: a new one joins the day; the day's own task by these words gets another go, or opens. True
+   * when the words are taken (they come back to the line when nothing came of them).
+   */
   const give = async (title: string) => {
     const same = [...tasks].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).find((t) => sameTitle(t.title) === sameTitle(title));
-    if (same?.done) return notify(tr("That one is already done."));
+    if (same?.done) {
+      notify(tr("That one is already done."));
+      return true;
+    }
     const had = same && items.get(same.id);
-    if (had && had.kind !== "none") return show(had);
-    const item = await agent.give(title, same?.id ?? crypto.randomUUID());
-    if (item) show(item);
+    if (had && had.kind !== "none") {
+      show(had);
+      return true;
+    }
+    const got = await agent.give(title, same?.id ?? crypto.randomUUID());
+    // Done already, or on its way from another tab: nothing to try again.
+    if (typeof got === "string") return got === "done" || got === "working";
+    show(got);
+    tellMade({ title }, got);
+    return true;
+  };
+  const go = async () => {
+    toHead.current = true;
+    // It didn't start (offline, say): the button stays, and so does the focus.
+    if ((await agent.run()) === false) toHead.current = false;
   };
 
   // The morning is offered while today's tokens cover one more of its tasks (it goes through as many as they cover).
@@ -150,40 +215,35 @@ export function AgentView({
     const n = Math.max(1, agent.pass ? agent.pass.length : (run?.seen ?? 0) + pass.length);
     const i = agent.pass && reading ? agent.pass.indexOf(reading) + 1 : Math.min(n, agent.pass ? n : (run?.seen ?? 0) + 1);
     const title = tasks.find((t) => t.id === reading)?.title;
+    const of = { i: num(i), n: num(n) };
     status = (
       <>
-        <h2>{tr("Going through your day…")}</h2>
-        <p className="ag-st-sub" data-line="" role="status">
-          <span className="ag-pulse">{title ? tr("Task {i} of {n} · {title}", { i, n, title }) : tr("Task {i} of {n}", { i, n })}</span>
+        <h2 ref={head} tabIndex={-1}>
+          {tr("Going through your day…")}
+        </h2>
+        <p className="ag-st-sub" data-line="">
+          <span className="ag-pulse">{title ? tr("Task {i} of {n} · {title}", { ...of, title }) : tr("Task {i} of {n}", of)}</span>
         </p>
       </>
     );
-  } else if (run?.endedAt) {
-    const n = run.seen;
-    const k = run.started;
+  } else if (run?.endedAt && said) {
     status = (
       <>
-        <h2>
-          {n <= 1
-            ? k
-              ? tr("This morning the agent started your task")
-              : tr("This morning the agent went through your task")
-            : k
-              ? trn(n, "This morning the agent started {k} of your {n} task", "This morning the agent started {k} of your {n} tasks", { k })
-              : trn(n, "This morning the agent went through your {n} task", "This morning the agent went through your {n} tasks")}
+        <h2 ref={head} tabIndex={-1}>
+          {said.head}
         </h2>
-        <p className="ag-st-sub">{agent.spent ? spentText(page.left) : tr("It took {n} of today’s {limit} tokens", { n: num(run.tokens), limit: num(page.limit) })}</p>
+        <p className="ag-st-sub">{said.sub}</p>
       </>
     );
-  } else if (run) {
-    // Stopped where the tokens ran out, and they have started over since: nothing to say but Go on.
-    const why = spentMorning ? spentText(page.left) : agent.stopped === "limit" ? null : troubleText(agent.stopped ?? "failed", page.left);
+  } else if (run && said) {
     status = (
       <>
-        <h2>{tr("The agent stopped half way")}</h2>
-        {why && <p className="ag-st-sub">{why}</p>}
+        <h2 ref={head} tabIndex={-1}>
+          {said.head}
+        </h2>
+        {said.sub && <p className="ag-st-sub">{said.sub}</p>}
         <div className="ag-st-go">
-          <Button variant="primary" className={GO} disabled={spentMorning} onClick={() => void agent.run()}>
+          <Button variant="primary" className={GO} disabled={spentMorning} onClick={() => void go()}>
             {tr("Go on")}
           </Button>
         </div>
@@ -192,14 +252,16 @@ export function AgentView({
   } else {
     status = (
       <>
-        <h2>{tr("Let the agent start your day")}</h2>
+        <h2 ref={head} tabIndex={-1}>
+          {tr("Let the agent start your day")}
+        </h2>
         <p className="ag-st-lead">
           {tr(
             "Every morning, when you first open Hyperanchor, the agent goes through your tasks for the day and starts the ones it can: it drafts the letter, suggests parts for a big task, lists what to ask on a call. When it knows too little, it asks one question. It never sends, buys or books anything.",
           )}
         </p>
         <div className="ag-st-go">
-          <Button variant="primary" className={GO} disabled={spentMorning} onClick={() => void agent.run()}>
+          <Button variant="primary" className={GO} disabled={spentMorning} onClick={() => void go()}>
             {tr("Go through my day")}
           </Button>
           <p className="ag-st-note">
@@ -218,10 +280,14 @@ export function AgentView({
   return (
     <div className="ag">
       <div className="ag-st">{status}</div>
+      {/* The page's one live region: empty at rest. */}
+      <p className="sr-only" role="status">
+        {agent.news}
+      </p>
       {empty ? (
         <p className="ag-empty">{empty}</p>
       ) : (
-        <ul className="ag-rows" aria-label={tr("Today’s tasks")}>
+        <ul className="ag-rows" aria-label={tr("Today’s tasks")} aria-busy={running || undefined}>
           {main.map((t) => {
             const item = items.get(t.id) ?? null;
             return (
@@ -235,7 +301,7 @@ export function AgentView({
                 left={page.left}
                 open={isOpen(t)}
                 onToggle={() => toggle(t)}
-                onAnswer={answer}
+                onAnswer={(words) => void answer(t, words)}
                 agent={agent}
                 actions={actions}
               />
@@ -246,17 +312,45 @@ export function AgentView({
           ))}
         </ul>
       )}
-      {ended && !agent.spent && <GiveLine onGive={(title) => void give(title)} />}
+      {ended && !agent.spent && <GiveLine onGive={give} />}
       {left.length > 0 && (
-        <Fold label={tr("Left to you")} list={tr("Tasks the agent left to you")} open={leftOpen} onToggle={() => setLeftOpen((o) => !o)} tasks={left} actions={actions} />
+        <Fold
+          ref={leftFold}
+          label={tr("Left to you")}
+          list={tr("Tasks the agent left to you")}
+          open={leftOpen}
+          onToggle={() => setLeftOpen((o) => !o)}
+          tasks={left}
+          actions={actions}
+        />
       )}
       {done.length > 0 && <Fold label={tr("Done")} list={tr("Tasks you have done")} open={doneOpen} onToggle={() => setDoneOpen((o) => !o)} tasks={done} actions={actions} />}
     </div>
   );
 }
 
+/** The morning's report, in a sentence: how many of the day's tasks the agent went through, and how many it started. */
+function endedHead(n: number, k: number) {
+  if (n <= 1) return k ? tr("This morning the agent started your task") : tr("This morning the agent went through your task");
+  return k
+    ? trn(n, "This morning the agent started {k} of your {n} task", "This morning the agent started {k} of your {n} tasks", { k: num(k) })
+    : trn(n, "This morning the agent went through your {n} task", "This morning the agent went through your {n} tasks");
+}
+
+/** Under it: what the morning took, or, with too few tokens left for more, when the agent is back. */
+function endedSub(agent: Agent, tokens: number, left: number, limit: number) {
+  return agent.spent ? spentText(left) : tr("It took {n} of today’s {limit} tokens", { n: num(tokens), limit: num(limit) });
+}
+
+/** Why the morning stopped half way: nothing to say when it stopped where the tokens ran out and they have started over. */
+function stoppedWhy(agent: Agent, left: number, need: number) {
+  if (left < need) return spentText(left);
+  return agent.stopped === "limit" ? null : troubleText(agent.stopped ?? "failed", left);
+}
+
 /** Tasks folded away under the list (left to the person, done), as Done folds away in Tasks. */
 function Fold({
+  ref,
   label,
   list,
   open,
@@ -264,6 +358,8 @@ function Fold({
   tasks,
   actions,
 }: {
+  /** Where its button is. */
+  ref?: React.Ref<HTMLDivElement>;
   label: string;
   /** The list's name, for assistive tech. */
   list: string;
@@ -275,7 +371,7 @@ function Fold({
   return (
     <>
       {/* Close under what is above it. Phones: the fold's box under the tasks' boxes (Tasks' lists sit 12px further in). */}
-      <div className="-mt-1.5 max-md:-mx-3">
+      <div ref={ref} className="-mt-1.5 max-md:-mx-3">
         <FoldRow label={label} count={tasks.length} open={open} onToggle={onToggle} />
       </div>
       <Accordion open={open}>
@@ -291,8 +387,11 @@ function Fold({
   );
 }
 
-/** A task for the agent, written under the list: Enter gives it (Escape clears the line). */
-function GiveLine({ onGive }: { onGive: (title: string) => void }) {
+/**
+ * A task for the agent, written under the list: Enter gives it (Escape clears the line). The words leave the line as the
+ * task joins the list, and come back when nothing came of them (offline, say), unless something new was typed meanwhile.
+ */
+function GiveLine({ onGive }: { onGive: (title: string) => Promise<boolean> }) {
   const [value, setValue] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const title = value.replace(/\s+/g, " ").trim();
@@ -312,8 +411,10 @@ function GiveLine({ onGive }: { onGive: (title: string) => void }) {
           if (e.key === "Enter") {
             e.preventDefault();
             if (!title) return;
-            onGive(title);
             setValue("");
+            void onGive(title).then((taken) => {
+              if (!taken) setValue((now) => now || title);
+            });
           } else if (e.key === "Escape" && value) {
             e.preventDefault();
             e.stopPropagation();
