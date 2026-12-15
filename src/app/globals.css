@@ -596,22 +596,7 @@ svg[data-icon] * {
   }
 }
 
-/* Focus mode's deck: a finished card lifts away, one put off sinks to the back; the cards under it move up by themselves. */
-@keyframes focus-done {
-  0% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  /* Still whole while it comes off the deck (so the next card's words aren't read through it), then gone. */
-  50% {
-    opacity: 1;
-    transform: translateY(-20px) scale(1.01);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-44px) scale(1.02);
-  }
-}
+/* Focus mode's deck: a card put off sinks to the back; the cards under it move up by themselves. */
 @keyframes focus-later {
   0% {
     opacity: 1;
@@ -671,13 +656,6 @@ svg[data-icon] * {
 }
 .strike[data-done="true"] {
   background-size: 100% 1.5px;
-}
-
-/* A chart's line drawing itself from left to right (the path is measured as 1 long). */
-@keyframes draw-line {
-  from {
-    stroke-dashoffset: 1;
-  }
 }
 
 /* A page of Analytics arriving (another period, another week): it comes up as one, softly. */
