@@ -238,6 +238,15 @@ enum Tokens {
     /// Hover on the material.
     static let materialSoft = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.08), dark: RGBA(hex: 0x000000, opacity: 0.06))
 
+    // MARK: Speak's starry sky: the stars and the voice's light
+
+    /// Speak's starry sky: the stars (night ink on paper, starlight in the dark).
+    static let skyStar = ThemeColor(light: RGBA(hex: 0x1B1B1B), dark: RGBA(hex: 0xE9EFFF))
+    /// The voice's light as it reaches the stars: a soft gray on paper (no new color there yet), blue in the dark.
+    static let skyCloud = ThemeColor(light: RGBA(hex: 0x989898), dark: RGBA(hex: 0x4F86FF))
+    /// The same light at its brightest: the deepest ink on paper, white in the dark.
+    static let skyHot = ThemeColor(light: RGBA(hex: 0x141414), dark: RGBA(hex: 0xF2F7FF))
+
     // MARK: Analytics: the chart's bars and the rhythm's five steps of gray
 
     /// A chart's bar: the part left open (what got done is ink).

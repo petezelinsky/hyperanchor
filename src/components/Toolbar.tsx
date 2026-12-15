@@ -2,7 +2,7 @@
 
 import { tr } from "@/lib/i18n";
 import { ChevronLeft, ChevronRight, ReturnIcon } from "./icons";
-import { Orb } from "./voice/Orb";
+import { SkyMark } from "./sky/SkyMark";
 
 /** ‹ ›: one framed pair of arrows (the day, week, month or period before and after). */
 export function Stepper({
@@ -51,7 +51,7 @@ export function ReturnButton({ label, onClick }: { label: string; onClick: () =>
   );
 }
 
-/** Speak your tasks: a small, quiet button beside "New task", with the sphere as its sign. */
+/** Speak your tasks: a small, quiet button beside "New task", with a pinch of the sky's dots as its sign. */
 export function SpeakChip({ onClick }: { onClick: () => void }) {
   return (
     <button
@@ -61,7 +61,7 @@ export function SpeakChip({ onClick }: { onClick: () => void }) {
       data-tip={tr("Speak your tasks (V)")}
       className="tap relative flex h-7 flex-none items-center gap-1.5 rounded-sm bg-surface pr-2.5 pl-2 text-footnote font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)] transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line"
     >
-      <Orb size={16} />
+      <SkyMark />
       {tr("Speak")}
     </button>
   );

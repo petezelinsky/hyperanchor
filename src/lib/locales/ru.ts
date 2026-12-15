@@ -402,6 +402,8 @@ export const ru: Dict = {
   "Listening": "Слушаю",
   "Writing it down…": "Записываю…",
   "Sorting into tasks…": "Разбираю на задачи…",
+  "Listening…": "Слушаю…",
+  "Finding tasks…": "Ищу задачи…",
   "Say what you’re going to do, and when.": "Скажите, что вы собираетесь сделать и когда.",
   "“Call the bank tomorrow morning, book the dentist on Friday.”": "«Завтра утром позвонить в банк, в пятницу записаться к стоматологу».",
   "Anything else? Speak again, or add what you have.": "Что-нибудь ещё? Скажите ещё или добавьте то, что есть.",

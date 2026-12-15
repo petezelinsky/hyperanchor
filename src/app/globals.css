@@ -63,6 +63,10 @@
   --material-well: rgba(255, 255, 255, 0.2); /* an empty week, a baseline on the material */
   --material-soft: rgba(255, 255, 255, 0.08); /* hover on the material */
 
+  --sky-star: #1b1b1b; /* Speak's starry sky: the stars (night ink on paper, starlight in the dark) */
+  --sky-cloud: #989898; /* the voice's light as it reaches the stars: a soft gray on paper (no new color there yet), blue in the dark */
+  --sky-hot: #141414; /* the same light at its brightest: the deepest ink on paper, white in the dark */
+
   --chart-open: #cdcdcd; /* a chart's bar: the part left open (what got done is ink) */
   --chart-planned: #ececec; /* a chart's bar: the part still planned */
   --rhythm-0: #f0f0f0; /* the rhythm, a star a day: nothing done */
@@ -205,6 +209,10 @@
   --material-ink-3: rgba(0, 0, 0, 0.42);
   --material-well: rgba(0, 0, 0, 0.16); /* an empty week, a baseline on the material */
   --material-soft: rgba(0, 0, 0, 0.06); /* hover on the material */
+
+  --sky-star: #e9efff; /* Speak's starry sky: the stars (night ink on paper, starlight in the dark) */
+  --sky-cloud: #4f86ff; /* the voice's light as it reaches the stars: a soft gray on paper (no new color there yet), blue in the dark */
+  --sky-hot: #f2f7ff; /* the same light at its brightest: the deepest ink on paper, white in the dark */
 
   --chart-open: #4b4b4b; /* a chart's bar: the part left open (what got done is ink) */
   --chart-planned: #2a2a2a; /* a chart's bar: the part still planned */
@@ -687,6 +695,35 @@ svg[data-icon] * {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
+  }
+}
+
+/* Speak's sign, a pinch of the sky's dots (SkyMark): pointed at or focused, its button wakes them from the middle
+   out, as a voice wakes the sky. */
+.sky-mark circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes sky-wake {
+  38% {
+    transform: scale(1.5);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:is(:hover, :focus-visible) .sky-mark circle {
+    animation-name: sky-wake;
+    animation-duration: 620ms;
+    animation-timing-function: var(--ease-out);
+    animation-fill-mode: both;
+  }
+}
+
+/* Speak on a computer: each word comes into focus out of a soft blur. */
+@keyframes word-in {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(3px);
   }
 }
 
