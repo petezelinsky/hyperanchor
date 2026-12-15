@@ -22,10 +22,21 @@ export function isUuid(v: unknown): v is string {
 }
 
 /**
- * Text without the control characters nobody types (tabs and line breaks stay): Postgres refuses a NUL outright, and a
- * change the server answers with an error would be sent again and again.
+ * Text without the control characters nobody types (tabs and line breaks stay), and whole characters only (half of an
+ * emoji's pair becomes �, as `toWellFormed()` does, which not every browser the page runs in has): Postgres refuses a NUL
+ * outright and half a character in JSON, and a change the server answers with an error would be sent again and again.
  */
-export const plain = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+export const plain = (s: string) =>
+  s
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (_, pair: string | undefined) => pair ?? "�");
+
+/**
+ * The start of `s`, at most `max` long, cut between characters: an emoji is a pair of code units, and a cut between them
+ * leaves half a character (which Postgres refuses in JSON, and shows as � anywhere else).
+ */
+export const clip = (s: string, max: number) =>
+  s.length <= max ? s : s.slice(0, max > 0 && /[\uD800-\uDBFF]/.test(s[max - 1]) ? max - 1 : max);
 
 export const NAME_MAX = 100;
 

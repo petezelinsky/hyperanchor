@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Spend } from "./budget";
 import { AiError, failureOf } from "./claude";
 import type { DueKind } from "./types";
-import { isDate, plain } from "./validate";
+import { clip, isDate, plain } from "./validate";
 
 /**
  * The Roadmap's look ahead: Claude reads a goal (its words, its date, what was done and what is planned, and what else
@@ -133,7 +133,7 @@ const weekday = (key: string) => {
 /** One line, no longer than `max`: the model is told what matters, not everything. */
 const cut = (s: string, max: number) => {
   const line = s.replace(/\s+/g, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+  return line.length > max ? `${clip(line, max - 1)}…` : line;
 };
 
 const deadline = (g: Pick<LookGoal, "due" | "dueKind">) =>
@@ -173,10 +173,7 @@ export const lookEstimate = (goals: LookGoal[], today: string, others: OtherGoal
 const same = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const tidy = (s: unknown, max: number) =>
   typeof s === "string"
-    ? plain(s.replace(/\s+/g, " "))
-        .trim()
-        .slice(0, max)
-        .trim()
+    ? clip(plain(s.replace(/\s+/g, " ")).trim(), max).trim()
     : "";
 
 /**

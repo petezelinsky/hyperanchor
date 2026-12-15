@@ -7,7 +7,7 @@ import { PART_SIZE_MAX, PART_TITLE_MAX } from "./parts";
 import { DIRECT, MODEL } from "./sizeGuess";
 import { SIZES } from "./sizes";
 import type { AgentBody, AgentKind, SplitPart } from "./types";
-import { plain } from "./validate";
+import { clip, plain } from "./validate";
 
 /*
  * What the agent makes for a task, written by Claude (the same fast model as the size guesses). The morning is one
@@ -89,18 +89,20 @@ const CHANGE_SCHEMA = {
   additionalProperties: false,
 };
 
-/** One line, no longer than `max`. */
-const line = (v: unknown, max: number) => (typeof v === "string" ? plain(v).replace(/\s+/g, " ").trim().slice(0, max) : "");
+/** One line, no longer than `max` (cut between characters: what is made is kept as JSON). */
+const line = (v: unknown, max: number) => (typeof v === "string" ? clip(plain(v).replace(/\s+/g, " ").trim(), max) : "");
 
 /** Text that keeps its lines (at most one empty line in a row), no longer than `max`. */
 const block = (v: unknown, max: number) =>
   typeof v === "string"
-    ? plain(v)
-        .replace(/\r\n?/g, "\n")
-        .replace(/[ \t]+\n/g, "\n")
-        .replace(/\n{3,}/g, "\n\n")
-        .trim()
-        .slice(0, max)
+    ? clip(
+        plain(v)
+          .replace(/\r\n?/g, "\n")
+          .replace(/[ \t]+\n/g, "\n")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim(),
+        max,
+      )
     : "";
 
 /** Parts the agent suggests: a few words and a size (L at most) each; asked for 3 to 5, a change may make it 2 or 8. */

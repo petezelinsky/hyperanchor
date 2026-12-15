@@ -2,7 +2,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { langOf, nearToday, type RunEvent } from "@/lib/agent";
 import { claimRun, countRun, runOf, saveItem, saveSettings, settingsOf, stopRun, unseenTasks } from "@/lib/agentStore";
 import { agentConfigured, goThrough, LEFT, MORNING_MAX, morningEstimate, morningPrompt, type Made } from "@/lib/agentWork";
-import { badRequest, currentUserId, isJson, unauthorized } from "@/lib/api";
+import { badRequest, currentUserId, errorCode, isJson, unauthorized } from "@/lib/api";
 import { reserve, settle, today, type Spend } from "@/lib/budget";
 import { AiError } from "@/lib/claude";
 import { isDate } from "@/lib/validate";
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
         for (let i = 0; i < tasks.length; i++) if (!handed.has(i)) await keep(i, LEFT);
       }
     } catch (e) {
-      console.error("The agent's morning failed", e);
+      console.error("The agent's morning failed:", errorCode(e));
       error = "failed";
     }
     if (hold) await settle(hold, cost.spend);
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
       if (error || !run) send({ type: "error", error: error ?? "failed" });
       else send({ type: "done", run, left: (await today(userId)).left });
     } catch (e) {
-      console.error("Couldn't end the agent's morning", e);
+      console.error("Couldn't end the agent's morning:", errorCode(e));
       send({ type: "error", error: "failed" });
     }
     try {
