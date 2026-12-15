@@ -138,9 +138,11 @@ const PERIOD_WORDS = {
 // The language kept on this device, read before anything is drawn (the app is drawn in the browser only).
 initLang();
 
-export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
+export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
   // Everything below is drawn again when the language changes.
   const lang = useLang();
+  // Who is signed in; the name changes in Settings → Account.
+  const [user, setUser] = useState(signedIn);
   const todayKey = useTodayKey();
   const [address] = useState(fromAddress);
   const [view, setView] = useState<View>(address.view);
@@ -1558,6 +1560,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
           user={user}
           weekStart={weekStart}
           onWeekStart={changeWeekStart}
+          onRename={(name) => setUser((u) => ({ ...u, name }))}
           voice={voice}
           transcribe={transcribe}
           sample={sample}

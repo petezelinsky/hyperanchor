@@ -28,7 +28,8 @@ export async function POST(req: NextRequest) {
   const given = typeof body.name === "string" ? body.name.trim().slice(0, 200) : "";
   const user: AppUser = { name: identity.name || given || identity.email, email: identity.email, image: identity.image };
   const uid = `${provider}:${identity.sub}`;
-  await touchUser(uid, { ...user, name: identity.name || given }); // counted in users, like a web sign-in
+  const chosen = await touchUser(uid, { ...user, name: identity.name || given }); // counted in users, like a web sign-in
+  if (chosen) user.name = chosen; // the name they gave themselves in Settings on the web
   const token = await signMobileToken(uid, user);
   return NextResponse.json({ token, user });
 }

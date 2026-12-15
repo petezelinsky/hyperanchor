@@ -48,6 +48,9 @@ begin
   if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'users' and column_name = 'ai_daily_tokens') then
     alter table users add column if not exists ai_daily_tokens integer;
   end if;
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'users' and column_name = 'chosen_name') then
+    alter table users add column if not exists chosen_name text;
+  end if;
   if to_regclass('ai_summaries') is null then
     create table if not exists ai_summaries (
       id         uuid primary key,

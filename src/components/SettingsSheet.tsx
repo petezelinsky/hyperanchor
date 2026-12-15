@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { signOutAction } from "@/app/actions";
-import { formatStamp, ymd, type WeekStart } from "@/lib/dates";
+import { formatShort, formatTime, ymd, type WeekStart } from "@/lib/dates";
 import type { AppUser } from "@/lib/types";
 import { LANGS, setLang, tr } from "@/lib/i18n";
+import { NAME_MAX } from "@/lib/validate";
 import { Avatar } from "./Avatar";
-import { ArrowLeftIcon, CheckIcon, ChevronDown, ChevronRight, DownloadIcon, OpenIcon, SparkIcon, XIcon } from "./icons";
+import { CheckIcon, ChevronUpDownIcon, DownloadIcon, OpenIcon } from "./icons";
 import { useLang } from "./lang";
 import { applyTheme, readObstacles, readSizeGuesses, readSounds, readTheme, saveObstacles, saveSizeGuesses, saveSounds, type Theme } from "./prefs";
+import { Chevron, goRow, Group, Row, SEP, SheetHead } from "./sheet";
 import { THEMES } from "./ThemeSwitch";
-import { Button, buttonClass, IconButton, Kbd, Menu, Modal, SegmentedControl, type MenuEntry } from "./ui";
+import { Button, buttonClass, Kbd, Menu, Modal, SegmentedControl, Switch, type MenuEntry } from "./ui";
 import { canListen, guessLanguage, languageName, readLanguageChoice, saveLanguageChoice, spokenLanguages } from "./voice/dictation";
 import { canRecord } from "./voice/recorder";
 import { primeSound, soundTimer } from "./voice/sound";
@@ -79,17 +81,18 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
 }
 
 /**
- * Settings: a window. Sections are named, not painted: General (appearance, the first day of the week, sounds, the
- * keyboard shortcuts on computers; the order of tasks is on the task pages themselves), Voice (the spoken language: worked out by itself unless one is
- * named here), your data, Connections (Claude: how to connect it, one level down) and the account, which opens one
- * level down too (where deleting it lives, at the very end). Signing out is in the account's panel, not here. Every
- * change applies at once.
+ * Settings: one quiet sheet of plain rows under small names, every change applied at once. General (appearance, the
+ * app's language and the one it listens in, the first day of the week, sounds), Claude (Hyperanchor in Claude, one level
+ * down; the size guesses and the obstacles on the Roadmap) and the account, one level down too: the name, exporting the
+ * tasks, signing out and, last, deleting it. The keyboard shortcuts open from the foot. One margin all round: the
+ * cross, the arrows and every control end on the line the text keeps to. Phones get the whole screen.
  */
 export function SettingsSheet({
   tab,
   user,
   weekStart,
   onWeekStart,
+  onRename,
   voice,
   transcribe,
   sample,
@@ -99,7 +102,9 @@ export function SettingsSheet({
   user: AppUser;
   weekStart: WeekStart;
   onWeekStart: (w: WeekStart) => void;
-  /** Whether the Speak screen is offered (its settings and its shortcut are listed only then). */
+  /** The name the person gave themselves, shown everywhere at once (or the one before, if saving it failed). */
+  onRename: (name: string) => void;
+  /** Whether the AI is offered (the size guesses, the obstacles and the Speak shortcut are listed only then). */
   voice: boolean;
   /** Whether speech is written down on the server (any language, worked out from the voice itself). */
   transcribe: boolean;
@@ -115,147 +120,76 @@ export function SettingsSheet({
   const [language, setLanguage] = useState(readLanguageChoice);
   const lang = useLang();
   const [connections, setConnections] = useConnections();
-  const guessed = languageName(guessLanguage(sample));
-  // Each page opens at its top; Back returns to where the first page was left. (The window itself scrolls, so a page
-  // would otherwise open as far down as the first one was: past its own heading.)
-  const head = useRef<HTMLDivElement>(null);
+  const ids = useId();
+
+  // Each page opens at its top, with focus on Back; Back returns to where the first page was left, focus on the row
+  // that opened the page.
+  const body = useRef<HTMLDivElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
   const firstScroll = useRef(0);
+  // The page one level down that was open last (none yet as the sheet opens).
+  const below = useRef<Page | null>(null);
   const go = (next: Page) => {
-    const panel = head.current?.parentElement;
-    if (page === "settings" && panel) firstScroll.current = panel.scrollTop;
+    if (page === "settings") firstScroll.current = body.current?.scrollTop ?? 0;
+    below.current = page === "settings" ? next : page;
     setPage(next);
   };
   useLayoutEffect(() => {
-    const panel = head.current?.parentElement;
+    const panel = body.current;
     if (panel) panel.scrollTop = page === "settings" ? firstScroll.current : 0;
+    if (!below.current) return;
+    if (page === "settings") panel?.parentElement?.querySelector<HTMLElement>(`[data-to="${below.current}"]`)?.focus({ preventScroll: true });
+    else backButton.current?.focus({ preventScroll: true });
   }, [page]);
-  // Opened straight on the shortcuts (?), Back closes; from Settings, it goes back to Settings.
-  const back = tab === "shortcuts" && page === "shortcuts" ? null : () => go("settings");
+  // Opened straight on the shortcuts (?), the cross is the way out; from Settings, Back goes back to Settings.
+  const back = page === "settings" || (tab === "shortcuts" && page === "shortcuts") ? null : () => go("settings");
   const title = page === "shortcuts" ? tr("Keyboard shortcuts") : page === "account" ? tr("Account") : page === "claude" ? "Claude" : tr("Settings");
+  // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
+  const spoken = voice && !(transcribe && canRecord()) && canListen();
+  // The margin under a page: rows bring half their height of air, the Claude page ends in words and takes it whole.
+  const bottom = page === "claude" ? "pb-6" : page === "shortcuts" ? "pb-[17px]" : "pb-3";
 
   return (
-    <Modal label={title} onClose={onClose} top sheet className="flex max-w-[560px] flex-col">
-      <div ref={head} className="flex h-[60px] flex-none items-center gap-2.5 border-b border-line px-4 md:px-6">
-        {page !== "settings" && back && (
-          <IconButton label={tr("Back")} onClick={back} className="-ml-1.5 shadow-[inset_0_0_0_1px_var(--line-2)]">
-            <ArrowLeftIcon size={15} />
-          </IconButton>
-        )}
-        <h2 className="min-w-0 flex-1 truncate text-headline font-semibold">{title}</h2>
-        <IconButton label={tr("Close")} onClick={onClose} className="-mr-1.5 shadow-[inset_0_0_0_1px_var(--line-2)]">
-          <XIcon size={14} />
-        </IconButton>
-      </div>
+    <Modal label={title} onClose={onClose} fill className="flex flex-col overflow-hidden md:max-w-[560px]">
+      <SheetHead title={title} onBack={back} backRef={backButton} onClose={onClose} />
 
-      {page === "settings" ? (
-        <>
-          <div className="pb-2">
-            <Band>{tr("General")}</Band>
-            <Row title={tr("Appearance")}>
-              <SegmentedControl
-                label={tr("Appearance")}
-                value={theme}
-                options={THEMES.map((o) => ({ ...o, label: tr(o.label) }))}
-                onChange={(t) => {
-                  applyTheme(t);
-                  setTheme(t);
-                }}
-                className="min-w-[176px]"
-              />
-            </Row>
-            <Row title={tr("Language")} hint={tr("The app, its dates and new AI summaries.")}>
-              <Pick
-                label={tr("Language")}
-                value={LANGS.find((l) => l.code === lang)?.name ?? "English"}
-                entries={LANGS.map((l) => ({ label: l.name, checked: l.code === lang, onSelect: () => setLang(l.code) }))}
-              />
-            </Row>
-            <Row title={tr("Week starts on")} hint={tr("In Week, Month and Analytics.")}>
-              <SegmentedControl
-                label={tr("Week starts on")}
-                value={weekStart === 0 ? "sunday" : "monday"}
-                options={[
-                  { value: "monday", label: tr("Monday") },
-                  { value: "sunday", label: tr("Sunday") },
-                ]}
-                onChange={(v) => onWeekStart(v === "sunday" ? 0 : 1)}
-                className="min-w-[176px]"
-              />
-            </Row>
-            {/* Only where Claude can guess: the server has a key. */}
-            {voice && (
-              <Row title={tr("Size guesses")} hint={tr("Claude guesses how big tasks are from their titles. Your pick always wins.")}>
+      <div
+        ref={body}
+        key={page}
+        className={`min-h-0 flex-initial animate-[fade_var(--duration-base)_var(--ease-out)_both] overflow-y-auto overscroll-contain px-4 md:px-6 ${bottom}`}
+      >
+        {page === "settings" ? (
+          <>
+            <Group label={tr("General")} className="mt-1">
+              <Row title={tr("Appearance")}>
                 <SegmentedControl
-                  label={tr("Size guesses")}
-                  value={sizeGuesses ? "on" : "off"}
-                  options={[
-                    { value: "on", label: tr("On") },
-                    { value: "off", label: tr("Off") },
-                  ]}
-                  onChange={(v) => {
-                    saveSizeGuesses(v === "on");
-                    setSizeGuesses(v === "on");
+                  quiet
+                  label={tr("Appearance")}
+                  value={theme}
+                  options={THEMES.map((o) => ({ value: o.value, label: tr(o.label) }))}
+                  onChange={(t) => {
+                    applyTheme(t);
+                    setTheme(t);
                   }}
-                  className="min-w-[176px]"
+                  className="min-w-[168px] flex-none"
                 />
               </Row>
-            )}
-            {voice && (
-              <Row title={tr("Obstacles")} hint={tr("Claude looks ahead at your goals and marks on the Roadmap where they may get hard.")}>
-                <SegmentedControl
-                  label={tr("Obstacles")}
-                  value={obstacles ? "on" : "off"}
-                  options={[
-                    { value: "on", label: tr("On") },
-                    { value: "off", label: tr("Off") },
-                  ]}
-                  onChange={(v) => {
-                    saveObstacles(v === "on");
-                    setObstacles(v === "on");
-                  }}
-                  className="min-w-[176px]"
+              <Row title={tr("Language")} sep>
+                <Pick
+                  label={tr("Language")}
+                  value={LANGS.find((l) => l.code === lang)?.name ?? "English"}
+                  entries={LANGS.map((l) => ({ label: l.name, checked: l.code === lang, onSelect: () => setLang(l.code) }))}
                 />
               </Row>
-            )}
-            <Row title={tr("Sounds")} hint={tr("A soft chime when the focus timer is up.")} last>
-              <SegmentedControl
-                label={tr("Sounds")}
-                value={sounds ? "on" : "off"}
-                options={[
-                  { value: "on", label: tr("On") },
-                  { value: "off", label: tr("Off") },
-                ]}
-                onChange={(v) => {
-                  saveSounds(v === "on");
-                  setSounds(v === "on");
-                  // Turning them on lets you hear what it is like.
-                  if (v === "on") {
-                    primeSound();
-                    soundTimer();
-                  }
-                }}
-                className="min-w-[176px]"
-              />
-            </Row>
-            <div className="pointer-coarse:hidden">
-              <Go title={tr("Keyboard shortcuts")} onClick={() => go("shortcuts")} top />
-            </div>
-
-            {/* Heard on the server, the language needs no setting: the model hears it, and a mix of them. */}
-            {voice && !(transcribe && canRecord()) && canListen() && (
-              <>
-                <Band>{tr("Voice")}</Band>
-                <Row
-                  title={tr("Spoken language")}
-                  hint={language ? tr("Always listens in this language.") : tr("Worked out from your tasks and your browser: {language} right now.", { language: guessed })}
-                  last
-                >
+              {spoken && (
+                <Row title={tr("Spoken language")} sep>
                   <Pick
                     label={tr("Spoken language")}
                     value={language ? languageName(language) : tr("Automatic")}
                     entries={[
                       {
-                        label: tr("Automatic"),
+                        // What "automatic" means right now: the language worked out from the tasks and the browser.
+                        label: tr("Automatic ({language})", { language: languageName(guessLanguage(sample)) }),
                         checked: !language,
                         onSelect: () => {
                           saveLanguageChoice(null);
@@ -274,94 +208,139 @@ export function SettingsSheet({
                     ]}
                   />
                 </Row>
-              </>
-            )}
+              )}
+              <Row title={tr("Week starts on")} sep>
+                <SegmentedControl
+                  quiet
+                  label={tr("Week starts on")}
+                  value={weekStart === 0 ? "sunday" : "monday"}
+                  options={[
+                    { value: "monday", label: tr("Monday") },
+                    { value: "sunday", label: tr("Sunday") },
+                  ]}
+                  onChange={(v) => onWeekStart(v === "sunday" ? 0 : 1)}
+                  className="min-w-[168px] flex-none"
+                />
+              </Row>
+              <Row title={tr("Sounds")} id={`${ids}sounds`} sep>
+                <Switch
+                  on={sounds}
+                  labelledBy={`${ids}sounds`}
+                  onChange={(on) => {
+                    saveSounds(on);
+                    setSounds(on);
+                    // Turning them on lets you hear what it is like.
+                    if (on) {
+                      primeSound();
+                      soundTimer();
+                    }
+                  }}
+                />
+              </Row>
+            </Group>
 
-            <Band>{tr("Your data")}</Band>
-            <Row title={tr("Export tasks")} hint={tr("Every task, as a CSV file.")} last>
-              <a href="/api/export" download className={`${buttonClass()} no-underline`}>
-                <DownloadIcon size={14} />
-                {tr("Download")}
-              </a>
-            </Row>
+            <Group label="Claude">
+              <Go to="claude" onClick={() => go("claude")}>
+                <span className="min-w-0 flex-1 truncate text-body font-medium text-ink">{tr("Hyperanchor in Claude")}</span>
+                {!!connections?.length && <span className="flex-none animate-[fade_var(--duration-base)_var(--ease-out)_both] text-body text-ink-3">{tr("Connected")}</span>}
+                <Chevron />
+              </Go>
+              {/* Only where Claude can guess: the server has a key. */}
+              {voice && (
+                <>
+                  <Row title={tr("Guess task sizes")} id={`${ids}sizes`} sep>
+                    <Switch
+                      on={sizeGuesses}
+                      labelledBy={`${ids}sizes`}
+                      onChange={(on) => {
+                        saveSizeGuesses(on);
+                        setSizeGuesses(on);
+                      }}
+                    />
+                  </Row>
+                  <Row title={tr("Mark obstacles on the Roadmap")} id={`${ids}obstacles`} sep>
+                    <Switch
+                      on={obstacles}
+                      labelledBy={`${ids}obstacles`}
+                      onChange={(on) => {
+                        saveObstacles(on);
+                        setObstacles(on);
+                      }}
+                    />
+                  </Row>
+                </>
+              )}
+            </Group>
 
-            <Band>{tr("Connections")}</Band>
-            <Go
-              title="Claude"
-              hint={tr("Plan your day and add tasks from a chat.")}
-              lead={<ClaudeTile />}
-              trail={connections?.length ? tr("Connected") : undefined}
-              onClick={() => go("claude")}
-              last
-            />
+            <Group label={tr("Account")}>
+              <Go to="account" onClick={() => go("account")} label={tr("{name}: account", { name: user.name })}>
+                <span className="-mr-1 flex-none">
+                  <Avatar name={user.name} image={user.image} size={28} />
+                </span>
+                {/* Phones: the email under the name; computers: at the end of the line. */}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body font-medium text-ink">{user.name}</span>
+                  <span className="block truncate text-footnote text-ink-3 md:hidden">{user.email}</span>
+                </span>
+                <span className="hidden max-w-[55%] truncate text-body text-ink-3 md:block">{user.email}</span>
+                <Chevron />
+              </Go>
+            </Group>
+          </>
+        ) : page === "claude" ? (
+          <ClaudePage connections={connections} onDisconnected={(id) => setConnections((l) => l?.filter((c) => c.id !== id) ?? null)} />
+        ) : page === "account" ? (
+          <AccountPage user={user} onRename={onRename} />
+        ) : (
+          <Shortcuts voice={voice} />
+        )}
+      </div>
 
-            <Band>{tr("Account")}</Band>
-            <Go
-              title={user.name}
-              hint={user.email}
-              lead={<Avatar name={user.name} image={user.image} size={36} />}
-              onClick={() => go("account")}
-              last
-            />
-          </div>
-          <div className="flex flex-none items-center justify-between gap-3 border-t border-line px-4 py-3 md:px-6">
-            <nav aria-label={tr("Help and legal")} className="flex gap-3.5 text-caption">
-              {[
-                ["/privacy", tr("Privacy")],
-                ["/terms", tr("Terms")],
-                ["/support", tr("Support")],
-              ].map(([href, label]) => (
-                <Link key={href} href={href} className="tap relative text-ink-3 no-underline hover:text-ink">
-                  {label}
-                </Link>
-              ))}
-            </nav>
-          </div>
-        </>
-      ) : page === "claude" ? (
-        <ClaudePage connections={connections} onDisconnected={(id) => setConnections((l) => l?.filter((c) => c.id !== id) ?? null)} />
-      ) : page === "account" ? (
-        <div className="pb-2">
-          <div className="h-1.5" />
-          <Row title={tr("Name")}>
-            <span className="min-w-0 truncate text-body text-ink-3">{user.name}</span>
-          </Row>
-          <Row title={tr("Email")} last>
-            <span className="min-w-0 truncate text-body text-ink-3">{user.email}</span>
-          </Row>
-          <p className="px-4 pt-1 pb-2 text-caption text-ink-3 md:px-6">{tr("Appearance and the first day of the week are saved on this device.")}</p>
-          <Band>{tr("Delete account")}</Band>
-          <DeleteAccount />
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-x-8 gap-y-5 px-4 pt-4 pb-6 sm:grid-cols-2 md:px-6">
-          {shortcuts(voice).map((g) => (
-            <div key={g.title}>
-              <div className="mb-1 text-caption-2 font-semibold tracking-[0.06em] text-ink-3 uppercase">{g.title}</div>
-              {g.items.map(([keys, what]) => (
-                <div key={what} className="flex h-9 items-center justify-between gap-4 border-b border-line text-footnote last:border-0">
-                  <span className="text-ink-2">{what}</span>
-                  <span className="flex gap-1">
-                    {keys.split(" ").map((k) => (
-                      <Kbd key={k}>{k}</Kbd>
-                    ))}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ))}
+      {page === "settings" && (
+        <div className="flex h-[68px] flex-none items-center justify-between gap-4 px-4 md:px-6">
+          <nav aria-label={tr("Help and legal")} className="flex gap-4 text-footnote">
+            {[
+              ["/privacy", tr("Privacy")],
+              ["/terms", tr("Terms")],
+              ["/support", tr("Support")],
+            ].map(([href, label]) => (
+              <Link key={href} href={href} className="tap relative text-ink-3 no-underline transition-colors duration-(--duration-fast) hover:text-ink">
+                {label}
+              </Link>
+            ))}
+          </nav>
+          {/* Touch screens have no keys to learn. */}
+          <button
+            type="button"
+            data-to="shortcuts"
+            onClick={() => go("shortcuts")}
+            className="-mr-3 inline-flex h-8 flex-none items-center gap-2 rounded-sm px-3 text-footnote text-ink-3 transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink pointer-coarse:hidden"
+          >
+            {tr("Keyboard shortcuts")}
+            <Kbd>?</Kbd>
+          </button>
         </div>
       )}
     </Modal>
   );
 }
 
-/** A choice among several: a button with the current one, which opens the list. */
+/** A line that opens a page one level down (`to`, so focus can find it again on the way back) or does something. */
+function Go({ to, label, sep = false, onClick, children }: { to?: Page; label?: string; sep?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" data-to={to} aria-label={label} onClick={onClick} className={goRow(sep)}>
+      {children}
+    </button>
+  );
+}
+
+/** A choice among several: the current one in plain words, which opens the list over it. */
 function Pick({ label, value, entries }: { label: string; value: string; entries: MenuEntry[] }) {
   const [menu, setMenu] = useState<{ anchor: DOMRect; trigger: HTMLElement } | null>(null);
   return (
     <>
-      <Button
+      <button
+        type="button"
         aria-haspopup="menu"
         aria-expanded={!!menu}
         aria-label={tr("{label}: {value}. Change", { label, value })}
@@ -369,74 +348,254 @@ function Pick({ label, value, entries }: { label: string; value: string; entries
           const trigger = e.currentTarget;
           setMenu((m) => (m ? null : { anchor: trigger.getBoundingClientRect(), trigger }));
         }}
-        className="min-w-[176px] flex-none justify-between gap-2 pr-2 pl-3"
+        className={`tap relative -mr-3 inline-flex h-8 max-w-[60%] flex-none items-center gap-1.5 rounded-sm pr-2 pl-3 text-body transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink ${
+          menu ? "bg-surface-3 text-ink" : "text-ink-2"
+        }`}
       >
         <span className="truncate">{value}</span>
-        <ChevronDown size={12} className="flex-none text-ink-3" />
-      </Button>
-      {menu && <Menu anchor={menu.anchor} trigger={menu.trigger} align="end" label={label} className="max-h-[min(60vh,420px)] min-w-[176px] overflow-y-auto" entries={entries} onClose={() => setMenu(null)} />}
+        <ChevronUpDownIcon size={14} className="flex-none text-ink-3" />
+      </button>
+      {menu && <Menu anchor={menu.anchor} trigger={menu.trigger} align="end" label={label} className="max-h-[min(60vh,420px)] min-w-[200px] overflow-y-auto" entries={entries} onClose={() => setMenu(null)} />}
     </>
   );
 }
 
-/** A section's name: small capitals, no color. */
-function Band({ children }: { children: React.ReactNode }) {
-  return <div className="px-4 pt-5 pb-1.5 text-caption-2 font-semibold tracking-[0.06em] text-ink-3 uppercase md:px-6">{children}</div>;
-}
-
-/** A line that opens a page one level down; `trail` is a word of state before the chevron ("Connected"). */
-function Go({
-  title,
-  hint,
-  lead,
-  trail,
-  onClick,
-  top = false,
-  last = false,
-}: {
-  title: string;
-  hint?: string;
-  lead?: React.ReactNode;
-  trail?: string;
-  onClick: () => void;
-  top?: boolean;
-  last?: boolean;
-}) {
+/** The keyboard shortcuts in two columns: what works anywhere, and what works in a list, in focus and in Goals. */
+function Shortcuts({ voice }: { voice: boolean }) {
+  const groups = shortcuts(voice);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`group flex w-full items-center justify-between gap-4 px-4 py-2 text-left transition-colors duration-(--duration-fast) hover:bg-surface-2 md:px-6 ${hint ? "min-h-16" : "min-h-[52px]"} ${top ? "border-t border-line" : ""} ${last ? "" : "border-b border-line"}`}
-    >
-      <span className="flex min-w-0 items-center gap-3">
-        {lead}
-        <span className="min-w-0">
-          <span className="block truncate text-body font-medium text-ink">{title}</span>
-          {hint && <span className="block truncate text-caption text-ink-3">{hint}</span>}
-        </span>
-      </span>
-      <span className="flex flex-none items-center gap-2.5">
-        {trail && <span className="animate-[fade_var(--duration-base)_var(--ease-out)_both] text-caption text-ink-3">{trail}</span>}
-        <span aria-hidden="true" className="flex size-7 flex-none items-center justify-center rounded-[7px] text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)] transition-colors group-hover:text-ink">
-          <ChevronRight size={14} />
-        </span>
-      </span>
-    </button>
+    <div className="grid grid-cols-1 items-start gap-x-8 sm:grid-cols-2">
+      {[groups.slice(0, 1), groups.slice(1)].map((column, c) => (
+        <div key={c}>
+          {column.map((g, i) => (
+            // Side by side, each column starts at the top; one under the other, the second keeps its distance.
+            <Group key={g.title} label={g.title} className={i ? "mt-7" : c ? "mt-7 sm:mt-1" : "mt-1"}>
+              {g.items.map(([keys, what], j) => (
+                <div key={what} className={`relative flex min-h-[34px] items-center justify-between gap-3 ${j ? SEP : ""}`}>
+                  <span className="min-w-0 text-footnote text-ink-2">{what}</span>
+                  <span className="flex flex-none gap-1">
+                    {keys.split(" ").map((k) => (
+                      <Kbd key={k}>{k}</Kbd>
+                    ))}
+                  </span>
+                </div>
+              ))}
+            </Group>
+          ))}
+        </div>
+      ))}
+    </div>
   );
 }
 
-/** One setting: its name (and a hint) on the left, the control on the right. */
-function Row({ title, hint, children, last = false }: { title: string; hint?: string; children: React.ReactNode; last?: boolean }) {
+/** The account, one level down: the name (yours to change), the email, the tasks as a file, signing out and, last, deleting it. */
+function AccountPage({ user, onRename }: { user: AppUser; onRename: (name: string) => void }) {
+  const [, startSignOut] = useTransition();
   return (
-    <div
-      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 md:px-6 ${hint ? "min-h-16" : "min-h-[52px]"} ${last ? "" : "border-b border-line"}`}
-    >
-      {/* The words keep a readable width: where the control doesn't fit beside them, it goes under them. */}
-      <div className={`min-w-0 flex-1 ${hint ? "basis-[150px]" : "basis-auto"}`}>
-        <div className="text-body font-medium">{title}</div>
-        {hint && <div className="mt-0.5 text-caption text-ink-3">{hint}</div>}
+    <>
+      <Group label={tr("Profile")} className="mt-1">
+        <NameRow name={user.name} onRename={onRename} />
+        <Row title={tr("Email")} sep>
+          <span className="max-w-[65%] min-w-0 truncate text-body text-ink-3">{user.email}</span>
+        </Row>
+      </Group>
+      <Group label={tr("Your data")}>
+        <ExportRow />
+      </Group>
+      <Group label={tr("Sign out or delete the account")} hidden>
+        <Go onClick={() => startSignOut(() => signOutAction())}>
+          <span className="min-w-0 flex-1 truncate text-body font-medium text-ink">{tr("Sign out")}</span>
+        </Go>
+        <DeleteAccount />
+      </Group>
+    </>
+  );
+}
+
+/**
+ * The name shown in the app, yours to change: saved as you leave the field (or press Return), and as the window closes
+ * if it's still in it. It shows everywhere at once; if the server can't keep it, the one before comes back and the
+ * field says so. An empty field isn't a name: the name comes back.
+ */
+function NameRow({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+  const id = useId();
+  const [draft, setDraft] = useState(name);
+  const [failed, setFailed] = useState(false);
+  const saved = useRef(name);
+
+  async function save(value: string, closing = false) {
+    const next = value.replace(/\s+/g, " ").trim();
+    if (!next) {
+      if (!closing) setDraft(saved.current);
+      return;
+    }
+    if (next === saved.current) return;
+    const before = saved.current;
+    saved.current = next;
+    setFailed(false);
+    onRename(next);
+    const res = await fetch("/api/account", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: next }),
+      keepalive: closing,
+    }).catch(() => null);
+    if (res?.ok) return;
+    saved.current = before;
+    onRename(before);
+    setFailed(true);
+  }
+
+  // Closing the window (or going Back) with the field still being typed in saves it too.
+  const last = useRef({ draft, save });
+  useEffect(() => {
+    last.current = { draft, save };
+  });
+  useEffect(() => () => void last.current.save(last.current.draft, true), []);
+
+  return (
+    <>
+      <div className="relative flex min-h-[52px] items-center gap-4 py-1.5 md:min-h-12">
+        <label htmlFor={id} className="min-w-0 flex-1 text-body font-medium text-ink">
+          {tr("Name")}
+        </label>
+        <input
+          id={id}
+          type="text"
+          autoComplete="name"
+          maxLength={NAME_MAX}
+          value={draft}
+          aria-invalid={failed || undefined}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => save(draft)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+          className="h-8 w-[240px] max-w-[65%] min-w-0 flex-none rounded-sm bg-surface-2 px-2.5 text-[16px] text-ink shadow-[inset_0_0_0_1px_var(--line-2)] outline-none transition-[box-shadow,background-color] duration-(--duration-fast) hover:shadow-[inset_0_0_0_1px_var(--ink-4)] focus:bg-elevated focus:shadow-[inset_0_0_0_1.5px_var(--ink)] md:text-body"
+        />
       </div>
-      {children}
+      {failed && (
+        <p role="alert" className="pb-2 text-footnote font-medium text-red-ink">
+          {tr("Your name wasn’t saved. Check your connection and try again.")}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Every task as a CSV file. It's fetched first, so the row can say when the file is saved, or that it didn't come. */
+function ExportRow() {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  async function download() {
+    setState("busy");
+    const res = await fetch("/api/export").catch(() => null);
+    const file = res?.ok ? await res.blob().catch(() => null) : null;
+    if (!res || !file) return setState("failed");
+    const url = URL.createObjectURL(file);
+    const a = Object.assign(document.createElement("a"), {
+      href: url,
+      download: /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "hyperanchor-tasks.csv",
+    });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000); // once the browser has the file
+    setState("done");
+    timer.current = setTimeout(() => setState("idle"), 1800);
+  }
+
+  return (
+    <>
+      <Row title={tr("Export tasks")}>
+        <span aria-live="polite" className="flex-none">
+          {state === "done" ? (
+            <span className={`${buttonClass()} pointer-events-none`}>
+              <CheckIcon size={12} className="text-ink-2" />
+              {tr("Downloaded")}
+            </span>
+          ) : (
+            <Button onClick={download} disabled={state === "busy"}>
+              <DownloadIcon size={14} className="text-ink-2" />
+              {tr("Download CSV")}
+            </Button>
+          )}
+        </span>
+      </Row>
+      {state === "failed" && (
+        <p role="alert" className="pb-2 text-footnote font-medium text-red-ink">
+          {tr("The file didn’t download. Check your connection and try again.")}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Deleting the account takes a second, deliberate step; then everything goes and you're signed out. */
+function DeleteAccount() {
+  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [busy, startDelete] = useTransition();
+  const ask = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const answered = useRef(false);
+  const titleId = useId();
+  // The question takes the focus (on Cancel, the safe answer); Cancel hands it back to the row.
+  useEffect(() => {
+    if (asking) cancel.current?.focus();
+    else if (answered.current) ask.current?.focus();
+  }, [asking]);
+
+  const erase = () =>
+    startDelete(async () => {
+      setFailed(false);
+      const res = await fetch("/api/account", { method: "DELETE" }).catch(() => null);
+      if (!res?.ok) return setFailed(true);
+      // Nothing of the account stays in this browser either: changes waiting to be sent (tasks, goals), and summaries
+      // kept here.
+      try {
+        const own = ["hyperanchor:outbox:", "hyperanchor:goals-outbox:", "hyperanchor:goals-plan:", "hyperanchor:summary:"];
+        for (const key of Object.keys(localStorage)) if (own.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
+      } catch {}
+      await signOutAction();
+    });
+
+  if (!asking)
+    return (
+      <button ref={ask} type="button" onClick={() => setAsking(true)} className={goRow(true)}>
+        <span className="min-w-0 flex-1 truncate text-body font-medium text-red-ink">{tr("Delete account…")}</span>
+      </button>
+    );
+  return (
+    <div role="group" aria-labelledby={titleId} className="mt-2 mb-3 animate-[fade_var(--duration-fast)_var(--ease-out)_both] rounded-lg bg-red-soft p-4">
+      <div id={titleId} className="text-body font-semibold text-red-ink">
+        {tr("Delete your account?")}
+      </div>
+      <p className="mt-1 text-footnote text-pretty text-ink-2">
+        {tr("Every task is erased right away, here and in the iPhone app, and you’re signed out. This can’t be undone, so export your tasks first if you might want them.")}
+      </p>
+      {failed && (
+        <p role="alert" className="mt-2 text-footnote font-medium text-red-ink">
+          {tr("Couldn’t delete your account. Check your connection and try again.")}
+        </p>
+      )}
+      <div className="mt-4 flex justify-end gap-2">
+        <Button
+          ref={cancel}
+          onClick={() => {
+            answered.current = true;
+            setAsking(false);
+          }}
+          disabled={busy}
+        >
+          {tr("Cancel")}
+        </Button>
+        <Button variant="danger" onClick={erase} disabled={busy}>
+          {busy ? tr("Deleting…") : tr("Delete for good")}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -472,32 +631,24 @@ function useConnections() {
   return [list, setList] as const;
 }
 
-/** Claude, as the row before its page shows it: the spark that marks anything the AI does, in a small tile. */
-function ClaudeTile() {
-  return (
-    <span aria-hidden="true" className="flex size-9 flex-none items-center justify-center rounded-[10px] bg-surface text-ink shadow-[inset_0_0_0_1px_var(--line-2)]">
-      <SparkIcon size={17} />
-    </span>
-  );
-}
-
 /** Claude's dialog for adding a connector, with Hyperanchor and its address filled in: one press of Add there. */
 const addToClaude = (address: string) =>
   `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Hyperanchor&connectorUrl=${encodeURIComponent(address)}`;
 
 /**
- * Claude, one level down from Settings: what connecting it gives (Hyperanchor and Claude side by side, a dashed line
- * between them until they're connected), Add to Claude (Claude's own dialog, filled in), the three steps, things to
- * ask, the apps connected now (each with Disconnect, which stops it at once), the address to paste by hand, and the
- * same connector in other apps (Claude Code's command; any app that takes a remote MCP server).
+ * Claude, one level down from Settings, in words only: whether Hyperanchor is connected, with Open Claude (or Add to
+ * Claude, Claude's own dialog filled in, and the three steps), things to ask (each opens a new chat with it), the apps
+ * connected now (each with Disconnect, which stops it at once), and the address and Claude Code's command to connect
+ * by hand.
  */
 function ClaudePage({ connections, onDisconnected }: { connections: Connection[] | null; onDisconnected: (id: string) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const address = `${window.location.origin}/mcp`;
-  const command = `claude mcp add --transport http hyperanchor ${address}`;
   const connected = !!connections?.length;
+  // "today at 9:12 AM", else the day: "Dec 2".
   const today = ymd(new Date());
+  const when = (iso: string) => (ymd(new Date(iso)) === today ? tr("today at {time}", { time: formatTime(new Date(iso)) }) : formatShort(new Date(iso)));
 
   async function disconnect(id: string) {
     setBusy(id);
@@ -510,224 +661,126 @@ function ClaudePage({ connections, onDisconnected }: { connections: Connection[]
   }
 
   return (
-    <div className="pb-4">
-      <div className="px-4 pt-6 pb-6 md:px-6">
-        <Bridge connected={connected} />
-        <h3 className="mt-5 font-display text-title-2 font-semibold tracking-[-0.02em]">
-          {connected ? tr("Hyperanchor is connected to Claude") : tr("Use Hyperanchor in Claude")}
-        </h3>
-        <p className="mt-1.5 max-w-[440px] text-body text-ink-2">
-          {tr("Ask Claude to plan your day, add tasks or say what’s left. It works with your real tasks and goals.")}
-        </p>
+    <>
+      <div className="mt-1 flex min-h-16 items-center gap-6 pt-0.5 pb-1.5">
+        <div className="min-w-0 flex-1">
+          <p className="text-callout font-semibold tracking-[-0.006em] text-ink">{connected ? tr("Hyperanchor is connected") : tr("Use Hyperanchor in Claude")}</p>
+          <p className="mt-0.5 text-footnote text-pretty text-ink-3">
+            {connected ? tr("Ask Claude to plan your day, add tasks or say what’s left.") : tr("Plan your day and add tasks from any chat.")}
+          </p>
+        </div>
         <a
           href={connected ? "https://claude.ai/new" : addToClaude(address)}
           target="_blank"
           rel="noopener noreferrer"
-          className={`${buttonClass(connected ? "secondary" : "primary", "lg")} mt-5 no-underline`}
+          className={`${buttonClass("primary")} flex-none no-underline`}
         >
           {connected ? tr("Open Claude") : tr("Add to Claude")}
-          <OpenIcon size={15} />
+          <OpenIcon size={14} />
         </a>
       </div>
 
       {connections !== null && !connected && (
-        <>
-          <Band>{tr("How to connect")}</Band>
+        <Group label={tr("How to connect")}>
           <ol>
-            <Step n={1} title={tr("Press Add to Claude")} hint={tr("Claude opens with Hyperanchor filled in. Press Add there.")} />
-            <Step n={2} title={tr("Allow access")} hint={tr("Sign in to Hyperanchor if asked, then press Allow.")} />
-            <Step n={3} title={tr("Ask Claude")} hint={tr("In any chat, in your own words.")} last />
+            {[
+              [tr("Press Add to Claude"), tr("Claude opens with Hyperanchor filled in. Press Add there.")],
+              [tr("Allow access"), tr("Sign in to Hyperanchor if asked, then press Allow.")],
+              [tr("Ask Claude"), tr("In any chat, in your own words.")],
+            ].map(([what, how], i) => (
+              <li key={what} className={`relative flex min-h-[62px] items-start gap-3 py-2.5 ${i ? SEP : ""}`}>
+                <span aria-hidden="true" className="w-4 flex-none text-body font-medium text-ink-3 tabular-nums">
+                  {i + 1}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body font-medium text-ink">{what}</span>
+                  <span className="mt-0.5 block text-footnote text-pretty text-ink-3">{how}</span>
+                </span>
+              </li>
+            ))}
           </ol>
-        </>
+        </Group>
       )}
 
-      <Band>{tr("Try asking")}</Band>
-      <ul className="flex flex-col items-start gap-2 px-4 pt-1 pb-3 md:px-6">
-        {[tr("What’s on my plate today?"), tr("Move everything unfinished to tomorrow."), tr("Plan next week around my goals.")].map((q) => (
-          <li key={q} className="max-w-full rounded-[16px] rounded-bl-[6px] bg-surface-2 px-3.5 py-2 text-footnote text-ink shadow-[inset_0_0_0_1px_var(--line)]">
-            {tr("“{words}”", { words: q })}
-          </li>
+      <Group label={tr("Try asking")}>
+        {[tr("What’s on my plate today?"), tr("Move everything unfinished to tomorrow."), tr("Plan next week around my goals.")].map((q, i) => (
+          <a
+            key={q}
+            href={`https://claude.ai/new?q=${encodeURIComponent(q)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={tr("Ask Claude: {words}", { words: q })}
+            className={`group ${goRow(i > 0)}`}
+          >
+            <span className="min-w-0 flex-1 truncate text-body text-ink-2 transition-colors duration-(--duration-fast) group-hover:text-ink">{tr("“{words}”", { words: q })}</span>
+            <OpenIcon size={16} className="-mr-1 flex-none text-ink-3" />
+          </a>
         ))}
-      </ul>
+      </Group>
 
       {connected && (
-        <>
-          <Band>{tr("Connected apps")}</Band>
+        <Group label={tr("Connected apps")}>
           {connections.map((c, i) => (
-            <Row
-              key={c.id}
-              title={c.name}
-              hint={c.usedAt ? tr("Last used {when}", { when: formatStamp(c.usedAt, today) }) : tr("Connected {when}", { when: formatStamp(c.connectedAt, today) })}
-              last={i === connections.length - 1 && !failed}
-            >
-              <Button onClick={() => disconnect(c.id)} disabled={busy === c.id} aria-label={tr("Disconnect {app}", { app: c.name })}>
+            <div key={c.id} className={`relative flex min-h-[62px] items-center gap-4 py-2.5 ${i ? SEP : ""}`}>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body font-medium text-ink">{c.name}</span>
+                <span className="mt-0.5 block truncate text-footnote text-ink-3">
+                  {c.usedAt ? tr("Last used {when}", { when: when(c.usedAt) }) : tr("Connected {when}", { when: when(c.connectedAt) })}
+                </span>
+              </span>
+              <Button onClick={() => disconnect(c.id)} disabled={busy === c.id} aria-label={tr("Disconnect {app}", { app: c.name })} className="flex-none">
                 {busy === c.id ? tr("Disconnecting…") : tr("Disconnect")}
               </Button>
-            </Row>
+            </div>
           ))}
           {failed && (
-            <p role="alert" className="px-4 py-2.5 text-footnote font-medium text-red-ink md:px-6">
+            <p role="alert" className="pt-1 pb-2 text-footnote font-medium text-red-ink">
               {tr("Couldn’t disconnect. Check your connection and try again.")}
             </p>
           )}
-          <p className="px-4 pt-1 pb-2 text-caption text-ink-3 md:px-6">{tr("Disconnect any time: the app loses access at once.")}</p>
-        </>
+        </Group>
       )}
 
-      <Band>{tr("Add it by hand")}</Band>
-      <div className="px-4 pt-1 pb-3 md:px-6">
-        <div className="text-caption text-ink-3">{tr("In Claude, open Customize → Connectors, choose Add → Add custom connector, and paste this address.")}</div>
-        <Copyable text={address} label={tr("Connector address")} />
-      </div>
-
-      <Band>{tr("Other apps")}</Band>
-      <div className="px-4 pt-1 pb-3 md:px-6">
-        <div className="text-body font-medium">Claude Code</div>
-        <div className="mt-0.5 text-caption text-ink-3">{tr("Run this in a terminal, then sign in when the browser opens.")}</div>
-        <Copyable text={command} label={tr("Command for Claude Code")} mono />
-      </div>
-      <div className="px-4 pt-2 pb-2 md:px-6">
-        <div className="text-body font-medium">{tr("Cursor, VS Code and others")}</div>
-        <div className="mt-0.5 text-caption text-ink-3">{tr("Add a remote MCP server with the address above. Sign-in opens in the browser.")}</div>
-      </div>
-    </div>
+      <Group label={tr("Connect by hand")}>
+        <CopyRow title={tr("Address")} text={address} label={tr("Copy the address")} />
+        <CopyRow title="Claude Code" text={`claude mcp add --transport http hyperanchor ${address}`} label={tr("Copy the command for Claude Code")} sep />
+        <p className="mt-1.5 text-footnote text-pretty text-ink-3">
+          {tr("In Claude: Customize → Connectors → Add custom connector. In Cursor, VS Code and others, add it as a remote MCP server.")}
+        </p>
+      </Group>
+    </>
   );
 }
 
-/**
- * Hyperanchor and Claude side by side: Hyperanchor's icon, Claude's spark, and between them a dashed line while they
- * aren't connected, a solid one with a tick once they are (it draws itself across when the page opens).
- */
-function Bridge({ connected }: { connected: boolean }) {
-  return (
-    <div aria-hidden="true" className="flex items-center">
-      {/* The app's own icon, as on a home screen (white in dark mode too), its ring drawn over it. */}
-      <span className="relative size-12 flex-none overflow-hidden rounded-[13px] bg-white">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/icon-192.png" alt="" width={48} height={48} className="size-12" />
-        <span className="absolute inset-0 rounded-[13px] shadow-[inset_0_0_0_1px_var(--line-2)]" />
-      </span>
-      <span className="relative mx-2 flex h-5 w-[72px] items-center">
-        {connected ? (
-          <>
-            <span className="h-px w-full origin-left animate-[grow-x_var(--duration-data)_var(--ease-out)_both] bg-ink" />
-            <span className="absolute top-1/2 left-1/2 flex size-5 -translate-1/2 animate-[check-pop_var(--duration-base)_var(--ease-out)_both] items-center justify-center rounded-full bg-primary text-on-primary [animation-delay:var(--duration-data)]">
-              <CheckIcon size={9} />
-            </span>
-          </>
-        ) : (
-          <span className="h-px w-full bg-[repeating-linear-gradient(90deg,var(--ink-4)_0_4px,transparent_4px_8px)]" />
-        )}
-      </span>
-      <span className="flex size-12 flex-none items-center justify-center rounded-[13px] bg-surface text-ink shadow-[inset_0_0_0_1px_var(--line-2)]">
-        <SparkIcon size={22} />
-      </span>
-    </div>
-  );
-}
-
-/** One step of connecting: its number in a ring, what to do, and a line on it. */
-function Step({ n, title, hint, last = false }: { n: number; title: string; hint: string; last?: boolean }) {
-  return (
-    <li className={`flex gap-3.5 px-4 py-3 md:px-6 ${last ? "" : "border-b border-line"}`}>
-      <span aria-hidden="true" className="mt-px flex size-6 flex-none items-center justify-center rounded-full text-caption font-semibold text-ink tabular-nums shadow-[inset_0_0_0_1px_var(--line-2)]">
-        {n}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-body font-medium">{title}</span>
-        <span className="mt-0.5 block text-caption text-ink-3">{hint}</span>
-      </span>
-    </li>
-  );
-}
-
-/** A line of text to copy (an address, a command): shown whole, selected on focus, with Copy beside it. */
-function Copyable({ text, label, mono = false }: { text: string; label: string; mono?: boolean }) {
+/** Something to paste elsewhere (an address, a command), on one line with Copy at its end. */
+function CopyRow({ title, text, label, sep = false }: { title: string; text: string; label: string; sep?: boolean }) {
   const [copied, setCopied] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
+  const code = useRef<HTMLElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1600);
     } catch {
       // Where copying isn't allowed, the text is selected, ready to copy by hand.
-      field.current?.select();
+      if (code.current) window.getSelection()?.selectAllChildren(code.current);
     }
   }
   return (
-    <div className="mt-2.5 flex items-center gap-2">
-      <input
-        ref={field}
-        readOnly
-        value={text}
-        aria-label={label}
-        onFocus={(e) => e.currentTarget.select()}
-        className={`h-9 min-w-0 flex-1 rounded-sm bg-surface-2 px-3 text-ink shadow-[inset_0_0_0_1px_var(--line)] outline-none focus-visible:shadow-[inset_0_0_0_1.5px_var(--ink)] ${mono ? "font-mono text-caption" : "text-footnote"}`}
-      />
-      <Button onClick={copy} className="min-w-[88px] flex-none">
+    <div className={`relative flex min-h-[52px] items-center gap-4 py-1.5 md:min-h-12 ${sep ? SEP : ""}`}>
+      <span className="flex-none text-body font-medium text-ink md:w-[104px]">{title}</span>
+      <code ref={code} title={text} className="min-w-0 flex-1 truncate font-mono text-[12.5px] leading-[18px] text-ink-2">
+        {text}
+      </code>
+      <Button size="sm" onClick={copy} aria-label={label} className="flex-none">
         {copied ? tr("Copied") : tr("Copy")}
       </Button>
-    </div>
-  );
-}
-
-/** Deleting the account takes a second, deliberate step; then everything goes and you're signed out. */
-function DeleteAccount() {
-  const [asking, setAsking] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [busy, startDelete] = useTransition();
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (asking) cancel.current?.focus();
-  }, [asking]);
-
-  const erase = () =>
-    startDelete(async () => {
-      setFailed(false);
-      const res = await fetch("/api/account", { method: "DELETE" }).catch(() => null);
-      if (!res?.ok) return setFailed(true);
-      // Nothing of the account stays in this browser either: changes waiting to be sent (tasks, goals), and summaries
-      // kept here.
-      try {
-        const own = ["hyperanchor:outbox:", "hyperanchor:goals-outbox:", "hyperanchor:goals-plan:", "hyperanchor:summary:"];
-        for (const key of Object.keys(localStorage)) if (own.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
-      } catch {}
-      await signOutAction();
-    });
-
-  if (!asking)
-    return (
-      <div className="flex flex-col items-start gap-3.5 px-4 pt-1 pb-5 md:px-6">
-        <p className="max-w-[440px] text-body text-ink-2">
-          {tr("This erases every task and the account itself, for good. Nothing can bring them back, so export your tasks first if you might want them.")}
-        </p>
-        <Button variant="danger-quiet" onClick={() => setAsking(true)}>
-          {tr("Delete account…")}
-        </Button>
-      </div>
-    );
-  return (
-    <div role="group" aria-labelledby="delete-title" className="mx-4 mt-1 mb-5 animate-[fade_var(--duration-fast)_var(--ease-out)_both] rounded-lg bg-red-soft p-4 md:mx-6">
-      <div id="delete-title" className="text-body font-semibold text-red-ink">
-        {tr("Delete your account?")}
-      </div>
-      <p className="mt-1 text-footnote text-ink-2">
-        {tr("Every task is erased right away, here and in the iPhone app, and you’re signed out. This can’t be undone, so export your tasks first if you might want them.")}
-      </p>
-      {failed && (
-        <p role="alert" className="mt-2 text-footnote font-medium text-red-ink">
-          {tr("Couldn’t delete your account. Check your connection and try again.")}
-        </p>
-      )}
-      <div className="mt-3.5 flex justify-end gap-2">
-        <Button ref={cancel} onClick={() => setAsking(false)} disabled={busy}>
-          {tr("Cancel")}
-        </Button>
-        <Button variant="danger" onClick={erase} disabled={busy}>
-          {busy ? tr("Deleting…") : tr("Delete for good")}
-        </Button>
-      </div>
+      <span aria-live="polite" className="sr-only">
+        {copied ? tr("Copied") : ""}
+      </span>
     </div>
   );
 }

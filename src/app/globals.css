@@ -35,6 +35,10 @@
   --primary-hover: #2e2e2e;
   --on-primary: #ffffff;
 
+  --groove: #f2f2f2; /* the track of a two-way choice */
+  --thumb: #ffffff; /* what slides in it */
+  --knob: #ffffff; /* a switch that's off (on, it's elevated) */
+
   --accent: #2563eb; /* today, completion, progress, data */
   --accent-solid: #2563eb; /* accent behind white text: dark enough for 4.5:1 */
   --accent-hover: #1d4ed8;
@@ -177,6 +181,10 @@
   --primary: #ededed; /* primary buttons */
   --primary-hover: #ffffff;
   --on-primary: #141414;
+
+  --groove: #131313; /* the track of a two-way choice */
+  --thumb: #2e2e2e; /* what slides in it */
+  --knob: #e5e5e5; /* a switch that's off (on, it's elevated) */
 
   --accent: #3b82f6; /* today, completion, progress, data */
   --accent-solid: #2563eb; /* accent behind white text: dark enough for 4.5:1 */
@@ -342,6 +350,9 @@
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-on-primary: var(--on-primary);
+  --color-groove: var(--groove);
+  --color-thumb: var(--thumb);
+  --color-knob: var(--knob);
   --color-accent: var(--accent);
   --color-accent-solid: var(--accent-solid);
   --color-accent-hover: var(--accent-hover);
@@ -765,12 +776,6 @@ svg[data-icon] * {
 @keyframes grow-y {
   from {
     transform: scaleY(0);
-  }
-}
-/* A line drawing itself across, from its left end (Claude in Settings, once connected). */
-@keyframes grow-x {
-  from {
-    transform: scaleX(0);
   }
 }
 

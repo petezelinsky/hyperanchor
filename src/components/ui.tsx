@@ -73,6 +73,7 @@ export function SegmentedControl<T extends string>({
   onChange,
   label,
   size = "md",
+  quiet = false,
   className = "",
 }: {
   /** null: none of them (the view switch while Analytics is on screen). */
@@ -82,6 +83,8 @@ export function SegmentedControl<T extends string>({
   onChange: (v: T) => void;
   label: string;
   size?: "md" | "lg";
+  /** Settings' plain choice: a groove with no edge, and the chosen word as heavy as the other. */
+  quiet?: boolean;
   className?: string;
 }) {
   const found = options.findIndex((o) => o.value === value);
@@ -98,12 +101,12 @@ export function SegmentedControl<T extends string>({
           onChange,
         )
       }
-      className={`relative grid rounded-[9px] bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_var(--line)] ${className}`}
+      className={`relative grid rounded-[9px] p-0.5 ${quiet ? "bg-groove" : "bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)]"} ${className}`}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       <span
         aria-hidden="true"
-        className={`absolute inset-y-0.5 left-0.5 rounded-[7px] bg-surface shadow-lift transition-[transform,opacity] duration-(--duration-base) ease-out ${found < 0 ? "opacity-0" : ""}`}
+        className={`absolute inset-y-0.5 left-0.5 rounded-[7px] shadow-lift transition-[transform,opacity] duration-(--duration-base) ease-out ${quiet ? "bg-thumb" : "bg-surface"} ${found < 0 ? "opacity-0" : ""}`}
         style={{ width: `calc((100% - 4px) / ${options.length})`, transform: `translateX(${index * 100}%)` }}
       />
       {options.map((o, i) => {
@@ -120,7 +123,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(o.value)}
             className={`tap relative flex items-center justify-center gap-1.5 rounded-[7px] whitespace-nowrap transition-colors duration-(--duration-fast) ${
               size === "lg" ? "h-8 px-3 text-footnote" : "h-7 px-3 text-footnote"
-            } ${on ? "font-semibold text-ink" : "font-medium text-ink-3 hover:text-ink"}`}
+            } ${on ? `${quiet ? "font-medium" : "font-semibold"} text-ink` : "font-medium text-ink-3 hover:text-ink"}`}
           >
             {o.icon}
             {!o.iconOnly && o.label}
@@ -128,6 +131,30 @@ export function SegmentedControl<T extends string>({
         );
       })}
     </div>
+  );
+}
+
+// ── Switch: on or off, a knob that slides across ─────────────────────────────
+
+/** On or off (WAI-ARIA switch), named by its row's words (`labelledBy`) or by `label`. */
+export function Switch({ on, onChange, label, labelledBy }: { on: boolean; onChange: (on: boolean) => void; label?: string; labelledBy?: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      aria-labelledby={labelledBy}
+      onClick={() => onChange(!on)}
+      className={`tap relative h-6 w-10 flex-none rounded-full transition-colors duration-(--duration-base) ease-out ${on ? "bg-ink" : "bg-ink-4"}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`absolute top-[3px] left-[3px] size-[18px] rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.18)] transition-[translate,background-color] duration-(--duration-base) ease-(--ease-spring) ${
+          on ? "translate-x-4 bg-elevated" : "bg-knob"
+        }`}
+      />
+    </button>
   );
 }
 
@@ -541,6 +568,7 @@ export function Modal({
   onClose,
   top = false,
   sheet = false,
+  fill = false,
   className = "",
   children,
 }: {
@@ -549,6 +577,8 @@ export function Modal({
   top?: boolean;
   /** Phones: at the bottom of the screen, where the thumb is. */
   sheet?: boolean;
+  /** Phones: the whole screen (Settings, Usage); computers: near the top, as with `top`. */
+  fill?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -573,11 +603,13 @@ export function Modal({
   return createPortal(
     <div
       className={`fixed inset-0 z-[110] flex animate-[fade_var(--duration-fast)_var(--ease-out)_both] justify-center bg-[var(--scrim)] ${
-        sheet
-          ? `items-end p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:p-4 ${top ? "md:items-start md:pt-[max(1rem,10vh)]" : "md:items-center"}`
-          : top
-            ? "items-start p-4 pt-[max(1rem,10vh)]"
-            : "items-center p-4"
+        fill
+          ? "items-stretch md:items-start md:px-4 md:pt-[max(1rem,10vh)] md:pb-6"
+          : sheet
+            ? `items-end p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:p-4 ${top ? "md:items-start md:pt-[max(1rem,10vh)]" : "md:items-center"}`
+            : top
+              ? "items-start p-4 pt-[max(1rem,10vh)]"
+              : "items-center p-4"
       }`}
     >
       <div
@@ -587,7 +619,9 @@ export function Modal({
         aria-label={label}
         tabIndex={-1}
         data-floating=""
-        className={`max-h-full w-full animate-pop-in overflow-y-auto overscroll-contain rounded-card bg-elevated shadow-float outline-none ${className}`}
+        className={`max-h-full w-full animate-pop-in overflow-y-auto overscroll-contain bg-elevated shadow-float outline-none ${
+          fill ? "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:rounded-card md:p-0" : "rounded-card"
+        } ${className}`}
       >
         {children}
       </div>

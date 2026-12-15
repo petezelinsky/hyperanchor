@@ -206,6 +206,15 @@ enum Tokens {
     static let primaryHover = ThemeColor(light: RGBA(hex: 0x2E2E2E), dark: RGBA(hex: 0xFFFFFF))
     static let onPrimary = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x141414))
 
+    // MARK: Controls: a two-way choice and a switch
+
+    /// The track of a two-way choice.
+    static let groove = ThemeColor(light: RGBA(hex: 0xF2F2F2), dark: RGBA(hex: 0x131313))
+    /// What slides in it.
+    static let thumb = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x2E2E2E))
+    /// A switch that's off (on, it's elevated).
+    static let knob = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0xE5E5E5))
+
     // MARK: Accent
 
     static let onAccent = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0xFFFFFF))

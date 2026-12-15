@@ -40,6 +40,10 @@ alter table users enable row level security;
 -- (src/lib/allowance.ts). The column stays so older deployments keep working.
 alter table users add column if not exists ai_daily_tokens integer;
 
+-- The name the person gave themselves in Settings → Account, shown instead of the one from Google or Apple (which
+-- keeps being refreshed in name). Null until they change it.
+alter table users add column if not exists chosen_name text;
+
 -- Turning text into tasks (voice): how many requests each person made on a day (UTC), and how much text. The daily
 -- allowance is counted here; the words themselves are never stored.
 create table if not exists ai_usage (
