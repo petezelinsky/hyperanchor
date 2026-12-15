@@ -483,6 +483,30 @@ svg[data-icon] * {
   -webkit-hyphenate-limit-after: 4;
 }
 
+/* Order is made by hand: under the pointer an open task shows a grip in the margin, to carry it by (drag.tsx lifts it
+   from anywhere on its card; the grip shows that it can be). Only with a mouse on a wide screen, where the margin is. */
+@utility grip {
+  @media (pointer: fine) and (width >= 48rem) {
+    &::before {
+      content: "";
+      position: absolute;
+      top: 15px;
+      left: -22px;
+      width: 22px;
+      height: 18px;
+      box-sizing: border-box;
+      padding: 0 8px 0 3px;
+      background: radial-gradient(circle at 50% 50%, var(--ink-3) 0 1.05px, transparent 1.4px) 0 0 / 5.5px 6px content-box content-box;
+      opacity: 0;
+      cursor: grab;
+      transition: opacity var(--duration-fast) ease;
+    }
+    &:hover::before {
+      opacity: 0.7;
+    }
+  }
+}
+
 /* While a task is dragged, the rows it passes over don't light up as if they were the target. */
 :root[data-dragging] [data-task-row][aria-selected="false"]:hover {
   background-color: transparent;

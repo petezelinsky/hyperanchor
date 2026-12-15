@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
-import { badRequest, currentUserId, notFound, unauthorized, TASK_COLUMNS } from "@/lib/api";
-import { isUuid, parsePatch, taskColumns } from "@/lib/validate";
-import type { Task } from "@/lib/types";
+import { badRequest, currentUserId, notFound, unauthorized } from "@/lib/api";
+import { updateTask } from "@/lib/taskUpdate";
+import { isUuid, parsePatch } from "@/lib/validate";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -14,26 +14,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
   const parsed = parsePatch(await req.json().catch(() => null));
   if ("error" in parsed) return badRequest(parsed.error);
-  const columns = taskColumns(parsed.patch);
-  const keys = Object.keys(columns);
-  if (!keys.length) return badRequest("Nothing to update");
+  if (!Object.keys(parsed.patch).length) return badRequest("Nothing to update");
 
   // Claude's guess never takes the place of a size the person picked: the task stays as it is. Unless the guess is being
   // put back (`restore`, an Undo of that pick).
-  const guess = parsed.patch.sizeBy === "ai" && !parsed.restore;
-  if (guess) {
-    // The rest of the change goes through either way; only the size waits on who gave it.
-    const rest = keys.filter((k) => k !== "size" && k !== "size_by");
-    if (rest.length) await sql`update tasks set ${sql(columns, rest)}, updated_at = now() where id = ${id} and user_id = ${userId}`;
-  }
-  const [task] = await sql<Task[]>`
-    update tasks set ${sql(columns, keys)}, updated_at = now()
-    where id = ${id} and user_id = ${userId} ${guess ? sql`and size_by is distinct from 'me'` : sql``}
-    returning ${sql.unsafe(TASK_COLUMNS)}`;
-  if (!task && guess) {
-    const [kept] = await sql<Task[]>`select ${sql.unsafe(TASK_COLUMNS)} from tasks where id = ${id} and user_id = ${userId}`;
-    if (kept) return NextResponse.json({ task: kept });
-  }
+  const task = await updateTask(userId, id, parsed.patch, { guess: parsed.patch.sizeBy === "ai" && !parsed.restore });
   if (!task) return notFound();
   return NextResponse.json({ task });
 }

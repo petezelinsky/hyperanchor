@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addDays, dayName, formatShort, parseYmd, startOfWeek, ymd } from "@/lib/dates";
 import { DEFAULT_SORT, type Sort } from "@/lib/tasks";
+import { PARTS_MAX } from "@/lib/parts";
 import type { Goal, Task } from "@/lib/types";
 import { m, tr } from "@/lib/i18n";
 import { ChevronRight, PlusIcon } from "../icons";
@@ -26,6 +27,19 @@ export function taskMenu(task: Task, todayKey: string, actions: TableActions, go
   return [
     { label: task.done ? tr("Mark as open") : tr("Mark as done"), shortcut: tr("Space"), onSelect: () => actions.toggle(task) },
     { label: tr("Edit"), shortcut: "↩", onSelect: () => actions.startEdit(task.id, "title") },
+    // By hand any open task can be split: the line for its first part (or the next one) opens inside it.
+    ...(task.done
+      ? []
+      : [
+          {
+            label: task.parts?.length ? tr("Add a part") : tr("Split into parts"),
+            disabled: (task.parts?.length ?? 0) >= PARTS_MAX,
+            onSelect: () => {
+              actions.select(task.id);
+              actions.writePart(task.id);
+            },
+          },
+        ]),
     { separator: true },
     { label: tr("Move to today"), disabled: task.date === todayKey, onSelect: () => actions.move(task, todayKey) },
     { label: tr("Move to tomorrow"), disabled: task.date === tomorrow, onSelect: () => actions.move(task, tomorrow) },
@@ -221,6 +235,7 @@ export function TaskTable({
       selected={state.selectedId === t.id}
       active={menu?.task.id === t.id}
       editingField={state.editing?.id === t.id ? state.editing.field : null}
+      writing={state.writingPart === t.id}
       tomorrow={tomorrow}
       goal={t.goalId ? goalTitles.get(t.goalId) : undefined}
       actions={actions}

@@ -1,4 +1,6 @@
+import { OFFER_MAX, OFFER_MIN, PART_SIZE_MAX, PART_TITLE_MAX, PARTS_MAX } from "./parts";
 import { isSize } from "./sizes";
+import type { Part, SplitPart } from "./types";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,7 +48,56 @@ export type TaskPatch = {
   /** 0 to 5 (XS to XXL) or null, always with who said so (null with it). */
   size?: number | null;
   sizeBy?: "me" | "ai" | null;
+  /** The whole list of the task's parts (null: none). Whether the task is done follows them (parts.ts). */
+  parts?: Part[] | null;
+  /** Claude's offer: null waves it away for good; a list puts it back (Undo). */
+  split?: SplitPart[] | null;
 };
+
+/** A part's words: one line, at most PART_TITLE_MAX characters; null when there are none or too many. */
+function partTitle(v: unknown) {
+  if (typeof v !== "string") return null;
+  const title = plain(v).replace(/\s+/g, " ").trim();
+  return title && title.length <= PART_TITLE_MAX ? title : null;
+}
+
+const PART_ID_RE = /^[\w-]{1,32}$/;
+
+/**
+ * A task's parts: each with an id of its own, its words, a size (0 to 5, or none) and its box; a part never has parts of
+ * its own. An empty list is no parts (null). Undefined when the list isn't one.
+ */
+export function parseParts(v: unknown): Part[] | null | undefined {
+  if (v === null) return null;
+  if (!Array.isArray(v) || v.length > PARTS_MAX) return undefined;
+  const ids = new Set<string>();
+  const parts: Part[] = [];
+  for (const item of v) {
+    if (!item || typeof item !== "object" || "parts" in item) return undefined;
+    const { id, title, size = null, done } = item as Record<string, unknown>;
+    const words = partTitle(title);
+    if (typeof id !== "string" || !PART_ID_RE.test(id) || ids.has(id) || !words || (size !== null && !isSize(size)) || typeof done !== "boolean")
+      return undefined;
+    ids.add(id);
+    parts.push({ id, title: words, size: size as number | null, done });
+  }
+  return parts.length ? parts : null;
+}
+
+/** Claude's offer: 3 to 5 parts, each with its words and a size, L at most; null for none. Undefined when it isn't one. */
+export function parseSplit(v: unknown): SplitPart[] | null | undefined {
+  if (v === null) return null;
+  if (!Array.isArray(v) || v.length < OFFER_MIN || v.length > OFFER_MAX) return undefined;
+  const split: SplitPart[] = [];
+  for (const item of v) {
+    if (!item || typeof item !== "object") return undefined;
+    const { title, size } = item as Record<string, unknown>;
+    const words = partTitle(title);
+    if (!words || !isSize(size) || size > PART_SIZE_MAX) return undefined;
+    split.push({ title: words, size });
+  }
+  return split;
+}
 
 /** Validates the editable task fields. Returns an error message or the cleaned patch. */
 export function parsePatch(body: unknown): { patch: TaskPatch; restore: boolean } | { error: string } {
@@ -92,13 +143,26 @@ export function parsePatch(body: unknown): { patch: TaskPatch; restore: boolean 
   } else if (b.sizeBy != null) {
     return { error: "Invalid size" };
   }
+  if ("parts" in b) {
+    const parts = parseParts(b.parts);
+    if (parts === undefined) return { error: "Invalid parts" };
+    patch.parts = parts;
+  }
+  if ("split" in b) {
+    const split = parseSplit(b.split);
+    if (split === undefined) return { error: "Invalid split" };
+    patch.split = split;
+  }
   // `restore: true` with Claude's guess: the guess is being put back (Undo of the person's pick), so it may replace it.
   return { patch, restore: b.restore === true && patch.sizeBy === "ai" };
 }
 
-/** A task's fields as the table names them (`goalId` is the column `goal_id`, `sizeBy` is `size_by`). */
+/**
+ * A task's plain fields as the table names them (`goalId` is the column `goal_id`, `sizeBy` is `size_by`). The parts and
+ * the offer are JSON, which the server writes itself (taskUpdate.ts).
+ */
 export function taskColumns(patch: TaskPatch): Record<string, string | number | boolean | null | undefined> {
-  const { goalId, sizeBy, ...rest } = patch;
+  const { goalId, sizeBy, parts: _parts, split: _split, ...rest } = patch;
   return {
     ...rest,
     ...(goalId === undefined ? {} : { goal_id: goalId }),

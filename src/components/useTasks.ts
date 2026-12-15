@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Task } from "@/lib/types";
+import type { SplitPart, Task } from "@/lib/types";
 import { tr } from "@/lib/i18n";
 
-type Fields = Pick<Task, "title" | "description" | "date" | "done" | "position" | "goalId" | "size" | "sizeBy">;
+type Fields = Pick<Task, "title" | "description" | "date" | "done" | "position" | "goalId" | "size" | "sizeBy" | "parts" | "split">;
 export type Notify = (message: string, action?: { label: string; run: () => void }) => void;
 
 /**
@@ -408,17 +408,18 @@ export function useTasks(account: string, notify: Notify) {
       },
 
       /**
-       * Sizes Claude guessed on the server (it saved them there): shown here at once, for the tasks that still have none.
-       * Nothing is sent back, the server has them.
+       * Sizes Claude guessed on the server (it saved them there): shown here at once, for the tasks that still have none,
+       * with the parts it offers for a big task that is open and in one piece. Nothing is sent back, the server has them.
        */
-      sized: (sizes: Record<string, number>) =>
+      sized: (sizes: Record<string, number>, splits: Record<string, SplitPart[]>) =>
         setTasks((prev) => {
           let next: Record<string, Task> | null = null;
           for (const [id, size] of Object.entries(sizes)) {
             const t = prev[id];
             if (!t || (t.size !== null && t.size !== undefined)) continue;
             next ??= { ...prev };
-            next[id] = { ...t, size, sizeBy: "ai" };
+            const split = splits[id] && !t.done && !t.parts?.length && !t.split ? { split: splits[id] } : {};
+            next[id] = { ...t, size, sizeBy: "ai", ...split };
           }
           return next ?? prev;
         }),

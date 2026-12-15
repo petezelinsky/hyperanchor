@@ -91,6 +91,7 @@ export function WeekBoard({ sections, state, actions }: { sections: Section[]; s
       selected={state.selectedId === t.id}
       active={menu?.task.id === t.id}
       editingField={state.editing?.id === t.id ? state.editing.field : null}
+      writing={state.writingPart === t.id}
       tomorrow={tomorrow}
       actions={actions}
       onMenu={openMenu}
