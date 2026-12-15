@@ -41,12 +41,8 @@ export function SortButton({ sort, onSort }: { sort: Sort; onSort: (s: Sort) => 
           align="end"
           label={tr("Task order")}
           className="min-w-[232px]"
-          entries={[
-            { heading: tr("Task order") },
-            ...SORTS.map((o) => ({ label: tr(o.label), checked: o === current, onSelect: () => onSort(o.sort) })),
-            { separator: true },
-            { heading: mine ? tr("Drag tasks to arrange them.") : tr("Dragging is off while tasks are sorted.") },
-          ]}
+          entries={[{ heading: tr("Task order") }, ...SORTS.map((o) => ({ label: tr(o.label), checked: o === current, onSelect: () => onSort(o.sort) }))]}
+          note={mine ? tr("Drag tasks to arrange them.") : tr("Dragging is off while tasks are sorted.")}
           onClose={() => setMenu(null)}
         />
       )}

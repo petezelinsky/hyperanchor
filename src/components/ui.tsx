@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { tr } from "@/lib/i18n";
 import { exitCopy, motion as motionTokens, reducedMotion as reduced } from "./motion";
@@ -472,8 +472,53 @@ export type MenuEntry =
   /** `checked` makes the item one of a set of choices (a tick marks the current one). */
   | { label: string; onSelect: () => void; destructive?: boolean; disabled?: boolean; shortcut?: string; hint?: string; icon?: React.ReactNode; checked?: boolean }
   | { separator: true }
+  /** Names the items under it, up to the next separator: a screen reader meets them as a group of that name. */
   | { heading: string };
 
+type MenuItem = Extract<MenuEntry, { onSelect: () => void }>;
+/** An item and its place among the entries. */
+type ItemAt = { at: number; item: MenuItem };
+/** What a menu holds, in order: items, separators, and groups (a heading and the items under it). */
+type MenuPart = ItemAt | { at: number; separator: true } | { at: number; heading: string; items: ItemAt[] };
+
+function menuParts(entries: MenuEntry[]): MenuPart[] {
+  const parts: MenuPart[] = [];
+  let group: ItemAt[] | null = null;
+  for (const [at, e] of entries.entries()) {
+    if ("heading" in e) {
+      group = [];
+      parts.push({ at, heading: e.heading, items: group });
+    } else if ("separator" in e) {
+      group = null;
+      parts.push({ at, separator: true });
+    } else if (group) group.push({ at, item: e });
+    else parts.push({ at, item: e });
+  }
+  return parts;
+}
+
+/** The items the keys go through: the ones that can be picked, in order. */
+const menuItems = (menu: HTMLElement | null) => [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
+
+/**
+ * Gives an item the focus (and with it the light); a long menu scrolls a line at a time to keep it in view. Says whether
+ * it scrolled.
+ */
+function reach(menu: HTMLElement | null, item: HTMLElement | undefined) {
+  const top = menu?.scrollTop;
+  item?.focus({ preventScroll: true });
+  item?.scrollIntoView({ block: "nearest" });
+  return menu?.scrollTop !== top;
+}
+
+/**
+ * A menu of actions or choices (the WAI-ARIA menu pattern). The focus moves with the light, so a screen reader names the
+ * item the keys are on: ↑ ↓ go round the items that can be picked, Home and End go to the first and the last, Enter or
+ * Space picks one. Escape closes the menu and gives the focus back to the button that opened it; Tab closes it and moves
+ * on from that button. Opened from the keyboard it starts on its first item; opened with a pointer, on itself, with
+ * nothing lit. An item under the pointer is lit and takes the focus, so the keys go on from there. The menu holds only
+ * its items, groups and separators: a heading names the group under it, and `note` is read as the menu's description.
+ */
 export function Menu({
   anchor,
   entries,
@@ -481,7 +526,7 @@ export function Menu({
   align = "start",
   label = tr("Menu"),
   trigger,
-  header,
+  note,
   className = "min-w-[220px]",
 }: {
   anchor: Anchor;
@@ -490,95 +535,138 @@ export function Menu({
   align?: "start" | "end";
   label?: string;
   trigger?: HTMLElement | null;
-  /** Shown above the items (who is signed in, in the account menu). */
-  header?: React.ReactNode;
+  /** A quiet line under the items, set apart, about the menu as a whole (how the order it sets works, say). */
+  note?: string;
   className?: string;
 }) {
   const { ref, style, ready } = useFloating(anchor, align);
   const [active, setActive] = useState(-1);
+  // The keys lead until the pointer really moves. A menu the keyboard opens, or the keys scroll, can come or slide under
+  // a pointer resting there, and the browser then reports the pointer as coming onto that row: that mustn't take the
+  // light from the keys.
+  const keysLead = useRef(false);
+  const id = useId();
   useDismiss(ref, onClose, true, trigger);
   useLeaveGently(ref);
-  const items = entries.map((e, i) => ({ e, i })).filter(({ e }) => "onSelect" in e && !e.disabled);
 
-  // Take focus once visible, so the arrow keys and Enter work right away; on close, hand it back to the
-  // button that opened the menu unless something else (an editor, a dialog) has taken it.
+  // Take the focus once visible, so the keys work right away: the first item when the keyboard opened the menu (its
+  // button has the keyboard's ring and no pointer on it), else the menu itself. On close, hand it back to that button
+  // unless something else (an editor, a dialog) has taken it.
   useEffect(() => {
     if (!ready) return;
-    ref.current?.focus();
+    const first = trigger?.matches(":focus-visible:not(:hover)") ? menuItems(ref.current)[0] : undefined;
+    if (first) {
+      reach(ref.current, first);
+      keysLead.current = true;
+    } else ref.current?.focus();
     return () => {
       if (trigger?.isConnected && document.activeElement === document.body) trigger.focus({ preventScroll: true });
     };
   }, [ready, ref, trigger]);
 
-  const run = (e: MenuEntry) => {
-    if (!("onSelect" in e) || e.disabled) return;
-    onClose();
-    e.onSelect();
-  };
-
   const onKeyDown = (ev: React.KeyboardEvent) => {
-    const at = items.findIndex(({ i }) => i === active);
-    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    if (ev.key === "Tab") return onClose();
+    const list = menuItems(ref.current);
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    const down = (at + 1) % list.length;
+    const up = at < 0 ? list.length - 1 : (at - 1 + list.length) % list.length;
+    const to = { ArrowDown: down, ArrowUp: up, Home: 0, End: list.length - 1 }[ev.key];
+    if (to !== undefined) {
       ev.preventDefault();
-      const next = ev.key === "ArrowDown" ? (at + 1) % items.length : (at - 1 + items.length) % items.length;
-      setActive(items[next]?.i ?? -1);
+      if (reach(ref.current, list[to])) keysLead.current = true;
     } else if (ev.key === "Enter" || ev.key === " ") {
-      ev.preventDefault();
-      if (active >= 0) run(entries[active]);
-    } else if (ev.key === "Tab") {
-      onClose();
-    }
+      // The focused item answers them itself (a button: one click). With nothing lit there's nothing to pick.
+      if (at < 0) ev.preventDefault();
+    } else return;
+    // While the menu is open its keys are its own: the page under it doesn't act on them too.
+    ev.stopPropagation();
   };
 
+  const item = ({ at, item: e }: ItemAt) => {
+    const on = at === active;
+    return (
+      <button
+        key={at}
+        type="button"
+        role={e.checked === undefined ? "menuitem" : "menuitemradio"}
+        aria-checked={e.checked}
+        disabled={e.disabled}
+        tabIndex={-1}
+        onFocus={() => setActive(at)}
+        onMouseEnter={(ev) => {
+          if (!keysLead.current) ev.currentTarget.focus({ preventScroll: true });
+        }}
+        onMouseLeave={() => {
+          if (keysLead.current) return;
+          setActive(-1);
+          ref.current?.focus({ preventScroll: true });
+        }}
+        onClick={() => {
+          onClose();
+          e.onSelect();
+        }}
+        className={`flex h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-left whitespace-nowrap outline-none disabled:opacity-35 pointer-coarse:h-11 ${
+          e.destructive ? `text-red-ink ${on ? "bg-red-soft" : ""}` : `text-ink ${on ? "bg-surface-3" : ""}`
+        }`}
+      >
+        {e.icon && <span className={e.destructive ? "text-red-ink" : "text-ink-3"}>{e.icon}</span>}
+        <span className="flex-1">{e.label}</span>
+        {e.checked ? (
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="ml-6 text-ink-2">
+            <path d="M2.5 6.2 4.9 8.6 9.5 3.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        ) : e.hint ? (
+          <span className="pl-6 text-caption text-ink-3">{e.hint}</span>
+        ) : (
+          e.shortcut && <span className="pl-6 text-caption text-ink-3 pointer-coarse:hidden">{e.shortcut}</span>
+        )}
+      </button>
+    );
+  };
+
+  // Headings and the note stay on screen but out of the menu's own content: each is read as the name of its group or as
+  // the menu's description.
+  const quiet = "px-2.5 pt-1.5 pb-1 text-caption font-medium text-ink-3";
   return createPortal(
     <div
       ref={ref}
       role="menu"
       aria-label={label}
+      aria-describedby={note ? `${id}-note` : undefined}
       tabIndex={-1}
       data-floating=""
       onKeyDown={onKeyDown}
+      onMouseMove={(ev) => {
+        // The pointer really moved: the light is its again, on the row under it.
+        if (!keysLead.current || !(ev.movementX || ev.movementY)) return;
+        keysLead.current = false;
+        (ev.target as Element).closest<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+      }}
       style={style}
-      className={`fixed z-[140] animate-pop-in rounded-lg bg-elevated p-1 text-footnote shadow-float outline-none ${className}`}
+      className={`fixed z-[140] animate-pop-in scroll-py-1 rounded-lg bg-elevated p-1 text-footnote shadow-float outline-none ${className}`}
     >
-      {header}
-      {entries.map((e, i) => {
-        if ("separator" in e) return <div key={i} role="separator" className="mx-2 my-1 h-px bg-line" />;
-        if ("heading" in e)
-          return (
-            <div key={i} className="px-2.5 pt-1.5 pb-1 text-caption font-medium text-ink-3">
-              {e.heading}
+      {menuParts(entries).map((p) =>
+        "item" in p ? (
+          item(p)
+        ) : "separator" in p ? (
+          <div key={p.at} role="separator" className="mx-2 my-1 h-px bg-line" />
+        ) : (
+          <div key={p.at} role="group" aria-labelledby={`${id}-${p.at}`}>
+            <div id={`${id}-${p.at}`} aria-hidden="true" className={quiet}>
+              {p.heading}
             </div>
-          );
-        const on = i === active;
-        return (
-          <button
-            key={i}
-            type="button"
-            role={e.checked === undefined ? "menuitem" : "menuitemradio"}
-            aria-checked={e.checked}
-            disabled={e.disabled}
-            onMouseEnter={() => setActive(i)}
-            onMouseLeave={() => setActive(-1)}
-            onClick={() => run(e)}
-            className={`flex h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-left whitespace-nowrap disabled:opacity-35 pointer-coarse:h-11 ${
-              e.destructive ? `text-red-ink ${on ? "bg-red-soft" : ""}` : `text-ink ${on ? "bg-surface-3" : ""}`
-            }`}
-          >
-            {e.icon && <span className={e.destructive ? "text-red-ink" : "text-ink-3"}>{e.icon}</span>}
-            <span className="flex-1">{e.label}</span>
-            {e.checked ? (
-              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="ml-6 text-ink-2">
-                <path d="M2.5 6.2 4.9 8.6 9.5 3.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            ) : e.hint ? (
-              <span className="pl-6 text-caption text-ink-3">{e.hint}</span>
-            ) : (
-              e.shortcut && <span className="pl-6 text-caption text-ink-3 pointer-coarse:hidden">{e.shortcut}</span>
-            )}
-          </button>
-        );
-      })}
+            {p.items.map(item)}
+          </div>
+        ),
+      )}
+      {note && (
+        <>
+          <div aria-hidden="true" className="mx-2 my-1 h-px bg-line" />
+          <p id={`${id}-note`} aria-hidden="true" className={quiet}>
+            {note}
+          </p>
+        </>
+      )}
     </div>,
     document.body,
   );
