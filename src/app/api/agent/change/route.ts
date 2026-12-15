@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { langOf, lines, oneLine, started, TEXT_MAX, WORDS_MAX } from "@/lib/agent";
+import { changeable, langOf, lines, oneLine, TEXT_MAX, WORDS_MAX } from "@/lib/agent";
 import { changeItem, editItem, itemOf, settingsOf, taskOf } from "@/lib/agentStore";
-import { agentConfigured, changeMade, changePrompt, taskEstimate } from "@/lib/agentWork";
+import { agentConfigured, changeEstimate, changeMade, withNeed } from "@/lib/agentWork";
 import { badRequest, currentUserId, isJson, notFound, unauthorized } from "@/lib/api";
 import { reserve, settle, type Spend } from "@/lib/budget";
 import { AiError, statusOf } from "@/lib/claude";
@@ -36,15 +36,15 @@ export async function POST(req: NextRequest) {
   let item = await itemOf(userId, taskId);
   const task = await taskOf(userId, taskId);
   if (!item || !task) return notFound();
-  // Parts already taken are the task's own, changed in Tasks.
-  if (!started(item.kind) || (item.kind === "parts" && task.inParts)) return failure("unchangeable", 409, { item });
+  const settings = await settingsOf(userId);
+  const person = { today: task.date, name: settings.name, notes: settings.notes };
+  if (!changeable(item.kind, task.inParts)) return failure("unchangeable", 409, { item: withNeed(item, task, person) });
   if (text !== undefined && item.kind === "letter" && text !== item.body.text) item = (await editItem(userId, taskId, { body: { ...item.body, text } })) ?? item;
   if (!agentConfigured()) return failure("not_configured", 503);
 
-  const settings = await settingsOf(userId);
-  const ctx = { today: task.date, name: settings.name, notes: settings.notes, lang: langOf(body.lang) };
+  const ctx = { ...person, lang: langOf(body.lang) };
   const asked = item.question && item.answer ? { question: item.question, answer: item.answer } : null;
-  const hold = await reserve(userId, taskEstimate(changePrompt(task, ctx, item, asked, words)));
+  const hold = await reserve(userId, changeEstimate(task, ctx, item, asked, words));
   if (!hold) return failure("limit", 429);
   const cost: { spend: Spend | null } = { spend: null };
   try {
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
     const left = Math.max(0, hold.left - tokens);
     if ("same" in changed) return NextResponse.json({ same: true, tokens, left });
     if ("web" in changed) return NextResponse.json({ web: changed.web, tokens, left });
-    return NextResponse.json({ item: (await changeItem(userId, taskId, changed.made.body)) ?? item, tokens, left });
+    return NextResponse.json({ item: withNeed((await changeItem(userId, taskId, changed.made.body)) ?? item, task, person), tokens, left });
   } catch (e) {
     if (!(e instanceof AiError)) throw e;
     return failure(e.kind, statusOf(e.kind));

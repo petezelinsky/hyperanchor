@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { parseItemChange } from "@/lib/agent";
-import { editItem, itemOf, stepItem } from "@/lib/agentStore";
+import { editItem, itemOf, settingsOf, stepItem, taskOf } from "@/lib/agentStore";
+import { withNeed } from "@/lib/agentWork";
 import { badRequest, currentUserId, isJson, notFound, unauthorized } from "@/lib/api";
 import { isUuid } from "@/lib/validate";
 
@@ -23,21 +24,24 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const { text, ticks, step, opened } = parsed.change;
 
   const was = await itemOf(userId, taskId);
-  if (!was) return notFound();
+  const task = await taskOf(userId, taskId);
+  if (!was || !task) return notFound();
+  const settings = await settingsOf(userId);
+  const person = { today: task.date, name: settings.name, notes: settings.notes };
   const fits =
     (text === undefined || was.kind === "letter" || was.kind === "web") &&
     (ticks === undefined || was.kind === "questions") &&
     (opened === undefined || was.kind === "web");
-  if (!fits) return NextResponse.json({ error: "Doesn't fit", item: was }, { status: 409 });
+  if (!fits) return NextResponse.json({ error: "Doesn't fit", item: withNeed(was, task, person) }, { status: 409 });
 
   let item = was;
   if (step) {
     const stepped = await stepItem(userId, taskId, step);
-    if (!stepped) return NextResponse.json({ error: "Nothing to bring back", item: was }, { status: 409 });
+    if (!stepped) return NextResponse.json({ error: "Nothing to bring back", item: withNeed(was, task, person) }, { status: 409 });
     item = stepped;
   }
   if (text !== undefined || ticks || opened) {
     item = (await editItem(userId, taskId, { ...(text === undefined ? {} : { body: { ...item.body, text } }), ticks, opened })) ?? item;
   }
-  return NextResponse.json({ item });
+  return NextResponse.json({ item: withNeed(item, task, person) });
 }

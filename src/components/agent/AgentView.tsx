@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { MORNING_TOKENS } from "@/lib/agent";
+import { MORNING_ABOUT } from "@/lib/agent";
 import { num, tr, trn } from "@/lib/i18n";
 import { sameTitle } from "@/lib/sizes";
 import type { AgentItem, Task } from "@/lib/types";
@@ -141,7 +141,8 @@ export function AgentView({
     if (item) show(item);
   };
 
-  const spentMorning = page.left < MORNING_TOKENS;
+  // The morning is offered while today's tokens cover one more of its tasks (it goes through as many as they cover).
+  const spentMorning = page.left < page.need.morning;
   let status: React.ReactNode;
   if (running) {
     // Its own morning counts the tasks it took; one under way elsewhere, those it has seen and those still waiting.
@@ -174,10 +175,12 @@ export function AgentView({
       </>
     );
   } else if (run) {
+    // Stopped where the tokens ran out, and they have started over since: nothing to say but Go on.
+    const why = spentMorning ? spentText(page.left) : agent.stopped === "limit" ? null : troubleText(agent.stopped ?? "failed", page.left);
     status = (
       <>
         <h2>{tr("The agent stopped half way")}</h2>
-        <p className="ag-st-sub">{spentMorning ? spentText(page.left) : troubleText(agent.stopped ?? "failed", page.left)}</p>
+        {why && <p className="ag-st-sub">{why}</p>}
         <div className="ag-st-go">
           <Button variant="primary" className={GO} disabled={spentMorning} onClick={() => void agent.run()}>
             {tr("Go on")}
@@ -202,8 +205,8 @@ export function AgentView({
             {spentMorning
               ? spentText(page.left)
               : page.auto
-                ? tr("A morning takes about {n} of your {limit} tokens.", { n: num(MORNING_TOKENS), limit: num(page.limit) })
-                : tr("Today, then every morning. A morning takes about {n} of your {limit} tokens.", { n: num(MORNING_TOKENS), limit: num(page.limit) })}
+                ? tr("A morning takes about {n} of your {limit} tokens.", { n: num(MORNING_ABOUT), limit: num(page.limit) })
+                : tr("Today, then every morning. A morning takes about {n} of your {limit} tokens.", { n: num(MORNING_ABOUT), limit: num(page.limit) })}
           </p>
         </div>
       </>
@@ -228,7 +231,7 @@ export function AgentView({
                 reading={t.id === reading || giving.has(t.id)}
                 running={running}
                 busy={agent.busy[t.id]}
-                spent={agent.spent}
+                left={page.left}
                 open={isOpen(t)}
                 onToggle={() => toggle(t)}
                 onAnswer={answer}

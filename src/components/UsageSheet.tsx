@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { MORNING_TOKENS, NEED_TOKENS } from "@/lib/agent";
+import { MORNING_ABOUT, REQUEST_ABOUT } from "@/lib/agent";
 import { allowanceResets, DAILY_TOKENS } from "@/lib/allowance";
 import { formatShort, formatTime, parseYmd } from "@/lib/dates";
 import type { Usage } from "@/lib/types";
@@ -220,8 +220,8 @@ function LastDays({ days, limit }: { days: UsageDay[] | null; limit: number }) {
             sorting: num(2000),
             summary: num(3000),
             steps: num(1000),
-            morning: num(MORNING_TOKENS),
-            change: num(NEED_TOKENS),
+            morning: num(MORNING_ABOUT),
+            change: num(REQUEST_ABOUT),
           },
         )}
       </p>

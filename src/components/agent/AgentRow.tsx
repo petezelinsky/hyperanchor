@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ANSWER_MAX, CALL_MAX, claudeLink, TEXT_MAX, WORDS_MAX } from "@/lib/agent";
+import { ANSWER_MAX, CALL_MAX, changeable, claudeLink, TEXT_MAX, WORDS_MAX } from "@/lib/agent";
 import { m, tr, trn } from "@/lib/i18n";
 import { partsFrom, progressOf, tally } from "@/lib/parts";
 import type { AgentItem, Task } from "@/lib/types";
@@ -23,14 +23,14 @@ import type { Agent, Busy } from "./useAgent";
 
 type Label = { text: string; tone?: "quiet" | "you"; working?: boolean };
 
-/** What the agent has for the task, in a word or two at the end of its row. */
-function labelOf(task: Task, item: AgentItem | null, busy: Busy | undefined, reading: boolean, spent: boolean): Label | null {
+/** What the agent has for the task, in a word or two at the end of its row (`short`: too few tokens to ask more of it). */
+function labelOf(task: Task, item: AgentItem | null, busy: Busy | undefined, reading: boolean, short: boolean): Label | null {
   if (busy) return { text: busy === "answer" ? tr("Preparing…") : tr("Changing…"), tone: "quiet", working: true };
   if (!item) return reading ? { text: tr("Reading…"), tone: "quiet", working: true } : null;
   switch (item.kind) {
     case "ask":
       // An answer kept for when there are tokens again.
-      return item.answer && spent ? { text: tr("Waiting for tokens"), tone: "quiet" } : { text: tr("Needs your answer"), tone: "you" };
+      return item.answer && short ? { text: tr("Waiting for tokens"), tone: "quiet" } : { text: tr("Needs your answer"), tone: "you" };
     case "letter":
       return { text: tr("Draft ready") };
     case "parts": {
@@ -85,7 +85,7 @@ export function AgentRow({
   reading,
   running,
   busy,
-  spent,
+  left,
   open,
   onToggle,
   onAnswer,
@@ -98,15 +98,16 @@ export function AgentRow({
   reading: boolean;
   running: boolean;
   busy?: Busy;
-  /** Too few tokens left today for one more request. */
-  spent: boolean;
+  /** Today's tokens left: what the agent can still be asked about this task (each item says what it needs). */
+  left: number;
   open: boolean;
   onToggle: () => void;
   onAnswer: (taskId: string, words: string) => void;
   agent: Agent;
   actions: TableActions;
 }) {
-  const label = labelOf(task, item, busy, reading, spent);
+  const short = !!item && item.need > left;
+  const label = labelOf(task, item, busy, reading, short);
   // The word at the end of the row settles out of a blur when it changes (not when the page opens).
   const [said, setSaid] = useState(label?.text);
   const [live, setLive] = useState(false);
@@ -150,7 +151,7 @@ export function AgentRow({
         <div className="ag-fold">
           <div id={body} className="ag-fold-in">
             <div className="ag-body">
-              <Made task={task} item={item} busy={busy} spent={spent} agent={agent} actions={actions} onAnswer={onAnswer} />
+              <Made task={task} item={item} busy={busy} short={short} agent={agent} actions={actions} onAnswer={onAnswer} />
             </div>
           </div>
         </div>
@@ -270,7 +271,7 @@ function Made({
   task,
   item,
   busy,
-  spent,
+  short,
   agent,
   actions,
   onAnswer,
@@ -278,7 +279,8 @@ function Made({
   task: Task;
   item: AgentItem;
   busy?: Busy;
-  spent: boolean;
+  /** Too few tokens left today for one more request about it: an answer is kept for later, and nothing can be changed. */
+  short: boolean;
   agent: Agent;
   actions: TableActions;
   onAnswer: (taskId: string, words: string) => void;
@@ -373,7 +375,7 @@ function Made({
   const answerWords = answer.replace(/\s+/g, " ").trim();
 
   const off = !!busy;
-  const canChange = !spent && !off && (item.kind === "letter" || item.kind === "questions" || (item.kind === "parts" && !split));
+  const canChange = !short && !off && changeable(item.kind, split);
   const more = (
     <>
       {canChange && (
@@ -465,8 +467,8 @@ function Made({
             dir="auto"
           />
           {/* Out of tokens, the answer is kept: the agent picks it up once they start over. */}
-          <Button type="submit" variant="primary" size="sm" className="px-[13px]" disabled={off || !answerWords || (spent && answerWords === item.answer)}>
-            {spent ? tr("Save") : tr("Answer")}
+          <Button type="submit" variant="primary" size="sm" className="px-[13px]" disabled={off || !answerWords || (short && answerWords === item.answer)}>
+            {short ? tr("Save") : tr("Answer")}
           </Button>
         </form>
       </>

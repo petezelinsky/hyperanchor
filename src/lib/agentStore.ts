@@ -58,7 +58,7 @@ export async function claimRun(userId: string, day: string, claim: string): Prom
  * it for: the task was deleted meanwhile, or the agent was given it meanwhile and has something for it already. "lost"
  * when the morning isn't this request's any more.
  */
-export async function keepMorning(userId: string, day: string, claim: string, taskId: string, made: Made): Promise<AgentItem | null | "lost"> {
+export async function keepMorning(userId: string, day: string, claim: string, taskId: string, made: Made): Promise<StoredItem | null | "lost"> {
   return sql.begin(async (tx) => {
     const [held] = await tx`
       update agent_runs set working_at = now() where user_id = ${userId} and day = ${day} and claim = ${claim} and ended_at is null
@@ -122,11 +122,14 @@ export async function tasksOn(userId: string, day: string): Promise<DayTask[]> {
 const ITEM_COLUMNS = `task_id as "taskId", kind, question, body, answer, ticks, opened_at as "openedAt",
   jsonb_array_length(versions) as undo, jsonb_array_length(redo) as redo, created_at as "createdAt"`;
 
-type ItemRow = Omit<AgentItem, "openedAt" | "createdAt"> & { openedAt: Date | null; createdAt: Date };
-const toItem = (r: ItemRow): AgentItem => ({ ...r, openedAt: r.openedAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString() });
+/** An item as it is kept: the routes add what one more request about it needs (agentWork.ts, itemNeed). */
+export type StoredItem = Omit<AgentItem, "need">;
+
+type ItemRow = Omit<StoredItem, "openedAt" | "createdAt"> & { openedAt: Date | null; createdAt: Date };
+const toItem = (r: ItemRow): StoredItem => ({ ...r, openedAt: r.openedAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString() });
 
 /** What the agent made for the day's tasks, oldest first. */
-export async function itemsOn(userId: string, day: string): Promise<AgentItem[]> {
+export async function itemsOn(userId: string, day: string): Promise<StoredItem[]> {
   const rows = await sql<ItemRow[]>`
     select ${sql.unsafe(ITEM_COLUMNS)} from agent_items
     where user_id = ${userId} and task_id in (select id from tasks where user_id = ${userId} and date = ${day})
@@ -134,7 +137,7 @@ export async function itemsOn(userId: string, day: string): Promise<AgentItem[]>
   return rows.map(toItem);
 }
 
-export async function itemOf(userId: string, taskId: string): Promise<AgentItem | null> {
+export async function itemOf(userId: string, taskId: string): Promise<StoredItem | null> {
   const [row] = await sql<ItemRow[]>`select ${sql.unsafe(ITEM_COLUMNS)} from agent_items where task_id = ${taskId} and user_id = ${userId}`;
   return row ? toItem(row) : null;
 }
@@ -143,7 +146,7 @@ export async function itemOf(userId: string, taskId: string): Promise<AgentItem 
  * What the agent made for a task, in place of anything it made before. After an answer the question and the answer
  * stay with it; another go (`fresh`) starts the task over, at the end of the page.
  */
-export async function saveItem(userId: string, taskId: string, made: Made, fresh: boolean): Promise<AgentItem> {
+export async function saveItem(userId: string, taskId: string, made: Made, fresh: boolean): Promise<StoredItem> {
   const [row] = await sql<ItemRow[]>`
     insert into agent_items (task_id, user_id, kind, question, body) values (${taskId}, ${userId}, ${made.kind}, ${made.question}, ${sql.json(made.body)})
     on conflict (task_id) do update set
@@ -158,7 +161,7 @@ export async function saveItem(userId: string, taskId: string, made: Made, fresh
 }
 
 /** The person's answer to the agent's question, kept before anything else happens (it waits there for tokens). */
-export async function keepAnswer(userId: string, taskId: string, answer: string): Promise<AgentItem | null> {
+export async function keepAnswer(userId: string, taskId: string, answer: string): Promise<StoredItem | null> {
   const [row] = await sql<ItemRow[]>`
     update agent_items set answer = ${answer}, updated_at = now()
     where task_id = ${taskId} and user_id = ${userId} and kind = 'ask'
@@ -170,7 +173,7 @@ export async function keepAnswer(userId: string, taskId: string, answer: string)
 const VERSIONS_MAX = 10;
 
 /** A change made: the result is replaced, and the one before can be brought back (Undo); Redo starts over. */
-export async function changeItem(userId: string, taskId: string, body: AgentBody): Promise<AgentItem | null> {
+export async function changeItem(userId: string, taskId: string, body: AgentBody): Promise<StoredItem | null> {
   const [row] = await sql<ItemRow[]>`
     update agent_items set
       versions = (case when jsonb_array_length(versions) >= ${VERSIONS_MAX} then versions - 0 else versions end) || jsonb_build_array(body),
@@ -181,7 +184,7 @@ export async function changeItem(userId: string, taskId: string, body: AgentBody
 }
 
 /** Undo brings back the result before the last change, Redo the change again. Null when there is nothing to bring back. */
-export async function stepItem(userId: string, taskId: string, step: "undo" | "redo"): Promise<AgentItem | null> {
+export async function stepItem(userId: string, taskId: string, step: "undo" | "redo"): Promise<StoredItem | null> {
   const [row] =
     step === "undo"
       ? await sql<ItemRow[]>`

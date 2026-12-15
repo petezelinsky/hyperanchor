@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { claudeLink, MORNING_TOKENS, NEED_TOKENS, type ItemChange, type RunEvent } from "@/lib/agent";
+import { claudeLink, type ItemChange, type RunEvent } from "@/lib/agent";
 import { allowanceResets } from "@/lib/allowance";
 import { formatTime, ymd } from "@/lib/dates";
 import { getLang, tr } from "@/lib/i18n";
@@ -259,7 +259,7 @@ export function useAgent({
   useEffect(() => {
     if (!page || page.day !== todayKey || tried.current === todayKey || document.visibilityState !== "visible") return;
     tried.current = todayKey;
-    if (page.ready && page.auto && !page.run && page.left >= MORNING_TOKENS) void run(true);
+    if (page.ready && page.auto && !page.run && page.left >= page.need.morning) void run(true);
   }, [page, todayKey, run]);
 
   /** The person's answer to the agent's question: with it, the agent makes the thing itself (`quiet`: picked up again). */
@@ -291,11 +291,11 @@ export function useAgent({
     [inTurn, load, putItem, say, took],
   );
 
-  // Answers that waited for tokens are picked up once there are some again (once a visit, quietly).
+  // Answers that waited for tokens are picked up once there are enough again (once a visit, quietly).
   useEffect(() => {
-    if (!page || page.day !== todayKey || !page.ready || pass || page.left < NEED_TOKENS) return;
+    if (!page || page.day !== todayKey || !page.ready || pass) return;
     for (const i of page.items)
-      if (i.kind === "ask" && i.answer && !answered.current.has(i.taskId)) {
+      if (i.kind === "ask" && i.answer && i.need <= page.left && !answered.current.has(i.taskId)) {
         answered.current.add(i.taskId);
         void answer(i.taskId, i.answer, true);
       }
@@ -385,7 +385,10 @@ export function useAgent({
       }
       const r = await inTurn(taskId, () => call<{ item: AgentItem }>(`/api/agent/items/${taskId}`, "PATCH", change));
       if (r.ok) {
+        const { need } = r.data.item;
+        // An edit is on the page already; what one more request about the item needs comes back with it.
         if (change.step) putItem(r.data.item);
+        else setPage((p) => p && { ...p, items: p.items.map((i) => (i.taskId === taskId ? { ...i, need } : i)) });
         return;
       }
       const kept = keptItem(r.body);
@@ -400,8 +403,11 @@ export function useAgent({
     async (next: { auto?: boolean; notes?: string }) => {
       setPage((p) => p && { ...p, ...next });
       const r = await call<{ auto: boolean; notes: string }>("/api/agent", "PATCH", next);
-      if (r.ok) setPage((p) => p && { ...p, ...r.data });
-      else {
+      if (r.ok) {
+        setPage((p) => p && { ...p, ...r.data });
+        // The agent reads what it should know with every request: what each one needs follows.
+        if (next.notes !== undefined) void load();
+      } else {
         say(r.error);
         void load();
       }
@@ -421,8 +427,8 @@ export function useAgent({
     spend,
     /** The agent is going through the day, here or elsewhere. */
     working: !!pass || !!today?.run?.working,
-    /** Too few tokens left today for one more request. */
-    spent: !!today && today.left < NEED_TOKENS,
+    /** Too few tokens left today to give the agent a task. */
+    spent: !!today && today.left < today.need.task,
     load,
     run,
     answer,

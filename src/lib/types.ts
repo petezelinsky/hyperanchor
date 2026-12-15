@@ -107,6 +107,11 @@ export type AgentItem = {
   undo: number;
   redo: number;
   createdAt: string;
+  /**
+   * The tokens one more request about it needs right now: its answer (the one waiting, or the longest), or a change.
+   * 0 when there is nothing to ask of it.
+   */
+  need: number;
 };
 
 /**
@@ -135,6 +140,11 @@ export type AgentDay = {
   items: AgentItem[];
   left: number;
   limit: number;
+  /**
+   * The tokens the agent needs right now for the morning (its next task, at the least: it goes through as many as there
+   * are tokens for; 0 when no task waits for it) and for a task given to it. With fewer left, it isn't offered.
+   */
+  need: { morning: number; task: number };
 };
 
 /** A task understood from what was said or typed: shown for review, and saved only when the person adds it. */

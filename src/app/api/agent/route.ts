@@ -1,16 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { parseSettings } from "@/lib/agent";
-import { itemsOn, runOf, saveSettings, settingsOf } from "@/lib/agentStore";
-import { agentConfigured } from "@/lib/agentWork";
+import { itemsOn, runOf, saveSettings, settingsOf, tasksOn, unseenTasks } from "@/lib/agentStore";
+import { agentConfigured, dayNeeds, withNeed } from "@/lib/agentWork";
 import { badRequest, currentUserId, isJson, unauthorized } from "@/lib/api";
 import { today } from "@/lib/budget";
 import type { AgentDay } from "@/lib/types";
 import { isDate } from "@/lib/validate";
 
 /**
- * The Agent page for a day (`?day=YYYY-MM-DD`, the person's own date): `{ ready, auto, notes, run, items, left, limit }`
- * (see AgentDay). `ready`: this server can reach Claude; `run`: the day's morning, or null; `items`: what the agent made
- * for the day's tasks; `left` and `limit`: today's AI tokens.
+ * The Agent page for a day (`?day=YYYY-MM-DD`, the person's own date): `{ ready, auto, notes, run, items, left, limit,
+ * need }` (see AgentDay). `ready`: this server can reach Claude; `run`: the day's morning, or null; `items`: what the
+ * agent made for the day's tasks, each with the tokens one more request about it needs; `left` and `limit`: today's AI
+ * tokens; `need`: the tokens a morning and a task given to the agent need right now.
  */
 export async function GET(req: NextRequest) {
   const userId = await currentUserId();
@@ -18,10 +19,25 @@ export async function GET(req: NextRequest) {
   const day = req.nextUrl.searchParams.get("day");
   if (!isDate(day)) return badRequest("Invalid date");
   const settings = await settingsOf(userId);
+  const person = { today: day, name: settings.name, notes: settings.notes };
   const run = await runOf(userId, day);
-  const items = await itemsOn(userId, day);
+  const tasks = new Map((await tasksOn(userId, day)).map((t) => [t.id, t]));
+  const items = (await itemsOn(userId, day)).flatMap((i) => {
+    const task = tasks.get(i.taskId);
+    return task ? [withNeed(i, task, person)] : [];
+  });
+  const [next] = await unseenTasks(userId, day, 1);
   const { left, limit } = await today(userId);
-  const page: AgentDay = { ready: agentConfigured(), auto: settings.auto, notes: settings.notes, run, items, left, limit };
+  const page: AgentDay = {
+    ready: agentConfigured(),
+    auto: settings.auto,
+    notes: settings.notes,
+    run,
+    items,
+    left,
+    limit,
+    need: dayNeeds(next ?? null, person),
+  };
   return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
 }
 

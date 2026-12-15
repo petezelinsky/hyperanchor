@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { langOf, nearToday, oneLine } from "@/lib/agent";
 import { itemOf, saveItem, settingsOf, tasksOn } from "@/lib/agentStore";
-import { agentConfigured, doTask, taskEstimate, taskPrompt } from "@/lib/agentWork";
+import { agentConfigured, doTask, taskEstimate, withNeed } from "@/lib/agentWork";
 import { badRequest, currentUserId, isJson, TASK_COLUMNS, unauthorized } from "@/lib/api";
 import { reserve, settle, type Spend } from "@/lib/budget";
 import { AiError, statusOf } from "@/lib/claude";
@@ -42,18 +42,19 @@ export async function POST(req: NextRequest) {
   if (!isUuid(id)) return badRequest("Invalid id");
   if (!agentConfigured()) return failure("not_configured", 503);
 
+  const settings = await settingsOf(userId);
+  const person = { today: day, name: settings.name, notes: settings.notes };
   const same = (await tasksOn(userId, day)).find((t) => sameTitle(t.title) === sameTitle(title));
   if (same?.done) return failure("done", 409);
   if (same) {
     const had = await itemOf(userId, same.id);
     const task = await taskById(userId, same.id);
-    if (had && had.kind !== "none" && task) return NextResponse.json({ task, item: had });
+    if (had && had.kind !== "none" && task) return NextResponse.json({ task, item: withNeed(had, same, person) });
   }
 
-  const settings = await settingsOf(userId);
-  const ctx = { today: day, name: settings.name, notes: settings.notes, lang: langOf(body.lang) };
+  const ctx = { ...person, lang: langOf(body.lang) };
   const reading = same ?? { title, description: "", inParts: false };
-  const hold = await reserve(userId, taskEstimate(taskPrompt(reading, ctx)));
+  const hold = await reserve(userId, taskEstimate(reading, ctx));
   if (!hold) return failure("limit", 429);
   const cost: { spend: Spend | null } = { spend: null };
   let task: Task | null = null;
@@ -68,7 +69,7 @@ export async function POST(req: NextRequest) {
         )[0] ?? null);
     if (!task) return failure("exists", 409);
     const made = await doTask(reading, ctx, (spend) => (cost.spend = spend));
-    const item = await saveItem(userId, task.id, made, true);
+    const item = withNeed(await saveItem(userId, task.id, made, true), reading, person);
     const tokens = cost.spend ? cost.spend.input + cost.spend.output : hold.estimate;
     return NextResponse.json({ task, item, tokens, left: Math.max(0, hold.left - tokens) });
   } catch (e) {

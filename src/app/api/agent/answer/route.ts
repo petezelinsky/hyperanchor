@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ANSWER_MAX, langOf, oneLine } from "@/lib/agent";
 import { itemOf, keepAnswer, saveItem, settingsOf, taskOf } from "@/lib/agentStore";
-import { agentConfigured, answerPrompt, answerTask, taskEstimate } from "@/lib/agentWork";
+import { agentConfigured, answerEstimate, answerTask, withNeed } from "@/lib/agentWork";
 import { badRequest, currentUserId, isJson, notFound, unauthorized } from "@/lib/api";
 import { reserve, settle, type Spend } from "@/lib/budget";
 import { AiError, statusOf } from "@/lib/claude";
@@ -34,18 +34,20 @@ export async function POST(req: NextRequest) {
   const was = await itemOf(userId, taskId);
   const task = await taskOf(userId, taskId);
   if (!was || !task) return notFound();
-  if (was.kind !== "ask" || !was.question) return failure("answered", 409, { item: was });
-  const item = (await keepAnswer(userId, taskId, answer)) ?? was;
+  const settings = await settingsOf(userId);
+  const person = { today: task.date, name: settings.name, notes: settings.notes };
+  if (was.kind !== "ask" || !was.question) return failure("answered", 409, { item: withNeed(was, task, person) });
+  const kept = (await keepAnswer(userId, taskId, answer)) ?? was;
+  const item = withNeed(kept, task, person);
   if (!agentConfigured()) return failure("not_configured", 503, { item });
 
-  const settings = await settingsOf(userId);
-  const ctx = { today: task.date, name: settings.name, notes: settings.notes, lang: langOf(body.lang) };
-  const hold = await reserve(userId, taskEstimate(answerPrompt(task, ctx, was.question, answer)));
+  const ctx = { ...person, lang: langOf(body.lang) };
+  const hold = await reserve(userId, answerEstimate(task, ctx, was.question, answer));
   if (!hold) return failure("limit", 429, { item });
   const cost: { spend: Spend | null } = { spend: null };
   try {
     const made = await answerTask(task, ctx, was.question, answer, (spend) => (cost.spend = spend));
-    const next = await saveItem(userId, taskId, made, false);
+    const next = withNeed(await saveItem(userId, taskId, made, false), task, person);
     const tokens = cost.spend ? cost.spend.input + cost.spend.output : hold.estimate;
     return NextResponse.json({ item: next, tokens, left: Math.max(0, hold.left - tokens) });
   } catch (e) {
