@@ -1762,7 +1762,8 @@ function ToastView({ toast, replaced, onDone }: { toast: Toast; replaced: React.
         toast.action ? "py-1.5 pr-1.5 pl-4" : "px-4 py-2"
       }`}
     >
-      <span className="line-clamp-2 max-w-[min(60vw,420px)]">{toast.message}</span>
+      {/* As wide as a phone allows beside its button, so a longer sentence (Russian, Polish) is read whole. */}
+      <span className={`line-clamp-3 ${toast.action ? "max-w-[min(100vw_-_9rem,420px)]" : "max-w-[min(100vw_-_4rem,420px)]"}`}>{toast.message}</span>
       {toast.action && (
         <button
           type="button"
