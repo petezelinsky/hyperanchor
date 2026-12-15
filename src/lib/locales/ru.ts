@@ -515,6 +515,10 @@ export const ru: Dict = {
   "Go through the cards": "Листать карточки",
   "Open a goal": "Открыть цель",
   "What was done, in an open goal": "Что сделано — в открытой цели",
+  "On the Roadmap": "На «Маршруте»",
+  "Later / earlier": "Позже / раньше",
+  "Zoom in or out": "Приблизить или отдалить",
+  "From goal to goal": "От цели к цели",
   // Sizes, the roadmap, the agent
   "Roadmap": "Маршрут",
   "Earlier": "Раньше",
@@ -570,6 +574,7 @@ export const ru: Dict = {
   "Next part": "Следующая часть",
   "New part of “{title}”": "Новая часть задачи «{title}»",
   "Remove “{title}”": "Убрать «{title}»",
+  "Edit “{title}”": "Изменить «{title}»",
   "Part removed": "Часть убрана",
   "Part brought back": "Часть возвращена",
   // Roadmap

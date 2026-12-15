@@ -34,7 +34,7 @@ function words(u: Unit, view: View, todayKey: string) {
   if (u.future) lines.push(t.planned ? trn(t.planned, "{n} task planned", "{n} tasks planned") : tr("Nothing planned yet"));
   else if (u.before) lines.push(tr("Before you started"));
   else {
-    if (u.now && view !== "year") lines.push(tr("{done} of {total} done", { done: t.done, total: t.done + t.open }));
+    if (u.now && view !== "year") lines.push(tr("{done} of {total} done", { done: num(t.done), total: num(t.done + t.open) }));
     else if (t.done) lines.push([trn(t.done, "{n} done", "{n} done"), t.open ? (u.past ? trn(t.open, "{n} left open", "{n} left open") : trn(t.open, "{n} open", "{n} open")) : ""].filter(Boolean).join(" · "));
     else lines.push(u.past ? (view === "year" ? tr("Nothing done") : tr("A day off")) : tr("Nothing done yet"));
     if (t.sized) lines.push(tr("Effort {effort} · {each} a task", { effort: num(t.effort), each: fmt1(t.effort / t.sized) }));

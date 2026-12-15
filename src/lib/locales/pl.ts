@@ -515,6 +515,10 @@ export const pl: Dict = {
   "Go through the cards": "Przeglądaj karty",
   "Open a goal": "Otwórz cel",
   "What was done, in an open goal": "Co zrobiono — w otwartym celu",
+  "On the Roadmap": "Na Trasie",
+  "Later / earlier": "Później / wcześniej",
+  "Zoom in or out": "Przybliż lub oddal",
+  "From goal to goal": "Od celu do celu",
   // Sizes, the roadmap, the agent
   "Roadmap": "Trasa",
   "Earlier": "Wcześniej",
@@ -570,6 +574,7 @@ export const pl: Dict = {
   "Next part": "Następna część",
   "New part of “{title}”": "Nowa część zadania „{title}”",
   "Remove “{title}”": "Usuń „{title}”",
+  "Edit “{title}”": "Edytuj „{title}”",
   "Part removed": "Usunięto część",
   "Part brought back": "Przywrócono część",
   // Roadmap

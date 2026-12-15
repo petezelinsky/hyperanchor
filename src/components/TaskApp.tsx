@@ -7,7 +7,7 @@ import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib
 import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, SplitPart, Task, TaskDraft, Usage } from "@/lib/types";
 import { offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/parts";
 import { minutesToSize } from "@/lib/sizes";
-import { initLang, m, tr, trn } from "@/lib/i18n";
+import { initLang, m, num, tr, trn } from "@/lib/i18n";
 import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
@@ -799,7 +799,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
   // The tab shows what's left today — a gentle cue when the window is in the background.
   const leftToday = byDate(todayKey).filter((t) => !t.done).length;
   useEffect(() => {
-    document.title = leftToday ? `${tr("{n} left today", { n: leftToday })} · Hyperanchor` : "Hyperanchor";
+    document.title = leftToday ? `${tr("{n} left today", { n: num(leftToday) })} · Hyperanchor` : "Hyperanchor";
   }, [leftToday, lang]);
 
   const moveAllToToday = (list: Task[]) => {
@@ -910,10 +910,16 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
   const addFromMap = useCallback(
     (steps: MapStep[]) => {
       const today = latest.current.todayKey;
+      // The tasks known here refresh only on the next render, so each day's top is worked out once and that day's
+      // steps stack under it, in the order given (in the room left above the first task).
+      const last = new Map<string, number>();
       const added = steps.map((s) => {
         const date = s.date < today ? today : s.date;
+        const above = last.get(date);
+        const position = above === undefined ? atTop(date) : above + 1;
+        last.set(date, position);
         const size = s.minutes ? { size: minutesToSize(s.minutes), sizeBy: "ai" as const } : {};
-        return { date, id: create({ title: s.title, description: "", date, done: false, position: atTop(date), goalId: s.goalId, ...size }) };
+        return { date, id: create({ title: s.title, description: "", date, done: false, position, goalId: s.goalId, ...size }) };
       });
       const n = added.length;
       if (!n) return;
@@ -1220,6 +1226,8 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
       else if (k === "Escape") {
         // The summary lying over the page (a narrower window) goes with Esc, as anything over the page does.
         if (l.view === "analytics" && summaryNow.current && !besideNow.current) toggleSummary(false);
+        // So does the Roadmap's open goal or week, wherever the keyboard is (a dialog or menu over it went first).
+        if (l.view === "roadmap") roadmapRef.current?.close();
         setSelectedId(null);
       } else return;
       e.preventDefault();

@@ -117,7 +117,7 @@ function LastDays({ days, limit }: { days: UsageDay[] | null; limit: number }) {
     <section aria-labelledby={heading} className="mt-7">
       <div className="flex items-baseline justify-between gap-3">
         <h3 id={heading} className="flex-none text-caption font-semibold text-ink-3">
-          {tr("Last {n} days", { n: DAYS })}
+          {tr("Last {n} days", { n: num(DAYS) })}
         </h3>
         {/* The day's own button says the same to assistive tech. */}
         <span aria-hidden={reading ? true : undefined} className="min-w-0 truncate tabular text-caption text-ink-3">
@@ -206,7 +206,7 @@ function LastDays({ days, limit }: { days: UsageDay[] | null; limit: number }) {
         </Row>
         <Row title={tr("Days with AI")} sep>
           <span className="flex-none tabular text-body text-ink-3">
-            {days ? `${tr("{done} of {total}", { done: figures.active, total: DAYS })} · ${trn(figures.requests, "{n} request", "{n} requests")}` : "–"}
+            {days ? `${tr("{done} of {total}", { done: num(figures.active), total: num(DAYS) })} · ${trn(figures.requests, "{n} request", "{n} requests")}` : "–"}
           </span>
         </Row>
       </div>

@@ -449,5 +449,13 @@ enum Tokens {
                 ShadowLayer(x: 0, y: 3, blur: 10, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.24)),
             ]
         )
+        static let knob = ThemeShadow(
+            light: [
+                ShadowLayer(x: 0, y: 1, blur: 2, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.18)),
+            ],
+            dark: [
+                ShadowLayer(x: 0, y: 1, blur: 2, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.5)),
+            ]
+        )
     }
 }
