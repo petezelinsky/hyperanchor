@@ -22,6 +22,12 @@ create index if not exists tasks_user_date_idx on tasks (user_id, date);
 alter table tasks add column if not exists size smallint check (size between 0 and 5);
 alter table tasks add column if not exists size_by text check (size_by in ('ai', 'me'));
 
+-- A big task in parts: its parts, in order ([{ id, title, size, done }]; null for a task in one piece), and the parts
+-- Claude offers for it once ([{ title, size }]), until they are taken or waved away. On the task itself, as JSON, so every
+-- client still shows one task. The task is done when its last part is (src/lib/parts.ts).
+alter table tasks add column if not exists parts jsonb;
+alter table tasks add column if not exists split jsonb;
+
 alter table tasks enable row level security;
 
 -- Everyone who has signed in: Google account ID (as in tasks.user_id), profile, first and latest visit.

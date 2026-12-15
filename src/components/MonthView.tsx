@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { addDays, formatLong, monthGrid, MONTHS, parseYmd, plural, weekdayNames, ymd } from "@/lib/dates";
+import { progressOf } from "@/lib/parts";
 import type { Task } from "@/lib/types";
 import { tr, trn } from "@/lib/i18n";
 import { useDrag } from "./drag";
@@ -196,7 +197,7 @@ function DayTasks({ tasks, onToggle, pad }: { tasks: Task[]; onToggle: (t: Task)
     <ul>
       {tasks.map((t) => (
         <li key={t.id} className={`relative flex items-start gap-3 py-[9px] ${pad}`}>
-          <Checkbox size={18} checked={t.done} onToggle={() => onToggle(t)} label={t.done ? tr("Mark “{title}” as open", { title: t.title }) : tr("Mark “{title}” as done", { title: t.title })} className="mt-px" />
+          <Checkbox size={18} checked={t.done} progress={progressOf(t)} onToggle={() => onToggle(t)} label={t.done ? tr("Mark “{title}” as open", { title: t.title }) : tr("Mark “{title}” as done", { title: t.title })} className="mt-px" />
           <span className={`min-w-0 flex-1 text-[16px] leading-5 break-words transition-colors duration-(--duration-base) md:text-body ${t.done ? "text-ink-3" : "text-ink"}`}>{t.title}</span>
         </li>
       ))}

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "./db";
 import { SIZES } from "./sizes";
-import { GOALS_MAX, isDate, isUuid, parseGoal, parsePatch, taskColumns } from "./validate";
+import { updateTask } from "./taskUpdate";
+import type { Part } from "./types";
+import { GOALS_MAX, isDate, isUuid, parseGoal, parsePatch } from "./validate";
 
 /**
  * The tools the connector (/mcp) offers an app such as Claude: the person's tasks and goals, read and changed the way
@@ -37,7 +39,20 @@ export const INSTRUCTIONS = [
 const DATE = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
 const ID = { type: "string", format: "uuid" };
 
-type TaskRow = { id: string; date: string; title: string; description: string; done: boolean; size: number | null; goalId: string | null; goalTitle: string | null };
+type TaskRow = {
+  id: string;
+  date: string;
+  title: string;
+  description: string;
+  done: boolean;
+  size: number | null;
+  parts: Part[] | null;
+  goalId: string | null;
+  goalTitle: string | null;
+};
+
+/** A part of a task as the tools show it: its words, whether it is done, and its size if it has one. */
+const partOut = (p: Part) => ({ title: p.title, done: p.done, ...(p.size === null ? {} : { size: SIZES[p.size] }) });
 
 /** A task as the tools show it: empty and unknown fields left out, so answers stay short. */
 const taskOut = (t: TaskRow) => ({
@@ -47,12 +62,16 @@ const taskOut = (t: TaskRow) => ({
   ...(t.description ? { description: t.description } : {}),
   done: t.done,
   ...(t.size === null ? {} : { size: SIZES[t.size] }),
+  ...(t.parts?.length ? { parts: t.parts.map(partOut) } : {}),
   ...(t.goalId ? { goal: { id: t.goalId, title: t.goalTitle ?? "(deleted goal)" } } : {}),
 });
 
 const taskSelect = () => sql`
-  select t.id, t.date::text as date, t.title, t.description, t.done, t.size, t.goal_id as "goalId", g.title as "goalTitle"
+  select t.id, t.date::text as date, t.title, t.description, t.done, t.size, t.parts, t.goal_id as "goalId", g.title as "goalTitle"
   from tasks t left join goals g on g.id = t.goal_id and g.user_id = t.user_id`;
+
+/** Whether one of a task's parts has `like` in its words (the task in `t`). */
+const partsMatch = (like: string) => sql`exists (select 1 from jsonb_array_elements(t.parts) p where p->>'title' ilike ${like})`;
 
 /** A day's tasks in the person's own order (as dragged; until then, as added). */
 const taskOrder = () => sql`t.date, coalesce(t."position", extract(epoch from t.created_at) * 1000), t.created_at, t.id`;
@@ -159,7 +178,7 @@ export const TOOLS: Tool[] = [
     name: "list_tasks",
     title: "List tasks",
     description:
-      "Lists the person's tasks for one day or a range of days (up to 93), in their own order within each day, with how many are done. Each task has its id, date, title, notes (description), whether it is done, its size if set, and the goal it is a step towards, if any.",
+      "Lists the person's tasks for one day or a range of days (up to 93), in their own order within each day, with how many are done. Each task has its id, date, title, notes (description), whether it is done, its size if set, its parts if it was split (each with its title, whether it is done and its size; the task is done when its last part is), and the goal it is a step towards, if any.",
     inputSchema: {
       type: "object",
       properties: {
@@ -184,11 +203,11 @@ export const TOOLS: Tool[] = [
     name: "search_tasks",
     title: "Search tasks",
     description:
-      "Finds the person's tasks whose title or notes contain the given words (any day, done or not, up to 50). Today and the days ahead come first, soonest first, then past days, most recent first.",
+      "Finds the person's tasks whose title, notes or parts contain the given words (any day, done or not, up to 50). Today and the days ahead come first, soonest first, then past days, most recent first.",
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string", minLength: 1, maxLength: 200, description: "Words to look for in titles and notes." },
+        query: { type: "string", minLength: 1, maxLength: 200, description: "Words to look for in titles, notes and parts." },
         today: { ...DATE, description: "The person's current date, YYYY-MM-DD, to tell upcoming tasks from past ones." },
       },
       required: ["query"],
@@ -202,7 +221,7 @@ export const TOOLS: Tool[] = [
       const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
       const rows = await sql<TaskRow[]>`
         ${taskSelect()}
-        where t.user_id = ${userId} and (t.title ilike ${like} or t.description ilike ${like})
+        where t.user_id = ${userId} and (t.title ilike ${like} or t.description ilike ${like} or ${partsMatch(like)})
         order by (t.date >= ${today}) desc, case when t.date >= ${today} then t.date end asc, t.date desc, t.created_at desc
         limit 50`;
       return { query: q, found: rows.length, tasks: rows.map(taskOut) };
@@ -331,7 +350,7 @@ export const TOOLS: Tool[] = [
     name: "update_task",
     title: "Change a task",
     description:
-      "Changes one task: its title, notes, date (to move it to another day), whether it is done (to complete it or open it again), or its goal (goal_id; null to untie it from its goal). Only the fields given change. Returns the task as it is now.",
+      "Changes one task: its title, notes, date (to move it to another day), whether it is done (to complete it or open it again; a task in parts ticks all its parts, or opens them all again), or its goal (goal_id; null to untie it from its goal). Only the fields given change. Returns the task as it is now.",
     inputSchema: {
       type: "object",
       properties: {
@@ -364,11 +383,8 @@ export const TOOLS: Tool[] = [
       }
       const parsed = parsePatch(body);
       if ("error" in parsed) throw new ToolError(`${parsed.error}.`);
-      const columns = taskColumns(parsed.patch);
-      const keys = Object.keys(columns);
-      if (!keys.length) throw new ToolError("Nothing to change: give at least one of title, description, date, done, goal_id.");
-      const changed = await sql`update tasks set ${sql(columns, keys)}, updated_at = now() where id = ${taskId} and user_id = ${userId} returning id`;
-      if (!changed.length) throw new ToolError(`There is no task with id ${taskId}.`);
+      if (!Object.keys(parsed.patch).length) throw new ToolError("Nothing to change: give at least one of title, description, date, done, goal_id.");
+      if (!(await updateTask(userId, taskId, parsed.patch))) throw new ToolError(`There is no task with id ${taskId}.`);
       return { task: await oneTask(userId, taskId) };
     },
   },

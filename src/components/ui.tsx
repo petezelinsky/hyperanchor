@@ -138,16 +138,20 @@ export function Checkbox({
   onToggle,
   label,
   size = 20,
+  progress,
   className = "",
 }: {
   checked: boolean;
   onToggle: () => void;
   label: string;
   size?: number;
+  /** A task in parts: how far along it is (0 to 1), a line drawn round the box from the top. */
+  progress?: number;
   className?: string;
 }) {
   // The tick keeps the same weight on screen (about 1.6px) in a box of any size.
   const tick = (1.6 * 12) / (size * 0.72);
+  const radius = size <= 14 ? 4 : size <= 16 ? 5 : size <= 20 ? 6 : 8;
   // Animate only a change the user just made, not tasks that were already done when they rendered.
   const [celebrate, setCelebrate] = useState(false);
   const prev = useRef(checked);
@@ -170,7 +174,7 @@ export function Checkbox({
       style={{
         width: size,
         height: size,
-        borderRadius: size <= 16 ? 5 : size <= 20 ? 6 : 8,
+        borderRadius: radius,
         animation: celebrate ? "check-pop var(--duration-move) var(--ease-out)" : undefined,
       }}
       className={`group/check relative flex flex-none items-center justify-center border-[1.5px] transition-[background-color,border-color] duration-(--duration-fast) before:absolute before:-inset-1.5 before:content-[''] pointer-coarse:before:inset-auto pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-11 pointer-coarse:before:-translate-1/2 ${
@@ -179,6 +183,19 @@ export function Checkbox({
     >
       {celebrate && (
         <span aria-hidden="true" className="pointer-events-none absolute -inset-[1.5px] rounded-[inherit] bg-accent" style={{ animation: "ripple var(--duration-data) var(--ease-out) both" }} />
+      )}
+      {!checked && progress !== undefined && (
+        <svg aria-hidden="true" width={size} height={size} fill="none" className="pointer-events-none absolute -top-[1.5px] -left-[1.5px]">
+          <path
+            d={ringPath(size, radius)}
+            pathLength={100}
+            strokeDasharray="100 120"
+            strokeDashoffset={100 - Math.min(1, Math.max(0, progress)) * 100}
+            stroke="var(--accent)"
+            strokeWidth={1.5}
+            className="transition-[stroke-dashoffset] duration-(--duration-data) ease-out"
+          />
+        </svg>
       )}
       {/* Under the pointer an open box shows the tick it would get. */}
       {!checked && (
@@ -201,6 +218,15 @@ export function Checkbox({
       )}
     </button>
   );
+}
+
+/** The middle of a box's 1.5px edge (a box `size` wide, its corners `r` round), from the top centre round to the right. */
+function ringPath(size: number, r: number) {
+  const a = 0.75;
+  const b = size - 0.75;
+  const k = r - 0.75;
+  const arc = (x: number, y: number) => `A${k} ${k} 0 0 1 ${x} ${y}`;
+  return `M${size / 2} ${a}H${size - r}${arc(b, r)}V${size - r}${arc(size - r, b)}H${r}${arc(a, size - r)}V${r}${arc(r, a)}Z`;
 }
 
 // ── Progress ring ────────────────────────────────────────────────────────────

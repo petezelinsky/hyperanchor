@@ -4,7 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { addDays, dayDiff, dayName, formatDayMonth, formatLong, formatMedium, formatShort, midSentence, monthGrid, MONTHS, parseYmd, relativeDay, setWeekStart, shortRange, startOfWeek, type WeekStart, yearAfter, ymd } from "@/lib/dates";
 import { periodBounds, type Period } from "@/lib/stats";
 import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib/tasks";
-import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, Task, TaskDraft, Usage } from "@/lib/types";
+import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, SplitPart, Task, TaskDraft, Usage } from "@/lib/types";
+import { offerOf, partsFrom, settleParts, SPLIT_FROM } from "@/lib/parts";
 import { minutesToSize } from "@/lib/sizes";
 import { initLang, m, tr, trn } from "@/lib/i18n";
 import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
@@ -39,9 +40,12 @@ const SAVE_DELAY = 600; // ms of typing inactivity before a PATCH
 /** Each composer gets its own number: a new one starts afresh (a counter, so two in the same millisecond still differ). */
 let composerNonce = 0;
 
-/** A new task as it is written: its words, and its size (the person's pick, or Claude's guess for these words). */
-type Draft = { title: string; description: string; size: number | null; sizeBy: SizeBy | null };
-const EMPTY_DRAFT: Draft = { title: "", description: "", size: null, sizeBy: null };
+/**
+ * A new task as it is written: its words, its size (the person's pick, or Claude's guess for these words), and the parts
+ * Claude offers for these words, which it keeps if it is big.
+ */
+type Draft = { title: string; description: string; size: number | null; sizeBy: SizeBy | null; split: SplitPart[] | null };
+const EMPTY_DRAFT: Draft = { title: "", description: "", size: null, sizeBy: null, split: null };
 /** No obstacles on the Roadmap (looks turned off): one list, so the map isn't built again on every render. */
 const NO_OBSTACLES: Obstacle[] = [];
 /** No goal rests yet today (see `rested`). */
@@ -154,6 +158,8 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [composer, setComposer] = useState<Composer | null>(null);
+  // The task whose line for a new part is open (its menu's "Split into parts", or "Add a part").
+  const [writingPart, setWritingPart] = useState<string | null>(null);
   // The order of tasks is a setting, remembered on this device.
   const [sort, setSortState] = useState<Sort>(readSort);
   const setSort = useCallback((s: Sort) => {
@@ -572,13 +578,36 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
         );
         const prev = c.after ? open.find((t) => t.id === c.after) : undefined;
         const position = placeBetween(prev, prev ? open[open.indexOf(prev) + 1] : open[0]);
-        const { size, sizeBy } = draft.current;
-        id = create({ title, description: draft.current.description.trim(), date: c.date, done: false, position, size, sizeBy: size === null ? null : sizeBy });
+        const { size, sizeBy, split } = draft.current;
+        id = create({
+          title,
+          description: draft.current.description.trim(),
+          date: c.date,
+          done: false,
+          position,
+          size,
+          sizeBy: size === null ? null : sizeBy,
+          split: size !== null && size >= SPLIT_FROM ? split : null,
+        });
       }
       draft.current = { ...EMPTY_DRAFT };
       const next = title && keepOpen ? { date: c.date, nonce: ++composerNonce, after: id } : null;
       latest.current.composer = next;
       setComposer(next);
+    };
+    /**
+     * A task just finished stays where it is for a moment while its tick plays, then travels down to Done (about 600 ms
+     * from the click in all). In focus the next card takes a little longer to come; without motion it moves on at once.
+     */
+    const settle = (id: string) => {
+      setSettling((s) => [...s, id]);
+      setTimeout(
+        () => {
+          prepareFlip(id);
+          setSettling((s) => s.filter((x) => x !== id));
+        },
+        reducedMotion() ? motion().reduced : latest.current.focusOn ? 520 : motion().base,
+      );
     };
     return {
       select: (id) => setSelectedId(id),
@@ -606,26 +635,60 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       toggle: (task) => {
         // Reopened: it travels back up to what's left at once.
         if (task.done) prepareFlip(task.id);
-        edit(task.id, { done: !task.done });
+        // A task in parts takes them along: all ticked, or (a finished one) all open again.
+        edit(task.id, settleParts(task, { done: !task.done }));
         remember(() => {
           const t = latest.current.tasks[task.id];
           if (!t || t.done === task.done) return false;
           prepareFlip(task.id);
-          edit(task.id, { done: task.done });
+          edit(task.id, { done: task.done, ...(task.parts?.length ? { parts: task.parts } : {}) });
           return true;
         }, task.done ? tr("“{title}” is done again", { title: task.title }) : tr("“{title}” is open again", { title: task.title }));
-        if (task.done) return;
-        setSettling((s) => [...s, task.id]);
-        // The tick plays, then the row travels down to Done (about 600 ms from the click in all). In focus the next card
-        // takes a little longer to come; without motion the task moves on almost at once.
-        setTimeout(
-          () => {
-            prepareFlip(task.id);
-            setSettling((s) => s.filter((id) => id !== task.id));
-          },
-          reducedMotion() ? motion().reduced : latest.current.focusOn ? 520 : motion().base,
-        );
+        if (!task.done) settle(task.id);
       },
+      parts: (task, next, undone, toast) => {
+        const was = { done: task.done, parts: task.parts ?? null, ...(task.split ? { split: task.split } : {}) };
+        // Parts written by hand answer Claude's offer as well: it goes for good.
+        const change = { ...settleParts(was, { parts: next }), ...(task.split && next?.length ? { split: null } : {}) };
+        if (change.done === false && was.done) prepareFlip(task.id);
+        edit(task.id, change);
+        // The last part done: the task ticks itself, then goes down to Done as a ticked task does.
+        if (change.done && !was.done) settle(task.id);
+        const u = remember(() => {
+          const t = latest.current.tasks[task.id];
+          if (!t || JSON.stringify(t.parts ?? null) === JSON.stringify(was.parts)) return false;
+          if (t.done !== was.done) prepareFlip(task.id);
+          edit(task.id, was);
+          return true;
+        }, undone);
+        if (toast) notify(toast, { label: tr("Undo"), run: () => undoThis(u) });
+      },
+      split: (task) => {
+        const offer = offerOf(task);
+        if (!offer) return;
+        edit(task.id, { parts: partsFrom(offer), split: null });
+        remember(() => {
+          const t = latest.current.tasks[task.id];
+          if (!t || !t.parts?.length || t.split) return false;
+          edit(task.id, { parts: null, split: offer });
+          return true;
+        }, tr("Split undone"));
+      },
+      keepWhole: (task) => {
+        const offer = offerOf(task);
+        if (!offer) return;
+        prepareFlip();
+        edit(task.id, { split: null });
+        const u = remember(() => {
+          const t = latest.current.tasks[task.id];
+          if (!t || t.split || t.parts?.length) return false;
+          prepareFlip();
+          edit(task.id, { split: offer });
+          return true;
+        }, tr("Split offer is back"));
+        notify(tr("Kept as one task"), { label: tr("Undo"), run: () => undoThis(u) });
+      },
+      writePart: setWritingPart,
       move: (task, date) => {
         const from = task.date;
         // To a day on screen the row travels to its new place; to one off screen it slides toward it and the day's dot
@@ -1068,6 +1131,8 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
       if (document.querySelector("[data-floating]")) return; // a menu or popover handles its own keys
       const l = latest.current;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      // A task's own controls answer Space and Enter themselves (a part's box ticks that part, not the picked task).
+      if ((k === " " || k === "Enter") && e.target instanceof Element && e.target.closest("[data-task-row] button")) return;
       const views: Record<string, View> = { d: "day", w: "week", m: "month", g: "goals", r: "roadmap", a: "analytics" };
       // Goals has keys of its own (the arrows go through the cards, Enter opens one): only the app-wide ones act there.
       if (l.view === "goals" && !views[k] && k !== "/" && k !== "[" && k !== "?" && k !== ",") return;
@@ -1180,7 +1245,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
 
   // ── Layout ──────────────────────────────────────────────────────────────────
   const sync = { saving: saving || goalStore.saving, waiting: waiting + goalStore.waiting, trouble: trouble ?? goalStore.trouble };
-  const tableState = { todayKey, goals: goalStore.goals, selectedId, editing, composer, sort, sizing };
+  const tableState = { todayKey, goals: goalStore.goals, selectedId, editing, composer, sort, sizing, writingPart };
   const dayTasks = byDate(selected);
   const openAccount = (button: HTMLElement) => setAccountMenu((a) => (a ? null : button));
   const goToday = () => {

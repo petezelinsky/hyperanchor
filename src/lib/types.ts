@@ -15,9 +15,19 @@ export type Task = {
   size?: number | null;
   /** Who said: the person ("me") or Claude's guess from the title ("ai"). A size the person picked is never guessed over. */
   sizeBy?: SizeBy | null;
+  /** A big task's parts, in order (parts.ts); null for a task in one piece. The task is done when its last part is. */
+  parts?: Part[] | null;
+  /** The parts Claude offers for a big task, once: null after they are taken (as `parts`) or waved away. */
+  split?: SplitPart[] | null;
   createdAt: string;
   updatedAt: string;
 };
+
+/** One part of a task: its own words, its own size (0 to 5, or null) and its own box. Parts never have parts. */
+export type Part = { id: string; title: string; size: number | null; done: boolean };
+
+/** A part as Claude offers it: words that start with a verb, and a size, L at most. */
+export type SplitPart = { title: string; size: number };
 
 /** How exact a goal's deadline is: a day ("by March 14"), a month ("around March") or a year ("sometime in 2027"). */
 export type DueKind = "day" | "month" | "year";

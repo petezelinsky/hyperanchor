@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { dayDiff, dayName, formatMedium, parseYmd, relativeDay, yearAfter } from "@/lib/dates";
 import { stepsToOffer } from "@/lib/goals";
+import { progressOf } from "@/lib/parts";
 import type { Goal, GoalStep, Task } from "@/lib/types";
 import { tr, trn } from "@/lib/i18n";
 import { ArrowRightIcon, GoalIcon, PlusIcon, SparkIcon, TrashIcon, XIcon } from "./icons";
@@ -205,7 +206,7 @@ function Carried({ tasks, todayKey, actions, onMoveAll }: { tasks: Task[]; today
           <ul className="mt-1 flex flex-col gap-1.5">
             {tasks.slice(0, limit).map((t) => (
               <li key={t.id} data-flip={t.id} className={`flex items-center gap-3 py-1.5 pr-1.5 pl-3 ${CARD}`}>
-                <Checkbox size={18} checked={t.done} onToggle={() => actions.toggle(t)} label={tr("Mark “{title}” as done", { title: t.title })} />
+                <Checkbox size={18} checked={t.done} progress={progressOf(t)} onToggle={() => actions.toggle(t)} label={tr("Mark “{title}” as done", { title: t.title })} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body text-ink">{t.title}</span>
                   <span className="block text-caption text-ink-3">{when(t.date)}</span>

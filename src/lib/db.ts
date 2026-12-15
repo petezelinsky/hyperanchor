@@ -122,6 +122,11 @@ begin
     alter table tasks add column if not exists size smallint check (size between 0 and 5);
     alter table tasks add column if not exists size_by text check (size_by in ('ai', 'me'));
   end if;
+  -- A big task's parts, and the parts Claude offers for it once (both JSON, on the task itself).
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'tasks' and column_name = 'split') then
+    alter table tasks add column if not exists parts jsonb;
+    alter table tasks add column if not exists split jsonb;
+  end if;
   -- Size guesses have their own count for the day, apart from the allowance.
   if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'ai_usage' and column_name = 'sized') then
     alter table ai_usage add column if not exists sized integer not null default 0;

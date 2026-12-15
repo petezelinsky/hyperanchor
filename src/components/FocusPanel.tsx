@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { progressOf } from "@/lib/parts";
 import type { Task } from "@/lib/types";
 import { tr } from "@/lib/i18n";
 import { disintegrate, shootCard, type CardShot } from "./dust";
@@ -223,7 +224,7 @@ function DeckCard({
       }`}
     >
       <span className={`flex flex-none pt-[1px] transition-opacity duration-(--duration-base) md:pt-[3px] ${top || leaving ? "delay-75" : "opacity-0"}`}>
-        <Checkbox size={26} checked={task.done} onToggle={() => onDone?.(task)} label={task.done ? tr("“{title}” is done", { title: task.title }) : tr("Mark “{title}” as done", { title: task.title })} />
+        <Checkbox size={26} checked={task.done} progress={progressOf(task)} onToggle={() => onDone?.(task)} label={task.done ? tr("“{title}” is done", { title: task.title }) : tr("Mark “{title}” as done", { title: task.title })} />
       </span>
       <h2
         className={`min-w-0 flex-1 text-[20px] leading-[28px] font-semibold tracking-[-0.018em] break-words transition-[color,opacity] duration-(--duration-base) md:text-[24px] md:leading-[34px] md:tracking-[-0.022em] ${

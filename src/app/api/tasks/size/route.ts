@@ -4,6 +4,7 @@ import { badRequest, currentUserId, unauthorized, isJson } from "@/lib/api";
 import { reserveSizing, settleSizing, type Spend } from "@/lib/budget";
 import { AiError, statusOf, type AiFailure } from "@/lib/claude";
 import { examplesFor, guessSizes, knownSize, likeOf, SIZE_BATCH, sizeEstimate, sizingConfigured, type Sized } from "@/lib/sizeGuess";
+import type { SplitPart } from "@/lib/types";
 import { isUuid, TITLE_MAX } from "@/lib/validate";
 
 // An answer takes about a second; the function never waits out a retry.
@@ -24,13 +25,15 @@ const sizedOf = (userId: string) =>
 
 /**
  * How big a task is, as Claude guesses it from the title, XS to XXL (0 to 5). Two ways to ask:
- * - `{ title }` → `{ size, like }`, for a task being written; nothing is saved. `like` is a task of the person's of the
- *   same size that reads like it (`{ title, date }`), or null; the page says what the guess was likened to.
- * - `{ ids }` (at most SIZE_BATCH) → `{ sizes: { [id]: size } }`: sizes the person's tasks that have none yet and keeps
- *   each as Claude's guess. A size the person picked is never touched.
- * A title the person has sized before is answered from that, without asking Claude. Guesses have their own small budget
- * for the day, apart from the allowance. Errors carry a code: `not_configured` (503), `limit` (429: today's guesses are
- * used up), `refused` (422), `busy` (503), `failed` (502).
+ * - `{ title }` → `{ size, like, split? }`, for a task being written; nothing is saved. `like` is a task of the person's
+ *   of the same size that reads like it (`{ title, date }`), or null; the page says what the guess was likened to.
+ * - `{ ids }` (at most SIZE_BATCH) → `{ sizes: { [id]: size }, splits: { [id]: parts } }`: sizes the person's tasks that
+ *   have none yet and keeps each as Claude's guess. A size the person picked is never touched.
+ * A big task (XL, XXL) that is several different jobs comes with Claude's offer to split it (`split`: 3 to 5 parts),
+ * asked in the same request; an open task without parts keeps it until it is taken or waved away. A title the person
+ * has sized before is answered from that, without asking Claude (and without parts). Guesses have their own small
+ * budget for the day, apart from the allowance. Errors carry a code: `not_configured` (503), `limit` (429: today's
+ * guesses are used up), `refused` (422), `busy` (503), `failed` (502).
  */
 export async function POST(req: NextRequest) {
   const userId = await currentUserId();
@@ -53,12 +56,12 @@ export async function POST(req: NextRequest) {
     if (!hold) return failure("limit");
     const cost: { spend: Spend | null } = { spend: null };
     try {
-      const [size] = await guessSizes([title], examples, (spend) => {
+      const [guess] = await guessSizes([title], examples, (spend) => {
         cost.spend = spend;
       });
-      if (size === null || size === undefined) return failure("failed");
-      const like = likeOf(title, size, sized);
-      return NextResponse.json({ size, like: like && { title: like.title, date: like.date } });
+      if (!guess) return failure("failed");
+      const like = likeOf(title, guess.size, sized);
+      return NextResponse.json({ size: guess.size, like: like && { title: like.title, date: like.date }, ...(guess.split ? { split: guess.split } : {}) });
     } catch (e) {
       if (!(e instanceof AiError)) throw e;
       return failure(e.kind);
@@ -77,6 +80,7 @@ export async function POST(req: NextRequest) {
 
   const sized = await sizedOf(userId);
   const sizes: Record<string, number> = {};
+  const offers: Record<string, SplitPart[]> = {};
   const ask: { id: string; title: string }[] = [];
   for (const t of tasks) {
     const known = knownSize(t.title, sized);
@@ -97,8 +101,10 @@ export async function POST(req: NextRequest) {
         const guessed = await guessSizes(titles, examples, (spend) => {
           cost.spend = spend;
         });
-        guessed.forEach((size, i) => {
-          if (size !== null) sizes[ask[i].id] = size;
+        guessed.forEach((guess, i) => {
+          if (!guess) return;
+          sizes[ask[i].id] = guess.size;
+          if (guess.split) offers[ask[i].id] = guess.split;
         });
       } catch (e) {
         if (!(e instanceof AiError)) throw e;
@@ -109,19 +115,24 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Kept as guesses, and only where there is still no size (the person may have picked one meanwhile). A guess isn't an
-  // edit: the task's time of change stays as it was.
-  const entries = Object.entries(sizes);
+  // Kept as guesses, and only where there is still no size (the person may have picked one meanwhile). An offer is kept
+  // with its size, on a task still open and in one piece. A guess isn't an edit: the task's time of change stays as it was.
+  const guesses = Object.entries(sizes).map(([id, size]) => ({ id, size, split: offers[id] ?? null }));
   const kept: Record<string, number> = {};
-  if (entries.length) {
-    const rows = await sql<{ id: string; size: number }[]>`
-      update tasks t set size = v.size::smallint, size_by = 'ai'
-      from (select unnest(${entries.map(([id]) => id)}::uuid[]) as id, unnest(${entries.map(([, size]) => size)}::int[]) as size) v
+  const splits: Record<string, SplitPart[]> = {};
+  if (guesses.length) {
+    const rows = await sql<{ id: string; size: number; split: SplitPart[] | null }[]>`
+      update tasks t set size = v.size::smallint, size_by = 'ai',
+        split = case when t.split is null and t.parts is null and not t.done then v.split else t.split end
+      from jsonb_to_recordset(${sql.json(guesses)}) as v(id uuid, size int, split jsonb)
       where t.id = v.id and t.user_id = ${userId} and t.size is null
-      returning t.id, t.size`;
-    for (const r of rows) kept[r.id] = r.size;
+      returning t.id, t.size, t.split`;
+    for (const r of rows) {
+      kept[r.id] = r.size;
+      if (r.split) splits[r.id] = r.split;
+    }
   }
   // What could be sized is kept even when the rest failed; the error comes alone only when nothing was.
   if (error && !Object.keys(kept).length) return failure(error);
-  return NextResponse.json({ sizes: kept, ...(error ? { error } : {}) });
+  return NextResponse.json({ sizes: kept, splits, ...(error ? { error } : {}) });
 }

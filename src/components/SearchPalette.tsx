@@ -151,6 +151,8 @@ export function SearchPalette({ todayKey, onOpen, onClose }: { todayKey: string;
               {g.tasks.map((t) => {
                 index++;
                 const i = index;
+                // A task found by its parts says which.
+                const parts = t.parts?.filter((p) => p.title.toLowerCase().includes(query.toLowerCase())) ?? [];
                 return (
                   <div
                     key={t.id}
@@ -176,6 +178,11 @@ export function SearchPalette({ todayKey, onOpen, onClose }: { todayKey: string;
                       {t.description && (
                         <span className="block truncate text-caption text-ink-3">
                           <Highlight text={t.description.replace(/\s*\n\s*/g, " · ")} q={query} />
+                        </span>
+                      )}
+                      {parts.length > 0 && (
+                        <span className="block truncate text-caption text-ink-3">
+                          <Highlight text={parts.map((p) => p.title).join(" · ")} q={query} />
                         </span>
                       )}
                     </span>
