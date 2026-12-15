@@ -126,7 +126,7 @@ function Head({ page, name }: { page: Page; name: string }) {
 /**
  * Analytics: one screen on a computer, made to be read at a glance. First the period's result, how it compares, and
  * four plain numbers (pace, active days, effort, left open) in one block; then, sharing the rest of the screen half and
- * half, the chart (a bar a day, a month for a year: done in the sky's light, left open in gray, planned paler, the
+ * half, the chart (a bar a day, a month for a year: done in ink, left open in gray, planned paler, the
  * average dashed, today named) and, under it, the effort of the period by size beside the rhythm of the last sixteen
  * weeks, a star a day. Pointing at a bar says what it held; a click opens that day (that month, from a year). Another
  * period arrives as one page, softly; until its tasks have come from the server, the page shows its shape. The page's

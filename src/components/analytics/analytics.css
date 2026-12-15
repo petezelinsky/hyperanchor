@@ -1,9 +1,8 @@
 /* Analytics: its own styles, beside the tokens in globals.css.
    One screen on a computer: the period's result and four numbers in one framed block; then, half and half of what is
    left, the chart, and the effort by size beside the rhythm of the last sixteen weeks. The AI summary is a sidebar on
-   the right (a sheet on a phone), opened from the bar. Ink on paper, and one light: the light of Speak's starry sky
-   (--sky, heating up to --sky-hot). It lights what got done (the chart's bars, the effort's, the rhythm's stars: the
-   more done, the hotter) and Claude's spark; left open stays a gray, planned a paler one, and no text takes it. */
+   the right (a sheet on a phone), opened from the bar. Black and white: done is ink, left open a gray, planned paler,
+   the rhythm a star a day in five steps of size and gray. */
 
 .an {
   container: an / inline-size;
@@ -102,17 +101,9 @@
   }
 }
 
-/* The button in the bar that opens it, framed like the arrows beside the title, with Claude's spark in the sky's light
-   (glowing a little, in the dark). The spark is an outline until the period on screen has a summary, and filled once it
-   does. Under the pointer the frame takes a little of the light and the spark turns a quarter; while Claude writes, the
-   spark twinkles and a light runs round the frame. */
-[data-summary-toggle] {
-  color: var(--sky);
-}
-[data-summary-toggle] svg,
-.an-sum-i svg {
-  filter: drop-shadow(0 0 4px var(--sky-glow));
-}
+/* The button in the bar that opens it, framed like the arrows beside the title, in their colors. The spark is an outline
+   until the period on screen has a summary, and filled once it does. Under the pointer the spark turns a quarter; while
+   Claude writes, it breathes and a short arc of ink runs round the frame. */
 [data-summary-toggle] svg {
   transition: transform 0.6s var(--ease-out);
 }
@@ -120,15 +111,7 @@
 .an-sum-i[data-lit="true"] svg {
   fill: currentColor;
 }
-[data-summary-toggle]:active {
-  background: var(--sky-soft);
-}
 @media (hover: hover) {
-  [data-summary-toggle]:hover {
-    background: var(--sky-soft);
-    color: var(--sky);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sky) 42%, var(--line-2));
-  }
   [data-summary-toggle]:hover svg {
     transform: rotate(90deg) scale(1.12);
   }
@@ -142,7 +125,7 @@
     transform: rotate(90deg) scale(0.78);
   }
 }
-/* (The light on the frame: a short arc of it, cool at its tail and hot at its head, going round.) */
+/* (The arc on the frame: pale at its tail, ink at its head, going round.) */
 @property --an-turn {
   syntax: "<angle>";
   inherits: false;
@@ -154,7 +137,7 @@
   inset: 0;
   padding: 1px;
   border-radius: inherit;
-  background: conic-gradient(from var(--an-turn), transparent 0deg 190deg, var(--sky) 300deg, var(--sky-hot) 352deg, transparent 360deg);
+  background: conic-gradient(from var(--an-turn), transparent 0deg 190deg, var(--ink-4) 290deg, var(--ink) 352deg, transparent 360deg);
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
@@ -188,7 +171,7 @@
   padding: 0 12px 1px 18px;
   box-shadow: inset 0 -1px 0 var(--line);
 }
-/* (Its sign: Claude's spark in the sky's light, as on the button in the bar.) */
+/* (Its sign: Claude's spark, as on the button in the bar.) */
 .an-sum-i {
   flex: none;
   display: grid;
@@ -196,7 +179,7 @@
   width: 20px;
   height: 20px;
   margin-right: -2px;
-  color: var(--sky);
+  color: var(--ink);
 }
 .an-sum-h h2 {
   flex: 1;
@@ -231,7 +214,7 @@
   animation: page-in var(--duration-base) var(--ease-out) both;
 }
 
-/* What Claude wrote, as plain text: the gist, large; what it saw, a line each with a small star before it; and the one
+/* What Claude wrote, as plain text: the gist, large; what it saw, a line each with a small dot before it; and the one
    thing to try next, after an arrow, in the darker ink. No cards, no blocks: the size and the weight of the words carry it. */
 .an-sum-told > :first-child {
   margin-top: 0;
@@ -272,8 +255,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--sky);
-  box-shadow: 0 0 6px var(--sky-glow);
+  background: var(--ink-3);
 }
 .an-sum-next {
   margin-top: 14px;
@@ -283,7 +265,6 @@
   position: absolute;
   top: 4px;
   left: 0;
-  color: var(--sky);
 }
 .an-sum-next b {
   font-weight: 600;
@@ -317,7 +298,7 @@
   bottom: 0;
   left: 0;
   border-radius: inherit;
-  background: linear-gradient(to right, var(--sky), var(--sky-hot) 160%);
+  background: var(--ink);
   transition: width var(--duration-data) var(--ease-out);
 }
 .an-sum-frac {
@@ -650,7 +631,7 @@
   width: 10px;
   height: 10px;
   border-radius: 3px;
-  background: linear-gradient(to top, var(--sky), var(--sky-hot) 160%);
+  background: var(--ink);
 }
 .an-legend i.o {
   background: var(--chart-open);
@@ -666,9 +647,7 @@
   flex-direction: column;
   padding: 8px 50px 34px 38px;
 }
-/* (The plot measures itself: a bar's light runs from the foot of the plot to its top, so a taller bar is hotter.) */
 .an-area {
-  container-type: size;
   position: relative;
   height: 220px;
 }
@@ -798,7 +777,7 @@
   flex: none;
   width: 100%;
   min-height: 3px;
-  background: linear-gradient(to top, var(--sky), var(--sky-hot) 135%) bottom / 100% 100cqh no-repeat;
+  background: var(--ink);
   transition: height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .an-stack i.o {
@@ -975,7 +954,7 @@
   width: 30px;
   height: max(3px, var(--h, 0) * (100cqh - 22px));
   border-radius: 6px 6px 0 0;
-  background: linear-gradient(to top, var(--sky), var(--sky-hot) 135%) bottom / 100% calc(100cqh - 22px) no-repeat;
+  background: var(--ink);
   transform-origin: 50% 100%;
   animation: an-grow 0.62s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s backwards;
   transition: height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -1029,7 +1008,7 @@
   line-height: 14px;
   color: var(--ink-3);
 }
-/* (Its five stars, from a quiet point to the brightest: larger and hotter, as in the sky below.) */
+/* (Its five stars, from a quiet point to the fullest day: larger and stronger, as in the rhythm below.) */
 .an-rh-k i {
   display: block;
   width: 3px;
@@ -1056,7 +1035,6 @@
   width: 11px;
   height: 11px;
   background: var(--rhythm-4);
-  box-shadow: 0 0 6px var(--sky-glow);
 }
 .an-rh-k > span:first-child {
   margin-right: 2px;
@@ -1064,7 +1042,7 @@
 .an-rh-k > span:last-child {
   margin-left: 2px;
 }
-/* The sky: a place a day, 18px with a 2px gap, smaller when the card is narrow, so all sixteen weeks always fit. */
+/* The stars: a place a day, 18px with a 2px gap, smaller when the card is narrow, so all sixteen weeks always fit. */
 .an-rh {
   --gap: 2px;
   --cell: clamp(9px, (100cqw - 18px - 15 * var(--gap)) / 16, 18px);
@@ -1105,9 +1083,9 @@
   grid-auto-columns: var(--cell);
   gap: var(--gap);
 }
-/* A day's place, and the star in the middle of it: a quiet point when nothing got done, larger and hotter the more
-   did (the brightest glow, in the dark). A day still ahead, or before the first one, is a small empty ring. The stars
-   come out week by week when the page arrives, and the brightest twinkle, slowly, each at its own pace. */
+/* A day's place, and the star in the middle of it: a quiet point when nothing got done, larger and stronger the more
+   did. A day still ahead, or before the first one, is a small empty ring. The stars come out week by week when the
+   page arrives, and the fullest days twinkle, slowly, each at its own pace. */
 .an-rh-g i {
   position: relative;
   display: block;
@@ -1140,7 +1118,6 @@
 .an-rh-g i[data-s="4"]::before {
   --star: 90%;
   background: var(--rhythm-4);
-  box-shadow: 0 0 calc(var(--cell) * 0.4) var(--sky-glow);
   animation:
     an-twinkle var(--tw, 5s) ease-in-out var(--td, 0s) infinite,
     an-star 0.52s var(--ease-out) calc(120ms + var(--w, 0) * 26ms + var(--r, 0) * 9ms) backwards;
@@ -1237,7 +1214,7 @@
   }
 }
 /* The two cards side by side (a work area wide enough): the chart and the two are one height, and what is in the cards
-   grows with them: the effort's bars reach up their lanes, the rhythm's sky grows as large as the card allows (its
+   grows with them: the effort's bars reach up their lanes, the rhythm's stars grow as large as the card allows (its
    width, or its height), standing at its foot. On a page that scrolls (a tablet, a narrow window) all three are the
    chart's own height; on a computer they share what is left of the screen, below. */
 @container an (min-width: 721px) {

@@ -55,10 +55,10 @@ function words(u: Unit, view: View, todayKey: string) {
 }
 
 /**
- * The period as bars: a bar a day (a month, for a year), done in the sky's light (the taller the bar, the hotter its
- * top), what was left open in gray, what is planned paler; the average of the days gone by as a dashed line that says
- * its number at its end; today named and bold. Pointing at a bar (a tap, on a phone) says what it held; a click (a
- * second tap) opens that day, or that month of the year.
+ * The period as bars: a bar a day (a month, for a year), done in ink, what was left open in gray, what is planned
+ * paler; the average of the days gone by as a dashed line that says its number at its end; today named and bold.
+ * Pointing at a bar (a tap, on a phone) says what it held; a click (a second tap) opens that day, or that month of the
+ * year.
  */
 export function DoneChart({
   page,

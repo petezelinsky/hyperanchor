@@ -5,8 +5,7 @@
  * Design tokens — black and white: neutral grays, black for primary actions, and the accent (today, completion,
  * progress, data) is graphite, ink itself (html[data-accent="graphite"]). (The blue, orange and green accents in the
  * token block serve the iOS app's accent setting.) Red is reserved for destructive actions and drops,
- * green for rises. One light besides, in Analytics only: the sky (--sky, heating up to --sky-hot), taken from Speak's
- * starry sky; it lights what got done and Claude's spark, never text. Translucent glass only on floating chrome.
+ * green for rises. Translucent glass only on floating chrome.
  * Theme: html[data-theme] is "light" or "dark" — set before first paint from the saved choice (until there is one,
  * the device's setting; see prefs.ts). Components use the tokens through the Tailwind theme below.
  * The values come from design/tokens.json (shared with the iOS app): edit them there and run `npm run tokens`.
@@ -64,18 +63,13 @@
   --material-well: rgba(255, 255, 255, 0.2); /* an empty week, a baseline on the material */
   --material-soft: rgba(255, 255, 255, 0.08); /* hover on the material */
 
-  --sky: #3b6cf2; /* the light of Speak's starry sky: what got done in a chart, and Claude's spark (never body text) */
-  --sky-hot: #1d3bb5; /* the same light at its hottest: the top of a tall bar, the brightest star (deeper ink on paper, starlight in the dark) */
-  --sky-soft: #eef3fe; /* a faint tint of it: under Claude's button when pointed at */
-  --sky-glow: rgba(59, 108, 242, 0); /* the glow round a bright star and round Claude's spark: only in the dark */
-
-  --chart-open: #cdcdcd; /* a chart's bar: the part left open (what got done is the sky's light) */
+  --chart-open: #cdcdcd; /* a chart's bar: the part left open (what got done is ink) */
   --chart-planned: #ececec; /* a chart's bar: the part still planned */
-  --rhythm-0: #dfe1e9; /* the rhythm, a star a day: nothing done, a quiet point */
-  --rhythm-1: #b9c9f8; /* 1 or 2 done */
-  --rhythm-2: #7d9cf5; /* 3 to 4 done */
-  --rhythm-3: #3b6cf2; /* 5 to 7 done */
-  --rhythm-4: #1d3bb5; /* 8 or more done: the brightest star */
+  --rhythm-0: #f0f0f0; /* the rhythm, a star a day: nothing done */
+  --rhythm-1: #dadada; /* 1 or 2 done */
+  --rhythm-2: #b3b3b3; /* 3 to 4 done */
+  --rhythm-3: #787878; /* 5 to 7 done */
+  --rhythm-4: #161616; /* 8 or more done */
 
   --map-past: #e2e2e2; /* the Roadmap: the road behind you */
   --map-past-hover: #cdcdcd; /* a stretch behind you that is pointed at */
@@ -212,18 +206,13 @@
   --material-well: rgba(0, 0, 0, 0.16); /* an empty week, a baseline on the material */
   --material-soft: rgba(0, 0, 0, 0.06); /* hover on the material */
 
-  --sky: #4f86ff; /* the light of Speak's starry sky: what got done in a chart, and Claude's spark (never body text) */
-  --sky-hot: #f2f7ff; /* the same light at its hottest: the top of a tall bar, the brightest star (deeper ink on paper, starlight in the dark) */
-  --sky-soft: #141c33; /* a faint tint of it: under Claude's button when pointed at */
-  --sky-glow: rgba(79, 134, 255, 0.55); /* the glow round a bright star and round Claude's spark: only in the dark */
-
-  --chart-open: #4b4b4b; /* a chart's bar: the part left open (what got done is the sky's light) */
+  --chart-open: #4b4b4b; /* a chart's bar: the part left open (what got done is ink) */
   --chart-planned: #2a2a2a; /* a chart's bar: the part still planned */
-  --rhythm-0: #33353d; /* the rhythm, a star a day: nothing done, a quiet point */
-  --rhythm-1: #2f4c94; /* 1 or 2 done */
-  --rhythm-2: #4f86ff; /* 3 to 4 done */
-  --rhythm-3: #9dbcff; /* 5 to 7 done */
-  --rhythm-4: #f2f7ff; /* 8 or more done: the brightest star */
+  --rhythm-0: #232323; /* the rhythm, a star a day: nothing done */
+  --rhythm-1: #3e3e3e; /* 1 or 2 done */
+  --rhythm-2: #6e6e6e; /* 3 to 4 done */
+  --rhythm-3: #ababab; /* 5 to 7 done */
+  --rhythm-4: #f2f2f2; /* 8 or more done */
 
   --map-past: #313131; /* the Roadmap: the road behind you */
   --map-past-hover: #424242; /* a stretch behind you that is pointed at */

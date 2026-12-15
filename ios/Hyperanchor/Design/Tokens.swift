@@ -238,33 +238,22 @@ enum Tokens {
     /// Hover on the material.
     static let materialSoft = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.08), dark: RGBA(hex: 0x000000, opacity: 0.06))
 
-    // MARK: The sky (from Speak's starry sky): the light of what got done, and of Claude
+    // MARK: Analytics: the chart's bars and the rhythm's five steps of gray
 
-    /// The light of Speak's starry sky: what got done in a chart, and Claude's spark (never body text).
-    static let sky = ThemeColor(light: RGBA(hex: 0x3B6CF2), dark: RGBA(hex: 0x4F86FF))
-    /// The same light at its hottest: the top of a tall bar, the brightest star (deeper ink on paper, starlight in the dark).
-    static let skyHot = ThemeColor(light: RGBA(hex: 0x1D3BB5), dark: RGBA(hex: 0xF2F7FF))
-    /// A faint tint of it: under Claude's button when pointed at.
-    static let skySoft = ThemeColor(light: RGBA(hex: 0xEEF3FE), dark: RGBA(hex: 0x141C33))
-    /// The glow round a bright star and round Claude's spark: only in the dark.
-    static let skyGlow = ThemeColor(light: RGBA(hex: 0x3B6CF2, opacity: 0), dark: RGBA(hex: 0x4F86FF, opacity: 0.55))
-
-    // MARK: Analytics: the chart's bars and the rhythm's five steps of that light
-
-    /// A chart's bar: the part left open (what got done is the sky's light).
+    /// A chart's bar: the part left open (what got done is ink).
     static let chartOpen = ThemeColor(light: RGBA(hex: 0xCDCDCD), dark: RGBA(hex: 0x4B4B4B))
     /// A chart's bar: the part still planned.
     static let chartPlanned = ThemeColor(light: RGBA(hex: 0xECECEC), dark: RGBA(hex: 0x2A2A2A))
-    /// The rhythm, a star a day: nothing done, a quiet point.
-    static let rhythm0 = ThemeColor(light: RGBA(hex: 0xDFE1E9), dark: RGBA(hex: 0x33353D))
+    /// The rhythm, a star a day: nothing done.
+    static let rhythm0 = ThemeColor(light: RGBA(hex: 0xF0F0F0), dark: RGBA(hex: 0x232323))
     /// 1 or 2 done.
-    static let rhythm1 = ThemeColor(light: RGBA(hex: 0xB9C9F8), dark: RGBA(hex: 0x2F4C94))
+    static let rhythm1 = ThemeColor(light: RGBA(hex: 0xDADADA), dark: RGBA(hex: 0x3E3E3E))
     /// 3 to 4 done.
-    static let rhythm2 = ThemeColor(light: RGBA(hex: 0x7D9CF5), dark: RGBA(hex: 0x4F86FF))
+    static let rhythm2 = ThemeColor(light: RGBA(hex: 0xB3B3B3), dark: RGBA(hex: 0x6E6E6E))
     /// 5 to 7 done.
-    static let rhythm3 = ThemeColor(light: RGBA(hex: 0x3B6CF2), dark: RGBA(hex: 0x9DBCFF))
-    /// 8 or more done: the brightest star.
-    static let rhythm4 = ThemeColor(light: RGBA(hex: 0x1D3BB5), dark: RGBA(hex: 0xF2F7FF))
+    static let rhythm3 = ThemeColor(light: RGBA(hex: 0x787878), dark: RGBA(hex: 0xABABAB))
+    /// 8 or more done.
+    static let rhythm4 = ThemeColor(light: RGBA(hex: 0x161616), dark: RGBA(hex: 0xF2F2F2))
 
     // MARK: The Roadmap: the map's grays, its cards and the next step
 

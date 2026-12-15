@@ -82,9 +82,9 @@ export type Dock = {
 export type SummaryMark = "none" | "written" | "writing";
 
 /**
- * The button in the bar that opens the summary: a small square framed like the arrows beside the title, with Claude's
- * spark in the sky's light. The spark is an outline until the period on screen has a summary, and filled once it does;
- * it turns under the pointer, and while Claude writes it twinkles and a light runs round the frame.
+ * The button in the bar that opens the summary: a small square framed like the arrows beside the title, in their
+ * colors, with Claude's spark. The spark is an outline until the period on screen has a summary, and filled once it
+ * does; it turns under the pointer, and while Claude writes it breathes and a short arc runs round the frame.
  */
 export function SummaryToggle({ open, mark, onOpen }: { open: boolean; mark: SummaryMark; onOpen: () => void }) {
   return (
@@ -132,10 +132,10 @@ const scrolled = (scene: HTMLElement) => Array.from(scene.querySelectorAll<HTMLE
  * what stood out, and one thing to try next.
  *
  * It waits for the period to have something in it: UNLOCK tasks done (8 for a week, 32 for a month, 128 for a year),
- * and after each summary as many more again before the next one. Until then a line fills towards it, in the sky's
- * light, and the button is off. Once there are two summaries, they gather in a history where each can be read again or deleted. The press that
- * asks for one sends a ring of liquid glass over the page and the sidebar (lens.ts); the sidebar shows the shape of the
- * summary while Claude reads, and the summary comes into focus in its place.
+ * and after each summary as many more again before the next one. Until then a line fills towards it, and the button
+ * is off. Once there are two summaries, they gather in a history where each can be read again or deleted. The press
+ * that asks for one sends a ring of liquid glass over the page and the sidebar (lens.ts); the sidebar shows the shape
+ * of the summary while Claude reads, and the summary comes into focus in its place.
  */
 export function AiSummary({
   input,

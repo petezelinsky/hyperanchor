@@ -5,10 +5,10 @@ import { tr, trn } from "@/lib/i18n";
 import type { Page } from "./numbers";
 
 /**
- * The rhythm of the last sixteen weeks up to the end of the period (or today), as a piece of the night sky Speak shows:
- * a star a day, larger and hotter the more got done on it (a quiet point when nothing did). Days still ahead, and days
- * before the first one, are small empty rings; today is ringed. A star says its day and what got done on it under the
- * pointer.
+ * The rhythm of the last sixteen weeks up to the end of the period (or today), as a patch of sky like Speak's: a star
+ * a day, larger and stronger the more got done on it, in five steps of gray (a quiet point when nothing did). Days
+ * still ahead, and days before the first one, are small empty rings; today is ringed. A star says its day and what got
+ * done on it under the pointer.
  */
 export function Rhythm({ weeks, todayKey }: { weeks: Page["rhythm"]["weeks"]; todayKey: string }) {
   const letters = weekdayNames("letter");
