@@ -10,19 +10,21 @@ export function Stepper({
   nextLabel,
   onPrev,
   onNext,
+  prevDisabled = false,
   nextDisabled = false,
 }: {
   prevLabel: string;
   nextLabel: string;
   onPrev: () => void;
   onNext: () => void;
+  prevDisabled?: boolean;
   nextDisabled?: boolean;
 }) {
   const cell =
     "tap relative flex size-8 items-center justify-center text-ink-2 transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line disabled:pointer-events-none disabled:text-ink-4";
   return (
     <div role="group" className="flex h-8 flex-none items-center rounded-sm bg-surface shadow-[inset_0_0_0_1px_var(--line-2)]">
-      <button type="button" aria-label={prevLabel} data-tip={prevLabel} onClick={onPrev} className={`${cell} rounded-l-sm`}>
+      <button type="button" aria-label={prevLabel} data-tip={prevLabel} onClick={onPrev} disabled={prevDisabled} className={`${cell} rounded-l-sm`}>
         <ChevronLeft size={15} />
       </button>
       <button type="button" aria-label={nextLabel} data-tip={nextLabel} onClick={onNext} disabled={nextDisabled} className={`${cell} rounded-r-sm border-l border-line-2`}>

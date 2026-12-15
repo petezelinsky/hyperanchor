@@ -16,7 +16,7 @@ import { DragProvider, type DropTarget } from "./drag";
 import { FocusPanel } from "./FocusPanel";
 import { useLang } from "./lang";
 import { GoalsView, type GoalsHandle } from "./goals/GoalsView";
-import { RoadmapView, type RoadmapHandle, type RoadmapScale, type RoadmapSpan } from "./roadmap/RoadmapView";
+import { RoadmapView, type MapStep, type RoadmapHandle, type RoadmapScale, type RoadmapSpan } from "./roadmap/RoadmapView";
 import { useObstacles } from "./roadmap/useObstacles";
 import { useGoals } from "./goals/useGoals";
 import { FocusIcon, PlusIcon } from "./icons";
@@ -155,7 +155,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
   const [mini, setMini] = useState(() => monthOf(address.date ?? todayKey));
   const [stats, setStats] = useState<{ period: Period; offset: number }>({ period: "week", offset: 0 });
   // The Roadmap: how much time to a screen, and what it shows now (it says so itself; the bar shows it and its arrows).
-  const [roadmap, setRoadmap] = useState<{ scale: RoadmapScale; span: RoadmapSpan | null }>({ scale: "year", span: null });
+  const [roadmap, setRoadmap] = useState<{ scale: RoadmapScale | null; span: RoadmapSpan | null }>({ scale: "year", span: null });
   const roadmapRef = useRef<RoadmapHandle>(null);
   const goalsRef = useRef<GoalsHandle>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -904,14 +904,38 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
     },
     [create, remove, atTop, remember],
   );
-  /** What to do about an obstacle, from the Roadmap: a task on that day, tied to its goal. */
+  /** Steps put into Tasks from the Roadmap (the way round an obstacle, or Claude's for where a goal's plan runs out):
+   *  each a task on its day (today, if that day has passed), tied to its goal. One Undo takes them all back. */
   const addFromMap = useCallback(
-    (goalId: string, title: string, date: string) => {
-      const id = create({ title, description: "", date, done: false, position: atTop(date), goalId });
-      const u = remember(() => !!latest.current.tasks[id] && (remove(id), true), trn(1, "Task removed", "{n} tasks removed"));
-      notify(date === latest.current.todayKey ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) }), { label: tr("Undo"), run: () => undoThis(u) });
+    (steps: MapStep[]) => {
+      const today = latest.current.todayKey;
+      const added = steps.map((s) => {
+        const date = s.date < today ? today : s.date;
+        const size = s.minutes ? { size: minutesToSize(s.minutes), sizeBy: "ai" as const } : {};
+        return { date, id: create({ title: s.title, description: "", date, done: false, position: atTop(date), goalId: s.goalId, ...size }) };
+      });
+      const n = added.length;
+      if (!n) return;
+      const u = remember(() => {
+        const left = added.filter((a) => latest.current.tasks[a.id]);
+        for (const a of left) remove(a.id);
+        return left.length > 0;
+      }, trn(n, "Task removed", "{n} tasks removed"));
+      const date = added[0].date;
+      const said = n > 1 ? trn(n, "Added {n} task", "Added {n} tasks") : date === today ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) });
+      notify(said, { label: tr("Undo"), run: () => undoThis(u) });
     },
     [create, remove, atTop, remember, notify, undoThis, dayLabel],
+  );
+  /** The next step ticked off on the Roadmap's chip, with a way back. */
+  const tickFromMap = useCallback(
+    (task: Task) => {
+      actions.toggle(task);
+      // Toggling remembered how to take it back: the toast's Undo is that one.
+      const u = undos.current.at(-1);
+      notify(tr("“{title}” is done", { title: task.title }), u && { label: tr("Undo"), run: () => undoThis(u) });
+    },
+    [actions, notify, undoThis],
   );
   /** An obstacle that isn't the person's, taken off the Roadmap. Undo puts it back. */
   const removeObstacle = useCallback(
@@ -1326,7 +1350,8 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
       next: tr("Later"),
       onPrev: () => roadmapRef.current?.shift(-1),
       onNext: () => roadmapRef.current?.shift(1),
-      back: roadmap.span && !roadmap.span.today ? { label: tr("Back to today"), onClick: () => roadmapRef.current?.today() } : undefined,
+      prevDisabled: !!roadmap.span?.start,
+      nextDisabled: !!roadmap.span?.end,
     };
   } else {
     const b = periodBounds(stats.period, stats.offset, todayKey);
@@ -1365,9 +1390,10 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
         ]}
       />
     ) : view === "roadmap" ? (
+      // On a phone only: on a computer the zoom stands at the foot of the map.
       <SegmentedControl
         label={tr("Zoom")}
-        className="max-md:w-full max-md:max-w-[264px] max-md:[&>button]:px-1"
+        className="max-md:w-full max-md:max-w-[264px] max-md:[&>button]:px-1 md:hidden"
         value={roadmap.scale}
         // The scale already picked takes the map back to where that scale starts.
         onChange={(scale) => (scale === roadmap.scale ? roadmapRef.current?.zoom(scale) : setRoadmap((r) => ({ ...r, scale })))}
@@ -1413,6 +1439,10 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
     >
       <PlusIcon size={15} />
       <span className="@max-[700px]/appbar:hidden">{tr("New goal")}</span>
+    </Button>
+  ) : view === "roadmap" ? (
+    <Button onClick={() => roadmapRef.current?.today()} data-tip={`${tr("Today")} (T)`}>
+      {tr("Today")}
     </Button>
   ) : view === "analytics" && voice && (!summaryOpen || onPhone) ? (
     // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
@@ -1547,20 +1577,15 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
                   ref={roadmapRef}
                   tasks={tasks}
                   goals={goalStore.goals}
-                  steps={suggested}
                   obstacles={voice && obstaclesOn ? obstacles : NO_OBSTACLES}
                   todayKey={todayKey}
                   ready={covers(...roadmapRange(todayKey)) && goalStore.ready}
+                  ai={voice}
                   scale={roadmap.scale}
                   onScale={(scale) => setRoadmap((r) => (r.scale === scale ? r : { ...r, scale }))}
-                  onSpan={(span) => setRoadmap((r) => (r.span?.label === span.label && r.span.today === span.today ? r : { ...r, span }))}
-                  onOpenDay={openDay}
-                  onOpenGoal={(id) => {
-                    setGoalFocus(id);
-                    showView("goals");
-                  }}
-                  onToggle={actions.toggle}
-                  onAddTask={addFromMap}
+                  onSpan={(span) => setRoadmap((r) => (r.span?.label === span.label && r.span.start === span.start && r.span.end === span.end ? r : { ...r, span }))}
+                  onTick={tickFromMap}
+                  onAdd={addFromMap}
                   onRemoveObstacle={removeObstacle}
                   onGoals={() => showView("goals")}
                 />
