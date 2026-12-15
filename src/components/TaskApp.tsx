@@ -1183,8 +1183,16 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
       if (document.querySelector("[data-floating]")) return; // a menu or popover handles its own keys
       const l = latest.current;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      // A task's own controls answer Space and Enter themselves (a part's box ticks that part, not the picked task).
-      if ((k === " " || k === "Enter") && e.target instanceof Element && e.target.closest("[data-task-row] button")) return;
+      // A task's own controls answer Space and Enter themselves (a part's box ticks that part, not the picked task), and
+      // so does a button reached from the keyboard (Tab to Focus mode's timer: Space opens its menu rather than finishing
+      // the task). One just clicked keeps the focus but not the keys (a key makes it :focus-visible too; the pointer is
+      // still on it).
+      if (
+        (k === " " || k === "Enter") &&
+        e.target instanceof Element &&
+        e.target.closest("[data-task-row] button, :is(button, a[href], [role='button']):focus-visible:not(:hover)")
+      )
+        return;
       const views: Record<string, View> = { d: "day", w: "week", m: "month", g: "goals", r: "roadmap", a: "analytics" };
       // Goals has keys of its own (the arrows go through the cards, Enter opens one): only the app-wide ones act there.
       if (l.view === "goals" && !views[k] && k !== "/" && k !== "[" && k !== "?" && k !== ",") return;

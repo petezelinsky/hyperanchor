@@ -618,7 +618,12 @@ export function Menu({
         ) : e.hint ? (
           <span className="pl-6 text-caption text-ink-3">{e.hint}</span>
         ) : (
-          e.shortcut && <span className="pl-6 text-caption text-ink-3 pointer-coarse:hidden">{e.shortcut}</span>
+          // (for the eye: the item's name is its words; the keys are listed in Settings → Shortcuts)
+          e.shortcut && (
+            <span aria-hidden="true" className="pl-6 text-caption text-ink-3 pointer-coarse:hidden">
+              {e.shortcut}
+            </span>
+          )
         )}
       </button>
     );
@@ -677,6 +682,13 @@ export function Menu({
  * behind holds still while it's open, and a sheet taller than the screen scrolls inside. `top` pins it near the
  * top of the screen, so a sheet that changes height (Settings tabs) grows downward instead of jumping.
  */
+/** What Tab reaches inside `root` now, in order: its controls that are switched on, on the screen and not inert. */
+function tabbable(root: HTMLElement) {
+  return [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]')].filter(
+    (el) => el.tabIndex >= 0 && !el.matches(":disabled") && !el.closest("[inert]") && el.getClientRects().length > 0,
+  );
+}
+
 export function Modal({
   label,
   onClose,
@@ -700,6 +712,21 @@ export function Modal({
   useDismiss(ref, onClose, true, null, false);
   useEffect(() => {
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
+  }, []);
+  useEffect(() => {
+    // The page under it is out of reach (it is modal): Tab and Shift+Tab go round the window's own controls.
+    const onKey = (e: KeyboardEvent) => {
+      const root = ref.current;
+      if (e.key !== "Tab" || e.defaultPrevented || !root?.contains(e.target as Node)) return;
+      const all = tabbable(root);
+      const at = document.activeElement;
+      if (!all.length || (e.shiftKey ? at === all[0] || at === root : at === all[all.length - 1])) {
+        e.preventDefault();
+        (e.shiftKey ? all[all.length - 1] : all[0])?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
   useEffect(() => {
     // The gutter stays, so locking the page doesn't shift it sideways where scrollbars take space.

@@ -605,7 +605,7 @@ export function AccountPanel({
   // what the menu opened (Settings, Usage) has taken it.
   useEffect(() => {
     if (!ready) return;
-    if (anchor.matches(":focus-visible")) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    if (anchor.matches(":focus-visible:not(:hover)")) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     else menu.current?.focus();
     return () => {
       if (anchor.isConnected && document.activeElement === document.body) anchor.focus({ preventScroll: true });
