@@ -97,6 +97,8 @@ export function useAgent({
   // Why the morning stopped half way, when this tab saw it stop.
   const [stopped, setStopped] = useState<string | null>(null);
   const [busy, setBusy] = useState<Record<string, Busy>>({});
+  // Answers that didn't go through (offline, Claude busy): each stays in its field, ready to send again.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [giving, setGiving] = useState<Giving[]>([]);
   const [spend, setSpend] = useState<Spend | null>(null);
   const latest = useRef({ page, todayKey, notify, onTask, onSpent });
@@ -245,8 +247,9 @@ export function useAgent({
     [load, putItem, say, took],
   );
 
-  // A morning under way elsewhere is looked at every few seconds until it ends.
-  const elsewhere = !pass && !!page?.run?.working;
+  // A morning under way elsewhere, or a request about a task from another tab or device, is looked at every few seconds
+  // until it ends.
+  const elsewhere = !pass && (!!page?.run?.working || !!page?.items.some((i) => i.working && !busy[i.taskId]));
   useEffect(() => {
     if (!elsewhere) return;
     const t = setTimeout(() => void load(), 2500);
@@ -275,11 +278,20 @@ export function useAgent({
         prepareFlip();
         putItem(r.data.item);
         took(r.data.tokens, r.data.left);
+        setDrafts(({ [taskId]: _, ...rest }) => rest);
         return r.data.item;
       }
       const kept = keptItem(r.body);
-      if (kept) putItem(kept);
-      if (quiet) return null;
+      if (kept) {
+        // Claude wouldn't help: the task goes down to the others, left to the person.
+        if (kept.kind === "none") prepareFlip();
+        putItem(kept);
+      }
+      // Kept for later (no tokens), or the task left to the person: the words are with the task. Anything else (offline,
+      // Claude busy): they stay in the field, ready to send again.
+      if (r.error !== "limit" && r.error !== "refused") setDrafts((d) => ({ ...d, [taskId]: words }));
+      // Another tab or an earlier tap is on it: its result comes.
+      if (quiet || r.error === "working") return null;
       // Too few tokens left: the answer waits on the server, and the agent picks it up once they start over.
       if (r.error === "limit") {
         const { time, tomorrow } = backAt();
@@ -319,11 +331,12 @@ export function useAgent({
       );
       settle(taskId);
       if (!r.ok) {
-        if (r.error === "unchangeable") void load();
-        else {
-          say(r.error);
-          if (r.error === "limit") void load();
-        }
+        const kept = keptItem(r.body);
+        if (kept) putItem(kept);
+        // Changed meanwhile, or being changed, elsewhere: the page shows it as it is.
+        if (r.error === "changed") latest.current.notify(tr("It was changed elsewhere meanwhile. Try again."));
+        else if (r.error !== "unchangeable" && r.error !== "working") say(r.error);
+        if (r.error === "limit" || (!kept && r.error === "unchangeable")) void load();
         return false;
       }
       const { item, same, web, tokens, left } = r.data;
@@ -354,11 +367,13 @@ export function useAgent({
         if (r.data.tokens !== undefined && r.data.left !== undefined) took(r.data.tokens, r.data.left);
         return r.data.item;
       }
-      // Added, but Claude couldn't read it: the task stays, left to the person.
+      // Added, but the agent couldn't go through it: the task stays. Another tab or an earlier tap is on it: its result comes.
       const task = r.body?.task && typeof r.body.task === "object" ? (r.body.task as Task) : null;
       if (task) latest.current.onTask(task);
+      const kept = keptItem(r.body);
+      if (kept) putItem(kept);
       if (r.error === "done") latest.current.notify(tr("That one is already done."));
-      else say(r.error);
+      else if (r.error !== "working") say(r.error);
       if (r.error === "limit" || r.error === "exists") void load();
       return null;
     },
@@ -423,6 +438,7 @@ export function useAgent({
     pass,
     stopped,
     busy,
+    drafts,
     giving,
     spend,
     /** The agent is going through the day, here or elsewhere. */

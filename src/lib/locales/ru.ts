@@ -648,6 +648,7 @@ export const ru: Dict = {
   "No open tasks today. From now on the agent goes through your day every morning.": "Сегодня открытых задач нет. Теперь агент будет разбирать ваш день каждое утро.",
   "Saved. The agent picks it up after {time}.": "Сохранено. Агент вернётся к этому после {time}.",
   "Saved. The agent picks it up tomorrow after {time}.": "Сохранено. Агент вернётся к этому завтра после {time}.",
+  "It was changed elsewhere meanwhile. Try again.": "Тем временем это изменили в другом месте. Попробуйте ещё раз.",
   "It already reads that way.": "Там уже так и написано.",
   "That needs the web": "Для этого нужен интернет",
   // Roadmap

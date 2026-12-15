@@ -228,6 +228,11 @@ create index if not exists agent_items_user_idx on agent_items (user_id);
 
 alter table agent_items enable row level security;
 
+-- One request about an item at a time (an answer, a change, a task given to the agent): `working_at` is set while one
+-- calls Claude for it, and `claim` says which; what it made is kept only while the item is still its own.
+alter table agent_items add column if not exists working_at timestamptz;
+alter table agent_items add column if not exists claim uuid;
+
 -- Apps a person connects to Hyperanchor through the connector (/mcp), such as Claude. OAuth 2.1: an app registers
 -- itself (dynamic client registration) with a name and the addresses it may send the person back to; the person signs
 -- in and says yes on /oauth/authorize; the app trades the one-time code for an access token (a signed hour-long JWT,

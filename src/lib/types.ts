@@ -107,6 +107,8 @@ export type AgentItem = {
   undo: number;
   redo: number;
   createdAt: string;
+  /** A request is on it right now (an answer, a change, a task given), from this page or another: what it makes comes. */
+  working: boolean;
   /**
    * The tokens one more request about it needs right now: its answer (the one waiting, or the longest), or a change.
    * 0 when there is nothing to ask of it.

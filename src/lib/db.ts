@@ -204,6 +204,10 @@ begin
   if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'agent_runs' and column_name = 'claim') then
     alter table agent_runs add column if not exists claim uuid;
   end if;
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'agent_items' and column_name = 'claim') then
+    alter table agent_items add column if not exists working_at timestamptz;
+    alter table agent_items add column if not exists claim uuid;
+  end if;
   -- Apps connected through the connector (OAuth): see db/schema.sql.
   if to_regclass('oauth_refresh') is null then
     create table if not exists oauth_clients (

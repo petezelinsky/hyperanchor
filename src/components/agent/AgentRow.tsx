@@ -27,6 +27,9 @@ type Label = { text: string; tone?: "quiet" | "you"; working?: boolean };
 function labelOf(task: Task, item: AgentItem | null, busy: Busy | undefined, reading: boolean, short: boolean): Label | null {
   if (busy) return { text: busy === "answer" ? tr("Preparing…") : tr("Changing…"), tone: "quiet", working: true };
   if (!item) return reading ? { text: tr("Reading…"), tone: "quiet", working: true } : null;
+  // On it from another tab or device: an answer, a change, a task just given.
+  if (item.working)
+    return { text: item.kind === "ask" ? tr("Preparing…") : item.kind === "none" ? tr("Reading…") : tr("Changing…"), tone: "quiet", working: true };
   switch (item.kind) {
     case "ask":
       // An answer kept for when there are tokens again.
@@ -371,10 +374,16 @@ function Made({
     void agent.edit(item.taskId, { step: s });
   };
 
-  const [answer, setAnswer] = useState(item.answer ?? "");
+  // The answer waiting with the question, or one that didn't go through (it stays, ready to send again).
+  const [answer, setAnswer] = useState(item.answer ?? agent.drafts[item.taskId] ?? "");
+  const [waiting, setWaiting] = useState(item.answer);
+  if (item.answer !== waiting) {
+    setWaiting(item.answer);
+    if (item.answer) setAnswer(item.answer);
+  }
   const answerWords = answer.replace(/\s+/g, " ").trim();
 
-  const off = !!busy;
+  const off = !!busy || item.working;
   const canChange = !short && !off && changeable(item.kind, split);
   const more = (
     <>

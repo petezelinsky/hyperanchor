@@ -1,6 +1,7 @@
 import { started } from "./agent";
 import { NOTE_READ, type AgentTask, type Made } from "./agentWork";
 import { sql } from "./db";
+import { sameTitle } from "./sizes";
 import type { AgentBody, AgentItem, AgentRun } from "./types";
 
 /*
@@ -119,8 +120,10 @@ export async function tasksOn(userId: string, day: string): Promise<DayTask[]> {
   return sql<DayTask[]>`select ${sql.unsafe(TASK_FIELDS)} from tasks where user_id = ${userId} and date = ${day} order by created_at`;
 }
 
+// A request about one item lasts a minute at most (the routes' maxDuration): past this, nobody is on it.
 const ITEM_COLUMNS = `task_id as "taskId", kind, question, body, answer, ticks, opened_at as "openedAt",
-  jsonb_array_length(versions) as undo, jsonb_array_length(redo) as redo, created_at as "createdAt"`;
+  jsonb_array_length(versions) as undo, jsonb_array_length(redo) as redo, created_at as "createdAt",
+  coalesce(working_at > now() - interval '75 seconds', false) as working`;
 
 /** An item as it is kept: the routes add what one more request about it needs (agentWork.ts, itemNeed). */
 export type StoredItem = Omit<AgentItem, "need">;
@@ -142,43 +145,128 @@ export async function itemOf(userId: string, taskId: string): Promise<StoredItem
   return row ? toItem(row) : null;
 }
 
-/**
- * What the agent made for a task, in place of anything it made before. After an answer the question and the answer
- * stay with it; another go (`fresh`) starts the task over, at the end of the page.
+/*
+ * One request about an item at a time: an answer, a change or a task given to the agent takes the item (by a fresh id,
+ * its `claim`) before it calls Claude, and what it made is kept only while the item is still its own. The claim goes
+ * stale with the request; the request lets go of it when it is over.
  */
-export async function saveItem(userId: string, taskId: string, made: Made, fresh: boolean): Promise<StoredItem> {
-  const [row] = await sql<ItemRow[]>`
-    insert into agent_items (task_id, user_id, kind, question, body) values (${taskId}, ${userId}, ${made.kind}, ${made.question}, ${sql.json(made.body)})
-    on conflict (task_id) do update set
-      kind = excluded.kind,
-      question = ${fresh ? sql`excluded.question` : sql`coalesce(excluded.question, agent_items.question)`},
-      answer = ${fresh ? sql`null` : sql`agent_items.answer`},
-      body = excluded.body, versions = '[]', redo = '[]', ticks = '[]', opened_at = null, updated_at = now(),
-      created_at = ${fresh ? sql`now()` : sql`agent_items.created_at`}
-    where agent_items.user_id = ${userId}
-    returning ${sql.unsafe(ITEM_COLUMNS)}`;
-  return toItem(row);
-}
 
-/** The person's answer to the agent's question, kept before anything else happens (it waits there for tokens). */
-export async function keepAnswer(userId: string, taskId: string, answer: string): Promise<StoredItem | null> {
+/** Takes a task's item for one request. Null when there is no item, or another request is on it right now. */
+export async function holdItem(userId: string, taskId: string, claim: string): Promise<StoredItem | null> {
   const [row] = await sql<ItemRow[]>`
-    update agent_items set answer = ${answer}, updated_at = now()
-    where task_id = ${taskId} and user_id = ${userId} and kind = 'ask'
+    update agent_items set working_at = now(), claim = ${claim}
+    where task_id = ${taskId} and user_id = ${userId} and (working_at is null or working_at < now() - interval '75 seconds')
     returning ${sql.unsafe(ITEM_COLUMNS)}`;
   return row ? toItem(row) : null;
+}
+
+/** The request is over: the item is free again (unless the request went stale and another one has it). */
+export async function letGo(userId: string, taskId: string, claim: string) {
+  await sql`update agent_items set working_at = null, claim = null where task_id = ${taskId} and user_id = ${userId} and claim = ${claim}`;
+}
+
+/**
+ * What the agent made with the person's answer, in place of its question, by the request holding the item: the question
+ * and the answer stay with it (left to the person, too, when Claude wouldn't help). Null when the item is gone.
+ */
+export async function saveAnswer(userId: string, taskId: string, claim: string, answer: string, made: Made): Promise<StoredItem | null> {
+  const [row] = await sql<ItemRow[]>`
+    update agent_items set
+      kind = ${made.kind}, body = ${sql.json(made.body)}, answer = ${answer},
+      versions = '[]', redo = '[]', ticks = '[]', opened_at = null, updated_at = now(), working_at = null, claim = null
+    where task_id = ${taskId} and user_id = ${userId} and claim = ${claim} and kind = 'ask'
+    returning ${sql.unsafe(ITEM_COLUMNS)}`;
+  return row ? toItem(row) : null;
+}
+
+/**
+ * The question still waits, by the request holding the item: with the person's answer kept for when there are tokens
+ * again (the page sends it then), or with none (`answer` null).
+ */
+export async function keepAnswer(userId: string, taskId: string, claim: string, answer: string | null): Promise<StoredItem | null> {
+  const [row] = await sql<ItemRow[]>`
+    update agent_items set answer = ${answer}, updated_at = now(), working_at = null, claim = null
+    where task_id = ${taskId} and user_id = ${userId} and claim = ${claim} and kind = 'ask'
+    returning ${sql.unsafe(ITEM_COLUMNS)}`;
+  return row ? toItem(row) : null;
+}
+
+/** What a request found for a task given to the agent (see takeGiven). */
+export type Given =
+  | { done: true }
+  | { exists: true }
+  | { taskId: string; item: StoredItem; held: false }
+  | { taskId: string; item: StoredItem; held: true; fresh: boolean };
+
+/**
+ * A task given to the agent (`title`, and `id` for a new one), found among the day's or added at its end, with its item
+ * taken for this request: all under a lock on the day's task by these words, so that a second give of the same words, or
+ * the same give sent again, finds the first one's. `done`: the day has it, done; `exists`: the id is another task's; not
+ * `held`: the agent made something for it already, or another request is on it (`item.working`); `held`: the item is
+ * this request's, made for it just now (`fresh`, as yet left to the person) or one the agent had left.
+ */
+export async function takeGiven(userId: string, day: string, title: string, id: string, claim: string): Promise<Given> {
+  const words = sameTitle(title);
+  return sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`agent-give:${userId}:${day}:${words}`}, 0))`;
+    const ofDay = await tx<{ id: string; title: string; done: boolean }[]>`
+      select id, title, done from tasks where user_id = ${userId} and date = ${day} order by created_at`;
+    const same = ofDay.find((t) => sameTitle(t.title) === words);
+    if (same?.done) return { done: true as const };
+    let taskId = same?.id;
+    if (!taskId) {
+      const [added] = await tx<{ id: string }[]>`
+        insert into tasks (id, user_id, date, title) values (${id}, ${userId}, ${day}, ${title})
+        on conflict (id) do nothing
+        returning id`;
+      if (!added) return { exists: true as const };
+      taskId = added.id;
+    }
+    const [had] = await tx<ItemRow[]>`select ${sql.unsafe(ITEM_COLUMNS)} from agent_items where task_id = ${taskId} and user_id = ${userId}`;
+    if (had && (had.kind !== "none" || had.working)) return { taskId, item: toItem(had), held: false as const };
+    const [row] = had
+      ? await tx<ItemRow[]>`
+          update agent_items set working_at = now(), claim = ${claim} where task_id = ${taskId} and user_id = ${userId}
+          returning ${sql.unsafe(ITEM_COLUMNS)}`
+      : await tx<ItemRow[]>`
+          insert into agent_items (task_id, user_id, kind, working_at, claim) values (${taskId}, ${userId}, 'none', now(), ${claim})
+          returning ${sql.unsafe(ITEM_COLUMNS)}`;
+    return { taskId, item: toItem(row), held: true as const, fresh: !had };
+  });
+}
+
+/**
+ * What the agent made for a task given to it, by the request holding its item: the task starts over, at the end of the
+ * page. Null when the item is gone.
+ */
+export async function saveGiven(userId: string, taskId: string, claim: string, made: Made): Promise<StoredItem | null> {
+  const [row] = await sql<ItemRow[]>`
+    update agent_items set
+      kind = ${made.kind}, question = ${made.question}, body = ${sql.json(made.body)}, answer = null,
+      versions = '[]', redo = '[]', ticks = '[]', opened_at = null, created_at = now(), updated_at = now(), working_at = null, claim = null
+    where task_id = ${taskId} and user_id = ${userId} and claim = ${claim}
+    returning ${sql.unsafe(ITEM_COLUMNS)}`;
+  return row ? toItem(row) : null;
+}
+
+/** A task given to the agent that it couldn't go through: the item made for the request goes again, as if never seen. */
+export async function dropGiven(userId: string, taskId: string, claim: string) {
+  await sql`delete from agent_items where task_id = ${taskId} and user_id = ${userId} and claim = ${claim} and kind = 'none'`;
 }
 
 /** Earlier results kept for Undo after changes: the last few. */
 const VERSIONS_MAX = 10;
 
-/** A change made: the result is replaced, and the one before can be brought back (Undo); Redo starts over. */
-export async function changeItem(userId: string, taskId: string, body: AgentBody): Promise<StoredItem | null> {
+/**
+ * A change made, by the request holding the item, while the result is still the one it changed (`from`): the result is
+ * replaced, and the one before can be brought back (Undo); Redo starts over. Null otherwise (changed meanwhile, or gone).
+ */
+export async function changeItem(userId: string, taskId: string, claim: string, from: AgentBody, body: AgentBody): Promise<StoredItem | null> {
   const [row] = await sql<ItemRow[]>`
     update agent_items set
       versions = (case when jsonb_array_length(versions) >= ${VERSIONS_MAX} then versions - 0 else versions end) || jsonb_build_array(body),
-      redo = '[]', body = ${sql.json(body)}, updated_at = now()
-    where task_id = ${taskId} and user_id = ${userId}
+      redo = '[]', body = ${sql.json(body)}, updated_at = now(), working_at = null, claim = null
+    where task_id = ${taskId} and user_id = ${userId} and claim = ${claim} and body = ${sql.json(from)}
     returning ${sql.unsafe(ITEM_COLUMNS)}`;
   return row ? toItem(row) : null;
 }

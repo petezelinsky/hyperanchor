@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { langOf, nearToday, oneLine } from "@/lib/agent";
-import { itemOf, saveItem, settingsOf, tasksOn } from "@/lib/agentStore";
-import { agentConfigured, doTask, taskEstimate, withNeed } from "@/lib/agentWork";
-import { badRequest, currentUserId, isJson, TASK_COLUMNS, unauthorized } from "@/lib/api";
-import { reserve, settle, type Spend } from "@/lib/budget";
+import { dropGiven, letGo, saveGiven, settingsOf, takeGiven, taskOf, type StoredItem } from "@/lib/agentStore";
+import { agentConfigured, doTask, LEFT, taskEstimate, withNeed, type AgentTask } from "@/lib/agentWork";
+import { badRequest, currentUserId, isJson, notFound, TASK_COLUMNS, unauthorized } from "@/lib/api";
+import { reserve, settle, type Hold, type Spend } from "@/lib/budget";
 import { AiError, statusOf } from "@/lib/claude";
 import { sql } from "@/lib/db";
-import { sameTitle } from "@/lib/sizes";
 import type { Task } from "@/lib/types";
 import { isDate, isUuid, TITLE_MAX } from "@/lib/validate";
 
@@ -23,11 +22,12 @@ const taskById = async (userId: string, id: string) =>
  * A task given to the agent: `{ day, title, id?, lang? }` → `{ task, item, tokens, left }`. The task is added to the end
  * of the day (with `id`, the page's own id for it) and the agent goes through it at once. A task the day already has,
  * by the same words, isn't added twice: one the agent made something for comes back as it is (`{ task, item }`, no
- * tokens spent); one it left to the person, or never saw, gets another go.
+ * tokens spent); one it left to the person, or never saw, gets another go. The same words given twice at once, or sent
+ * again, get one go: the other answers `working` (409, with `task` and `item`; the result comes).
  *
- * Errors: `done` (409: the day has it, done), `exists` (409: the id is taken), `not_configured` (503), `limit` (429:
- * nothing is added), `refused` (422), `busy` (503), `failed` (502); after these three the task stays added (`task`),
- * left to the person.
+ * Errors: `done` (409: the day has it, done), `exists` (409: the id is taken), `working` (409), `not_configured` (503),
+ * `limit` (429), `refused` (422, with `item`: left to the person), `busy` (503), `failed` (502); after `limit`, `busy` and
+ * `failed` the task stays added (`task`), as one the agent hasn't seen.
  */
 export async function POST(req: NextRequest) {
   const userId = await currentUserId();
@@ -42,40 +42,43 @@ export async function POST(req: NextRequest) {
   if (!isUuid(id)) return badRequest("Invalid id");
   if (!agentConfigured()) return failure("not_configured", 503);
 
+  const claim = randomUUID();
+  const given = await takeGiven(userId, day, title, id, claim);
+  if ("done" in given) return failure("done", 409);
+  if ("exists" in given) return failure("exists", 409);
+  const { taskId } = given;
   const settings = await settingsOf(userId);
   const person = { today: day, name: settings.name, notes: settings.notes };
-  const same = (await tasksOn(userId, day)).find((t) => sameTitle(t.title) === sameTitle(title));
-  if (same?.done) return failure("done", 409);
-  if (same) {
-    const had = await itemOf(userId, same.id);
-    const task = await taskById(userId, same.id);
-    if (had && had.kind !== "none" && task) return NextResponse.json({ task, item: withNeed(had, same, person) });
-  }
+  const task = await taskById(userId, taskId);
+  const reading: AgentTask | null = await taskOf(userId, taskId);
+  if (!task || !reading) return notFound();
+  const out = (item: StoredItem) => withNeed(item, reading, person);
+  if (!given.held) return given.item.working ? failure("working", 409, { task, item: out(given.item) }) : NextResponse.json({ task, item: out(given.item) });
 
-  const ctx = { ...person, lang: langOf(body.lang) };
-  const reading = same ?? { title, description: "", inParts: false };
-  const hold = await reserve(userId, taskEstimate(reading, ctx));
-  if (!hold) return failure("limit", 429);
+  let hold: Hold | null = null;
   const cost: { spend: Spend | null } = { spend: null };
-  let task: Task | null = null;
+  let kept = false;
   try {
-    task = same
-      ? await taskById(userId, same.id)
-      : ((
-          await sql<Task[]>`
-            insert into tasks (id, user_id, date, title) values (${id}, ${userId}, ${day}, ${title})
-            on conflict (id) do nothing
-            returning ${sql.unsafe(TASK_COLUMNS)}`
-        )[0] ?? null);
-    if (!task) return failure("exists", 409);
-    const made = await doTask(reading, ctx, (spend) => (cost.spend = spend));
-    const item = withNeed(await saveItem(userId, task.id, made, true), reading, person);
-    const tokens = cost.spend ? cost.spend.input + cost.spend.output : hold.estimate;
-    return NextResponse.json({ task, item, tokens, left: Math.max(0, hold.left - tokens) });
-  } catch (e) {
-    if (!(e instanceof AiError)) throw e;
-    return failure(e.kind, statusOf(e.kind), { task });
+    const ctx = { ...person, lang: langOf(body.lang) };
+    hold = await reserve(userId, taskEstimate(reading, ctx));
+    if (!hold) return failure("limit", 429, { task });
+    try {
+      const made = await doTask(reading, ctx, (spend) => (cost.spend = spend));
+      const item = await saveGiven(userId, taskId, claim, made);
+      kept = true;
+      const tokens = cost.spend ? cost.spend.input + cost.spend.output : hold.estimate;
+      return item ? NextResponse.json({ task, item: out(item), tokens, left: Math.max(0, hold.left - tokens) }) : notFound();
+    } catch (e) {
+      if (!(e instanceof AiError)) throw e;
+      // Claude wouldn't help: the task is the person's. Anything else: added, as one the agent hasn't seen.
+      if (e.kind !== "refused") return failure(e.kind, statusOf(e.kind), { task });
+      const item = await saveGiven(userId, taskId, claim, LEFT);
+      kept = true;
+      return failure(e.kind, statusOf(e.kind), { task, ...(item ? { item: out(item) } : {}) });
+    }
   } finally {
-    await settle(hold, cost.spend);
+    if (hold) await settle(hold, cost.spend);
+    if (!kept && given.fresh) await dropGiven(userId, taskId, claim);
+    else await letGo(userId, taskId, claim);
   }
 }

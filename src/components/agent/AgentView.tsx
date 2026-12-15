@@ -74,9 +74,10 @@ export function AgentView({
   const finished = (t: Task) => t.done && !settling.includes(t.id);
   const open = tasks.filter((t) => !finished(t));
   const done = tasks.filter(finished);
+  // A task given to the agent in another tab or on another device shows here while the agent reads it.
   const made = (t: Task) => {
     const i = items.get(t.id);
-    return !!i && i.kind !== "none";
+    return !!i && (i.kind !== "none" || i.working);
   };
 
   // While the agent goes through the day the rows keep the day's order and fill in one by one. After it, what it made

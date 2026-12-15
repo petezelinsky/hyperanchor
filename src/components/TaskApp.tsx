@@ -355,7 +355,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
   // Its questions still waiting for the person (a task done or moved to another day since no longer asks).
   const asks = (agent.page?.items ?? []).filter((i) => {
     const t = tasks[i.taskId];
-    return i.kind === "ask" && !i.answer && (!t || (!t.done && t.date === todayKey));
+    return i.kind === "ask" && !i.answer && !i.working && (!t || (!t.done && t.date === todayKey));
   }).length;
   const agentMark = voice ? { asks, working: agent.working } : undefined;
 
