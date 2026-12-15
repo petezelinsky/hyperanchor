@@ -5,7 +5,7 @@ import { addDays, dayName, formatShort, parseYmd, startOfWeek, ymd } from "@/lib
 import { DEFAULT_SORT, type Sort } from "@/lib/tasks";
 import { PARTS_MAX } from "@/lib/parts";
 import type { Goal, Task } from "@/lib/types";
-import { m, tr } from "@/lib/i18n";
+import { m, num, tr } from "@/lib/i18n";
 import { ChevronRight, PlusIcon } from "../icons";
 import { motion } from "../motion";
 import { SpeakChip } from "../Toolbar";
@@ -273,7 +273,7 @@ export function TaskTable({
                     <span className="truncate text-ink-3">{isToday ? `${dayName(d)}, ${formatShort(d)}` : formatShort(d)}</span>
                   </span>
                   <span className="flex flex-none items-center gap-2.5">
-                    <span className="tabular text-caption text-ink-3">{all ? tr("{done} of {total}", { done: doneN, total: all }) : ""}</span>
+                    <span className="tabular text-caption text-ink-3">{all ? tr("{done} of {total}", { done: num(doneN), total: num(all) }) : ""}</span>
                     {!past && (
                       <button
                         type="button"

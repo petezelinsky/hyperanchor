@@ -7,7 +7,7 @@ import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib
 import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, SplitPart, Task, TaskDraft, Usage } from "@/lib/types";
 import { offerOf, partsFrom, settleParts, SPLIT_FROM } from "@/lib/parts";
 import { minutesToSize } from "@/lib/sizes";
-import { initLang, m, tr, trn } from "@/lib/i18n";
+import { initLang, m, num, tr, trn } from "@/lib/i18n";
 import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
@@ -798,7 +798,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
   // The tab shows what's left today — a gentle cue when the window is in the background.
   const leftToday = byDate(todayKey).filter((t) => !t.done).length;
   useEffect(() => {
-    document.title = leftToday ? `${tr("{n} left today", { n: leftToday })} · Hyperanchor` : "Hyperanchor";
+    document.title = leftToday ? `${tr("{n} left today", { n: num(leftToday) })} · Hyperanchor` : "Hyperanchor";
   }, [leftToday, lang]);
 
   const moveAllToToday = (list: Task[]) => {

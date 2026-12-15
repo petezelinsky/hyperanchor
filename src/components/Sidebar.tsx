@@ -542,7 +542,7 @@ export function DayCount({ done, total }: { done: number; total: number }) {
   if (!total) return null;
   const allDone = done === total;
   return (
-    <span aria-label={tr("{done} of {total} done", { done, total })} data-tip={allDone ? tr("All done") : tr("{done} of {total} done", { done, total })} className="flex flex-none items-center gap-1.5 text-footnote text-ink-3">
+    <span aria-label={tr("{done} of {total} done", { done: num(done), total: num(total) })} data-tip={allDone ? tr("All done") : tr("{done} of {total} done", { done: num(done), total: num(total) })} className="flex flex-none items-center gap-1.5 text-footnote text-ink-3">
       <Burst active={allDone}>
         <ProgressRing value={done / total} size={14} stroke={1.75} />
       </Burst>

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { progressOf } from "@/lib/parts";
 import type { Task } from "@/lib/types";
-import { tr } from "@/lib/i18n";
+import { num, tr } from "@/lib/i18n";
 import { disintegrate, shootCard, type CardShot } from "./dust";
 import { CheckIcon, ChevronDown, PlusIcon, XIcon } from "./icons";
 import { FOCUS_MINUTES, readFocusMinutes, saveFocusMinutes } from "./prefs";
@@ -246,7 +246,7 @@ function Where({ done, total, finished }: { done: number; total: number; finishe
   return (
     <span
       role="img"
-      aria-label={finished ? tr("All {total} done", { total }) : tr("Task {n} of {total}", { n: at, total })}
+      aria-label={finished ? tr("All {total} done", { total: num(total) }) : tr("Task {n} of {total}", { n: num(at), total: num(total) })}
       className="flex min-w-0 items-center justify-center gap-2.5 justify-self-center text-footnote font-medium whitespace-nowrap text-ink-3"
     >
       {/* A dot per task while they fit (a dozen in a wide bar, five in a phone's); a plain bar beyond that. */}
@@ -268,7 +268,7 @@ function Where({ done, total, finished }: { done: number; total: number; finishe
         </span>
       )}
       <span aria-hidden="true" className="tabular">
-        {tr("{done} of {total}", { done: finished ? total : at, total })}
+        {tr("{done} of {total}", { done: num(finished ? total : at), total: num(total) })}
       </span>
     </span>
   );
@@ -366,16 +366,16 @@ function TimerControl({ timer }: { timer: Timer }) {
         <button
           type="button"
           onClick={timer.start}
-          aria-label={`${tr("{n} minutes are up", { n: minutes })}. ${tr("Start another round")}`}
-          data-tip={tr("Start another {n} minutes", { n: minutes })}
+          aria-label={`${tr("{n} minutes are up", { n: num(minutes) })}. ${tr("Start another round")}`}
+          data-tip={tr("Start another {n} minutes", { n: num(minutes) })}
           className={`${shell} ${cell} animate-pop-in gap-2 pr-3.5 pl-3 text-footnote font-medium whitespace-nowrap`}
         >
           <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-accent" />
-          <span className="@max-[420px]/bar:hidden">{tr("{n} minutes are up", { n: minutes })}</span>
+          <span className="@max-[420px]/bar:hidden">{tr("{n} minutes are up", { n: num(minutes) })}</span>
           <span className="@min-[420px]/bar:hidden">{tr("Time’s up")}</span>
         </button>
         <span role="status" className="sr-only">
-          {tr("{n} minutes are up", { n: minutes })}
+          {tr("{n} minutes are up", { n: num(minutes) })}
         </span>
       </>
     );
@@ -385,8 +385,8 @@ function TimerControl({ timer }: { timer: Timer }) {
       <button
         type="button"
         onClick={running ? timer.stop : timer.start}
-        aria-label={running ? tr("Stop the timer, {n} minutes left", { n: Math.ceil(secs / 60) }) : tr("Start a {n}-minute timer", { n: minutes })}
-        data-tip={running ? tr("Stop the timer") : tr("Start a {n}-minute timer", { n: minutes })}
+        aria-label={running ? tr("Stop the timer, {n} minutes left", { n: num(Math.ceil(secs / 60)) }) : tr("Start a {n}-minute timer", { n: num(minutes) })}
+        data-tip={running ? tr("Stop the timer") : tr("Start a {n}-minute timer", { n: num(minutes) })}
         className={`${cell} gap-2.5 pl-3 ${running ? "rounded-full pr-3.5" : "rounded-l-full pr-2.5"}`}
       >
         <Tape running={running} />
@@ -399,7 +399,7 @@ function TimerControl({ timer }: { timer: Timer }) {
           type="button"
           aria-haspopup="menu"
           aria-expanded={!!menu}
-          aria-label={tr("Timer length: {n} minutes. Change", { n: minutes })}
+          aria-label={tr("Timer length: {n} minutes. Change", { n: num(minutes) })}
           data-tip={tr("Timer length")}
           onClick={(e) => {
             const trigger = e.currentTarget;
@@ -418,7 +418,7 @@ function TimerControl({ timer }: { timer: Timer }) {
           label={tr("Timer length")}
           className="min-w-[148px]"
           onClose={() => setMenu(null)}
-          entries={[{ heading: tr("Timer") }, ...FOCUS_MINUTES.map((m) => ({ label: tr("{n} min", { n: m }), checked: m === minutes, onSelect: () => timer.pick(m) }))]}
+          entries={[{ heading: tr("Timer") }, ...FOCUS_MINUTES.map((m) => ({ label: tr("{n} min", { n: num(m) }), checked: m === minutes, onSelect: () => timer.pick(m) }))]}
         />
       )}
     </div>

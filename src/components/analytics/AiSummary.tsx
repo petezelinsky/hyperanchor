@@ -373,7 +373,7 @@ export function AiSummary({
     ? ""
     : since != null
       ? trn(remaining, "The next summary unlocks after {n} more task done {when}.", "The next summary unlocks after {n} more tasks done {when}.", { when })
-      : trn(UNLOCK[period], "Unlocks once {n} task is done {when}: {left} to go.", "Unlocks once {n} tasks are done {when}: {left} to go.", { when, left: remaining });
+      : trn(UNLOCK[period], "Unlocks once {n} task is done {when}: {left} to go.", "Unlocks once {n} tasks are done {when}: {left} to go.", { when, left: num(remaining) });
   // The period it is about: its name, and its dates when the name isn't them.
   const about = name === input.label ? name : `${name} · ${input.label}`;
   // Once written, the button only shows when another summary can be asked for (or while one is being written).

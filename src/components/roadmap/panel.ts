@@ -3,7 +3,7 @@
  * plan runs out, what is ahead by date with anything in the way, and what is done), a goal reached, or a week behind you.
  */
 import { formatLong } from "@/lib/dates";
-import { tr, trn } from "@/lib/i18n";
+import { num, tr, trn } from "@/lib/i18n";
 import { sizeOf } from "@/lib/sizes";
 import { dueLong } from "../goals/words";
 import type { Sel } from "./geometry";
@@ -55,7 +55,7 @@ const taskRow = (s: Step, meta: string): Extract<Row, { kind: "task" }> => ({
 /** Done, the newest first: a few, and how many more. */
 function doneRows(list: Step[], shown: number, NOW: number): Row[] {
   if (!list.length) return [];
-  const rows: Row[] = [{ kind: "head", key: "h:done", t: tr("Done"), n: String(list.length) }];
+  const rows: Row[] = [{ kind: "head", key: "h:done", t: tr("Done"), n: num(list.length) }];
   for (const s of list.slice(-shown).reverse()) rows.push(taskRow(s, shortDay(s.n, NOW)));
   if (list.length > shown) rows.push({ kind: "more", key: "more", t: trn(list.length - shown, "and {n} more", "and {n} more") });
   return rows;
@@ -119,7 +119,7 @@ export function panelOf(W: World, sel: Sel, todayKey: string, plan: Plan | undef
     const q = weekOfWork(W, sel.a);
     const rows: Row[] = [];
     for (const d of q.days) {
-      rows.push({ kind: "head", key: `h:${d.n}`, t: formatLong(dayDate(d.n)), n: String(d.tasks.length) });
+      rows.push({ kind: "head", key: `h:${d.n}`, t: formatLong(dayDate(d.n)), n: num(d.tasks.length) });
       for (const t of d.tasks)
         rows.push({ kind: "task", key: `s:${t.id}`, t: t.title || tr("Untitled"), meta: goalName(W, t.goalId), done: true, size: sizeOf(t) });
     }
@@ -169,7 +169,7 @@ export function panelOf(W: World, sel: Sel, todayKey: string, plan: Plan | undef
   const rows = [...ahead, ...doneRows(g.done, DONE_SHOWN, NOW)];
   const order = W.goals.indexOf(g);
   return {
-    over: tr("Goal {i} of {n}", { i: order + 1, n: W.goals.length }),
+    over: tr("Goal {i} of {n}", { i: num(order + 1), n: num(W.goals.length) }),
     title: g.goal.title,
     sum: dueSum(g, todayKey, NOW),
     fore: g.due === null ? null : { t: fc.late ? tr("About {date} · {late}", { date: fc.when, late: fc.fore }) : tr("On time"), late: fc.late },

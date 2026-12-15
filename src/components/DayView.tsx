@@ -5,7 +5,7 @@ import { dayDiff, dayName, formatMedium, parseYmd, relativeDay, yearAfter } from
 import { stepsToOffer } from "@/lib/goals";
 import { progressOf } from "@/lib/parts";
 import type { Goal, GoalStep, Task } from "@/lib/types";
-import { tr, trn } from "@/lib/i18n";
+import { num, tr, trn } from "@/lib/i18n";
 import { ArrowRightIcon, GoalIcon, PlusIcon, SparkIcon, TrashIcon, XIcon } from "./icons";
 import { CARD } from "./table/TaskRow";
 import { FoldRow, NewTaskRow, TaskTable } from "./table/TaskTable";
@@ -227,7 +227,7 @@ function Carried({ tasks, todayKey, actions, onMoveAll }: { tasks: Task[]; today
               onClick={() => setLimit((l) => l + MORE)}
               className="tap relative mt-2.5 ml-3 text-caption font-medium text-ink-2 underline decoration-ink-4 underline-offset-[3px] hover:text-ink hover:decoration-current"
             >
-              {tr("Show {n} more", { n: Math.min(MORE, n - limit) })}
+              {tr("Show {n} more", { n: num(Math.min(MORE, n - limit)) })}
             </button>
           )}
         </div>
@@ -269,7 +269,7 @@ function FromGoals({
     } catch {}
   };
   const when = (s: GoalStep) => {
-    const length = tr("{n} min", { n: s.minutes });
+    const length = tr("{n} min", { n: num(s.minutes) });
     // A step meant for a day gone by is for today now.
     return s.day <= todayKey ? length : `${relativeDay(s.day, todayKey) ?? dayName(parseYmd(s.day))} · ${length}`;
   };
