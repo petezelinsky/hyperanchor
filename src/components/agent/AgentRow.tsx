@@ -484,6 +484,8 @@ function Made({
     );
   } else if (item.kind === "letter" || item.kind === "web") {
     const letter = item.kind === "letter";
+    const prompt = text.trim() || (item.body.text ?? "");
+    const link = letter ? null : claudeLink(prompt);
     content = (
       <>
         {!letter && <p className="ag-lead">{tr("The agent has no web access. Claude does, and with Hyperanchor connected it can tick this task off.")}</p>}
@@ -520,22 +522,39 @@ function Made({
             {saidCopied}
           </div>
         ) : (
-          <div className="ag-foot" data-gap="">
-            {/* Claude, in a new tab, asked this: it has the web, and with Hyperanchor connected it ticks the task off. */}
-            <a
-              href={claudeLink(text.trim() || (item.body.text ?? ""))}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => {
-                keep();
-                if (!item.openedAt) void agent.edit(item.taskId, { opened: true });
-              }}
-              className={`${buttonClass("primary", "sm")} px-[13px] no-underline`}
-            >
-              {tr("Open in Claude")}
-              <OpenIcon size={14} />
-            </a>
-          </div>
+          <>
+            {/* Too long for an address: Claude gets the start, and all of it is here to copy. */}
+            {link?.cut && <p className="ag-lead" data-under="">{tr("Too long for a link: Claude gets only the start. Copy all of it to paste there.")}</p>}
+            <div className="ag-foot" data-gap={link?.cut ? undefined : ""}>
+              {/* Claude, in a new tab, asked this: it has the web, and with Hyperanchor connected it ticks the task off. */}
+              <a
+                href={link?.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  keep();
+                  if (!item.openedAt) void agent.edit(item.taskId, { opened: true });
+                }}
+                className={`${buttonClass("primary", "sm")} px-[13px] no-underline`}
+              >
+                {tr("Open in Claude")}
+                <OpenIcon size={14} />
+              </a>
+              {link?.cut && (
+                <Button
+                  variant="plain"
+                  size="sm"
+                  onClick={() => {
+                    keep();
+                    void copy(prompt);
+                  }}
+                >
+                  {copyWord}
+                </Button>
+              )}
+              {link?.cut && saidCopied}
+            </div>
+          </>
         )}
       </>
     );

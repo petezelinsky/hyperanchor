@@ -602,6 +602,7 @@ export const ru: Dict = {
   "The draft, yours to edit": "Черновик, его можно править",
   "What Claude will be asked, yours to edit": "Запрос для Claude, его можно править",
   "Open in Claude": "Открыть в Claude",
+  "Too long for a link: Claude gets only the start. Copy all of it to paste there.": "Слишком длинно для ссылки: Claude получит только начало. Скопируйте всё, чтобы вставить там целиком.",
   "Parts the agent suggests for “{title}”": "Части, которые агент предлагает для «{title}»",
   "Split into {n} part": ["Разделено на {n} часть", "Разделено на {n} части", "Разделено на {n} частей"],
   "Things to ask for “{title}”": "Вопросы для «{title}»",
@@ -651,6 +652,7 @@ export const ru: Dict = {
   "It was changed elsewhere meanwhile. Try again.": "Тем временем это изменили в другом месте. Попробуйте ещё раз.",
   "It already reads that way.": "Там уже так и написано.",
   "That needs the web": "Для этого нужен интернет",
+  "That needs the web, and it’s too long for a link. Copy it, then paste it in Claude.": "Для этого нужен интернет, а для ссылки это слишком длинно. Скопируйте и вставьте в Claude.",
   // Roadmap
   "No step planned yet": "Шаг пока не запланирован",
   "Set a goal, and the way to it shows here": "Поставьте цель — и путь к ней появится здесь",

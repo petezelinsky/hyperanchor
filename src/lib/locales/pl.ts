@@ -602,6 +602,7 @@ export const pl: Dict = {
   "The draft, yours to edit": "Szkic, możesz go edytować",
   "What Claude will be asked, yours to edit": "Prośba do Claude, możesz ją edytować",
   "Open in Claude": "Otwórz w Claude",
+  "Too long for a link: Claude gets only the start. Copy all of it to paste there.": "Za długie na link: Claude dostanie tylko początek. Skopiuj całość, by wkleić ją tam.",
   "Parts the agent suggests for “{title}”": "Części, które agent proponuje dla „{title}”",
   "Split into {n} part": ["Podzielono na {n} część", "Podzielono na {n} części", "Podzielono na {n} części"],
   "Things to ask for “{title}”": "Pytania do „{title}”",
@@ -651,6 +652,7 @@ export const pl: Dict = {
   "It was changed elsewhere meanwhile. Try again.": "W międzyczasie zmieniono to gdzie indziej. Spróbuj ponownie.",
   "It already reads that way.": "Już tak to brzmi.",
   "That needs the web": "To wymaga internetu",
+  "That needs the web, and it’s too long for a link. Copy it, then paste it in Claude.": "To wymaga internetu, a na link jest za długie. Skopiuj i wklej w Claude.",
   // Roadmap
   "No step planned yet": "Nie zaplanowano jeszcze kroku",
   "Set a goal, and the way to it shows here": "Wyznacz cel, a droga do niego pojawi się tutaj",

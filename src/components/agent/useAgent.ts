@@ -343,7 +343,21 @@ export function useAgent({
       took(tokens, left);
       if (item) putItem(item);
       else if (same) latest.current.notify(tr("It already reads that way."));
-      else if (web) latest.current.notify(tr("That needs the web"), { label: tr("Open in Claude"), run: () => window.open(claudeLink(web), "_blank", "noopener,noreferrer") });
+      else if (web) {
+        const open = (href: string) => window.open(href, "_blank", "noopener,noreferrer");
+        const link = claudeLink(web);
+        if (!link.cut) latest.current.notify(tr("That needs the web"), { label: tr("Open in Claude"), run: () => open(link.href) });
+        // Too long for a link: all of it is copied, then Claude opens with nothing asked yet, to paste it there.
+        else
+          latest.current.notify(tr("That needs the web, and it’s too long for a link. Copy it, then paste it in Claude."), {
+            label: tr("Copy"),
+            run: () =>
+              void navigator.clipboard.writeText(web).then(
+                () => latest.current.notify(tr("Copied"), { label: tr("Open in Claude"), run: () => open(claudeLink("").href) }),
+                () => open(link.href),
+              ),
+          });
+      }
       return true;
     },
     [inTurn, load, putItem, say, took],

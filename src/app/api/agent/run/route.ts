@@ -3,7 +3,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { langOf, nearToday, type RunEvent } from "@/lib/agent";
 import { claimRun, keepMorning, runOf, saveSettings, settingsOf, stopRun, unseenTasks } from "@/lib/agentStore";
 import { agentConfigured, goThrough, LEFT, MORNING_MAX, morningEstimate, withNeed, type AgentTask, type Context, type Made } from "@/lib/agentWork";
-import { badRequest, currentUserId, errorCode, isJson, unauthorized } from "@/lib/api";
+import { badRequest, currentUserId, errorCode, isJson, notFound, unauthorized } from "@/lib/api";
 import { reserve, settle, today, type Spend } from "@/lib/budget";
 import { AiError } from "@/lib/claude";
 import { isDate } from "@/lib/validate";
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
 
   // Asked once, the agent goes through every morning from now on.
   const settings = await settingsOf(userId);
-  if (!settings.auto) await saveSettings(userId, { auto: true });
+  if (!settings.auto && !(await saveSettings(userId, { auto: true }))) return notFound();
   const was = await runOf(userId, day);
   if (was?.endedAt || was?.working) return failure("ran", 409, { run: was });
   const tasks = await unseenTasks(userId, day, MORNING_MAX);

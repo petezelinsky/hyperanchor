@@ -281,6 +281,11 @@
   color: var(--ink-3);
   text-wrap: pretty;
 }
+/* The same, under what was written: a word about it before its buttons. */
+.ag-lead[data-under] {
+  margin-top: 10px;
+  margin-bottom: 0;
+}
 
 /* Something written: a letter, or what Claude will be asked. A field, because it is yours to edit. */
 .ag-box {

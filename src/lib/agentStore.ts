@@ -16,15 +16,18 @@ export async function settingsOf(userId: string) {
   return row ?? { auto: false, notes: "", name: "" };
 }
 
-/** Changes the settings; a person signed in only on the iPhone may have no profile yet, so one is made. */
+/**
+ * Changes the settings. Null when there is no such person (every sign-in adds them, on the web and on the iPhone, so the
+ * account was just deleted, maybe on another device): a profile is never made again here.
+ */
 export async function saveSettings(userId: string, change: { auto?: boolean; notes?: string }) {
   const [row] = await sql<{ auto: boolean; notes: string }[]>`
-    insert into users (id, agent_auto, agent_notes) values (${userId}, ${change.auto ?? false}, ${change.notes ?? ""})
-    on conflict (id) do update set
-      agent_auto = coalesce(${change.auto ?? null}::boolean, users.agent_auto),
-      agent_notes = coalesce(${change.notes ?? null}::text, users.agent_notes)
+    update users set
+      agent_auto = coalesce(${change.auto ?? null}::boolean, agent_auto),
+      agent_notes = coalesce(${change.notes ?? null}::text, agent_notes)
+    where id = ${userId}
     returning agent_auto as auto, agent_notes as notes`;
-  return row;
+  return row ?? null;
 }
 
 // A request going through the tasks lasts a minute at most (the route's maxDuration), and says it is still at work with

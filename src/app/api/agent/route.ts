@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { parseSettings } from "@/lib/agent";
 import { itemsOn, runOf, saveSettings, settingsOf, tasksOn, unseenTasks } from "@/lib/agentStore";
 import { agentConfigured, dayNeeds, withNeed } from "@/lib/agentWork";
-import { badRequest, currentUserId, isJson, unauthorized } from "@/lib/api";
+import { badRequest, currentUserId, isJson, notFound, unauthorized } from "@/lib/api";
 import { today } from "@/lib/budget";
 import type { AgentDay } from "@/lib/types";
 import { isDate } from "@/lib/validate";
@@ -43,7 +43,8 @@ export async function GET(req: NextRequest) {
 
 /**
  * The agent's settings: `{ auto?, notes? }` → `{ auto, notes }`. `auto`: it goes through the day every morning, when the
- * person first opens the app; `notes`: what it should know about them (up to 300 characters).
+ * person first opens the app; `notes`: what it should know about them (up to 300 characters). 404 when the account is
+ * gone (deleted meanwhile).
  */
 export async function PATCH(req: NextRequest) {
   const userId = await currentUserId();
@@ -51,5 +52,6 @@ export async function PATCH(req: NextRequest) {
   if (!isJson(req)) return badRequest("JSON only");
   const parsed = parseSettings(await req.json().catch(() => null));
   if ("error" in parsed) return badRequest(parsed.error);
-  return NextResponse.json(await saveSettings(userId, parsed.change));
+  const saved = await saveSettings(userId, parsed.change);
+  return saved ? NextResponse.json(saved) : notFound();
 }

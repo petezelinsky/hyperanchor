@@ -37,8 +37,27 @@ export const CALL_LINE_MAX = 200;
 export const MORNING_ABOUT = 1100;
 export const REQUEST_ABOUT = 800;
 
-/** Claude on the web, asked `prompt`: it has the web, and with Hyperanchor connected it can tick the task off. */
-export const claudeLink = (prompt: string) => `https://claude.ai/new?q=${encodeURIComponent(prompt)}`;
+/** The most a link to Claude carries of what it asks, encoded: a longer address may be turned away on the way (414). */
+const LINK_ASK_MAX = 6000;
+
+/**
+ * Claude on the web, asked `prompt`: it has the web, and with Hyperanchor connected it can tick the task off. A prompt
+ * too long for an address is cut at a whole character (`cut`), and the page offers to copy all of it.
+ */
+export function claudeLink(prompt: string): { href: string; cut: boolean } {
+  const whole = plain(prompt);
+  let ask = encodeURIComponent(whole);
+  const cut = ask.length > LINK_ASK_MAX;
+  if (cut) {
+    ask = "";
+    for (const ch of whole) {
+      const one = encodeURIComponent(ch);
+      if (ask.length + one.length > LINK_ASK_MAX) break;
+      ask += one;
+    }
+  }
+  return { href: `https://claude.ai/new?q=${ask}`, cut };
+}
 
 /**
  * What the morning's request streams back, a line of JSON each: the tasks it goes through (in order), what it made for
