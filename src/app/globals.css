@@ -101,6 +101,7 @@
   --shadow-write: 0 8px 22px -12px rgba(0, 0, 0, 0.22);
   --shadow-pin: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.24);
   --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.18);
+  --shadow-rise: 0 -16px 48px -20px rgba(0, 0, 0, 0.22);
 
   /* Motion. One family of movements. Durations in ms; curves as cubic-bezier control points. Exits take about 70% of the entrance and ease in. */
   --duration-press: 100ms; /* a press, a tick */
@@ -247,6 +248,7 @@
   --shadow-write: 0 8px 22px -12px rgba(0, 0, 0, 0.7);
   --shadow-pin: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.24);
   --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-rise: 0 -16px 48px -20px rgba(0, 0, 0, 0.7);
 }
 
 :root[data-theme="dark"][data-accent="orange"] {
@@ -693,6 +695,19 @@ svg[data-icon] * {
 .sky-mark circle {
   transform-box: fill-box;
   transform-origin: center;
+}
+/* One pixel per point is too coarse for the faint outer dots (under a pixel wide, the outermost at half strength): there
+   the two outer rings are drawn a little larger and stronger, about as a sharper screen shows them, in light and in
+   dark. Sharper screens draw them as they are. */
+@media (max-resolution: 1.5dppx) {
+  .sky-mark [data-ring="3"] {
+    scale: 1.25;
+    opacity: 0.85;
+  }
+  .sky-mark [data-ring="4"] {
+    scale: 1.32;
+    opacity: 0.75;
+  }
 }
 @keyframes sky-wake {
   38% {

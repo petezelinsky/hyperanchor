@@ -457,5 +457,13 @@ enum Tokens {
                 ShadowLayer(x: 0, y: 1, blur: 2, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.5)),
             ]
         )
+        static let rise = ThemeShadow(
+            light: [
+                ShadowLayer(x: 0, y: -16, blur: 48, spread: -20, color: RGBA(hex: 0x000000, opacity: 0.22)),
+            ],
+            dark: [
+                ShadowLayer(x: 0, y: -16, blur: 48, spread: -20, color: RGBA(hex: 0x000000, opacity: 0.7)),
+            ]
+        )
     }
 }

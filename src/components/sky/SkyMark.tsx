@@ -2,6 +2,8 @@
  * A pinch of the sky's dots, as the sign of Speak: 21 dots on the sky's grid in a 16 px square, larger and stronger in
  * the middle, fading out toward the corners. When its button is pointed at or focused they wake from the middle out, as a
  * voice wakes the sky (globals.css, .sky-mark); with reduced motion they stay still. It takes the color of its text.
+ * On a screen of one pixel per point the two outer rings are drawn a little larger and stronger (globals.css), so they
+ * still show as dots there.
  */
 
 /** Ring by ring from the middle: the dots' radius and opacity, when they wake (ms), and where they are. */
@@ -16,8 +18,10 @@ const RINGS: { r: number; o: number; at: number; xy: [number, number][] }[] = [
 export function SkyMark({ size = 16, className = "" }: { size?: number; className?: string }) {
   return (
     <svg className={`sky-mark block flex-none ${className}`} width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-      {RINGS.flatMap(({ r, o, at, xy }) =>
-        xy.map(([x, y]) => <circle key={`${x},${y}`} cx={x} cy={y} r={r} opacity={o < 1 ? o : undefined} style={at ? { animationDelay: `${at}ms` } : undefined} />),
+      {RINGS.flatMap(({ r, o, at, xy }, ring) =>
+        xy.map(([x, y]) => (
+          <circle key={`${x},${y}`} data-ring={ring} cx={x} cy={y} r={r} opacity={o < 1 ? o : undefined} style={at ? { animationDelay: `${at}ms` } : undefined} />
+        )),
       )}
     </svg>
   );
