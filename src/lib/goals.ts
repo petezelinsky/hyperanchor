@@ -65,6 +65,22 @@ export function stopOf(d: Due, todayKey: string) {
   return at < 0 ? stops.length - 1 : at;
 }
 
+// ── In what order ──
+
+/**
+ * Goals in progress, the most pressing first: by deadline, the soonest first (so the most overdue lead), then the ones
+ * with no rush, as they were added. One rule, so a goal moves only when its deadline does. The Roadmap lays the road out
+ * in the same order.
+ */
+export function byPriority(a: Goal, b: Goal) {
+  if (a.due !== b.due) {
+    if (!a.due) return 1;
+    if (!b.due) return -1;
+    return a.due < b.due ? -1 : 1;
+  }
+  return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1;
+}
+
 // ── Progress ──
 
 export type GoalWeek = { start: string; done: number };

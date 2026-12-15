@@ -61,7 +61,10 @@
   pointer-events: none;
 }
 
-/* ── The deck: every card at once, spread out; the chosen one in front, the others a little behind ── */
+/*
+ * ── The arc: the goals in progress on one circle, the most pressing in the middle; the card in front a little larger.
+ * Each card's place (and its transform-origin, its own center) is set in code, so it moves and turns along the circle.
+ */
 .gl-deck {
   position: absolute;
   left: 50%;
@@ -69,6 +72,7 @@
   width: 300px;
   height: 424px;
   margin-left: -150px;
+  transition: top var(--duration-fold) var(--ease-out);
 }
 .gl-card {
   position: absolute;
@@ -82,6 +86,7 @@
   box-shadow: var(--shadow-float);
   transition:
     transform var(--duration-fold) var(--ease-out),
+    transform-origin var(--duration-fold) var(--ease-out),
     opacity var(--duration-move) ease,
     translate 450ms var(--ease-out),
     scale var(--duration-fast) ease;
@@ -96,7 +101,7 @@
 .gl-card.gl-won {
   box-shadow: var(--shadow-material);
 }
-.gl-card.front:active {
+.gl-deck .gl-card.front:active {
   scale: 0.985;
 }
 .gl-card.hold {
@@ -119,14 +124,27 @@
     translate: 0 -8px;
   }
 }
-/* While the sheet is open the other cards step aside. */
-.gl-open .gl-card.l,
-.gl-open .gl-card.r {
+/*
+ * The arc fades as one picture, in when it is dealt and out around the open sheet: card by card, the ones beneath
+ * would show through. While the sheet is open, the other cards also step aside.
+ */
+.gl-fan {
+  position: absolute;
+  inset: 0;
+  transition: opacity 300ms ease 200ms;
+  animation: gl-deal var(--duration-move) ease backwards;
+}
+.gl-open .gl-fan,
+.gl-away .gl-fan {
   opacity: 0;
   pointer-events: none;
+  transition: opacity 140ms ease;
+}
+.gl-open .gl-card.l,
+.gl-open .gl-card.r {
   transition:
     transform var(--duration-fold) var(--ease-out),
-    opacity 140ms ease,
+    transform-origin var(--duration-fold) var(--ease-out),
     translate 320ms var(--ease-out),
     scale var(--duration-fast) ease;
 }
@@ -140,9 +158,101 @@
 .gl-closing .gl-card.r {
   transition:
     transform var(--duration-fold) var(--ease-out),
-    opacity 300ms ease 200ms,
+    transform-origin var(--duration-fold) var(--ease-out),
     translate 420ms var(--ease-out) 120ms,
     scale var(--duration-fast) ease;
+}
+
+/*
+ * ── The goals reached: under the arc, a row of smaller cards, the latest first, under a heading (the rest a click
+ * away). Each is the same card, scaled; its small words are set larger so that, scaled, they still read.
+ */
+.gl-shelf {
+  position: relative;
+  padding: 0 32px 72px;
+  transition: opacity 300ms ease 200ms;
+}
+.gl-open .gl-shelf {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+.gl-shelf-in {
+  max-width: 100%;
+  margin: 0 auto;
+}
+.gl-shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  margin-bottom: 14px;
+}
+.gl-shelf-row {
+  display: grid;
+}
+.gl-shelved {
+  transition:
+    translate 450ms var(--ease-out),
+    scale var(--duration-fast) ease;
+}
+.gl-shelved .gl-card {
+  transition: none;
+}
+.gl-slot.gl-shelved .gl-card:active {
+  scale: 1;
+}
+.gl-shelved:active {
+  scale: 0.975;
+}
+@media (hover: hover) {
+  .gl-shelf-row .gl-shelved:hover {
+    translate: 0 -6px;
+  }
+}
+.gl-mini,
+.gl-sheet.mini {
+  --gl-small: 16px;
+}
+.gl-mini .gl-meta,
+.gl-mini .gl-cap,
+.gl-sheet .gl-meta,
+.gl-sheet .gl-cap {
+  font-size: var(--gl-small, 12px);
+}
+.gl-mini .gl-kind svg,
+.gl-sheet .gl-kind svg {
+  width: calc(var(--gl-small, 12px) - 1px);
+  height: calc(var(--gl-small, 12px) - 1px);
+}
+/* The sheet's small words keep their size on screen as it grows from a small card, and as it shrinks back onto one. */
+.gl-sheet .gl-meta,
+.gl-sheet .gl-cap {
+  transition: font-size 460ms var(--ease-out);
+}
+.gl-sheet .gl-kind svg {
+  transition:
+    width 460ms var(--ease-out),
+    height 460ms var(--ease-out);
+}
+/* Phones: the goals reached are a row that scrolls, under the goals in progress. */
+.gl-shelf.phone {
+  padding: 4px 0 8px;
+}
+.gl-shelf.phone .gl-shelf-head {
+  margin: 0 24px 4px;
+}
+.gl-shelf.phone .gl-mini {
+  --gl-small: 18px;
+}
+.gl-shelf-rail {
+  gap: 12px;
+  padding: 18px 24px 28px;
+  scroll-padding: 0 24px;
+}
+.gl-shelf-rail .gl-slot {
+  scroll-snap-align: start;
 }
 /* The whole card opens its goal; the weeks at its foot open what was done. Both are plain buttons over the face. */
 .gl-hit {

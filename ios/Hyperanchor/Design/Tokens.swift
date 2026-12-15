@@ -263,11 +263,11 @@ enum Tokens {
     static let mapPastHover = ThemeColor(light: RGBA(hex: 0xCDCDCD), dark: RGBA(hex: 0x424242))
     /// A stretch behind you that is open.
     static let mapPastOn = ThemeColor(light: RGBA(hex: 0xB3B3B3), dark: RGBA(hex: 0x575757))
-    /// The line beyond the goal that is open, and what belongs to the goals that step back.
+    /// The line beyond the goal that is open.
     static let mapDim = ThemeColor(light: RGBA(hex: 0xE2E2E2), dark: RGBA(hex: 0x2C2C2C))
-    /// The same, while another goal is pointed at.
+    /// The line ahead past the nearest goal, or past the goal that is pointed at.
     static let mapDimHover = ThemeColor(light: RGBA(hex: 0xC2C2C2), dark: RGBA(hex: 0x575757))
-    /// The ruler's ticks.
+    /// The marks of the goals that step back, and the hairline from a name to its mark.
     static let mapTick = ThemeColor(light: RGBA(hex: 0xCFCFCF), dark: RGBA(hex: 0x404040))
     /// The soft ground under what the pointer is on.
     static let mapHalo = ThemeColor(light: RGBA(hex: 0x171717, opacity: 0.055), dark: RGBA(hex: 0xEDEDED, opacity: 0.08))
