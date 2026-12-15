@@ -71,23 +71,18 @@
   --rhythm-3: #787878; /* 5 to 7 done */
   --rhythm-4: #161616; /* 8 or more done */
 
-  --map-past: #e2e2e2; /* the Roadmap: the road behind you */
-  --map-past-hover: #cdcdcd; /* a stretch behind you that is pointed at */
-  --map-past-on: #b3b3b3; /* a stretch behind you that is open */
-  --map-dim: #e2e2e2; /* the line beyond the goal that is open */
-  --map-dim-hover: #c2c2c2; /* the line ahead past the nearest goal, or past the goal that is pointed at */
-  --map-tick: #cfcfcf; /* the marks of the goals that step back, and the hairline from a name to its mark */
-  --map-halo: rgba(23, 23, 23, 0.055); /* the soft ground under what the pointer is on */
-  --map-select: rgba(23, 23, 23, 0.09); /* the soft ground under what is open */
-  --map-card: #ffffff; /* the cards over the map: what the pointer is on, the panel */
-  --map-line: #ededed; /* lines on those cards */
-  --banner-top: #1b1b1b; /* the next step, over the map: the app's black in both themes, at its top */
-  --banner-bottom: #0d0d0d; /* the next step: its foot */
-  --banner-light: rgba(255, 255, 255, 0.32); /* the next step: a little light from the top right corner */
-  --banner-edge: rgba(255, 255, 255, 0); /* the next step: a hairline round it, in the dark */
-  --banner-ink: #ffffff; /* text on the next step */
-  --banner-ink-2: rgba(255, 255, 255, 0.64);
-  --banner-ring: rgba(255, 255, 255, 0.62); /* the box that ticks the step */
+  --map-faint: #a3a3a3; /* the Roadmap: its quietest words and marks (the weeks' dates, a goal's name beside a step) */
+  --map-rail: #d2d2d2; /* the line to every goal ahead but the one you are heading for */
+  --map-rail-dots: #c2c2c2; /* those lines where nothing is planned yet, in dots */
+  --map-past: #d9d9d9; /* the road behind you */
+  --map-dot: #a6a6a6; /* a step done, behind you */
+  --map-ring: #b0b0b0; /* an obstacle with a step around it */
+  --map-tick: #cecece; /* beside a week behind you that is pointed at: how much got done each week (or day) */
+  --map-band: #f4f4f4; /* a week behind you that is pointed at */
+  --map-band-on: #eeeeee; /* a week behind you that is open */
+  --map-edge: #e2e2e2; /* the hairline round a card over the map, and round the phone's sheet */
+  --map-bar: #e2e2e2; /* the weeks planned, in a goal's strip of weeks */
+  --map-button: #f2f2f2; /* the round button that closes the phone's sheet */
 
   --shadow-lift: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.05), 0 2px 6px rgba(0, 0, 0, 0.03);
   --shadow-sheet: 0 0 0 1px rgba(0, 0, 0, 0.045), 0 1px 3px rgba(0, 0, 0, 0.04), 0 10px 30px -12px rgba(0, 0, 0, 0.07);
@@ -95,8 +90,6 @@
   --shadow-fold: 0 6px 16px -4px rgba(0, 0, 0, 0.08), 0 32px 64px -20px rgba(0, 0, 0, 0.24);
   --shadow-material: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 26px 50px -18px rgba(0, 0, 0, 0.5), 0 8px 18px -10px rgba(0, 0, 0, 0.3);
   --shadow-write: 0 8px 22px -12px rgba(0, 0, 0, 0.22);
-  --shadow-map: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 28px rgba(0, 0, 0, 0.1);
-  --shadow-map-small: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.06);
   --shadow-pin: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.24);
 
   /* Motion. One family of movements. Durations in ms; curves as cubic-bezier control points. Exits take about 70% of the entrance and ease in. */
@@ -214,23 +207,18 @@
   --rhythm-3: #ababab; /* 5 to 7 done */
   --rhythm-4: #f2f2f2; /* 8 or more done */
 
-  --map-past: #313131; /* the Roadmap: the road behind you */
-  --map-past-hover: #424242; /* a stretch behind you that is pointed at */
-  --map-past-on: #575757; /* a stretch behind you that is open */
-  --map-dim: #2c2c2c; /* the line beyond the goal that is open */
-  --map-dim-hover: #575757; /* the line ahead past the nearest goal, or past the goal that is pointed at */
-  --map-tick: #404040; /* the marks of the goals that step back, and the hairline from a name to its mark */
-  --map-halo: rgba(237, 237, 237, 0.08); /* the soft ground under what the pointer is on */
-  --map-select: rgba(237, 237, 237, 0.14); /* the soft ground under what is open */
-  --map-card: #1c1c1c; /* the cards over the map: what the pointer is on, the panel */
-  --map-line: #303030; /* lines on those cards */
-  --banner-top: #2a2a2a; /* the next step, over the map: the app's black in both themes, at its top */
-  --banner-bottom: #1d1d1d; /* the next step: its foot */
-  --banner-light: rgba(255, 255, 255, 0.26); /* the next step: a little light from the top right corner */
-  --banner-edge: rgba(255, 255, 255, 0.09); /* the next step: a hairline round it, in the dark */
-  --banner-ink: #ffffff; /* text on the next step */
-  --banner-ink-2: rgba(255, 255, 255, 0.64);
-  --banner-ring: rgba(255, 255, 255, 0.62); /* the box that ticks the step */
+  --map-faint: #5e5e5e; /* the Roadmap: its quietest words and marks (the weeks' dates, a goal's name beside a step) */
+  --map-rail: #363636; /* the line to every goal ahead but the one you are heading for */
+  --map-rail-dots: #444444; /* those lines where nothing is planned yet, in dots */
+  --map-past: #333333; /* the road behind you */
+  --map-dot: #6b6b6b; /* a step done, behind you */
+  --map-ring: #6b6b6b; /* an obstacle with a step around it */
+  --map-tick: #484848; /* beside a week behind you that is pointed at: how much got done each week (or day) */
+  --map-band: #1d1d1d; /* a week behind you that is pointed at */
+  --map-band-on: #242424; /* a week behind you that is open */
+  --map-edge: #333333; /* the hairline round a card over the map, and round the phone's sheet */
+  --map-bar: #3a3a3a; /* the weeks planned, in a goal's strip of weeks */
+  --map-button: #2a2a2a; /* the round button that closes the phone's sheet */
 
   --shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.5);
   --shadow-sheet: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 10px 30px -10px rgba(0, 0, 0, 0.6);
@@ -238,8 +226,6 @@
   --shadow-fold: 0 32px 64px -20px rgba(0, 0, 0, 0.85);
   --shadow-material: 0 26px 50px -18px rgba(0, 0, 0, 0.8);
   --shadow-write: 0 8px 22px -12px rgba(0, 0, 0, 0.7);
-  --shadow-map: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px rgba(0, 0, 0, 0.55);
-  --shadow-map-small: 0 1px 2px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.4);
   --shadow-pin: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.24);
 }
 

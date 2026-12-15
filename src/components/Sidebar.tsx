@@ -365,6 +365,7 @@ export type Nav = {
   next: string;
   onPrev: () => void;
   onNext: () => void;
+  prevDisabled?: boolean;
   nextDisabled?: boolean;
   back?: { label: string; onClick: () => void };
 };
@@ -461,7 +462,7 @@ export function AppBar({
   );
   const left = (
     <div className={`flex min-w-0 items-center gap-1 ${nav ? "" : "-ml-2"}`}>
-      {nav && <Stepper prevLabel={nav.prev} nextLabel={nav.next} onPrev={nav.onPrev} onNext={nav.onNext} nextDisabled={nav.nextDisabled} />}
+      {nav && <Stepper prevLabel={nav.prev} nextLabel={nav.next} onPrev={nav.onPrev} onNext={nav.onNext} prevDisabled={nav.prevDisabled} nextDisabled={nav.nextDisabled} />}
       {title}
       {nav?.back && <ReturnButton label={nav.back.label} onClick={nav.back.onClick} />}
     </div>

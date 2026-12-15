@@ -255,41 +255,32 @@ enum Tokens {
     /// 8 or more done.
     static let rhythm4 = ThemeColor(light: RGBA(hex: 0x161616), dark: RGBA(hex: 0xF2F2F2))
 
-    // MARK: The Roadmap: the map's grays, its cards and the next step
+    // MARK: The Roadmap: the map's grays, and the edges of what stands over it
 
-    /// The Roadmap: the road behind you.
-    static let mapPast = ThemeColor(light: RGBA(hex: 0xE2E2E2), dark: RGBA(hex: 0x313131))
-    /// A stretch behind you that is pointed at.
-    static let mapPastHover = ThemeColor(light: RGBA(hex: 0xCDCDCD), dark: RGBA(hex: 0x424242))
-    /// A stretch behind you that is open.
-    static let mapPastOn = ThemeColor(light: RGBA(hex: 0xB3B3B3), dark: RGBA(hex: 0x575757))
-    /// The line beyond the goal that is open.
-    static let mapDim = ThemeColor(light: RGBA(hex: 0xE2E2E2), dark: RGBA(hex: 0x2C2C2C))
-    /// The line ahead past the nearest goal, or past the goal that is pointed at.
-    static let mapDimHover = ThemeColor(light: RGBA(hex: 0xC2C2C2), dark: RGBA(hex: 0x575757))
-    /// The marks of the goals that step back, and the hairline from a name to its mark.
-    static let mapTick = ThemeColor(light: RGBA(hex: 0xCFCFCF), dark: RGBA(hex: 0x404040))
-    /// The soft ground under what the pointer is on.
-    static let mapHalo = ThemeColor(light: RGBA(hex: 0x171717, opacity: 0.055), dark: RGBA(hex: 0xEDEDED, opacity: 0.08))
-    /// The soft ground under what is open.
-    static let mapSelect = ThemeColor(light: RGBA(hex: 0x171717, opacity: 0.09), dark: RGBA(hex: 0xEDEDED, opacity: 0.14))
-    /// The cards over the map: what the pointer is on, the panel.
-    static let mapCard = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x1C1C1C))
-    /// Lines on those cards.
-    static let mapLine = ThemeColor(light: RGBA(hex: 0xEDEDED), dark: RGBA(hex: 0x303030))
-    /// The next step, over the map: the app's black in both themes, at its top.
-    static let bannerTop = ThemeColor(light: RGBA(hex: 0x1B1B1B), dark: RGBA(hex: 0x2A2A2A))
-    /// The next step: its foot.
-    static let bannerBottom = ThemeColor(light: RGBA(hex: 0x0D0D0D), dark: RGBA(hex: 0x1D1D1D))
-    /// The next step: a little light from the top right corner.
-    static let bannerLight = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.32), dark: RGBA(hex: 0xFFFFFF, opacity: 0.26))
-    /// The next step: a hairline round it, in the dark.
-    static let bannerEdge = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0), dark: RGBA(hex: 0xFFFFFF, opacity: 0.09))
-    /// Text on the next step.
-    static let bannerInk = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0xFFFFFF))
-    static let bannerInk2 = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.64), dark: RGBA(hex: 0xFFFFFF, opacity: 0.64))
-    /// The box that ticks the step.
-    static let bannerRing = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.62), dark: RGBA(hex: 0xFFFFFF, opacity: 0.62))
+    /// The Roadmap: its quietest words and marks (the weeks' dates, a goal's name beside a step).
+    static let mapFaint = ThemeColor(light: RGBA(hex: 0xA3A3A3), dark: RGBA(hex: 0x5E5E5E))
+    /// The line to every goal ahead but the one you are heading for.
+    static let mapRail = ThemeColor(light: RGBA(hex: 0xD2D2D2), dark: RGBA(hex: 0x363636))
+    /// Those lines where nothing is planned yet, in dots.
+    static let mapRailDots = ThemeColor(light: RGBA(hex: 0xC2C2C2), dark: RGBA(hex: 0x444444))
+    /// The road behind you.
+    static let mapPast = ThemeColor(light: RGBA(hex: 0xD9D9D9), dark: RGBA(hex: 0x333333))
+    /// A step done, behind you.
+    static let mapDot = ThemeColor(light: RGBA(hex: 0xA6A6A6), dark: RGBA(hex: 0x6B6B6B))
+    /// An obstacle with a step around it.
+    static let mapRing = ThemeColor(light: RGBA(hex: 0xB0B0B0), dark: RGBA(hex: 0x6B6B6B))
+    /// Beside a week behind you that is pointed at: how much got done each week (or day).
+    static let mapTick = ThemeColor(light: RGBA(hex: 0xCECECE), dark: RGBA(hex: 0x484848))
+    /// A week behind you that is pointed at.
+    static let mapBand = ThemeColor(light: RGBA(hex: 0xF4F4F4), dark: RGBA(hex: 0x1D1D1D))
+    /// A week behind you that is open.
+    static let mapBandOn = ThemeColor(light: RGBA(hex: 0xEEEEEE), dark: RGBA(hex: 0x242424))
+    /// The hairline round a card over the map, and round the phone's sheet.
+    static let mapEdge = ThemeColor(light: RGBA(hex: 0xE2E2E2), dark: RGBA(hex: 0x333333))
+    /// The weeks planned, in a goal's strip of weeks.
+    static let mapBar = ThemeColor(light: RGBA(hex: 0xE2E2E2), dark: RGBA(hex: 0x3A3A3A))
+    /// The round button that closes the phone's sheet.
+    static let mapButton = ThemeColor(light: RGBA(hex: 0xF2F2F2), dark: RGBA(hex: 0x2A2A2A))
 
     // MARK: Radii (points)
 
@@ -419,26 +410,6 @@ enum Tokens {
             ],
             dark: [
                 ShadowLayer(x: 0, y: 8, blur: 22, spread: -12, color: RGBA(hex: 0x000000, opacity: 0.7)),
-            ]
-        )
-        static let map = ThemeShadow(
-            light: [
-                ShadowLayer(x: 0, y: 1, blur: 2, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.05)),
-                ShadowLayer(x: 0, y: 10, blur: 28, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.1)),
-            ],
-            dark: [
-                ShadowLayer(x: 0, y: 1, blur: 2, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.5)),
-                ShadowLayer(x: 0, y: 10, blur: 28, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.55)),
-            ]
-        )
-        static let mapSmall = ThemeShadow(
-            light: [
-                ShadowLayer(x: 0, y: 1, blur: 2, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.04)),
-                ShadowLayer(x: 0, y: 4, blur: 14, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.06)),
-            ],
-            dark: [
-                ShadowLayer(x: 0, y: 1, blur: 2, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.45)),
-                ShadowLayer(x: 0, y: 4, blur: 14, spread: 0, color: RGBA(hex: 0x000000, opacity: 0.4)),
             ]
         )
         static let pin = ThemeShadow(
