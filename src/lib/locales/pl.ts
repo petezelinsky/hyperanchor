@@ -464,6 +464,8 @@ export const pl: Dict = {
   "What was done": "Co zrobiono",
   "Details": "Szczegóły",
   "Reached|goals": "Osiągnięte",
+  "In progress": "W toku",
+  "Show all": "Pokaż wszystkie",
   "You’re offline.": "Jesteś offline.",
   "Your goals will show up when you’re back.": "Cele pojawią się, gdy wróci połączenie.",
   "Couldn’t load your goals.": "Nie udało się wczytać celów.",
@@ -520,6 +522,7 @@ export const pl: Dict = {
   "In Goals": "W Celach",
   "Go through the cards": "Przeglądaj karty",
   "Open a goal": "Otwórz cel",
+  "What was done, in an open goal": "Co zrobiono — w otwartym celu",
   // Sizes, the roadmap, the agent
   "Roadmap": "Trasa",
   "Earlier": "Wcześniej",

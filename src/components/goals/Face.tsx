@@ -4,6 +4,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
 import { dayDiff, parseYmd } from "@/lib/dates";
 import { WEEK_STEPS, type Due, type GoalWeek } from "@/lib/goals";
 import { num, tr, trn } from "@/lib/i18n";
+import type { Goal } from "@/lib/types";
 import { GOAL_TITLE_MAX } from "@/lib/validate";
 import { CheckIcon, ChevronDown, SparkIcon } from "../icons";
 import { dueShort, reachedOn } from "./words";
@@ -21,25 +22,44 @@ const LADDER = [
   [17, 12],
   [16, 11],
 ] as const;
+// On the grid every card has the same sizes, three lines of each at most, so the lines of a row of cards meet.
+const EVEN = LADDER[3];
+const EVEN_LINES = 3;
 
-/** Sets the title and the note to the largest sizes at which both stay inside the card. */
-function fit(face: HTMLElement) {
+/**
+ * Sets the title and the note to the largest sizes at which both stay inside the card (`even`: to the grid's sizes).
+ * `glide`: from the sizes they had, so on the sheet the words grow as it opens off its card and shrink as it lands.
+ */
+function fit(face: HTMLElement, even: boolean, glide: boolean) {
   const t = face.querySelector<HTMLElement>(".gl-t");
   const d = face.querySelector<HTMLElement>(".gl-d");
   const body = face.querySelector<HTMLElement>(".gl-body");
   if (!t || !d || !body) return;
-  for (const [ts, ds] of LADDER) {
+  const sizes = () => [t.style.fontSize, t.style.lineHeight, d.style.fontSize, d.style.lineHeight, t.style.height] as const;
+  const restore = (s: ReturnType<typeof sizes>) => {
+    [t.style.fontSize, t.style.lineHeight, d.style.fontSize, d.style.lineHeight, t.style.height] = s;
+  };
+  const from = glide && t.style.fontSize ? sizes() : null;
+  // Measured without motion: only the sizes it ends on are shown.
+  face.classList.add("fitting");
+  for (const [ts, ds] of even ? [EVEN] : LADDER) {
+    const line = Math.round(ts * 1.17);
     t.style.fontSize = `${ts}px`;
-    t.style.lineHeight = `${Math.round(ts * 1.17)}px`;
+    t.style.lineHeight = `${line}px`;
     d.style.fontSize = `${ds}px`;
     d.style.lineHeight = `${Math.round(ds * 1.5)}px`;
     t.classList.toggle("small", ts <= 21);
     if (t instanceof HTMLTextAreaElement) {
       t.style.height = "auto";
-      t.style.height = `${t.scrollHeight}px`;
+      t.style.height = `${even ? Math.min(t.scrollHeight, EVEN_LINES * line) : t.scrollHeight}px`;
     }
     if (body.scrollHeight <= body.clientHeight + 1) break;
   }
+  const to = sizes();
+  if (from) restore(from);
+  void face.offsetWidth;
+  face.classList.remove("fitting");
+  if (from) restore(to);
 }
 
 // How full each goal's weeks were when last drawn: a week that filled since then is seen filling.
@@ -84,15 +104,19 @@ export type FaceProps = {
   weeksOpen?: boolean;
   /** Laid out in the flow of a page (phones), at fixed sizes, instead of fitted into a card. */
   flow?: boolean;
+  /** At the grid's sizes, like every card on it, instead of the largest that fit. */
+  even?: boolean;
 };
 
 /**
  * The face of a goal: what it is, why, how many days are left (large: the one number a card is read for), and its
- * weeks, a bar a week as tall as what was done in it. The same face is a card in the deck, the cover of the open
+ * weeks, a bar a week as tall as what was done in it. The same face is a card on the grid, the cover of the open
  * sheet, and the material that rises through a card when its goal is reached.
  */
-export const Face = memo(function Face({ id, title, description, due, ai, reachedAt, weeks, inWeeks, todayKey, won = false, empty = false, edit, titleRef, onWeeks, weeksLabel, weeksOpen, flow = false }: FaceProps) {
+export const Face = memo(function Face({ id, title, description, due, ai, reachedAt, weeks, inWeeks, todayKey, won = false, empty = false, edit, titleRef, onWeeks, weeksLabel, weeksOpen, flow = false, even = false }: FaceProps) {
   const ref = useRef<HTMLDivElement>(null);
+  // The sizes it was last fitted at: the sheet's cover glides from the grid's sizes to its own, and back.
+  const wasEven = useRef(even);
   const shown = useFills(id, weeks);
   // Fonts that arrive after the first paint change what fits.
   const [fonts, setFonts] = useState(0);
@@ -106,13 +130,15 @@ export const Face = memo(function Face({ id, title, description, due, ai, reache
   useLayoutEffect(() => {
     const face = ref.current;
     if (!face) return;
-    if (!flow) return fit(face);
+    const glide = !!edit && wasEven.current !== even;
+    wasEven.current = even;
+    if (!flow) return fit(face, even, glide);
     // In the flow of a page nothing is fitted; the title's field is as tall as its text.
     const field = face.querySelector<HTMLTextAreaElement>("textarea.gl-t");
     if (!field) return;
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
-  }, [title, description, empty, flow, fonts, !!edit]);
+  }, [title, description, empty, flow, fonts, !!edit, even]);
 
   // Days to the deadline (past it: how many over). A goal reached, or one with no deadline, has none.
   const left = won || empty || !due.due ? null : dayDiff(parseYmd(due.due), parseYmd(todayKey));
@@ -150,7 +176,7 @@ export const Face = memo(function Face({ id, title, description, due, ai, reache
   );
 
   return (
-    <div ref={ref} className="gl-face font-sans">
+    <div ref={ref} className={`gl-face font-sans${even ? " even" : ""}`}>
       <div className="gl-meta">
         <span className="gl-kind">
           {won && <CheckIcon size={11} />}
@@ -207,3 +233,36 @@ export const Face = memo(function Face({ id, title, description, due, ai, reache
     </div>
   );
 });
+
+/**
+ * A goal reached, on the shelf: its card folded down to a tile of the same material, with what the card says first
+ * (Reached, the day), the goal, and the steps done. The whole tile opens the goal (without `onOpen`, it is a picture of
+ * one on its way out).
+ */
+export function Tile({ ref, goal, weeks, inWeeks, todayKey, onOpen }: { ref?: Ref<HTMLButtonElement>; goal: Goal; weeks: number; inWeeks: number; todayKey: string; onOpen?: () => void }) {
+  return (
+    <button ref={ref} type="button" data-goal={goal.id} className="gl-tile gl-won" aria-label={tr("Open “{title}”", { title: goal.title })} onClick={onOpen}>
+      <span className="gl-meta">
+        <span className="gl-kind">
+          <CheckIcon size={11} />
+          <span>{tr("Reached")}</span>
+        </span>
+        {goal.reachedAt && <span className="tabular">{reachedOn(goal.reachedAt, todayKey)}</span>}
+      </span>
+      <span dir="auto" className="gl-tile-t font-display">
+        {goal.title}
+      </span>
+      <span className="gl-cap">
+        <span className="min-w-0 flex-1 truncate">
+          {inWeeks ? (
+            <>
+              <b>{num(inWeeks)}</b> {trn(weeks, "done in {n} week", "done in {n} weeks")}
+            </>
+          ) : (
+            tr("Nothing done yet")
+          )}
+        </span>
+      </span>
+    </button>
+  );
+}

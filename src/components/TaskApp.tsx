@@ -14,11 +14,11 @@ import { DayView, type Focus, type Welcome } from "./DayView";
 import { DragProvider, type DropTarget } from "./drag";
 import { FocusPanel } from "./FocusPanel";
 import { useLang } from "./lang";
-import { GoalsView } from "./goals/GoalsView";
+import { GoalsView, type GoalsHandle } from "./goals/GoalsView";
 import { RoadmapView, type RoadmapHandle, type RoadmapScale, type RoadmapSpan } from "./roadmap/RoadmapView";
 import { useObstacles } from "./roadmap/useObstacles";
 import { useGoals } from "./goals/useGoals";
-import { FocusIcon } from "./icons";
+import { FocusIcon, PlusIcon } from "./icons";
 import { MonthView } from "./MonthView";
 import { appearOnRender, cancelLeaving, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
 import { readObstacles, readRested, readSizeGuesses, readSort, readWeekStart, saveRested, saveSort, saveWeekStart } from "./prefs";
@@ -151,6 +151,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
   // The Roadmap: how much time to a screen, and what it shows now (it says so itself; the bar shows it and its arrows).
   const [roadmap, setRoadmap] = useState<{ scale: RoadmapScale; span: RoadmapSpan | null }>({ scale: "year", span: null });
   const roadmapRef = useRef<RoadmapHandle>(null);
+  const goalsRef = useRef<GoalsHandle>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [composer, setComposer] = useState<Composer | null>(null);
@@ -1322,7 +1323,8 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
         ]}
       />
     ) : undefined;
-  // What the page offers, on the right: how much of the day is done, and Focus (its word only where the bar has room).
+  // What the page offers, on the right: how much of the day is done, and Focus; on Goals, New goal (their words only
+  // where the bar has room).
   const barMeter = view === "day" && dayTasks.length > 0 ? <DayCount done={dayTasks.filter((t) => t.done).length} total={dayTasks.length} /> : undefined;
   const barActions = isPlanner(view) ? (
     <Button
@@ -1334,6 +1336,16 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
     >
       <FocusIcon size={15} />
       <span className="@max-[700px]/appbar:hidden">{tr("Focus")}</span>
+    </Button>
+  ) : view === "goals" && goalStore.ready ? (
+    <Button
+      onClick={() => goalsRef.current?.newGoal()}
+      aria-label={tr("New goal")}
+      data-tip={`${tr("New goal")} (N)`}
+      className="@max-[700px]/appbar:w-8 @max-[700px]/appbar:px-0 @min-[700px]/appbar:pr-3 @min-[700px]/appbar:pl-2.5"
+    >
+      <PlusIcon size={15} />
+      <span className="@max-[700px]/appbar:hidden">{tr("New goal")}</span>
     </Button>
   ) : view === "analytics" && voice && (!summaryOpen || onPhone) ? (
     // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
@@ -1417,6 +1429,7 @@ export function TaskApp({ user, account, voice, transcribe }: { user: AppUser; a
               )}
               {view === "goals" && (
                 <GoalsView
+                  ref={goalsRef}
                   goals={goalStore.goals}
                   steps={suggested}
                   tasks={tasks}
