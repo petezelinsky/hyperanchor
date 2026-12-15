@@ -3,7 +3,7 @@ import type { Spend } from "./budget";
 import { failureOf, type AiFailure } from "./claude";
 import type { WeekStart } from "./dates";
 import type { TaskDraft } from "./types";
-import { DESCRIPTION_MAX, DRAFT_TEXT_MAX, isDate, TITLE_MAX } from "./validate";
+import { clip, DESCRIPTION_MAX, DRAFT_TEXT_MAX, isDate, plain, TITLE_MAX } from "./validate";
 
 /**
  * What a person said (or typed) becomes tasks: one call to Claude, which answers in a fixed JSON shape. Nothing is
@@ -115,9 +115,9 @@ export function cleanDrafts(raw: unknown, today: string): TaskDraft[] {
     if (!item || typeof item !== "object") continue;
     const { title, note, date } = item as Record<string, unknown>;
     if (typeof title !== "string") continue;
-    const cleanTitle = title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
+    const cleanTitle = clip(plain(title).replace(/\s+/g, " ").trim(), TITLE_MAX);
     if (!cleanTitle) continue;
-    const description = typeof note === "string" ? note.trim().slice(0, DESCRIPTION_MAX) : "";
+    const description = typeof note === "string" ? clip(plain(note).trim(), DESCRIPTION_MAX) : "";
     const day = isDate(date) && date >= today && date <= latest ? date : today;
     const key = `${day}|${cleanTitle.toLowerCase()}`;
     if (seen.has(key)) continue;

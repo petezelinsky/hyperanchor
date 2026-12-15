@@ -20,6 +20,7 @@
 }
 .ag-st h2 {
   margin: 0;
+  outline: none; /* it takes the focus only to hand it on, when its button goes */
   font-family: var(--font-display);
   font-size: 20px;
   line-height: 28px;
@@ -68,13 +69,13 @@
   text-wrap: pretty;
 }
 
-/* Words that breathe while the agent is at work. */
+/* Words that breathe while the agent is at work, and stay readable as they do. */
 .ag-pulse {
   animation: ag-pulse 1.4s ease-in-out infinite;
 }
 @keyframes ag-pulse {
   50% {
-    opacity: 0.4;
+    opacity: 0.7;
   }
 }
 
@@ -281,6 +282,11 @@
   color: var(--ink-3);
   text-wrap: pretty;
 }
+/* The same, under what was written: a word about it before its buttons. */
+.ag-lead[data-under] {
+  margin-top: 10px;
+  margin-bottom: 0;
+}
 
 /* Something written: a letter, or what Claude will be asked. A field, because it is yours to edit. */
 .ag-box {
@@ -362,11 +368,26 @@
 .ag-foot[data-flat] {
   padding-left: 32px;
 }
+/* A field on the line, with its words; on a touch screen it takes taps in a 44px band, however thin it looks. */
+.ag-in-at {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  margin-right: 4px;
+}
+@media (pointer: coarse) {
+  .ag-in-at::before {
+    content: "";
+    position: absolute;
+    inset: -8px 0;
+  }
+}
 .ag-in {
+  position: relative; /* over its band, so a tap on the field itself puts the caret where it lands */
   flex: 1;
   min-width: 0;
   height: 28px;
-  margin-right: 4px;
   padding: 0 10px;
   border-radius: 8px;
   background: var(--surface-2);
@@ -386,7 +407,8 @@
   background: var(--surface);
   box-shadow: inset 0 0 0 1.5px var(--ink);
 }
-.ag-in:disabled {
+.ag-in:disabled,
+.ag-in[aria-disabled="true"] {
   opacity: 0.4;
 }
 
@@ -445,7 +467,7 @@ html[data-theme="dark"] .ag-new:focus-within {
 
 @media (hover: hover) and (pointer: fine) {
   .ag-box:not(:focus-within):hover,
-  .ag-in:not(:focus):not(:disabled):hover {
+  .ag-in:not(:focus):not(:disabled):not([aria-disabled="true"]):hover {
     box-shadow: inset 0 0 0 1px var(--ink-4);
   }
   .ag-item[data-go]:hover {
@@ -551,6 +573,19 @@ html[data-theme="dark"] .ag-new:focus-within {
   }
 }
 
+@keyframes ag-spent-still {
+  0% {
+    opacity: 0;
+  }
+  9%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ag-pulse,
   .ag-nav-w > i {
@@ -559,7 +594,8 @@ html[data-theme="dark"] .ag-new:focus-within {
   .ag-nav-w > i {
     opacity: 0.6;
   }
+  /* What the last request took still shows, and goes, without moving. */
   .ag-spent {
-    display: none;
+    animation-name: ag-spent-still;
   }
 }

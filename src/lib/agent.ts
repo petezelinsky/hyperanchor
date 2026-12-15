@@ -15,6 +15,9 @@ export const isAgentKind = (v: unknown): v is AgentKind => typeof v === "string"
 /** The kinds where the agent started the task: it made something the person can use. */
 export const started = (kind: AgentKind) => kind === "letter" || kind === "parts" || kind === "questions";
 
+/** What a few words of the person's can change: what the agent started, but not parts already taken (the task's own). */
+export const changeable = (kind: AgentKind, inParts: boolean) => started(kind) && !(kind === "parts" && inParts);
+
 /** What the person writes: what the agent should know, an answer to its question, the change they want. */
 export const NOTES_MAX = 300;
 export const ANSWER_MAX = 500;
@@ -26,13 +29,35 @@ export const QUESTION_MAX = 300;
 export const CALL_MAX = 8;
 export const CALL_LINE_MAX = 200;
 
-/** About what a morning costs in tokens (the instructions, a few lines a task, and what it writes). */
-export const MORNING_TOKENS = 1200;
-/** About what an answer, a change or a new task costs: with less left today, the agent waits for tomorrow. */
-export const NEED_TOKENS = 600;
+/**
+ * What the agent typically takes, in tokens, for the words that say so (the Agent page, its settings, Usage): a morning
+ * of some six tasks, and an answer, a change or a task given to it (a short letter). Before each request the most it can
+ * take is set aside, and the page offers only what today's tokens cover (AgentDay's `need`).
+ */
+export const MORNING_ABOUT = 1100;
+export const REQUEST_ABOUT = 800;
 
-/** Claude on the web, asked `prompt`: it has the web, and with Hyperanchor connected it can tick the task off. */
-export const claudeLink = (prompt: string) => `https://claude.ai/new?q=${encodeURIComponent(prompt)}`;
+/** The most a link to Claude carries of what it asks, encoded: a longer address may be turned away on the way (414). */
+const LINK_ASK_MAX = 6000;
+
+/**
+ * Claude on the web, asked `prompt`: it has the web, and with Hyperanchor connected it can tick the task off. A prompt
+ * too long for an address is cut at a whole character (`cut`), and the page offers to copy all of it.
+ */
+export function claudeLink(prompt: string): { href: string; cut: boolean } {
+  const whole = plain(prompt);
+  let ask = encodeURIComponent(whole);
+  const cut = ask.length > LINK_ASK_MAX;
+  if (cut) {
+    ask = "";
+    for (const ch of whole) {
+      const one = encodeURIComponent(ch);
+      if (ask.length + one.length > LINK_ASK_MAX) break;
+      ask += one;
+    }
+  }
+  return { href: `https://claude.ai/new?q=${ask}`, cut };
+}
 
 /**
  * What the morning's request streams back, a line of JSON each: the tasks it goes through (in order), what it made for

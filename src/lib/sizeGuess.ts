@@ -4,7 +4,7 @@ import { AiError, failureOf } from "./claude";
 import { OFFER_MAX, PART_SIZE_MAX, SPLIT_FROM } from "./parts";
 import { isSize, sameTitle, SIZE_BATCH, SIZES } from "./sizes";
 import type { SplitPart } from "./types";
-import { parseSplit, plain } from "./validate";
+import { clip, parseSplit, plain } from "./validate";
 
 /*
  * How big a task is, guessed from its title: Claude reads the title beside a few tasks the person sized themselves and
@@ -80,7 +80,7 @@ const SCHEMA = {
 /** One line, no longer than `max`. */
 const cut = (s: string, max: number) => {
   const line = plain(s).replace(/\s+/g, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+  return line.length > max ? `${clip(line, max - 1)}…` : line;
 };
 
 // Words too common to say two tasks are alike (English, Russian, Polish).

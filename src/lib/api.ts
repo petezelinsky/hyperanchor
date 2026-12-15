@@ -43,6 +43,15 @@ export async function currentUserId(): Promise<string | null> {
 /** JSON bodies only: a plain-text body (which a form on another site could send) is turned away. */
 export const isJson = (req: Request) => (req.headers.get("content-type") ?? "").toLowerCase().includes("application/json");
 
+/**
+ * What went wrong, for the logs: a database error's code, or the error's name. Never its message, which may quote what a
+ * person or Claude wrote.
+ */
+export function errorCode(e: unknown) {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : e instanceof Error ? e.name : typeof e;
+}
+
 export const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 export const badRequest = (error: string) => NextResponse.json({ error }, { status: 400 });
 export const notFound = () => NextResponse.json({ error: "Not found" }, { status: 404 });

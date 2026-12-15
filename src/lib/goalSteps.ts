@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Spend } from "./budget";
 import { AiError, failureOf } from "./claude";
 import type { DueKind } from "./types";
-import { plain } from "./validate";
+import { clip, plain } from "./validate";
 
 /**
  * "Plan with AI" on a goal: once a week Claude suggests a few small steps for it. Built to cost little: one call covers
@@ -80,7 +80,7 @@ const weekday = (key: string) => {
 /** One line, no longer than `max`: the model is told what matters, not everything. */
 const cut = (s: string, max: number) => {
   const line = s.replace(/\s+/g, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+  return line.length > max ? `${clip(line, max - 1)}…` : line;
 };
 
 const deadline = (g: PlanGoal) =>
@@ -135,7 +135,7 @@ export function cleanSteps(raw: unknown, goals: PlanGoal[], days: string[]): Pla
     const i = typeof goal === "number" ? goal - 1 : -1;
     const g = goals[i];
     if (!g || count[i] >= g.want || typeof title !== "string") continue;
-    const clean = plain(title.replace(/\s+/g, " ")).trim().slice(0, STEP_TITLE_MAX).replace(/[.。]$/, "").trim();
+    const clean = clip(plain(title.replace(/\s+/g, " ")).trim(), STEP_TITLE_MAX).replace(/[.。]$/, "").trim();
     if (!clean || taken[i].has(same(clean))) continue;
     // A day that isn't one of those left (the model's slip) becomes the first of them still free for this goal.
     const day = typeof date === "string" && days.includes(date) ? date : (days.find((d) => !busy[i].has(d)) ?? days[days.length - 1]);

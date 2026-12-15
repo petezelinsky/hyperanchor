@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Spend } from "./budget";
 import { failureOf, type AiFailure } from "./claude";
 import type { Summary, SummaryPeriod } from "./summaries";
-import { isDate } from "./validate";
+import { clip, isDate, plain } from "./validate";
 
 export type { Summary, SummaryPeriod } from "./summaries";
 
@@ -53,7 +53,8 @@ export type SummaryInput = {
 };
 
 const int = (v: unknown, max = 100_000) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(max, Math.round(v))) : 0);
-const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+/** One line of words (the page's or Claude's), cut to `max` between characters: the summary is kept as JSON. */
+const str = (v: unknown, max: number) => (typeof v === "string" ? clip(plain(v).replace(/\s+/g, " ").trim(), max) : "");
 
 const DAY_MS = 86_400_000;
 const lastOfMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);

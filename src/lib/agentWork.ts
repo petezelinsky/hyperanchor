@@ -1,13 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { AGENT_KINDS, CALL_LINE_MAX, CALL_MAX, isAgentKind, QUESTION_MAX, TEXT_MAX } from "./agent";
+import { AGENT_KINDS, ANSWER_MAX, CALL_LINE_MAX, CALL_MAX, changeable, isAgentKind, QUESTION_MAX, TEXT_MAX, WORDS_MAX } from "./agent";
 import type { Spend } from "./budget";
 import { AiError, failureOf } from "./claude";
 import type { Lang } from "./i18n";
 import { PART_SIZE_MAX, PART_TITLE_MAX } from "./parts";
 import { DIRECT, MODEL } from "./sizeGuess";
 import { SIZES } from "./sizes";
-import type { AgentBody, AgentKind, SplitPart } from "./types";
-import { plain } from "./validate";
+import type { AgentBody, AgentItem, AgentKind, SplitPart } from "./types";
+import { clip, plain } from "./validate";
 
 /*
  * What the agent makes for a task, written by Claude (the same fast model as the size guesses). The morning is one
@@ -89,18 +89,20 @@ const CHANGE_SCHEMA = {
   additionalProperties: false,
 };
 
-/** One line, no longer than `max`. */
-const line = (v: unknown, max: number) => (typeof v === "string" ? plain(v).replace(/\s+/g, " ").trim().slice(0, max) : "");
+/** One line, no longer than `max` (cut between characters: what is made is kept as JSON). */
+const line = (v: unknown, max: number) => (typeof v === "string" ? clip(plain(v).replace(/\s+/g, " ").trim(), max) : "");
 
 /** Text that keeps its lines (at most one empty line in a row), no longer than `max`. */
 const block = (v: unknown, max: number) =>
   typeof v === "string"
-    ? plain(v)
-        .replace(/\r\n?/g, "\n")
-        .replace(/[ \t]+\n/g, "\n")
-        .replace(/\n{3,}/g, "\n\n")
-        .trim()
-        .slice(0, max)
+    ? clip(
+        plain(v)
+          .replace(/\r\n?/g, "\n")
+          .replace(/[ \t]+\n/g, "\n")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim(),
+        max,
+      )
     : "";
 
 /** Parts the agent suggests: a few words and a size (L at most) each; asked for 3 to 5, a change may make it 2 or 8. */
@@ -164,10 +166,14 @@ function about(ctx: Context) {
   return `${lines.join(" ")}${notes}`;
 }
 
+/** How much of a task the model reads: the start of its title, and of its description (the store reads no more). */
+export const TITLE_READ = 200;
+export const NOTE_READ = 300;
+
 /** A task as the model reads it: its title, the start of its description, and whether it is in parts already. */
 function taskText(t: AgentTask) {
-  const note = line(t.description, 300);
-  return `${line(t.title, 200)}${t.inParts ? " (already in parts)" : ""}${note ? `\n   Note: ${note}` : ""}`;
+  const note = line(t.description, NOTE_READ);
+  return `${line(t.title, TITLE_READ)}${t.inParts ? " (already in parts)" : ""}${note ? `\n   Note: ${note}` : ""}`;
 }
 
 /** What was made, as the model wrote it, for a change. */
@@ -186,19 +192,84 @@ export const taskPrompt = (task: AgentTask, ctx: Context) =>
 export const answerPrompt = (task: AgentTask, ctx: Context, question: string, answer: string) =>
   `${about(ctx)}\n\nThe task:\n<task>\n${taskText(task)}\n</task>\n\nYou asked: ${question}\nTheir answer:\n<answer>\n${line(answer, 500)}\n</answer>\n\nNow make what the task needs. Don't ask again: if the answer still isn't enough, choose none.`;
 
-export function changePrompt(task: AgentTask, ctx: Context, made: Made, asked: { question: string; answer: string } | null, words: string) {
+/** The agent's question for a task and the person's answer, kept with what it made. */
+export type Asked = { question: string; answer: string };
+
+export function changePrompt(task: AgentTask, ctx: Context, made: Made, asked: Asked | null, words: string) {
   const before = asked ? `\n\nYou asked: ${asked.question}\nThey answered: ${line(asked.answer, 500)}` : "";
   return `${about(ctx)}\n\nThe task:\n<task>\n${taskText(task)}\n</task>${before}\n\nWhat you made for it (${made.kind}):\n<made>\n${madeText(made)}\n</made>\n\nWhat they want changed:\n<change>\n${line(words, 300)}\n</change>\n\nAnswer "changed" with the whole result, changed as they ask and of the same kind. If it already is that way, answer "same". If the change needs the web (looking something up, checking prices or times), answer "web" with what to ask Claude in "text".`;
 }
 
-/**
- * About what a request costs in tokens, set aside before it (the real cost replaces it after): the instructions and the
- * answer's shape (about 650), the prompt (a token is two to four characters), what is written for each task, and for a
- * model that thinks first, room for that.
- */
+/** A request to the model: what it is asked, the shape of its answer, and the most it may write (thinking aside). */
+type Job = { prompt: string; schema: Record<string, unknown>; write: number };
+
+// A letter is the longest thing the morning writes for a task: some 400 tokens.
+const morningJob = (tasks: AgentTask[], ctx: Context): Job => ({ prompt: morningPrompt(tasks, ctx), schema: MORNING_SCHEMA, write: 100 + 400 * tasks.length });
+const taskJob = (task: AgentTask, ctx: Context): Job => ({ prompt: taskPrompt(task, ctx), schema: TASK_SCHEMA, write: 500 });
+const answerJob = (task: AgentTask, ctx: Context, question: string, answer: string): Job => ({
+  prompt: answerPrompt(task, ctx, question, answer),
+  schema: ANSWER_SCHEMA,
+  write: 500,
+});
+const changeJob = (task: AgentTask, ctx: Context, made: Made, asked: Asked | null, words: string): Job => ({
+  prompt: changePrompt(task, ctx, made, asked, words),
+  schema: CHANGE_SCHEMA,
+  write: 600,
+});
+
+/** Room for a model that thinks before it writes. */
 const THINKING = 1500;
-export const morningEstimate = (prompt: string, tasks: number) => 650 + Math.ceil(prompt.length / 3) + 110 * tasks + (DIRECT ? 0 : THINKING);
-export const taskEstimate = (prompt: string) => 650 + Math.ceil(prompt.length / 3) + 150 + (DIRECT ? 0 : THINKING);
+const maxTokens = (job: Job) => job.write + (DIRECT ? 0 : THINKING);
+
+/** A token is two and a half characters at the least (as sizeGuess.ts counts): never counted short. */
+const tokensIn = (chars: number) => Math.ceil(chars / 2.5);
+
+/**
+ * The most a request can cost, set aside before it (what it really cost replaces it after), so that requests side by
+ * side never spend past the day's tokens: all it reads (the instructions, the answer's shape, the prompt) and the most
+ * it may write.
+ */
+const estimateOf = (job: Job) => tokensIn(SYSTEM.length + JSON.stringify(job.schema).length + job.prompt.length) + maxTokens(job);
+
+export const morningEstimate = (tasks: AgentTask[], ctx: Context) => estimateOf(morningJob(tasks, ctx));
+export const taskEstimate = (task: AgentTask, ctx: Context) => estimateOf(taskJob(task, ctx));
+export const answerEstimate = (task: AgentTask, ctx: Context, question: string, answer: string) => estimateOf(answerJob(task, ctx, question, answer));
+export const changeEstimate = (task: AgentTask, ctx: Context, made: Made, asked: Asked | null, words: string) =>
+  estimateOf(changeJob(task, ctx, made, asked, words));
+
+/** The person, without the app's language: what the page is told it needs holds for each of them. */
+export type Person = Omit<Context, "lang">;
+/** In whichever of the app's languages a request says the most (the page's may change before it asks). */
+const most = (cost: (lang: Lang) => number) => Math.max(cost("en"), cost("ru"), cost("pl"));
+/** The longest words a person can send, and a task as long as the agent reads them. */
+const longest = (n: number) => "x".repeat(n);
+const LONGEST_TASK: AgentTask = { title: longest(TITLE_READ), description: longest(NOTE_READ), inParts: false };
+
+/**
+ * What the page can ask of the agent today, in tokens, from the same estimates the requests set aside: a morning (one
+ * task at the least: as many as the tokens cover; 0 when no task waits for it) and a task given to it (the longest).
+ */
+export function dayNeeds(next: AgentTask | null, person: Person) {
+  return {
+    morning: next ? most((lang) => morningEstimate([next], { ...person, lang })) : 0,
+    task: most((lang) => taskEstimate(LONGEST_TASK, { ...person, lang })),
+  };
+}
+
+/**
+ * What one more request about an item needs: the answer to its question (the one waiting, or the longest there can be),
+ * or a change in the most words there can be. 0 when there is nothing to ask of it.
+ */
+export function itemNeed(item: Made & { answer: string | null }, task: AgentTask, person: Person) {
+  const { question, answer } = item;
+  if (item.kind === "ask" && question) return most((lang) => answerEstimate(task, { ...person, lang }, question, answer ?? longest(ANSWER_MAX)));
+  if (!changeable(item.kind, task.inParts)) return 0;
+  const asked = question && answer ? { question, answer } : null;
+  return most((lang) => changeEstimate(task, { ...person, lang }, item, asked, longest(WORDS_MAX)));
+}
+
+/** An item as the page gets it: with what one more request about it needs. */
+export const withNeed = (item: Omit<AgentItem, "need">, task: AgentTask, person: Person): AgentItem => ({ ...item, need: itemNeed(item, task, person) });
 
 /** The most the morning reads at once: past it, the rest of the day is left to the person. */
 export const MORNING_MAX = 12;
@@ -209,19 +280,22 @@ const anthropic = () => (client ??= new Anthropic({ timeout: 30_000, maxRetries:
 
 export const agentConfigured = () => !!process.env.ANTHROPIC_API_KEY;
 
-const spendOf = (u: Anthropic.Usage): Spend => ({
+/** What a request used, as the API counts it: the tokens it read (cached or not) and wrote. */
+type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number | null; cache_creation_input_tokens: number | null };
+
+const spendOf = (u: Usage): Spend => ({
   input: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
   output: u.output_tokens,
 });
 
-/** The request: no thinking where the model can skip it (a short job), low effort, the answer in `schema`'s shape. */
-const params = (prompt: string, schema: Record<string, unknown>, write: number) => ({
+/** The request: no thinking where the model can skip it (a short job), low effort, the answer in the job's shape. */
+const params = (job: Job) => ({
   model: MODEL,
-  max_tokens: write + (DIRECT ? 0 : THINKING),
+  max_tokens: maxTokens(job),
   ...(DIRECT ? { thinking: { type: "disabled" as const } } : {}),
-  output_config: { effort: "low" as const, format: { type: "json_schema" as const, schema } },
+  output_config: { effort: "low" as const, format: { type: "json_schema" as const, schema: job.schema } },
   system: [{ type: "text" as const, text: SYSTEM, cache_control: { type: "ephemeral" as const } }],
-  messages: [{ role: "user" as const, content: prompt }],
+  messages: [{ role: "user" as const, content: job.prompt }],
 });
 
 /** A finished answer, checked: its JSON, or AiError with what went wrong. */
@@ -238,11 +312,11 @@ function answerOf(message: Anthropic.Message): unknown {
 }
 
 /** One small request; `what` names it in the logs (never the words themselves). */
-async function once(what: string, prompt: string, schema: Record<string, unknown>, write: number, onUsage: (spend: Spend) => void) {
+async function once(what: string, job: Job, onUsage: (spend: Spend) => void) {
   if (!agentConfigured()) throw new AiError("not_configured");
   let message: Anthropic.Message;
   try {
-    message = await anthropic().messages.create(params(prompt, schema, write));
+    message = await anthropic().messages.create(params(job));
   } catch (e) {
     throw new AiError(failureOf(e));
   }
@@ -292,54 +366,87 @@ function entries() {
   };
 }
 
+
 /**
  * The morning: goes through `tasks` (at most MORNING_MAX) and hands over what it makes for each, by the task's place in
- * the list, as soon as it is written. A task it says nothing about is not handed over. Throws AiError with what went
- * wrong (what was handed over before stays made). `onUsage` hears what the request cost, finished or not.
+ * the list, as soon as it is written; `onMade` says whether to go on (false: the morning isn't this request's any more).
+ * A task it says nothing about is not handed over. Past `until` (a time) the answer is read no further. Throws AiError
+ * with what went wrong (what was handed over before stays made). `onUsage` hears what the request cost once the API
+ * took it, finished or not.
  */
 export async function goThrough(
   tasks: AgentTask[],
   ctx: Context,
-  onMade: (index: number, made: Made) => Promise<void>,
+  until: number,
+  onMade: (index: number, made: Made) => Promise<boolean>,
   onUsage: (spend: Spend) => void,
 ) {
   if (!agentConfigured()) throw new AiError("not_configured");
   const take = entries();
   const handed = new Set<number>();
-  // A letter is the longest thing written: some 400 tokens at most.
-  const stream = anthropic().messages.stream(params(morningPrompt(tasks, ctx), MORNING_SCHEMA, 100 + 400 * tasks.length));
+  const stream = anthropic().messages.stream(params(morningJob(tasks, ctx)));
+  let late = false;
+  const timer = setTimeout(
+    () => {
+      late = true;
+      stream.abort();
+    },
+    Math.max(0, until - Date.now()),
+  );
+  // The cost, from the stream's own events: the usage it starts with, then each update; until the last one comes (a
+  // stream that broke off), what was written so far counts, by its characters.
+  let usage: Usage | null = null;
+  let counted = false;
+  let written = 0;
   let message: Anthropic.Message;
   try {
     for await (const event of stream) {
-      if (event.type !== "content_block_delta" || event.delta.type !== "text_delta") continue;
-      for (const raw of take(event.delta.text)) {
-        const n = (raw as { task?: unknown } | null)?.task;
-        const i = typeof n === "number" && Number.isInteger(n) ? n - 1 : -1;
-        if (i < 0 || i >= tasks.length || handed.has(i)) continue;
-        handed.add(i);
-        await onMade(i, madeOf(raw, tasks[i]));
+      if (event.type === "message_start") usage = { ...event.message.usage };
+      else if (event.type === "message_delta" && usage) {
+        const u = event.usage;
+        usage = {
+          input_tokens: u.input_tokens ?? usage.input_tokens,
+          output_tokens: u.output_tokens,
+          cache_read_input_tokens: u.cache_read_input_tokens ?? usage.cache_read_input_tokens,
+          cache_creation_input_tokens: u.cache_creation_input_tokens ?? usage.cache_creation_input_tokens,
+        };
+        counted = true;
+      } else if (event.type === "content_block_delta" && event.delta.type === "thinking_delta") written += event.delta.thinking.length;
+      else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+        written += event.delta.text.length;
+        for (const raw of take(event.delta.text)) {
+          const n = (raw as { task?: unknown } | null)?.task;
+          const i = typeof n === "number" && Number.isInteger(n) ? n - 1 : -1;
+          if (i < 0 || i >= tasks.length || handed.has(i)) continue;
+          handed.add(i);
+          if (!(await onMade(i, madeOf(raw, tasks[i])))) throw new AiError("failed");
+        }
       }
     }
     message = await stream.finalMessage();
   } catch (e) {
-    const partial = stream.currentMessage;
-    if (partial) onUsage(spendOf(partial.usage));
-    throw new AiError(failureOf(e));
+    if (e instanceof AiError) throw e;
+    throw new AiError(late ? "busy" : failureOf(e));
+  } finally {
+    clearTimeout(timer);
+    if (usage) {
+      const spend = spendOf(usage);
+      onUsage(counted ? spend : { ...spend, output: Math.max(spend.output, tokensIn(written)) });
+    }
   }
   const spend = spendOf(message.usage);
   console.info(`agent morning: ${tasks.length} tasks, ${spend.input} in, ${spend.output} out, ${message.stop_reason}`);
-  onUsage(spend);
   answerOf(message);
 }
 
 /** One task given to the agent (or another go at one it left): what it makes for it, a question included. */
 export async function doTask(task: AgentTask, ctx: Context, onUsage: (spend: Spend) => void): Promise<Made> {
-  return madeOf(await once("task", taskPrompt(task, ctx), TASK_SCHEMA, 500, onUsage), task);
+  return madeOf(await once("task", taskJob(task, ctx), onUsage), task);
 }
 
 /** With the person's answer to its question, the agent makes the thing itself, or leaves the task to them. */
 export async function answerTask(task: AgentTask, ctx: Context, question: string, answer: string, onUsage: (spend: Spend) => void): Promise<Made> {
-  return madeOf(await once("answer", answerPrompt(task, ctx, question, answer), ANSWER_SCHEMA, 500, onUsage), task);
+  return madeOf(await once("answer", answerJob(task, ctx, question, answer), onUsage), task);
 }
 
 /** A change in the person's words to what the agent made (a letter, parts or a call's questions). */
@@ -347,11 +454,11 @@ export async function changeMade(
   task: AgentTask,
   ctx: Context,
   made: Made,
-  asked: { question: string; answer: string } | null,
+  asked: Asked | null,
   words: string,
   onUsage: (spend: Spend) => void,
 ): Promise<Changed> {
-  const raw = (await once("change", changePrompt(task, ctx, made, asked, words), CHANGE_SCHEMA, 600, onUsage)) as Record<string, unknown> | null;
+  const raw = (await once("change", changeJob(task, ctx, made, asked, words), onUsage)) as Record<string, unknown> | null;
   if (raw?.result === "same") return { same: true };
   if (raw?.result === "web") {
     const text = block(raw.text, TEXT_MAX);

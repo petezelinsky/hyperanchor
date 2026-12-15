@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { MORNING_TOKENS, NEED_TOKENS, NOTES_MAX } from "@/lib/agent";
+import { MORNING_ABOUT, NOTES_MAX, REQUEST_ABOUT } from "@/lib/agent";
 import { num, tr } from "@/lib/i18n";
 import { AutoTextarea } from "../AutoTextarea";
 import { Group, Row, SheetHead } from "../sheet";
@@ -38,7 +38,7 @@ export function AgentSheet({ agent, opener, onClose }: { agent: Agent; opener: H
   const close = () => {
     keepNotes();
     onClose();
-    if (!wasAuto && page.auto && !page.run && !agent.working && page.left >= MORNING_TOKENS) void agent.run();
+    if (!wasAuto && page.auto && !page.run && !agent.working && page.left >= page.need.morning) void agent.run();
   };
 
   return (
@@ -96,7 +96,7 @@ export function AgentSheet({ agent, opener, onClose }: { agent: Agent; opener: H
           <p className="mt-2 text-footnote text-pretty text-ink-3">
             {tr(
               "A morning takes about {morning} tokens; an answer, a change or a new task, about {need}. The agent draws on the same {limit} tokens a day as Speak and the rest of the AI. They start over at {time}.",
-              { morning: num(MORNING_TOKENS), need: num(NEED_TOKENS), limit: num(page.limit), time: backAt().time },
+              { morning: num(MORNING_ABOUT), need: num(REQUEST_ABOUT), limit: num(page.limit), time: backAt().time },
             )}
           </p>
         </Group>
