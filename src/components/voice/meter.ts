@@ -11,14 +11,33 @@
 export const METER_BANDS = 16;
 
 let shared: AudioContext | null = null;
+let resting = 0;
 /** Called from the press that opens listening: Safari lets audio run only when it is started by a press. */
 export function primeAudio() {
+  keepAudio();
   try {
     shared ??= new AudioContext();
     void shared.resume();
   } catch {
     // No audio here: the sphere (or the sky) moves by itself, and listening still works.
   }
+}
+
+/**
+ * Speak has closed: the context the press opened rests until the next press wakes it, so nothing keeps audio running.
+ * (A moment later, so a screen that opens again at once, as React's second look in development does, keeps it awake:
+ * Safari wakes it only at a press.)
+ */
+export function restAudio() {
+  clearTimeout(resting);
+  resting = window.setTimeout(() => {
+    if (shared?.state === "running") void shared.suspend().catch(() => {});
+  });
+}
+
+/** Speak is open: the context stays awake. */
+export function keepAudio() {
+  clearTimeout(resting);
 }
 
 export const canMeter = () => {

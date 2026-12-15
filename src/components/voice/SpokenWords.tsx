@@ -1,10 +1,12 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { reducedMotion } from "../motion";
 
-/** The most lines shown: what was said before them fades out at the top. */
+/** The most lines shown (fewer where the box it is in has less room): what was said before them fades out at the top. */
 const LINES = 4;
+/** A line's height (leading-8). */
+const LINE = 32;
 
 /**
  * What is said, word by word, under the sky (Speak on a computer). Each word comes into focus as it arrives (words that
@@ -21,6 +23,8 @@ export function SpokenWords({ said, saying }: { said: string; saying: string }) 
   const places = useRef<{ x: number; y: number }[]>([]);
   const delays = useRef<number[]>([]);
   const [deep, setDeep] = useState(false);
+  // as many whole lines as the box it is in has room for (a short window), up to LINES
+  const [lines, setLines] = useState(LINES);
   const from = seen.current;
   for (let i = from; i < words.length; i++) delays.current[i] ??= Math.min(i - from, 16) * 45;
 
@@ -43,14 +47,23 @@ export function SpokenWords({ said, saying }: { said: string; saying: string }) 
     seen.current = spans.length;
     delays.current.length = spans.length;
     setDeep(el.offsetHeight > (box.current?.clientHeight ?? Infinity) + 1);
-  }, [said, saying, from]);
+  }, [said, saying, from, lines]);
+
+  // The room it has changes with the window (the box it is in is given its height: the room under the sky).
+  useEffect(() => {
+    const room = box.current?.parentElement;
+    if (!room) return;
+    const fit = new ResizeObserver(() => setLines(Math.max(1, Math.min(LINES, Math.floor(room.clientHeight / LINE)))));
+    fit.observe(room);
+    return () => fit.disconnect();
+  }, []);
 
   return (
     <div
       ref={box}
       data-words=""
       className={`flex flex-col justify-end overflow-hidden ${deep ? "[mask-image:linear-gradient(to_bottom,transparent,black_40px)]" : ""}`}
-      style={{ maxHeight: `${LINES * 32}px` }}
+      style={{ maxHeight: `${lines * LINE}px` }}
     >
       <p ref={text} dir="auto" className="text-center text-[22px] leading-8 tracking-[-0.011em] text-ink">
         {words.map((w, i) => (

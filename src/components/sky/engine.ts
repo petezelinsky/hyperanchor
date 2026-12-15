@@ -15,8 +15,8 @@
  * Nothing switches: every dot changes color and size without a step, and one state eases into the next. `size` makes the
  * circle smaller without touching the dots (the fade moves in); `shown` brings the stars out from the middle, or folds
  * them back; `paused` holds every star still where it is (a page's pause: it hears nothing, though an opening or a
- * change of size it has begun still finishes). With reduced motion nothing drifts and nothing sparkles: the clouds stay
- * where they are and only brighten and dim with the voice.
+ * change of size it has begun still finishes, and light on its way out still goes). With reduced motion nothing drifts
+ * and nothing sparkles: the clouds stay where they are and only brighten and dim with the voice.
  *
  * Use (any page, any source of sound):
  *   const sky = new SkyEngine(canvas, { mode: "rest" });
@@ -25,7 +25,9 @@
  *   sky.destroy();
  * A microphone's AnalyserNode gives the bands (voice/meter.ts); `murmur` (./murmur) acts a voice out. The colors are the
  * canvas's CSS variables --sky-star, --sky-cloud and --sky-hot (design tokens); a light star means a night sky.
- * It paints only while something changes, and not while the page is hidden or the canvas is out of view.
+ * It paints only while something changes, and not while the page is hidden or the canvas is out of view. At rest, when
+ * only the twinkle moves, it paints 30 times a second (a slow twinkle needs no more) and sleeps in between; after a while
+ * at rest with nothing new the twinkle slows down to a stop, and it paints nothing until something changes.
  */
 import { HEAT_STEPS, TAKE_STEPS, oklab, palette, parseColor, type Rgb } from "./color";
 import { TAU, bezier, clamp, gnoise, hash3, smooth, smoother } from "./noise";
@@ -67,6 +69,13 @@ const MOVE_S = 0.85;
 const moveEase = bezier(0.65, 0, 0.15, 1);
 /** It opens fast and lands slowly. */
 const openEase = (q: number) => 1 - Math.pow(1 - q, 1.7);
+/** At rest only the twinkle moves, and it needs no more frames a second than this. */
+const REST_FPS = 30;
+/** After this many seconds at rest with nothing new, the twinkle slows down to a stop (over DOZE_S) and the sky holds
+ *  still; anything new brings it back (over WAKE_S). */
+const IDLE_S = 8;
+const DOZE_S = 2.4;
+const WAKE_S = 0.6;
 
 // The look, tuned by eye.
 const O = {
@@ -241,8 +250,15 @@ export class SkyEngine {
   private litA = 1.25;
 
   private raf = 0;
+  /** The sleep between two frames at rest (a timer). */
+  private nap = 0;
   private last = 0;
   private settled = false;
+  // how long it has been at rest with nothing new (s), how fast it twinkles (0…1: it slows to a stop after a while),
+  // and whether only the twinkle moves (it paints at REST_FPS)
+  private restFor = 0;
+  private pace = 1;
+  private twinkling = false;
   private hidden = false;
   private offScreen = false;
   private cleared = true;
@@ -287,19 +303,36 @@ export class SkyEngine {
     watch(scheme, "change", recolor);
     const theme = new MutationObserver(recolor);
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
-    const resized = new ResizeObserver(() => {
+    const refit = () => {
       this.dirty = true;
       this.wake();
-    });
+    };
+    const resized = new ResizeObserver(refit);
     resized.observe(canvas);
-    const seen = new IntersectionObserver(([entry]) => {
-      this.offScreen = !entry.isIntersecting;
+    // a new screen density (the window moved to another screen, the page zoomed) needs a canvas fitted again, even when
+    // its size on the page stays the same; each change is watched for at the density it leaves the page at
+    let density = () => {};
+    const dense = () => {
+      const q = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      const changed = () => {
+        density();
+        dense();
+        refit();
+      };
+      q.addEventListener("change", changed);
+      density = () => q.removeEventListener("change", changed);
+    };
+    dense();
+    // (several changes can come at once: the last is how it is now)
+    const seen = new IntersectionObserver((entries) => {
+      this.offScreen = !entries[entries.length - 1].isIntersecting;
       this.wake();
     });
     seen.observe(canvas);
     this.off.push(() => {
       theme.disconnect();
       resized.disconnect();
+      density();
       seen.disconnect();
     });
     this.hidden = document.hidden;
@@ -308,6 +341,7 @@ export class SkyEngine {
 
   /** Changes what it does: its mode, the circle's size (0…1, eased), whether it is out, whether it is paused. */
   set(state: Partial<SkyState>) {
+    const { mode, sizeTo, shown, paused } = this;
     if (state.mode && state.mode !== this.mode) {
       // the light starts flowing from where it is; the stars flare from the moment it is found
       if (state.mode === "think") this.tk = this.t;
@@ -325,13 +359,17 @@ export class SkyEngine {
     }
     if (state.shown !== undefined) this.shown = state.shown;
     if (state.paused !== undefined) this.paused = state.paused;
+    // anything new brings the twinkle back
+    if (this.mode !== mode || this.sizeTo !== sizeTo || this.shown !== shown || this.paused !== paused) this.restFor = 0;
     this.wake();
   }
 
   destroy() {
     this.gone = true;
     cancelAnimationFrame(this.raf);
+    clearTimeout(this.nap);
     this.raf = 0;
+    this.nap = 0;
     for (const f of this.off) f();
     this.off.length = 0;
     this.listen = null;
@@ -341,10 +379,18 @@ export class SkyEngine {
 
   private wake() {
     this.settled = false;
-    if (this.raf || this.hidden || this.offScreen || this.gone) return;
+    this.twinkling = false;
+    // (asleep between two frames at rest, the next frame comes soon enough, and at full pace)
+    if (this.raf || this.nap || this.hidden || this.offScreen || this.gone) return;
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
   }
+
+  /** At rest, the next frame, drawn when it is due (the screen shows it with its next frame). */
+  private readonly napped = () => {
+    this.nap = 0;
+    if (!this.hidden && !this.offScreen && !this.gone) this.frame(performance.now());
+  };
 
   private readonly frame = (now: number) => {
     this.raf = 0;
@@ -352,7 +398,10 @@ export class SkyEngine {
     this.last = now;
     this.advance(dt);
     this.draw();
-    if (!this.settled && !this.hidden && !this.offScreen) this.raf = requestAnimationFrame(this.frame);
+    if (this.settled || this.hidden || this.offScreen) return;
+    // at rest it sleeps between its frames: a timer wakes it, and no frame of the screen's is asked for meanwhile
+    if (this.twinkling) this.nap = window.setTimeout(this.napped, 1000 / REST_FPS);
+    else this.raf = requestAnimationFrame(this.frame);
   };
 
   private advance(dt: number) {
@@ -363,10 +412,10 @@ export class SkyEngine {
       this.sizeQ = Math.min(1, this.sizeQ + dt / MOVE_S);
       this.size = this.sizeFrom + (this.sizeTo - this.sizeFrom) * moveEase(this.sizeQ);
     }
-    // paused, its clocks stop and it hears nothing: the dots only move while an opening or a change of size it has
-    // begun finishes, and then stay exactly where they are
+    // paused, its clocks stop and it hears nothing: the dots only move while what was on its way finishes (an opening
+    // and the light it brings, a change of size, light letting go), and then stay exactly where they are
     if (this.paused) {
-      this.dt = this.openQ !== (this.shown ? 1 : 0) || this.sizeQ < 1 ? dt : 0;
+      this.dt = dt;
       return;
     }
     const bands = this.mode === "voice" && this.listen ? this.listen() : null;
@@ -431,8 +480,10 @@ export class SkyEngine {
     }
     if (!this.slow) {
       // the clouds change slowly, and faster with more voice; with a voice they drift outward; everything twinkles
-      // faster while it hears a voice or works; off, it all stands still
-      const live = 1 - ws[OFF];
+      // faster while it hears a voice or works; off, it all stands still; after a while at rest with nothing new the
+      // twinkle and the quiet dots' drift slow down to a stop, and anything new brings them back
+      this.pace = this.restFor > IDLE_S ? Math.max(0, this.pace - dt / DOZE_S) : Math.min(1, this.pace + dt / WAKE_S);
+      const live = (1 - ws[OFF]) * smooth(0, 1, this.pace);
       this.vz += dt * (O.morph0 + O.morph1 * this.las);
       this.zc += dt * O.zoom * this.las * ws[VOICE];
       this.tw += dt * (1 + O.quick * Math.max(this.las * ws[VOICE], 0.5 * ws[THINK])) * live;
@@ -560,6 +611,7 @@ export class SkyEngine {
       }
       // nothing to draw: it waits for a size, or to be shown again
       this.settled = w < 4 || h < 4 || !this.shown;
+      this.twinkling = false;
       return;
     }
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -884,8 +936,8 @@ export class SkyEngine {
         ctx.fill();
       }
     }
-    // how the clouds spread over the circle this frame, for the next one
-    const ck = 1 - Math.exp(-dt / 0.25);
+    // how the clouds spread over the circle this frame, for the next one (paused, as they stopped)
+    const ck = this.paused ? 0 : 1 - Math.exp(-dt / 0.25);
     if (csn > 8) {
       const mean = cs0 / csn;
       this.cm += (mean - this.cm) * ck;
@@ -924,10 +976,14 @@ export class SkyEngine {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-    // Still: nothing twinkles, nothing is heard, nothing is on its way, and no dot is moving any more; paused, it is
-    // still as soon as it has opened and has its size.
-    const twinkles = !slow && still < 0.999;
-    const quiet = this.paused || (!twinkles && this.mode !== "voice" && Math.abs(ws[WEIGHT[this.mode]] - 1) < 1e-3 && !gOn && moving < 1e-3);
-    this.settled = quiet && this.openQ === (this.shown ? 1 : 0) && this.sizeQ >= 1;
+    // At rest: it has opened and has its size, nothing is heard, nothing is on its way, and no dot is moving any more but
+    // for the twinkle. Still: at rest with nothing twinkling (any more), or paused once it has opened, has its size and
+    // no dot is moving any more.
+    const opened = this.openQ === (this.shown ? 1 : 0) && this.sizeQ >= 1;
+    const rest = opened && this.mode !== "voice" && Math.abs(ws[WEIGHT[this.mode]] - 1) < 1e-3 && !gOn && moving < 1e-3;
+    const twinkles = !slow && still < 0.999 && this.pace > 0;
+    this.restFor = rest ? this.restFor + dt : 0;
+    this.twinkling = rest && twinkles && !this.paused;
+    this.settled = opened && ((this.paused && moving < 1e-3) || (rest && !twinkles));
   }
 }

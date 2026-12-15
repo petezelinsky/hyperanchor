@@ -430,8 +430,6 @@ export const pl: Dict = {
   "Speak more": "Dodaj głosem",
   "Add {n} task": ["Dodaj {n} zadanie", "Dodaj {n} zadania", "Dodaj {n} zadań"],
   "Add tasks": "Dodaj zadania",
-  "Sorting into tasks": "Porządkowanie w zadania",
-  "Writing down what you said": "Zapisuję to, co powiedziano",
   "{n} task ready to add": ["{n} zadanie gotowe do dodania", "{n} zadania gotowe do dodania", "{n} zadań gotowych do dodania"],
   "Pick a date": "Wybierz datę",
   "Done|speaking": "Gotowe",

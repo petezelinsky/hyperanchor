@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { allowanceResets, LISTEN_LEAST, LISTEN_SECONDS, speakableSeconds } from "@/lib/allowance";
 import { addDays, formatMedium, formatTime, parseYmd, relativeDay, startOfWeek, ymd, type WeekStart } from "@/lib/dates";
 import type { TaskDraft, Usage } from "@/lib/types";
@@ -18,7 +18,7 @@ import { SkyMark } from "../sky/SkyMark";
 import { Button, IconButton, Kbd, Menu, Popover, type MenuEntry } from "../ui";
 import { canListen, Dictation, spokenLanguage, type StopReason } from "./dictation";
 import { land, type Arrival } from "./landing";
-import { canMeter, Meter } from "./meter";
+import { canMeter, keepAudio, Meter, restAudio } from "./meter";
 import { ParticleRing, type RingMode } from "./ParticleRing";
 import { canRecord, Recorder, type Recorded, type RecordStop } from "./recorder";
 import { SpokenWords } from "./SpokenWords";
@@ -68,8 +68,11 @@ function limitMessage(todayKey: string) {
  */
 const THINK_MS = 1900;
 
-/** Computers and tablets see the starry sky; phones keep the sphere. */
-const DESK = "(min-width: 768px)";
+/**
+ * Computers and tablets see the starry sky; phones keep the sphere, on their side too (and so does a window too short to
+ * hold the sky, the words under it and the buttons).
+ */
+const DESK = "(min-width: 768px) and (min-height: 500px)";
 /** Beside its tasks the sky is this much smaller (the dots keep their size). */
 const SMALL = 0.54;
 /** While it writes down or finds the tasks, a way out shows after this long (ms). */
@@ -79,6 +82,16 @@ const acted = new Float32Array(SKY_BANDS);
 /** The computer's buttons at the foot: round, and one size. */
 const PILL = "min-w-[112px] gap-2 rounded-full! px-5";
 const QUIET = `${PILL} bg-surface-3! shadow-none! hover:bg-line-2!`;
+
+/** Whether the keyboard can reach `el` now: it is in the page and on the screen, not switched off, nothing covers it. */
+function reachable(el: Element | null): el is HTMLElement {
+  return el instanceof HTMLElement && el.isConnected && !el.matches(":disabled") && !el.closest("[inert]") && el.getClientRects().length > 0;
+}
+
+/** The step's next button (marked `data-next`, the first one that can be reached). */
+function nextIn(root: HTMLElement) {
+  return [...root.querySelectorAll("[data-next]")].find(reachable);
+}
 
 /** Whether the window is a computer's (or a tablet's), kept up to date as it changes. */
 function useDesk() {
@@ -104,8 +117,8 @@ function useDesk() {
  * On a phone the sphere listens in the middle and moves to every sound. Once the person stops, it thinks (one smooth
  * wave goes round it, clockwise, and the dots it passes swell) while the words are written down and sorted; then a
  * sheet with the tasks comes up from under the screen and lifts the stage with it: the sphere stays in sight above,
- * smaller, and the sheet never takes more than half the screen (a long list scrolls inside it). The sheet can be pulled
- * down and brought back.
+ * smaller, and the sheet takes no more than half the screen (a long list scrolls inside it), or on a phone on its side
+ * what two tasks need. The sheet can be pulled down and brought back.
  * Each task can be reworded, moved to another day (any day, from a calendar) or left out. From there it's one step to
  * add them, to speak some more, or to leave.
  * Listening ends with Done, after a long silence, or at a minute, counted down over its last seconds; then what was
@@ -174,6 +187,11 @@ export function VoiceScreen({
   const [elapsed, setElapsed] = useState(0);
   const alive = useRef(true);
   const nextKey = useRef(1);
+  // What's on its way to the server (being written down, or sorted into tasks), so that it can be dropped.
+  const work = useRef<AbortController | null>(null);
+  // What had the focus as the screen opened (it gets it back as the screen closes), and as the question came up.
+  const [opener] = useState(() => (typeof document !== "undefined" ? document.activeElement : null));
+  const asker = useRef<Element | null>(null);
   // Latest values for handlers that outlive a render (recognition callbacks, key listeners).
   const latest = useRef({ todayKey, weekStart, drafts, phase, typing, text, problem, review, confirming, left, out, desk, speaking });
   latest.current = { todayKey, weekStart, drafts, phase, typing, text, problem, review, confirming, left, out, desk, speaking };
@@ -186,32 +204,42 @@ export function VoiceScreen({
     meter.current = null;
   }, []);
 
+  /** What's on its way (being written down or sorted) is dropped: its answer, whenever it comes, changes nothing. */
+  const drop = useCallback(() => {
+    work.current?.abort();
+    work.current = null;
+  }, []);
+
   /**
    * Sends `words` to be sorted; the tasks that come back join the ones already there. Spoken, the sphere (or the sky)
    * thinks for at least a moment, breathes out (or flares), and the tasks come up; typed, on a phone, the sheet comes up
-   * at once with lines filling in, and on a computer the tasks come when they're found.
+   * at once with lines filling in, and on a computer the tasks come when they're found. A question on the screen stays:
+   * what comes back never answers it.
    */
   const sort = useCallback(async (words: string) => {
     const clean = words.trim();
     if (!clean) return;
+    drop();
     if (clean.length > TEXT_MAX) {
       setPhase("idle");
       setReview(true);
       return setProblem({ message: tr("That’s too much for one go. Sort it in two or three parts.") });
     }
+    const run = new AbortController();
+    work.current = run;
+    const { signal } = run;
     const { typing, desk } = latest.current;
     const spoken = !typing && (desk || !!canvas.current);
     const began = performance.now();
     setPhase("sorting");
     setProblem(null);
-    setConfirming(false);
     setReview(!spoken && !desk);
     // Spoken: the tasks wait for it to have thought for a moment, then come up as the sphere breathes out (the sky flares).
     const settle = async () => {
       if (!spoken) return;
       const wait = THINK_MS - (performance.now() - began);
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      if (!alive.current) return;
+      if (signal.aborted) return;
       ring.current?.pulse();
       setReview(true);
     };
@@ -220,20 +248,22 @@ export function VoiceScreen({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: clean, today: latest.current.todayKey, weekStart: latest.current.weekStart }),
+        signal,
       });
-      if (!alive.current) return;
+      if (signal.aborted) return;
       if (res.status === 401) return window.location.reload(); // the session ran out: back to signing in
       if (!res.ok) {
         const code = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "failed";
+        if (signal.aborted) return;
         if (code === "limit") setSpent(true);
         const message = code === "limit" ? limitMessage(latest.current.todayKey) : tr(PROBLEMS[code] ?? PROBLEMS.failed);
         setProblem({ message, again: code === "busy" || code === "failed" ? clean : undefined });
       } else {
         const { tasks, left } = (await res.json()) as { tasks: TaskDraft[]; left?: number };
-        if (!alive.current) return;
+        if (signal.aborted) return;
         if (typeof left === "number") setLeft(left);
         await settle();
-        if (!alive.current) return;
+        if (signal.aborted) return;
         // (On a computer the words stay where they were said, to become the tasks.)
         if (!latest.current.desk) setSaid("");
         setText("");
@@ -241,14 +271,15 @@ export function VoiceScreen({
         else setProblem({ message: tr("No tasks in that. Say what you need to do, and when.") });
       }
     } catch {
-      if (!alive.current) return;
+      if (signal.aborted) return;
       setProblem({ message: tr("You’re offline. What you said is kept: try again when you’re back."), again: clean });
     }
-    if (!alive.current) return;
+    if (signal.aborted) return;
+    work.current = null;
     // Whatever came of it, the sheet is up now (with the tasks, or with what went wrong).
     setReview(true);
     setPhase("idle");
-  }, []);
+  }, [drop]);
 
   const heard = useCallback(
     (reason: StopReason, words: string) => {
@@ -281,6 +312,10 @@ export function VoiceScreen({
   /** Sends a recording to be written down; the words that come back are sorted into tasks. */
   const hear = useCallback(
     async (audio: Recorded) => {
+      drop();
+      const run = new AbortController();
+      work.current = run;
+      const { signal } = run;
       setPhase("hearing");
       setProblem(null);
       try {
@@ -292,18 +327,21 @@ export function VoiceScreen({
         const context = sample.slice(0, 12).join(". ").slice(0, 400);
         const headers: Record<string, string> = { "Content-Type": audio.blob.type || "audio/webm" };
         if (context) headers["X-Transcribe-Context"] = encodeURIComponent(context);
-        const res = await fetch(`/api/voice/transcribe?${q}`, { method: "POST", headers, body: audio.blob });
-        if (!alive.current) return;
+        const res = await fetch(`/api/voice/transcribe?${q}`, { method: "POST", headers, body: audio.blob, signal });
+        if (signal.aborted) return;
         if (res.status === 401) return window.location.reload(); // the session ran out: back to signing in
         if (!res.ok) {
           const code = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "failed";
+          if (signal.aborted) return;
+          work.current = null;
           if (code === "limit") setSpent(true);
           setPhase("idle");
           const message = code === "limit" ? limitMessage(latest.current.todayKey) : tr(HEARING[code] ?? HEARING.failed);
           return setProblem({ message, audio: code === "busy" || code === "failed" ? audio : undefined });
         }
         const { text, left } = (await res.json()) as { text: string; left?: number };
-        if (!alive.current) return;
+        if (signal.aborted) return;
+        work.current = null;
         if (typeof left === "number") setLeft(left);
         if (!text.trim()) {
           setPhase("idle");
@@ -312,12 +350,13 @@ export function VoiceScreen({
         setSaid(text);
         void sort(text);
       } catch {
-        if (!alive.current) return;
+        if (signal.aborted) return;
+        work.current = null;
         setPhase("idle");
         setProblem({ message: tr("You’re offline. What you said is kept: try again when you’re back."), audio });
       }
     },
-    [sort, sample],
+    [sort, sample, drop],
   );
 
   const recorded = useCallback(
@@ -346,6 +385,7 @@ export function VoiceScreen({
    * way down by itself (it leaves when its slide is over).
    */
   const listen = useCallback((keepSheet = false) => {
+    drop();
     dictation.current?.cancel();
     hush();
     setProblem(null);
@@ -387,7 +427,7 @@ export function VoiceScreen({
         if (!ok && meter.current === m) meter.current = null;
       });
     }
-  }, [heard, recorded, hush, language, record]);
+  }, [heard, recorded, hush, drop, language, record]);
 
   const stop = useCallback(() => (recorder.current ? recorder.current.stop() : dictation.current?.stop()), []);
 
@@ -399,30 +439,49 @@ export function VoiceScreen({
   }, [phase]);
 
   const close = useCallback(() => {
+    drop();
     dictation.current?.cancel();
     dictation.current = null;
     hush();
     onClose();
-  }, [onClose, hush]);
+  }, [onClose, hush, drop]);
 
-  /** Leaving the stage: with tasks waiting, they're shown first, so nothing said is lost to a slip of the hand. */
+  /**
+   * Leaving the stage: listening stops, and so does writing down or sorting (what was on its way is dropped). With tasks
+   * waiting, they're shown first, so nothing said is lost to a slip of the hand.
+   */
   const leave = useCallback(() => {
     if (!latest.current.drafts.length) return close();
+    drop();
     dictation.current?.cancel();
     dictation.current = null;
     hush();
     setSaying("");
     setSpeaking(false);
-    if (latest.current.phase === "listening") setPhase("idle");
+    setPhase("idle");
     setReview(true);
-  }, [close, hush]);
+  }, [close, hush, drop]);
 
-  /** Closing the window: with tasks in it, only after a second, deliberate step. */
+  /** Closing the window: with tasks in it, only after a second, deliberate step (whatever else is going on). */
   const discard = useCallback(() => {
-    const { drafts, confirming, phase } = latest.current;
-    if (drafts.length && !confirming && phase !== "sorting") return setConfirming(true);
+    const { drafts, confirming } = latest.current;
+    if (drafts.length && !confirming) {
+      asker.current = document.activeElement;
+      return setConfirming(true);
+    }
     close();
   }, [close]);
+
+  /**
+   * One step back (Esc, Cancel): the question goes away; listening, writing down or sorting stops (back to the tasks,
+   * if there are any); at the tasks, the window closes, after asking.
+   */
+  const back = useCallback(() => {
+    const { confirming, review, phase } = latest.current;
+    if (confirming) return setConfirming(false);
+    if (review && phase === "idle") return discard();
+    leave();
+  }, [discard, leave]);
 
   const add = useCallback(() => {
     const { drafts, phase } = latest.current;
@@ -440,7 +499,10 @@ export function VoiceScreen({
   // little for even a short note it stops at once, before anything is said.
   useEffect(() => {
     alive.current = true;
-    dialog.current?.focus();
+    keepAudio();
+    // The focus comes in: to the next step (Done, while it listens), else to the screen itself.
+    const root = dialog.current;
+    if (root && !root.contains(document.activeElement)) (nextIn(root) ?? root).focus({ preventScroll: true });
     if (hears && !latest.current.out) listen();
     fetch("/api/usage")
       .then((r) => (r.ok ? (r.json() as Promise<Usage>) : null))
@@ -467,12 +529,18 @@ export function VoiceScreen({
       .catch(() => {});
     return () => {
       alive.current = false;
+      drop();
       dictation.current?.cancel();
       dictation.current = null;
       recorder.current?.cancel();
       recorder.current = null;
       meter.current?.stop();
       meter.current = null;
+      // Closed: nothing keeps audio running, and the focus goes back to what opened the screen (unless something else
+      // has taken it, as the title of a new task does).
+      restAudio();
+      const at = document.activeElement;
+      if ((!at || at === document.body) && reachable(opener)) opener.focus({ preventScroll: true });
     };
     // Once, on opening.
   }, []);
@@ -536,8 +604,7 @@ export function VoiceScreen({
         // An open menu or calendar takes its own Escape.
         if (document.querySelector('[role="menu"], [aria-label="Pick a date"]')) return;
         e.preventDefault();
-        if (l.confirming) return setConfirming(false);
-        return l.review ? discard() : leave();
+        return back();
       }
       if (e.key !== "Enter" || e.shiftKey || e.altKey) return;
       const target = e.target as HTMLElement;
@@ -559,7 +626,7 @@ export function VoiceScreen({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [add, discard, leave, sort, stop]);
+  }, [add, back, sort, stop]);
 
   const type = (on: boolean) => {
     dictation.current?.cancel();
@@ -569,18 +636,27 @@ export function VoiceScreen({
     setSaying("");
     setSaid("");
     setProblem(null);
-    setTyping(on);
-    if (on) {
+    if (!on) {
+      setTyping(false);
+      return listen();
+    }
+    // The box is drawn at once and takes the focus inside the press: a phone brings its keyboard up only for that.
+    flushSync(() => {
+      setTyping(true);
       setPhase("idle");
-      requestAnimationFrame(() => field.current?.focus());
-    } else listen();
+    });
+    field.current?.focus();
   };
 
   /** From the sheet back to the stage, for more: listening again (at once, as the sheet slides down), or the box to type in. */
   const more = () => {
     if (typing) {
-      setProblem(null);
-      lower(() => requestAnimationFrame(() => field.current?.focus()));
+      // (the box takes the focus inside the press, as above)
+      flushSync(() => {
+        setProblem(null);
+        lower();
+      });
+      field.current?.focus();
     } else {
       listen(true);
       lower();
@@ -650,9 +726,10 @@ export function VoiceScreen({
 
   // ── On a computer: the sky, the words said, and the tasks they become
 
-  // The tasks are up, under a smaller sky.
+  // The tasks are up, under a smaller sky (it flares as new ones come in, not when the same ones come back up).
   const lifted = desk && review && drafts.length > 0 && !typing;
-  const skyMode: SkyMode = resting ? "off" : phase === "listening" ? "voice" : busy || hearing ? "think" : lifted ? "found" : "rest";
+  const fresh = drafts.some((d) => d.fresh);
+  const skyMode: SkyMode = resting ? "off" : phase === "listening" ? "voice" : busy || hearing ? "think" : lifted && fresh ? "found" : "rest";
   // What the sky hears: the microphone when there is one to read, else (words coming, no microphone) a voice acted out.
   const hearSky = useCallback(() => {
     const m = meter.current;
@@ -671,6 +748,29 @@ export function VoiceScreen({
       setWaited(false);
     };
   }, [working]);
+
+  // The step the screen is at: what its buttons are for (on a computer the foot is drawn anew for each).
+  const step = confirming ? "ask" : phase === "listening" ? "listen" : working ? "work" : review && drafts.length ? "act" : typing ? "type" : resting ? "rest" : "idle";
+  // When the focus was on a button the step took away, it goes to the new step's next button (back from the question,
+  // to what asked it), so the keyboard goes on from where the person is. Focus anywhere else is left where it is.
+  const stepWas = useRef(step);
+  useLayoutEffect(() => {
+    const from = stepWas.current;
+    stepWas.current = step;
+    const root = dialog.current;
+    if (from === step || !root) return;
+    const at = document.activeElement;
+    if (at && at !== document.body && at !== root && (!root.contains(at) || reachable(at))) return;
+    let to: HTMLElement | undefined;
+    if (from === "ask") {
+      const asked = asker.current;
+      asker.current = null;
+      // the same button, or the one in its place in the foot drawn anew
+      const same = asked instanceof HTMLElement && asked.dataset.foot;
+      to = asked && root.contains(asked) && reachable(asked) ? asked : same ? [...root.querySelectorAll(`[data-foot="${same}"]`)].find(reachable) : undefined;
+    }
+    (to ?? nextIn(root) ?? root).focus({ preventScroll: true });
+  }, [step]);
 
   // The words said become the tasks: new rows land once (and a moment later they're no longer new).
   const landed = useRef(new Set<number>());
@@ -703,13 +803,14 @@ export function VoiceScreen({
     // a word clipped at the top of the words (said long ago) has no place to fly from
     land(rows, spoken, (el) => el.getBoundingClientRect().bottom > top + 4, before);
   }, [desk, review, drafts, typing]);
-  const fresh = drafts.some((d) => d.fresh);
   useEffect(() => {
     if (!desk || !fresh) return;
     const id = setTimeout(() => setDrafts((list) => list.map((d) => (d.fresh ? { ...d, fresh: false } : d))), 1600);
     return () => clearTimeout(id);
   }, [desk, fresh]);
 
+  // What it is doing while the person waits, in the same words on the screen and for assistive tech.
+  const doing = hearing ? tr("Writing it down…") : busy ? (desk ? tr("Finding tasks…") : tr("Sorting into tasks…")) : "";
   // The time spoken so far, and over the last seconds the time left before listening ends by itself.
   const remaining = Math.max(1, Math.ceil(cap - elapsed));
   const caption =
@@ -717,11 +818,7 @@ export function VoiceScreen({
       ? remaining <= COUNTDOWN
         ? trn(remaining, "Listening · {n} second left", "Listening · {n} seconds left")
         : `${tr("Listening")} · ${clock(elapsed)}`
-      : hearing
-        ? tr("Writing it down…")
-        : busy
-          ? tr("Sorting into tasks…")
-          : "";
+      : doing;
   // What to say: a quiet line under the sphere, and an example under it, smaller still (or, with few tokens left, how
   // long there is to speak).
   const hint: [string, string] | null =
@@ -752,6 +849,8 @@ export function VoiceScreen({
       </p>
       <AutoTextarea
         ref={field}
+        // (on a computer it is where a step that types goes on; on a phone the keyboard comes up only at a press)
+        data-next={desk || undefined}
         value={text}
         onChange={(e) => setText(e.target.value)}
         maxLength={TEXT_MAX}
@@ -759,129 +858,134 @@ export function VoiceScreen({
         autoFocus={!hears}
         aria-label={tr("What you need to do")}
         placeholder={tr("Tomorrow morning call the bank. On Friday book the dentist…")}
-        className="mt-4 max-h-[36dvh] min-h-[112px] overflow-y-auto! rounded-lg bg-surface-2 p-3.5! text-[16px] leading-6 shadow-ring-line focus-visible:shadow-ring-line-2 md:text-callout"
+        // (a phone's field keeps 16px type, or the phone zooms in on it)
+        className={`mt-4 max-h-[36dvh] min-h-[112px] overflow-y-auto! rounded-lg bg-surface-2 p-3.5! leading-6 shadow-ring-line focus-visible:shadow-ring-line-2 ${desk ? "text-callout" : "text-[16px]"}`}
       />
     </>
   );
 
-  /** The computer's foot: the next step, as round buttons in the middle (or the line saying what it is doing). */
-  const deskFoot = (): [string, number, React.ReactNode] => {
+  /**
+   * The computer's foot: the next step, as round buttons in the middle (or the line saying what it is doing), and how
+   * long it waits to come in. The step's next button is marked (`data-next`), and each button says which it is
+   * (`data-foot`), so the focus can find its place in the foot drawn anew.
+   */
+  const deskFoot = (): [number, React.ReactNode] => {
     const cancel = (
-      <Button size="lg" onClick={review ? discard : leave} className={QUIET}>
+      <Button size="lg" data-foot="cancel" onClick={back} className={QUIET}>
         {tr("Cancel")}
       </Button>
     );
-    const retry = problem?.audio ? () => hear(problem.audio!) : problem?.again ? () => sort(problem.again!) : null;
-    if (confirming)
-      return [
-        "confirm",
-        0,
-        <>
-          <span className="mr-2 text-callout text-ink">{trn(n, "Leave without adding this task?", "Leave without adding these {n} tasks?")}</span>
-          <Button size="lg" autoFocus onClick={() => setConfirming(false)} className={QUIET}>
-            {tr("Keep")}
-          </Button>
-          <Button size="lg" variant="danger-quiet" onClick={close} className={PILL}>
-            {tr("Leave")}
-          </Button>
-        </>,
-      ];
-    if (phase === "listening")
-      return [
-        "listen",
-        450,
-        <>
-          {cancel}
-          <Button size="lg" variant="primary" onClick={stop} aria-label={tr("Done speaking")} className={PILL}>
-            {tr("Done|speaking")}
-          </Button>
-        </>,
-      ];
-    if (working)
-      return [
-        "work",
-        220,
-        <>
-          <span className="text-callout text-ink-3">{hearing ? tr("Writing it down…") : tr("Finding tasks…")}</span>
-          {waited && <span className="ml-2 animate-[fade_var(--duration-base)_var(--ease-out)_both]">{cancel}</span>}
-        </>,
-      ];
-    if (review && drafts.length)
-      return [
-        "act",
-        fresh && !typing ? 1100 : 200,
-        <>
-          {cancel}
-          {problem?.again ? (
-            <Button size="lg" onClick={() => sort(problem.again!)} className={QUIET}>
-              {tr("Try again")}
-            </Button>
-          ) : (
-            <Button size="lg" disabled={out} onClick={more} className={QUIET}>
-              {!typing && <SkyMark />}
-              {typing ? tr("Type more") : n ? tr("Speak more") : tr("Speak again")}
-            </Button>
-          )}
-          <Button size="lg" variant="primary" disabled={!n} onClick={add} className={PILL}>
-            {n ? trn(n, "Add {n} task", "Add {n} tasks") : tr("Add tasks")}
-          </Button>
-        </>,
-      ];
-    const review_ = n > 0 && (
-      <Button size="lg" onClick={() => setReview(true)} className={QUIET}>
-        {trn(n, "Review {n} task", "Review {n} tasks")}
-      </Button>
-    );
-    if (typing)
-      return [
-        "type",
-        0,
-        <>
-          {cancel}
-          {review_}
-          <Button size="lg" variant="primary" disabled={!text.trim()} onClick={() => sort(text)} className={PILL}>
-            {tr("Sort into tasks")}
-          </Button>
-        </>,
-      ];
-    if (resting)
-      // Speaking is over for today: a task written by hand is the way on (the tasks already sorted come first).
-      return [
-        "rest",
-        0,
-        <>
-          {cancel}
-          {review_ || (
-            <Button size="lg" variant="primary" onClick={onNewTask} className={PILL}>
-              <PlusIcon size={14} />
-              {tr("New task")}
-            </Button>
-          )}
-        </>,
-      ];
-    return [
-      "idle",
-      0,
-      <>
-        {cancel}
-        {review_}
-        <Button size="lg" variant={retry ? "secondary" : "primary"} disabled={out} onClick={() => listen()} className={retry ? QUIET : PILL}>
-          <SkyMark />
-          {tr("Speak again")}
+    const reviewIt = (next = false) =>
+      n > 0 && (
+        <Button size="lg" data-foot="review" data-next={next || undefined} onClick={() => setReview(true)} className={QUIET}>
+          {trn(n, "Review {n} task", "Review {n} tasks")}
         </Button>
-        {retry && (
-          <Button size="lg" variant="primary" onClick={retry} className={PILL}>
-            {tr("Try again")}
-          </Button>
-        )}
-      </>,
-    ];
+      );
+    const retry = problem?.audio ? () => hear(problem.audio!) : problem?.again ? () => sort(problem.again!) : null;
+    switch (step) {
+      case "ask":
+        return [
+          0,
+          <>
+            <span className="mr-2 text-callout text-ink">{trn(n, "Leave without adding this task?", "Leave without adding these {n} tasks?")}</span>
+            <Button size="lg" data-next autoFocus onClick={() => setConfirming(false)} className={QUIET}>
+              {tr("Keep")}
+            </Button>
+            <Button size="lg" variant="danger-quiet" onClick={close} className={PILL}>
+              {tr("Leave")}
+            </Button>
+          </>,
+        ];
+      case "listen":
+        return [
+          450,
+          <>
+            {cancel}
+            <Button size="lg" variant="primary" data-next onClick={stop} aria-label={tr("Done speaking")} className={PILL}>
+              {tr("Done|speaking")}
+            </Button>
+          </>,
+        ];
+      case "work":
+        return [
+          220,
+          <>
+            <span className="text-callout text-ink-3">{doing}</span>
+            {waited && <span className="ml-2 animate-[fade_var(--duration-base)_var(--ease-out)_both]">{cancel}</span>}
+          </>,
+        ];
+      case "act":
+        return [
+          fresh && !typing ? 1100 : 200,
+          <>
+            {cancel}
+            {problem?.again ? (
+              <Button size="lg" data-foot="more" data-next={!n || undefined} onClick={() => sort(problem.again!)} className={QUIET}>
+                {tr("Try again")}
+              </Button>
+            ) : (
+              <Button size="lg" data-foot="more" data-next={!n || undefined} disabled={out} onClick={more} className={QUIET}>
+                {!typing && <SkyMark />}
+                {typing ? tr("Type more") : n ? tr("Speak more") : tr("Speak again")}
+              </Button>
+            )}
+            <Button size="lg" variant="primary" data-foot="add" data-next={n > 0 || undefined} disabled={!n} onClick={add} className={PILL}>
+              {n ? trn(n, "Add {n} task", "Add {n} tasks") : tr("Add tasks")}
+            </Button>
+          </>,
+        ];
+      case "type":
+        // (the box to type in is the next step here)
+        return [
+          0,
+          <>
+            {cancel}
+            {reviewIt()}
+            <Button size="lg" variant="primary" disabled={!text.trim()} onClick={() => sort(text)} className={PILL}>
+              {tr("Sort into tasks")}
+            </Button>
+          </>,
+        ];
+      case "rest":
+        // Speaking is over for today: a task written by hand is the way on (the tasks already sorted come first).
+        return [
+          0,
+          <>
+            {cancel}
+            {reviewIt(true) || (
+              <Button size="lg" variant="primary" data-next onClick={onNewTask} className={PILL}>
+                <PlusIcon size={14} />
+                {tr("New task")}
+              </Button>
+            )}
+          </>,
+        ];
+      default:
+        return [
+          0,
+          <>
+            {cancel}
+            {reviewIt()}
+            <Button size="lg" variant={retry ? "secondary" : "primary"} data-next={!retry || undefined} disabled={out} onClick={() => listen()} className={retry ? QUIET : PILL}>
+              <SkyMark />
+              {tr("Speak again")}
+            </Button>
+            {retry && (
+              <Button size="lg" variant="primary" data-next onClick={retry} className={PILL}>
+                {tr("Try again")}
+              </Button>
+            )}
+          </>,
+        ];
+    }
   };
 
   const desktop = () => {
-    const [footKey, footDelay, foot] = deskFoot();
+    const [footDelay, foot] = deskFoot();
     return (
-      <div className="relative min-h-0 flex-1 [--sky:min(400px,44.5dvh)] [--top:13.8dvh]">
+      // The sky is as large as leaves room under it for three lines of words above the foot (whose top is 110px up from
+      // the bottom, and 16px more to spare): 126 + 96 = 222px.
+      <div className="relative min-h-0 flex-1 [--sky:min(400px,44.5dvh,(100dvh_-_var(--top)_-_222px)/1.07)] [--top:13.8dvh]">
         {hears && !(out && !typing) && (
           <Button variant="plain" onClick={() => type(!typing)} disabled={working} className="absolute! top-4 right-4">
             {typing ? tr("Speak instead") : tr("Type instead")}
@@ -891,7 +995,8 @@ export function VoiceScreen({
         {typing ? (
           // typed tasks take the box's place once they're found
           !(review && drafts.length > 0) && (
-            <div className="absolute inset-x-0 top-(--top) mx-auto w-full max-w-[648px] px-6">
+            // (down to the room above the foot: in a short window the box gets smaller)
+            <div className="absolute inset-x-0 top-(--top) bottom-[126px] mx-auto flex w-full max-w-[648px] flex-col px-6">
               {typeBox}
               {problem && !busy && <p className="mt-3 text-body text-pretty text-ink-2">{problem.message}</p>}
             </div>
@@ -910,10 +1015,10 @@ export function VoiceScreen({
             {/* What was said, word by word; once the tasks are found it becomes them (the words that became nothing fade). */}
             <div
               aria-hidden={lifted || undefined}
-              className={`absolute inset-x-0 top-[calc(var(--top)_+_var(--sky)_*_1.07)] mx-auto w-full max-w-[688px] px-6 text-center transition-opacity duration-[250ms] ${lifted ? "opacity-0" : ""}`}
+              className={`absolute inset-x-0 top-[calc(var(--top)_+_var(--sky)_*_1.07)] bottom-[126px] mx-auto w-full max-w-[688px] px-6 text-center transition-opacity duration-[250ms] ${lifted ? "opacity-0" : ""}`}
             >
               {resting ? (
-                <Spent todayKey={todayKey} />
+                <Spent todayKey={todayKey} desk />
               ) : problem && phase !== "listening" ? (
                 <span key={problem.message} className="block animate-[fade_var(--duration-base)_var(--ease-out)_both] text-[17px] leading-6 text-pretty text-ink-2">
                   {problem.message}
@@ -975,7 +1080,7 @@ export function VoiceScreen({
 
         {/* The foot: one thing at a time; each comes once what it follows is there. */}
         <div
-          key={footKey}
+          key={step}
           className="absolute inset-x-0 bottom-[66px] flex h-11 animate-[fade_400ms_ease_both] items-center justify-center gap-2.5 px-6"
           style={{ animationDelay: `${calm ? 0 : footDelay}ms` }}
         >
@@ -1000,7 +1105,7 @@ export function VoiceScreen({
       ) : (
         <>
           <header className="flex h-[52px] flex-none items-center justify-between gap-2 px-3">
-            <Button onClick={leave} className="gap-2 pl-2.5">
+            <Button onClick={back} className="gap-2 pl-2.5">
               <XIcon size={14} />
               {tr("Cancel")}
               <span className="pointer-coarse:hidden">
@@ -1015,14 +1120,15 @@ export function VoiceScreen({
           </header>
 
           {/* The stage: the sphere and the words, or a box to type into, in the middle of the room it has. When the sheet
-              comes up the room gets smaller, and the sphere with it (it is sized by the stage's own height). */}
+              comes up the room gets smaller, and the sphere with it (it is sized by the stage's own height, and leaves
+              room under it for four lines of words). */}
           <div className={`flex min-h-0 flex-1 flex-col overscroll-contain [container-type:size] ${typing ? "overflow-y-auto" : "overflow-hidden"}`}>
             <div className={`my-auto flex w-full flex-col items-center px-4 ${review && !typing ? "py-2" : "pt-2 pb-4"}`}>
               {typing ? (
                 <div className="w-full max-w-[600px] pt-4">{typeBox}</div>
               ) : (
                 <>
-                  <canvas ref={canvas} aria-hidden="true" className={`flex-none ${resting ? "text-ink-4" : "text-ink"} ${review ? "size-[min(240px,84cqh)]" : "size-[min(240px,56cqh)]"}`} />
+                  <canvas ref={canvas} aria-hidden="true" className={`flex-none ${resting ? "text-ink-4" : "text-ink"} ${review ? "size-[min(240px,84cqh)]" : "size-[min(240px,56cqh,100cqh_-_150px)]"}`} />
                   <p className={`tabular mt-1 min-h-[18px] text-caption text-ink-3 ${review ? "hidden" : ""}`}>{caption}</p>
                   <p
                     aria-live="off"
@@ -1054,20 +1160,20 @@ export function VoiceScreen({
           {/* The foot: the next step, in the middle, on the same white (the sheet brings its own). */}
           <div className={`flex-none items-center justify-center gap-2 px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] ${review ? "hidden" : "flex"}`}>
             {n > 0 && !review && (
-              <Button size="lg" variant={resting ? "primary" : undefined} onClick={() => setReview(true)} className="max-sm:flex-1">
+              <Button size="lg" variant={resting ? "primary" : undefined} data-next={resting || undefined} onClick={() => setReview(true)} className="max-sm:flex-1">
                 {trn(n, "Review {n} task", "Review {n} tasks")}
               </Button>
             )}
             {resting ? (
               // Speaking is over for today: a task written by hand is the way on (the tasks already sorted come first).
               !n && (
-                <Button size="lg" variant="primary" onClick={onNewTask} className="gap-2 max-sm:flex-1">
+                <Button size="lg" variant="primary" data-next onClick={onNewTask} className="gap-2 max-sm:flex-1">
                   <PlusIcon size={14} />
                   {tr("New task")}
                 </Button>
               )
             ) : typing ? (
-              <Button size="lg" variant="primary" disabled={busy || !text.trim()} onClick={() => sort(text)} className="max-sm:flex-1">
+              <Button size="lg" variant="primary" data-next disabled={busy || !text.trim()} onClick={() => sort(text)} className="max-sm:flex-1">
                 {tr("Sort into tasks")}
               </Button>
             ) : problem?.audio && phase === "idle" ? (
@@ -1076,19 +1182,19 @@ export function VoiceScreen({
                   <SkyMark />
                   {tr("Speak again")}
                 </Button>
-                <Button size="lg" variant="primary" onClick={() => hear(problem.audio!)} className="max-sm:flex-1">
+                <Button size="lg" variant="primary" data-next onClick={() => hear(problem.audio!)} className="max-sm:flex-1">
                   {tr("Try again")}
                 </Button>
               </>
             ) : phase === "listening" ? (
-              <Button size="lg" variant="primary" onClick={stop} aria-label={tr("Done speaking")} className="gap-2 max-sm:flex-1">
+              <Button size="lg" variant="primary" data-next onClick={stop} aria-label={tr("Done speaking")} className="gap-2 max-sm:flex-1">
                 {tr("Done|speaking")}
                 <span className="pointer-coarse:hidden">
                   <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] bg-on-primary/18 px-1.5 font-sans text-caption-2 font-medium">↵</kbd>
                 </span>
               </Button>
             ) : (
-              <Button size="lg" variant="primary" disabled={busy || hearing || out} onClick={() => listen()} className="gap-2 max-sm:flex-1">
+              <Button size="lg" variant="primary" data-next disabled={busy || hearing || out} onClick={() => listen()} className="gap-2 max-sm:flex-1">
                 <SkyMark />
                 {tr("Speak again")}
               </Button>
@@ -1096,13 +1202,14 @@ export function VoiceScreen({
           </div>
 
           {/* The sheet: it comes up from under the screen and lifts the stage with it, never past half the screen (a long
-              list scrolls inside). Its handle pulls it back down (the tasks stay, a button on the stage brings them back). */}
+              list scrolls inside) unless half is too little for two tasks (a phone on its side): then up to 280px, the
+              sphere still in sight. Its handle pulls it back down (the tasks stay, a button on the stage brings them back). */}
           <Rise open={review}>
             <section
               role="dialog"
               aria-label={tr("Tasks to add")}
               aria-busy={busy}
-              className="mx-auto flex max-h-[50dvh] w-full max-w-[720px] flex-col overflow-hidden rounded-t-[24px] bg-elevated pb-[env(safe-area-inset-bottom)] shadow-[0_0_0_1px_var(--line),0_-16px_48px_-20px_rgba(0,0,0,0.22)]"
+              className="mx-auto flex max-h-[max(50dvh,min(100dvh_-_140px,280px))] w-full max-w-[720px] flex-col overflow-hidden rounded-t-[24px] bg-elevated pb-[env(safe-area-inset-bottom)] shadow-[0_0_0_1px_var(--line),var(--shadow-rise)]"
               style={pull ? { transform: `translateY(${pull}px)` } : { transition: "transform var(--duration-base) var(--ease-out)" }}
             >
               <div onPointerDown={hold} aria-hidden="true" className="flex h-6 flex-none cursor-grab touch-none items-end justify-center active:cursor-grabbing">
@@ -1111,7 +1218,7 @@ export function VoiceScreen({
               <header onPointerDown={(e) => !(e.target as HTMLElement).closest("button") && hold(e)} className="flex h-14 flex-none touch-none items-center gap-3 pr-3 pl-5">
                 {busy && <span aria-hidden="true" className="size-4 flex-none animate-spin rounded-full border-[1.5px] border-line-2 border-t-ink" />}
                 <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-headline font-semibold">{busy ? tr("Sorting into tasks…") : n ? trn(n, "{n} task to add", "{n} tasks to add") : tr("Nothing to add yet")}</h2>
+                  <h2 className="truncate text-headline font-semibold">{busy ? doing : n ? trn(n, "{n} task to add", "{n} tasks to add") : tr("Nothing to add yet")}</h2>
                   {!busy && n > 0 && <p className="truncate text-caption text-ink-3">{tr("Edit a task, change its day, or leave it out.")}</p>}
                 </div>
                 <IconButton label={tr("Close")} onClick={discard} className="shadow-[inset_0_0_0_1px_var(--line-2)]">
@@ -1169,7 +1276,7 @@ export function VoiceScreen({
                 {confirming ? (
                   <>
                     <span className="min-w-0 flex-1 text-body text-ink">{trn(n, "Leave without adding this task?", "Leave without adding these {n} tasks?")}</span>
-                    <Button size="lg" autoFocus onClick={() => setConfirming(false)}>
+                    <Button size="lg" data-next autoFocus onClick={() => setConfirming(false)}>
                       {tr("Keep")}
                     </Button>
                     <Button size="lg" variant="danger-quiet" onClick={close}>
@@ -1179,17 +1286,17 @@ export function VoiceScreen({
                 ) : (
                   <>
                     {problem?.again && !busy ? (
-                      <Button size="lg" onClick={() => sort(problem.again!)} className="max-sm:flex-1">
+                      <Button size="lg" data-next={!(n > 0 && !busy) || undefined} onClick={() => sort(problem.again!)} className="max-sm:flex-1">
                         {tr("Try again")}
                       </Button>
                     ) : (
-                      <Button size="lg" disabled={busy || out} onClick={more} className="gap-2 max-sm:flex-1">
+                      <Button size="lg" data-next={!(n > 0 && !busy) || undefined} disabled={busy || out} onClick={more} className="gap-2 max-sm:flex-1">
                         {!typing && <SkyMark />}
                         {typing ? tr("Type more") : n ? tr("Speak more") : tr("Speak again")}
                       </Button>
                     )}
                     <span className="flex-1 max-sm:hidden" />
-                    <Button size="lg" variant="primary" disabled={!n || busy} onClick={add} className="gap-2 max-sm:flex-1">
+                    <Button size="lg" variant="primary" data-next={(n > 0 && !busy) || undefined} disabled={!n || busy} onClick={add} className="gap-2 max-sm:flex-1">
                       {n ? trn(n, "Add {n} task", "Add {n} tasks") : tr("Add tasks")}
                       {n > 0 && !busy && (
                         <span className="pointer-coarse:hidden">
@@ -1207,19 +1314,16 @@ export function VoiceScreen({
 
       {/* For assistive tech: what state the screen is in, without reading every word as it is heard. */}
       <p role="status" className="sr-only">
-        {busy
-          ? tr("Sorting into tasks")
-          : hearing
-            ? tr("Writing down what you said")
-            : phase === "listening"
-              ? tr("Listening")
-              : problem
-                ? problem.message
-                : n
-                  ? trn(n, "{n} task ready to add", "{n} tasks ready to add")
-                  : resting
-                    ? tr("Today’s AI tokens are used up")
-                    : ""}
+        {doing ||
+          (phase === "listening"
+            ? tr("Listening")
+            : problem
+              ? problem.message
+              : n
+                ? trn(n, "{n} task ready to add", "{n} tasks ready to add")
+                : resting
+                  ? tr("Today’s AI tokens are used up")
+                  : "")}
       </p>
 
       {openDayMenu && dayMenu && <Menu anchor={dayMenu.anchor} trigger={dayMenu.trigger} align="end" label={tr("Day")} entries={dayEntries(openDayMenu)} onClose={() => setDayMenu(null)} />}
@@ -1245,12 +1349,15 @@ export function VoiceScreen({
   );
 }
 
-/** Today's tokens are used up: said once, calmly, with when speaking is back and what can be done meanwhile. */
-function Spent({ todayKey }: { todayKey: string }) {
+/**
+ * Today's tokens are used up: said once, calmly, with when speaking is back and what can be done meanwhile (on a
+ * computer as large as the words said under the sky).
+ */
+function Spent({ todayKey, desk = false }: { todayKey: string; desk?: boolean }) {
   const { time, tomorrow } = backAgain(todayKey);
   return (
     <span className="block animate-[fade_var(--duration-base)_var(--ease-out)_both]">
-      <span className="block text-callout text-ink md:text-[17px] md:leading-6">{tr("Today’s AI tokens are used up")}</span>
+      <span className={`block text-ink ${desk ? "text-[17px] leading-6" : "text-callout"}`}>{tr("Today’s AI tokens are used up")}</span>
       <span className="mt-1.5 block text-footnote font-normal text-pretty text-ink-3">
         {tomorrow
           ? tr("Speaking is back tomorrow at {time}. Until then, add tasks by hand.", { time })
@@ -1285,6 +1392,8 @@ function Rise({ open, children }: { open: boolean; children: React.ReactNode }) 
   if (!mounted) return null;
   return (
     <div
+      // (on its way down it is out of reach: the focus and assistive tech stay with the stage)
+      inert={!open}
       className="grid flex-none px-0 transition-[grid-template-rows] duration-[520ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
       style={{ gridTemplateRows: up ? "1fr" : "0fr" }}
       onTransitionEnd={(e) => e.target === e.currentTarget && !open && setMounted(false)}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { SkyEngine, type SkyListen, type SkyMode } from "./engine";
+import { SkyEngine, type SkyListen, type SkyState } from "./engine";
 
 /**
  * The starry sky (engine.ts) as a canvas that fills the box it is given; the stars come out as it mounts. `listen` is
@@ -15,14 +15,7 @@ export function Sky({
   paused = false,
   listen,
   className = "",
-}: {
-  mode?: SkyMode;
-  size?: number;
-  shown?: boolean;
-  paused?: boolean;
-  listen?: SkyListen;
-  className?: string;
-}) {
+}: Partial<SkyState> & { listen?: SkyListen; className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<SkyEngine | null>(null);
   const heard = useRef(listen);
