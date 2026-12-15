@@ -179,6 +179,53 @@ alter table goal_obstacles enable row level security;
 alter table goals add column if not exists looked_for text;
 alter table goals add column if not exists looked_at timestamptz;
 
+-- The agent (the Agent page): whether it goes through the day every morning, on from the first time the person asks it
+-- to, and what it should know about them (up to 300 characters, read with every task).
+alter table users add column if not exists agent_auto boolean not null default false;
+alter table users add column if not exists agent_notes text not null default '' check (char_length(agent_notes) <= 300);
+
+-- The agent's mornings, one a day per person: when it began and finished (`ended_at` is null until then), how many of
+-- the day's tasks it went through and started, and what that cost in tokens. `working_at` is set while a request is
+-- going through the tasks; a morning that stopped half way (no `ended_at`, nobody working) can be run again, and goes on
+-- with the tasks still left.
+create table if not exists agent_runs (
+  user_id    text not null,
+  day        date not null,
+  started_at timestamptz not null default now(),
+  working_at timestamptz,
+  ended_at   timestamptz,
+  seen       integer not null default 0,
+  started    integer not null default 0,
+  tokens     integer not null default 0,
+  primary key (user_id, day)
+);
+
+alter table agent_runs enable row level security;
+
+-- What the agent made for a task, one per task, gone with the task: a question for the person ('ask', with their answer
+-- once they give it), a letter, parts, things to ask on a call, a prompt for Claude when the task needs the web, or
+-- nothing it can do ('none'). The result itself is JSON (`body`): { text } for a letter or the web, { parts: [{ title,
+-- size }] } for parts, { items } for a call. `versions` and `redo` keep earlier results for Undo and Redo after a change;
+-- `ticks` are the call's questions already asked (by their words); `opened_at` when the web prompt went to Claude.
+create table if not exists agent_items (
+  task_id    uuid primary key references tasks (id) on delete cascade,
+  user_id    text not null,
+  kind       text not null check (kind in ('ask', 'letter', 'parts', 'questions', 'web', 'none')),
+  question   text check (char_length(question) <= 300),
+  body       jsonb not null default '{}',
+  versions   jsonb not null default '[]',
+  redo       jsonb not null default '[]',
+  answer     text check (char_length(answer) <= 500),
+  ticks      jsonb not null default '[]',
+  opened_at  timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists agent_items_user_idx on agent_items (user_id);
+
+alter table agent_items enable row level security;
+
 -- Apps a person connects to Hyperanchor through the connector (/mcp), such as Claude. OAuth 2.1: an app registers
 -- itself (dynamic client registration) with a name and the addresses it may send the person back to; the person signs
 -- in and says yes on /oauth/authorize; the app trades the one-time code for an access token (a signed hour-long JWT,

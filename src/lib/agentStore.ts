@@ -1,0 +1,181 @@
+import { started } from "./agent";
+import type { AgentTask, Made } from "./agentWork";
+import { sql } from "./db";
+import type { AgentBody, AgentItem, AgentKind, AgentRun } from "./types";
+
+/*
+ * What the agent keeps (db/schema.sql): its settings on the person's profile, its morning for each day (agent_runs), and
+ * what it made for each task (agent_items, gone with the task). Every read and write is the person's own: by user id.
+ */
+
+/** The agent's settings, and the name it signs letters with (the one the person chose, or the one from their account). */
+export async function settingsOf(userId: string) {
+  const [row] = await sql<{ auto: boolean; notes: string; name: string }[]>`
+    select agent_auto as auto, agent_notes as notes, coalesce(nullif(chosen_name, ''), name) as name from users where id = ${userId}`;
+  return row ?? { auto: false, notes: "", name: "" };
+}
+
+/** Changes the settings; a person signed in only on the iPhone may have no profile yet, so one is made. */
+export async function saveSettings(userId: string, change: { auto?: boolean; notes?: string }) {
+  const [row] = await sql<{ auto: boolean; notes: string }[]>`
+    insert into users (id, agent_auto, agent_notes) values (${userId}, ${change.auto ?? false}, ${change.notes ?? ""})
+    on conflict (id) do update set
+      agent_auto = coalesce(${change.auto ?? null}::boolean, users.agent_auto),
+      agent_notes = coalesce(${change.notes ?? null}::text, users.agent_notes)
+    returning agent_auto as auto, agent_notes as notes`;
+  return row;
+}
+
+// A request going through the tasks lasts a minute at most (the route's maxDuration): past this, nobody is working.
+const RUN_COLUMNS = `day::text as day, started_at as "startedAt", ended_at as "endedAt",
+  coalesce(working_at > now() - interval '90 seconds', false) as working, seen, started, tokens`;
+
+type RunRow = Omit<AgentRun, "startedAt" | "endedAt"> & { startedAt: Date; endedAt: Date | null };
+const toRun = (r: RunRow): AgentRun => ({ ...r, startedAt: r.startedAt.toISOString(), endedAt: r.endedAt?.toISOString() ?? null });
+
+export async function runOf(userId: string, day: string): Promise<AgentRun | null> {
+  const [row] = await sql<RunRow[]>`select ${sql.unsafe(RUN_COLUMNS)} from agent_runs where user_id = ${userId} and day = ${day}`;
+  return row ? toRun(row) : null;
+}
+
+/**
+ * Takes the day's morning for one request: a new morning, or one that stopped half way. Null when the morning is done,
+ * or another request is going through it right now.
+ */
+export async function claimRun(userId: string, day: string): Promise<AgentRun | null> {
+  const [row] = await sql<RunRow[]>`
+    insert into agent_runs (user_id, day, working_at) values (${userId}, ${day}, now())
+    on conflict (user_id, day) do update set working_at = now()
+      where agent_runs.ended_at is null and (agent_runs.working_at is null or agent_runs.working_at < now() - interval '90 seconds')
+    returning ${sql.unsafe(RUN_COLUMNS)}`;
+  return row ? toRun(row) : null;
+}
+
+/** A task the morning went through: counted, and as started when the agent made something for it. */
+export async function countRun(userId: string, day: string, kind: AgentKind) {
+  await sql`
+    update agent_runs set seen = seen + 1, started = started + ${started(kind) ? 1 : 0}
+    where user_id = ${userId} and day = ${day}`;
+}
+
+/** The request going through the morning is over: what it cost is added, and with `ended` the morning is done. */
+export async function stopRun(userId: string, day: string, tokens: number, ended: boolean): Promise<AgentRun | null> {
+  const [row] = await sql<RunRow[]>`
+    update agent_runs set working_at = null, tokens = tokens + ${tokens}, ended_at = ${ended ? sql`now()` : sql`ended_at`}
+    where user_id = ${userId} and day = ${day}
+    returning ${sql.unsafe(RUN_COLUMNS)}`;
+  return row ? toRun(row) : null;
+}
+
+/** A task of the day's, as the agent reads it, with its id and whether it is done. */
+export type DayTask = AgentTask & { id: string; date: string; done: boolean };
+
+const TASK_FIELDS = `id, date::text as date, title, description, done,
+  case when jsonb_typeof(parts) = 'array' then jsonb_array_length(parts) > 0 else false end as "inParts"`;
+
+export async function taskOf(userId: string, id: string): Promise<DayTask | null> {
+  const [row] = await sql<DayTask[]>`select ${sql.unsafe(TASK_FIELDS)} from tasks where id = ${id} and user_id = ${userId}`;
+  return row ?? null;
+}
+
+/** The day's tasks the agent hasn't seen yet and that are still open, in the person's own order (as in Tasks). */
+export async function unseenTasks(userId: string, day: string): Promise<DayTask[]> {
+  return sql<DayTask[]>`
+    select ${sql.unsafe(TASK_FIELDS)} from tasks t
+    where user_id = ${userId} and date = ${day} and not done and not exists (select 1 from agent_items i where i.task_id = t.id)
+    order by coalesce("position", extract(epoch from created_at) * 1000), created_at, id`;
+}
+
+/** All the day's tasks, oldest first (to find one by its words: see sameTitle). */
+export async function tasksOn(userId: string, day: string): Promise<DayTask[]> {
+  return sql<DayTask[]>`select ${sql.unsafe(TASK_FIELDS)} from tasks where user_id = ${userId} and date = ${day} order by created_at`;
+}
+
+const ITEM_COLUMNS = `task_id as "taskId", kind, question, body, answer, ticks, opened_at as "openedAt",
+  jsonb_array_length(versions) as undo, jsonb_array_length(redo) as redo, created_at as "createdAt"`;
+
+type ItemRow = Omit<AgentItem, "openedAt" | "createdAt"> & { openedAt: Date | null; createdAt: Date };
+const toItem = (r: ItemRow): AgentItem => ({ ...r, openedAt: r.openedAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString() });
+
+/** What the agent made for the day's tasks, oldest first. */
+export async function itemsOn(userId: string, day: string): Promise<AgentItem[]> {
+  const rows = await sql<ItemRow[]>`
+    select ${sql.unsafe(ITEM_COLUMNS)} from agent_items
+    where user_id = ${userId} and task_id in (select id from tasks where user_id = ${userId} and date = ${day})
+    order by created_at, task_id`;
+  return rows.map(toItem);
+}
+
+export async function itemOf(userId: string, taskId: string): Promise<AgentItem | null> {
+  const [row] = await sql<ItemRow[]>`select ${sql.unsafe(ITEM_COLUMNS)} from agent_items where task_id = ${taskId} and user_id = ${userId}`;
+  return row ? toItem(row) : null;
+}
+
+/**
+ * What the agent made for a task, in place of anything it made before. After an answer the question and the answer
+ * stay with it; another go (`fresh`) starts the task over, at the end of the page.
+ */
+export async function saveItem(userId: string, taskId: string, made: Made, fresh: boolean): Promise<AgentItem> {
+  const [row] = await sql<ItemRow[]>`
+    insert into agent_items (task_id, user_id, kind, question, body) values (${taskId}, ${userId}, ${made.kind}, ${made.question}, ${sql.json(made.body)})
+    on conflict (task_id) do update set
+      kind = excluded.kind,
+      question = ${fresh ? sql`excluded.question` : sql`coalesce(excluded.question, agent_items.question)`},
+      answer = ${fresh ? sql`null` : sql`agent_items.answer`},
+      body = excluded.body, versions = '[]', redo = '[]', ticks = '[]', opened_at = null, updated_at = now(),
+      created_at = ${fresh ? sql`now()` : sql`agent_items.created_at`}
+    where agent_items.user_id = ${userId}
+    returning ${sql.unsafe(ITEM_COLUMNS)}`;
+  return toItem(row);
+}
+
+/** The person's answer to the agent's question, kept before anything else happens (it waits there for tokens). */
+export async function keepAnswer(userId: string, taskId: string, answer: string): Promise<AgentItem | null> {
+  const [row] = await sql<ItemRow[]>`
+    update agent_items set answer = ${answer}, updated_at = now()
+    where task_id = ${taskId} and user_id = ${userId} and kind = 'ask'
+    returning ${sql.unsafe(ITEM_COLUMNS)}`;
+  return row ? toItem(row) : null;
+}
+
+/** Earlier results kept for Undo after changes: the last few. */
+const VERSIONS_MAX = 10;
+
+/** A change made: the result is replaced, and the one before can be brought back (Undo); Redo starts over. */
+export async function changeItem(userId: string, taskId: string, body: AgentBody): Promise<AgentItem | null> {
+  const [row] = await sql<ItemRow[]>`
+    update agent_items set
+      versions = (case when jsonb_array_length(versions) >= ${VERSIONS_MAX} then versions - 0 else versions end) || jsonb_build_array(body),
+      redo = '[]', body = ${sql.json(body)}, updated_at = now()
+    where task_id = ${taskId} and user_id = ${userId}
+    returning ${sql.unsafe(ITEM_COLUMNS)}`;
+  return row ? toItem(row) : null;
+}
+
+/** Undo brings back the result before the last change, Redo the change again. Null when there is nothing to bring back. */
+export async function stepItem(userId: string, taskId: string, step: "undo" | "redo"): Promise<AgentItem | null> {
+  const [row] =
+    step === "undo"
+      ? await sql<ItemRow[]>`
+          update agent_items set redo = redo || jsonb_build_array(body), body = versions -> -1, versions = versions - (-1), updated_at = now()
+          where task_id = ${taskId} and user_id = ${userId} and jsonb_array_length(versions) > 0
+          returning ${sql.unsafe(ITEM_COLUMNS)}`
+      : await sql<ItemRow[]>`
+          update agent_items set versions = versions || jsonb_build_array(body), body = redo -> -1, redo = redo - (-1), updated_at = now()
+          where task_id = ${taskId} and user_id = ${userId} and jsonb_array_length(redo) > 0
+          returning ${sql.unsafe(ITEM_COLUMNS)}`;
+  return row ? toItem(row) : null;
+}
+
+/** What the person did with a result: its words edited, a call's questions ticked, the web prompt opened in Claude. */
+export async function editItem(userId: string, taskId: string, change: { body?: AgentBody; ticks?: string[]; opened?: true }) {
+  const [row] = await sql<ItemRow[]>`
+    update agent_items set
+      body = ${change.body ? sql.json(change.body) : sql`body`},
+      ticks = ${change.ticks ? sql.json(change.ticks) : sql`ticks`},
+      opened_at = ${change.opened ? sql`coalesce(opened_at, now())` : sql`opened_at`},
+      updated_at = now()
+    where task_id = ${taskId} and user_id = ${userId}
+    returning ${sql.unsafe(ITEM_COLUMNS)}`;
+  return row ? toItem(row) : null;
+}

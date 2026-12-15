@@ -4,24 +4,23 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { signOutAction } from "@/app/actions";
 import { addDays, formatLong, monthGrid, MONTHS, weekdayNames, ymd } from "@/lib/dates";
 import type { AppUser, Task, Usage } from "@/lib/types";
-import { m, num, tr } from "@/lib/i18n";
+import { m, num, tr, trn } from "@/lib/i18n";
 import { Avatar } from "./Avatar";
 import { Wordmark } from "./Brand";
 import { useDrag } from "./drag";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, EllipsisVerticalIcon, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SidebarIcon } from "./icons";
-import { SOON, SoonCard, SoonTag, type Soon } from "./Soon";
 import { SyncStatus, type Sync } from "./SyncStatus";
 import { ReturnButton, Stepper } from "./Toolbar";
 import { Burst, IconButton, ProgressRing, useDismiss, useFloating, useLeaveGently } from "./ui";
 
-export type View = "day" | "week" | "month" | "goals" | "roadmap" | "analytics";
+export type View = "day" | "week" | "month" | "goals" | "roadmap" | "analytics" | "agent";
 
 /** The planner's own views (Tasks): the day, the week, the month. */
 export const isPlanner = (v: View) => v === "day" || v === "week" || v === "month";
 
 /** The pages of the app, as the sidebar (and the phone's account panel) lists them. */
-export type Page = "tasks" | "goals" | "roadmap" | "analytics";
+export type Page = "tasks" | "goals" | "roadmap" | "analytics" | "agent";
 export const pageOf = (v: View): Page => (isPlanner(v) ? "tasks" : v);
 
 const PAGES: { page: Page; label: string; icon: React.ReactNode }[] = [
@@ -29,9 +28,38 @@ const PAGES: { page: Page; label: string; icon: React.ReactNode }[] = [
   { page: "goals", label: m("Goals"), icon: <NavGoalsIcon /> },
   { page: "roadmap", label: m("Roadmap"), icon: <NavRoadmapIcon /> },
   { page: "analytics", label: m("Analytics"), icon: <NavAnalyticsIcon /> },
+  { page: "agent", label: m("Agent"), icon: <NavAgentIcon /> },
 ];
-/** What isn't open yet: listed after a line, quiet, with no page behind it. */
-const SOONS: { soon: Soon; icon: React.ReactNode }[] = [{ soon: "agent", icon: <NavAgentIcon /> }];
+
+/** The agent, as the pages list shows it: how many of its questions wait for the person, and whether it is at work. */
+export type AgentMark = { asks: number; working: boolean };
+
+/**
+ * At the end of the Agent row: three dots while the agent goes through the day, then how many of its questions wait for
+ * the person (a count in a black circle), said in words to assistive tech.
+ */
+function AgentBadge({ mark }: { mark: AgentMark }) {
+  if (mark.working)
+    return (
+      <>
+        <span aria-hidden="true" className="ag-nav-w">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="sr-only">{tr("The agent is going through your day")}</span>
+      </>
+    );
+  if (!mark.asks) return null;
+  return (
+    <>
+      <span aria-hidden="true" className="ag-nav-n">
+        {num(mark.asks)}
+      </span>
+      <span className="sr-only">{trn(mark.asks, "{n} question for you", "{n} questions for you")}</span>
+    </>
+  );
+}
 
 const WIDTH = { min: 216, max: 360, normal: 248 };
 const WIDTH_KEY = "hyperanchor:sidebar-width";
@@ -48,13 +76,13 @@ const clampWidth = (w: number) => Math.round(Math.min(WIDTH.max, Math.max(WIDTH.
 /**
  * Computers: the sidebar, on the left for the whole height. It can be hidden, and made wider or narrower by its right
  * edge (remembered on this device; a double click there sets it back). The name on top, the pages (Tasks: the day, the
- * week, the month; Goals; Roadmap; Analytics), then, after a little air, what's coming (Agent: not a page yet, only a
- * card on what it will be), and the account at the foot.
+ * week, the month; Goals; Roadmap; Analytics; Agent, where the server has the AI), and the account at the foot.
  */
 export function Sidebar({
   user,
   sync,
   view,
+  agent,
   onPage,
   onHide,
   onAccount,
@@ -63,6 +91,8 @@ export function Sidebar({
   user: AppUser;
   sync: Sync;
   view: View;
+  /** The agent's mark on its row; undefined where there is no agent (the server has no AI). */
+  agent?: AgentMark;
   onPage: (p: Page) => void;
   onHide: () => void;
   onAccount: (button: HTMLElement) => void;
@@ -114,13 +144,15 @@ export function Sidebar({
         </IconButton>
       </div>
       <nav aria-label={tr("Pages")} className="flex flex-none flex-col gap-0.5 px-2.5 py-3">
-        {PAGES.map((p) => (
-          <SideRow key={p.page} icon={p.icon} label={tr(p.label)} on={page === p.page} onClick={() => onPage(p.page)} />
-        ))}
-        {/* What's coming: set apart by a little air and one quiet word, not by a line and a tag on every row. */}
-        <div className="px-2.5 pt-5 pb-1 text-caption-2 font-medium text-ink-3">{tr("Soon")}</div>
-        {SOONS.map((s) => (
-          <SoonRow key={s.soon} soon={s.soon} icon={s.icon} />
+        {PAGES.filter((p) => p.page !== "agent" || agent).map((p) => (
+          <SideRow
+            key={p.page}
+            icon={p.icon}
+            label={tr(p.label)}
+            on={page === p.page}
+            trailing={p.page === "agent" && agent ? <AgentBadge mark={agent} /> : undefined}
+            onClick={() => onPage(p.page)}
+          />
         ))}
       </nav>
       <div className="flex-1" />
@@ -170,7 +202,20 @@ export function Sidebar({
   );
 }
 
-function SideRow({ icon, label, on = false, onClick }: { icon: React.ReactNode; label: string; on?: boolean; onClick: () => void }) {
+function SideRow({
+  icon,
+  label,
+  on = false,
+  trailing,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  on?: boolean;
+  /** At the end of the row: a mark of what waits there. */
+  trailing?: React.ReactNode;
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
@@ -182,56 +227,8 @@ function SideRow({ icon, label, on = false, onClick }: { icon: React.ReactNode; 
     >
       <span className={`flex size-[18px] flex-none items-center justify-center ${on ? "text-ink" : "text-ink-2"}`}>{icon}</span>
       <span className="flex-1 text-left">{label}</span>
+      {trailing}
     </button>
-  );
-}
-
-/**
- * Something that isn't open yet: a quiet row that goes nowhere. Resting the pointer on it (or reaching it with the
- * keyboard) shows, beside it, what it will be.
- */
-function SoonRow({ soon, icon }: { soon: Soon; icon: React.ReactNode }) {
-  const [card, setCard] = useState<DOMRect | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const id = `soon-${soon}`;
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const show = (el: HTMLElement, wait: number) => {
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCard(el.getBoundingClientRect()), wait);
-  };
-  const hide = () => {
-    clearTimeout(timer.current);
-    setCard(null);
-  };
-  return (
-    <>
-      <button
-        type="button"
-        aria-disabled="true"
-        aria-describedby={card ? id : undefined}
-        onPointerEnter={(e) => e.pointerType === "mouse" && show(e.currentTarget, 140)}
-        onPointerLeave={hide}
-        onFocus={(e) => show(e.currentTarget, 0)}
-        onBlur={hide}
-        onClick={(e) => (card ? hide() : show(e.currentTarget, 0))}
-        className="flex h-9 w-full cursor-default items-center gap-2.5 rounded-sm px-2.5 text-footnote font-medium text-ink-3 outline-offset-[-2px]"
-      >
-        <span className="text-ink-4">{icon}</span>
-        <span className="flex-1 text-left">{tr(SOON[soon].title)}</span>
-      </button>
-      {card &&
-        createPortal(
-          <div
-            id={id}
-            role="tooltip"
-            style={{ left: card.right + 22, top: Math.max(8, Math.min(window.innerHeight - 230, card.top - 12)) }}
-            className="pointer-events-none fixed z-[110] w-[292px] animate-[soon-in_var(--duration-base)_var(--ease-out)_both] rounded-[14px] bg-elevated px-4 pt-3.5 pb-1.5 shadow-float"
-          >
-            <SoonCard soon={soon} />
-          </div>,
-          document.body,
-        )}
-    </>
   );
 }
 
@@ -557,13 +554,15 @@ export function DayCount({ done, total }: { done: number; total: number }) {
  * shortcuts are in there) and Sign out, last and set apart. On computers it opens from the three dots by the name and
  * sits above them, so the dots stay in view (a second click closes it) and nothing lands under the pointer. Phones open
  * it from the avatar, and as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in,
- * the pages, Search and what's coming. The arrow keys move through it; Escape closes it and hands focus back.
+ * the pages (with the agent's mark, as in the sidebar) and Search. The arrow keys move through it; Escape closes it and
+ * hands focus back.
  */
 export function AccountPanel({
   user,
   anchor,
   phone,
   view,
+  agent,
   usage,
   onPage,
   onSearch,
@@ -575,6 +574,8 @@ export function AccountPanel({
   anchor: HTMLElement;
   phone: boolean;
   view: View;
+  /** The agent's mark on its line; undefined where there is no agent. */
+  agent?: AgentMark;
   /** undefined: not offered here (no AI on this server); null: still loading. */
   usage: Usage | null | undefined;
   onPage: (p: Page) => void;
@@ -585,7 +586,6 @@ export function AccountPanel({
   onClose: () => void;
 }) {
   const [, startSignOut] = useTransition();
-  const [soonOpen, setSoonOpen] = useState<Soon | null>(null);
   // Computers: it starts at the dots (the square around them), not at the start of the row.
   const [rect] = useState(() => {
     const row = anchor.getBoundingClientRect();
@@ -647,22 +647,20 @@ export function AccountPanel({
             </div>
           </div>
           <Rule />
-          {PAGES.map((p) => (
-            <Item key={p.page} phone current={page === p.page} onClick={go(() => onPage(p.page))}>
+          {PAGES.filter((p) => p.page !== "agent" || agent).map((p) => (
+            <Item
+              key={p.page}
+              phone
+              current={page === p.page}
+              trailing={p.page === "agent" && agent ? <AgentBadge mark={agent} /> : undefined}
+              onClick={go(() => onPage(p.page))}
+            >
               {tr(p.label)}
             </Item>
           ))}
           <Item phone onClick={go(onSearch)}>
             {tr("Search")}
           </Item>
-          {SOONS.map((s) => (
-            <div key={s.soon} role="none">
-              <Item phone soon expanded={soonOpen === s.soon} onClick={() => setSoonOpen((o) => (o === s.soon ? null : s.soon))}>
-                {tr(SOON[s.soon].title)}
-              </Item>
-              {soonOpen === s.soon && <SoonCard soon={s.soon} className="animate-rise px-2.5 pt-1.5 pb-3" />}
-            </div>
-          ))}
           <Rule />
         </>
       )}
@@ -690,8 +688,7 @@ const Rule = () => <div role="separator" className="-mx-1.5 my-1.5 h-px bg-line"
 function Item({
   phone = false,
   note,
-  soon = false,
-  expanded,
+  trailing,
   current = false,
   onClick,
   children,
@@ -699,9 +696,8 @@ function Item({
   phone?: boolean;
   /** A quiet word at the end of the line. */
   note?: string;
-  /** Not open yet: quiet, with its tag; it shows what it will be instead of going anywhere. */
-  soon?: boolean;
-  expanded?: boolean;
+  /** A mark of what waits there, at the end of the line. */
+  trailing?: React.ReactNode;
   current?: boolean;
   onClick: () => void;
   children: React.ReactNode;
@@ -715,14 +711,11 @@ function Item({
       onPointerMove={(e) => e.pointerType === "mouse" && e.currentTarget.focus({ preventScroll: true })}
       onPointerLeave={(e) => e.pointerType === "mouse" && e.currentTarget.closest<HTMLElement>('[role="menu"]')?.focus({ preventScroll: true })}
       aria-current={current ? "page" : undefined}
-      aria-expanded={soon ? expanded : undefined}
-      className={`flex w-full items-center gap-3 rounded-sm px-2.5 text-left text-body font-medium outline-none focus:bg-surface-3 ${phone ? "h-11" : "h-9 pointer-coarse:h-11"} ${
-        soon ? "text-ink-3" : "text-ink"
-      }`}
+      className={`flex w-full items-center gap-3 rounded-sm px-2.5 text-left text-body font-medium text-ink outline-none focus:bg-surface-3 ${phone ? "h-11" : "h-9 pointer-coarse:h-11"}`}
     >
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {note && <span className="tabular text-caption font-normal text-ink-3">{note}</span>}
-      {soon && <SoonTag />}
+      {trailing}
       {current && <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-ink" />}
     </button>
   );
