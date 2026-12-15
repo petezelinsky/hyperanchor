@@ -570,6 +570,7 @@ export const pl: Dict = {
   "Next part": "Następna część",
   "New part of “{title}”": "Nowa część zadania „{title}”",
   "Remove “{title}”": "Usuń „{title}”",
+  "Edit “{title}”": "Edytuj „{title}”",
   "Part removed": "Usunięto część",
   "Part brought back": "Przywrócono część",
   // Roadmap

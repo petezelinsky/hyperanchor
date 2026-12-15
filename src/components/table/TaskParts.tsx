@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { offerOf, partId, PARTS_MAX, PART_TITLE_MAX, tally } from "@/lib/parts";
 import { tr, trn } from "@/lib/i18n";
 import type { Part, SplitPart, Task } from "@/lib/types";
@@ -187,14 +187,36 @@ function OfferRow({ part }: { part: SplitPart }) {
 }
 
 /**
- * One of a task's parts: its box, its words and its size. A click on the words of a picked task edits them (cleared,
- * the part goes); under the pointer, × takes the part out.
+ * One of a task's parts: its box, its words and its size. On a picked task the words are a button that edits them
+ * (cleared, the part goes); under the pointer, × takes the part out.
  */
 function PartRow({ task, part, selected, card, actions }: { task: Task; part: Part; selected: boolean; card: boolean; actions: TableActions }) {
   const [editing, setEditing] = useState(false);
+  const words = useRef<HTMLButtonElement>(null);
+  // Enter or Esc gives the keyboard back to the words it came from; leaving the field for elsewhere doesn't.
+  const back = useRef(false);
+  const stop = (byKey: boolean) => {
+    back.current = byKey;
+    setEditing(false);
+  };
+  useEffect(() => {
+    if (editing || !back.current) return;
+    back.current = false;
+    words.current?.focus();
+  }, [editing]);
   const list = task.parts ?? [];
   const change = (patch: Partial<Part>) => list.map((p) => (p.id === part.id ? { ...p, ...patch } : p));
   const takeOut = () => actions.parts(task, list.filter((p) => p.id !== part.id), tr("Part brought back"), tr("Part removed"));
+  const text = (
+    <span
+      dir="auto"
+      className={`min-w-0 flex-1 text-start transition-colors duration-(--duration-base) ${card ? "line-clamp-2 text-footnote break-words hyphens-calm" : "truncate text-body"} ${
+        part.done ? "text-ink-3" : "text-ink"
+      }`}
+    >
+      {part.title}
+    </span>
+  );
   const line = (
     <>
       <Checkbox
@@ -212,28 +234,29 @@ function PartRow({ task, part, selected, card, actions }: { task: Task; part: Pa
           initial={part.title}
           label={tr("Part")}
           card={card}
-          onDone={(title) => {
-            setEditing(false);
+          onDone={(title, _more, byKey) => {
+            stop(byKey);
             if (!title) takeOut();
             else if (title !== part.title) actions.parts(task, change({ title }), tr("Edit undone"));
           }}
-          onCancel={() => setEditing(false)}
+          onCancel={() => stop(true)}
         />
-      ) : (
-        <span
-          dir="auto"
+      ) : selected ? (
+        <button
+          ref={words}
+          type="button"
+          aria-label={tr("Edit “{title}”", { title: part.title })}
           onClick={(e) => {
-            // The first click picks the task (as on its words); a click on a picked task's part edits it.
-            if (!selected) return;
             e.stopPropagation();
             setEditing(true);
           }}
-          className={`min-w-0 flex-1 transition-colors duration-(--duration-base) ${card ? "line-clamp-2 text-footnote break-words hyphens-calm" : "truncate text-body"} ${
-            part.done ? "text-ink-3" : "text-ink"
-          }`}
+          className="flex min-w-0 flex-1"
         >
-          {part.title}
-        </span>
+          {text}
+        </button>
+      ) : (
+        // The first click picks the task, as on its words.
+        text
       )}
       {!card && (
         <SizeButton
@@ -272,14 +295,18 @@ function PartRow({ task, part, selected, card, actions }: { task: Task; part: Pa
   );
 }
 
-/** The line a new part is written on (Enter adds it and starts the next; Esc, or Enter on an empty line, closes it). */
+/**
+ * The line a new part is written on (Enter adds it and starts the next; Esc, or Enter on an empty line, closes it). The
+ * last part a task can have closes it too: there is no line for another.
+ */
 function NewPart({ task, card, actions }: { task: Task; card: boolean; actions: TableActions }) {
+  const last = (task.parts?.length ?? 0) >= PARTS_MAX - 1;
   const field = (
     <>
       <DashedBox size={card ? 14 : 16} className={card ? "mt-0.5" : ""} />
       <PartField
         initial=""
-        keepOpen
+        keepOpen={!last}
         card={card}
         placeholder={task.parts?.length ? tr("Next part") : tr("First part")}
         label={tr("New part of “{title}”", { title: task.title })}
@@ -301,7 +328,7 @@ function NewPart({ task, card, actions }: { task: Task; card: boolean; actions: 
 
 /**
  * A part's words being written. Enter keeps them (`more`: the line stays for the next one), and so does leaving the
- * field; Esc drops them.
+ * field (`byKey` false); Esc drops them.
  */
 function PartField({
   initial,
@@ -318,7 +345,7 @@ function PartField({
   /** Enter clears the field for the next part rather than closing it. */
   keepOpen?: boolean;
   card: boolean;
-  onDone: (title: string, more: boolean) => void;
+  onDone: (title: string, more: boolean, byKey: boolean) => void;
   onCancel: () => void;
 }) {
   const [value, setValue] = useState(initial);
@@ -343,15 +370,15 @@ function PartField({
           const title = clean();
           if (keepOpen && title) {
             setValue("");
-            onDone(title, true);
+            onDone(title, true, true);
             return;
           }
           settled.current = true;
-          onDone(title, false);
+          onDone(title, false, true);
         }
       }}
       onBlur={() => {
-        if (!settled.current) onDone(clean(), false);
+        if (!settled.current) onDone(clean(), false, false);
       }}
       aria-label={label}
       placeholder={placeholder}
