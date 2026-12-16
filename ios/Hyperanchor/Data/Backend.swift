@@ -42,6 +42,8 @@ protocol Backend: Sendable {
     func signIn(provider: SignInProvider, idToken: String, nonce: String?, name: String?) async throws -> (token: String, user: AppUser)
     /// `DELETE /api/account`
     func deleteAccount(appleAuthorizationCode: String?) async throws
+    /// `PATCH /api/account`: the name the person gives themselves, shown from now on instead of the one from Google or Apple.
+    func rename(to name: String) async throws
     func setToken(_ token: String?)
 
     /// `GET /api/tasks/open?before=`: every task left open before `before` (today), most recent first.
@@ -176,6 +178,11 @@ final class HTTPBackend: Backend {
     func deleteAccount(appleAuthorizationCode: String?) async throws {
         struct Body: Encodable { let authorizationCode: String? }
         _ = try await send(request("api/account", method: "DELETE", body: Body(authorizationCode: appleAuthorizationCode)))
+    }
+
+    func rename(to name: String) async throws {
+        struct Body: Encodable { let name: String }
+        _ = try await send(request("api/account", method: "PATCH", body: Body(name: name)))
     }
 
     func fetchOpenTasks(before: DayKey) async throws -> [TaskItem] {
@@ -448,6 +455,7 @@ extension Backend {
     func deleteSummary(id: String) async throws {}
     func connections() async throws -> [ConnectedApp] { [] }
     func disconnect(id: String) async throws {}
+    func rename(to name: String) async throws {}
 }
 
 extension CharacterSet {

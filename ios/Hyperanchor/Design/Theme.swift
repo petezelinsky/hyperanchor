@@ -49,6 +49,10 @@ extension ShapeStyle where Self == Color {
     static var greenSoft: Color { Tokens.greenSoft.color }
     static var redInk: Color { Tokens.redInk.color }
     static var redSoft: Color { Tokens.redSoft.color }
+    /// The track of a quiet two-way choice, what slides in it, and a switch's knob while it's off.
+    static var groove: Color { Tokens.groove.color }
+    static var thumb: Color { Tokens.thumb.color }
+    static var knob: Color { Tokens.knob.color }
 }
 
 /// The accent colors for the chosen accent. The accent means one thing everywhere: today, done, progress.

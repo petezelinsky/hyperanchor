@@ -147,6 +147,12 @@ final class Preferences {
         didSet { defaults.set(sizeGuesses, forKey: "sizeGuesses") }
     }
 
+    /// Whether Claude looks ahead at the goals for obstacles on the Roadmap (Settings → Mark obstacles on the Roadmap; on
+    /// until turned off), the web's `readObstacles`.
+    var obstacles: Bool {
+        didSet { defaults.set(obstacles, forKey: "obstacles") }
+    }
+
     /// The language speech is heard in ("ru"); nil: worked out from the person's tasks and the device.
     var voiceLanguage: String? {
         didSet { defaults.set(voiceLanguage, forKey: "voiceLanguage") }
@@ -196,6 +202,7 @@ final class Preferences {
         focusMinutes = min(60, max(5, defaults.object(forKey: "focusMinutes") as? Int ?? 25))
         sounds = defaults.object(forKey: "sounds") as? Bool ?? true
         sizeGuesses = defaults.object(forKey: "sizeGuesses") as? Bool ?? true
+        obstacles = defaults.object(forKey: "obstacles") as? Bool ?? true
         voiceLanguage = defaults.string(forKey: "voiceLanguage")
         sidebarHiddenWide = defaults.bool(forKey: "sidebarHidden")
         sidebarShownNarrow = defaults.bool(forKey: "sidebarShownNarrow")

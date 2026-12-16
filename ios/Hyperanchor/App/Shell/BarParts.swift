@@ -19,6 +19,8 @@ struct SegmentedSwitch<Value: Hashable>: View {
     var width: CGFloat?
     /// The segment already picked, tapped again (the Roadmap's scale: back to where that scale starts).
     var reselect: (() -> Void)?
+    /// The web's `quiet` control (Settings): the groove's gray with no ring, and the thumb's own color.
+    var quiet = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.narrowWindow) private var narrow
     @Namespace private var thumb
@@ -33,8 +35,8 @@ struct SegmentedSwitch<Value: Hashable>: View {
             }
         }
         .padding(2)
-        .background(.surface2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.line, lineWidth: 1))
+        .background(quiet ? Color.groove : .surface2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(quiet ? .clear : Color.line, lineWidth: 1))
         .fixedSize()
         // Like iOS's own segmented control it stops growing (here at the first accessibility size); a long press on a
         // segment shows it enlarged.
@@ -54,14 +56,14 @@ struct SegmentedSwitch<Value: Hashable>: View {
                 if let symbol { Image(systemName: symbol).imageScale(.small) }
                 Text(text).lineLimit(1)
             }
-            .font(.token(Tokens.Typography.footnote, weight: on ? .semibold : .medium))
+            .font(.token(Tokens.Typography.footnote, weight: on && !quiet ? .semibold : .medium))
             .foregroundStyle(on ? .ink : .ink3)
             .padding(.horizontal, compact ? 8 : 12)
             .frame(maxWidth: .infinity, minHeight: segmentHeight)
             .background {
                 if on {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(.surface)
+                        .fill(quiet ? Color.thumb : .surface)
                         .elevation(Tokens.Shadow.lift, cornerRadius: 7)
                         .matchedGeometryEffect(id: "thumb", in: thumb)
                 }
