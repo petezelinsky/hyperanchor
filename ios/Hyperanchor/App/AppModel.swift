@@ -115,7 +115,7 @@ final class AppModel {
             guard self?.launch.demo == false else { return }
             self?.store?.networkChanged(available: available)
             self?.goals?.networkChanged(available: available)
-            if available, AIOffer.shared.voice == true, let agent = self?.agent { Task { await agent.load() } }
+            if available, Features.agent, AIOffer.shared.voice == true, let agent = self?.agent { Task { await agent.load() } }
         }
     }
 
@@ -229,7 +229,7 @@ final class AppModel {
         // Today's AI allowance may have changed elsewhere (the web, another day): the figure is asked for again.
         Task { await AIOffer.shared.refreshIfStale(session.backend, after: 30) }
         // The agent: a morning elsewhere meanwhile, and a chance for this one to start by itself.
-        if AIOffer.shared.voice == true { agent?.becameActive() }
+        if Features.agent, AIOffer.shared.voice == true { agent?.becameActive() }
         sizing?.wake()
     }
 

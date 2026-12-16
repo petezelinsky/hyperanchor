@@ -89,14 +89,6 @@ final class ScreenshotTour: XCTestCase {
         sleep(1)
         snap("19 Settings, account")
 
-        launch()
-        app.typeKey("k", modifierFlags: .command)
-        if app.textFields["search.field"].waitForExistence(timeout: 3) {
-            app.textFields["search.field"].typeText("plan")
-        }
-        sleep(1)
-        snap("20 Search")
-
         if pad {
             launch()
             app.typeKey("?", modifierFlags: .shift)

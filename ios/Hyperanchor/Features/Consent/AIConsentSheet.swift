@@ -12,8 +12,9 @@ struct AIConsentSheet: View {
     @State private var bottomInset: CGFloat = 0
     @State private var policy: URL?
 
-    /// The six features: what each sends, to whom, and why.
-    static let features: [(title: String, what: String)] = [
+    /// The features: what each sends, to whom, and why (the Agent only where it is on, `Features.agent`).
+    static var features: [(title: String, what: String)] { all.filter { $0.title != "Agent" || Features.agent } }
+    private static let all: [(title: String, what: String)] = [
         ("Size guesses", "Task titles go to Claude, which guesses how big each task is."),
         ("Speak", "Your voice and a few recent task titles go to OpenAI to be written down; the text goes to Claude to become tasks."),
         ("Plan with AI", "A goal’s name, note, deadline and steps go to Claude, which suggests next steps each week."),
@@ -29,7 +30,9 @@ struct AIConsentSheet: View {
                     .type(Tokens.Typography.title2, weight: .semibold)
                     .foregroundStyle(.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text("These six send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it.")
+                Text(Features.agent
+                     ? "These six send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it."
+                     : "These five send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it.")
                     .type(Tokens.Typography.body)
                     .foregroundStyle(.ink2)
                     .fixedSize(horizontal: false, vertical: true)

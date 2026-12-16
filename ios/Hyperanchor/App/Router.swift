@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+/// What the app offers for now. The Agent is on the web only: its page, its mark and its morning stay out of the app
+/// until it is switched on here (everything for it is built and tested, so the switch is all it takes).
+enum Features {
+    static let agent = false
+}
+
 /// Where the person is in the app, as the web's address keeps it: the screen (Day · Week · Month are Tasks; then Goals,
 /// Roadmap and Analytics), the day on screen, the month and Analytics' period, and what is open over the page.
 /// The keyboard shortcuts drive the same state.
@@ -79,7 +85,7 @@ final class Router {
     /// 0 = the current period; never positive.
     var periodOffset = 0
 
-    /// The old in-list filter (the web has none: Search finds tasks everywhere). Kept until Day and Week drop it.
+    /// The old in-list filter (the web has none). Kept until Day and Week drop it.
     var query = ""
 
     var focus = false
@@ -87,7 +93,6 @@ final class Router {
     var showShortcuts = false
     /// The page Settings opens on.
     var settingsPage: SettingsPage = .settings
-    var showSearch = false
     var showSpeak = false
     /// The AI question, over the page (Settings, Summarize and "Plan with AI" ask in their own sheets).
     var askAI: AIQuestion?
@@ -98,7 +103,7 @@ final class Router {
     var showUsage = false
     /// The Agent's settings (from its page's bar).
     var showAgentSettings = false
-    /// iPhone: the side panel (pages, Search, the account) is out.
+    /// iPhone: the side panel (pages, the account) is out.
     var showDrawer = false
     /// Set to open the new-task row on the Day view (the value changes each time).
     var composeRequest: UUID?
@@ -137,7 +142,6 @@ final class Router {
         periodOffset = 0
         roadmapScale = .year
         focus = false
-        showSearch = false
         showSpeak = false
         askAI = nil
         showDayPicker = false

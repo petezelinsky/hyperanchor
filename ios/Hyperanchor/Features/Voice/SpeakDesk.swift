@@ -2,12 +2,12 @@ import SwiftUI
 import UIKit
 
 /// Where Speak's pieces go (VoiceScreen.tsx): which screens hold the sky, how much the phone's sheet may take, and where
-/// the sky sits on an iPad.
+/// the sky sits.
 enum SpeakLayout {
-    /// The sky needs a tablet's width and 500 points of height (the web's 768 × 500): an iPhone on its side, or a short
-    /// window, keeps the sphere.
-    static func holdsSky(regular: Bool, height: CGFloat) -> Bool {
-        regular && height >= 500
+    /// The sky needs 500 points of height (the web's 500 px), on an iPhone too: an iPhone on its side, or a short window,
+    /// keeps the sphere.
+    static func holdsSky(height: CGFloat) -> Bool {
+        height >= 500
     }
 
     /// The most the phone's sheet takes of a screen `screen` points tall (the web's `max(50dvh, min(100dvh - 140px,
@@ -18,10 +18,10 @@ enum SpeakLayout {
 
     /// How far down the sky starts on a screen `screen` points tall (13.8 % of it), and how large it is: 400 points at
     /// most, and as large as leaves room under it for three lines of words above the buttons (whose top is 110 points up
-    /// from the bottom, and 16 more to spare: 126 + 96 = 222).
-    static func sky(screen: CGFloat) -> (top: CGFloat, side: CGFloat) {
+    /// from the bottom, and 16 more to spare: 126 + 96 = 222), and 20 points clear of each side of a `width` wide screen.
+    static func sky(screen: CGFloat, width: CGFloat = .infinity) -> (top: CGFloat, side: CGFloat) {
         let top = screen * 0.138
-        return (top, max(0, min(400, screen * 0.445, (screen - top - 222) / 1.07)))
+        return (top, max(0, min(400, screen * 0.445, (screen - top - 222) / 1.07, width - 40)))
     }
 
     /// Beside its tasks the sky is this much smaller (the dots keep their size), and this much of its side higher.
@@ -29,7 +29,7 @@ enum SpeakLayout {
     static let lift: CGFloat = 0.29
 }
 
-/// Speak on an iPad (VoiceScreen.tsx on a computer): the starry sky listens, the voice spreading over its stars as clouds
+/// Speak (VoiceScreen.tsx's sky): the starry sky listens, the voice spreading over its stars as clouds
 /// of light, and what was said comes in under it. Once the person stops, clouds drift through the stars while the words
 /// are written down and the tasks found; when they are, the stars flare, the sky steps up and gets smaller, and the tasks
 /// come in right under it, each a card to reword, move to another day or leave out. At the foot, one step at a time, in
@@ -75,7 +75,7 @@ struct SpeakDesk: View {
         GeometryReader { geo in
             let insets = geo.safeAreaInsets
             let screen = geo.size.height + insets.top + insets.bottom
-            let (skyTop, side) = SpeakLayout.sky(screen: screen)
+            let (skyTop, side) = SpeakLayout.sky(screen: screen, width: geo.size.width + insets.leading + insets.trailing)
             // (measured from the top of the safe area, and the foot from its bottom: with the keyboard up, just clear of it)
             let top = max(16, skyTop - insets.top)
             let foot = max(12, 66 - insets.bottom)

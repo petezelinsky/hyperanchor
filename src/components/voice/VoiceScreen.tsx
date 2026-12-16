@@ -69,10 +69,10 @@ function limitMessage(todayKey: string) {
 const THINK_MS = 1900;
 
 /**
- * Computers and tablets see the starry sky; phones keep the sphere, on their side too (and so does a window too short to
- * hold the sky, the words under it and the buttons).
+ * Every screen tall enough sees the starry sky, phones too; a phone on its side keeps the sphere (and so does any window
+ * too short to hold the sky, the words under it and the buttons).
  */
-const DESK = "(min-width: 768px) and (min-height: 500px)";
+const DESK = "(min-height: 500px)";
 /** Beside its tasks the sky is this much smaller (the dots keep their size). */
 const SMALL = 0.54;
 /** While it writes down or finds the tasks, a way out shows after this long (ms). */
@@ -985,7 +985,7 @@ export function VoiceScreen({
     return (
       // The sky is as large as leaves room under it for three lines of words above the foot (whose top is 110px up from
       // the bottom, and 16px more to spare): 126 + 96 = 222px.
-      <div className="relative min-h-0 flex-1 [--sky:min(400px,44.5dvh,(100dvh_-_var(--top)_-_222px)/1.07)] [--top:13.8dvh]">
+      <div className="relative min-h-0 flex-1 [--sky:min(400px,44.5dvh,(100dvh_-_var(--top)_-_222px)/1.07,100vw_-_40px)] [--top:13.8dvh]">
         {hears && !(out && !typing) && (
           <Button variant="plain" onClick={() => type(!typing)} disabled={working} className="absolute! top-4 right-4">
             {typing ? tr("Speak instead") : tr("Type instead")}

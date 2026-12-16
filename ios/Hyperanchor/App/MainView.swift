@@ -3,7 +3,7 @@ import WidgetKit
 
 /// Edge to edge, as on the web: on iPad the sidebar on the left (it can be hidden) and the work area beside it with one
 /// bar on top; on iPhone the bar's two rows on top — the first stays put, the second scrolls away with the page — and the
-/// page under them. Focus, Speak, Search, Settings and the month to pick a day from open over it.
+/// page under them. Focus, Speak, Settings and the month to pick a day from open over it.
 struct MainView: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -71,7 +71,7 @@ struct MainView: View {
         .background(.surface)
         // Narrower than 1024 points, the sidebar keeps its own answer (and starts hidden).
         .onGeometryChange(for: Bool.self) { $0.size.width < 1024 } action: { prefs.narrowSidebarWindow = $0 }
-        // iPhone: the side panel, over everything (pages, Search, the account).
+        // iPhone: the side panel, over everything (pages, the account).
         .overlay {
             if !wide { DrawerLayer(user: user) }
         }
@@ -82,9 +82,6 @@ struct MainView: View {
         }
         .sheet(isPresented: $router.showUsage) {
             UsageView()
-        }
-        .sheet(isPresented: $router.showSearch) {
-            SearchView()
         }
         .sheet(isPresented: Binding(get: { !wide && router.showDayPicker }, set: { router.showDayPicker = $0 })) {
             DayPickerSheet()
@@ -109,7 +106,7 @@ struct MainView: View {
             Button("Undo") { model.keyboard.undo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, router.askAI == nil, !router.showSettings, !router.showUsage, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak, !router.showAgentSettings else { return }
+            guard store.undoCount > 0, router.askAI == nil, !router.showSettings, !router.showUsage, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak, !router.showAgentSettings else { return }
             askUndo = true
         }
         // The keyboard shortcut list now lives in Settings.
@@ -152,11 +149,11 @@ struct MainView: View {
         // The agent lives with the app, not its page: where the server offers the AI, today's page comes at the start (and
         // on a new day), so the first open of the day can start the morning from any page and the sidebar shows its mark.
         .task(id: AgentStart(day: clock.today, offered: AIOffer.shared.voice == true)) {
-            if AIOffer.shared.voice == true { await agent.load() }
+            if Features.agent, AIOffer.shared.voice == true { await agent.load() }
         }
-        // Where the server has no AI there is no Agent page.
+        // Where the Agent is off, or the server has no AI, there is no Agent page.
         .onChange(of: AIOffer.shared.voice, initial: true) { _, voice in
-            if voice == false, router.tab == .agent { router.open(.tasks) }
+            if voice == false || !Features.agent, router.tab == .agent { router.open(.tasks) }
         }
         .onDisappear { AIOffer.shared.reset() }
         .task(id: widgetSnapshot) {
@@ -172,7 +169,7 @@ struct MainView: View {
     /// else is open over the page (it waits for that to close).
     private var firstQuestionDue: Bool {
         AIOffer.shared.voice == true && AIConsent.shared.unanswered && router.askAI == nil
-            && !router.showSettings && !router.showUsage && !router.showSearch && !router.showSpeak && !router.focus
+            && !router.showSettings && !router.showUsage && !router.showSpeak && !router.focus
             && !router.showDayPicker && !router.showAccount && !router.showDrawer && !router.showAgentSettings
     }
 

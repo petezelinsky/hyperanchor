@@ -120,12 +120,12 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(Speaking.resets(after: now), ISO8601DateFormatter().date(from: "2026-12-17T00:00:00Z")!)
     }
 
-    /// VoiceScreen.tsx: the sky on a tablet's width and 500 points of height; the phone's sheet takes half the screen,
-    /// or up to 280 points when half is too little.
+    /// VoiceScreen.tsx: the sky on any screen 500 points tall, an iPhone's too; the phone's sheet (on its side) takes half
+    /// the screen, or up to 280 points when half is too little.
     func testWhereSpeaksPiecesGo() {
-        XCTAssertTrue(SpeakLayout.holdsSky(regular: true, height: 1024))
-        XCTAssertFalse(SpeakLayout.holdsSky(regular: true, height: 430), "an iPhone on its side keeps the sphere")
-        XCTAssertFalse(SpeakLayout.holdsSky(regular: false, height: 900))
+        XCTAssertTrue(SpeakLayout.holdsSky(height: 1024))
+        XCTAssertTrue(SpeakLayout.holdsSky(height: 852), "an iPhone upright has the sky")
+        XCTAssertFalse(SpeakLayout.holdsSky(height: 430), "an iPhone on its side keeps the sphere")
         XCTAssertEqual(SpeakLayout.sheetLimit(screen: 852), 426)
         XCTAssertEqual(SpeakLayout.sheetLimit(screen: 393), 253)
         XCTAssertEqual(SpeakLayout.sheetLimit(screen: 440), 280)
@@ -134,6 +134,7 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(SpeakLayout.sky(screen: 700).side, 700 * 0.445, accuracy: 0.001, "under half the screen")
         let short = SpeakLayout.sky(screen: 540)
         XCTAssertEqual(short.side, (540 - 540 * 0.138 - 222) / 1.07, accuracy: 0.001, "room for three lines of words")
+        XCTAssertEqual(SpeakLayout.sky(screen: 852, width: 320).side, 280, "20 points clear of a narrow screen's sides")
     }
 
     func testWhatIsWorthSending() {

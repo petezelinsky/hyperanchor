@@ -3,7 +3,7 @@ import UIKit
 
 // iPhone: the side panel. A burger at the top left (where the name used to be) opens it, and so does a swipe in from
 // the left edge, so it's within reach of the thumb wherever the hand is. Everything there is to switch to lives in it:
-// the pages, Search, and at its foot today's tokens and the account, which opens Settings.
+// the pages, and at its foot today's tokens and the account, which opens Settings.
 
 /// The burger: two lines, the lower one shorter. Drawn with the icons' line, rounded ends.
 struct MenuGlyph: View {
@@ -36,7 +36,7 @@ struct MenuButton: View {
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel("Menu")
-        .accessibilityHint("Pages, search and settings")
+        .accessibilityHint("Pages and settings")
         .accessibilityShowsLargeContentViewer { Label("Menu", systemImage: "line.3.horizontal") }
         .accessibilityIdentifier("menu")
     }
@@ -108,7 +108,7 @@ struct DrawerLayer: View {
 }
 
 /// What the side panel holds: the name; the pages, the one on screen raised (Agent, where the server offers the AI, with
-/// its mark); Search; and at the foot Usage with what's left of today's AI tokens (where the server offers the
+/// its mark); and at the foot Usage with what's left of today's AI tokens (where the server offers the
 /// AI) and who is signed in — a tap there opens Settings.
 struct PhoneDrawer: View {
     let user: AppUser
@@ -125,7 +125,7 @@ struct PhoneDrawer: View {
                 .padding(.horizontal, 22)
                 .frame(height: 52)
 
-            // The pages and Search scroll only where they don't fit (a small phone at the largest text sizes).
+            // The pages scroll only where they don't fit (a small phone at the largest text sizes).
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(Router.Page.shown) { page in
@@ -137,14 +137,6 @@ struct PhoneDrawer: View {
                         }
                         .accessibilityIdentifier("page.\(page.rawValue)")
                     }
-                    DrawerRow(title: "Search") {
-                        router.closeDrawer()
-                        router.showSearch = true
-                    } icon: {
-                        Image(systemName: Icon.search).font(.system(size: 16, weight: .regular))
-                    }
-                    .accessibilityIdentifier("menu.search")
-
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
@@ -260,7 +252,7 @@ private struct DrawerRow<Icon: View>: View {
 
 extension Router {
     /// Something is open over the page (a sheet, Focus, Speak): the side panel stays out of the way.
-    var covered: Bool { showSettings || showUsage || showSearch || showDayPicker || showSpeak || showAccount || showAgentSettings || focus }
+    var covered: Bool { showSettings || showUsage || showDayPicker || showSpeak || showAccount || showAgentSettings || focus }
 
     func openDrawer() {
         // The keyboard steps aside for the panel.
