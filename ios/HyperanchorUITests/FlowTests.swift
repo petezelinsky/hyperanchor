@@ -433,4 +433,56 @@ final class FlowTests: XCTestCase {
         waitFor(button("Mark “Call the dentist about the crown” as done"))
         XCTAssertFalse(button("Mark “Buy oat milk” as done").exists)
     }
+
+    // MARK: The AI question
+
+    /// `-aiConsent ask`: the question comes up as the app opens, and Not now keeps the AI off: a task being written gets
+    /// no size guess.
+    func testNotNowKeepsTheAIOff() {
+        app.launchArguments += ["-aiConsent", "ask"]
+        app.launch()
+        let question = app.staticTexts["Allow AI features?"]
+        waitFor(question, 10)
+        button("ai.notNow").tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 3))
+        waitForTitle("Today")
+        let newTask = button("newTask")
+        if newTask.waitForExistence(timeout: 2) { newTask.tap() }
+        let title = app.textFields["composer.title"]
+        waitFor(title)
+        if !newTask.exists { title.tap() }
+        title.typeText("Water the plants")
+        XCTAssertFalse(app.buttons["composer.size"].waitForExistence(timeout: 2.5))
+        XCTAssertFalse(question.exists)
+    }
+
+    /// Declined before: the app opens without the question, and Speak asks it; Allow opens Speak.
+    func testSpeakAsksFirst() {
+        app.launchArguments += ["-aiConsent", "no"]
+        app.launch()
+        waitForTitle("Today")
+        XCTAssertFalse(button("ai.allow").exists)
+        button("speak").tap()
+        waitFor(app.staticTexts["Allow AI features?"])
+        button("ai.allow").tap()
+        waitFor(button("speak.cancel"))
+    }
+
+    /// Settings → AI features: On asks first, and Size guesses shows only while it is on; Off applies at once.
+    func testAIFeaturesInSettings() {
+        app.launchArguments += ["-aiConsent", "no"]
+        app.launch()
+        openSettings()
+        let sizes = app.descendants(matching: .any)["settings.sizeGuesses"]
+        XCTAssertFalse(sizes.exists)
+        let ai = app.descendants(matching: .any)["settings.ai"]
+        ai.buttons["On"].tap()
+        waitFor(app.staticTexts["Allow AI features?"])
+        button("ai.allow").tap()
+        waitFor(sizes)
+        XCTAssertTrue(ai.buttons["On"].isSelected)
+        ai.buttons["Off"].tap()
+        XCTAssertTrue(sizes.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts["Allow AI features?"].exists)
+    }
 }

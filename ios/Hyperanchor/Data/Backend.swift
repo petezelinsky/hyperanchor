@@ -196,6 +196,8 @@ final class HTTPBackend: Backend {
     }
 
     func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) {
+        // Nothing goes to the AI before the person allows it (AIConsent).
+        try AIGate.check()
         struct Answer: Decodable { let text: String; let left: Int }
         var c = URLComponents(url: baseURL.appending(path: "api/voice/transcribe"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "seconds", value: String(Int(seconds.rounded(.up))))]
@@ -213,6 +215,8 @@ final class HTTPBackend: Backend {
     }
 
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) {
+        // Nothing goes to the AI before the person allows it (AIConsent).
+        try AIGate.check()
         struct Body: Encodable { let text: String; let today: DayKey; let weekStart: Int }
         struct Answer: Decodable { let tasks: [TaskDraft]; let left: Int }
         var r = try request("api/tasks/parse", method: "POST", body: Body(text: text, today: today, weekStart: weekStart))
@@ -222,6 +226,8 @@ final class HTTPBackend: Backend {
     }
 
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer {
+        // Nothing goes to the AI before the person allows it (AIConsent).
+        try AIGate.check()
         var r = try request("api/summary", method: "POST", body: input)
         r.timeoutInterval = 60
         if let token = token.withLock({ $0 }) { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
@@ -270,6 +276,8 @@ final class HTTPBackend: Backend {
     }
 
     func guessSize(title: String) async throws -> SizeGuess {
+        // Nothing goes to the AI before the person allows it (AIConsent).
+        try AIGate.check()
         struct Body: Encodable { let title: String }
         var r = try request("api/tasks/size", method: "POST", body: Body(title: title))
         r.timeoutInterval = 15
@@ -277,6 +285,8 @@ final class HTTPBackend: Backend {
     }
 
     func guessSizes(ids: [String]) async throws -> SizeBatch {
+        // Nothing goes to the AI before the person allows it (AIConsent).
+        try AIGate.check()
         struct Body: Encodable { let ids: [String] }
         var r = try request("api/tasks/size", method: "POST", body: Body(ids: ids))
         r.timeoutInterval = 30
@@ -312,6 +322,8 @@ final class HTTPBackend: Backend {
     }
 
     func planSteps(today: DayKey, weekStart: Int) async throws -> StepPlan {
+        // Nothing goes to the AI before the person allows it (AIConsent).
+        try AIGate.check()
         struct Body: Encodable { let today: DayKey; let weekStart: Int }
         var r = try request("api/goals/steps", method: "POST", body: Body(today: today, weekStart: weekStart))
         r.timeoutInterval = 40

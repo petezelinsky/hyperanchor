@@ -5,6 +5,7 @@ import type { SummaryInput } from "@/lib/summary";
 import { toUnlock, UNLOCK, type SavedSummary, type SummaryState } from "@/lib/summaries";
 import type { Usage } from "@/lib/types";
 import { getLang, m, num, tr, trn } from "@/lib/i18n";
+import { useAiGate } from "../AiConsent";
 import { ChevronDown, HistoryIcon, SparkIcon } from "../icons";
 import { LiquidLens } from "../lens";
 import { motion, reducedMotion } from "../motion";
@@ -148,6 +149,8 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
   // While the lens plays over the page (on a picture of it), the card holds what it showed; what changed underneath
   // starts to show once the picture has faded, so the summary is seen arriving rather than appearing in a cut.
   const [held, setHeld] = useState(false);
+  // Until the person allows the AI, the button asks first (AiConsent.tsx).
+  const gate = useAiGate();
   const alive = useRef(true);
   const panel = useRef<HTMLElement>(null);
   const lens = useRef<LiquidLens | null>(null);
@@ -296,7 +299,7 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
 
   // The ring starts where the button is pressed (held: deeper); a key press sends a light one from the button's middle.
   const press = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button > 0 || !can || !lens.current) return;
+    if (e.button > 0 || !can || !gate.allowed || !lens.current) return;
     if (!lens.current.press(e.clientX, e.clientY)) return;
     const up = () => {
       lens.current?.release();
@@ -312,6 +315,7 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
       if (why) setProblem(`${why}.`);
       return;
     }
+    if (!gate.allowed) return gate.ask(() => void write());
     const l = lens.current;
     if (e.detail === 0 && l) {
       const r = e.currentTarget.getBoundingClientRect();

@@ -159,7 +159,7 @@ struct GoalsScreen: View {
                 .foregroundStyle(.ink3)
                 .padding(.top, 4)
             Button("Try again") {
-                Task { await goals.load(today: today, weekStart: prefs.weekStart, aiOffered: AIOffer.shared.usage?.features?.goals ?? true) }
+                Task { await goals.load(today: today, weekStart: prefs.weekStart, aiOffered: model.plansSteps) }
             }
             .buttonStyle(OutlineButtonStyle())
             .padding(.top, 20)

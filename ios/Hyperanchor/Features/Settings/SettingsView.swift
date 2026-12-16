@@ -2,11 +2,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Settings (SettingsSheet.tsx): a sheet on iPhone, a window on iPad. Sections are named, not painted: General
-/// (appearance, the first day of the week, Claude's size guesses where the server can make them, sounds, the app icon's
-/// badge, and the keyboard shortcuts on iPad; the order of tasks is on the day itself, as on the web), Voice (the spoken language, only where the device listens itself: the server's speech model hears
+/// (appearance, the first day of the week, the AI features and Claude's size guesses where the server offers them,
+/// sounds, the app icon's badge, and the keyboard shortcuts on iPad; the order of tasks is on the day itself, as on the
+/// web), Voice (the spoken language, only where the device listens itself: the server's speech model hears
 /// the language, and a mix of them), Your data, and the account,
 /// which opens one level down (deleting it lives there, at the very end). Privacy · Terms · Support and Sign out at the
-/// foot. Every change applies at once. Opened on the keyboard shortcuts (`?`), that list is the first page.
+/// foot. Every change applies at once, except turning the AI on: that asks first, saying what goes where (AIConsent).
+/// Opened on the keyboard shortcuts (`?`), that list is the first page.
 struct SettingsView: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -47,7 +49,10 @@ private struct GeneralSettings: View {
     @State private var exporting = false
     @State private var exported: CSVFile?
     @State private var exportNote: String?
+    /// The AI question, asked when the AI features are turned on.
+    @State private var askingAI = false
     private let offer = AIOffer.shared
+    private let consent = AIConsent.shared
     private let isPad = UIDevice.current.userInterfaceIdiom == .pad
 
     var body: some View {
@@ -66,8 +71,15 @@ private struct GeneralSettings: View {
                     SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 176)
                         .accessibilityIdentifier("settings.weekStart")
                 }
-                // Only where Claude can guess: the server has the key.
+                // Only where the server offers the AI (it has the key); turning it on asks first.
                 if offer.voice == true {
+                    SettingsRow(title: "AI features", hint: "Size guesses, Speak, Plan with AI and AI summary send your words to Claude, by Anthropic, or to OpenAI.") {
+                        SegmentedSwitch(label: "AI features", options: [(true, "On"), (false, "Off")], selection: aiFeatures, width: 176)
+                            .accessibilityIdentifier("settings.ai")
+                    }
+                }
+                // Only where Claude may guess: the AI is offered and allowed.
+                if offer.voice == true, consent.granted {
                     SettingsRow(title: "Size guesses", hint: "Claude guesses how big tasks are from their titles. Your pick always wins.") {
                         SegmentedSwitch(label: "Size guesses", options: [(true, "On"), (false, "Off")], selection: $prefs.sizeGuesses, width: 176)
                             .accessibilityIdentifier("settings.sizeGuesses")
@@ -135,6 +147,7 @@ private struct GeneralSettings: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if !typeSize.isAccessibilitySize { foot } }
         .settingsChrome("Settings")
+        .aiQuestion(isPresented: $askingAI)
         .sheet(item: $legal) { SafariView(url: $0).ignoresSafeArea() }
         .fileExporter(isPresented: Binding(get: { exported != nil }, set: { if !$0 { exported = nil } }),
                       document: exported, contentType: .commaSeparatedText,
@@ -203,6 +216,13 @@ private struct GeneralSettings: View {
         }
         .buttonStyle(PressableStyle())
         .accessibilityIdentifier("settings.\(title.lowercased())")
+    }
+
+    /// On asks first, saying what goes where (and stays off unless allowed); Off applies at once.
+    private var aiFeatures: Binding<Bool> {
+        Binding(get: { consent.granted }, set: { on in
+            if on { askingAI = true } else { consent.decline() }
+        })
     }
 
     /// On asks for permission first (and stays off if it isn't given).

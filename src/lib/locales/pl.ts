@@ -609,4 +609,16 @@ export const pl: Dict = {
   "The last 16 weeks, a square a day": "Ostatnie 16 tygodni, kratka na dzień",
   "Tasks done each day over the last 16 weeks": "Zadania zrobione każdego dnia przez ostatnie 16 tygodni",
   "before you started": "przed twoim pierwszym dniem",
+  // Consent before the AI (AiConsent.tsx)
+  "Allow AI features?": "Zezwolić na funkcje AI?",
+  "These four send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it.": "Te cztery funkcje wysyłają twoje słowa do Claude od Anthropic albo do OpenAI. Nic nie jest wysyłane, dopóki na to nie zezwolisz.",
+  "Task titles go to Claude, which guesses how big each task is.": "Tytuły zadań trafiają do Claude, który szacuje, jak duże jest każde z nich.",
+  "Your voice and a few recent task titles go to OpenAI to be written down; the text goes to Claude to become tasks.": "Twój głos i kilka ostatnich tytułów zadań trafiają do OpenAI, żeby zapisać to, co mówisz; tekst trafia do Claude, żeby powstały z niego zadania.",
+  "A goal’s name, note, deadline and steps go to Claude, which suggests next steps each week.": "Nazwa celu, notatka, termin i kroki trafiają do Claude, który co tydzień proponuje kolejne kroki.",
+  "When you ask, a period’s numbers and task titles go to Claude, which writes a few lines about it.": "Na twoją prośbę liczby i tytuły zadań z danego okresu trafiają do Claude, który pisze o nim kilka zdań.",
+  "They use it only to do this for you. Change your mind anytime in Settings. {policy}": "Używają ich tylko do tych funkcji. Zdanie zmienisz w każdej chwili w ustawieniach. {policy}",
+  "Privacy Policy": "Polityka prywatności",
+  "Allow": "Zezwól",
+  "AI features": "Funkcje AI",
+  "Size guesses, Speak, Plan with AI and AI summary send your words to Claude, by Anthropic, or to OpenAI.": "Szacowanie rozmiaru, dyktowanie, planowanie z AI i podsumowanie AI wysyłają twoje słowa do Claude od Anthropic albo do OpenAI.",
 };

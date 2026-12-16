@@ -78,10 +78,11 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
 }
 
 /**
- * Settings: a window. Sections are named, not painted: General (appearance, the first day of the week, sounds, the
- * keyboard shortcuts on computers; the order of tasks is on the task pages themselves), Voice (the spoken language: worked out by itself unless one is
+ * Settings: a window. Sections are named, not painted: General (appearance, the first day of the week, the AI features
+ * and Claude's size guesses where the server offers them, sounds, the keyboard shortcuts on computers; the order of tasks is on the task pages themselves), Voice (the spoken language: worked out by itself unless one is
  * named here), your data, and the account, which opens one level down (where deleting it lives, at the very end).
- * Signing out is in the account's panel, not here. Every change applies at once.
+ * Signing out is in the account's panel, not here. Every change applies at once, except turning the AI on: that asks
+ * first, saying what goes where (AiConsent.tsx).
  */
 export function SettingsSheet({
   tab,
@@ -89,6 +90,8 @@ export function SettingsSheet({
   weekStart,
   onWeekStart,
   voice,
+  ai,
+  onAi,
   transcribe,
   sample,
   onClose,
@@ -99,6 +102,10 @@ export function SettingsSheet({
   onWeekStart: (w: WeekStart) => void;
   /** Whether the Speak screen is offered (its settings and its shortcut are listed only then). */
   voice: boolean;
+  /** Whether the person allowed the AI features (AiConsent.tsx). */
+  ai: boolean;
+  /** On asks first (the question says what goes where); Off applies at once. */
+  onAi: (on: boolean) => void;
   /** Whether speech is written down on the server (any language, worked out from the voice itself). */
   transcribe: boolean;
   /** The person's latest task titles: what the spoken language is guessed from. */
@@ -165,8 +172,23 @@ export function SettingsSheet({
                 className="min-w-[176px]"
               />
             </Row>
-            {/* Only where Claude can guess: the server has a key. */}
+            {/* Only where the server offers the AI (it has the key); turning it on asks first. */}
             {voice && (
+              <Row title={tr("AI features")} hint={tr("Size guesses, Speak, Plan with AI and AI summary send your words to Claude, by Anthropic, or to OpenAI.")}>
+                <SegmentedControl
+                  label={tr("AI features")}
+                  value={ai ? "on" : "off"}
+                  options={[
+                    { value: "on", label: tr("On") },
+                    { value: "off", label: tr("Off") },
+                  ]}
+                  onChange={(v) => onAi(v === "on")}
+                  className="min-w-[176px]"
+                />
+              </Row>
+            )}
+            {/* Only where Claude may guess: the AI is offered and allowed. */}
+            {voice && ai && (
               <Row title={tr("Size guesses")} hint={tr("Claude guesses how big tasks are from their titles. Your pick always wins.")}>
                 <SegmentedControl
                   label={tr("Size guesses")}

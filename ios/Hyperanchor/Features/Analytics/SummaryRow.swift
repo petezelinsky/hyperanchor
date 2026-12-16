@@ -113,6 +113,8 @@ struct SummaryRow: View {
     /// The summary just written here: it comes into focus part by part.
     @State private var fresh: String?
     @State private var history = false
+    /// Summarize pressed before the person allowed the AI: the question comes first.
+    @State private var askingAI = false
 
     private let offer = AIOffer.shared
 
@@ -203,6 +205,11 @@ struct SummaryRow: View {
                 SummaryBook.shared.forget(id, account: account)
             }
         }
+        // Allowed: the summary is written, as if pressed again.
+        .aiQuestion(isPresented: $askingAI) {
+            if !reduceMotion { lens.tap() }
+            write(had: SummaryBook.shared.states[key])
+        }
     }
 
     // MARK: The row
@@ -282,7 +289,7 @@ struct SummaryRow: View {
                 }
                 .buttonStyle(SummaryButtonStyle(off: !can && !writing))
                 .fixedSize()
-                .pressesLens(lens, enabled: can)
+                .pressesLens(lens, enabled: can && AIConsent.shared.granted)
                 // The pointer over it says why it's off, or what it costs.
                 .help(why ?? (can ? AnalyticsWords.summaryPrice(left: offer.left) : ""))
                 .accessibilityHint(why.map { $0 + "." } ?? "")
@@ -312,6 +319,11 @@ struct SummaryRow: View {
                     }
                 }
             }
+            return
+        }
+        // Not allowed yet: the AI question first, and Allow writes it.
+        guard AIConsent.shared.granted else {
+            askingAI = true
             return
         }
         // The ring goes out from where the button was pressed; without a finger (VoiceOver, a keyboard), a light one

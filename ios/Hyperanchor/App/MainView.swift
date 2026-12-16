@@ -92,13 +92,21 @@ struct MainView: View {
         .fullScreenCover(isPresented: $router.showSpeak) {
             SpeakView()
         }
+        // The AI question (AIConsent): once, when the server offers the AI and this account hasn't answered on this
+        // device — nothing goes to the AI before that; and before Speak while the AI is off, which opens once allowed.
+        .aiQuestion($router.askAI) { asked in
+            if asked == .speak { router.showSpeak = true }
+        }
+        .onChange(of: firstQuestionDue, initial: true) { _, due in
+            if due { router.askAI = .first }
+        }
         // Shaking the iPhone takes back the last action, after asking (as iOS does everywhere).
         .alert("Undo the last action?", isPresented: $askUndo) {
             Button("Cancel", role: .cancel) {}
             Button("Undo") { model.keyboard.undo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, !router.showSettings, !router.showUsage, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak else { return }
+            guard store.undoCount > 0, router.askAI == nil, !router.showSettings, !router.showUsage, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak else { return }
             askUndo = true
         }
         // The keyboard shortcut list now lives in Settings.
@@ -125,13 +133,18 @@ struct MainView: View {
             if !Task.isCancelled { sync.slow = store.pendingCount + goals.pendingCount > 0 }
         }
         .task { await AIOffer.shared.refresh(model.session.backend) }
-        // Claude's size guesses start once the server says it can make them, and again when turned back on in Settings.
-        .onChange(of: prefs.sizeGuesses && AIOffer.shared.voice == true) { _, on in
+        // Claude's size guesses start once the server says it can make them and the person has allowed the AI, and again
+        // when turned back on in Settings.
+        .onChange(of: prefs.sizeGuesses && AIOffer.shared.voice == true && AIConsent.shared.granted) { _, on in
             if on { model.guessSizesSoon() }
         }
-        // The goals, their tasks of the last twelve weeks and this week's steps; asked again on a new day.
+        // The goals, their tasks of the last twelve weeks and this week's steps; asked again on a new day, and once the
+        // AI is allowed (a goal may be due its steps).
         .task(id: clock.today) {
-            await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: AIOffer.shared.usage?.features?.goals ?? true)
+            await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: model.plansSteps)
+        }
+        .onChange(of: model.plansSteps) { _, plans in
+            if plans { Task { await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: true) } }
         }
         .onDisappear { AIOffer.shared.reset() }
         .task(id: widgetSnapshot) {
@@ -141,6 +154,14 @@ struct MainView: View {
         .task(id: BadgeState(count: store.tasks(on: clock.today).count { !$0.done }, enabled: prefs.showBadge)) {
             AppBadge.set(prefs.showBadge ? store.tasks(on: clock.today).count { !$0.done } : 0)
         }
+    }
+
+    /// The first AI question is due: the server offers the AI, this account hasn't answered on this device, and nothing
+    /// else is open over the page (it waits for that to close).
+    private var firstQuestionDue: Bool {
+        AIOffer.shared.voice == true && AIConsent.shared.unanswered && router.askAI == nil
+            && !router.showSettings && !router.showUsage && !router.showSearch && !router.showSpeak && !router.focus
+            && !router.showDayPicker && !router.showAccount && !router.showDrawer
     }
 
     /// What the Today widget shows; rewritten (and the widget reloaded) when it changes.
