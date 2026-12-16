@@ -69,6 +69,10 @@ struct BarModel {
         case .goals:
             head = Head(title: "Goals", soft: activeGoals > 0 ? "\(activeGoals) active" : nil)
             nav = nil
+        case .agent:
+            // The agent's page is today's.
+            head = Head(title: "Agent", soft: Dates.long(today), softShort: Dates.medium(today))
+            nav = nil
         case .roadmap:
             head = Head(title: "Roadmap", soft: router.roadmapSpan)
             nav = Nav(prev: "Earlier", next: "Later", back: router.roadmapAway ? "Back to today" : nil)

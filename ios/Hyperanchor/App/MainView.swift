@@ -13,6 +13,7 @@ struct MainView: View {
     @Environment(Preferences.self) private var prefs
     @Environment(Toaster.self) private var toaster
     @Environment(AppModel.self) private var model
+    @Environment(AgentModel.self) private var agent
     @Environment(\.palette) private var palette
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -106,7 +107,7 @@ struct MainView: View {
             Button("Undo") { model.keyboard.undo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, router.askAI == nil, !router.showSettings, !router.showUsage, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak else { return }
+            guard store.undoCount > 0, router.askAI == nil, !router.showSettings, !router.showUsage, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak, !router.showAgentSettings else { return }
             askUndo = true
         }
         // The keyboard shortcut list now lives in Settings.
@@ -146,6 +147,15 @@ struct MainView: View {
         .onChange(of: model.plansSteps) { _, plans in
             if plans { Task { await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: true) } }
         }
+        // The agent lives with the app, not its page: where the server offers the AI, today's page comes at the start (and
+        // on a new day), so the first open of the day can start the morning from any page and the sidebar shows its mark.
+        .task(id: AgentStart(day: clock.today, offered: AIOffer.shared.voice == true)) {
+            if AIOffer.shared.voice == true { await agent.load() }
+        }
+        // Where the server has no AI there is no Agent page.
+        .onChange(of: AIOffer.shared.voice, initial: true) { _, voice in
+            if voice == false, router.tab == .agent { router.open(.tasks) }
+        }
         .onDisappear { AIOffer.shared.reset() }
         .task(id: widgetSnapshot) {
             widgetSnapshot.save()
@@ -161,7 +171,7 @@ struct MainView: View {
     private var firstQuestionDue: Bool {
         AIOffer.shared.voice == true && AIConsent.shared.unanswered && router.askAI == nil
             && !router.showSettings && !router.showUsage && !router.showSearch && !router.showSpeak && !router.focus
-            && !router.showDayPicker && !router.showAccount && !router.showDrawer
+            && !router.showDayPicker && !router.showAccount && !router.showDrawer && !router.showAgentSettings
     }
 
     /// What the Today widget shows; rewritten (and the widget reloaded) when it changes.
@@ -175,6 +185,11 @@ struct MainView: View {
             accent: [hex(palette.accent.light), hex(palette.accent.dark)],
             track: [hex(palette.accentTrack.light), hex(palette.accentTrack.dark)]
         )
+    }
+
+    private struct AgentStart: Hashable {
+        let day: DayKey
+        let offered: Bool
     }
 
     private struct BadgeState: Hashable {
@@ -257,6 +272,7 @@ struct PageContent: View {
         case .goals: GoalsScreen(user: user)
         case .roadmap: RoadmapScreen(user: user)
         case .analytics: AnalyticsScreen(user: user)
+        case .agent: AgentScreen(user: user)
         }
     }
 }

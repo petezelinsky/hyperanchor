@@ -2,7 +2,7 @@ import SwiftUI
 
 /// iPad: the sidebar on the left for the whole height (`Sidebar` in Sidebar.tsx). It can be hidden, with its button or
 /// `[`, and stays as it was left. The name on top; the pages (Tasks: the day, the week, the month; Goals; Roadmap;
-/// Analytics); under "Soon", Agent, whose card says what it will do; saving's status; and the account at the foot, which
+/// Analytics; Agent, where the server offers the AI, with its mark); saving's status; and the account at the foot, which
 /// opens the account panel.
 struct Sidebar: View {
     let user: AppUser
@@ -22,17 +22,9 @@ struct Sidebar: View {
             .hairline(.bottom)
 
             VStack(spacing: 2) {
-                ForEach(Router.Page.allCases) { page in
+                ForEach(Router.Page.shown) { page in
                     PageRow(page: page, current: router.page == page) { router.go(to: page, today: clock.today) }
                 }
-                Text("Soon")
-                    .font(.token(Tokens.Typography.caption, weight: .medium))
-                    .foregroundStyle(.ink3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 16)
-                    .padding(.bottom, 4)
-                AgentRow()
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 12)
@@ -56,7 +48,7 @@ struct Sidebar: View {
     }
 }
 
-/// A page in the sidebar: its icon and name, Soon when it isn't open yet, raised when it's the one on screen.
+/// A page in the sidebar: its icon and name (the Agent's mark at the end of its row), raised when it's the one on screen.
 struct PageRow: View {
     let page: Router.Page
     let current: Bool
@@ -72,6 +64,7 @@ struct PageRow: View {
                     .font(.token(Tokens.Typography.footnote, weight: current ? .semibold : .medium))
                     .foregroundStyle(.ink)
                 Spacer(minLength: 4)
+                if page == .agent { AgentNavBadge() }
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 36)
@@ -85,51 +78,9 @@ struct PageRow: View {
             .contentShape(TallerShape(by: 4))
         }
         .buttonStyle(RowPressStyle(radius: Tokens.Radius.sm, pressed: .line))
-        .accessibilityLabel(page.label)
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(current ? .isSelected : [])
         .accessibilityIdentifier("page.\(page.rawValue)")
-    }
-}
-
-/// Agent under "Soon": a quiet row that goes nowhere; the pointer resting on it, or a tap, shows its card beside it.
-private struct AgentRow: View {
-    @State private var card = false
-    @State private var hovering = false
-
-    var body: some View {
-        Button { card.toggle() } label: {
-            HStack(spacing: 10) {
-                PageGlyph(.agent, size: 17)
-                    .foregroundStyle(.ink3)
-                    .frame(width: 18)
-                Text("Agent")
-                    .font(.token(Tokens.Typography.footnote, weight: .medium))
-                    .foregroundStyle(.ink3)
-                Spacer(minLength: 4)
-            }
-            .padding(.horizontal, 10)
-            .frame(minHeight: 36)
-            .background {
-                if hovering || card {
-                    RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).fill(.line)
-                }
-            }
-            .contentShape(TallerShape(by: 4))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0; if $0 { card = true } }
-        .popover(isPresented: $card, attachmentAnchor: .rect(.bounds), arrowEdge: .leading) {
-            AgentSoonCard()
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 6)
-                .frame(width: 292)
-                .presentationCompactAdaptation(.popover)
-                .presentationBackground(.elevated)
-        }
-        .accessibilityLabel("Agent, soon")
-        .accessibilityHint("Shows what it will do")
-        .accessibilityIdentifier("page.agent")
     }
 }
 
@@ -359,6 +310,13 @@ struct DayPicker: View {
         .accessibilityValue(busy ? "Tasks left" : "")
         .accessibilityAddTraits(picked ? .isSelected : [])
         .accessibilityIdentifier("day.\(day.description)")
+    }
+}
+
+extension Router.Page {
+    /// The pages the sidebar and the side panel list: Agent only where the server offers the AI (as the web lists it).
+    @MainActor static var shown: [Router.Page] {
+        allCases.filter { $0 != .agent || AIOffer.shared.voice == true }
     }
 }
 

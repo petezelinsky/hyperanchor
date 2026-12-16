@@ -342,6 +342,8 @@ struct BarActions: View {
         if router.tab.isPlanner {
             if count { BarCount() }
             if focus { FocusButton(wide: wide) }
+        } else if router.tab == .agent {
+            AgentBarActions(wide: wide)
         }
     }
 }

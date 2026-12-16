@@ -107,8 +107,8 @@ struct DrawerLayer: View {
     }
 }
 
-/// What the side panel holds: the name; the pages, the one on screen raised; Search; what's coming (Agent, with a card
-/// that says what it will do); and at the foot Usage with what's left of today's AI tokens (where the server offers the
+/// What the side panel holds: the name; the pages, the one on screen raised (Agent, where the server offers the AI, with
+/// its mark); Search; and at the foot Usage with what's left of today's AI tokens (where the server offers the
 /// AI) and who is signed in — a tap there opens Settings.
 struct PhoneDrawer: View {
     let user: AppUser
@@ -117,7 +117,6 @@ struct PhoneDrawer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var agentCard = false
     private let offer = AIOffer.shared
 
     var body: some View {
@@ -129,8 +128,8 @@ struct PhoneDrawer: View {
             // The pages and Search scroll only where they don't fit (a small phone at the largest text sizes).
             ScrollView {
                 VStack(spacing: 2) {
-                    ForEach(Router.Page.allCases) { page in
-                        DrawerRow(title: page.label, current: router.page == page) {
+                    ForEach(Router.Page.shown) { page in
+                        DrawerRow(title: page.label, current: router.page == page, agent: page == .agent) {
                             router.closeDrawer()
                             router.go(to: page, today: clock.today)
                         } icon: {
@@ -146,31 +145,6 @@ struct PhoneDrawer: View {
                     }
                     .accessibilityIdentifier("menu.search")
 
-                    Text("Soon")
-                        .font(.token(Tokens.Typography.caption, weight: .medium))
-                        .foregroundStyle(.ink3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .padding(.top, 18)
-                        .padding(.bottom, 4)
-                    DrawerRow(title: "Agent", quiet: true, expanded: agentCard) {
-                        withAnimation(Motion.choose(.snappy(duration: 0.26), reduceMotion: reduceMotion)) { agentCard.toggle() }
-                    } icon: {
-                        PageGlyph(.agent, size: 20)
-                    }
-                    .accessibilityHint("Shows what it will do")
-                    .accessibilityIdentifier("page.agent")
-                    if agentCard {
-                        AgentSoonCard()
-                            .padding(.horizontal, 16)
-                            .padding(.top, 14)
-                            .padding(.bottom, 6)
-                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.surface))
-                            .elevation(Tokens.Shadow.lift, cornerRadius: 14)
-                            .padding(.horizontal, 2)
-                            .padding(.top, 4)
-                            .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
@@ -245,13 +219,13 @@ struct PhoneDrawer: View {
     }
 }
 
-/// A line of the side panel, sized for a thumb: its sign and name, raised when it's the page on screen; quiet (gray) for
-/// what isn't open yet.
+/// A line of the side panel, sized for a thumb: its sign and name, raised when it's the page on screen (the Agent's with
+/// its mark at the end).
 private struct DrawerRow<Icon: View>: View {
     let title: String
     var current = false
-    var quiet = false
-    var expanded: Bool? = nil
+    /// The Agent's row: its mark at the end.
+    var agent = false
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
 
@@ -259,18 +233,13 @@ private struct DrawerRow<Icon: View>: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 icon()
-                    .foregroundStyle(current ? .ink : quiet ? .ink3 : .ink2)
+                    .foregroundStyle(current ? .ink : .ink2)
                     .frame(width: 24)
                 Text(title)
                     .font(.token(Tokens.Typography.callout, weight: current ? .semibold : .medium))
-                    .foregroundStyle(quiet ? .ink3 : .ink)
+                    .foregroundStyle(.ink)
                 Spacer(minLength: 4)
-                if let expanded {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.ink3)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
-                }
+                if agent { AgentNavBadge() }
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 48)
@@ -284,14 +253,14 @@ private struct DrawerRow<Icon: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle(radius: Tokens.Radius.lg, pressed: .line))
-        .accessibilityLabel(quiet ? "\(title), soon" : title)
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 }
 
 extension Router {
     /// Something is open over the page (a sheet, Focus, Speak): the side panel stays out of the way.
-    var covered: Bool { showSettings || showUsage || showSearch || showDayPicker || showSpeak || showAccount || focus }
+    var covered: Bool { showSettings || showUsage || showSearch || showDayPicker || showSpeak || showAccount || showAgentSettings || focus }
 
     func openDrawer() {
         // The keyboard steps aside for the panel.
