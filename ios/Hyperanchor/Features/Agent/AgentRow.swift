@@ -29,7 +29,7 @@ struct AgentRow: View {
 
     var body: some View {
         let short = item.map { $0.need > left } ?? false
-        let label = AgentWords.label(item, busy: busy, reading: reading, short: short)
+        let label = AgentWords.label(item, parts: task.parts, busy: busy, reading: reading, short: short)
         let made = item.map { $0.kind != .none } ?? false
         let can = made && !running && !reading
         let unfolded = can && open
@@ -75,7 +75,7 @@ struct AgentRow: View {
                     if let label { AgentLabelView(label: label) }
                 }
             }
-            if preview, let line = AgentWords.preview(item) {
+            if preview, let line = AgentWords.preview(item, parts: task.parts) {
                 Text(line)
                     .type(Tokens.Typography.footnote)
                     .foregroundStyle(.ink3)
@@ -217,6 +217,8 @@ private struct AgentMade: View {
     let onAnswer: (String) -> Void
 
     @Environment(AgentModel.self) private var agent
+    @Environment(TaskStore.self) private var store
+    @Environment(Toaster.self) private var toaster
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -235,8 +237,11 @@ private struct AgentMade: View {
 
     private var stamp: String {
         let body = (try? JSONEncoder().encode(item.body)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        return "\(item.kind.rawValue):\(item.undo):\(item.redo):\(body)"
+        return "\(item.kind.rawValue):\(item.undo):\(item.redo):\(split):\(body)"
     }
+
+    /// Split: the suggested parts became the task's own.
+    private var split: Bool { item.kind == .parts && task.parts?.isEmpty == false }
 
     /// Busy: the agent works on it, here or elsewhere.
     private var off: Bool { busy != nil || item.working }
@@ -273,7 +278,7 @@ private struct AgentMade: View {
         switch item.kind {
         case .ask: question
         case .letter, .web: written
-        case .parts: parts
+        case .parts: if split { ownParts } else { parts }
         case .questions: questions
         case .none: EmptyView()
         }
@@ -427,12 +432,53 @@ private struct AgentMade: View {
             .accessibilityLabel("Parts the agent suggests for “\(task.title)”")
             if changing {
                 changeLine
-            } else if hasMore {
-                foot { more }
             } else {
-                Color.clear.frame(height: 10)
+                foot {
+                    Button("Split") { splitTask() }
+                        .buttonStyle(AgentButtonStyle(kind: .primary))
+                        .disabled(off)
+                        .accessibilityIdentifier("agent.split")
+                    more
+                }
             }
         }
+    }
+
+    // MARK: Parts, the task's own
+
+    /// Split: the task's own parts, to tick off as in Tasks (the last one ticks the task).
+    private var ownParts: some View {
+        VStack(spacing: 0) {
+            ForEach(task.parts ?? []) { p in
+                Button { flip(p) } label: {
+                    HStack(spacing: 0) {
+                        CheckCircle(checked: p.done, size: 16)
+                            .frame(width: 28, alignment: .leading)
+                        Text(p.title)
+                            .type(Tokens.Typography.body)
+                            .foregroundStyle(p.done ? .ink3 : .ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 8)
+                            .padding(.trailing, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        SizeTag(size: p.size, done: p.done)
+                    }
+                    .frame(minHeight: 44)
+                    .padding(.leading, 38)
+                    .padding(.trailing, narrow ? 10 : 40)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle(radius: 7, pressed: .surface2))
+                .sensoryFeedback(.selection, trigger: p.done)
+                .accessibilityLabel(p.done ? "Mark “\(p.title)” as open" : "Mark “\(p.title)” as done")
+                .accessibilityAddTraits(p.done ? .isSelected : [])
+                .accessibilityIdentifier("agent.part")
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.bottom, 10)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Parts of “\(task.title)”")
     }
 
     // MARK: Things to ask on a call
@@ -506,8 +552,7 @@ private struct AgentMade: View {
         .padding(.bottom, 4)
     }
 
-    private var canChange: Bool { !short && !off && item.kind.changeable(inParts: false) }
-    private var hasMore: Bool { canChange || item.undo > 0 || item.redo > 0 }
+    private var canChange: Bool { !short && !off && item.kind.changeable(inParts: split) }
 
     @ViewBuilder
     private var more: some View {
@@ -519,13 +564,13 @@ private struct AgentMade: View {
             .buttonStyle(AgentButtonStyle(kind: .plain))
             .accessibilityIdentifier("agent.change")
         }
-        if item.undo > 0 {
+        if item.undo > 0 && !split {
             Button("Undo") { step(.undo) }
                 .buttonStyle(AgentButtonStyle(kind: .plain))
                 .disabled(off)
                 .accessibilityIdentifier("agent.undo")
         }
-        if item.redo > 0 {
+        if item.redo > 0 && !split {
             Button("Redo") { step(.redo) }
                 .buttonStyle(AgentButtonStyle(kind: .plain))
                 .disabled(off)
@@ -581,7 +626,7 @@ private struct AgentMade: View {
         guard item.kind == .letter || item.kind == .web, let t = editedText else { return }
         var kept = item
         kept.body.text = t
-        known = "\(kept.kind.rawValue):\(kept.undo):\(kept.redo):" + ((try? JSONEncoder().encode(kept.body)).map { String(decoding: $0, as: UTF8.self) } ?? "")
+        known = "\(kept.kind.rawValue):\(kept.undo):\(kept.redo):\(split):" + ((try? JSONEncoder().encode(kept.body)).map { String(decoding: $0, as: UTF8.self) } ?? "")
         Task { await agent.edit(item.taskId, AgentEdit(text: t)) }
     }
 
@@ -613,12 +658,34 @@ private struct AgentMade: View {
                     return
                 case .item(let got):
                     cancel()
-                    agent.tell(AgentWords.said(title: task.title, item: got, left: .max))
+                    agent.tell(AgentWords.said(title: task.title, parts: task.parts, item: got, left: .max))
                 case .same:
                     cancel()
                 }
             }
         }
+    }
+
+    /// The suggestions become the task's own parts, each still to do: "Split into 4 parts", with Undo ("Split undone").
+    private func splitTask() {
+        let next = (item.body.parts ?? []).map { TaskPart(id: Parts.newID(), title: $0.title, size: $0.taskSize, done: false) }
+        guard !next.isEmpty else { return }
+        let outcome = withAnimation(TaskActions.motion(Motion.settle)) {
+            store.changeParts(task.id, to: next, undone: "Split undone", toast: next.count == 1 ? "Split into 1 part" : "Split into \(next.count) parts")
+        }
+        guard let notice = outcome.notice else { return }
+        if let step = notice.undo {
+            toaster.show(notice.message, action: "Undo") { [store] in
+                withAnimation(TaskActions.motion(Motion.settle)) { _ = store.undo(step) }
+            }
+        } else {
+            toaster.show(notice.message)
+        }
+    }
+
+    /// One of the task's own parts ticked, or opened again (⌘Z or a shake takes it back, as in Tasks).
+    private func flip(_ part: TaskPart) {
+        withAnimation(TaskActions.motion(Motion.settle)) { _ = store.togglePart(task.id, part: part.id) }
     }
 
     private func step(_ s: AgentEdit.Step) {
