@@ -1,7 +1,7 @@
 import XCTest
 
 /// Not a check of behavior: walks through the task pages of the redesign — the cards and their size tags, the sizes, the
-/// menu, the steps from goals, a new task with Claude's guess, the order of the tasks, Week and Month — and attaches a
+/// menu, the steps from goals, a new task with Claude's guess, a big task in parts and Claude's offer to split one, Week and Month — and attaches a
 /// screenshot of each, in light and dark, for design review. Skipped unless asked for:
 ///   TEST_RUNNER_TASKS_TOUR=1 xcodebuild test … -only-testing:HyperanchorUITests/TasksTour -resultBundlePath Tasks.xcresult
 ///   xcrun xcresulttool export attachments --path Tasks.xcresult --output-path Screenshots
@@ -21,8 +21,8 @@ final class TasksTour: XCTestCase {
     func testDayDark() { day("dark") }
     func testWritingLight() { writing("light") }
     func testWritingDark() { writing("dark") }
-    func testOrderLight() { order("light") }
-    func testOrderDark() { order("dark") }
+    func testPartsLight() { parts("light") }
+    func testPartsDark() { parts("dark") }
     func testWeekLight() { week("light") }
     func testWeekDark() { week("dark") }
     func testMonthLight() { month("light") }
@@ -88,17 +88,29 @@ final class TasksTour: XCTestCase {
         snap("New 5 next guess")
     }
 
-    // MARK: The order
+    // MARK: Parts
 
-    private func order(_ appearance: String) {
+    private func parts(_ appearance: String) {
         self.appearance = appearance
         launch()
-        // iPhone: in the bar, before the day's count; iPad: at the end of the "New task" line.
-        tap(app.buttons["day.order"].firstMatch)
-        snap("Order 1 menu")
-        tap(item("Name A–Z"))
-        snap("Order 2 by name")
-        // (A task dropped into the sorted list is left out: the simulator takes the tour's long press for the menu.)
+        // "Launch the new website" under way (its parts out, its box drawn a quarter round), and Claude's offer beside
+        // "Write the about page".
+        snap("Parts 1 day")
+        tap(app.buttons["task.Launch the new website"].firstMatch)
+        snap("Parts 2 picked")
+        // The offer opened: a tap on its chip, right after the task's words.
+        let about = app.buttons["task.Write the about page"].firstMatch
+        if about.waitForExistence(timeout: 3) {
+            about.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 205, dy: 25)).press(forDuration: 0.1)
+        }
+        snap("Parts 3 offer")
+        app.swipeUp()
+        tap(app.buttons["parts.split"].firstMatch)
+        snap("Parts 4 split")
+        tap(app.buttons["part.remove"].firstMatch)
+        snap("Parts 4 toast")
+        launch("-tab", "week")
+        snap("Parts 5 week")
     }
 
     // MARK: Week

@@ -265,12 +265,16 @@ private struct BandRow: View {
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The parts are out under the task's words (in the week they wait to be unfolded).
+    @State private var unfolded = false
 
     var body: some View {
         let selected = work.router.selectedTask == task.id
         let editing = work.state.editing == task.id
         let tomorrow = work.today.adding(days: 1)
         let goal = goals.goal(task.goalId)
+        let partsOut = PartsFold.shows(task, unfolded: unfolded, writing: work.router.writingPart == task.id, card: true)
+        VStack(spacing: 0) {
         HStack(alignment: .top, spacing: 0) {
             TaskCheckbox(task: task, size: 18) { work.toggle(task) }
                 .padding(-13)
@@ -287,7 +291,8 @@ private struct BandRow: View {
                         .accessibilityIdentifier("task.title.field")
                 } else {
                     TaskLine(title: task.title, goal: goal?.title, done: task.done, whole: selected, goalBelow: work.phone,
-                             openGoal: goal.map { goal in { work.router.openGoal(goal.id) } })
+                             openGoal: goal.map { goal in { work.router.openGoal(goal.id) } },
+                             chip: task.parts == nil ? nil : PartsChip(task: task, open: unfolded, card: true, toggle: fold))
                         .animation(Motion.out(Tokens.Motion.base), value: task.done)
                         .accessibilityElement(children: .combine)
                         .accessibilityValue(task.done ? "Done" : "Open")
@@ -329,6 +334,14 @@ private struct BandRow: View {
                 }
             }
         }
+            if partsOut {
+                PartsList(task: task, selected: selected, card: true, inset: 30, work: work.parts)
+                    .padding(.top, 8)
+                    .padding(.bottom, -4)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion), value: partsOut)
         .padding(.leading, 12)
         .padding(.trailing, work.phone ? 6 : 2)
         .padding(.vertical, 14)
@@ -358,6 +371,10 @@ private struct BandRow: View {
         .accessibilityIdentifier("task.\(task.title)")
     }
 
+    private func fold() {
+        withAnimation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion)) { unfolded.toggle() }
+    }
+
     /// Swiping right finishes the task on the accent; it turns light in dark mode, where the white label would vanish,
     /// so the tile stays dark there.
     private var doneTint: Color {
@@ -374,6 +391,7 @@ private struct BandRow: View {
         PlannerTaskMenu(task: task, today: work.today,
                         toggle: { work.toggle(task) },
                         edit: { work.startEditing(task) },
+                        writePart: { work.writePart(task) },
                         setSize: { work.setSize(task, $0) },
                         move: { work.move(task, to: $0) },
                         goals: goals.goals,

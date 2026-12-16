@@ -163,7 +163,7 @@ struct FocusView: View {
     /// What focus works through: the day's open tasks in the list's order, those put off last. A task just ticked stays
     /// on top while its tick plays.
     private func queue(_ all: [TaskItem]) -> [TaskItem] {
-        let open = TaskSorting.sorted(all.filter { !$0.done || $0.id == finishing }, by: prefs.sort)
+        let open = TaskSorting.inOrder(all.filter { !$0.done || $0.id == finishing })
         let deferred = later.compactMap { id in open.first { $0.id == id } }
         return open.filter { !later.contains($0.id) } + deferred
     }

@@ -235,9 +235,12 @@ private struct LaneCard: View {
 
     @Environment(GoalStore.self) private var goals
     @State private var hovering = false
+    /// The parts are out under the card's words (on a card they wait to be unfolded).
+    @State private var unfolded = false
 
     var body: some View {
         let selected = work.router.selectedTask == task.id
+        let partsOut = PartsFold.shows(task, unfolded: unfolded, writing: work.router.writingPart == task.id, card: true)
         let editing = work.state.editing == task.id
         let compact = task.done && !selected && !editing
         let showsMenu = (selected || hovering) && !editing
@@ -273,11 +276,16 @@ private struct LaneCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, selected && !editing ? 24 : 0)
                 // Under the title, where there's something to say: the goal, the size (the web's card).
-                if !compact && !editing && (task.size != nil || goals.goal(task.goalId) != nil) {
+                if !compact && !editing && (task.size != nil || goals.goal(task.goalId) != nil || task.parts != nil) {
                     foot(selected: selected)
+                }
+                if partsOut, !compact {
+                    PartsList(task: task, selected: selected, card: true, inset: 0, work: work.parts)
+                        .transition(.opacity)
                 }
             }
         }
+        .animation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: work.reduceMotion), value: partsOut)
         .padding(.leading, 6)
         .padding(.trailing, 8)
         .padding(.top, compact ? 6 : 7)
@@ -310,6 +318,12 @@ private struct LaneCard: View {
     /// nobody has sized shows its tag once picked).
     private func foot(selected: Bool) -> some View {
         HStack(spacing: 6) {
+            if task.parts != nil {
+                PartsChip(task: task, open: unfolded, card: true) {
+                    withAnimation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: work.reduceMotion)) { unfolded.toggle() }
+                }
+                .padding(.leading, -4)
+            }
             if let goal = goals.goal(task.goalId) {
                 Text(goal.title)
                     .font(.token(Tokens.Typography.caption))
@@ -369,6 +383,7 @@ private struct LaneCard: View {
         PlannerTaskMenu(task: task, today: work.today,
                         toggle: { work.toggle(task) },
                         edit: { work.startEditing(task) },
+                        writePart: { work.writePart(task) },
                         setSize: { work.setSize(task, $0) },
                         move: { work.move(task, to: $0) },
                         goals: goals.goals,

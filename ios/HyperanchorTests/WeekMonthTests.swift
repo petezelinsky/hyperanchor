@@ -19,7 +19,7 @@ final class WeekMonthTests: XCTestCase {
         let c = store.create(title: "C", date: monday)
         store.create(title: "D", date: wednesday)
 
-        let week = WeekDay.week(from: monday, store: store, sort: .manual, settling: [])
+        let week = WeekDay.week(from: monday, store: store, settling: [])
         XCTAssertEqual(week.count, 7)
         XCTAssertEqual(week[0].open.map(\.id), [a.id, c.id])
         XCTAssertEqual(week[0].done.map(\.id), [b.id])
@@ -30,10 +30,10 @@ final class WeekMonthTests: XCTestCase {
 
         // Just ticked: it stays among the open tasks (counted as done) until its tick has played.
         store.toggle(a.id)
-        let settling = WeekDay.week(from: monday, store: store, sort: .manual, settling: [a.id])
+        let settling = WeekDay.week(from: monday, store: store, settling: [a.id])
         XCTAssertEqual(settling[0].open.map(\.id), [a.id, c.id])
         XCTAssertEqual(settling[0].finished, 2)
-        let settled = WeekDay.week(from: monday, store: store, sort: .manual, settling: [])
+        let settled = WeekDay.week(from: monday, store: store, settling: [])
         XCTAssertEqual(settled[0].open.map(\.id), [c.id])
         XCTAssertEqual(Set(settled[0].done.map(\.id)), [a.id, b.id])
     }

@@ -3,19 +3,22 @@ import SwiftUI
 /// The checkbox: a square with soft corners, as on the web (ui.tsx `Checkbox`): an outlined box when open, filled with
 /// the accent (black and white by default) with the tick when done. Completing a task: the box pops, the tick draws
 /// itself and a ripple goes out — only for a change made just now, never for tasks that were already done.
-/// Reduce Motion: a plain fade.
+/// Reduce Motion: a plain fade. A task in parts draws how far along it is round the open box, from the top.
 struct CheckCircle: View {
     let checked: Bool
     var size: CGFloat = 20
+    /// A task in parts: how far along it is (0 to 1), a line drawn round the box from the top centre.
+    var progress: Double?
 
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var celebrations = 0
     @State private var drawn: CGFloat
 
-    init(checked: Bool, size: CGFloat = 20) {
+    init(checked: Bool, size: CGFloat = 20, progress: Double? = nil) {
         self.checked = checked
         self.size = size
+        self.progress = progress
         _drawn = State(initialValue: checked ? 1 : 0)
     }
 
@@ -29,6 +32,13 @@ struct CheckCircle: View {
                 .fill(.surface)
                 .strokeBorder(.checkRing, lineWidth: 1.5)
                 .opacity(checked ? 0 : 1)
+            if let progress {
+                BoxRing(radius: radius)
+                    .trim(from: 0, to: max(0, min(1, progress)))
+                    .stroke(palette.accent, lineWidth: 1.5)
+                    .opacity(checked ? 0 : 1)
+                    .animation(Motion.out(Tokens.Motion.data), value: progress)
+            }
             box
                 .fill(palette.accent)
                 .scaleEffect(checked ? 1 : 0.7)
@@ -83,6 +93,28 @@ struct CheckCircle: View {
     }
 }
 
+/// The middle of a box's 1.5-point edge, from the top centre round to the right (`ringPath` on the web).
+struct BoxRing: Shape {
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let a = rect.minX + 0.75, b = rect.maxX - 0.75, top = rect.minY + 0.75, bottom = rect.maxY - 0.75
+        let r = max(0, radius - 0.75)
+        var p = Path()
+        p.move(to: CGPoint(x: rect.midX, y: top))
+        p.addLine(to: CGPoint(x: b - r, y: top))
+        p.addArc(center: CGPoint(x: b - r, y: top + r), radius: r, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
+        p.addLine(to: CGPoint(x: b, y: bottom - r))
+        p.addArc(center: CGPoint(x: b - r, y: bottom - r), radius: r, startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+        p.addLine(to: CGPoint(x: a + r, y: bottom))
+        p.addArc(center: CGPoint(x: a + r, y: bottom - r), radius: r, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
+        p.addLine(to: CGPoint(x: a, y: top + r))
+        p.addArc(center: CGPoint(x: a + r, y: top + r), radius: r, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        p.closeSubpath()
+        return p
+    }
+}
+
 /// The tick, in a 12×12 box: M2.6 6.3 5 8.6 9.4 3.7 (as on the web).
 struct Checkmark: Shape {
     func path(in rect: CGRect) -> Path {
@@ -103,7 +135,7 @@ struct TaskCheckbox: View {
 
     var body: some View {
         Button(action: toggle) {
-            CheckCircle(checked: task.done, size: size)
+            CheckCircle(checked: task.done, size: size, progress: Parts.progress(task))
                 .frame(width: max(44, size + 16), height: max(44, size + 16))
                 .contentShape(Rectangle())
         }

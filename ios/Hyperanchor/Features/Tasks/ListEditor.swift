@@ -55,6 +55,17 @@ final class ListEditor {
         }
     }
 
+    /// A task about to tick itself (its last part done): it stays where it is a moment, as a ticked task does, then
+    /// travels down to what's done.
+    func hold(_ id: String) {
+        let reduce = UIAccessibility.isReduceMotionEnabled
+        settling.insert(id)
+        Task {
+            try? await Task.sleep(for: .seconds(reduce ? Tokens.Motion.reduced : Tokens.Motion.base))
+            withAnimation(Motion.choose(Motion.travel, reduceMotion: reduce)) { _ = settling.remove(id) }
+        }
+    }
+
     // MARK: Moving to another day
 
     /// Moves a task to another day: it stays in the list a moment longer, sliding 24 pt toward that day as it fades
@@ -134,7 +145,7 @@ final class ListEditor {
             let size = guesser.taken
             let added = withAnimation(TaskActions.motion(Motion.out(Tokens.Motion.base))) {
                 store.createAtTop(title: String(title.prefix(TaskItem.titleMax)), notes: String(notes.prefix(TaskItem.notesMax)),
-                                  date: day, after: lastAdded, size: size?.size, sizeBy: size?.by ?? .me)
+                                  date: day, after: lastAdded, size: size?.size, sizeBy: size?.by ?? .me, split: guesser.takenSplit)
             }
             lastAdded = added.id
         }
@@ -211,7 +222,6 @@ struct ListKeyboard: ViewModifier {
 
     @Environment(Router.self) private var router
     @Environment(AppModel.self) private var model
-    @Environment(Preferences.self) private var prefs
     /// The list itself takes keyboard focus whenever no text field has it, so arrows reach us before the
     /// system's focus navigation.
     @FocusState private var listFocused: Bool
@@ -264,9 +274,9 @@ struct ListKeyboard: ViewModifier {
             }
     }
 
-    /// ⌥↑ / ⌥↓: the picked task one place up or down its day (only in the person's own order, as on the web).
+    /// ⌥↑ / ⌥↓: the picked task one place up or down its day.
     private func nudge(_ id: String, _ direction: Int) {
-        guard prefs.sort.allowsReordering, let task = actions.store.task(id), !task.done else { return }
+        guard let task = actions.store.task(id), !task.done else { return }
         actions.nudge(task, by: direction)
     }
 

@@ -110,6 +110,12 @@ final class Router {
     var focusCompleteRequest: UUID?
     var focusCaptureRequest: UUID?
 
+    // Tasks: a big task's parts.
+    /// The task whose line for a new part is open (its menu's "Split into parts" or "Add a part"); nil: none is.
+    var writingPart: String?
+    /// A part's words are being written (a new one, or one edited): the bar at the bottom steps aside for the keyboard.
+    var typingPart = false
+
     init(today: DayKey, tab: Tab = .day) {
         self.tab = tab
         if tab.isPlanner { lastPlanner = tab }
@@ -119,6 +125,7 @@ final class Router {
 
     func reset(today: DayKey) {
         selectedTask = nil
+        writingPart = nil
         selected = today
         month = today.startOfMonth
         period = .week

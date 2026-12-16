@@ -36,12 +36,8 @@ struct DayNewTaskRow: View {
             .buttonStyle(PressableStyle())
             .accessibilityLabel("New task")
             .accessibilityIdentifier("newTask")
-            // Quiet controls of the list at the end of the line: the order of its tasks, then Speak — the web's chip with
-            // its word (the round button is the iPhone bar's).
-            HStack(spacing: 6) {
-                DaySortButton(named: true)
-                if speaks { SpeakButton(.full) }
-            }
+            // At the end of the line: Speak — the web's chip with its word (the round button is the iPhone bar's).
+            if speaks { SpeakButton(.full) }
         }
         .padding(.horizontal, wide ? 12 : 24)
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: TaskCard.gap / 2, trailing: 0))

@@ -127,11 +127,6 @@ final class Preferences {
         }
     }
 
-    /// How a day's tasks are ordered (Settings → Task order): the person's own order by default.
-    var sort: TaskSort {
-        didSet { defaults.set(try? JSONEncoder().encode(sort), forKey: "sort") }
-    }
-
     /// The focus timer's length in minutes (5…60, 25 by default), remembered once chosen.
     var focusMinutes: Int {
         didSet { defaults.set(focusMinutes, forKey: "focusMinutes") }
@@ -192,7 +187,6 @@ final class Preferences {
         completedExpanded = defaults.object(forKey: "completedExpanded") as? Bool ?? true
         showBadge = defaults.bool(forKey: "showBadge")
         weekStart = defaults.object(forKey: "weekStart") as? Int == 0 ? 0 : 1
-        sort = defaults.data(forKey: "sort").flatMap { try? JSONDecoder().decode(TaskSort.self, from: $0) } ?? .manual
         focusMinutes = min(60, max(5, defaults.object(forKey: "focusMinutes") as? Int ?? 25))
         sounds = defaults.object(forKey: "sounds") as? Bool ?? true
         sizeGuesses = defaults.object(forKey: "sizeGuesses") as? Bool ?? true

@@ -10,7 +10,7 @@ struct DayWindow: View {
     @Environment(Router.self) private var router
 
     var body: some View {
-        let tasks = TaskSorting.sorted(store.tasks(on: day), by: .manual)
+        let tasks = TaskSorting.inOrder(store.tasks(on: day))
         let done = tasks.count { $0.done }
         VStack(spacing: 0) {
             HStack(spacing: 8) {

@@ -21,6 +21,8 @@ struct DayScreen: View {
     @State private var earlierShown = DayEntry.firstEarlier
     /// "From your goals" folded (open unless the person folded it; remembered, as on the web).
     @State private var goalsFolded: Bool?
+    /// The goals whose step for today was added or waved away: they rest until tomorrow.
+    @State private var rested = RestedGoals()
     /// The week and the earlier days have been asked for (the welcome waits for both, so it never flashes).
     @State private var weekLoaded = false
     @State private var earlierLoaded = false
@@ -113,11 +115,11 @@ struct DayScreen: View {
         }
     }
 
-    /// A task's title or notes are being edited in place.
+    /// A task's title or notes are being edited in place (or a part's words written).
     private var editingInList: Bool {
         switch focus {
         case .title, .notes: true
-        default: false
+        default: router.typingPart
         }
     }
 
@@ -159,9 +161,9 @@ struct DayScreen: View {
             }
         case .step(let step):
             DayStepRow(step: step, goal: goals.goal(step.goalId), today: today) {
-                actions.takeStep(step, goals: goals)
+                actions.takeStep(step, goals: goals) { rest(step.goalId, $0) }
             } dismiss: {
-                actions.dismissStep(step, goals: goals)
+                actions.dismissStep(step, goals: goals) { rest(step.goalId, $0) }
             }
         case .stepsNote:
             DayStepsNote()
@@ -196,10 +198,10 @@ struct DayScreen: View {
             stored: stored,
             leaving: editor.leaving.values.map(\.task).filter { $0.date == day && !here.contains($0.id) },
             settling: settling,
-            sort: prefs.sort,
             newTaskRow: wide,
             composing: editor.composerDay == day,
-            steps: DayEntry.steps(goals.steps, of: goals.goals, on: day, today: today, offered: AIOffer.shared.offered),
+            steps: DayEntry.steps(goals.steps, of: goals.goals, on: day, today: today, offered: AIOffer.shared.offered,
+                                  rested: RestedGoals.goals(on: today, rested.day == today ? rested.goals : nil, defaults: foldsDefaults)),
             goalsOpen: !(goalsFolded ?? foldsDefaults.bool(forKey: Self.goalsFoldedKey)),
             carried: day == today
                 ? DayEntry.earlier(open: store.openBefore(today),
@@ -230,7 +232,8 @@ struct DayScreen: View {
     private func addAtEnd(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
         let last = store.openInOrder(on: day).last
         let added = withAnimation(TaskActions.motion(Motion.out())) {
-            store.create(title: title, date: day, position: TaskSorting.placeBetween(last, nil), size: size?.size, sizeBy: size?.by ?? .me)
+            store.create(title: title, date: day, position: TaskSorting.placeBetween(last, nil), size: size?.size, sizeBy: size?.by ?? .me,
+                         split: SizeGuesser.shared.takenSplit)
         }
         Task {
             try? await Task.sleep(for: .milliseconds(60))
@@ -271,19 +274,22 @@ struct DayScreen: View {
 
     private static let goalsFoldedKey = "fromGoalsFolded"
 
-    /// A drag within the day: the task takes the place it was dropped in among the day's open tasks. In a list sorted
-    /// for show, what's on screen becomes the day's own order and the order is the person's again (as on the web).
+    /// A goal rests until tomorrow once its step for today was added or waved away (and wakes again with Undo).
+    private func rest(_ goalId: String, _ on: Bool) {
+        var now = RestedGoals.goals(on: today, rested.day == today ? rested.goals : nil, defaults: foldsDefaults)
+        if on { now.insert(goalId) } else { now.remove(goalId) }
+        rested = RestedGoals(day: today, goals: now)
+        RestedGoals.save(rested, defaults: foldsDefaults)
+    }
+
+    /// A drag within the day: the task takes the place it was dropped in among the day's open tasks.
     private func drop(_ ids: [String], at index: Int, in entries: [DayEntry]) {
         guard let id = ids.first, let task = store.task(id), !task.done, task.date == day else { return }
         let at = entries.prefix(index).reduce(0) { n, entry in
             guard case .task(let t, _) = entry.kind, !t.done, t.id != id else { return n }
             return n + 1
         }
-        if prefs.sort.allowsReordering {
-            actions.place(task, on: day, at: at)
-        } else {
-            actions.dropIntoSorted(task, by: prefs.sort, at: at) { prefs.sort = .manual }
-        }
+        actions.place(task, on: day, at: at)
     }
 
     /// The welcome's examples, on today (for a touch screen: tap, swipe, focus).
@@ -389,7 +395,6 @@ extension DayEntry {
         var leaving: [TaskItem] = []
         /// Tasks just ticked: they stay with what's left while the tick plays.
         var settling: Set<String> = []
-        var sort: TaskSort = .manual
         /// "New task" at the top (iPad, as the web); iPhone writes new tasks in the bar at the bottom.
         var newTaskRow = true
         var composing = false
@@ -409,8 +414,7 @@ extension DayEntry {
         let day = input.day, today = input.today
         let past = day < today
         let isToday = day == today
-        let manual = input.sort.allowsReordering
-        let sorted = TaskSorting.sorted(input.stored + input.leaving, by: input.sort)
+        let sorted = TaskSorting.inOrder(input.stored + input.leaving)
         let open = sorted.filter { !$0.done || input.settling.contains($0.id) }
         let done = sorted.filter { $0.done && !input.settling.contains($0.id) }
         let leavingIDs = Set(input.leaving.map(\.id))
@@ -421,11 +425,11 @@ extension DayEntry {
 
         if input.newTaskRow { out.append(DayEntry(id: "new", kind: .newTask)) }
 
-        // My order: a task can go one place up or down among the open ones (not while its tick plays).
+        // A task can go one place up or down among the open ones (not while its tick plays).
         let reorderable = open.filter { !$0.done && !leavingIDs.contains($0.id) }
         for task in open {
             var order: Order?
-            if manual, let at = reorderable.firstIndex(where: { $0.id == task.id }) {
+            if let at = reorderable.firstIndex(where: { $0.id == task.id }) {
                 order = Order(up: at > 0, down: at < reorderable.count - 1)
             }
             out.append(DayEntry(id: task.id, kind: .task(task, order)))
@@ -474,10 +478,31 @@ extension DayEntry {
     /// What the goals suggest for `day` (`suggested` and `offered` on the web): the steps of the open goals with "Plan
     /// with AI" on, where the server offers the AI — today all of this week's still on offer (those meant for days gone
     /// by too), another day its own.
-    static func steps(_ steps: [GoalStep], of goals: [Goal], on day: DayKey, today: DayKey, offered: Bool) -> [GoalStep] {
-        guard offered else { return [] }
+    /// One step for a goal, never the whole week at once (`stepsToOffer` on the web): today the goal's step for today;
+    /// with none, the latest from the days gone by that wasn't taken (it's today's now); with none of those either, the
+    /// nearest one ahead. A goal whose step was added or waved away today rests until tomorrow (`rested`). A day ahead
+    /// offers its own steps; a day gone by, none. Only the open goals with "Plan with AI" on.
+    static func steps(_ steps: [GoalStep], of goals: [Goal], on day: DayKey, today: DayKey, offered: Bool,
+                      rested: Set<String> = []) -> [GoalStep] {
+        guard offered, day >= today else { return [] }
         let planned = Set(goals.filter { $0.ai && !$0.reached }.map(\.id))
-        return steps.filter { planned.contains($0.goalId) && (day == today || $0.day == day) }
+        var pick: [String: GoalStep] = [:]
+        // Stable by day, as the web's sort keeps the order it was given within a day.
+        let byDay = steps.enumerated().sorted { $0.element.day != $1.element.day ? $0.element.day < $1.element.day : $0.offset < $1.offset }.map(\.element)
+        for s in byDay where planned.contains(s.goalId) {
+            let had = pick[s.goalId]
+            if day > today {
+                if s.day == day, had == nil { pick[s.goalId] = s }
+            } else if rested.contains(s.goalId) {
+                continue
+            } else if s.day <= today {
+                // The days go in order: each later step of the days gone by replaces the one before, and today's those.
+                if had == nil || had!.day < today { pick[s.goalId] = s }
+            } else if had == nil {
+                pick[s.goalId] = s
+            }
+        }
+        return byDay.filter { pick[$0.goalId]?.id == $0.id }
     }
 
     /// When a step is meant for and how long it takes: "30 min" (today, or a day gone by, which is today's now),

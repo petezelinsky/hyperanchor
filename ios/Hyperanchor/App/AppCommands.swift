@@ -117,7 +117,7 @@ struct KeyboardActions {
     var hasSidebar: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     var canUndo: Bool { TypingWatch.shared.active || (onPage && (model.store?.undoCount ?? 0) > 0) }
     var canNudge: Bool {
-        onPage && (router.tab == .day || router.tab == .week) && router.selectedTask != nil && model.prefs.sort == .manual
+        onPage && (router.tab == .day || router.tab == .week) && router.selectedTask != nil
     }
 
     func show(_ tab: Router.Tab) {

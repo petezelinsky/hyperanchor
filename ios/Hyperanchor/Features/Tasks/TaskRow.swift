@@ -32,6 +32,8 @@ struct EditableTaskRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Grows the row's measures with the text (Dynamic Type), from the web's 50-point rows (48 on iPad).
     @TextScale(relativeTo: .callout) private var scale: CGFloat
+    /// A big task's parts (or Claude's offer) are out under its words.
+    @State private var unfolded: Bool
 
     init(task: TaskItem, editor: ListEditor, focus: FocusState<TaskField?>.Binding, actions: TaskActions,
          order: (up: Bool, down: Bool)? = nil) {
@@ -40,6 +42,7 @@ struct EditableTaskRow: View {
         self.focus = focus
         self.actions = actions
         self.order = order
+        _unfolded = State(initialValue: PartsFold.starts(task, card: false))
     }
 
     var body: some View {
@@ -49,6 +52,8 @@ struct EditableTaskRow: View {
         let leaving = editor.leaving[task.id]
         // The box, the tag and "…" center on the first line of the title.
         let firstLine = (wide ? 48 : 50) * scale
+        let partsOut = PartsFold.shows(task, unfolded: unfolded, writing: router.writingPart == task.id, card: false)
+        VStack(spacing: 0) {
         HStack(alignment: .top, spacing: 0) {
             TaskCheckbox(task: task, size: 18, toggle: toggle)
                 // A 30-point column, the box at its start; the 44-point target reaches past it.
@@ -69,6 +74,13 @@ struct EditableTaskRow: View {
                 more.frame(height: firstLine)
             }
         }
+            if partsOut {
+                PartsList(task: task, selected: picked, inset: 36, work: parts)
+                    .padding(.top, -6)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion), value: partsOut)
         .padding(.leading, 12)
         .padding(.trailing, wide ? 0 : 6)
         .frame(minHeight: firstLine)
@@ -140,7 +152,8 @@ struct EditableTaskRow: View {
             // A button rather than a tap gesture: it answers at once in a row that can also be dragged.
             Button(action: tap) {
                 TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
-                         goalBelow: !wide, openGoal: goal.map { goal in { router.openGoal(goal.id) } })
+                         goalBelow: !wide, openGoal: goal.map { goal in { router.openGoal(goal.id) } },
+                         chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil)
                     .padding(.vertical, padding)
                     .padding(.trailing, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -154,6 +167,15 @@ struct EditableTaskRow: View {
             .accessibilityActions { voiceOverActions }
             .accessibilityIdentifier("task.\(task.title)")
         }
+    }
+
+    /// What the task's parts can do here: a task its last part ticks stays a moment, as a ticked one does.
+    private var parts: PartsWork {
+        PartsWork(store: actions.store, toaster: actions.toaster) { [editor] in editor.hold($0) }
+    }
+
+    private func fold() {
+        withAnimation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion)) { unfolded.toggle() }
     }
 
     /// The goal the task is a step towards, if the app knows it.
@@ -204,7 +226,7 @@ struct EditableTaskRow: View {
     }
 
     private var menuItems: some View {
-        TaskMenuItems(task: task, actions: actions, toggle: toggle, edit: edit, order: order,
+        TaskMenuItems(task: task, actions: actions, toggle: toggle, edit: edit, writePart: writePart, order: order,
                       nudge: { actions.nudge(task, by: $0) },
                       move: { editor.leave(task, to: $0, actions: actions) },
                       goals: goals.goals, openGoal: { router.openGoal($0) })
@@ -215,6 +237,16 @@ struct EditableTaskRow: View {
     @ViewBuilder
     private var voiceOverActions: some View {
         Button("Edit", action: edit)
+        if PartsChip.shows(task, card: false) {
+            if let offer = Parts.offer(task), task.parts == nil {
+                Button(unfolded ? "Hide the parts" : "Split into \(offer.count)", action: fold)
+            } else {
+                Button(unfolded ? "Hide the parts" : "Show the parts", action: fold)
+            }
+        }
+        if !task.done, (task.parts?.count ?? 0) < Parts.most {
+            Button(task.parts == nil ? "Split into parts" : "Add a part", action: writePart)
+        }
         if let goal {
             Button("Open goal") { router.openGoal(goal.id) }
         }
@@ -236,6 +268,16 @@ struct EditableTaskRow: View {
     private func toggle() { editor.toggle(task, actions: actions, focus: focus) }
 
     private func edit() { editor.startEditing(task, field: .title(task.id), store: actions.store, focus: focus) }
+
+    /// "Split into parts" / "Add a part": the task is picked and the line for its next part opens inside it.
+    private func writePart() {
+        if focus.wrappedValue != nil { focus.wrappedValue = nil }
+        router.selectedTask = task.id
+        withAnimation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion)) {
+            unfolded = true
+            router.writingPart = task.id
+        }
+    }
 
     /// The first tap picks the task (and shows it whole); a tap on the picked task edits it.
     private func tap() {

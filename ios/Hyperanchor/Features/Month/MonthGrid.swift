@@ -79,7 +79,7 @@ struct MonthGrid: View {
     }
 
     private func cell(_ day: DayKey, column: Int, lines: Int, narrow: Bool, today: DayKey) -> some View {
-        let tasks = TaskSorting.sorted(store.tasks(on: day), by: .manual)
+        let tasks = TaskSorting.inOrder(store.tasks(on: day))
         // What's left first, then what's done.
         let ordered = tasks.filter { !$0.done } + tasks.filter(\.done)
         return MonthCell(day: day, month: month, tasks: ordered, fit: lines - 1, today: today,

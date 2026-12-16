@@ -180,7 +180,7 @@ struct DayStepsNote: View {
             Image(systemName: Icon.agent)
                 .font(.system(size: 10, weight: .regular))
                 .accessibilityHidden(true)
-            Text("Suggested for goals with “Plan with AI” on. Add what fits your day.")
+            Text("One step a day for each goal with “Plan with AI” on. Add what fits.")
         }
         .font(.token(Tokens.Typography.caption))
         .foregroundStyle(.ink3)
@@ -192,5 +192,27 @@ struct DayStepsNote: View {
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
+    }
+}
+
+/// The goals whose step for today was added or waved away: Day offers them nothing more until tomorrow
+/// (`readRested` / `saveRested` on the web). Kept for the day it was written on; another day starts afresh.
+struct RestedGoals: Equatable {
+    var day: DayKey?
+    var goals: Set<String> = []
+
+    private static let key = "restedGoals"
+
+    /// Today's resting goals: `known` when the screen has them, otherwise what was kept for today.
+    static func goals(on today: DayKey, _ known: Set<String>?, defaults: UserDefaults) -> Set<String> {
+        if let known { return known }
+        guard let saved = defaults.dictionary(forKey: key), saved["day"] as? String == today.description,
+              let goals = saved["goals"] as? [String] else { return [] }
+        return Set(goals)
+    }
+
+    static func save(_ rested: RestedGoals, defaults: UserDefaults) {
+        guard let day = rested.day else { return }
+        defaults.set(["day": day.description, "goals": Array(rested.goals).sorted()], forKey: key)
     }
 }

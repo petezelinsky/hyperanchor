@@ -89,15 +89,12 @@ final class DayEntriesTests: XCTestCase {
         XCTAssertEqual(other?.down, false)
     }
 
-    func testMoveUpAndDownFollowMyOrderOnly() {
+    func testMoveUpAndDownFollowTheDaysOrder() {
         let stored = [task("a", today, position: 1), task("b", today, position: 2), task("c", today, position: 3)]
         let rows = DayEntry.rows(.init(day: today, today: today, stored: stored))
         let orders = rows.compactMap { row -> DayEntry.Order? in if case .task(_, let o) = row.kind { o } else { nil } }
         XCTAssertEqual(orders.map(\.up), [false, true, true])
         XCTAssertEqual(orders.map(\.down), [true, true, false])
-        let byName = DayEntry.rows(.init(day: today, today: today, stored: stored, sort: .nameDescending))
-        XCTAssertEqual(ids(byName), ["new", "c", "b", "a"])
-        XCTAssertTrue(byName.allSatisfy { if case .task(_, let o) = $0.kind { o == nil } else { true } })
     }
 
     // MARK: From your goals
@@ -126,7 +123,7 @@ final class DayEntriesTests: XCTestCase {
         XCTAssertEqual(ids(rows), ["cleared", "fold.goals", "step.s1", "steps.note"])
     }
 
-    func testTodayOffersTheWeeksStepsAndAnotherDayItsOwn() {
+    func testTodayOffersOneStepAGoalAndAnotherDayItsOwn() {
         let planned = Goal(id: "g", title: "Half-marathon in April", ai: true)
         let manual = Goal(id: "m", title: "Portfolio site", ai: false)
         let reached = Goal(id: "r", title: "Read 12 books", ai: true, reachedAt: "2026-11-01T10:00:00.000Z")
@@ -134,10 +131,18 @@ final class DayEntriesTests: XCTestCase {
         let all = [step("past", goal: "g", today.adding(days: -1)), step("now", goal: "g", today), step("next", goal: "g", tomorrow),
                    step("mine", goal: "m", today), step("done", goal: "r", today), step("gone", goal: "x", today)]
         let goals = [planned, manual, reached]
-        // Today: every step of the open goals with "Plan with AI" on, a day gone by's too (it's today's now).
-        XCTAssertEqual(DayEntry.steps(all, of: goals, on: today, today: today, offered: true).map(\.id), ["past", "now", "next"])
-        // Another day: its own.
-        XCTAssertEqual(DayEntry.steps(all, of: goals, on: tomorrow, today: today, offered: true).map(\.id), ["next"])
+        // Today: one step for each open goal with "Plan with AI" on, today's own first.
+        XCTAssertEqual(DayEntry.steps(all, of: goals, on: today, today: today, offered: true).map(\.id), ["now"])
+        // With none for today, the latest from the days gone by (it's today's now); with none of those, the nearest ahead.
+        let older = [step("p2", goal: "g", today.adding(days: -2)), step("p1", goal: "g", today.adding(days: -1)), step("n", goal: "g", tomorrow)]
+        XCTAssertEqual(DayEntry.steps(older, of: goals, on: today, today: today, offered: true).map(\.id), ["p1"])
+        let ahead = [step("n2", goal: "g", today.adding(days: 2)), step("n1", goal: "g", tomorrow)]
+        XCTAssertEqual(DayEntry.steps(ahead, of: goals, on: today, today: today, offered: true).map(\.id), ["n1"])
+        // A goal whose step was added or waved away today rests until tomorrow.
+        XCTAssertEqual(DayEntry.steps(all, of: goals, on: today, today: today, offered: true, rested: ["g"]).map(\.id), [])
+        // Another day: its own; a day gone by, none.
+        XCTAssertEqual(DayEntry.steps(all, of: goals, on: tomorrow, today: today, offered: true, rested: ["g"]).map(\.id), ["next"])
+        XCTAssertEqual(DayEntry.steps(all, of: goals, on: today.adding(days: -1), today: today, offered: true).map(\.id), [])
         // Where the server doesn't offer the AI, nothing.
         XCTAssertEqual(DayEntry.steps(all, of: goals, on: today, today: today, offered: false).map(\.id), [])
     }
