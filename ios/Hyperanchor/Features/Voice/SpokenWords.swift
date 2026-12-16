@@ -43,7 +43,7 @@ struct SpokenWords: View {
                     }
             }
         }
-        .animation(reduceMotion ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.42), value: words.count)
+        .animation(reduceMotion ? nil : Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.42), value: words.count)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .frame(maxWidth: .infinity)
         .frame(height: shown, alignment: .bottom)

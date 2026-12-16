@@ -169,8 +169,8 @@ enum Landing {
     static func split(_ text: String, at: Int) -> (before: String, rest: String) {
         let units = text.utf16
         guard at > 0, let index = units.index(units.startIndex, offsetBy: at, limitedBy: units.endIndex),
-              let split = index.samePosition(in: text) else { return ("", text) }
-        return (String(text[..<split]), String(text[split...]))
+              let cut = index.samePosition(in: text) else { return ("", text) }
+        return (String(text[..<cut]), String(text[cut...]))
     }
 
     // MARK: Timing (ms in the web)

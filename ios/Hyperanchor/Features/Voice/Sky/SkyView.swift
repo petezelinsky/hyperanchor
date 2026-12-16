@@ -51,7 +51,7 @@ struct SkyView: View {
         }
         .onAppear { sky.visible = true }
         .onDisappear { sky.visible = false }
-        .onChange(of: props) { _, props in sky.set(props) }
+        .onChange(of: props) { _, new in sky.set(new) }
         .onChange(of: colorScheme) { sky.wake() }
         .onChange(of: reduceMotion) { sky.wake() }
         .onChange(of: scenePhase) { _, phase in

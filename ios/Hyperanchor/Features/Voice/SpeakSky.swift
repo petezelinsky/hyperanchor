@@ -549,12 +549,12 @@ struct SkyStage: View {
         case .rest: next = n > 0 ? Focus.review : Focus.newTask
         case .idle: next = retry ? Focus.retry : Focus.again
         }
-        guard let next, UIAccessibility.isVoiceOverRunning else { return }
+        guard let target = next, UIAccessibility.isVoiceOverRunning else { return }
         // (the buttons fade in after what they follow: Add once the tasks have landed)
         let wait = reduceMotion || before == .ask ? 0.15 : footDelay(step) + 0.15
         Task {
             try? await Task.sleep(for: .seconds(wait))
-            focus = next
+            focus = target
         }
     }
 }
