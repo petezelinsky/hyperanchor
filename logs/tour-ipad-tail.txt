@@ -1,0 +1,200 @@
+    t =   224.54s     Wait for app.hyperanchor to idle
+    t =   224.55s     Find the "Year" Button
+    t =   224.66s     Check for interrupting elements affecting "Year" Button
+    t =   225.10s         Wait for com.apple.springboard to idle
+    t =   225.19s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   225.19s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   225.20s     Synthesize event
+    t =   225.53s     Wait for app.hyperanchor to idle
+    t =   229.41s Added attachment named '13 Analytics, year (light)'
+    t =   229.41s Open app.hyperanchor
+    t =   229.41s     Launch app.hyperanchor
+    t =   229.41s         Terminate app.hyperanchor:12622
+    t =   232.05s         Setting up automation session
+    t =   235.90s         Wait for app.hyperanchor to idle
+    t =   242.79s Added attachment named '14 Goals (light)'
+    t =   242.79s Open app.hyperanchor
+    t =   242.79s     Launch app.hyperanchor
+    t =   242.79s         Terminate app.hyperanchor:13252
+    t =   245.09s         Setting up automation session
+    t =   248.86s         Wait for app.hyperanchor to idle
+    t =   255.14s Added attachment named '15 Roadmap (light)'
+    t =   255.15s Open app.hyperanchor
+    t =   255.15s     Launch app.hyperanchor
+    t =   255.15s         Terminate app.hyperanchor:13811
+    t =   256.84s         Setting up automation session
+    t =   261.20s         Wait for app.hyperanchor to idle
+    t =   268.57s Tap "account" Button
+    t =   268.57s     Wait for app.hyperanchor to idle
+    t =   268.58s     Find the "account" Button
+    t =   268.68s     Check for interrupting elements affecting "account" Button
+    t =   268.94s         Wait for com.apple.springboard to idle
+    t =   269.03s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   269.03s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   269.05s     Synthesize event
+    t =   269.46s     Wait for app.hyperanchor to idle
+    t =   271.40s Added attachment named '16 Account menu (light)'
+    t =   271.40s Tap "account.usage" Button
+    t =   271.40s     Wait for app.hyperanchor to idle
+    t =   271.41s     Find the "account.usage" Button
+    t =   271.66s     Check for interrupting elements affecting "account.usage" Button
+    t =   271.82s         Wait for com.apple.springboard to idle
+    t =   271.90s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   271.90s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   271.91s     Synthesize event
+    t =   272.24s     Wait for app.hyperanchor to idle
+    t =   275.20s Added attachment named '17 Usage (light)'
+    t =   275.20s Open app.hyperanchor
+    t =   275.20s     Launch app.hyperanchor
+    t =   275.20s         Terminate app.hyperanchor:14405
+    t =   278.20s         Setting up automation session
+    t =   282.09s         Wait for app.hyperanchor to idle
+    t =   289.78s Tap "account" Button
+    t =   289.79s     Wait for app.hyperanchor to idle
+    t =   289.83s     Find the "account" Button
+    t =   289.94s     Check for interrupting elements affecting "account" Button
+    t =   290.40s         Wait for com.apple.springboard to idle
+    t =   290.54s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   290.55s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   290.57s     Synthesize event
+    t =   291.05s     Wait for app.hyperanchor to idle
+    t =   291.43s Tap "settings" Button
+    t =   291.43s     Wait for app.hyperanchor to idle
+    t =   291.99s     Find the "settings" Button
+    t =   292.57s     Check for interrupting elements affecting "settings" Button
+    t =   292.80s         Wait for com.apple.springboard to idle
+    t =   292.91s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   292.92s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   292.93s     Synthesize event
+    t =   293.31s     Wait for app.hyperanchor to idle
+    t =   296.48s Added attachment named '18 Settings (light)'
+    t =   296.49s Swipe up Target Application 'app.hyperanchor'
+    t =   296.49s     Wait for app.hyperanchor to idle
+    t =   296.75s     Find the Target Application 'app.hyperanchor'
+    t =   297.86s     Check for interrupting elements affecting "Hyperanchor" Application
+    t =   298.43s         Wait for com.apple.springboard to idle
+    t =   298.55s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   298.55s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   298.57s     Synthesize event
+    t =   299.13s     Wait for app.hyperanchor to idle
+    t =   301.43s Added attachment named '19 Settings, scrolled (light)'
+    t =   301.44s Tap "settings.account" Button
+    t =   301.44s     Wait for app.hyperanchor to idle
+    t =   301.44s     Find the "settings.account" Button
+    t =   302.12s     Check for interrupting elements affecting "settings.account" Button
+    t =   302.38s         Wait for com.apple.springboard to idle
+    t =   302.47s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   302.47s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   302.48s     Synthesize event
+    t =   302.84s     Wait for app.hyperanchor to idle
+    t =   306.53s Added attachment named '20 Settings, account (light)'
+    t =   306.53s Tap Button (First Match)
+    t =   306.53s     Wait for app.hyperanchor to idle
+    t =   306.54s     Find the Button (First Match)
+    t =   306.87s     Check for interrupting elements affecting "BackButton" Button
+    t =   307.07s         Wait for com.apple.springboard to idle
+    t =   307.14s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   307.15s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   307.15s     Synthesize event
+    t =   307.54s     Wait for app.hyperanchor to idle
+    t =   309.45s Tap "settings.claude" Button
+    t =   309.45s     Wait for app.hyperanchor to idle
+    t =   309.46s     Find the "settings.claude" Button
+    t =   310.04s     Check for interrupting elements affecting "settings.claude" Button
+    t =   310.23s         Wait for com.apple.springboard to idle
+    t =   310.31s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   310.31s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   310.32s     Synthesize event
+    t =   310.64s     Wait for app.hyperanchor to idle
+    t =   314.05s Added attachment named '21 Settings, Claude (light)'
+    t =   314.06s Open app.hyperanchor
+    t =   314.06s     Launch app.hyperanchor
+    t =   314.06s         Terminate app.hyperanchor:15151
+    t =   316.68s         Setting up automation session
+    t =   319.98s         Wait for app.hyperanchor to idle
+    t =   327.90s Type 'k' key with modifiers '⌘' (0x10)
+    t =   327.90s     Wait for app.hyperanchor to idle
+    t =   327.91s     Find the Target Application 'app.hyperanchor'
+    t =   328.12s     Check for interrupting elements affecting "Hyperanchor" Application
+    t =   328.23s         Wait for com.apple.springboard to idle
+    t =   328.31s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   328.31s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   328.32s     Synthesize event
+    t =   328.66s     Wait for app.hyperanchor to idle
+    t =   329.01s Waiting 3.0s for "search.field" TextField to exist
+    t =   330.02s     Checking `Expect predicate `existsNoRetry == 1` for object "search.field" TextField`
+    t =   330.02s         Checking existence of `"search.field" TextField`
+    t =   330.16s         Capturing element debug description
+    t =   331.08s     Checking `Expect predicate `existsNoRetry == 1` for object "search.field" TextField`
+    t =   331.08s         Checking existence of `"search.field" TextField`
+    t =   331.20s         Capturing element debug description
+    t =   332.02s     Checking `Expect predicate `existsNoRetry == 1` for object "search.field" TextField`
+    t =   332.02s         Checking existence of `"search.field" TextField`
+    t =   332.13s         Capturing element debug description
+    t =   332.13s     Checking existence of `"search.field" TextField`
+    t =   332.24s Collecting debug information to assist test failure triage
+    t =   332.24s     Requesting snapshot of accessibility hierarchy for app with pid 16151
+    t =   334.86s Added attachment named '22 Search (light)'
+    t =   334.86s Open app.hyperanchor
+    t =   334.86s     Launch app.hyperanchor
+    t =   334.86s         Terminate app.hyperanchor:16151
+    t =   337.46s         Setting up automation session
+    t =   340.54s         Wait for app.hyperanchor to idle
+    t =   347.93s Type '?' key with modifiers '⇧' (0x02)
+    t =   347.93s     Wait for app.hyperanchor to idle
+    t =   347.94s     Find the Target Application 'app.hyperanchor'
+    t =   348.13s     Check for interrupting elements affecting "Hyperanchor" Application
+    t =   348.24s         Wait for com.apple.springboard to idle
+    t =   348.32s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   348.32s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   348.33s     Synthesize event
+    t =   348.67s     Wait for app.hyperanchor to idle
+    t =   353.68s Added attachment named '23 Keyboard shortcuts (light)'
+    t =   353.68s Open app.hyperanchor
+    t =   353.69s     Launch app.hyperanchor
+    t =   353.69s         Terminate app.hyperanchor:16764
+    t =   356.06s         Setting up automation session
+    t =   359.81s         Wait for app.hyperanchor to idle
+    t =   367.61s Tap "sidebar.hide" Button
+    t =   367.61s     Wait for app.hyperanchor to idle
+    t =   367.61s     Find the "sidebar.hide" Button
+    t =   367.69s     Check for interrupting elements affecting "sidebar.hide" Button
+    t =   367.90s         Wait for com.apple.springboard to idle
+    t =   367.98s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   367.98s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   367.99s     Synthesize event
+    t =   368.36s     Wait for app.hyperanchor to idle
+    t =   370.15s Added attachment named '24 Sidebar hidden (light)'
+    t =   370.16s Open app.hyperanchor
+    t =   370.16s     Launch app.hyperanchor
+    t =   370.16s         Terminate app.hyperanchor:17552
+    t =   373.27s         Setting up automation session
+    t =   376.61s         Wait for app.hyperanchor to idle
+    t =   384.83s Tap "focus" Button
+    t =   384.84s     Wait for app.hyperanchor to idle
+    t =   384.84s     Find the "focus" Button
+    t =   384.91s     Check for interrupting elements affecting "focus" Button
+    t =   385.17s         Wait for com.apple.springboard to idle
+    t =   385.27s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   385.28s Ignoring failure to get hierarchy for remote element in process 91940 (Error getting main window kAXErrorServerNotFound)
+    t =   385.29s     Synthesize event
+    t =   385.66s     Wait for app.hyperanchor to idle
+    t =   389.27s Added attachment named '25 Focus (light)'
+    t =   389.27s Tear Down
+Test Case '-[HyperanchorUITests.ScreenshotTour testLight]' passed (389.938 seconds).
+Test Suite 'ScreenshotTour' passed at 2026-12-16 13:47:33.923.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 814.331 (814.335) seconds
+Test Suite 'HyperanchorUITests.xctest' passed at 2026-12-16 13:47:33.924.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 814.331 (814.336) seconds
+Test Suite 'Selected tests' passed at 2026-12-16 13:47:33.925.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 814.331 (814.338) seconds
+2026-12-16 13:47:35.122 xcodebuild[87819:240103] [MT] IDETestOperationsObserverDebug: 847.120 elapsed -- Testing started completed.
+2026-12-16 13:47:35.122 xcodebuild[87819:240103] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-16 13:47:35.122 xcodebuild[87819:240103] [MT] IDETestOperationsObserverDebug: 847.120 sec, +847.120 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/_temp/ios-work/tour-ipad.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started

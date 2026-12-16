@@ -1,0 +1,4 @@
+ios/Hyperanchor/Features/Voice/Microphone.swift:1:1: warning: add '@preconcurrency' to treat 'Sendable'-related errors from module 'AVFAudio' as warnings
+ios/Hyperanchor/Features/Voice/Microphone.swift:125:16: warning: reference to captured var 'given' in concurrently-executing code
+ios/Hyperanchor/Features/Voice/Microphone.swift:129:13: warning: mutation of captured var 'given' in concurrently-executing code
+ios/Hyperanchor/Features/Voice/Microphone.swift:131:20: warning: capture of 'buffer' with non-Sendable type 'AVAudioPCMBuffer' in a '@Sendable' closure

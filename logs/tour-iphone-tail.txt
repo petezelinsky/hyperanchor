@@ -1,0 +1,89 @@
+Command line invocation:
+    /Applications/Xcode_26.3.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -derivedDataPath /Users/runner/work/_temp/ios-work/DerivedData -destination id=C7366DDF-BF1E-4F5E-B3C0-205B2EDB6509 "-only-testing:HyperanchorUITests/ScreenshotTour" -collect-test-diagnostics never -resultBundlePath /Users/runner/work/_temp/ios-work/tour-iphone.xcresult
+
+Writing result bundle at path:
+	/Users/runner/work/_temp/ios-work/tour-iphone.xcresult
+
+2026-12-16 13:28:44.439911+0000 HyperanchorUITests-Runner[81807:221554] [Default] Running tests...
+Test Suite 'Selected tests' started at 2026-12-16 13:29:54.299.
+Test Suite 'HyperanchorUITests.xctest' started at 2026-12-16 13:29:54.300.
+Test Suite 'ScreenshotTour' started at 2026-12-16 13:29:54.301.
+Test Case '-[HyperanchorUITests.ScreenshotTour testDark]' started.
+    t =     0.00s Start Test at 2026-12-16 13:29:54.303
+    t =     0.39s Set Up
+    t =     0.40s Open app.hyperanchor
+    t =     0.40s     Launch app.hyperanchor
+    t =    13.22s         Setting up automation session
+    t =    15.84s         Wait for app.hyperanchor to idle
+    t =    32.21s Added attachment named '01 Sign in (dark)'
+    t =    32.22s Open app.hyperanchor
+    t =    32.22s     Launch app.hyperanchor
+    t =    32.22s         Terminate app.hyperanchor:83142
+    t =    36.96s         Setting up automation session
+    t =    40.29s         Wait for app.hyperanchor to idle
+    t =    49.45s Added attachment named '02 Today (dark)'
+    t =    49.46s Tap "newTask" Button
+    t =    49.46s     Wait for app.hyperanchor to idle
+    t =    49.46s     Find the "newTask" Button
+    t =    50.99s         Find the "newTask" Button (retry 1)
+    t =    52.36s         Find the "newTask" Button (retry 2)
+    t =    53.12s Requesting snapshot of accessibility hierarchy for app with pid 84001
+ios/HyperanchorUITests/ScreenshotTour.swift:31: error: -[HyperanchorUITests.ScreenshotTour testDark] : Failed to tap "newTask" Button: No matches found for first query match sequence: `Descendants matching type Button` -> `Elements matching predicate '"newTask" IN identifiers'`, given input App element pid: 84001
+Possibly caused by runtime issues:
+Automation type mismatch: computed Button from legacy attributes vs PopUpButton from modern attribute. Input attributes and values: {
+    "XC_kAXXCAttributeAutomationType" = 14;
+    "XC_kAXXCAttributeElementBaseType" = UIResponder;
+    "XC_kAXXCAttributeElementType" = "SwiftUI.AccessibilityNode";
+    "XC_kAXXCAttributeTraits" = 1108101562369;
+}
+See test report attachments for more detail.
+    t =    55.25s Tear Down
+Test Case '-[HyperanchorUITests.ScreenshotTour testDark]' failed (56.113 seconds).
+Test Case '-[HyperanchorUITests.ScreenshotTour testLight]' started.
+    t =     0.00s Start Test at 2026-12-16 13:30:50.417
+    t =     0.02s Set Up
+    t =     0.03s Open app.hyperanchor
+    t =     0.03s     Launch app.hyperanchor
+    t =     0.03s         Terminate app.hyperanchor:84001
+    t =     2.76s         Setting up automation session
+    t =     5.96s         Wait for app.hyperanchor to idle
+    t =    16.07s Added attachment named '01 Sign in (light)'
+    t =    16.07s Open app.hyperanchor
+    t =    16.08s     Launch app.hyperanchor
+    t =    16.08s         Terminate app.hyperanchor:84707
+    t =    18.15s         Setting up automation session
+    t =    27.04s         Wait for app.hyperanchor to idle
+    t =    35.26s Added attachment named '02 Today (light)'
+    t =    35.26s Tap "newTask" Button
+    t =    35.26s     Wait for app.hyperanchor to idle
+    t =    35.27s     Find the "newTask" Button
+    t =    38.49s         Find the "newTask" Button (retry 1)
+    t =    40.73s         Find the "newTask" Button (retry 2)
+    t =    42.33s Requesting snapshot of accessibility hierarchy for app with pid 85361
+ios/HyperanchorUITests/ScreenshotTour.swift:31: error: -[HyperanchorUITests.ScreenshotTour testLight] : Failed to tap "newTask" Button: No matches found for first query match sequence: `Descendants matching type Button` -> `Elements matching predicate '"newTask" IN identifiers'`, given input App element pid: 85361
+Possibly caused by runtime issues:
+Automation type mismatch: computed Button from legacy attributes vs PopUpButton from modern attribute. Input attributes and values: {
+    "XC_kAXXCAttributeAutomationType" = 14;
+    "XC_kAXXCAttributeElementBaseType" = UIResponder;
+    "XC_kAXXCAttributeElementType" = "SwiftUI.AccessibilityNode";
+    "XC_kAXXCAttributeTraits" = 1108101562369;
+}
+See test report attachments for more detail.
+    t =    42.55s Tear Down
+Test Case '-[HyperanchorUITests.ScreenshotTour testLight]' failed (53.093 seconds).
+Test Suite 'ScreenshotTour' failed at 2026-12-16 13:31:43.509.
+	 Executed 2 tests, with 2 failures (0 unexpected) in 109.206 (109.209) seconds
+Test Suite 'HyperanchorUITests.xctest' failed at 2026-12-16 13:31:43.510.
+	 Executed 2 tests, with 2 failures (0 unexpected) in 109.206 (109.210) seconds
+Test Suite 'Selected tests' failed at 2026-12-16 13:31:43.511.
+	 Executed 2 tests, with 2 failures (0 unexpected) in 109.206 (109.212) seconds
+2026-12-16 13:31:44.980 xcodebuild[78786:213872] [MT] IDETestOperationsObserverDebug: 238.857 elapsed -- Testing started completed.
+2026-12-16 13:31:44.982 xcodebuild[78786:213872] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-16 13:31:44.982 xcodebuild[78786:213872] [MT] IDETestOperationsObserverDebug: 238.857 sec, +238.857 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/_temp/ios-work/tour-iphone.xcresult
+
+** TEST EXECUTE FAILED **
+
+Testing started

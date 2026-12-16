@@ -1,0 +1,200 @@
+    t =    12.18s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    12.22s     Synthesize event
+    t =    12.61s     Wait for app.hyperanchor to idle
+    t =    13.82s Waiting 5.0s for Any (First Match) to exist
+    t =    14.84s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    14.84s         Checking existence of `Any (First Match)`
+    t =    14.88s Checking existence of `"page.roadmap" Button`
+    t =    15.10s Tap "page.roadmap" Button
+    t =    15.10s     Wait for app.hyperanchor to idle
+    t =    15.10s     Find the "page.roadmap" Button
+    t =    15.45s     Check for interrupting elements affecting "page.roadmap" Button
+    t =    15.60s         Wait for com.apple.springboard to idle
+    t =    15.68s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    15.68s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    15.69s     Synthesize event
+    t =    16.01s     Wait for app.hyperanchor to idle
+    t =    16.10s Waiting 5.0s for Any (First Match) to exist
+    t =    17.11s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    17.11s         Checking existence of `Any (First Match)`
+    t =    17.18s Checking existence of `"page.tasks" Button`
+    t =    17.24s Tap "page.tasks" Button
+    t =    17.24s     Wait for app.hyperanchor to idle
+    t =    17.25s     Find the "page.tasks" Button
+    t =    17.44s     Check for interrupting elements affecting "page.tasks" Button
+    t =    17.52s         Wait for com.apple.springboard to idle
+    t =    17.61s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    17.61s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    17.62s     Synthesize event
+    t =    17.96s     Wait for app.hyperanchor to idle
+    t =    18.88s Waiting 5.0s for Any (First Match) to exist
+    t =    19.91s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    19.91s         Checking existence of `Any (First Match)`
+    t =    19.94s Tear Down
+Test Case '-[HyperanchorUITests.FlowTests testTasksComesBackToTheViewLeft]' passed (21.072 seconds).
+Test Case '-[HyperanchorUITests.FlowTests testUsageFromTheAccountMenu]' started.
+    t =     0.00s Start Test at 2026-12-16 13:21:32.103
+    t =     0.02s Set Up
+    t =     0.02s Open app.hyperanchor
+    t =     0.02s     Launch app.hyperanchor
+    t =     0.03s         Terminate app.hyperanchor:72892
+    t =     2.50s         Setting up automation session
+    t =     6.35s         Wait for app.hyperanchor to idle
+    t =    11.92s Tap "account" Button
+    t =    11.92s     Wait for app.hyperanchor to idle
+    t =    11.93s     Find the "account" Button
+    t =    12.06s     Check for interrupting elements affecting "account" Button
+    t =    12.41s         Wait for com.apple.springboard to idle
+    t =    12.50s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    12.50s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    12.52s     Synthesize event
+    t =    12.88s     Wait for app.hyperanchor to idle
+    t =    13.40s Waiting 5.0s for "account.usage" Button to exist
+    t =    14.43s     Checking `Expect predicate `existsNoRetry == 1` for object "account.usage" Button`
+    t =    14.43s         Checking existence of `"account.usage" Button`
+    t =    14.64s Tap "account.usage" Button
+    t =    14.64s     Wait for app.hyperanchor to idle
+    t =    14.67s     Find the "account.usage" Button
+    t =    14.92s     Check for interrupting elements affecting "account.usage" Button
+    t =    15.08s         Wait for com.apple.springboard to idle
+    t =    15.16s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    15.17s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    15.18s     Synthesize event
+    t =    15.49s     Wait for app.hyperanchor to idle
+    t =    15.59s Waiting 5.0s for "Usage" NavigationBar to exist
+    t =    16.63s     Checking `Expect predicate `existsNoRetry == 1` for object "Usage" NavigationBar`
+    t =    16.63s         Checking existence of `"Usage" NavigationBar`
+    t =    18.69s Waiting 5.0s for Any (First Match) to exist
+    t =    19.70s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    19.70s         Checking existence of `Any (First Match)`
+    t =    20.20s Waiting 5.0s for Any (First Match) to exist
+    t =    21.21s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    21.21s         Checking existence of `Any (First Match)`
+    t =    21.84s Tap "usage.close" Button
+    t =    21.84s     Wait for app.hyperanchor to idle
+    t =    21.85s     Find the "usage.close" Button
+    t =    22.54s     Check for interrupting elements affecting "usage.close" Button
+    t =    22.72s         Wait for com.apple.springboard to idle
+    t =    22.80s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    22.81s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    22.82s     Synthesize event
+    t =    23.18s     Wait for app.hyperanchor to idle
+    t =    24.31s Waiting 3.0s for "Usage" NavigationBar to not exist
+    t =    25.32s     Checking `Expect predicate `existsNoRetry == 0` for object "Usage" NavigationBar`
+    t =    25.32s         Checking existence of `"Usage" NavigationBar`
+    t =    25.45s Tear Down
+Test Case '-[HyperanchorUITests.FlowTests testUsageFromTheAccountMenu]' passed (26.118 seconds).
+Test Case '-[HyperanchorUITests.FlowTests testViewsArrowsAndTheWayBack]' started.
+    t =     0.00s Start Test at 2026-12-16 13:21:58.221
+    t =     0.02s Set Up
+    t =     0.02s Open app.hyperanchor
+    t =     0.02s     Launch app.hyperanchor
+    t =     0.02s         Terminate app.hyperanchor:73889
+    t =     1.84s         Setting up automation session
+    t =     5.49s         Wait for app.hyperanchor to idle
+    t =    10.34s Waiting 5.0s for Any (First Match) to exist
+    t =    11.35s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    11.35s         Checking existence of `Any (First Match)`
+    t =    11.39s Tap "Week" Button
+    t =    11.39s     Wait for app.hyperanchor to idle
+    t =    11.39s     Find the "Week" Button
+    t =    11.45s     Check for interrupting elements affecting "Week" Button
+    t =    11.72s         Wait for com.apple.springboard to idle
+    t =    11.81s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    11.81s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    11.85s     Synthesize event
+    t =    12.24s     Wait for app.hyperanchor to idle
+    t =    12.71s Waiting 5.0s for Any (First Match) to exist
+    t =    13.75s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    13.75s         Checking existence of `Any (First Match)`
+    t =    13.81s Tap "Next week" Button
+    t =    13.81s     Wait for app.hyperanchor to idle
+    t =    13.82s     Find the "Next week" Button
+    t =    13.87s     Check for interrupting elements affecting "chevron.right" Button
+    t =    14.02s         Wait for com.apple.springboard to idle
+    t =    14.12s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    14.12s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    14.14s     Synthesize event
+    t =    14.49s     Wait for app.hyperanchor to idle
+    t =    14.67s Waiting 5.0s for Any (First Match) to exist
+    t =    15.72s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    15.72s         Checking existence of `Any (First Match)`
+    t =    15.75s Tap "bar.back" Button
+    t =    15.75s     Wait for app.hyperanchor to idle
+    t =    15.76s     Find the "bar.back" Button
+    t =    15.80s     Check for interrupting elements affecting "bar.back" Button
+    t =    15.91s         Wait for com.apple.springboard to idle
+    t =    15.98s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    15.99s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    16.00s     Synthesize event
+    t =    16.32s     Wait for app.hyperanchor to idle
+    t =    16.54s Waiting 5.0s for Any (First Match) to exist
+    t =    17.60s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    17.60s         Checking existence of `Any (First Match)`
+    t =    17.63s Tap "Month" Button
+    t =    17.63s     Wait for app.hyperanchor to idle
+    t =    17.64s     Find the "Month" Button
+    t =    17.71s     Check for interrupting elements affecting "Month" Button
+    t =    17.82s         Wait for com.apple.springboard to idle
+    t =    17.89s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    17.90s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    17.93s     Synthesize event
+    t =    18.24s     Wait for app.hyperanchor to idle
+    t =    18.32s Waiting 5.0s for Any (First Match) to exist
+    t =    19.33s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    19.33s         Checking existence of `Any (First Match)`
+    t =    19.38s Tap "Day" Button
+    t =    19.38s     Wait for app.hyperanchor to idle
+    t =    19.39s     Find the "Day" Button
+    t =    19.44s     Check for interrupting elements affecting "Day" Button
+    t =    19.62s         Wait for com.apple.springboard to idle
+    t =    19.70s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    19.70s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    19.73s     Synthesize event
+    t =    20.04s     Wait for app.hyperanchor to idle
+    t =    20.21s Waiting 5.0s for Any (First Match) to exist
+    t =    21.25s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    21.25s         Checking existence of `Any (First Match)`
+    t =    21.28s Tap "Next day" Button
+    t =    21.28s     Wait for app.hyperanchor to idle
+    t =    21.29s     Find the "Next day" Button
+    t =    21.36s     Check for interrupting elements affecting "chevron.right" Button
+    t =    21.55s         Wait for com.apple.springboard to idle
+    t =    21.62s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    21.63s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    21.64s     Synthesize event
+    t =    21.95s     Wait for app.hyperanchor to idle
+    t =    22.16s Waiting 5.0s for Any (First Match) to exist
+    t =    23.20s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    23.20s         Checking existence of `Any (First Match)`
+    t =    23.24s Tap "bar.back" Button
+    t =    23.24s     Wait for app.hyperanchor to idle
+    t =    23.25s     Find the "bar.back" Button
+    t =    23.30s     Check for interrupting elements affecting "bar.back" Button
+    t =    23.43s         Wait for com.apple.springboard to idle
+    t =    23.52s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    23.53s Ignoring failure to get hierarchy for remote element in process 52762 (Error getting main window kAXErrorServerNotFound)
+    t =    23.54s     Synthesize event
+    t =    23.87s     Wait for app.hyperanchor to idle
+    t =    24.16s Waiting 5.0s for Any (First Match) to exist
+    t =    25.18s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    25.18s         Checking existence of `Any (First Match)`
+    t =    25.25s Checking existence of `"bar.back" Button`
+    t =    25.92s Tear Down
+Test Case '-[HyperanchorUITests.FlowTests testViewsArrowsAndTheWayBack]' passed (26.448 seconds).
+Test Suite 'FlowTests' failed at 2026-12-16 13:22:24.670.
+	 Executed 14 tests, with 3 failures (0 unexpected) in 779.984 (780.001) seconds
+Test Suite 'HyperanchorUITests.xctest' failed at 2026-12-16 13:22:24.672.
+	 Executed 14 tests, with 3 failures (0 unexpected) in 779.984 (780.004) seconds
+Test Suite 'Selected tests' failed at 2026-12-16 13:22:24.673.
+	 Executed 14 tests, with 3 failures (0 unexpected) in 779.984 (780.006) seconds
+2026-12-16 13:22:27.259 xcodebuild[43981:126110] [MT] IDETestOperationsObserverDebug: 876.435 elapsed -- Testing started completed.
+2026-12-16 13:22:27.260 xcodebuild[43981:126110] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-16 13:22:27.260 xcodebuild[43981:126110] [MT] IDETestOperationsObserverDebug: 876.435 sec, +876.435 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/_temp/ios-work/ui-ipad.xcresult
+
+** TEST EXECUTE FAILED **
+
+Testing started

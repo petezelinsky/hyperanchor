@@ -1,0 +1,9 @@
+HyperanchorUITests testAddATaskAndComplete()
+    XCTAssertTrue failed - Missing "composer.title" TextField
+
+HyperanchorUITests testSearchOpensTheFoundTasksDay()
+    XCTAssertTrue failed - Missing "search.field" TextField
+
+HyperanchorUITests testSearchWithNothingFound()
+    XCTAssertTrue failed - Missing "search.field" TextField
+

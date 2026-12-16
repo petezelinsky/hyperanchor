@@ -1,0 +1,200 @@
+    t =    12.06s     Checking `Expect predicate `existsNoRetry == 1` for object "signin.apple" Button`
+    t =    12.06s         Checking existence of `"signin.apple" Button`
+    t =    12.09s Tap "signin.google" Button
+    t =    12.09s     Wait for app.hyperanchor to idle
+    t =    12.10s     Find the "signin.google" Button
+    t =    12.15s     Check for interrupting elements affecting "signin.google" Button
+    t =    12.23s     Synthesize event
+    t =    12.58s     Wait for app.hyperanchor to idle
+    t =    14.88s Waiting 5.0s for Any (First Match) to exist
+    t =    15.92s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    15.92s         Checking existence of `Any (First Match)`
+    t =    15.95s Tear Down
+Test Case '-[HyperanchorUITests.FlowTests testSignInWithTheStubAccount]' passed (16.898 seconds).
+Test Case '-[HyperanchorUITests.FlowTests testTasksComesBackToTheViewLeft]' started.
+    t =     0.00s Start Test at 2026-12-16 12:59:52.998
+    t =     0.02s Set Up
+    t =     0.02s Open app.hyperanchor
+    t =     0.03s     Launch app.hyperanchor
+    t =     0.03s         Terminate app.hyperanchor:37650
+    t =     1.52s         Setting up automation session
+    t =     3.78s         Wait for app.hyperanchor to idle
+    t =     7.72s Tap "Week" Button
+    t =     7.73s     Wait for app.hyperanchor to idle
+    t =     7.73s     Find the "Week" Button
+    t =     7.82s     Check for interrupting elements affecting "Week" Button
+    t =     8.02s     Synthesize event
+    t =     8.34s     Wait for app.hyperanchor to idle
+    t =     8.71s Waiting 5.0s for Any (First Match) to exist
+    t =     9.77s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =     9.77s         Checking existence of `Any (First Match)`
+    t =     9.80s Checking existence of `"page.roadmap" Button`
+    t =    10.75s Tap "account" Button
+    t =    10.75s     Wait for app.hyperanchor to idle
+    t =    10.76s     Find the "account" Button
+    t =    10.83s     Check for interrupting elements affecting "account" Button
+    t =    10.98s     Synthesize event
+    t =    11.29s     Wait for app.hyperanchor to idle
+    t =    11.68s Tap "page.roadmap" Button
+    t =    11.68s     Wait for app.hyperanchor to idle
+    t =    12.12s     Find the "page.roadmap" Button
+    t =    12.89s     Check for interrupting elements affecting "page.roadmap" Button
+    t =    13.14s     Synthesize event
+    t =    13.45s     Wait for app.hyperanchor to idle
+    t =    13.56s Waiting 5.0s for Any (First Match) to exist
+    t =    14.60s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    14.61s         Checking existence of `Any (First Match)`
+    t =    14.64s Checking existence of `"page.tasks" Button`
+    t =    14.73s Tap "account" Button
+    t =    14.73s     Wait for app.hyperanchor to idle
+    t =    14.74s     Find the "account" Button
+    t =    14.78s     Check for interrupting elements affecting "account" Button
+    t =    14.83s     Synthesize event
+    t =    15.17s     Wait for app.hyperanchor to idle
+    t =    15.71s Tap "page.tasks" Button
+    t =    15.71s     Wait for app.hyperanchor to idle
+    t =    15.73s     Find the "page.tasks" Button
+    t =    16.34s     Check for interrupting elements affecting "page.tasks" Button
+    t =    16.47s     Synthesize event
+    t =    16.81s     Wait for app.hyperanchor to idle
+    t =    17.67s Waiting 5.0s for Any (First Match) to exist
+    t =    18.71s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    18.71s         Checking existence of `Any (First Match)`
+    t =    18.75s Tear Down
+Test Case '-[HyperanchorUITests.FlowTests testTasksComesBackToTheViewLeft]' passed (19.240 seconds).
+Test Case '-[HyperanchorUITests.FlowTests testUsageFromTheAccountMenu]' started.
+    t =     0.00s Start Test at 2026-12-16 13:00:12.239
+    t =     0.02s Set Up
+    t =     0.03s Open app.hyperanchor
+    t =     0.03s     Launch app.hyperanchor
+    t =     0.03s         Terminate app.hyperanchor:38289
+    t =     1.57s         Setting up automation session
+    t =     5.29s         Wait for app.hyperanchor to idle
+    t =     9.84s Tap "account" Button
+    t =     9.84s     Wait for app.hyperanchor to idle
+    t =     9.85s     Find the "account" Button
+    t =     9.97s     Check for interrupting elements affecting "account" Button
+    t =    10.24s     Synthesize event
+    t =    10.62s     Wait for app.hyperanchor to idle
+    t =    11.12s Waiting 5.0s for "account.usage" Button to exist
+    t =    12.16s     Checking `Expect predicate `existsNoRetry == 1` for object "account.usage" Button`
+    t =    12.16s         Checking existence of `"account.usage" Button`
+    t =    12.71s Tap "account.usage" Button
+    t =    12.71s     Wait for app.hyperanchor to idle
+    t =    12.73s     Find the "account.usage" Button
+    t =    13.10s     Check for interrupting elements affecting "account.usage" Button
+    t =    13.37s     Synthesize event
+    t =    13.72s     Wait for app.hyperanchor to idle
+    t =    13.92s Waiting 5.0s for "Usage" NavigationBar to exist
+    t =    14.96s     Checking `Expect predicate `existsNoRetry == 1` for object "Usage" NavigationBar`
+    t =    14.96s         Checking existence of `"Usage" NavigationBar`
+    t =    17.46s Waiting 5.0s for Any (First Match) to exist
+    t =    18.46s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    18.46s         Checking existence of `Any (First Match)`
+    t =    19.09s Waiting 5.0s for Any (First Match) to exist
+    t =    20.10s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    20.10s         Checking existence of `Any (First Match)`
+    t =    21.02s Tap "usage.close" Button
+    t =    21.02s     Wait for app.hyperanchor to idle
+    t =    21.03s     Find the "usage.close" Button
+    t =    22.11s     Check for interrupting elements affecting "usage.close" Button
+    t =    22.33s     Synthesize event
+    t =    22.72s     Wait for app.hyperanchor to idle
+    t =    23.89s Waiting 3.0s for "Usage" NavigationBar to not exist
+    t =    24.91s     Checking `Expect predicate `existsNoRetry == 0` for object "Usage" NavigationBar`
+    t =    24.92s         Checking existence of `"Usage" NavigationBar`
+    t =    25.07s Tear Down
+Test Case '-[HyperanchorUITests.FlowTests testUsageFromTheAccountMenu]' passed (26.060 seconds).
+Test Case '-[HyperanchorUITests.FlowTests testViewsArrowsAndTheWayBack]' started.
+    t =     0.00s Start Test at 2026-12-16 13:00:38.299
+    t =     0.02s Set Up
+    t =     0.03s Open app.hyperanchor
+    t =     0.03s     Launch app.hyperanchor
+    t =     0.03s         Terminate app.hyperanchor:38776
+    t =     1.66s         Setting up automation session
+    t =     7.22s         Wait for app.hyperanchor to idle
+    t =    13.21s Waiting 5.0s for Any (First Match) to exist
+    t =    14.24s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    14.24s         Checking existence of `Any (First Match)`
+    t =    14.34s Tap "Week" Button
+    t =    14.34s     Wait for app.hyperanchor to idle
+    t =    14.35s     Find the "Week" Button
+    t =    14.52s     Check for interrupting elements affecting "Week" Button
+    t =    14.94s     Synthesize event
+    t =    15.31s     Wait for app.hyperanchor to idle
+    t =    16.54s Waiting 5.0s for Any (First Match) to exist
+    t =    17.57s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    17.57s         Checking existence of `Any (First Match)`
+    t =    17.62s Tap "Next week" Button
+    t =    17.62s     Wait for app.hyperanchor to idle
+    t =    17.63s     Find the "Next week" Button
+    t =    17.68s     Check for interrupting elements affecting "chevron.right" Button
+    t =    18.66s     Synthesize event
+    t =    19.02s     Wait for app.hyperanchor to idle
+    t =    19.31s Waiting 5.0s for Any (First Match) to exist
+    t =    20.32s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    20.32s         Checking existence of `Any (First Match)`
+    t =    20.37s Tap "bar.back" Button
+    t =    20.37s     Wait for app.hyperanchor to idle
+    t =    20.38s     Find the "bar.back" Button
+    t =    20.43s     Check for interrupting elements affecting "bar.back" Button
+    t =    20.73s     Synthesize event
+    t =    21.07s     Wait for app.hyperanchor to idle
+    t =    21.99s Waiting 5.0s for Any (First Match) to exist
+    t =    23.04s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    23.04s         Checking existence of `Any (First Match)`
+    t =    23.07s Tap "Month" Button
+    t =    23.07s     Wait for app.hyperanchor to idle
+    t =    23.08s     Find the "Month" Button
+    t =    23.14s     Check for interrupting elements affecting "Month" Button
+    t =    23.52s     Synthesize event
+    t =    23.86s     Wait for app.hyperanchor to idle
+    t =    24.43s Waiting 5.0s for Any (First Match) to exist
+    t =    25.46s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    25.46s         Checking existence of `Any (First Match)`
+    t =    25.62s Tap "Day" Button
+    t =    25.62s     Wait for app.hyperanchor to idle
+    t =    25.64s     Find the "Day" Button
+    t =    25.84s     Check for interrupting elements affecting "Day" Button
+    t =    26.04s     Synthesize event
+    t =    26.36s     Wait for app.hyperanchor to idle
+    t =    26.79s Waiting 5.0s for Any (First Match) to exist
+    t =    27.79s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    27.79s         Checking existence of `Any (First Match)`
+    t =    27.84s Tap "Next day" Button
+    t =    27.84s     Wait for app.hyperanchor to idle
+    t =    27.85s     Find the "Next day" Button
+    t =    27.93s     Check for interrupting elements affecting "chevron.right" Button
+    t =    28.18s     Synthesize event
+    t =    28.51s     Wait for app.hyperanchor to idle
+    t =    28.53s Waiting 5.0s for Any (First Match) to exist
+    t =    29.54s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    29.54s         Checking existence of `Any (First Match)`
+    t =    29.58s Tap "bar.back" Button
+    t =    29.58s     Wait for app.hyperanchor to idle
+    t =    29.59s     Find the "bar.back" Button
+    t =    29.67s     Check for interrupting elements affecting "bar.back" Button
+    t =    29.82s     Synthesize event
+    t =    30.15s     Wait for app.hyperanchor to idle
+    t =    30.29s Waiting 5.0s for Any (First Match) to exist
+    t =    31.30s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    31.30s         Checking existence of `Any (First Match)`
+    t =    31.36s Checking existence of `"bar.back" Button`
+    t =    32.24s Tear Down
+Test Case '-[HyperanchorUITests.FlowTests testViewsArrowsAndTheWayBack]' passed (32.942 seconds).
+Test Suite 'FlowTests' failed at 2026-12-16 13:01:11.241.
+	 Executed 14 tests, with 1 test skipped and 2 failures (0 unexpected) in 651.342 (651.359) seconds
+Test Suite 'HyperanchorUITests.xctest' failed at 2026-12-16 13:01:11.244.
+	 Executed 14 tests, with 1 test skipped and 2 failures (0 unexpected) in 651.342 (651.362) seconds
+Test Suite 'Selected tests' failed at 2026-12-16 13:01:11.246.
+	 Executed 14 tests, with 1 test skipped and 2 failures (0 unexpected) in 651.342 (651.365) seconds
+2026-12-16 13:01:12.911 xcodebuild[16836:54664] [MT] IDETestOperationsObserverDebug: 809.266 elapsed -- Testing started completed.
+2026-12-16 13:01:12.912 xcodebuild[16836:54664] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-16 13:01:12.912 xcodebuild[16836:54664] [MT] IDETestOperationsObserverDebug: 809.266 sec, +809.266 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/_temp/ios-work/ui.xcresult
+
+** TEST EXECUTE FAILED **
+
+Testing started
