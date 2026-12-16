@@ -45,7 +45,7 @@ struct MainView: View {
                             PhoneDateBar()
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dateBarHeight = $0 }
                                 .offset(y: -slide)
-                                .opacity(glass ? 1 - slide / max(dateBarHeight, 1) : 1)
+                                .opacity(glass ? Double(1 - slide / max(dateBarHeight, 1)) : 1)
                         }
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
