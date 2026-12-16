@@ -41,6 +41,9 @@ note() { echo "$*" >> "$SUMMARY"; }
 XCODE="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)"
 [ -n "$XCODE" ] && sudo xcode-select -s "$XCODE"
 ls -d /Applications/Xcode*.app > "$OUT/logs/xcodes.txt" 2>&1
+# Xcode 26 ships the Metal compiler as a download of its own, and the app has shaders (.metal).
+xcodebuild -downloadComponent MetalToolchain > "$OUT/logs/metal-toolchain.txt" 2>&1 ||
+  echo "(the Metal toolchain download failed: see logs/metal-toolchain.txt)" >> "$OUT/logs/xcodes.txt"
 
 # --- Simulators: the first of each list that the machine has, on the newest iOS ----------------------------------------
 xcrun simctl list devices available > "$OUT/logs/simulators.txt" 2>&1
@@ -118,56 +121,80 @@ print(f"- {label}: {s.get('result', '?')}, {s.get('passedTests', 0)} passed, {s.
 PY
 }
 
-test_run() { # test_run <name> <only-testing> <destination ids...>
-  local name="$1" only="$2"; shift 2
-  local dests=()
-  for id in "$@"; do dests+=(-destination "id=$id"); done
-  xcodebuild test-without-building -project "$PROJECT" -scheme Hyperanchor -derivedDataPath "$DD" "${dests[@]}" \
-    -only-testing:"$only" -resultBundlePath "$WORK/$name.xcresult" > "$WORK/$name.log" 2>&1
+# GitHub's Intel Macs cannot boot two iOS 26 simulators at once: each run gets one simulator, booted beforehand and shut
+# down afterwards.
+boot() { # boot <id>: up to three tries, ten minutes each
+  local id="$1" try
+  xcrun simctl shutdown all > /dev/null 2>&1
+  for try in 1 2 3; do
+    xcrun simctl boot "$id" > /dev/null 2>&1
+    if perl -e 'alarm shift; exec @ARGV' 600 xcrun simctl bootstatus "$id" -b > /dev/null 2>&1; then
+      sleep 20 # the home screen keeps the machine busy for a while after it says booted
+      return 0
+    fi
+    echo "boot $id: try $try failed" >> "$OUT/logs/boot.txt"
+    xcrun simctl shutdown "$id" > /dev/null 2>&1
+    sleep 15
+  done
+  return 1
+}
+
+test_run() { # test_run <name> <only-testing> <destination id>
+  local name="$1" only="$2" id="$3"
+  boot "$id"
+  [ -n "${STATUS_BAR:-}" ] && {
+    xcrun simctl status_bar "$id" override --time "9:41" --batteryState charged --batteryLevel 100 \
+      --wifiBars 3 --cellularMode active --cellularBars 4 > /dev/null 2>&1 ||
+      xcrun simctl status_bar "$id" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 > /dev/null 2>&1
+  }
+  xcodebuild test-without-building -project "$PROJECT" -scheme Hyperanchor -derivedDataPath "$DD" -destination "id=$id" \
+    -only-testing:"$only" -collect-test-diagnostics never -resultBundlePath "$WORK/$name.xcresult" > "$WORK/$name.log" 2>&1
   local code=$?
   tail -n 200 "$WORK/$name.log" | sed "s|$ROOT/||g" > "$OUT/logs/$name-tail.txt"
+  xcrun simctl shutdown "$id" > /dev/null 2>&1
   return $code
 }
 
 test_run unit HyperanchorTests "$PHONE"; UNIT=$?
 report unit "$WORK/unit.xcresult" "Unit tests on $PHONE_NAME"
 
-test_run ui HyperanchorUITests/FlowTests "$PHONE" "$PAD"; UI=$?
-report ui "$WORK/ui.xcresult" "UI tests on $PHONE_NAME and $PAD_NAME"
+test_run ui HyperanchorUITests/FlowTests "$PHONE"; UI=$?
+report ui "$WORK/ui.xcresult" "UI tests on $PHONE_NAME"
+
+test_run ui-ipad HyperanchorUITests/FlowTests "$PAD"; UI_PAD=$?
+report ui-ipad "$WORK/ui-ipad.xcresult" "UI tests on $PAD_NAME"
 
 # --- Screenshots: the tour, with the clock at 9:41 ----------------------------------------------------------------------
-for id in "$SMALL" "$PAD"; do
-  xcrun simctl boot "$id" > /dev/null 2>&1
-  xcrun simctl bootstatus "$id" -b > /dev/null 2>&1
-  xcrun simctl status_bar "$id" override --time "9:41" --batteryState charged --batteryLevel 100 \
-    --wifiBars 3 --cellularMode active --cellularBars 4 > /dev/null 2>&1 ||
-    xcrun simctl status_bar "$id" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 > /dev/null 2>&1
+export TEST_RUNNER_SCREENSHOTS=1 STATUS_BAR=1
+test_run tour-iphone HyperanchorUITests/ScreenshotTour "$SMALL"
+test_run tour-ipad HyperanchorUITests/ScreenshotTour "$PAD"
+unset TEST_RUNNER_SCREENSHOTS STATUS_BAR
+for device in iphone ipad; do
+  xcrun xcresulttool export attachments --path "$WORK/tour-$device.xcresult" --output-path "$WORK/tour-$device" \
+    >> "$OUT/logs/tour-export.log" 2>&1
 done
-export TEST_RUNNER_SCREENSHOTS=1
-test_run tour HyperanchorUITests/ScreenshotTour "$SMALL" "$PAD"
-unset TEST_RUNNER_SCREENSHOTS
-xcrun xcresulttool export attachments --path "$WORK/tour.xcresult" --output-path "$WORK/tour" > "$OUT/logs/tour-export.log" 2>&1
-python3 - "$WORK/tour" "$OUT/shots" "$SMALL_NAME" "$PAD_NAME" "$PAD" >> "$SUMMARY" <<'PY'
+python3 - "$WORK" "$OUT/shots" "$SMALL_NAME" "$PAD_NAME" >> "$SUMMARY" <<'PY'
 import json, os, re, subprocess, sys
-src, dest, small, pad, pad_id = sys.argv[1:6]
-try:
-    manifest = json.load(open(os.path.join(src, "manifest.json")))
-except Exception:
-    print("- Screenshots: none (see logs/tour-tail.txt)")
-    sys.exit(0)
+work, dest, small, pad = sys.argv[1:5]
 count = 0
-for test in manifest:
-    for a in test.get("attachments", []):
-        device = a.get("deviceName", "")
-        folder = "ipad" if a.get("deviceId") == pad_id or device == pad or "iPad" in device else "iphone"
-        name = re.sub(r"_\d+_[0-9A-F-]{36}(\.\w+)?$", "", a.get("suggestedHumanReadableName", a["exportedFileName"]))
-        name = re.sub(r"\.png$", "", name)
-        os.makedirs(os.path.join(dest, folder), exist_ok=True)
-        out = os.path.join(dest, folder, re.sub(r"[/:]", "-", name) + ".jpg")
-        subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "85", "-Z", "1400",
-                        os.path.join(src, a["exportedFileName"]), "--out", out], capture_output=True)
-        count += 1
-print(f"- Screenshots: {count}, in shots/iphone ({small}) and shots/ipad ({pad})")
+for folder in ("iphone", "ipad"):
+    try:
+        manifest = json.load(open(os.path.join(work, f"tour-{folder}", "manifest.json")))
+    except Exception:
+        continue
+    for test in manifest:
+        for a in test.get("attachments", []):
+            if not a["exportedFileName"].lower().endswith(".png"):
+                continue
+            name = re.sub(r"_\d+_[0-9A-F-]{36}(\.\w+)?$", "", a.get("suggestedHumanReadableName", a["exportedFileName"]))
+            name = re.sub(r"\.png$", "", name)
+            os.makedirs(os.path.join(dest, folder), exist_ok=True)
+            out = os.path.join(dest, folder, re.sub(r"[/:]", "-", name) + ".jpg")
+            subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "85", "-Z", "1400",
+                            os.path.join(work, f"tour-{folder}", a["exportedFileName"]), "--out", out], capture_output=True)
+            count += 1
+print(f"- Screenshots: {count}, in shots/iphone ({small}) and shots/ipad ({pad})" if count else
+      "- Screenshots: none (see logs/tour-iphone-tail.txt and logs/tour-ipad-tail.txt)")
 PY
 
-exit $(( UNIT != 0 || UI != 0 ))
+exit $(( UNIT != 0 || UI != 0 || UI_PAD != 0 ))
