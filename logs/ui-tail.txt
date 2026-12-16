@@ -1,0 +1,25 @@
+Command line invocation:
+    /Applications/Xcode_26.3.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -derivedDataPath /Users/runner/work/_temp/ios-work/DerivedData -destination id=A54484CE-3B0B-4417-B845-CBAC7FC2335A "-only-testing:HyperanchorUITests/FlowTests" -collect-test-diagnostics never -resultBundlePath /Users/runner/work/_temp/ios-work/ui.xcresult
+
+Writing result bundle at path:
+	/Users/runner/work/_temp/ios-work/ui.xcresult
+
+2026-12-16 12:57:42.149902+0000 HyperanchorUITests-Runner[26662:78706] [Default] Running tests...
+2026-12-16 12:58:50.559601+0000 HyperanchorUITests-Runner[26662:78706] [Default] Failed to initialize for UI testing: Error Domain=XCTDaemonErrorDomain Code=18 "Timed out waiting for AX loaded notification" UserInfo={NSLocalizedDescription=Timed out waiting for AX loaded notification}
+
+
+*** If you believe this error represents a bug, please attach the result bundle at /Users/runner/work/_temp/ios-work/ui.xcresult
+
+2026-12-16 12:58:51.110 xcodebuild[24525:73215] [MT] IDETestOperationsObserverDebug: 112.431 elapsed -- Testing started completed.
+2026-12-16 12:58:51.110 xcodebuild[24525:73215] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-16 12:58:51.110 xcodebuild[24525:73215] [MT] IDETestOperationsObserverDebug: 112.431 sec, +112.431 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/_temp/ios-work/ui.xcresult
+
+Testing failed:
+	HyperanchorUITests-Runner (26662) encountered an error (The test runner failed to initialize for UI testing. (Underlying Error: Timed out waiting for AX loaded notification))
+
+** TEST EXECUTE FAILED **
+
+Testing started

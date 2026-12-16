@@ -1,0 +1,6 @@
+HyperanchorUITests testSearchOpensTheFoundTasksDay()
+    XCTAssertTrue failed - Missing "search.field" TextField
+
+HyperanchorUITests testSearchWithNothingFound()
+    XCTAssertTrue failed - Missing "search.field" TextField
+

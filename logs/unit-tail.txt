@@ -1,0 +1,200 @@
+Test Case '-[HyperanchorTests.SpeakModelTests testFewTokensLeftShortenListening]' passed (0.005 seconds).
+Test Case '-[HyperanchorTests.SpeakModelTests testLeavingTheStageShowsTheTasksFirst]' started.
+Test Case '-[HyperanchorTests.SpeakModelTests testLeavingTheStageShowsTheTasksFirst]' passed (0.006 seconds).
+Test Case '-[HyperanchorTests.SpeakModelTests testLeavingWithTasksInHandAsksFirst]' started.
+Test Case '-[HyperanchorTests.SpeakModelTests testLeavingWithTasksInHandAsksFirst]' passed (0.043 seconds).
+Test Case '-[HyperanchorTests.SpeakModelTests testNothingToSortSaysSo]' started.
+Test Case '-[HyperanchorTests.SpeakModelTests testNothingToSortSaysSo]' passed (0.006 seconds).
+Test Case '-[HyperanchorTests.SpeakModelTests testTooMuchAtOnceIsNotSent]' started.
+Test Case '-[HyperanchorTests.SpeakModelTests testTooMuchAtOnceIsNotSent]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.SpeakModelTests testTypedWordsComeBackAsTasksAndJoinTheOnesThere]' started.
+Test Case '-[HyperanchorTests.SpeakModelTests testTypedWordsComeBackAsTasksAndJoinTheOnesThere]' passed (0.014 seconds).
+Test Case '-[HyperanchorTests.SpeakModelTests testWithTodaysTokensUsedUpTheMicrophoneStaysShut]' started.
+Test Case '-[HyperanchorTests.SpeakModelTests testWithTodaysTokensUsedUpTheMicrophoneStaysShut]' passed (0.006 seconds).
+Test Suite 'SpeakModelTests' passed at 2026-12-16 12:52:06.215.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.210 (0.220) seconds
+Test Suite 'TaskPatchTests' started at 2026-12-16 12:52:06.216.
+Test Case '-[HyperanchorTests.TaskPatchTests testABaseGoesOnlyWithParts]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testABaseGoesOnlyWithParts]' passed (0.017 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testAClearedSizeSendsBothNulls]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testAClearedSizeSendsBothNulls]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testANewGoalAndANewTaskAsTheServerTakesThem]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testANewGoalAndANewTaskAsTheServerTakesThem]' passed (0.035 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testAnOlderCacheStillReads]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testAnOlderCacheStillReads]' passed (0.034 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testAPartIsWrittenAsTheWebWritesIt]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testAPartIsWrittenAsTheWebWritesIt]' passed (0.003 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testAQueryOfItsOwnStaysInThePath]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testAQueryOfItsOwnStaysInThePath]' passed (0.005 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testChangesWaitingTogetherKeepTheFirstBase]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testChangesWaitingTogetherKeepTheFirstBase]' passed (0.003 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testClaudesGuessGoesBackAsARestore]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testClaudesGuessGoesBackAsARestore]' passed (0.019 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testEveryStateComesBackFromDisk]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testEveryStateComesBackFromDisk]' passed (0.021 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testGoalChangesMergeAndApply]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testGoalChangesMergeAndApply]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testGoalChangesOnTheWire]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testGoalChangesOnTheWire]' passed (0.015 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testOnlyWhatChangesIsSentAndClearingIsNull]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testOnlyWhatChangesIsSentAndClearingIsNull]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testRestoringBringsBackGoalSizePartsAndOffer]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testRestoringBringsBackGoalSizePartsAndOffer]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.TaskPatchTests testTasksReadLeniently]' started.
+Test Case '-[HyperanchorTests.TaskPatchTests testTasksReadLeniently]' passed (0.003 seconds).
+Test Suite 'TaskPatchTests' passed at 2026-12-16 12:52:06.583.
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.169 (0.367) seconds
+Test Suite 'TaskStoreActionsTests' started at 2026-12-16 12:52:06.583.
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testDeleteAndRestoreKeepTheTask]' started.
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testDeleteAndRestoreKeepTheTask]' passed (0.005 seconds).
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testEarlierOpenTasksCountEveryOldDay]' started.
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testEarlierOpenTasksCountEveryOldDay]' passed (0.107 seconds).
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testEditUndoRestoresTheWords]' started.
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testEditUndoRestoresTheWords]' passed (0.095 seconds).
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testMoveAllToTodayAndAddDraftsAreOneStepEach]' started.
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testMoveAllToTodayAndAddDraftsAreOneStepEach]' passed (0.005 seconds).
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testMovingToAnotherDayAndUndo]' started.
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testMovingToAnotherDayAndUndo]' passed (0.002 seconds).
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testNewTasksLandAtTheTopInTheOrderWritten]' started.
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testNewTasksLandAtTheTopInTheOrderWritten]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testPlacingRenumbersWhenTheGapRunsOut]' started.
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testPlacingRenumbersWhenTheGapRunsOut]' passed (0.013 seconds).
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testRestoringPatchKeepsThePlaceOfATaskNeverMoved]' started.
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testRestoringPatchKeepsThePlaceOfATaskNeverMoved]' passed (0.001 seconds).
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testToggleUndoSkipsStepsThatNoLongerApply]' started.
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testToggleUndoSkipsStepsThatNoLongerApply]' passed (0.119 seconds).
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testUndoKeepsTheLastTwentyActions]' started.
+Test Case '-[HyperanchorTests.TaskStoreActionsTests testUndoKeepsTheLastTwentyActions]' passed (0.003 seconds).
+Test Suite 'TaskStoreActionsTests' passed at 2026-12-16 12:52:06.948.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.354 (0.365) seconds
+Test Suite 'TaskStoreGoalsTests' started at 2026-12-16 12:52:06.949.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testAChangeToATaskGoneElsewhereIsDroppedQuietly]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testAChangeToATaskGoneElsewhereIsDroppedQuietly]' passed (0.116 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testADeletedGoalLetsGoOfItsTasks]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testADeletedGoalLetsGoOfItsTasks]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testAnEditThenTakingBackGoAsOneDelete]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testAnEditThenTakingBackGoAsOneDelete]' passed (0.324 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testAnUndoneDeleteBringsTheTaskBackWhole]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testAnUndoneDeleteBringsTheTaskBackWhole]' passed (0.114 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testAStepTakenUpGoesWithItsTask]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testAStepTakenUpGoesWithItsTask]' passed (0.170 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testClaudesSizesShowForTasksWithoutOne]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testClaudesSizesShowForTasksWithoutOne]' passed (0.007 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testPartsGoWithTheirBaseAndMeetChangesMadeElsewhere]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testPartsGoWithTheirBaseAndMeetChangesMadeElsewhere]' passed (0.116 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testPartsWrittenByHandAnswerClaudesOffer]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testPartsWrittenByHandAnswerClaudesOffer]' passed (0.008 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testSizeAndGoalChangesCanBeTakenBack]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testSizeAndGoalChangesCanBeTakenBack]' passed (0.008 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testTakingAndWavingAwayClaudesOffer]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testTakingAndWavingAwayClaudesOffer]' passed (0.009 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testTakingBackASavedStepPutsItBackOnOffer]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testTakingBackASavedStepPutsItBackOnOffer]' passed (0.168 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testTakingBackAStepNotYetSentSendsNothing]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testTakingBackAStepNotYetSentSendsNothing]' passed (0.366 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testTickingEveryPartFinishesTheTaskAndUndoOpensItAgain]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testTickingEveryPartFinishesTheTaskAndUndoOpensItAgain]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testTickingTheWholeTaskTicksItsPartsAndOpeningItOpensThemAgain]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testTickingTheWholeTaskTicksItsPartsAndOpeningItOpensThemAgain]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testWhatTheGoalsReadBrings]' started.
+Test Case '-[HyperanchorTests.TaskStoreGoalsTests testWhatTheGoalsReadBrings]' passed (0.004 seconds).
+Test Suite 'TaskStoreGoalsTests' passed at 2026-12-16 12:52:08.406.
+	 Executed 15 tests, with 0 failures (0 unexpected) in 1.424 (1.457) seconds
+Test Suite 'TaskStoreTests' started at 2026-12-16 12:52:08.409.
+Test Case '-[HyperanchorTests.TaskStoreTests testARefusedChangeIsDroppedReportedAndReloaded]' started.
+Test Case '-[HyperanchorTests.TaskStoreTests testARefusedChangeIsDroppedReportedAndReloaded]' passed (0.480 seconds).
+Test Case '-[HyperanchorTests.TaskStoreTests testCreateShowsAtOnceAndReachesTheServer]' started.
+Test Case '-[HyperanchorTests.TaskStoreTests testCreateShowsAtOnceAndReachesTheServer]' passed (0.158 seconds).
+Test Case '-[HyperanchorTests.TaskStoreTests testDayOrderIsCreationOrder]' started.
+Test Case '-[HyperanchorTests.TaskStoreTests testDayOrderIsCreationOrder]' passed (0.003 seconds).
+Test Case '-[HyperanchorTests.TaskStoreTests testDeleteAndUndo]' started.
+Test Case '-[HyperanchorTests.TaskStoreTests testDeleteAndUndo]' passed (0.494 seconds).
+Test Case '-[HyperanchorTests.TaskStoreTests testLoadReplacesTheRangeButKeepsOtherDays]' started.
+Test Case '-[HyperanchorTests.TaskStoreTests testLoadReplacesTheRangeButKeepsOtherDays]' passed (0.159 seconds).
+Test Case '-[HyperanchorTests.TaskStoreTests testOfflineChangesQueueFoldAndGoOutLater]' started.
+Test Case '-[HyperanchorTests.TaskStoreTests testOfflineChangesQueueFoldAndGoOutLater]' passed (0.461 seconds).
+Test Case '-[HyperanchorTests.TaskStoreTests testQueueSurvivesARelaunch]' started.
+Test Case '-[HyperanchorTests.TaskStoreTests testQueueSurvivesARelaunch]' passed (0.443 seconds).
+Test Case '-[HyperanchorTests.TaskStoreTests testServerDataDoesNotOverwriteUnsavedChanges]' started.
+Test Case '-[HyperanchorTests.TaskStoreTests testServerDataDoesNotOverwriteUnsavedChanges]' passed (0.006 seconds).
+Test Case '-[HyperanchorTests.TaskStoreTests testTypingIsSavedOnceAfterAPause]' started.
+Test Case '-[HyperanchorTests.TaskStoreTests testTypingIsSavedOnceAfterAPause]' passed (0.994 seconds).
+Test Case '-[HyperanchorTests.TaskStoreTests testUnauthorizedSignsOut]' started.
+Test Case '-[HyperanchorTests.TaskStoreTests testUnauthorizedSignsOut]' passed (0.007 seconds).
+Test Suite 'TaskStoreTests' passed at 2026-12-16 12:52:11.625.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 3.205 (3.216) seconds
+Test Suite 'VoiceTests' started at 2026-12-16 12:52:11.627.
+Test Case '-[HyperanchorTests.VoiceTests testAddSavesTidyTitlesAndSkipsClearedOnes]' started.
+Test Case '-[HyperanchorTests.VoiceTests testAddSavesTidyTitlesAndSkipsClearedOnes]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testAPauseAfterWordsEndsListeningAfterTenSeconds]' started.
+Test Case '-[HyperanchorTests.VoiceTests testAPauseAfterWordsEndsListeningAfterTenSeconds]' passed (0.003 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testARecordingWaitsWhileNoSoundComesThrough]' started.
+Test Case '-[HyperanchorTests.VoiceTests testARecordingWaitsWhileNoSoundComesThrough]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testDraftsAreEditedInPlace]' started.
+Test Case '-[HyperanchorTests.VoiceTests testDraftsAreEditedInPlace]' passed (0.007 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testEachStepWordsItsFailures]' started.
+Test Case '-[HyperanchorTests.VoiceTests testEachStepWordsItsFailures]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testHowLongSomeoneCanSpeakOnWhatIsLeft]' started.
+Test Case '-[HyperanchorTests.VoiceTests testHowLongSomeoneCanSpeakOnWhatIsLeft]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testLanguageIsGuessedLikeTheWeb]' started.
+Test Case '-[HyperanchorTests.VoiceTests testLanguageIsGuessedLikeTheWeb]' passed (0.018 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testListeningClock]' started.
+Test Case '-[HyperanchorTests.VoiceTests testListeningClock]' passed (0.003 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testListeningEndsSoonerWhenFewTokensAreLeft]' started.
+Test Case '-[HyperanchorTests.VoiceTests testListeningEndsSoonerWhenFewTokensAreLeft]' passed (0.003 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testListeningOnTheDeviceGoesByTheWords]' started.
+Test Case '-[HyperanchorTests.VoiceTests testListeningOnTheDeviceGoesByTheWords]' passed (0.003 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testListeningStopsAtAMinute]' started.
+Test Case '-[HyperanchorTests.VoiceTests testListeningStopsAtAMinute]' passed (0.003 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testNothingSaidEndsListeningAfterFifteenSeconds]' started.
+Test Case '-[HyperanchorTests.VoiceTests testNothingSaidEndsListeningAfterFifteenSeconds]' passed (0.061 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testOnlyAPickedLanguageGoesToTheServer]' started.
+Test Case '-[HyperanchorTests.VoiceTests testOnlyAPickedLanguageGoesToTheServer]' passed (0.006 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testSilenceMovesNothingAndAVoiceFillsTheRange]' started.
+Test Case '-[HyperanchorTests.VoiceTests testSilenceMovesNothingAndAVoiceFillsTheRange]' passed (0.009 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testSpeakingIsOfferedUnlessTheServerSaysNo]' started.
+Test Case '-[HyperanchorTests.VoiceTests testSpeakingIsOfferedUnlessTheServerSaysNo]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testTheDayMenuOffersTheWeekAheadAndNextWeek]' started.
+Test Case '-[HyperanchorTests.VoiceTests testTheDayMenuOffersTheWeekAheadAndNextWeek]' passed (0.003 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testTheMeterHearsWhereASoundIs]' started.
+Test Case '-[HyperanchorTests.VoiceTests testTheMeterHearsWhereASoundIs]' passed (0.038 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testTodaysTokensStartOverAtMidnightUTC]' started.
+Test Case '-[HyperanchorTests.VoiceTests testTodaysTokensStartOverAtMidnightUTC]' passed (0.016 seconds).
+Test Case '-[HyperanchorTests.VoiceTests testWhatIsWorthSending]' started.
+Test Case '-[HyperanchorTests.VoiceTests testWhatIsWorthSending]' passed (0.003 seconds).
+Test Suite 'VoiceTests' passed at 2026-12-16 12:52:11.854.
+	 Executed 19 tests, with 0 failures (0 unexpected) in 0.196 (0.227) seconds
+Test Suite 'WebParityTests' started at 2026-12-16 12:52:11.855.
+Test Case '-[HyperanchorTests.WebParityTests testAnalyticsMatchTheWeb]' started.
+Test Case '-[HyperanchorTests.WebParityTests testAnalyticsMatchTheWeb]' passed (0.559 seconds).
+Test Case '-[HyperanchorTests.WebParityTests testDates]' started.
+Test Case '-[HyperanchorTests.WebParityTests testDates]' passed (0.011 seconds).
+Test Case '-[HyperanchorTests.WebParityTests testNumberFormatting]' started.
+Test Case '-[HyperanchorTests.WebParityTests testNumberFormatting]' passed (0.004 seconds).
+Test Case '-[HyperanchorTests.WebParityTests testSortingAndFilter]' started.
+Test Case '-[HyperanchorTests.WebParityTests testSortingAndFilter]' passed (0.007 seconds).
+Test Suite 'WebParityTests' passed at 2026-12-16 12:52:12.441.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.581 (0.586) seconds
+Test Suite 'WeekMonthTests' started at 2026-12-16 12:52:12.442.
+Test Case '-[HyperanchorTests.WeekMonthTests testABandHasALineAboveItOnlyAfterADayWithTasks]' started.
+Test Case '-[HyperanchorTests.WeekMonthTests testABandHasALineAboveItOnlyAfterADayWithTasks]' passed (0.090 seconds).
+Test Case '-[HyperanchorTests.WeekMonthTests testAWeekListsWhatIsLeftThenWhatIsDoneAndKeepsATickInPlace]' started.
+Test Case '-[HyperanchorTests.WeekMonthTests testAWeekListsWhatIsLeftThenWhatIsDoneAndKeepsATickInPlace]' passed (0.030 seconds).
+Test Case '-[HyperanchorTests.WeekMonthTests testOnlyLongWordsBreakAndNeverNearTheirEnds]' started.
+Test Case '-[HyperanchorTests.WeekMonthTests testOnlyLongWordsBreakAndNeverNearTheirEnds]' passed (35.944 seconds).
+Test Suite 'WeekMonthTests' passed at 2026-12-16 12:52:48.528.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 36.063 (36.086) seconds
+Test Suite 'HyperanchorTests.xctest' passed at 2026-12-16 12:52:48.529.
+	 Executed 141 tests, with 0 failures (0 unexpected) in 56.017 (59.463) seconds
+Test Suite 'All tests' passed at 2026-12-16 12:52:48.531.
+	 Executed 141 tests, with 0 failures (0 unexpected) in 56.017 (59.467) seconds
+2026-12-16 12:52:53.992 xcodebuild[13234:42083] [MT] IDETestOperationsObserverDebug: 328.585 elapsed -- Testing started completed.
+2026-12-16 12:52:53.992 xcodebuild[13234:42083] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-16 12:52:53.992 xcodebuild[13234:42083] [MT] IDETestOperationsObserverDebug: 328.585 sec, +328.585 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/_temp/ios-work/unit.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started
