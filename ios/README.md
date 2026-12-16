@@ -116,6 +116,34 @@ API_BASE_URL = http:/$()/localhost:3000     // по умолчанию https://h
 3. Удаление аккаунта (Settings → Account → Delete account…) для Apple-пользователей просит подтвердить вход через Apple:
    свежий `authorizationCode` нужен серверу, чтобы отозвать токен (требование App Store 5.1.1(v)).
 
+## Аналитика (Progress)
+
+Одна страница, как `src/components/analytics` на сайте (`Features/Analytics/`). Неделя, месяц или год выбираются
+переключателем в шапке, стрелки листают периоды; страница чёрно-белая.
+
+- **Итог** (`AnalyticsHead`): сколько задач сделано, одно сравнение со стрелкой («2 more than this time last week»; у
+  текущего периода — с тем же моментом прошлого) и четыре числа: Per day (Per week за год), Active days, Effort, Left
+  open. На широком экране — одной строкой, на iPad в портрете — четыре колонки, на iPhone — 2×2.
+- **График сделанного** (`DoneChart`): столбцы дней (за год — месяцев): сделано, не закрыто, запланировано, пунктир
+  среднего «avg X». Первое касание выбирает столбец и показывает подсказку, второе открывает день (столбец года —
+  его месяц); VoiceOver открывает сразу. Пустой период — строка со ссылкой («Plan your week» / «Back to this month»).
+- **Усилие по размерам** (`EffortCard`): шесть дорожек XS…XXL — сколько сделанных задач каждого размера.
+- **Ритм** (`RhythmCard`): последние 16 недель, звезда на день, пять оттенков по числу сделанного, сегодня — в кольце.
+- График и обе карточки одной высоты; на iPad они делят высоту экрана с итогом, на iPhone — по 330 pt. Пока задачи
+  периода не пришли, страница показывает свою форму (`.redacted`).
+- **AI summary** (`AISummary.swift`, `SummaryHistory.swift`): кнопка-искра в шапке (только если сервер предлагает
+  итоги, `GET /api/usage`). На iPhone — лист, на iPad — панель справа (рядом со страницей, если места ≥ 1100 pt, иначе
+  поверх неё с тенью; открытая панель помнится). Итоги хранятся на сервере (`/api/summaries`): итог периода показывается
+  снова при возвращении, «Write again» пишет новый, «Summary history» — все итоги, новые сверху, с фильтром по периоду;
+  удаление — смахиванием или из контекстного меню. Пока итог пишется, по рамке кнопки бежит дуга; написанный — искра
+  залита. До открытия итогов — сколько задач осталось сделать (`SummaryPeriod.toUnlock`), как на сайте.
+- Расчёты — `Model/AnalyticsNumbers.swift`, порт `src/components/analytics/numbers.ts`; слова — `AnalyticsWords.swift`.
+  Отличия от сайта: панель итогов на iPad начинается под шапкой, а не рядом с ней; клавиши `]` нет; без мерцания самых
+  ярких звёзд.
+
+Идентификаторы: `analytics`, `analytics.head|chart|rhythm|empty`, `analytics.bar.YYYY-MM-DD`, `summary.toggle|panel|
+close|write|problem|history`, `summary.history.list|close`.
+
 ## Как устроено
 
 ```
@@ -162,7 +190,8 @@ scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (
 
 **Паритет с вебом.** Расчёты аналитики, даты и сортировка — порт `src/lib/*.ts`. `node scripts/ios-fixtures.mjs`
 прогоняет настоящий TypeScript веба на сгенерированных задачах и пишет эталоны в
-`HyperanchorTests/Fixtures/web-fixtures.json`; `WebParityTests` и `GoalsParityTests` требуют точного совпадения
+`HyperanchorTests/Fixtures/web-fixtures.json`; `WebParityTests`, `GoalsParityTests` и `AnalyticsParityTests` (страница
+аналитики за 162 сочетания периода, сдвига, сегодняшнего и первого дня) требуют точного совпадения
 (включая округление JavaScript). Цвета, радиусы и тени — из `design/tokens.json` (`npm run tokens`).
 
 **Проект.** `Hyperanchor.xcodeproj` использует синхронизированные с диском папки (Xcode 16+): новые файлы в

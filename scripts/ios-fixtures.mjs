@@ -1,7 +1,8 @@
 // Runs the web's date, sorting and analytics code (src/lib/*.ts) on a fixed set of tasks, and its goals, sizes and
 // parts code on fixed cases, and writes the results to ios/HyperanchorTests/Fixtures/web-fixtures.json. The iOS unit
 // tests check that the Swift ports produce exactly the same numbers and labels. Re-run after changing
-// src/lib/dates.ts, tasks.ts, stats.ts, sizes.ts, parts.ts, goals.ts or summaries.ts:
+// src/lib/dates.ts, tasks.ts, stats.ts, sizes.ts, parts.ts, goals.ts or summaries.ts, or Analytics' own numbers
+// (src/components/analytics/numbers.ts):
 //   node scripts/ios-fixtures.mjs
 
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
@@ -19,6 +20,12 @@ for (const name of ["dates", "stats", "tasks", "sizes", "parts", "goals", "summa
   const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   await writeFile(join(dir, `${name}.mjs`), js.replace(/from "\.\/(\w+)"/g, 'from "./$1.mjs"'));
 }
+{
+  // Analytics' numbers live beside the page; they read the same modules.
+  const src = await readFile(new URL("src/components/analytics/numbers.ts", root), "utf8");
+  const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  await writeFile(join(dir, "numbers.mjs"), js.replace(/from "@\/lib\/(\w+)"/g, 'from "./$1.mjs"'));
+}
 const dates = await import(join(dir, "dates.mjs"));
 const stats = await import(join(dir, "stats.mjs"));
 const tasksLib = await import(join(dir, "tasks.mjs"));
@@ -26,6 +33,7 @@ const sizesLib = await import(join(dir, "sizes.mjs"));
 const partsLib = await import(join(dir, "parts.mjs"));
 const goalsLib = await import(join(dir, "goals.mjs"));
 const summariesLib = await import(join(dir, "summaries.mjs"));
+const numbersLib = await import(join(dir, "numbers.mjs"));
 await rm(dir, { recursive: true });
 
 const { addDays, parseYmd, ymd } = dates;
@@ -501,6 +509,54 @@ for (const today of ["2026-10-22", "2026-01-01", "2024-03-01"]) {
   }
 }
 
+// ── Analytics (src/components/analytics/numbers.ts): the page's result, comparison, four numbers, bars and rhythm ──
+
+// The same tasks with sizes on most of the done ones (some guessed by Claude), by id; the tasks above stay as they are.
+const analyticsSizes = {};
+tasks.forEach((t, i) => {
+  if (i % 7 !== 6) analyticsSizes[t.id] = [i % 6, i % 3 === 0 ? "ai" : "me"];
+});
+const sizedByDate = (key) => byDate(key).map((t) => (analyticsSizes[t.id] ? { ...t, size: analyticsSizes[t.id][0], sizeBy: analyticsSizes[t.id][1] } : t));
+const tally = (t) => [t.done, t.open, t.planned, t.effort, t.sized, t.byAi, ...t.levels, t.days, t.active];
+const analyticsPages = [];
+for (const weekStart of [1, 0]) {
+  dates.setWeekStart(weekStart);
+  for (const today of ["2026-10-22", quietToday, "2026-01-01"]) {
+    for (const view of ["week", "month", "year"]) {
+      for (const offset of [0, -1, -3]) {
+        for (const firstDay of [null, "2025-12-31", "2026-09-30"]) {
+          const p = numbersLib.analytics(view, offset, today, firstDay, sizedByDate);
+          analyticsPages.push({
+            weekStart,
+            today,
+            view,
+            offset,
+            firstDay,
+            range: numbersLib.analyticsRange(view, offset, today),
+            start: ymd(p.start),
+            end: ymd(p.end),
+            current: p.current,
+            total: tally(p.total),
+            versus: p.versus.kind === "early" || p.versus.kind === "first" ? [p.versus.kind, 0] : [p.versus.kind, p.versus.diff],
+            pace: p.pace,
+            leftOpen: p.leftOpen,
+            units: p.units.map((u) => [u.key, ymd(u.end), u.now, u.past, u.future, u.before, ...tally(u.tally)]),
+            scale: [p.scale.top, p.scale.step],
+            avg: p.avg,
+            rhythm: p.rhythm.weeks.map((w) => ({ month: w.month, cells: w.cells.map((c) => [c.key, c.done, c.level, c.ahead, c.today]) })),
+          });
+        }
+      }
+    }
+  }
+}
+dates.setWeekStart(1);
+const analytics = {
+  sizes: analyticsSizes,
+  pages: analyticsPages,
+  niceScale: [0, 1, 3, 4, 5, 7, 9, 13, 21, 40, 41, 99, 101, 450, 999, 4001, 21000, 123456].map((v) => [v, numbersLib.niceScale(v).top, numbersLib.niceScale(v).step]),
+};
+
 await mkdir(new URL("ios/HyperanchorTests/Fixtures/", root), { recursive: true });
 await writeFile(
   OUT,
@@ -519,6 +575,7 @@ await writeFile(
     goals,
     moreDates,
     summaries,
+    analytics,
   }),
 );
-console.log(`Wrote ${OUT.pathname}: ${tasks.length} tasks, ${scenarios.length} scenarios, ${progressCases.length} goal progress cases, ${mergeCases.length} part merges`);
+console.log(`Wrote ${OUT.pathname}: ${tasks.length} tasks, ${scenarios.length} scenarios, ${analyticsPages.length} analytics pages, ${progressCases.length} goal progress cases, ${mergeCases.length} part merges`);

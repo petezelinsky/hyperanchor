@@ -103,6 +103,83 @@ final class FlowTests: XCTestCase {
         waitForTitle("Today")
     }
 
+    // MARK: Analytics
+
+    /// Something on screen whose VoiceOver label starts with `text`.
+    private func labeled(_ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+    }
+
+    /// The bar's title once it ends with `text` (the page's dates: "Oct 19 – 25", "October 2026", "2026").
+    private func waitForDates(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let match = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.title' AND label ENDSWITH %@", text)).firstMatch
+        waitFor(match, file: file, line: line)
+    }
+
+    func testAnalyticsPeriods() {
+        app.launchArguments += ["-tab", "analytics"]
+        app.launch()
+        waitFor(labeled("This week:"))
+        waitFor(app.descendants(matching: .any)["analytics.chart"])
+        waitFor(app.descendants(matching: .any)["analytics.rhythm"])
+        segment("Month").tap()
+        waitForDates("October 2026")
+        waitFor(labeled("This month:"))
+        segment("Year").tap()
+        waitForDates(", 2026")
+        waitFor(labeled("This year:"))
+        segment("Week").tap()
+        button("Previous week").tap()
+        waitForDates("Oct 12 – 18")
+        waitFor(labeled("Last week:"))
+        button("bar.back").tap()
+        waitFor(labeled("This week:"))
+    }
+
+    func testAnalyticsBarOpensItsDay() {
+        app.launchArguments += ["-tab", "analytics"]
+        app.launch()
+        let monday = app.descendants(matching: .any)["analytics.bar.2026-10-19"]
+        waitFor(monday)
+        // The first tap says what the bar held; the second opens the day.
+        monday.tap()
+        monday.tap()
+        waitForTitle("Monday")
+    }
+
+    func testAnalyticsSummaryOpensAndCloses() {
+        app.launchArguments += ["-tab", "analytics"]
+        app.launch()
+        let toggle = button("summary.toggle")
+        waitFor(toggle)
+        toggle.tap()
+        let panel = app.descendants(matching: .any)["summary.panel"]
+        waitFor(panel)
+        waitFor(labeled("This week"))
+        // The demo keeps two summaries: the history lists them.
+        let history = button("summary.history")
+        waitFor(history)
+        history.tap()
+        waitFor(app.descendants(matching: .any)["summary.history.list"])
+        button("summary.history.close").tap()
+        button("summary.close").tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        waitFor(toggle)
+    }
+
+    func testAnalyticsSummaryOfLastWeekIsKept() {
+        app.launchArguments += ["-tab", "analytics"]
+        app.launch()
+        waitFor(button("Previous week"))
+        button("Previous week").tap()
+        waitForDates("Oct 12 – 18")
+        button("summary.toggle").tap()
+        waitFor(app.descendants(matching: .any)["summary.panel"])
+        // Last week's summary was written before: it shows at once, with the way to write it again.
+        waitFor(labeled("Written "))
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'with the runs kept up all week'")).firstMatch)
+    }
+
     // MARK: Settings
 
     func testSettings() {

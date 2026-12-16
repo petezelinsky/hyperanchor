@@ -274,7 +274,8 @@ struct BarSwitch: View {
     }
 }
 
-/// What the planner offers on the right: how much of the day on screen is done (Day), beside Focus.
+/// What the page offers on the right: how much of the day on screen is done (Day), beside Focus; on Analytics, the
+/// button that opens the AI summary.
 struct BarActions: View {
     let wide: Bool
     @Environment(Router.self) private var router
@@ -288,6 +289,9 @@ struct BarActions: View {
                     .accessibilityIdentifier("bar.count")
             }
             FocusButton(wide: wide)
+        } else if router.tab == .analytics {
+            // The AI summary: its button stands where the page's actions do (Features/Analytics/AISummary.swift).
+            SummaryToggle()
         }
     }
 }
