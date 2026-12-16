@@ -90,6 +90,10 @@ private struct GeneralSettings: View {
                         SegmentedSwitch(label: "Size guesses", options: [(true, "On"), (false, "Off")], selection: $prefs.sizeGuesses, width: 176)
                             .accessibilityIdentifier("settings.sizeGuesses")
                     }
+                    SettingsRow(title: "Obstacles", hint: "Claude looks ahead at your goals and marks on the Roadmap what may get in the way.") {
+                        SegmentedSwitch(label: "Obstacles", options: [(true, "On"), (false, "Off")], selection: $prefs.obstacles, width: 176)
+                            .accessibilityIdentifier("settings.obstacles")
+                    }
                 }
                 SettingsRow(title: "Sounds", hint: "A soft chime when the focus timer is up.") {
                     SegmentedSwitch(label: "Sounds", options: [(true, "On"), (false, "Off")], selection: sounds, width: 176)

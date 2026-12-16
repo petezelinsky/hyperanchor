@@ -22,7 +22,8 @@ struct AppBar: View {
 
     var body: some View {
         let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
-        let hasSwitch = router.tab.isPlanner || router.tab == .analytics || router.tab == .roadmap
+        // The Roadmap's zoom stands at the foot of the map here (a phone has it in the bar).
+        let hasSwitch = router.tab.isPlanner || router.tab == .analytics
         Group {
             if width >= 860 {
                 HStack(spacing: 16) {
@@ -198,7 +199,7 @@ struct BarLeading: View {
     var body: some View {
         HStack(spacing: 4) {
             if let nav = bar.nav {
-                StepperArrows(prevLabel: nav.prev, nextLabel: nav.next, nextDisabled: nav.nextDisabled,
+                StepperArrows(prevLabel: nav.prev, nextLabel: nav.next, prevDisabled: nav.prevDisabled, nextDisabled: nav.nextDisabled,
                               onPrev: { step(-1) }, onNext: { step(1) })
             }
             BarTitle(head: bar.head, wide: wide, narrow: narrow)
@@ -299,11 +300,13 @@ struct BarTitle: View {
     }
 }
 
-/// The switch in the middle: Day / Week / Month, Analytics' periods, or the Roadmap's zoom (Week / Month / Year; picking
-/// the one already on brings its span back, as the web's does). Nothing on Goals.
+/// The switch in the middle: Day / Week / Month, Analytics' periods, or on a phone the Roadmap's zoom (Week / Month /
+/// Year; picking the one already on brings its span back, as the web's does; none is on after a zoom of the person's
+/// own). Nothing on Goals; on iPad the Roadmap's zoom stands at the foot of the map.
 struct BarSwitch: View {
     var compact = false
     @Environment(Router.self) private var router
+    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
         if router.tab == .analytics {
@@ -312,14 +315,7 @@ struct BarSwitch: View {
                             compact: compact)
                 .accessibilityIdentifier("periodSwitch")
         } else if router.tab == .roadmap {
-            SegmentedSwitch(label: "Zoom", options: Router.RoadmapScale.allCases.map { ($0, $0.label) },
-                            selection: Binding(get: { router.roadmapScale }, set: { scale in
-                                router.roadmapScale = scale
-                                router.roadmapRequest = .zoom(scale, UUID())
-                            }),
-                            compact: compact,
-                            reselect: { router.roadmapRequest = .zoom(router.roadmapScale, UUID()) })
-                .accessibilityIdentifier("zoomSwitch")
+            if narrow { RoadmapZoom(compact: compact) }
         } else if router.tab.isPlanner {
             SegmentedSwitch(label: "View", options: Router.Tab.planner.map { ($0, $0.label) },
                             selection: Binding(get: { router.tab }, set: { router.show($0) }),

@@ -1,200 +1,236 @@
 import Foundation
 
-/// Everything the Roadmap's panel shows for a goal or a stretch of days (`panelOf`, `bars` and `shifted` in
-/// src/components/roadmap/words.ts): how far along it is, every task in it with what became of it and its size. Tasks
-/// are only told here; they are ticked in Tasks.
-struct RoadmapPanel: Sendable, Equatable {
-    struct Task: Sendable, Hashable {
-        enum State: Sendable, Hashable { case done, left, todo }
-        var id: String
-        var title: String
-        var state: State
-        /// The goal it leads to (said in a stretch, not in a goal's own panel).
-        var tag: String
-        /// "In 3 days", "Nov 30", "Left open".
-        var note: String
-        var size: TaskSize?
-    }
+/// Claude's steps for where a goal's plan runs out ("Plan next steps" in the panel, `Plan` in usePlans.ts): asking, the
+/// steps on offer, or why there are none.
+enum RoadmapPlan: Sendable, Hashable {
+    case think
+    case offer([PlanIdea])
+    case error(String)
 
+    var ideas: [PlanIdea]? { if case .offer(let ideas) = self { ideas } else { nil } }
+
+    /// Why there are none, in a sentence (the web's `PROBLEMS`).
+    static func problem(_ failure: AIFailure) -> String {
+        switch failure {
+        case .limit: "That’s all of today’s AI tokens. More tomorrow."
+        case .busy: "Claude is busy right now. Try again in a moment."
+        case .offline: "You’re offline. Try again when you’re back."
+        default: "Claude couldn’t plan these weeks. Try again."
+        }
+    }
+}
+
+/// What the panel says about what is open (src/components/roadmap/panelWords.ts): a goal ahead (when it is likely to be
+/// reached, then what needs you: where its plan runs out, what is ahead by date with anything in the way, and what is
+/// done), a goal reached, or a week behind you.
+struct RoadmapPanel: Sendable, Hashable {
+    /// A row of the list: a heading, a task (a step), something in the way, or the rest of a long list.
     enum Row: Sendable, Hashable, Identifiable {
-        /// A day of a week or a month, or a goal's "Next" and "Done": its name and its count.
-        case head(key: String, title: String, count: String, now: Bool)
-        case task(Task)
+        case head(key: String, t: String, n: String)
+        case task(Item)
+        case obstacle(key: String, h: RoadmapWorld.Hurdle, when: String, fix: String)
+        case more(key: String, t: String)
 
         var id: String {
             switch self {
-            case .head(let key, _, _, _): "h:" + key
-            case .task(let t): t.id
+            case .head(let key, _, _), .obstacle(let key, _, _, _), .more(let key, _): key
+            case .task(let t): t.key
             }
         }
     }
 
-    /// A day of a week or a month as a bar: as tall as the day had tasks, the dark part what got done, the light part what
-    /// did not (or not yet). A day with nothing on it is a small mark.
-    struct Bar: Sendable, Hashable, Identifiable {
-        var n: Int
-        var label: String
+    struct Item: Sendable, Hashable {
+        var key: String
+        var t: String
+        var meta: String
+        var done: Bool
+        var size: TaskSize?
+        /// The task itself (nil for a step Claude suggests).
+        var task: TaskItem?
+    }
+
+    /// A week of a goal: the steps done and planned in it, whether it is this week, open, or has something in the way.
+    struct Bar: Sendable, Hashable {
+        var a: Int
+        var d: Int
+        var p: Int
         var now: Bool
-        /// Its parts' heights: what is left (or the mark of an empty day) and what is done.
-        var open: Double
-        var done: Double
-        var empty: Bool
-        /// The done part is on top (nothing above it).
-        var doneOnTop: Bool
-        /// "Thu, Dec 3 · 8 done · effort 14"
-        var tip: String
-
-        var id: Int { n }
+        var gap: Bool
+        var ob: Bool
     }
 
-    /// How far along: the bar (none when there is nothing to measure against) and the words under it.
-    struct Meter: Sendable, Hashable {
-        /// 0…100.
-        var pct: Double?
-        var m0: String
-        var m1: String
+    /// Where a goal's plan runs out, and Claude's steps for it while they are on offer.
+    struct Gap: Sendable, Hashable {
+        var t: String
+        var sub: String
+        var ideas: [Item]
     }
 
-    /// Where the rest of it lives: the day in Tasks, or the goal in Goals.
-    enum Link: Sendable, Hashable {
-        case day(DayKey)
-        case goal(String)
+    struct Strip: Sendable, Hashable {
+        var bars: [Bar]
+        var from: String
+        var mid: String
+        var to: String
     }
 
-    /// nil: a goal.
-    var kind: RoadmapPick.Stretch.Kind?
-    var over = ""
-    var title = ""
-    var sum = ""
-    var why = ""
-    var rows: [Row] = []
-    var bars: [Bar] = []
-    var meter: Meter?
-    var empty = ""
-    var link: Link?
+    var over: String
+    var title: String
+    var sum: String
+    /// When a goal with a date is likely to be reached.
+    var fore: Fore?
+    var why: String
+    var strip: Strip?
+    var gap: Gap?
+    var rows: [Row]
+    var empty: String
+    /// The arrows' names: from goal to goal, or from week to week.
+    var prev: String
+    var next: String
 
-    /// The tallest a bar gets (`BAR_H`).
-    static let barHeight = 84.0
-
-    init(_ pick: RoadmapPick, world W: RoadmapWorld, today: DayKey) {
-        switch pick {
-        case .goal(let id): self.init(goal: id, world: W, today: today)
-        case .stretch(let s): self.init(stretch: s, world: W)
-        }
+    struct Fore: Sendable, Hashable {
+        var t: String
+        var late: Bool
     }
 
-    private init(goal id: String, world W: RoadmapWorld, today: DayKey) {
-        kind = nil
-        guard let g = W.goals[id] else { return }
-        let todo = W.todo(id, cap: 60), done = W.steps(id, cap: 40), c = W.count(id)
-        over = g.reached ? "Goal reached" : "Goal"
-        title = g.title
-        why = g.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        sum = RoadmapWords.dueLine(W, id, today: today)
-        link = .goal(id)
-        // how far along: the steps taken against the ones still planned. With nothing planned there is nothing to measure
-        // against, and a full bar would read as "finished", so only the words stay.
-        if c.done + c.todo > 0 {
-            meter = Meter(pct: g.reached ? 100 : c.todo > 0 ? 100 * Double(c.done) / Double(c.done + c.todo) : nil,
-                          m0: Dates.plural(c.done, "step") + " done",
-                          m1: g.reached ? "" : c.todo > 0 ? "\(c.todo) planned" : "Nothing planned yet")
-        }
-        if !todo.isEmpty {
-            rows.append(.head(key: "next", title: "Next", count: Dates.plural(c.todo, "step"), now: false))
-            rows += todo.map { .task(Self.row($0, W, withGoal: false, note: RoadmapWords.relDay($0.n, now: W.NOW))) }
-        }
-        if !done.isEmpty {
-            rows.append(.head(key: "done", title: "Done", count: done.count >= 40 ? "The last 40" : Dates.plural(done.count, "step"), now: false))
-            rows += done.map { .task(Self.row($0, W, withGoal: false, note: RoadmapWords.shortDay($0.n, now: W.NOW))) }
-        }
-        if rows.isEmpty { empty = "No steps yet" }
+    private static let doneShown = 6
+    private static let reachedShown = 12
+
+    private static func untitled(_ t: String) -> String { t.isEmpty ? "Untitled" : t }
+    private static func count(_ n: Int, _ one: String, _ other: String) -> String { RoadmapWords.count(n, one, other) }
+
+    private static func taskRow(_ s: RoadmapWorld.Step, _ meta: String) -> Item {
+        Item(key: "s:\(s.key)", t: untitled(s.title), meta: meta, done: s.done, size: s.size, task: s.task)
     }
 
-    private init(stretch s: RoadmapPick.Stretch, world W: RoadmapWorld) {
-        kind = s.kind
-        let q = W.stats(s.a, s.b), all = q.done + q.open + q.left + q.plan
-        (over, title) = RoadmapWords.heading(s, now: W.NOW)
-        sum = RoadmapWords.sum(q, kind: s.kind, a: s.a, now: W.NOW)
-        if s.kind == .day {
-            link = .day(DayKey(ordinal: s.a))
-            if all > 0 { meter = Meter(pct: 100 * Double(q.done) / Double(max(1, all)), m0: "", m1: "") }
-        } else {
-            bars = Self.bars(s, W)
+    /// Done, the newest first: a few, and how many more.
+    private static func doneRows(_ list: [RoadmapWorld.Step], _ shown: Int, _ NOW: Int) -> [Row] {
+        guard !list.isEmpty else { return [] }
+        var rows: [Row] = [.head(key: "h:done", t: "Done", n: GoalWords.number(list.count))]
+        for s in list.suffix(shown).reversed() { rows.append(.task(taskRow(s, RoadmapWords.shortDay(s.n, now: NOW)))) }
+        if list.count > shown { rows.append(.more(key: "more", t: count(list.count - shown, "and {n} more", "and {n} more"))) }
+        return rows
+    }
+
+    /// The goal week by week, from the week it was set to the week it ends.
+    private static func bars(_ W: RoadmapWorld, _ line: RoadmapWorld.Line, to: Double) -> [Bar] {
+        var out: [Bar] = []
+        let g = line.ahead
+        func count(_ list: [Int], _ a: Int) -> Int { list.reduce(0) { $0 + ($1 >= a && $1 < a + 7 ? 1 : 0) } }
+        var a = RoadmapWorld.weekOf(line.made)
+        while Double(a) <= to {
+            let p = g.map { count($0.ahead.map(\.n), a) } ?? 0
+            let gapFrom = g?.gapFrom
+            out.append(Bar(
+                a: a, d: count(line.done.map(\.n), a), p: p, now: W.NOW >= a && W.NOW < a + 7,
+                gap: gapFrom != nil && a + 6 > gapFrom! && a + 6 >= W.NOW && p == 0,
+                ob: g.map { count($0.hurdles.map(\.n), a) > 0 } ?? false))
+            a += 7
         }
-        var n = max(s.a, W.T0)
-        while n < min(s.b, W.END) {
-            defer { n += 1 }
-            let x = W.day(n)
-            if x.list.isEmpty { continue }
-            if s.kind != .day {
-                let count = n == W.NOW ? "\(x.done) of \(x.done + x.open)" : n < W.NOW ? (x.done > 0 ? "\(x.done) done" : "") : Dates.plural(x.plan, "task")
-                rows.append(.head(key: String(n), title: n == W.NOW ? "Today" : Dates.medium(DayKey(ordinal: n)), count: count, now: n == W.NOW))
+        return out
+    }
+
+    /// The stretch with nothing planned: since when, and what Claude has to say about it.
+    private static func gapOf(_ g: RoadmapWorld.Ahead, _ NOW: Int, _ plan: RoadmapPlan?) -> Gap? {
+        guard let gapFrom = g.gapFrom else { return nil }
+        let t = g.ahead.isEmpty ? "Nothing planned yet" : "Nothing planned after \(RoadmapWords.shortDay(gapFrom, now: NOW))"
+        if case .offer? = plan, !g.ideas.isEmpty {
+            return Gap(
+                t: t,
+                sub: g.due == nil
+                    ? count(g.ideas.count, "Claude suggests {n} step for the next weeks", "Claude suggests {n} steps for the next weeks")
+                    : count(g.ideas.count, "Claude suggests {n} step for the last weeks", "Claude suggests {n} steps for the last weeks"),
+                ideas: g.ideas.map { taskRow($0, RoadmapWords.relDay($0.n, now: NOW)) })
+        }
+        if case .error(let problem)? = plan { return Gap(t: t, sub: problem, ideas: []) }
+        let weeks = max(1, Int(RoadmapGeometry.jsRound((g.tip - 1 - Double(gapFrom)) / 7)))
+        return Gap(t: t, sub: g.due == nil ? "No date, so no rush. A few steps keep it moving."
+                       : count(weeks, "{n} week left without a step", "{n} weeks left without a step"),
+                   ideas: [])
+    }
+
+    /// What is due, in words: "By January 20 · 36 days left", "Around June · 197 days left", "No date · no rush".
+    private static func dueSum(_ g: RoadmapWorld.Ahead, _ today: DayKey, _ NOW: Int) -> String {
+        guard let due = g.due else { return "No date · no rush" }
+        let left = due - NOW
+        let when = left > 0 ? count(left, "{n} day left", "{n} days left") : left == 0 ? "Due today" : "Overdue"
+        return GoalWords.dueLong(GoalMath.Due(of: g.goal), today: today) + " · " + when
+    }
+
+    /// The order the arrows go in: the goals ahead, then the goals reached, the latest first.
+    static func goalOrder(_ W: RoadmapWorld) -> [String] { W.goals.map(\.id) + W.reached.reversed().map(\.id) }
+
+    /// Everything the panel says about what is open (nil when it is gone).
+    static func of(_ W: RoadmapWorld, _ sel: RoadmapGeometry.Sel, today: DayKey, plan: RoadmapPlan?) -> RoadmapPanel? {
+        let NOW = W.NOW
+        if case .week(let a) = sel {
+            let q = RoadmapWords.weekOfWork(W, a)
+            var rows: [Row] = []
+            for d in q.days {
+                rows.append(.head(key: "h:\(d.n)", t: Dates.long(DayKey(ordinal: d.n)), n: GoalWords.number(d.tasks.count)))
+                for t in d.tasks {
+                    rows.append(.task(Item(key: "s:\(t.id)", t: untitled(t.title), meta: RoadmapWords.goalName(W, t.goalId), done: true,
+                                           size: t.size, task: t)))
+                }
             }
-            // today: what is still to do first
-            let list = n == W.NOW ? x.list.filter { $0.kind != .done } + x.list.filter { $0.kind == .done } : x.list
-            rows += list.map { .task(Self.row($0, W, withGoal: true, note: $0.kind == .left ? "Left open" : "")) }
+            return RoadmapPanel(
+                over: "Week",
+                title: RoadmapWords.weekSpan(a, now: NOW),
+                sum: count(q.all.count, "{n} task done", "{n} tasks done")
+                    + (q.steps.isEmpty ? "" : " · " + count(q.steps.count, "{n} step toward goals", "{n} steps toward goals")),
+                fore: nil, why: "", strip: nil, gap: nil, rows: rows,
+                empty: !q.all.isEmpty ? "" : a == RoadmapWorld.weekOf(NOW) ? "Nothing done yet this week." : "Nothing was done that week.",
+                prev: "Previous week", next: "Next week")
         }
-        if rows.isEmpty { empty = s.a > W.NOW ? "Nothing planned here yet." : "Nothing here: a rest." }
-    }
-
-    private static func row(_ t: RoadmapWorld.Item, _ W: RoadmapWorld, withGoal: Bool, note: String) -> Task {
-        Task(id: t.id, title: t.title.isEmpty ? "Untitled" : t.title, state: t.kind == .done ? .done : t.kind == .left ? .left : .todo,
-             tag: withGoal ? t.goal.flatMap { W.goals[$0]?.title } ?? "" : "", note: note, size: t.size)
-    }
-
-    /// A week or a month as bars: one for a day, as tall as the day had tasks. The dark part is what got done, the light
-    /// part what did not, or not yet. A bar opens its day.
-    static func bars(_ s: RoadmapPick.Stretch, _ W: RoadmapWorld) -> [Bar] {
-        let week = s.kind == .week, holdsToday = s.a <= W.NOW && W.NOW < s.b
-        let letters = Dates.weekdayNames(.letter)
-        var most = 1
-        for n in s.a..<s.b { most = max(most, W.day(n).list.count) }
-        return (s.a..<s.b).map { n in
-            let x = W.day(n), tot = x.list.count, dn = x.done, rest = tot - dn
-            let hT = tot > 0 ? max(week ? 8 : 5, RoadmapWorld.jsRound(Double(tot) / Double(most) * barHeight)) : 0
-            var hD = tot > 0 ? RoadmapWorld.jsRound(Double(hT * dn) / Double(tot)) : 0
-            var hO = 0
-            if dn > 0 && rest > 0 {
-                hD = Int(RoadmapWorld.clamp(Double(hD), 3, Double(hT - 5)))
-                hO = hT - hD - 2      // two parts: a gap of the ground between them
-            } else {
-                hO = rest > 0 ? hT : 0
+        guard let id = sel.goal, let line = W.by[id] else { return nil }
+        let why = line.goal.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch line {
+        case .reached(let r):
+            let steps = count(r.done.count, "{n} step done", "{n} steps done")
+            return RoadmapPanel(
+                over: "Goal reached", title: r.goal.title,
+                sum: "Reached · \(RoadmapWords.shortDay(r.n, now: NOW)) · " + steps,
+                fore: nil, why: why,
+                strip: Strip(bars: bars(W, line, to: Double(r.n)), from: RoadmapWords.shortDay(r.made, now: NOW), mid: steps,
+                             to: RoadmapWords.shortDay(r.n, now: NOW)),
+                gap: nil, rows: doneRows(r.done, reachedShown, NOW),
+                empty: r.done.isEmpty ? "No steps were tied to it." : "",
+                prev: "Previous goal", next: "Next goal")
+        case .ahead(let g):
+            let fc = RoadmapWords.fore(g, now: NOW, today: today)
+            // Ahead, by date: the steps planned, and what stands in the way between them.
+            var ahead: [Row] = []
+            let list = (g.ahead.map { (n: Double($0.n), s: Optional($0), h: RoadmapWorld.Hurdle?.none) }
+                + g.hurdles.map { (n: Double($0.n) - 0.1, s: RoadmapWorld.Step?.none, h: Optional($0)) })
+                .stableSorted { $0.n - $1.n }
+            if !list.isEmpty {
+                ahead.append(.head(key: "h:ahead", t: "Ahead", n: g.ahead.isEmpty ? "" : count(g.ahead.count, "{n} step", "{n} steps")))
             }
-            let key = DayKey(ordinal: n)
-            let name = n == W.NOW ? "Today" : Dates.medium(key)
-            let what: String = tot == 0 ? (n > W.NOW ? "nothing planned" : n == W.NOW ? "nothing today" : "a day off")
-                : n == W.NOW ? "\(dn) of \(tot) done"
-                : n < W.NOW ? "\(dn) done" + (rest > 0 ? ", \(rest) left open" : "")
-                : Dates.plural(tot, "task") + " planned"
-            let label = week ? letters[key.weekday]
-                : n == W.NOW || (key.weekday == 0 && !(holdsToday && abs(n - W.NOW) < 3)) ? String(key.day) : ""
-            return Bar(n: n, label: label, now: n == W.NOW, open: Double(tot > 0 ? hO : 2), done: Double(hD), empty: tot == 0, doneOnTop: hO <= 0,
-                       tip: name + " · " + what + (x.E > 0 && n <= W.NOW ? " · effort \(x.E)" : ""))
-        }
-    }
-
-    // MARK: Moving along
-
-    /// The goals in the order the panel's arrows walk them: reached (oldest first), then ahead (nearest first).
-    static func goalOrder(_ W: RoadmapWorld) -> [String] { W.reached.reversed().map(\.goal) + W.strands.map(\.goal) }
-
-    /// The goal or stretch before or after an open one (`shifted`); nil at either end.
-    static func shifted(_ pick: RoadmapPick, by dir: Int, world W: RoadmapWorld) -> RoadmapPick? {
-        switch pick {
-        case .goal(let id):
-            let ids = goalOrder(W)
-            guard let i = ids.firstIndex(of: id), ids.indices.contains(i + dir) else { return nil }
-            return .goal(ids[i + dir])
-        case .stretch(let s):
-            var n = s
-            if s.kind == .month {
-                let start = DayKey(ordinal: s.a).startOfMonth.addingMonths(dir)
-                n = RoadmapPick.Stretch(kind: .month, a: start.ordinal, b: start.addingMonths(1).ordinal)
-            } else {
-                let d = s.kind == .week ? 7 : 1
-                n = RoadmapPick.Stretch(kind: s.kind, a: s.a + dir * d, b: s.b + dir * d)
+            for x in list {
+                if let s = x.s {
+                    ahead.append(.task(taskRow(s, RoadmapWords.relDay(s.n, now: NOW))))
+                } else if let h = x.h {
+                    ahead.append(.obstacle(key: "o:\(h.id)", h: h, when: RoadmapWords.shortDay(h.n, now: NOW),
+                                           fix: h.fix.map { "\($0.title) · \(RoadmapWords.shortDay($0.date.ordinal, now: NOW))" } ?? ""))
+                }
             }
-            return n.b <= W.T0 || n.a >= W.END ? nil : .stretch(n)
+            let gap = gapOf(g, NOW, plan)
+            let rows = ahead + doneRows(g.done, doneShown, NOW)
+            let order = (W.goals.firstIndex { $0.id == g.id } ?? -1) + 1
+            return RoadmapPanel(
+                over: "Goal \(GoalWords.number(order)) of \(GoalWords.number(W.goals.count))",
+                title: g.goal.title,
+                sum: dueSum(g, today, NOW),
+                fore: g.due == nil ? nil : Fore(t: fc.late ? "About \(fc.when) · \(fc.fore)" : "On time", late: fc.late),
+                why: why,
+                strip: Strip(
+                    bars: bars(W, line, to: max(g.end - 1, Double(NOW))),
+                    from: RoadmapWords.shortDay(g.made, now: NOW),
+                    // Where it takes two lines, the dot stays at the end of the first.
+                    mid: count(g.done.count, "{n} step done", "{n} steps done") + "\u{00a0}· " + count(g.ahead.count, "{n} planned", "{n} planned"),
+                    to: g.due.map { RoadmapWords.shortDay($0, now: NOW) } ?? "No date"),
+                gap: gap, rows: rows,
+                empty: rows.isEmpty && gap == nil ? "Nothing planned yet" : "",
+                prev: "Previous goal", next: "Next goal")
         }
     }
 }

@@ -212,8 +212,9 @@ final class FlowTests: XCTestCase {
         waitFor(app.staticTexts["Undo the last action"])
     }
 
-    /// The Roadmap's keys, as the web's map has them: = (or +) closer, the bar's switch following; 0 the year again. (Esc,
-    /// which closes the panel, is the app's command: Esc sent from a test never reaches the app as a key press.)
+    /// The Roadmap's keys, as the web's map has them: = (or +) closer, the zoom letting go of its scale; T back to today, at
+    /// the year. (Esc, which closes the panel, is the app's command: Esc sent from a test never reaches the app as a key
+    /// press.)
     func testRoadmapKeysOnIPad() throws {
         try XCTSkipUnless(pad, "A hardware keyboard's keys: iPad.")
         app.launch()
@@ -225,8 +226,47 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(year.isSelected)
         for _ in 0..<4 where year.isSelected { app.typeKey("=", modifierFlags: []) }
         XCTAssertFalse(year.isSelected)
-        app.typeKey("0", modifierFlags: [])
+        app.typeKey("t", modifierFlags: [])
         wait(for: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: year)], timeout: 3)
+    }
+
+    /// The Roadmap: the next step opens its goal; there, Claude's steps for where the plan runs out and the step round an
+    /// obstacle become tasks (one toast each, with Undo), and an obstacle that isn't the person's comes off the map.
+    func testRoadmapGoalStepsAndObstacles() {
+        app.launchArguments += ["-tab", "roadmap"]
+        app.launch()
+        let next = button("roadmap.next")
+        waitFor(next, 10)
+        next.tap()
+        let panel = app.descendants(matching: .any)["roadmap.panel"].firstMatch
+        waitFor(panel)
+        waitFor(app.staticTexts["Half-marathon in April"])
+
+        // Where the plan runs out, Claude suggests a few steps; taken, they are tasks.
+        let plan = button("roadmap.plan")
+        waitFor(plan)
+        plan.tap()
+        let take = app.buttons.matching(NSPredicate(format: "label MATCHES 'Add [0-9]+ steps?'")).firstMatch
+        waitFor(take, 10)
+        take.tap()
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added'")).firstMatch)
+        XCTAssertFalse(take.exists)
+
+        // The first obstacle isn't the person's: it comes off the map (and the panel).
+        let notOne = button("Not an obstacle")
+        for _ in 0..<5 where !(notOne.exists && notOne.isHittable) { panel.swipeUp(velocity: .slow) }
+        let first = app.staticTexts["Shin splints from a jump in distance"]
+        XCTAssertTrue(first.exists)
+        notOne.tap()
+        waitFor(app.staticTexts["Obstacle removed"])
+        wait(for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: first)], timeout: 3)
+
+        // The next one's way round it becomes a task: it says Planned now.
+        let add = button("Add step")
+        for _ in 0..<5 where !(add.exists && add.isHittable) { panel.swipeUp(velocity: .slow) }
+        add.tap()
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added'")).firstMatch)
+        waitFor(app.staticTexts["Planned"])
     }
 
     // MARK: Search

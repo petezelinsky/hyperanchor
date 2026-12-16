@@ -1,410 +1,469 @@
 import SwiftUI
 
-/// The panel for what is open on the map (Panel.tsx): a goal (how far along it is, what comes next, what got done) or a
-/// stretch of days (every task in it with what became of it, and its size). ‹ and › go to the one before or after; its
-/// link opens the rest in Goals or Tasks. Tasks are only told here; they are ticked in Tasks.
+/// What is open, beside the map (Panel.tsx): a goal, a goal reached or a week behind you. On iPad it stands at the right
+/// of the map behind a hairline, like the sidebar; on iPhone it is a sheet from below, and the map stays over it.
 struct RoadmapPanelView: View {
     let panel: RoadmapPanel
-    /// iPhone's sheet (its own margins and grounds) rather than the side of the map.
+    /// iPhone's sheet rather than iPad's panel.
     let sheet: Bool
-    let canPrev: Bool
-    let canNext: Bool
-    let onShift: @MainActor (Int) -> Void
-    let onClose: @MainActor () -> Void
-    let onLink: @MainActor (RoadmapPanel.Link) -> Void
-    let onBar: @MainActor (Int) -> Void
+    /// The row to show (a step or an obstacle tapped on the map).
+    let row: String?
+    /// What Claude is doing for the goal's open stretch; whether it can be asked at all.
+    let plan: RoadmapPlan?
+    let ai: Bool
+    let prevOff: Bool
+    let nextOff: Bool
+    var onPrev: () -> Void = {}
+    var onNext: () -> Void = {}
+    let onClose: () -> Void
+    let onPlan: () -> Void
+    let onTake: () -> Void
+    let onSkip: () -> Void
+    let onFix: (RoadmapWorld.Hurdle) -> Void
+    let onRemove: (Obstacle) -> Void
+    @Environment(\.narrowWindow) private var narrow
+    @TextScale(relativeTo: .body) private var scale: CGFloat
+    /// How tall the list is on screen.
+    @State private var room: CGFloat = 0
 
     var body: some View {
-        let head = RoadmapPanelHead(panel: panel, sheet: sheet, canPrev: canPrev, canNext: canNext, onShift: onShift, onClose: onClose,
-                                    onLink: onLink, onBar: onBar)
-        if sheet {
-            // the sheet: the same panel, its list scrolling with it
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    head
-                    RoadmapPanelList(panel: panel, sheet: true)
+        VStack(spacing: 0) {
+            head
+            Rectangle().fill(.line).frame(height: 1)
+            ScrollViewReader { reader in
+                ScrollView {
+                    list
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 16)
                 }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        } else {
-            // the side of the map: the head stays, the list scrolls under it
-            VStack(alignment: .leading, spacing: 0) {
-                head
-                ScrollView { RoadmapPanelList(panel: panel, sheet: false) }
-                    .scrollBounceBehavior(.basedOnSize)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+                .onChange(of: room) { was, _ in if was == 0 { show(row, reader) } }
+                .onChange(of: row) { _, r in show(r, reader) }
             }
         }
+        .background(.surface)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(panel.title)
+        .accessibilityIdentifier("roadmap.panel")
     }
-}
 
-/// The side of the map on iPad (`.rm-dr`): a card along the right edge, 12 points in, sliding in from the right.
-struct RoadmapDrawer<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        content
-            .frame(width: 340)
-            .frame(maxHeight: .infinity)
-            .background(Tokens.mapCard.color)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Tokens.mapLine.color, lineWidth: 1) }
-            .elevation(Tokens.Shadow.map, cornerRadius: 22)
-            .padding(12)
+    /// The row it was opened for comes into sight when it is further down, a little below the top (clear of the head
+    /// that stays there).
+    private func show(_ row: String?, _ reader: ScrollViewProxy) {
+        guard let row, let at = panel.rows.firstIndex(where: { $0.id == row }) else { return }
+        // About where it stands: the open stretch, then a head or a row of about 44 points each.
+        let top = (panel.gap != nil ? 110.0 : 0) + Double(at + 1) * 44
+        guard room > 0, top + 44 > room else { return }
+        reader.scrollTo(row, anchor: UnitPoint(x: 0.5, y: sheet ? 0.25 : 0.2))
     }
-}
 
-private struct RoadmapPanelHead: View {
-    let panel: RoadmapPanel
-    let sheet: Bool
-    let canPrev: Bool
-    let canNext: Bool
-    let onShift: @MainActor (Int) -> Void
-    let onClose: @MainActor () -> Void
-    let onLink: @MainActor (RoadmapPanel.Link) -> Void
-    let onBar: @MainActor (Int) -> Void
-    @TextScale private var scale: CGFloat
+    // MARK: The head
 
-    var body: some View {
+    private var head: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 Text(panel.over)
                     .font(.system(size: 12.5 * scale))
                     .foregroundStyle(.ink3)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                HStack(spacing: 2) {
-                    RoadmapIconButton(symbol: Icon.previous, label: "Earlier", enabled: canPrev) { onShift(-1) }
-                    RoadmapIconButton(symbol: Icon.next, label: "Later", enabled: canNext) { onShift(1) }
-                    RoadmapIconButton(symbol: Icon.close, label: "Close", enabled: true, action: onClose)
+                if sheet {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.ink2)
+                            .frame(width: 30, height: 30)
+                            .background(Tokens.mapButton.color, in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                    .padding(.trailing, -13)
+                    .padding(.vertical, -7)
+                } else {
+                    HStack(spacing: 2) {
+                        icon("chevron.left", label: panel.prev, off: prevOff, action: onPrev)
+                        icon("chevron.right", label: panel.next, off: nextOff, action: onNext)
+                        icon("xmark", label: "Close", off: false, action: onClose)
+                            .keyboardShortcut(.cancelAction)
+                    }
+                    .padding(.trailing, -8)
                 }
             }
             .frame(minHeight: 30)
-            .padding(.trailing, -8)
             Text(panel.title)
                 .font(.system(size: 21 * scale, weight: .semibold))
                 .tracking(-0.02 * 21)
                 .foregroundStyle(.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
+                .padding(.top, sheet ? 2 : 6)
                 .accessibilityAddTraits(.isHeader)
             if !panel.sum.isEmpty {
                 Text(panel.sum)
                     .font(.system(size: 13 * scale))
                     .foregroundStyle(.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 3)
+            }
+            if let fore = panel.fore {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Forecast").foregroundStyle(.ink3)
+                    Text(fore.t)
+                        .fontWeight(fore.late ? .semibold : .medium)
+                        .foregroundStyle(fore.late ? .ink : .ink2)
+                }
+                .font(.system(size: 13 * scale))
+                .padding(.top, 2)
             }
             if !panel.why.isEmpty {
                 Text(panel.why)
                     .font(.system(size: 13 * scale))
                     .foregroundStyle(.ink3)
-                    .lineLimit(4)
-                    .padding(.top, 8)
+                    .lineLimit(sheet ? 1 : 3)
+                    .padding(.top, sheet ? 6 : 8)
             }
-            if !panel.bars.isEmpty {
-                RoadmapBars(bars: panel.bars, month: panel.kind == .month, onBar: onBar)
-                    .padding(.top, 18)
-            }
-            if let meter = panel.meter {
-                RoadmapMeter(meter: meter).padding(.top, 16)
-            }
-            if let link = panel.link {
-                Button { onLink(link) } label: {
-                    HStack(spacing: 5) {
-                        Text(link.isGoal ? "Open in Goals" : "Open in Tasks")
-                            .font(.system(size: 13 * scale, weight: .medium))
-                            .foregroundStyle(.ink)
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10 * scale, weight: .semibold))
-                            .foregroundStyle(.ink3)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.leading, 6)
-                    .padding(.trailing, 8)
-                    .frame(minHeight: 28)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(RoadmapQuietStyle(radius: 8, reach: 44))
-                .padding(.leading, -6)
-                .padding(.top, 4)
-                .padding(.bottom, -8)
-            }
+            if let strip = panel.strip { RoadmapStrip(strip: strip, room: sheet ? 30 : 36, height: sheet ? 34 : 40) }
         }
-        .padding(sheet ? EdgeInsets(top: 12, leading: 16, bottom: 14, trailing: 16) : EdgeInsets(top: 14, leading: 20, bottom: 16, trailing: 20))
+        .padding(EdgeInsets(top: sheet ? 4 : 14, leading: 20, bottom: sheet ? 14 : 16, trailing: 20))
     }
-}
 
-/// ‹, › and × of the panel: 30 points to the eye, 44 to the finger.
-private struct RoadmapIconButton: View {
-    let symbol: String
-    let label: String
-    let enabled: Bool
-    let action: @MainActor () -> Void
-
-    var body: some View {
+    private func icon(_ symbol: String, label: String, off: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.ink2)
                 .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(RoadmapQuietStyle(radius: 9, reach: 44))
-        .padding(-7)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.3)
-        .accessibilityLabel(label)
+        .buttonStyle(RoadmapIconStyle())
+        .disabled(off)
         .help(label)
-    }
-}
-
-/// A quiet button: a soft ground while it is pressed (and the pointer's own highlight on iPad), reachable by a finger
-/// across `reach` points around it.
-private struct RoadmapQuietStyle: ButtonStyle {
-    let radius: CGFloat
-    var reach: CGFloat = 0
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .hoverEffect(.highlight)
-            .frame(minWidth: reach, minHeight: reach)
-            .contentShape(Rectangle())
-    }
-}
-
-/// A week or a month as bars: one for a day, as tall as the day had tasks; the dark part what got done. A bar opens
-/// its day.
-private struct RoadmapBars: View {
-    let bars: [RoadmapPanel.Bar]
-    let month: Bool
-    let onBar: @MainActor (Int) -> Void
-    @TextScale private var scale: CGFloat
-
-    var body: some View {
-        let h = RoadmapPanel.barHeight
-        HStack(alignment: .bottom, spacing: 0) {
-            ForEach(bars) { b in
-                Button { onBar(b.n) } label: {
-                    VStack(spacing: 0) {
-                        VStack(spacing: 2) {
-                            if b.open > 0 || b.empty {
-                                UnevenRoundedRectangle(cornerRadii: top(b.empty ? 1 : month ? 2 : 4, bottom: b.empty ? 1 : 0), style: .circular)
-                                    .fill(.line2)
-                                    .frame(width: b.empty ? (month ? 4 : 10) : (month ? 6 : 22), height: b.open)
-                            }
-                            if b.done > 0 {
-                                UnevenRoundedRectangle(cornerRadii: top(b.doneOnTop ? (month ? 2 : 4) : 0, bottom: 0), style: .circular)
-                                    .fill(.ink)
-                                    .frame(width: month ? 6 : 22, height: b.done)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: h, maxHeight: h, alignment: .bottom)
-                        Text(b.label)
-                            .font(.system(size: 11.5 * scale, weight: b.now ? .semibold : .medium))
-                            .foregroundStyle(b.now ? .ink : .ink3)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .fixedSize()
-                            .frame(height: 17 * scale)
-                            .padding(.top, 7)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel(b.tip)
-                .help(b.tip)
-            }
-        }
-        .overlay(alignment: .top) {
-            Rectangle().fill(Tokens.mapLine.color).frame(height: 1).offset(y: h).accessibilityHidden(true)
-        }
+        .accessibilityLabel(label)
     }
 
-    private func top(_ r: CGFloat, bottom: CGFloat) -> RectangleCornerRadii {
-        RectangleCornerRadii(topLeading: r, bottomLeading: bottom, bottomTrailing: bottom, topTrailing: r)
+    // MARK: The list
+
+    /// The rows under their heads (a head stays at the top while its rows go by).
+    private struct Part: Identifiable {
+        var head: RoadmapPanel.Row?
+        var rows: [RoadmapPanel.Row]
+        var id: String { head?.id ?? "top" }
     }
-}
 
-/// How far along a goal (or a day) is: a thin bar, and the words under it.
-private struct RoadmapMeter: View {
-    let meter: RoadmapPanel.Meter
-    @TextScale private var scale: CGFloat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if let pct = meter.pct {
-                Capsule()
-                    .fill(.line2)
-                    .frame(height: 4)
-                    .overlay(alignment: .leading) {
-                        GeometryReader { g in
-                            Capsule().fill(.ink).frame(width: g.size.width * min(1, max(0, pct / 100)))
-                        }
-                    }
-                    .clipShape(Capsule())
-                    .accessibilityElement()
-                    .accessibilityValue(Text("\(Int(pct.rounded()))%"))
-            }
-            if !meter.m0.isEmpty || !meter.m1.isEmpty {
-                HStack(spacing: 12) {
-                    Text(meter.m0)
-                    Spacer(minLength: 0)
-                    Text(meter.m1)
-                }
-                .font(.system(size: 12 * scale))
-                .monospacedDigit()
-                .foregroundStyle(.ink3)
-            }
-        }
-    }
-}
-
-/// Every task of what is open, with what became of it, under the heads of its days (or "Next" and "Done").
-private struct RoadmapPanelList: View {
-    let panel: RoadmapPanel
-    let sheet: Bool
-    @TextScale private var scale: CGFloat
-
-    /// The rows under their heads (a day's own panel has none).
-    private var groups: [(head: RoadmapPanel.Row?, tasks: [RoadmapPanel.Task])] {
-        var out: [(head: RoadmapPanel.Row?, tasks: [RoadmapPanel.Task])] = []
-        for row in panel.rows {
-            switch row {
-            case .head: out.append((row, []))
-            case .task(let t):
-                if out.isEmpty { out.append((nil, [])) }
-                out[out.count - 1].tasks.append(t)
-            }
+    private var parts: [Part] {
+        var out: [Part] = [Part(head: nil, rows: [])]
+        for r in panel.rows {
+            if case .head = r { out.append(Part(head: r, rows: [])) } else { out[out.count - 1].rows.append(r) }
         }
         return out
     }
 
-    var body: some View {
-        Group {
-            if panel.rows.isEmpty {
+    private var list: some View {
+        let gap = panel.gap
+        let offer = plan?.ideas != nil && !(gap?.ideas.isEmpty ?? true) ? gap?.ideas : nil
+        return LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
+            if let gap { gapRow(gap, offering: offer != nil) }
+            if let offer {
+                ForEach(offer, id: \.key) { taskRow($0, idea: true) }
+                HStack(spacing: 8) {
+                    RoadmapPlanButton(title: RoadmapWords.count(offer.count, "Add {n} step", "Add {n} steps"), action: onTake)
+                    RoadmapPlanButton(title: "Not now", ghost: true, action: onSkip)
+                }
+                .padding(EdgeInsets(top: 8, leading: 34, bottom: 6, trailing: 8))
+            }
+            ForEach(parts) { part in
+                Section {
+                    ForEach(part.rows) { r in
+                        switch r {
+                        case .task(let item): taskRow(item, idea: false)
+                        case .obstacle(let key, let h, let when, let fix): obstacleRow(key, h, when, fix)
+                        case .more(_, let t):
+                            Text(t)
+                                .font(.system(size: 12.5 * scale))
+                                .foregroundStyle(.ink3)
+                                .padding(EdgeInsets(top: 6, leading: 34, bottom: 0, trailing: 8))
+                        case .head: EmptyView()
+                        }
+                    }
+                } header: {
+                    if case .head(_, let t, let n)? = part.head {
+                        HStack(spacing: 12) {
+                            Text(t).fontWeight(.semibold).foregroundStyle(.ink)
+                            Spacer(minLength: 0)
+                            Text(n).monospacedDigit().foregroundStyle(.ink3)
+                        }
+                        .font(.system(size: 12.5 * scale))
+                        .padding(EdgeInsets(top: 14, leading: 8, bottom: 8, trailing: 8))
+                        .background(.surface)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
+                    }
+                }
+            }
+            if !panel.empty.isEmpty {
                 Text(panel.empty)
                     .font(.system(size: 13 * scale))
                     .foregroundStyle(.ink3)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
+                    .padding(.vertical, 32)
                     .padding(.horizontal, 8)
-                    .padding(.top, sheet ? 24 : 32)
-                    .padding(.bottom, 32)
-            } else {
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
-                    ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                        Section {
-                            ForEach(group.tasks, id: \.id) { RoadmapTaskRow(task: $0) }
-                        } header: {
-                            if case .head(_, let title, let count, let now)? = group.head {
-                                HStack(spacing: 12) {
-                                    Text(title).fontWeight(.semibold).foregroundStyle(.ink)
-                                    Spacer(minLength: 0)
-                                    Text(count).foregroundStyle(.ink3).monospacedDigit()
-                                }
-                                .font(.system(size: 12.5 * scale))
-                                .padding(.horizontal, 8)
-                                .padding(.top, 12)
-                                .padding(.bottom, 8)
-                                .frame(minHeight: 38)
-                                .background(sheet ? Color.elevated : Tokens.mapCard.color)
-                                .accessibilityElement(children: .combine)
-                                .accessibilityAddTraits(.isHeader)
-                                .accessibilityAddTraits(now ? .isSelected : [])
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, sheet ? 8 : 12)
-                .padding(.bottom, 14)
             }
         }
-        .overlay(alignment: .top) { Rectangle().fill(sheet ? Color.line : Tokens.mapLine.color).frame(height: 1) }
     }
-}
 
-/// A task of the panel: what became of it (a disc with a check when done, an empty ring when not), its title, the goal
-/// it leads to or a note, and its size.
-private struct RoadmapTaskRow: View {
-    let task: RoadmapPanel.Task
-    @TextScale private var scale: CGFloat
-
-    var body: some View {
+    private func taskRow(_ r: RoadmapPanel.Item, idea: Bool) -> some View {
         HStack(spacing: 4) {
-            ZStack {
-                if task.state == .done {
+            Group {
+                if r.done {
                     Circle().fill(.ink)
-                    RoadmapGlyph.small
-                        .stroke(.surface, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
-                        .frame(width: 10, height: 10)
+                        .frame(width: 16, height: 16)
+                        .overlay { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.surface) }
+                } else if idea {
+                    Circle().strokeBorder(.ink2, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 2]))
+                        .frame(width: 14, height: 14)
                 } else {
-                    Circle().strokeBorder(.ink4, lineWidth: 1.5)
+                    Circle().strokeBorder(.ink3, lineWidth: 1.5)
+                        .frame(width: 14, height: 14)
                 }
             }
-            .frame(width: 16, height: 16)
             .frame(width: 30, height: 30)
-            .accessibilityElement()
-            .accessibilityLabel(task.state == .done ? "Done" : task.state == .left ? "Left open" : "Not done yet")
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text(task.title)
+                Text(r.t)
                     .font(.system(size: 13.5 * scale))
-                    .foregroundStyle(task.state == .todo ? .ink : .ink2)
-                    .lineLimit(1)
-                if !task.tag.isEmpty || !task.note.isEmpty {
-                    HStack(spacing: 0) {
-                        if !task.tag.isEmpty { Text(task.tag).lineLimit(1) }
-                        if !task.tag.isEmpty && !task.note.isEmpty { RoadmapDot().padding(.horizontal, 6) }
-                        if !task.note.isEmpty { Text(task.note).lineLimit(1).fixedSize() }
-                    }
-                    .font(.system(size: 12 * scale))
-                    .foregroundStyle(.ink3)
+                    .foregroundStyle(r.done ? .ink2 : .ink)
+                if !r.meta.isEmpty {
+                    Text(r.meta)
+                        .font(.system(size: 12 * scale))
+                        .foregroundStyle(.ink3)
                 }
             }
+            .lineLimit(1)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            RoadmapSizeTag(size: task.size, done: task.state == .done)
+            RoadmapSizeTag(size: r.size, done: r.done)
                 .padding(.leading, 12)
         }
         .padding(.trailing, 8)
         .frame(minHeight: 36)
+        .background(row == r.key ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .id(r.key)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(idea ? "Suggested" : r.done ? "Done" : "Planned"): \(r.t)")
+    }
+
+    private func obstacleRow(_ key: String, _ h: RoadmapWorld.Hurdle, _ when: String, _ fix: String) -> some View {
+        let planned = h.fix != nil
+        return HStack(alignment: .top, spacing: 4) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .strokeBorder(planned ? .ink4 : .ink, lineWidth: 1.5)
+                .frame(width: 9, height: 9)
+                .rotationEffect(.degrees(45))
+                .frame(width: 30, height: 20)
+                .accessibilityLabel("In the way")
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(h.o.title)
+                        .font(.system(size: 13.5 * scale))
+                        .foregroundStyle(.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(when)
+                        .font(.system(size: 12 * scale))
+                        .monospacedDigit()
+                        .foregroundStyle(.ink3)
+                }
+                if !h.o.why.isEmpty {
+                    Text(h.o.why)
+                        .font(.system(size: 12.5 * scale))
+                        .foregroundStyle(.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 2)
+                }
+                if planned || !h.o.step.isEmpty {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(planned ? "Planned" : "Claude suggests").fontWeight(.medium).foregroundStyle(.ink)
+                            Text(planned ? fix : h.o.step).foregroundStyle(.ink2)
+                        }
+                        .font(.system(size: 12.5 * scale))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if !planned {
+                            RoadmapPlanButton(title: "Add step", ghost: true) { onFix(h) }
+                        }
+                    }
+                    .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 8))
+                    .background(planned ? Color.clear : .surface2, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.line, lineWidth: 1))
+                    .padding(.top, 8)
+                }
+                if !planned {
+                    Button("Not an obstacle") { onRemove(h.o) }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12.5 * scale))
+                        .foregroundStyle(.ink3)
+                        .frame(minHeight: narrow ? 36 : 24)
+                        .contentShape(Rectangle())
+                        .padding(.top, narrow ? 0 : 6)
+                }
+            }
+        }
+        .padding(EdgeInsets(top: 8, leading: 0, bottom: 6, trailing: 8))
+        .background(row == key ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .id(key)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func gapRow(_ gap: RoadmapPanel.Gap, offering: Bool) -> some View {
+        HStack(alignment: .top, spacing: 4) {
+            Path { p in
+                p.move(to: CGPoint(x: 2, y: 3))
+                p.addLine(to: CGPoint(x: 16, y: 3))
+            }
+            .stroke(.ink2, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: [0.01, 4.6]))
+            .frame(width: 18, height: 6)
+            .frame(width: 30, height: 20)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(gap.t)
+                    .font(.system(size: 13.5 * scale))
+                    .foregroundStyle(.ink)
+                Text(gap.sub)
+                    .font(.system(size: 12.5 * scale))
+                    .foregroundStyle(.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 1)
+                if case .think? = plan {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkle").font(.system(size: 12))
+                        Text("Looking at your weeks…")
+                    }
+                    .font(.system(size: 13 * scale))
+                    .foregroundStyle(.ink2)
+                    .frame(height: 34)
+                    .padding(.top, 10)
+                    .accessibilityElement(children: .combine)
+                } else if ai && !offering {
+                    RoadmapPlanButton(title: plan.map { if case .error = $0 { "Try again" } else { "Plan next steps" } } ?? "Plan next steps",
+                                      symbol: "sparkle", action: onPlan)
+                        .padding(.top, 10)
+                        .accessibilityIdentifier("roadmap.plan")
+                }
+            }
+        }
+        .padding(EdgeInsets(top: 16, leading: 0, bottom: 6, trailing: 8))
     }
 }
 
-/// The card for a stretch under the pointer (iPad): its name, and what it held.
-struct RoadmapHoverCard: View {
-    let words: RoadmapWords.Card
-    @TextScale private var scale: CGFloat
+/// The panel's buttons: ink with the page's words (Plan next steps, Add 3 steps), or outlined (Not now, Add step).
+struct RoadmapPlanButton: View {
+    let title: String
+    var symbol: String?
+    var ghost = false
+    let action: () -> Void
+    @Environment(\.narrowWindow) private var narrow
+    @TextScale(relativeTo: .footnote) private var scale: CGFloat
 
     var body: some View {
-        RoadmapCap(max: 300) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(words.over)
-                    .font(.system(size: 12 * scale))
-                    .foregroundStyle(.ink3)
-                Text(words.title)
-                    .font(.system(size: 15 * scale, weight: .semibold))
-                    .tracking(-0.15)
-                    .foregroundStyle(.ink)
-                Text(words.sum)
-                    .font(.system(size: 12.5 * scale))
-                    .foregroundStyle(.ink2)
+        Button(action: action) {
+            HStack(spacing: 7) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .semibold)) }
+                Text(title).lineLimit(1)
             }
-            .lineLimit(1)
-            .padding(EdgeInsets(top: 12, leading: 16, bottom: 13, trailing: 16))
-            .frame(minWidth: 168, alignment: .leading)
-            .background(Tokens.mapCard.color, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tokens.mapLine.color, lineWidth: 1) }
-            .elevation(Tokens.Shadow.map, cornerRadius: 16)
+            .font(.system(size: 13 * scale, weight: .semibold))
+            .foregroundStyle(ghost ? Color.ink : .surface)
+            .padding(.horizontal, 14)
+            .frame(minHeight: narrow ? 40 : 34)
+            .background(ghost ? Color.surface : .ink, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay {
+                if ghost { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.line2, lineWidth: 1) }
+            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(PressStyle())
         .fixedSize()
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
+    }
+
+    private struct PressStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.scaleEffect(configuration.isPressed ? 0.97 : 1)
+        }
     }
 }
 
-extension RoadmapPanel.Link {
-    var isGoal: Bool { if case .goal = self { true } else { false } }
+/// The panel's arrows and its close: quiet, a gray square under the pointer, faint when there's nowhere to go.
+private struct RoadmapIconStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(enabled && (hovered || configuration.isPressed) ? Color.ink : .ink2)
+            .background((hovered || configuration.isPressed) && enabled ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .opacity(enabled ? 1 : 0.3)
+            .onHover { hovered = $0 }
+    }
+}
+
+/// The goal week by week (the web's `Strip`): done in ink, planned in gray, the open stretch as dots, this week marked;
+/// under it, where it starts, what it holds and where it ends.
+struct RoadmapStrip: View {
+    let strip: RoadmapPanel.Strip
+    let room: Double
+    let height: Double
+    @TextScale(relativeTo: .caption) private var scale: CGFloat
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(strip.bars, id: \.a) { b in bar(b) }
+            }
+            .frame(height: height - 1)
+            .padding(.bottom, 1)
+            .overlay(alignment: .bottom) { Rectangle().fill(.line).frame(height: 1) }
+            .padding(.top, 18)
+            HStack(alignment: .top, spacing: 12) {
+                Text(strip.from)
+                Spacer(minLength: 0)
+                Text(strip.mid).multilineTextAlignment(.center)
+                Spacer(minLength: 0)
+                Text(strip.to)
+            }
+            .font(.system(size: 12 * scale))
+            .monospacedDigit()
+            .foregroundStyle(.ink3)
+            .padding(.top, 8)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(strip.from) – \(strip.to): \(strip.mid)")
+    }
+
+    private func bar(_ b: RoadmapPanel.Bar) -> some View {
+        let hd = b.d > 0 ? 5 + Double(b.d) * 8 : 0
+        let hp = b.p > 0 ? 5 + Double(b.p) * 8 : 0
+        let total = hd + hp + (hd > 0 && hp > 0 ? 1 : 0)
+        let k = min(1, room / (total > 0 ? total : 1))
+        let d = RoadmapGeometry.jsRound(hd * k), p = RoadmapGeometry.jsRound(hp * k)
+        return VStack(spacing: 1) {
+            if p > 0 {
+                RoundedRectangle(cornerRadius: 2).fill(Tokens.mapBar.color).frame(maxWidth: 7).frame(height: p)
+            }
+            if d > 0 {
+                UnevenRoundedRectangle(topLeadingRadius: 2, topTrailingRadius: 2).fill(.ink).frame(maxWidth: 7).frame(height: d)
+            }
+        }
+        .overlay {
+            if b.ob && (d > 0 || p > 0) {
+                Rectangle().stroke(.surface, lineWidth: 1).frame(maxWidth: 7)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .overlay(alignment: .bottom) {
+            if b.gap { Circle().fill(.ink3).frame(width: 2, height: 2).padding(.bottom, 3) }
+        }
+        .overlay {
+            if b.now { Rectangle().fill(.ink).opacity(0.5).frame(width: 1).padding(.top, -6).padding(.bottom, -5) }
+        }
+    }
 }

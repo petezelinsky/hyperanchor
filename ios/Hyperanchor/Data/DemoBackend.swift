@@ -6,6 +6,9 @@ actor DemoBackend: Backend {
     private var tasks: [String: TaskItem] = [:]
     private var goals: [String: Goal] = [:]
     private var steps: [String: GoalStep] = [:]
+    /// What Claude saw coming on the way to the goals, and the ones taken off the Roadmap.
+    private var obstacles: [String: Obstacle] = [:]
+    private var obstaclesOff: Set<String> = []
     /// Which task took up which suggested step (for taking it back).
     private var stepOfTask: [String: String] = [:]
     private let latency: Duration
@@ -21,6 +24,7 @@ actor DemoBackend: Backend {
             for g in goals { self.goals[g.id] = g }
             for s in steps { self.steps[s.id] = s }
             for t in linked { tasks[t.id] = t }
+            for o in Self.sampleObstacles(today: today) { obstacles[o.id] = o }
         }
     }
 
@@ -361,6 +365,47 @@ actor DemoBackend: Backend {
         steps[id]?.state = state
     }
 
+    /// The obstacles of the goals still open, soonest first (without the ones taken off).
+    private func openObstacles() -> [Obstacle] {
+        obstacles.values.filter { !obstaclesOff.contains($0.id) && goals[$0.goalId].map { !$0.reached } == true }
+            .sorted { $0.day != $1.day ? $0.day < $1.day : $0.id < $1.id }
+    }
+
+    func fetchObstacles() async throws -> [Obstacle] {
+        try await roundTrip()
+        return openObstacles()
+    }
+
+    func lookForObstacles(today: DayKey) async throws -> (obstacles: [Obstacle], more: Bool) {
+        do { try await roundTrip() } catch { throw AIFailure.offline }
+        // The demo's Claude has looked already: what it saw is what there is.
+        return (openObstacles(), false)
+    }
+
+    func setObstacleRemoved(id: String, removed: Bool) async throws {
+        try await roundTrip()
+        guard obstacles[id] != nil else { throw APIError.server(status: 404, message: "Not found") }
+        if removed { obstaclesOff.insert(id) } else { obstaclesOff.remove(id) }
+    }
+
+    func planStretch(goalId: String, today: DayKey, from: DayKey, to: DayKey) async throws -> [PlanIdea] {
+        do { try await roundTrip() } catch { throw AIFailure.offline }
+        guard let goal = goals[goalId], !goal.reached else { throw AIFailure.failed }
+        try? await Task.sleep(for: .milliseconds(900))
+        _ = try spend(320)
+        // About a step a week, three at most, in the stretch's last four weeks for a goal with a date (its next four for
+        // one without), as the server picks them.
+        let length = to.days(since: from) + 1
+        let first = goal.due != nil && length > 28 ? to.adding(days: -27) : from
+        let days = min(28, to.days(since: first) + 1)
+        let want = max(1, min(3, Int((Double(length) / 7).rounded())))
+        let ideas = Self.ideas(for: goal.title) + [("Look back at the last month and pick the next step", 25)]
+        return (0..<want).map { i in
+            let idea = ideas[i % ideas.count]
+            return PlanIdea(title: idea.0, day: first.adding(days: min(days - 1, (days * (2 * i + 1)) / (2 * want))), minutes: idea.1)
+        }
+    }
+
     // MARK: Sample data
 
     static let user = AppUser(name: "Alex Morgan", email: "alex@example.com", image: nil)
@@ -528,5 +573,21 @@ actor DemoBackend: Backend {
             GoalStep(id: "20000000-0000-4000-8000-000000000002", goalId: run.id, title: "Foam roll for 15 minutes", day: days.dropFirst().first ?? today, minutes: 15, state: .new),
         ]
         return ([run, site, polish, books], offered, tasks)
+    }
+
+    /// What the demo's Claude saw coming on the way to the sample goals.
+    static func sampleObstacles(today: DayKey) -> [Obstacle] {
+        let run = "10000000-0000-4000-8000-000000000001", site = "10000000-0000-4000-8000-000000000002"
+        let polish = "10000000-0000-4000-8000-000000000003"
+        return [
+            Obstacle(id: "30000000-0000-4000-8000-000000000001", goalId: run, day: today.adding(days: 40), title: "Shin splints from a jump in distance",
+                     why: "The long runs grow fast in January.", step: "Buy trail shoes"),
+            Obstacle(id: "30000000-0000-4000-8000-000000000002", goalId: run, day: today.adding(days: 100), title: "Race-week nerves",
+                     why: "Your first half: the last week feels long.", step: "Run the course once in March"),
+            Obstacle(id: "30000000-0000-4000-8000-000000000003", goalId: site, day: today.adding(days: 24), title: "Choosing what to show",
+                     why: "Picking the projects is where portfolios stall.", step: "List five projects to show"),
+            Obstacle(id: "30000000-0000-4000-8000-000000000004", goalId: polish, day: today.adding(days: 16), title: "The holidays",
+                     why: "Lessons stop over the holidays.", step: ""),
+        ]
     }
 }

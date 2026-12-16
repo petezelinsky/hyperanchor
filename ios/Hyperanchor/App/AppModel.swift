@@ -73,6 +73,8 @@ final class AppModel {
     private(set) var store: TaskStore?
     /// The signed-in account's goals; nil while signed out.
     private(set) var goals: GoalStore?
+    /// What Claude sees coming on the way to the account's goals (the Roadmap marks it); nil while signed out.
+    private(set) var obstacles: ObstacleStore?
 
     @ObservationIgnored private var account: String?
     /// Where this device's settings and answers are kept (fresh ones for UI tests).
@@ -148,6 +150,7 @@ final class AppModel {
             goals.mayPlan = { [weak self] in self?.plansSteps ?? false }
             return goals
         }
+        obstacles = session.accountID.map { _ in ObstacleStore(backend: session.backend) }
         router.reset(today: clock.today)
     }
 

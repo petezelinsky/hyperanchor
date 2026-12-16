@@ -19,6 +19,7 @@ struct BarModel {
     struct Nav {
         var prev: String
         var next: String
+        var prevDisabled = false
         var nextDisabled = false
         /// Away from the present: the way back to it.
         var back: String?
@@ -71,7 +72,8 @@ struct BarModel {
             nav = nil
         case .roadmap:
             head = Head(title: "Roadmap", soft: router.roadmapSpan)
-            nav = Nav(prev: "Earlier", next: "Later", back: router.roadmapAway ? "Back to today" : nil)
+            nav = Nav(prev: "Earlier", next: "Later", prevDisabled: router.roadmapStart, nextDisabled: router.roadmapEnd,
+                      back: router.roadmapAway ? "Back to today" : nil)
         }
     }
 }

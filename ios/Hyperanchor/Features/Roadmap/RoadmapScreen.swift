@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The Roadmap (RoadmapView.tsx): your days as one road, from the first thing you did to your last goal. Ahead of you a
-/// strand runs to every goal; behind you lies what got done, as wide as it was hard. The next step stands over the road.
-/// Drag and pinch to move along it; tap a goal or a stretch of the road and its panel opens (a sheet on iPhone, the
-/// map's right side on iPad). The bar above names the days in view, steps earlier and later, and picks the scale.
+/// The Roadmap (RoadmapView.tsx): one road that goes up, like a navigator. Today is a line across the map and the arrow
+/// on it is you; above it a line runs to each goal ahead, with its steps on it; below lies what got done. The next step
+/// stands at the top of the map (on iPhone at its foot). Drag and pinch to move along it; tap a goal, a step, an obstacle
+/// or a week behind you and its panel opens (a sheet on iPhone, the map's right side on iPad). The bar above names the
+/// days in view and steps earlier and later; the zoom is in the bar on iPhone and at the map's foot on iPad.
 struct RoadmapScreen: View {
     let user: AppUser
     @Environment(AppModel.self) private var app
@@ -11,39 +12,47 @@ struct RoadmapScreen: View {
     @Environment(TaskStore.self) private var store
     @Environment(GoalStore.self) private var goals
     @Environment(TodayClock.self) private var clock
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(Toaster.self) private var toaster
+    @Environment(Preferences.self) private var prefs
+    @Environment(\.narrowWindow) private var narrow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.pageTopInset) private var topInset
-    @TextScale private var textScale: CGFloat
-    @State private var model = RoadmapModel(scale: .year)
+    @State private var map = RoadmapController(scale: .year)
     /// The year back and ahead has come from the server.
     @State private var loaded = false
     /// Once drawn, a reload in the background never blanks the map.
     @State private var shown = false
-    @State private var stackSize: CGSize = .zero
+    @State private var bottomInset: CGFloat = 0
+
+    private static let space = "roadmap.map"
 
     var body: some View {
-        let wide = sizeClass == .regular
         ZStack(alignment: .topLeading) {
-            if shown, let world = model.world {
-                RoadmapMapLayer(model: model)
-                RoadmapScroller(model: model)
-                RoadmapMarkerLayer(model: model, reduceMotion: reduceMotion)
-                RoadmapAccessLayer(model: model, span: router.roadmapSpan)
-                top(world, wide: wide)
-                RoadmapCardLayer(model: model)
-                if wide { RoadmapDrawerLayer(model: model, today: clock.today, reduceMotion: reduceMotion, follow: follow) }
+            if shown, let world = map.world {
+                RoadmapMapLayer(map: map)
+                RoadmapScroller(map: map)
+                RoadmapYouLayer(map: map)
+                RoadmapAccessLayer(map: map, span: router.roadmapSpan, today: clock.today)
+                chip(world)
+                if !map.phone { zoom }
+                RoadmapCardLayer(map: map, today: clock.today)
+                if !map.phone { RoadmapSideLayer(map: map, panel: { panel(sheet: false) }, reduceMotion: reduceMotion) }
                 keys
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { model.setSize($0) }
+        .coordinateSpace(.named(Self.space))
+        // iPhone: toasts float over the next step.
+        .toastInset(map.phone && map.sel == nil && shown ? 68 + 16 + 8 : 0)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { map.setSize($0, phone: narrow) }
+        .onChange(of: narrow) { map.setSize(map.size, phone: narrow) }
         .clipped()
         .padding(.top, topInset)
         .background(Color.surface.ignoresSafeArea())
         .ignoresSafeArea(.container, edges: .bottom)
-        .sheet(isPresented: Binding(get: { !wide && model.selected != nil }, set: { if !$0 { model.close() } })) {
-            RoadmapSheet(model: model, today: clock.today, follow: follow)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
+        .sheet(isPresented: Binding(get: { map.phone && map.sel != nil }, set: { if !$0 { map.close() } })) {
+            RoadmapSheet(map: map) { panel(sheet: true) }
         }
         .task(id: clock.today) {
             let today = clock.today
@@ -54,238 +63,169 @@ struct RoadmapScreen: View {
         .onChange(of: shown) { rebuild() }
         .onChange(of: store.tasks) { rebuild() }
         .onChange(of: goals.goals) { rebuild() }
-        .onChange(of: goals.steps) { rebuild() }
         .onChange(of: clock.today) { rebuild() }
-        .onChange(of: AIOffer.shared.voice) { rebuild() }
-        .onChange(of: router.roadmapRequest) { _, request in if let request { model.handle(request) } }
-        .onChange(of: reduceMotion, initial: true) { _, calm in model.reduceMotion = calm }
-        .onChange(of: wide, initial: true) { _, wide in model.setLayout(compact: !wide, textScale: mapScale) }
-        .onChange(of: textScale) { model.setLayout(compact: !wide, textScale: mapScale) }
-        .onAppear {
-            model.adopt(RoadmapCamera.Scale(router.roadmapScale))
-            model.onSpan = { [router] span, away in
-                router.roadmapSpan = span
-                router.roadmapAway = away
-            }
-            model.onScale = { [router] scale in router.roadmapScale = scale.router }
-            model.start()
-        }
-        .onDisappear { model.stop() }
+        .onChange(of: showObstacles) { rebuild() }
+        .onChange(of: app.obstacles?.obstacles) { rebuild() }
+        .onChange(of: router.roadmapRequest) { _, request in if let request { handle(request) } }
+        .onChange(of: obstacleWish, initial: true) { _, _ in lookForObstacles() }
+        .onAppear(perform: start)
+        .onDisappear { app.obstacles?.update(read: readObstacles, look: false, goals: goals.goals, today: clock.today) }
     }
 
-    /// A keyboard, as the web's map has it (← →, T and Esc, which closes the panel, are the app's own commands): ↑ ↓
-    /// earlier and later, + and − closer and further, 0 (or Home) the year.
+    // MARK: Wiring
+
+    private func start() {
+        let scale = router.roadmapScale ?? .year
+        router.roadmapScale = scale
+        map.setScale(scale)
+        map.measure = { s, f in RoadmapText.shared.width(s, f) }
+        map.onSpan = { [router] label, start, end, away in
+            router.roadmapSpan = label
+            router.roadmapStart = start
+            router.roadmapEnd = end
+            router.roadmapAway = away
+        }
+        map.onScale = { [router] scale in router.roadmapScale = scale }
+        map.planner = { [backend = app.session.backend, clock] goal, from, to in
+            try await backend.planStretch(goalId: goal, today: clock.today, from: from, to: to)
+        }
+        rebuild()
+    }
+
+    private func handle(_ request: Router.RoadmapRequest) {
+        switch request {
+        case .step(let dir, _): map.shift(dir)
+        case .today: map.today()
+        case .zoom(let scale, _): map.setScale(scale)
+        case .close: map.close()
+        }
+    }
+
+    /// The map from what the stores hold, once the year back and ahead and the goals are in.
+    private func rebuild() {
+        guard shown else { return }
+        map.rebuild(RoadmapWorld.Source(today: clock.today, tasks: Array(store.tasks.values), goals: goals.goals,
+                                        obstacles: showObstacles ? app.obstacles?.obstacles ?? [] : []))
+    }
+
+    /// The AI is offered and allowed (the web's `aiGate.allowed`).
+    private var ai: Bool { AIOffer.shared.voice == true && AIConsent.shared.granted }
+
+    /// Obstacles show while the server offers the AI and the person keeps them on (Settings).
+    private var showObstacles: Bool { AIOffer.shared.voice == true && prefs.obstacles }
+
+    /// Claude may read them, and look for new ones, while the AI is allowed and there's an open goal.
+    private var readObstacles: Bool { ai && prefs.obstacles && goals.ready && goals.goals.contains { !$0.reached } }
+
+    private var obstacleWish: String { "\(readObstacles)|\(goals.pendingCount)|\(goals.goals.count)|\(clock.today)" }
+
+    private func lookForObstacles() {
+        app.obstacles?.update(read: readObstacles, look: goals.pendingCount == 0, goals: goals.goals, today: clock.today)
+    }
+
+    // MARK: Over the map
+
+    /// The next step: at the top left of the map on iPad, at its foot on iPhone (where it goes while a sheet is open).
+    private func chip(_ world: RoadmapWorld) -> some View {
+        let phone = map.phone
+        return RoadmapNextChip(world: world, phone: phone, onTick: tick, onOpen: {
+            let q = world.queue.first
+            if let id = q?.goal ?? world.goals.first?.id {
+                map.open(.goal(id), row: q.map { "s:\($0.step.key)" })
+            } else {
+                router.open(.goals)
+            }
+        })
+        .frame(maxWidth: phone ? .infinity : 380)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { map.setParts(chip: $0, zoom: map.zoomBox) }
+        .padding(phone ? EdgeInsets(top: 0, leading: 16, bottom: 16 + bottomInset, trailing: 16)
+                       : EdgeInsets(top: 20, leading: 20, bottom: 0, trailing: 20))
+        .frame(maxWidth: phone ? .infinity : max(0, map.free), maxHeight: .infinity, alignment: phone ? .bottom : .topLeading)
+        .opacity(phone && map.sel != nil ? 0 : 1)
+        .allowsHitTesting(!(phone && map.sel != nil))
+        .accessibilityHidden(phone && map.sel != nil)
+    }
+
+    private var zoom: some View {
+        RoadmapZoom()
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { map.setParts(chip: map.chip, zoom: $0) }
+            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+    }
+
+    /// A keyboard, as the web's map has it (T and Esc are the app's own commands): ↑ ↓ later and earlier, ← → the goals
+    /// in turn, + and − closer and further.
     private var keys: some View {
-        PageKeys(keys: [.up, .down, .plus, .plainPlus, .equals, .minus, .zero, .home],
+        PageKeys(keys: [.up, .down, .left, .right, .plus, .plainPlus, .equals, .minus],
                  active: app.keyboard.onPage && !TypingWatch.shared.active) { key in
             switch key {
-            case .up: model.step(1)
-            case .down: model.step(-1)
-            case .minus: model.zoom(by: 0.5)
-            case .zero, .home: model.year()
-            default: model.zoom(by: 2)
+            case .up: map.nudge(1)
+            case .down: map.nudge(-1)
+            case .left: map.step(-1)
+            case .right: map.step(1)
+            case .minus: map.zoom(by: 1 / 1.8)
+            default: map.zoom(by: 1.8)
             }
         }
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
     }
 
-    /// The map's words grow with Dynamic Type up to XXL.
-    private var mapScale: Double { min(Double(textScale), 21.0 / 17.0) }
+    // MARK: The panel
 
-    /// The road from what the stores hold, once the year back and ahead and the goals are in: the first view frames
-    /// the whole of it.
-    private func rebuild() {
-        guard shown else { return }
-        // the steps the AI suggested for the open goals that have it planning (on offer, not yet tasks)
-        let planned = Set(goals.goals.filter { $0.ai && !$0.reached }.map(\.id))
-        let steps = AIOffer.shared.voice == false ? [] : goals.steps.filter { planned.contains($0.goalId) }
-        model.rebuild(RoadmapWorld.Source(today: clock.today, tasks: Array(store.tasks.values), goals: goals.goals, steps: steps))
-    }
-
-    /// Where the panel's link and the next step lead: a day in Tasks, a goal on Goals, or Goals itself.
-    private func follow(_ link: RoadmapPanel.Link) {
-        switch link {
-        case .day(let day): router.open(day)
-        case .goal(let id): router.openGoal(id)
+    @ViewBuilder
+    private func panel(sheet: Bool) -> some View {
+        if let world = map.world, let sel = map.sel, let words = map.panel(today: clock.today) {
+            let plan = sel.goal.flatMap { map.plans[$0] }
+            RoadmapPanelView(
+                panel: words, sheet: sheet, row: map.row, plan: plan, ai: ai,
+                prevOff: !map.canStep(-1), nextOff: !map.canStep(1),
+                onPrev: { map.step(-1) }, onNext: { map.step(1) }, onClose: { map.close() },
+                onPlan: { if let id = sel.goal { map.plan(id) } },
+                onTake: {
+                    guard let id = sel.goal, let ideas = plan?.ideas else { return }
+                    add(ideas.map { TaskStore.MapStep(goalId: id, title: $0.title, date: $0.day, minutes: $0.minutes) })
+                    map.drop(id)
+                },
+                onSkip: { if let id = sel.goal { map.drop(id) } },
+                onFix: { h in
+                    add([TaskStore.MapStep(goalId: h.o.goalId, title: h.o.step, date: DayKey(ordinal: max(world.NOW, h.n - 7)), minutes: nil)])
+                },
+                onRemove: removeObstacle)
+            .id(sel)
         }
     }
 
-    private func go(_ go: RoadmapNextStep.Go) {
-        switch go {
-        case .day(let day): router.open(day)
-        case .goals: router.open(.goals)
-        }
+    // MARK: What the map does to tasks
+
+    /// Steps from the map become tasks (Claude's for a goal's open stretch, or the one round an obstacle): one toast,
+    /// one Undo.
+    private func add(_ steps: [TaskStore.MapStep]) {
+        guard let notice = store.addSteps(steps, today: clock.today) else { return }
+        show(notice)
     }
 
-    // MARK: The next step, over the road
-
-    /// The next step and how today goes, over the road and centred on it, inside the map.
-    private func top(_ world: RoadmapWorld, wide: Bool) -> some View {
-        let width = model.size.width
-        let x = RoadmapWorld.clamp((RoadmapScene.trunkX(width) - stackSize.width / 2).rounded(), 12, max(12, width - stackSize.width - 12))
-        let y: Double = wide ? 20 : 12
-        return RoadmapCap(max: max(0, width - 24)) {
-            VStack(spacing: wide ? 10 : 8) {
-                RoadmapCap(max: 440) {
-                    RoadmapBanner(next: RoadmapNextStep(world), wide: wide, reduceMotion: reduceMotion, onTick: { store.toggle($0) }, onGo: go)
-                }
-                RoadmapPill(today: RoadmapToday(world), wide: wide)
-            }
-        }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-            stackSize = size
-            let x = RoadmapWorld.clamp((RoadmapScene.trunkX(width) - size.width / 2).rounded(), 12, max(12, width - size.width - 12))
-            model.setStack(CGRect(x: x, y: y, width: size.width, height: size.height))
-        }
-        .offset(x: x, y: y)
+    /// The next step ticked off on the chip: "“Run 5 km” is done", with Undo.
+    private func tick(_ task: TaskItem) {
+        let step = store.toggle(task.id)
+        show(TaskStore.Notice(message: "“\(task.title)” is done", undo: step))
     }
-}
 
-// MARK: - Layers
-
-/// The road: repainted as the view moves, apart from the rest of the page.
-private struct RoadmapMapLayer: View {
-    let model: RoadmapModel
-    @Environment(\.colorScheme) private var scheme
-
-    private static let light = RoadmapInks(dark: false), dark = RoadmapInks(dark: true)
-
-    var body: some View {
-        RoadmapCanvas(scene: model.scene, inks: scheme == .dark ? Self.dark : Self.light)
-    }
-}
-
-/// Where you stand, over the road (hidden when far off the map).
-private struct RoadmapMarkerLayer: View {
-    let model: RoadmapModel
-    let reduceMotion: Bool
-
-    var body: some View {
-        let you = model.scene.you
-        let off = you.y < -40 || you.y > model.size.height + 40
-        RoadmapMarker(reduceMotion: reduceMotion)
-            .position(x: you.x, y: you.y)
-            .opacity(off ? 0 : 1)
-    }
-}
-
-/// The map for VoiceOver, Voice Control and a keyboard (the web's `.sr-only` list): one element that steps earlier and
-/// later, and a button for each goal (its name and date) on the goal where it shows. Touches go through to the map.
-private struct RoadmapAccessLayer: View {
-    let model: RoadmapModel
-    let span: String?
-
-    var body: some View {
-        if let world = model.world {
-            let scene = model.scene, size = model.size
-            let top = model.stack.maxY + 8
-            ZStack(alignment: .topLeading) {
-                Color.clear
-                    .accessibilityElement()
-                    .accessibilityLabel("Roadmap")
-                    .accessibilityValue(span ?? "")
-                    .accessibilityAdjustableAction { direction in
-                        switch direction {
-                        case .increment: model.step(1)
-                        case .decrement: model.step(-1)
-                        @unknown default: break
-                        }
-                    }
-                let goals = world.strands.map { ($0.goal, $0.name, $0.sub) } + world.reached.map { ($0.goal, $0.name, $0.sub) }
-                ForEach(goals, id: \.0) { goal in
-                    let at = scene.marks.first { $0.goal == goal.0 }?.center ?? CGPoint(x: scene.x0, y: top + 22)
-                    Color.clear
-                        .frame(width: 44, height: 44)
-                        .position(x: RoadmapWorld.clamp(at.x, 22, max(22, size.width - 22)),
-                                  y: RoadmapWorld.clamp(at.y, top + 22, max(top + 22, size.height - 22)))
-                        .accessibilityElement()
-                        .accessibilityLabel("\(goal.1): \(goal.2)")
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { model.open(.goal(goal.0)) }
-                }
-            }
-            .allowsHitTesting(false)
+    /// An obstacle that isn't the person's, taken off the Roadmap. Undo puts it back.
+    private func removeObstacle(_ o: Obstacle) {
+        guard let obstacles = app.obstacles else { return }
+        Task {
+            if await !obstacles.remove(o) { toaster.show("Couldn’t remove it just now. Try again in a moment.") }
         }
-    }
-}
-
-/// The card for a stretch under the pointer (iPad).
-private struct RoadmapCardLayer: View {
-    let model: RoadmapModel
-
-    var body: some View {
-        if let card = model.card, let world = model.world {
-            let words = RoadmapWords.card(world, card.stretch)
-            Group {
-                switch card.side {
-                case .bottom:
-                    RoadmapHoverCard(words: words)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                        .padding(12)
-                case .left:
-                    RoadmapHoverCard(words: words)
-                        .frame(width: 0, height: 0, alignment: .topLeading)
-                        .offset(x: card.x, y: card.y)
-                case .right:
-                    RoadmapHoverCard(words: words)
-                        .frame(width: 0, height: 0, alignment: .topTrailing)
-                        .offset(x: card.x, y: card.y)
-                }
-            }
-            .transition(.opacity.animation(.easeOut(duration: 0.14)))
-            .animation(.easeOut(duration: 0.12), value: card)
+        let step = store.remember("Obstacle put back") {
+            Task { await obstacles.restore(o) }
+            return true
         }
+        show(TaskStore.Notice(message: "Obstacle removed", undo: step))
     }
-}
 
-/// iPad: the panel along the map's right side, sliding in (fading, with Reduce Motion).
-private struct RoadmapDrawerLayer: View {
-    let model: RoadmapModel
-    let today: DayKey
-    let reduceMotion: Bool
-    let follow: @MainActor (RoadmapPanel.Link) -> Void
-    @State private var kept: RoadmapPanel?
-
-    var body: some View {
-        let panel = model.world.flatMap { w in model.selected.map { RoadmapPanel($0, world: w, today: today) } }
-        ZStack(alignment: .trailing) {
-            if model.selected != nil, let shown = panel ?? kept {
-                RoadmapDrawer {
-                    RoadmapPanelView(panel: shown, sheet: false, canPrev: model.canShift(-1), canNext: model.canShift(1),
-                                     onShift: model.shift, onClose: model.close, onLink: follow, onBar: model.openDay)
-                }
-                .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .offset(x: 28)))
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-        .animation(reduceMotion ? Motion.reduced : RoadmapMotion.panel, value: model.selected != nil)
-        .onChange(of: panel, initial: true) { _, p in if let p { kept = p } }
-    }
-}
-
-/// iPhone: the panel as a sheet, half the screen at first with the road above it still in reach; pulled up, all of it.
-private struct RoadmapSheet: View {
-    let model: RoadmapModel
-    let today: DayKey
-    let follow: @MainActor (RoadmapPanel.Link) -> Void
-    @State private var kept: RoadmapPanel?
-
-    var body: some View {
-        let panel = model.world.flatMap { w in model.selected.map { RoadmapPanel($0, world: w, today: today) } }
-        Group {
-            if let shown = panel ?? kept {
-                RoadmapPanelView(panel: shown, sheet: true, canPrev: model.canShift(-1), canNext: model.canShift(1),
-                                 onShift: model.shift, onClose: model.close, onLink: follow, onBar: model.openDay)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { model.setSheet($0) }
-        .onChange(of: panel, initial: true) { _, p in if let p { kept = p } }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
-        .presentationBackground(.elevated)
-        .presentationCornerRadius(Tokens.Radius.card + 8)
+    private func show(_ notice: TaskStore.Notice) {
+        guard let step = notice.undo else { return toaster.show(notice.message) }
+        toaster.show(notice.message, action: "Undo") { [store] in _ = store.undo(step) }
     }
 }
