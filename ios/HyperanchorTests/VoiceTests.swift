@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Hyperanchor
 
@@ -142,6 +143,54 @@ final class VoiceTests: XCTestCase {
         XCTAssertTrue(SilenceWatch.worthSending(reason: .limit, seconds: 270, bytes: 900, live: false, spoke: false), "no meter to go by")
         XCTAssertFalse(SilenceWatch.worthSending(reason: .stopped, seconds: 0.5, bytes: 900, live: true, spoke: true), "too short")
         XCTAssertFalse(SilenceWatch.worthSending(reason: .stopped, seconds: 3, bytes: 0, live: true, spoke: true), "nothing recorded")
+    }
+
+    // MARK: The sky
+
+    /// Draws `seconds` of the sky at 30 frames a second into a small canvas; whether it ended still.
+    @MainActor
+    private func run(_ sky: SkyEngine, from start: Date, seconds: Double) -> Date {
+        var now = start
+        for _ in 0..<Int(seconds * 30) {
+            now += 1.0 / 30
+            let at = now
+            _ = ImageRenderer(content: Canvas { context, size in sky.frame(at: at, size: size, in: &context) }
+                .frame(width: 96, height: 96)).cgImage
+        }
+        return now
+    }
+
+    /// The web's engine sleeps at rest: once it has opened and nothing new comes for a while, the twinkle slows to a stop
+    /// and no frame needs drawing; a voice wakes it, and it never sleeps while it listens.
+    @MainActor
+    func testTheSkySleepsAtRestAndWakesForAVoice() {
+        let sky = SkyEngine()
+        var now = Date(timeIntervalSinceReferenceDate: 0)
+        var twinkled = false
+        for _ in 0..<15 {
+            XCTAssertFalse(sky.settled && !twinkled, "it twinkles before it sleeps")
+            now = run(sky, from: now, seconds: 1)
+            twinkled = twinkled || sky.twinkling
+        }
+        XCTAssertTrue(twinkled, "at rest the stars twinkle for a while")
+        XCTAssertTrue(sky.settled, "after a while at rest with nothing new it holds still")
+        sky.listen = { SkyMath.murmur(0.1) }
+        sky.set(mode: .voice)
+        now = run(sky, from: now, seconds: 15)
+        XCTAssertFalse(sky.settled, "listening, it never sleeps")
+        sky.set(mode: .off)
+        _ = run(sky, from: now, seconds: 3)
+        XCTAssertTrue(sky.settled, "off: gray and still")
+    }
+
+    /// With Reduce Motion nothing twinkles: at rest it is still as soon as it has opened.
+    @MainActor
+    func testWithReduceMotionTheSkyIsStillAtRest() {
+        let sky = SkyEngine()
+        sky.slow = true
+        _ = run(sky, from: Date(timeIntervalSinceReferenceDate: 0), seconds: 1.5)
+        XCTAssertTrue(sky.settled)
+        XCTAssertFalse(sky.twinkling)
     }
 
     func testListeningOnTheDeviceGoesByTheWords() {

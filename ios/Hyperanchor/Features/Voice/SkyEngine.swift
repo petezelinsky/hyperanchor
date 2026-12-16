@@ -103,6 +103,9 @@ final class SkyEngine {
     private var restFor = 0.0, pace = 1.0
     /// At rest with only the twinkle moving: 30 frames a second are enough.
     private(set) var twinkling = false
+    /// Nothing moves any more (at rest after a while with nothing new, the twinkle slowed to a stop; off; with Reduce
+    /// Motion, at rest): no frame needs drawing until something changes (`set`, `paint`, `slow`).
+    private(set) var settled = false
 
     init(mode: SkyMode = .rest, size: Double = 1) {
         self.mode = mode
@@ -301,6 +304,8 @@ final class SkyEngine {
         if w < 4 || hgt < 4 || ap <= 0 {
             reset()
             twinkling = false
+            // nothing to draw: it waits for a size, or to be shown again
+            settled = w < 4 || hgt < 4 || !shown
             return
         }
         typealias S = SkyMath
@@ -607,13 +612,16 @@ final class SkyEngine {
         // but for the twinkle
         let opened = openQ == (shown ? 1 : 0) && sizeQ >= 1
         let resting = opened && mode != .voice && abs(ws[mode.weight] - 1) < 1e-3 && !gOn && moving < 1e-3
+        let twinkles = !slow && still < 0.999 && pace > 0
         restFor = resting ? restFor + dt : 0
-        twinkling = resting
+        twinkling = resting && twinkles
+        settled = resting && !twinkles
     }
 }
 
-/// The starry sky as a view: it fills the box it is given, and the stars come out as it appears. Decorative: the screen
-/// says what it is doing in words.
+/// The starry sky as a view: it fills the box it is given, and the stars come out as it appears. Like the web's, it
+/// sleeps once it is still: its frames stop until something changes (its mode, its size, the theme, Reduce Motion), and
+/// while the app isn't in front. Decorative: the screen says what it is doing in words.
 struct SkyView: View {
     let engine: SkyEngine
     var mode: SkyMode = .rest
@@ -621,19 +629,32 @@ struct SkyView: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    /// Nothing moves: no frames until something changes.
+    @State private var asleep = false
 
     var body: some View {
         // (at rest only the twinkle moves: 30 frames a second are enough for it)
         let calm = mode == .rest || mode == .off
-        TimelineView(.animation(minimumInterval: 1.0 / (calm ? 30 : 60))) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / (calm ? 30 : 60), paused: asleep || scenePhase != .active)) { timeline in
             Canvas { context, size in
                 engine.frame(at: timeline.date, size: size, in: &context)
+                // (said after the frame, not while the view is being drawn)
+                if engine.settled, !asleep {
+                    Task { @MainActor in asleep = engine.settled }
+                }
             }
         }
-        .onChange(of: mode, initial: true) { _, mode in engine.set(mode: mode) }
-        .onChange(of: size, initial: true) { _, size in engine.set(size: size) }
-        .onChange(of: scheme, initial: true) { _, scheme in engine.paint(dark: scheme == .dark) }
-        .onChange(of: reduceMotion, initial: true) { _, reduced in engine.slow = reduced }
+        .onChange(of: mode, initial: true) { _, mode in wake { engine.set(mode: mode) } }
+        .onChange(of: size, initial: true) { _, size in wake { engine.set(size: size) } }
+        .onChange(of: scheme, initial: true) { _, scheme in wake { engine.paint(dark: scheme == .dark) } }
+        .onChange(of: reduceMotion, initial: true) { _, reduced in wake { engine.slow = reduced } }
         .accessibilityHidden(true)
+    }
+
+    /// Something changed: the sky draws again until it is still once more.
+    private func wake(_ change: () -> Void) {
+        change()
+        asleep = false
     }
 }
