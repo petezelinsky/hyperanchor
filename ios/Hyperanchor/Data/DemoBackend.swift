@@ -3,12 +3,13 @@ import Foundation
 /// An in-memory server with sample tasks around today, for `-demo` / `-uitest` launches (no network,
 /// no account). Behaves like the real API, including validation, so the app's sync path runs unchanged.
 actor DemoBackend: Backend {
-    private var tasks: [String: TaskItem] = [:]
+    /// Internal, not private: the agent's demo (DemoAgent.swift) reads the day's tasks and adds the ones given to it.
+    var tasks: [String: TaskItem] = [:]
     private var goals: [String: Goal] = [:]
     private var steps: [String: GoalStep] = [:]
     /// Which task took up which suggested step (for taking it back).
     private var stepOfTask: [String: String] = [:]
-    private let latency: Duration
+    let latency: Duration
     /// Simulates losing the connection (`-offline`).
     private var offline: Bool
 
@@ -28,7 +29,7 @@ actor DemoBackend: Backend {
 
     nonisolated func setToken(_ token: String?) {}
 
-    private func roundTrip() async throws {
+    func roundTrip() async throws {
         try? await Task.sleep(for: latency)
         if offline { throw APIError.offline }
     }
@@ -115,8 +116,11 @@ actor DemoBackend: Backend {
         return Data(("\u{FEFF}" + (["date,title,notes,done,created,updated,goal,size"] + rows).joined(separator: "\r\n") + "\r\n").utf8)
     }
 
-    private var tokensUsed = 1840
-    private let tokenLimit = 15_000
+    /// Internal, not private: the agent's demo spends from the same allowance.
+    var tokensUsed = 1840
+    let tokenLimit = 15_000
+    /// The agent's morning, what it made and its settings (DemoAgent.swift).
+    var agentDesk = DemoAgentDesk()
 
     func usage() async throws -> Usage {
         try await roundTrip()
@@ -140,7 +144,7 @@ actor DemoBackend: Backend {
         return usage
     }
 
-    private func spend(_ tokens: Int) throws -> Int {
+    func spend(_ tokens: Int) throws -> Int {
         guard tokenLimit - tokensUsed >= tokens else { throw AIFailure.limit }
         tokensUsed += tokens
         return tokenLimit - tokensUsed

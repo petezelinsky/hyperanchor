@@ -22,8 +22,8 @@ enum AppConfig {
 
 /// Launch arguments for working without a server: `-demo` (sample data, signed in), `-uitest` (the same,
 /// with fresh preferences), plus `-signedOut`, `-offline`, `-today YYYY-MM-DD`, `-appearance light|dark`,
-/// `-tab day|week|month|goals|roadmap|analytics`, `-quickFocus` (with `-demo`: the focus timer's minutes last a
-/// second) and `-aiConsent ask|yes|no` (with `-demo`: the answer to the AI question for this launch; yes unless named,
+/// `-tab day|week|month|goals|roadmap|analytics|agent`, `-quickFocus` (with `-demo`: the focus timer's minutes last a
+/// second), `-aiLeft N` (with `-demo`: today's AI tokens left, for the Agent's "out of tokens") and `-aiConsent ask|yes|no` (with `-demo`: the answer to the AI question for this launch; yes unless named,
 /// since the demo's server is in memory and sends nothing anywhere) for tests and screenshots.
 struct LaunchOptions {
     let demo: Bool
@@ -34,6 +34,8 @@ struct LaunchOptions {
     let appearance: Preferences.Appearance?
     let tab: Router.Tab?
     let quickFocus: Bool
+    /// With `-demo`: today's AI tokens left at launch.
+    let aiLeft: Int?
     /// The demo's answer to the AI question (`.some(nil)`: asked); nil off the demo, where the person's own answer counts.
     let aiConsent: AIConsent.Answer??
 
@@ -50,6 +52,7 @@ struct LaunchOptions {
         appearance = value("-appearance").flatMap(Preferences.Appearance.init)
         tab = value("-tab").flatMap(Router.Tab.init)
         quickFocus = demo && arguments.contains("-quickFocus")
+        aiLeft = demo ? value("-aiLeft").flatMap { Int($0) } : nil
         switch demo ? value("-aiConsent") ?? "yes" : nil {
         case "ask": aiConsent = .some(nil)
         case "no": aiConsent = .some(.no)
@@ -73,6 +76,8 @@ final class AppModel {
     private(set) var store: TaskStore?
     /// The signed-in account's goals; nil while signed out.
     private(set) var goals: GoalStore?
+    /// The signed-in account's agent (the Agent page, and the morning it starts by itself); nil while signed out.
+    private(set) var agent: AgentModel?
 
     @ObservationIgnored private var account: String?
     /// Where this device's settings and answers are kept (fresh ones for UI tests).
@@ -89,6 +94,9 @@ final class AppModel {
             ? DemoBackend(today: clock.today, latency: launch.uiTest ? .milliseconds(30) : .milliseconds(150), offline: launch.offline)
             : HTTPBackend(baseURL: AppConfig.apiBaseURL)
         session = Session(backend: backend, keychain: launch.demo ? nil : Keychain(), signedIn: launch.demo && !launch.signedOut ? DemoBackend.user : nil)
+        if let left = launch.aiLeft, let demo = backend as? DemoBackend {
+            Task { await demo.setTokensLeft(left) }
+        }
 
         if launch.uiTest {
             defaults = UserDefaults(suiteName: "app.hyperanchor.uitest")!
@@ -105,6 +113,7 @@ final class AppModel {
             guard self?.launch.demo == false else { return }
             self?.store?.networkChanged(available: available)
             self?.goals?.networkChanged(available: available)
+            if available, AIOffer.shared.voice == true, let agent = self?.agent { Task { await agent.load() } }
         }
     }
 
@@ -147,6 +156,12 @@ final class AppModel {
             // Nothing goes to the AI to plan before the person allows it: not even after a goal is saved.
             goals.mayPlan = { [weak self] in self?.plansSteps ?? false }
             return goals
+        }
+        agent = session.accountID.map { id in
+            let agent = AgentModel(backend: session.backend, account: id, defaults: defaults, toaster: toaster) { [clock] in clock.today }
+            agent.onTask = { [weak self] task in self?.store?.absorb([task]) }
+            agent.onUnauthorized = { [weak self] in self?.sessionEnded() }
+            return agent
         }
         router.reset(today: clock.today)
     }
@@ -210,6 +225,8 @@ final class AppModel {
         if let goals { Task { await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: plansSteps) } }
         // Today's AI allowance may have changed elsewhere (the web, another day): the figure is asked for again.
         Task { await AIOffer.shared.refreshIfStale(session.backend, after: 30) }
+        // The agent: a morning elsewhere meanwhile, and a chance for this one to start by itself.
+        if AIOffer.shared.voice == true { agent?.becameActive() }
         sizing?.wake()
     }
 

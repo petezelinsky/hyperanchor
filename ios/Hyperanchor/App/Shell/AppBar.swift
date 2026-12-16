@@ -349,6 +349,8 @@ struct BarActions: View {
                   SummaryDock.shared.context != nil, sizeClass != .regular || !prefs.summaryOpen {
             // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
             SummaryToggle()
+        } else if router.tab == .agent {
+            AgentBarActions(wide: wide)
         }
     }
 }

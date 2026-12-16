@@ -7,9 +7,9 @@ import Observation
 @MainActor
 @Observable
 final class Router {
-    /// The web's `View`: Tasks' three views, then the other pages.
+    /// The web's `View`: Tasks' three views, then the other pages (Agent last, where the server offers the AI).
     enum Tab: String, Hashable, CaseIterable {
-        case day, week, month, goals, roadmap, analytics
+        case day, week, month, goals, roadmap, analytics, agent
 
         var label: String {
             switch self {
@@ -19,6 +19,7 @@ final class Router {
             case .goals: "Goals"
             case .roadmap: "Roadmap"
             case .analytics: "Analytics"
+            case .agent: "Agent"
             }
         }
 
@@ -30,6 +31,7 @@ final class Router {
             case .goals: .goals
             case .roadmap: .roadmap
             case .analytics: .analytics
+            case .agent: .agent
             }
         }
 
@@ -39,7 +41,7 @@ final class Router {
 
     /// The sidebar's pages (and, on iPhone, the side panel's).
     enum Page: String, Hashable, CaseIterable, Identifiable {
-        case tasks, goals, roadmap, analytics
+        case tasks, goals, roadmap, analytics, agent
         var id: String { rawValue }
 
         var label: String {
@@ -48,6 +50,7 @@ final class Router {
             case .goals: "Goals"
             case .roadmap: "Roadmap"
             case .analytics: "Analytics"
+            case .agent: "Agent"
             }
         }
     }
@@ -93,6 +96,8 @@ final class Router {
     var showAccount = false
     /// Usage: what the AI has used, today and over the last two weeks.
     var showUsage = false
+    /// The Agent's settings (from its page's bar).
+    var showAgentSettings = false
     /// iPhone: the side panel (pages, Search, the account) is out.
     var showDrawer = false
     /// Set to open the new-task row on the Day view (the value changes each time).
@@ -130,6 +135,7 @@ final class Router {
         askAI = nil
         showDayPicker = false
         showAccount = false
+        showAgentSettings = false
         showDrawer = false
         draft = ""
     }
@@ -141,6 +147,7 @@ final class Router {
         case .goals: tab = .goals
         case .roadmap: tab = .roadmap
         case .analytics: tab = .analytics
+        case .agent: tab = .agent
         }
     }
 
@@ -212,7 +219,7 @@ final class Router {
         case .month: month == today.startOfMonth
         case .analytics: periodOffset == 0
         case .roadmap: !roadmapAway
-        case .goals: true
+        case .goals, .agent: true
         }
     }
 
@@ -224,7 +231,7 @@ final class Router {
         case .month: month = month.addingMonths(direction)
         case .analytics: periodOffset = min(0, periodOffset + direction)
         case .roadmap: roadmapRequest = .step(direction, UUID())
-        case .goals: break
+        case .goals, .agent: break
         }
         if tab == .day || tab == .week { month = selected.startOfMonth }
     }

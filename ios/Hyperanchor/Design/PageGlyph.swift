@@ -22,6 +22,7 @@ struct PageGlyph: View {
         case .goals: kind = .goals
         case .roadmap: kind = .roadmap
         case .analytics: kind = .analytics
+        case .agent: kind = .agent
         }
         self.size = size
     }
@@ -74,53 +75,5 @@ struct PageGlyph: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
-    }
-}
-
-/// What the Agent will do, in a small card: shown beside its row in the sidebar (iPad) and under it in the side panel
-/// (iPhone). It isn't a page yet.
-struct AgentSoonCard: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                PageGlyph(.agent, size: 18)
-                    .foregroundStyle(.ink)
-                Text("Agent")
-                    .font(.token(Tokens.Typography.callout, weight: .semibold))
-                    .foregroundStyle(.ink)
-                SoonTag()
-            }
-            Text("Claude takes on the tasks it can do for you: it drafts the reply, books the time, follows up. It asks you before anything goes out.")
-                .font(.token(Tokens.Typography.footnote))
-                .foregroundStyle(.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
-            VStack(spacing: 0) {
-                example("Reply to Marta", "Draft ready")
-                Rectangle().fill(.line).frame(height: 1)
-                example("Book the dentist", Self.tuesdayAtTen)
-            }
-            .overlay(alignment: .top) { Rectangle().fill(.line).frame(height: 1) }
-            .padding(.top, 10)
-            .accessibilityLabel("For example")
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// A Tuesday at ten, as the web writes it ("Tue, 10:00 AM"): when the agent booked the dentist, in the example.
-    private static let tuesdayAtTen: String = {
-        let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 1, day: 6, hour: 10)) ?? .now
-        let style = Date.FormatStyle(locale: Locale(identifier: "en_US"))
-        return date.formatted(style.weekday(.abbreviated)) + ", " + date.formatted(style.hour().minute())
-    }()
-
-    private func example(_ title: String, _ note: String) -> some View {
-        HStack(spacing: 12) {
-            Text(title).foregroundStyle(.ink).lineLimit(1)
-            Spacer(minLength: 8)
-            Text(note).foregroundStyle(.ink3)
-        }
-        .font(.token(Tokens.Typography.footnote))
-        .frame(minHeight: 30)
     }
 }
