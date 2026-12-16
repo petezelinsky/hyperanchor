@@ -34,8 +34,8 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(started, true)
         let run = agent.page?.run
         XCTAssertNotNil(run?.endedAt)
-        XCTAssertEqual(run?.seen, 3)
-        XCTAssertEqual(run?.started, 1)
+        XCTAssertEqual(run?.seen, 5)
+        XCTAssertEqual(run?.started, 2)
         XCTAssertFalse(agent.working)
         // "Call Mom" asks; the answer makes it things to ask, with the answer first.
         let ask = agent.page?.items.first { $0.kind == .ask }

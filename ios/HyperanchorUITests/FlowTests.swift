@@ -514,7 +514,7 @@ final class FlowTests: XCTestCase {
         waitForTitle("Agent")
         waitFor(text(startingWith: "Let the agent start your day"))
         button("agent.go").tap()
-        waitFor(text(startingWith: "This morning the agent started 1 of your 3 tasks"), 15)
+        waitFor(text(startingWith: "This morning the agent started 2 of your 5 tasks"), 15)
         // The question waits open, with its field.
         let answer = app.textFields["agent.answer"]
         waitFor(answer)
