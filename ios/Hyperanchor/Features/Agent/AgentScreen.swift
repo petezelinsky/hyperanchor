@@ -72,7 +72,7 @@ struct AgentScreen: View {
     // MARK: What the page shows
 
     /// The day's tasks in the day's own order.
-    private var tasks: [TaskItem] { TaskSorting.sorted(store.tasks(on: today), by: .manual) }
+    private var tasks: [TaskItem] { TaskSorting.inOrder(store.tasks(on: today)) }
 
     private var items: [String: AgentItem] {
         Dictionary((agent.page?.items ?? []).map { ($0.taskId, $0) }, uniquingKeysWith: { _, b in b })

@@ -49,7 +49,7 @@ extension DemoBackend {
 
     /// The day's open tasks the agent hasn't seen, in the person's own order.
     private func unseen(_ day: DayKey) -> [TaskItem] {
-        TaskSorting.sorted(tasks.values.filter { $0.date == day && !$0.done && agentDesk.kept[$0.id] == nil }, by: .manual)
+        TaskSorting.inOrder(tasks.values.filter { $0.date == day && !$0.done && agentDesk.kept[$0.id] == nil })
     }
 
     func agentDay(_ day: DayKey) async throws -> AgentDay {
