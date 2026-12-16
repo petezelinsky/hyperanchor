@@ -271,7 +271,7 @@ private struct LaneCard: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, selected && !editing ? 20 : 0)
+                .padding(.trailing, selected && !editing ? 24 : 0)
                 // Under the title, where there's something to say: the goal, the size (the web's card).
                 if !compact && !editing && (task.size != nil || goals.goal(task.goalId) != nil) {
                     foot(selected: selected)
@@ -335,7 +335,7 @@ private struct LaneCard: View {
     }
 
     /// ⋯ over the corner (on the picked task, and under the pointer); the title fades out before it rather than running
-    /// under it.
+    /// under it. Its tile mirrors the box: the same inset from the other edge, as on the web.
     private func moreButton(selected: Bool) -> some View {
         let shade: Color = selected ? .surface3 : task.done ? .canvas : .surface
         return Menu {
@@ -358,8 +358,9 @@ private struct LaneCard: View {
                 .offset(x: -20)
                 .allowsHitTesting(false)
         }
-        .padding(.top, 4)
-        .padding(.trailing, 4)
+        // As far from the card's right edge as the box is from its left (6 points), centred on the box.
+        .padding(.top, 3)
+        .padding(.trailing, 6)
         .accessibilityLabel("More actions")
     }
 

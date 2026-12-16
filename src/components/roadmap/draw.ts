@@ -1,650 +1,669 @@
 /*
- * Painting the road. Ahead it is the navigator's line: a strand for each goal, side by side, as wide as the road where
- * you stand. Each goal leaves in turn in a branch and stands at its date as a ring, so the road narrows as it goes; the
- * last goal is straight ahead. Behind you is the road you walked, light, as wide as the effort of what got done there.
- * A goal you reached lies on it, a disc. No tasks on the road: they are in the panel.
+ * Painting the Roadmap, and finding what is under a point of it. Quiet at rest: under today's line, in gray, what got
+ * done (a dot for every step, from afar a dot a week, and a check where a goal was reached); over it a fine line for
+ * every goal ahead, the way to the goal you are heading for in ink from the arrow that is you, solid where steps are
+ * planned and dotted where nothing is planned yet; and every goal by name where it is likely to be reached. The rest
+ * comes when it is pointed at or chosen. Nothing here moves by itself, and nothing casts a shadow.
  */
-import { MONTHS, MONTHS_SHORT, dayShort, formatShort, shortRange } from "@/lib/dates";
-import { tr } from "@/lib/i18n";
-import { S, back, clamp, dayDate, monthStart, smooth, warp, weekOf, ymdOf, type World } from "./world";
+import { dayShort, formatShort, MONTHS, MONTHS_SHORT } from "@/lib/dates";
+import { tr, trn } from "@/lib/i18n";
+import { layout, type Geo, type LaneAt, type Layout, type View } from "./geometry";
+import { clamp, dayDate, monthStart, weekOf, ymdOf, type Ahead, type Hurdle, type Step, type World } from "./world";
 
-const TAU = 2 * Math.PI;
-const ROAD = 28; // the road ahead where you stand: a strand for each goal, side by side
-const SW_MIN = 3.5; // a strand is never thinner or thicker than this
-const SW_MAX = 10;
-export const GOAL_R = 6.5; // a goal: a ring; a goal you reached: a disc
-const HALF_MIN = 1.5; // behind you: half the road's width after days off, and after the hardest days
-const HALF_MAX = ROAD / 2;
-const REACH = 110; // a branch: how far to the side its goal stands, and over what height it leaves the road
-const RISE = 150;
-/** The family the page is set in, when it can't be read. */
-export const FAM = '-apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-
-export type Pal = {
-  land: string;
+/** The map's inks, read from the theme (the tokens' `--map-*` grays and the app's inks). */
+export type Palette = {
+  bg: string;
   ink: string;
   ink2: string;
   ink3: string;
+  faint: string;
+  rail: string;
+  railDots: string;
   past: string;
-  pastHov: string;
-  pastOn: string;
-  dim: string;
-  dimHov: string;
+  dot: string;
+  ring: string;
   tick: string;
-  halo: string;
-  sel: string;
-};
-/** The map's colors: the page's tokens (design/tokens.json), read again whenever the theme changes (see the engine). */
-export const PAL_TOKENS: Record<keyof Pal, string> = {
-  land: "--surface",
-  ink: "--ink",
-  ink2: "--ink-2",
-  ink3: "--ink-3",
-  past: "--map-past",
-  pastHov: "--map-past-hover",
-  pastOn: "--map-past-on",
-  dim: "--map-dim",
-  dimHov: "--map-dim-hover",
-  tick: "--map-tick",
-  halo: "--map-halo",
-  sel: "--map-select",
+  band: string;
+  bandOn: string;
 };
 
-/** What the pointer is on, or what is open: a goal, or a stretch of days (from the ruler, or the road behind you). */
-export type Mark = { kind: "goal"; goal: string } | { kind: "day" | "week" | "month"; a: number; b: number; rule?: boolean };
-export type View = { z: number; cy: number };
+/** What is under the pointer (or the keyboard): a goal, a goal reached, a step, an obstacle, or a week behind you. */
+export type Mark =
+  | { kind: "goal" | "reached"; g: string; at: "ring" | "name" | "lane"; u: number; w: number }
+  | { kind: "step"; g: string; s: Step; u: number; w: number }
+  | { kind: "obstacle"; g: string; h: Hurdle; u: number; w: number }
+  | { kind: "week"; a: number; u: number };
+
+export const sameMark = (p: Mark | null, q: Mark | null) => {
+  if (!p || !q || p.kind !== q.kind) return p === q;
+  if (p.kind === "week") return q.kind === "week" && p.a === q.a;
+  if (p.kind === "step") return q.kind === "step" && p.g === q.g && p.s.key === q.s.key;
+  if (p.kind === "obstacle") return q.kind === "obstacle" && p.h.id === q.h.id;
+  return q.kind === p.kind && p.g === q.g;
+};
+
 export type Rect = { x: number; y: number; w: number; h: number };
-export type Rule = Rect & { a: number; b: number; kind: "day" | "week" | "month" };
-export type Hit = { g: string; tx: number; ty: number; box: Rect | null; hid: boolean; done: boolean; pts: number[] };
-/** What a frame shows: the days in view, where you stand, and what the pointer can touch. */
-export type Seen = { a: number; b: number; you: { x: number; y: number }; x0: number; half: number; sw: number; rules: Rule[]; hits: Hit[] };
 
-export type DrawOpts = {
-  font: string;
-  hover: Mark | null;
-  sel: Mark | null;
-  /** What lies over the map (the next step, the panel): no words go under it. */
-  blocks: Rect[];
-  /** The width the panel takes at the right edge. */
-  inset: number;
-  /** Where you stand, while you move after a step is done. */
-  now?: number | null;
-  /** Arriving: the road grows up from you, 0…1. */
-  grow?: number | null;
-  /** A glint running up the strand of a goal, 0…1. */
-  lit?: { g: string; k: number; strong?: boolean } | null;
-};
+/** What to paint besides the map: what is pointed at, what is open, and where words must not go (the chip, the panel). */
+export type Paint = { hover: Mark | null; sel: string | null; week: number | null; blocks: Rect[]; font: string };
 
-const overlap = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-function rgba(color: string, a: number) {
-  const m = /^#([0-9a-f]{6})$/i.exec(color.trim());
-  const v = m ? parseInt(m[1], 16) : 0xffffff;
-  return `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${a})`;
-}
-export const trunkX = (VW: number) => Math.round(VW * 0.485);
-
-/* The effort of the days behind you, spread along the road: a day's effort reaches about `sig` days to each side.
-   A hard stretch of this person's own year fills the road. */
-function spread(W: World, sig: number) {
-  const key = Math.round(Math.log(sig) * 12);
-  const hit = W.cache.get(key);
-  if (hit) return hit;
-  const s = Math.exp(key / 12);
-  const r = Math.ceil(3 * s);
-  const ker: number[] = [];
-  for (let k = -r; k <= r; k++) ker.push(Math.exp((-k * k) / (2 * s * s)));
-  const len = W.NOW - W.T0 + 1;
-  const e = new Float64Array(len);
-  const vals: number[] = [];
-  for (let n = W.T0; n <= W.NOW; n++) {
-    let v = 0;
-    let ws = 0;
-    for (let k = -r; k <= r; k++) {
-      const i = n + k;
-      if (i < W.T0 || i > W.NOW) continue; // at the ends: only the days there are
-      v += ker[k + r] * W.day(i).E;
-      ws += ker[k + r];
-    }
-    e[n - W.T0] = ws ? v / ws : 0;
-    if (n < W.NOW) vals.push(e[n - W.T0]);
-  }
-  vals.sort((p, q) => p - q);
-  const out = { e, ref: Math.max(1, vals[Math.floor(vals.length * 0.95)] ?? 1) };
-  W.cache.set(key, out);
-  return out;
-}
-
-/** Words cut to a width, with an ellipsis; remembered, since the same few are drawn every frame. */
-const cut = new Map<string, string>();
-function fit(ctx: CanvasRenderingContext2D, s: string, max: number) {
-  if (ctx.measureText(s).width <= max) return s;
-  const key = `${ctx.font}|${Math.round(max)}|${s}`;
-  const known = cut.get(key);
-  if (known !== undefined) return known;
-  let lo = 0;
-  let hi = s.length;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (ctx.measureText(s.slice(0, mid).trimEnd() + "…").width <= max) lo = mid;
-    else hi = mid - 1;
-  }
-  const out = lo ? s.slice(0, lo).trimEnd() + "…" : "";
-  if (cut.size > 400) cut.clear();
-  cut.set(key, out);
-  return out;
-}
-
-type GoalMark = {
-  g: string;
-  name: string;
-  sub: string;
-  done: boolean;
-  side: number;
+type Placed = { g: string; s: Step; u: number; w: number };
+/** What the last painting put where, for finding what is under a point. */
+export type Seen = {
+  lo: Layout;
+  rings: { g: string; u: number; w: number; reached: boolean }[];
+  beads: Placed[];
+  dots: Placed[];
+  obst: { g: string; h: Hurdle; u: number; w: number }[];
+  boxes: (Rect & { g: string; kind: "goal" | "reached" })[];
+  /** Where the calendar's marks start. */
   x0: number;
-  y1: number;
-  hh: number;
-  x: number;
-  y: number;
-  t: number;
-  a: number;
-  // its words
-  text?: string;
-  lx?: number;
-  ly?: number;
-  nw?: number;
-  lft?: boolean;
-  below?: boolean;
-  box?: Rect;
-  hid?: boolean;
-  shown?: boolean;
+  /** The arrow: on today's line, on the way you are on. */
+  you: { x: number; y: number };
 };
 
-export function draw(ctx: CanvasRenderingContext2D, W: World, VW: number, VH: number, v: View, pal: Pal, o: DrawOpts): Seen {
-  const z = v.z;
-  const land = pal.land;
-  const { T0, END, NOW } = W;
-  const nowT = o.now ?? W.nowT;
-  const SL = W.strands;
-  const N = SL.length;
-  const tree = N >= 2;
-  const X0 = trunkX(VW);
-  const EW = VW - o.inset;
-  const narrow = VW < 560;
+const TAU = Math.PI * 2;
+
+/** The goal the way is drawn to: the one chosen, else the one the next step is for, else the first ahead. */
+function leadOf(W: World, sel: string | null) {
+  if (sel && W.by.get(sel)?.kind === "goal") return sel;
+  return W.queue[0]?.goal.id ?? W.goals[0]?.id ?? null;
+}
+
+export function draw(ctx: CanvasRenderingContext2D, W: World, G: Geo, v: View, pal: Palette, o: Paint): Seen {
+  const Lo = layout(W, G, v);
+  const { VW, VH, FW, R } = G;
+  const { U, uYou, z } = Lo;
+  const far = z < 5;
+  const near = z >= 9;
   const hov = o.hover;
   const sel = o.sel;
-  const focus = sel?.kind === "goal" ? sel.goal : null; // a goal that is open: the rest steps back
-  const point = hov?.kind === "goal" ? hov.goal : null;
-  const font = (px: number, wt = 400) => (ctx.font = `${wt} ${px}px ${o.font}`);
-  const WE = warp(W, z); // close up, today is taller than the other days
-  const Y = (t: number) => VH / 2 + (T0 - S(W, t, WE) - v.cy) * z;
-  const TY = (y: number) => back(W, T0 - v.cy - (y - VH / 2) / z, WE);
-  const tTop = TY(0);
-  const tBot = TY(VH);
-  const pad = 200 / z;
-  const blocks = o.blocks;
-  const blocked = (r: Rect, more?: Rect[]) => blocks.some((b) => overlap(r, b)) || !!more?.some((b) => overlap(r, b));
+  const fam = o.font;
+  const X = (w: number) => G.cross + w;
+  const Y = (u: number) => VH - u;
+  const seen: Seen = { lo: Lo, rings: [], beads: [], dots: [], obst: [], boxes: [], x0: 0, you: { x: 0, y: 0 } };
+  const uB = -30;
+  const uT = VH + 30;
+  const lead = leadOf(W, sel);
+  const tgt = lead ? (Lo.by.get(lead) ?? null) : null;
+  const hot = hov && hov.kind !== "week" ? hov.g : null;
+  const isOn = (id: string) => hot === id || sel === id;
+  const ahead = (id: string) => W.by.get(id) as Ahead;
+  const boxes: Rect[] = [...o.blocks];
+  const later: Rect[] = [];
 
-  ctx.clearRect(0, 0, VW, VH);
-  ctx.fillStyle = land;
-  ctx.fillRect(0, 0, VW, VH);
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-
-  // ── arriving: the road grows up from where you are
-  const gk = o.grow ?? 1;
-  const front = gk >= 1 ? Infinity : nowT + (END - nowT) * (1 - Math.pow(1 - gk, 2.2));
-  const you = { x: X0, y: Y(nowT) };
-  const born = (x: number, y: number) => (gk >= 1 ? 1 : smooth(0, 1, (gk * 1500 - Math.hypot(x - you.x, y - you.y)) / 70));
-
-  function rrect(r: Rect, rad: number) {
-    rad = Math.max(0, Math.min(rad, r.w / 2, r.h / 2));
-    ctx.beginPath();
-    ctx.moveTo(r.x + rad, r.y);
-    ctx.arcTo(r.x + r.w, r.y, r.x + r.w, r.y + r.h, rad);
-    ctx.arcTo(r.x + r.w, r.y + r.h, r.x, r.y + r.h, rad);
-    ctx.arcTo(r.x, r.y + r.h, r.x, r.y, rad);
-    ctx.arcTo(r.x, r.y, r.x + r.w, r.y, rad);
-    ctx.closePath();
-  }
-  function text(s: string, x: number, y: number, color: string) {
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = land;
+  const free = (b: Rect) => boxes.every((c) => !(b.x < c.x + c.w && c.x < b.x + b.w && b.y < c.y + c.h && c.y < b.y + b.h));
+  // Words over lines keep a rim of the page round them.
+  const say = (t: string, x: number, y: number, col: string) => {
     ctx.lineWidth = 4;
-    ctx.strokeText(s, x, y);
-    ctx.fillStyle = color;
-    ctx.fillText(s, x, y);
-  }
-
-  // ── behind you: the road you walked, as wide as the effort of what got done there. From far away its width tells the
-  //    months apart, closer the weeks; close up a day shows, and a day off narrows the road to a thread
-  const SP = spread(W, Math.max(1.5 - 0.9 * smooth(40, 90, z), 12 / z));
-  const eAt = (n: number) => SP.e[clamp(n, T0, NOW) - T0] ?? 0;
-  function half(t: number) {
-    const u = t - 0.5;
-    const n0 = Math.floor(u);
-    const f = u - n0;
-    const e = eAt(n0) + (eAt(n0 + 1) - eAt(n0)) * f;
-    return HALF_MIN + (HALF_MAX - HALF_MIN) * Math.min(1, e / SP.ref);
-  }
-
-  // ── the goals: ahead each stands at its date, at the end of its branch or straight ahead; the ones you reached lie on
-  //    the road behind you. From far away the branches are smaller, and on a narrow screen they stay closer in.
-  const far = clamp(z / 2.2, 0.55, 1);
-  const reach = REACH * far * (narrow ? 0.6 : 1);
-  const rise = RISE * far;
-  const SW = N ? clamp(ROAD / N, SW_MIN, SW_MAX) : SW_MAX;
-  const ONE = Math.min(SW_MAX, ROAD / 2);
-  const LANE = new Map<string, number>();
-  const SIDE = new Map<string, number>();
-  {
-    const right: string[] = [];
-    const left: string[] = [];
-    const mid: string[] = [];
-    SL.forEach((s, i) => {
-      const sd = tree && i < N - 1 ? (i % 2 ? -1 : 1) : 0; // to the right and to the left in turn
-      SIDE.set(s.g, sd);
-      (sd < 0 ? left : sd > 0 ? right : mid).push(s.g);
-    });
-    left.concat(mid, right.reverse()).forEach((g, i) => LANE.set(g, tree ? (i - (N - 1) / 2) * SW : 0));
-  }
-  const marks: GoalMark[] = [];
-  for (const s of SL) {
-    const yt = Y(s.tip);
-    const side = SIDE.get(s.g) ?? 0;
-    const hh = side ? Math.max(0, Math.min(rise, you.y - 14 - yt)) : 0;
-    const x0 = X0 + (LANE.get(s.g) ?? 0);
-    marks.push({
-      g: s.g,
-      name: s.name,
-      sub: s.sub,
-      done: false,
-      side,
-      x0,
-      y1: yt + hh,
-      hh,
-      x: side ? X0 + side * reach : x0,
-      y: yt,
-      t: s.tip,
-      a: gk >= 1 ? 1 : smooth(0, 1, ((front - s.tip) * z) / 30),
-    });
-  }
-  for (const r of W.reached) {
-    let t = r.tip;
-    let yt = Y(t);
-    if (Math.abs(yt - you.y) < 26) {
-      yt = you.y + 26; // right beside you: it stands clear of you
-      t = TY(yt);
-    }
-    marks.push({ g: r.g, name: r.name, sub: r.sub, done: true, side: 0, x0: X0, y1: yt, hh: 0, x: X0, y: yt, t, a: gk >= 1 ? 1 : born(X0, yt) });
-  }
-  let lastM: GoalMark | null = null;
-  for (const m of marks) if (!m.done && !m.side && (!lastM || m.y < lastM.y)) lastM = m;
-
-  // ── words. A goal says its name, and nothing else until you point at it: then it says its date too. Laid out first, so
-  //    the ruler can give way to them.
-  const gboxes: Rect[] = [];
-  const tops = { L: Infinity, C: Infinity, R: Infinity };
-  let active: GoalMark | null = null;
-  const nameSize = narrow ? 13.5 : 14.5;
-  font(nameSize, 600);
-  // every ring is in the way of a name but its own
-  const ringBox = (q: GoalMark): Rect => ({ x: q.x - GOAL_R - 4, y: q.y - GOAL_R - 4, w: 2 * GOAL_R + 8, h: 2 * GOAL_R + 8 });
-  const clash = (r: Rect, self: GoalMark) => gboxes.some((b) => overlap(r, b)) || marks.some((q) => q !== self && q.a > 0.02 && overlap(r, ringBox(q)));
-  const place = (m: GoalMark, lx: number, lft: boolean, cy: number) => {
-    // the room up to the edge, less the box's own padding (9) and a margin, so a name that fits is never cut off at the edge
-    const room = Math.min(narrow ? 200 : 260, lft ? lx - 14 : EW - 14 - lx);
-    const s = room >= 44 ? fit(ctx, m.name, room) : "";
-    const nw = s ? ctx.measureText(s).width : 0;
-    return { s, nw, lx, lft, box: { x: (lft ? lx - nw : lx) - 9, y: cy - 13, w: Math.ceil(nw) + 18, h: 26 } };
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = pal.bg;
+    ctx.strokeText(t, x, y);
+    ctx.fillStyle = col;
+    ctx.fillText(t, x, y);
   };
-  for (const m of marks.slice().sort((p, q) => q.y - p.y)) {
-    const tip = !m.done && !!m.side;
-    const col = tip ? (m.side < 0 ? "L" : "R") : "C";
-    const cy = Math.min(m.y, tops[col] - 22);
-    if (cy < -40 || cy > VH + 40) continue;
-    let at = tip
-      ? place(m, m.x + m.side * (GOAL_R + 11), m.side < 0, cy)
-      : place(m, m.done ? X0 + Math.max(half(m.t), GOAL_R + 2.5) + 11 : m.x + GOAL_R + 12, false, cy);
-    // the goal at the end of the road says its name to the right; when a goal close in time stands there, to the left
-    if (!tip && !m.done && clash(at.box, m)) {
-      const left = place(m, m.x - GOAL_R - 12, true, cy);
-      if (left.s && !clash(left.box, m) && left.box.x >= 4) at = left;
-    }
-    m.text = at.s;
-    m.lx = at.lx;
-    m.ly = cy;
-    m.nw = at.nw;
-    m.lft = at.lft;
-    m.below = tip || at.lft;
-    tops[col] = cy;
-    m.box = at.box;
-    m.hid = !at.s || blocked(m.box) || m.box.x + m.box.w > EW - 4 || m.box.x < 4; // under the next step or the panel: the words wait
-    if (m.a < 0.02 || m.hid) continue;
-    gboxes.push(m.box);
-    m.shown = true;
-    if (point === m.g || (focus === m.g && !active)) active = m;
-  }
-
-  // ── time: a ruler at the left edge. From far away it counts months, closer weeks, close up days. Its words open the panel.
-  const aMo = 1 - smooth(8.5, 10, z);
-  const aWk = smooth(10, 11.5, z) * (1 - smooth(60, 68, z));
-  const aDy = smooth(70, 78, z);
-  const rules: Rule[] = [];
-  const thisYear = ymdOf(NOW).y;
-  function rule(alpha: number, a: number, b: number, name: string, cur: boolean, kind: Rule["kind"]) {
-    const ya = Math.round(Y(a)) + 0.5;
-    const hh = 10;
-    ctx.globalAlpha = alpha;
-    if (ya > 6 && ya < VH - 6 && !blocked({ x: 0, y: ya - 4, w: 14, h: 8 })) {
-      ctx.strokeStyle = pal.tick;
-      ctx.lineWidth = 1;
-      ctx.lineCap = "butt";
-      ctx.beginPath();
-      ctx.moveTo(0, ya);
-      ctx.lineTo(10, ya);
-      ctx.stroke();
-    }
-    if (!name) return false; // a tick alone
-    let cy = (Y(a) + Y(b)) / 2;
-    if (Y(a) - Y(b) > VH * 0.5) cy = clamp(clamp(cy, Y(b) + 24, Y(a) - 24), 150, VH - 80); // a stretch taller than the screen: its word stays in view
-    if (cy < hh + 6 || cy > VH - hh - 6 || cy < Y(b) + 8 || cy > Y(a) - 8) return false;
-    const on = (hov && hov.kind !== "goal" && hov.rule && hov.a === a && hov.b === b) || (sel && sel.kind !== "goal" && sel.a === a && sel.b === b);
-    font(12, cur || on ? 600 : 500);
-    const wdt = ctx.measureText(name).width;
-    if (blocked({ x: 14, y: cy - hh, w: wdt + 12, h: 2 * hh }, gboxes)) return false;
-    if (on) {
-      ctx.fillStyle = sel && sel.kind !== "goal" && sel.a === a && sel.b === b ? pal.sel : pal.halo;
-      rrect({ x: 10, y: cy - hh - 3, w: wdt + 20, h: 2 * hh + 6 }, 9);
-      ctx.fill();
-    }
-    ctx.fillStyle = cur || on ? pal.ink : pal.ink3;
-    ctx.fillText(name, 20, cy + 0.5);
-    if (alpha > 0.5) rules.push({ x: 6, y: cy - hh - 5, w: wdt + 28, h: 2 * hh + 10, a, b, kind });
-    return true;
-  }
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  if (aMo > 0.01) {
-    // Far out the months get thin: then every second, third or sixth says its name, counted from this month so that it
-    // always does, and the rest keep only their tick. A word carries its year when the year changes.
-    const names = narrow ? MONTHS_SHORT : MONTHS;
-    const per = 30.44 * z;
-    const k = [1, 2, 3, 6].find((n) => n * per >= 34) ?? 12;
-    const now = ymdOf(NOW);
-    const at = now.y * 12 + now.m - 1;
-    let year = 0;
-    let { y, m } = ymdOf(Math.floor(tBot));
-    for (let i = 0; i < 1200; i++) {
-      const t = monthStart(y, m);
-      if (t > tTop) break;
-      const b = monthStart(y, m + 1);
-      const said = (((y * 12 + m - 1 - at) % k) + k) % k === 0;
-      if (said || per >= 6) {
-        const name = said ? names[m - 1] + (y !== year ? ` ${y}` : "") : "";
-        if (rule(aMo, t, b, name, t <= NOW && NOW < b, "month")) year = y;
-      }
-      if (++m > 12) {
-        m = 1;
-        y++;
-      }
-    }
-  }
-  if (aWk > 0.01)
-    for (let d = weekOf(Math.floor(tBot)); d < tTop; d += 7) rule(aWk, d, d + 7, shortRange(dayDate(d), dayDate(d + 6), thisYear), d <= NOW && NOW < d + 7, "week");
-  if (aDy > 0.01)
-    for (let d = Math.floor(tBot); d < tTop; d++) rule(aDy, d, d + 1, d === NOW ? tr("Today") : `${dayShort(dayDate(d))} ${ymdOf(d).d}`, d === NOW, "day");
-  ctx.globalAlpha = 1;
-  ctx.lineCap = "round";
-
-  function band(a: number, b: number, color: string, alpha = 1) {
-    // the road behind you between two moments, filled
-    a = Math.max(a, T0);
-    b = Math.min(b, nowT);
-    const y0 = Math.max(Y(b), -8);
-    const y1 = Math.min(Y(a), VH + 8);
-    if (!(y1 - y0 > 0.5)) return;
-    const L: number[] = [];
-    const R: number[] = [];
-    for (let y = y0; ; y = Math.min(y + 2, y1)) {
-      const h = half(TY(y));
-      L.push(X0 - h, y);
-      R.push(X0 + h, y);
-      if (y >= y1) break;
-    }
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = color;
+  const disc = (x: number, y: number, r: number, col: string) => {
     ctx.beginPath();
-    ctx.moveTo(L[0], L[1]);
-    for (let i = 2; i < L.length; i += 2) ctx.lineTo(L[i], L[i + 1]);
-    for (let i = R.length - 2; i >= 0; i -= 2) ctx.lineTo(R[i], R[i + 1]);
-    ctx.closePath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fillStyle = col;
     ctx.fill();
-    if (a <= T0 && Y(T0) < VH + 8) {
-      // where it began: a round end
-      ctx.beginPath();
-      ctx.arc(X0, Y(T0), half(T0), 0, TAU);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-  }
-  if (Math.min(nowT, tTop + pad) > Math.max(T0, tBot - pad)) band(Math.max(T0, tBot - pad), Math.min(nowT, tTop + pad), pal.past);
-  // a stretch that fills the view needs no tone: there is nothing to tell it from
-  const cover = (a: number, b: number) => {
-    const ya = Math.max(0, Y(Math.min(b, END)));
-    const yb = Math.min(VH, Y(Math.max(a, T0)));
-    return 1 - smooth(0.42, 0.78, Math.max(0, yb - ya) / VH);
   };
-  function tonePast(q: Mark | null, color: string) {
-    // a stretch behind you that is open or pointed at: darker
-    if (!q || q.kind === "goal") return;
-    const a = Math.max(q.a, T0, tBot - pad);
-    const b = Math.min(q.b, nowT, tTop + pad);
-    const k = cover(q.a, q.b);
-    if (b > a && k > 0.01) band(a, b, color, k);
-  }
-  const same = hov && sel && hov.kind !== "goal" && sel.kind !== "goal" && hov.a === sel.a && hov.b === sel.b;
-  if (hov && !same) tonePast(hov, pal.pastHov);
-  tonePast(sel, pal.pastOn);
-
-  // ── ahead: a strand for each goal, side by side. Each leaves for its goal in turn, so the road narrows as it goes; the
-  //    last goal is straight ahead. A goal pointed at or open keeps its whole way dark; the other strands step back.
-  //    With no goal ahead, one line fades out.
-  const ink = pal.ink;
-  const topY = lastM ? lastM.y + GOAL_R : Y(Math.min(END, tTop + pad));
-  const tone = (m: GoalMark) =>
-    focus ? (m.g === focus ? ink : m.g === point ? pal.dimHov : pal.dim) : point ? (m.g === point ? ink : pal.dimHov) : ink;
-  function strand(m: GoalMark, color: string) {
-    if (m.done || you.y < -40 || m.y > VH + 40) return;
+  const ring = (x: number, y: number, r: number, col: string, wd: number, dash: number[] = []) => {
     ctx.beginPath();
-    ctx.moveTo(m.x0, you.y);
-    ctx.lineTo(m.x0, m.side ? m.y1 : m.y + GOAL_R - 1);
-    if (m.side) ctx.bezierCurveTo(m.x0, m.y1 - m.hh * 0.62, m.x0 + m.side * reach * 0.28, m.y, m.x - m.side * GOAL_R, m.y);
-    ctx.lineCap = "butt";
-    ctx.lineWidth = SW + 0.6;
-    ctx.strokeStyle = color;
-    ctx.stroke();
-  }
-  function single(ya: number, yb: number, color: string, wd: number) {
-    if (!(ya > yb)) return;
-    ctx.beginPath();
-    ctx.moveTo(X0, ya);
-    ctx.lineTo(X0, yb);
-    ctx.lineCap = "butt";
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fillStyle = pal.bg;
+    ctx.fill();
     ctx.lineWidth = wd;
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = col;
+    ctx.setLineDash(dash);
     ctx.stroke();
-  }
-  const fm = focus ? (marks.find((m) => m.g === focus && !m.done) ?? null) : null;
-  if (you.y > -200 && tBot - pad < END) {
-    if (front < Infinity) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, Y(front), VW, VH + 400);
-      ctx.clip();
-    }
-    if (tree) {
-      for (const m of marks) if (!m.done && tone(m) !== ink) strand(m, tone(m));
-      for (const m of marks) if (!m.done && tone(m) === ink) strand(m, ink);
-    } else {
-      single(you.y, topY, focus || point ? pal.dimHov : ink, ONE);
-      const pm = fm ?? (point ? (marks.find((m) => m.g === point && !m.done) ?? null) : null);
-      if (pm) single(you.y, pm.y + GOAL_R, ink, ONE);
-    }
-    if (!lastM) {
-      // nothing ahead yet: past the last day it fades
-      const f0 = Y(W.last + 1);
-      const f1 = Y(END);
-      single(you.y, Math.max(f1, -40), ink, ONE);
-      if (f0 > -10 && f1 < VH + 10) {
-        const fd = ctx.createLinearGradient(0, f0, 0, f1);
-        fd.addColorStop(0, rgba(land, 0));
-        fd.addColorStop(1, rgba(land, 1));
-        ctx.fillStyle = fd;
-        ctx.fillRect(X0 - ONE / 2 - 2, f1 - 2, ONE + 4, f0 - f1 + 2);
-      }
-    }
-    // now and then a glint runs from you up the strand of your next step's goal; after a step is done, a brighter one
-    const lit = o.lit;
-    if (lit) {
-      const lg = marks.find((m) => m.g === lit.g && !m.done);
-      const lx = lg && tree ? lg.x0 : X0;
-      const stop = lg ? (lg.side ? lg.y1 : lg.y + GOAL_R + 2) : topY;
-      const len = you.y - stop;
-      const k = lit.k;
-      const lreach = Math.min(len, 900);
-      const e = k * k * (3 - 2 * k);
-      const dash = lit.strong ? 96 : 70;
-      const s0 = 18 + e * Math.max(0, lreach - 18 - dash * 0.4);
-      const s1 = Math.min(len, s0 + dash);
-      if (s1 > s0 && !(focus && (!fm || fm.g !== lit.g))) {
-        const al = (lit.strong ? 0.85 : 0.55) * Math.sin(Math.PI * Math.min(1, k * 1.04));
-        const gl = ctx.createLinearGradient(0, you.y - s0, 0, you.y - s1);
-        gl.addColorStop(0, rgba(land, 0));
-        gl.addColorStop(0.5, rgba(land, al));
-        gl.addColorStop(1, rgba(land, 0));
-        ctx.beginPath();
-        ctx.moveTo(lx, you.y - s0);
-        ctx.lineTo(lx, you.y - s1);
-        ctx.lineCap = "butt";
-        ctx.lineWidth = Math.max(1.5, (tree ? SW : ONE) - 2.5);
-        ctx.strokeStyle = gl;
-        ctx.stroke();
-      }
-    }
-    if (front < Infinity) ctx.restore();
-  }
-  ctx.lineCap = "round";
-
-  // ── the goals: a ring ahead, a disc behind you
-  const ringTone = (m: GoalMark) => {
-    const t = m.done ? (focus && focus !== m.g ? pal.dim : ink) : tone(m);
-    return t === pal.dim ? pal.tick : t;
+    ctx.setLineDash([]);
   };
-  for (const m of marks) {
-    if (m.y < -30 || m.y > VH + 30 || m.a < 0.02) continue;
-    const on = point === m.g || focus === m.g;
-    const R = GOAL_R;
-    ctx.globalAlpha = m.a;
-    if (on) {
-      // under the ring, never over it
+  const diamond = (x: number, y: number, r: number, col: string, wd: number, fill: string) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r, y);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r, y);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineJoin = "miter";
+    ctx.lineWidth = wd;
+    ctx.strokeStyle = col;
+    ctx.stroke();
+    ctx.lineJoin = "round";
+  };
+  // A word cut to a width, with an ellipsis.
+  const fit = (t: string, room: number) => {
+    if (ctx.measureText(t).width <= room) return t;
+    let s = t;
+    while (s.length > 1 && ctx.measureText(`${s}…`).width > room) s = s.slice(0, -1);
+    return `${s.trimEnd()}…`;
+  };
+
+  ctx.save();
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, VW, VH);
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+
+  // ── The calendar down the side: the months, the weeks and days when close, and Today on its line.
+  const right = G.rulerRight;
+  const x0 = right ? G.cross - G.rulerGap - G.TK : G.tickX;
+  const RX = right ? x0 - 10 : G.rulerX;
+  const tA = Lo.T(-40);
+  const tB = Lo.T(VH + 40);
+  const dayLines = z >= 60;
+  const weekLines = !dayLines && z >= 9;
+  const yNow = Y(uYou);
+  const todayOn = uYou > 8 && uYou < VH - 8;
+  seen.x0 = x0;
+
+  // A week pointed at, or open: a quiet band across the lines.
+  const wk = hov?.kind === "week" ? hov.a : o.week;
+  if (wk !== null) {
+    const ba = Y(Math.min(U(wk + 7), uYou));
+    const bb = Y(U(wk));
+    if (bb > ba + 1) {
       ctx.beginPath();
-      ctx.arc(m.x, m.y, R + 9, 0, TAU);
-      ctx.fillStyle = focus === m.g ? pal.sel : pal.halo;
+      ctx.roundRect(x0 - 8, ba, X(Lo.span) + 14 - (x0 - 8), bb - ba, 5);
+      ctx.fillStyle = hov?.kind !== "week" ? pal.bandOn : pal.band;
       ctx.fill();
     }
-    if (m.done) {
+  }
+
+  type Word = { u: number; t: string; kind: "month" | "year" | "day" | "week" };
+  const words: Word[] = [];
+  if (dayLines) for (let d = Math.floor(tA); d < tB; d++) words.push({ u: U(d + 0.5), t: `${dayShort(dayDate(d))} ${ymdOf(d).d}`, kind: "day" });
+  if (weekLines) for (let d = weekOf(Math.floor(tA)); d < tB; d += 7) if (ymdOf(d).d > 3) words.push({ u: U(d), t: formatShort(dayDate(d)), kind: "week" });
+  let { y: yy, m: mm } = ymdOf(Math.floor(tA));
+  while (monthStart(yy, mm) <= tB) {
+    const year = mm === 1 && !dayLines;
+    words.push({ u: U(monthStart(yy, mm)), t: dayLines ? MONTHS[mm - 1] : year ? String(yy) : MONTHS_SHORT[mm - 1], kind: year ? "year" : "month" });
+    if (++mm > 12) {
+      mm = 1;
+      yy++;
+    }
+  }
+  const put = (t: string, yb: number, font: string, col: string) => {
+    ctx.font = font;
+    const tw = ctx.measureText(t).width;
+    const xa = right ? RX - tw : RX;
+    if (!free({ x: xa - 2, y: yb - 12, w: tw + 4, h: 16 })) return false;
+    ctx.fillStyle = col;
+    ctx.fillText(t, xa, yb);
+    return true;
+  };
+  const placed: number[] = [];
+  const today = tr("Today");
+  const todayFont = `600 12px ${fam}`;
+  const said = todayOn && put(today, yNow + 4, todayFont, pal.ink);
+  if (said) placed.push(yNow + 4);
+  const rank = (w: Word) => (w.kind === "month" || w.kind === "year" ? 2 : w.kind === "day" ? 1 : 0);
+  words.sort((p, q) => rank(q) - rank(p));
+  for (const w of words) {
+    const yb = Math.round(Y(w.u) + 4);
+    if (yb < 16 || yb > VH - 6) continue;
+    // A week gives way to the month beside it.
+    if (placed.some((p) => Math.abs(p - yb) < (w.kind === "week" ? 24 : 18))) continue;
+    const font = `${w.kind === "year" ? 600 : w.kind === "week" ? 400 : 500} 12px ${fam}`;
+    if (put(w.t, yb, font, w.kind === "year" ? pal.ink2 : w.kind === "week" ? pal.faint : pal.ink3)) placed.push(yb);
+  }
+
+  // Beside it, while a week behind you is pointed at or open: a mark for every week (close up, every day), as long as
+  // what got done then was big.
+  const tick = (uu: number, done: number, ref: number) => {
+    const y = Math.round(Y(uu));
+    const ld = done > 0 ? Math.max(4, Math.round(G.TK * Math.pow(Math.min(1, done / ref), 0.9))) : 0;
+    if (y < 3 || y > VH - 3 || !ld || y < yNow + 3 || !free({ x: x0, y: y - 2, w: G.TK, h: 4 })) return;
+    ctx.fillStyle = pal.tick;
+    ctx.fillRect(x0, y - 1, ld, 2);
+  };
+  if (wk !== null && !near) {
+    for (let a = weekOf(Math.floor(tA)); a < tB && a <= W.NOW; a += 7) tick(Math.min(U(a + 3.5), uYou - 6), W.weekEffort(a), W.ref.week);
+  } else if (wk !== null) for (let n = Math.max(W.T0, Math.floor(tA)); n < tB && n <= W.NOW; n++) tick(U(n + 0.5), W.dayEffort(n), W.ref.day);
+
+  // Today: one line across the map. Under it is what happened, over it what is planned and likely.
+  if (todayOn) {
+    // With the calendar on the left (on a phone), the line starts after the word, however long it is in the language.
+    ctx.font = todayFont;
+    const from = right || !said ? x0 : Math.max(x0, RX + ctx.measureText(today).width + 6);
+    ctx.fillStyle = pal.ink;
+    ctx.fillRect(from, yNow - 0.5, FW - from, 1);
+  }
+
+  // ── A line for every goal. Behind today it is what happened, in gray: a dot for every step done (from afar a dot a
+  //    week, bigger for a fuller week). Ahead it is the plan: a fine line, dotted where nothing is planned yet. Pointed
+  //    at, a line says the rest: it turns dark, with a ring for every step planned and a diamond where something
+  //    stands in the way.
+  const trace = (l: LaneAt, f: number, t: number, run: number) => {
+    const k0 = l.ub - R;
+    const xr = X(l.w);
+    ctx.moveTo(X(Lo.wOf(l, f)), Y(f));
+    if (f < k0) ctx.lineTo(xr, Y(Math.min(t, k0)));
+    if (t > k0) {
+      const fa = Math.asin(clamp((Math.max(f, k0) - k0) / R, 0, 1));
+      const ta = Math.asin(clamp((Math.min(t, l.ub) - k0) / R, 0, 1));
+      for (let q = 1; q <= 8; q++) {
+        const th = fa + ((ta - fa) * q) / 8;
+        ctx.lineTo(xr + R * (1 - Math.cos(th)), Y(k0 + R * Math.sin(th)));
+      }
+      if (run && t >= l.ub) ctx.lineTo(X(Lo.wCol) - run, Y(l.ub));
+    }
+  };
+  const line = (col: string, wd: number) => {
+    ctx.lineCap = "butt";
+    ctx.setLineDash([]);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = wd;
+    ctx.stroke();
+  };
+  // The dots stay put on the line as the map moves.
+  const dotted = (col: string, wd: number, gap: number, off: number) => {
+    ctx.lineCap = "round";
+    ctx.setLineDash([0.01, gap]);
+    ctx.lineDashOffset = ((off % gap) + gap) % gap;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = wd;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+    ctx.lineCap = "butt";
+  };
+  const planTo = (g: Ahead) => (g.gapFrom !== null ? U(g.gapFrom + 0.5) : g.late ? U(g.tip) : 1e9);
+  // The plan: solid as far as steps are planned, dotted on from there.
+  const aheadOf = (l: LaneAt, f: number, lineCol: string, lineW: number, dotCol: string, dotW: number, gap: number, mr: number) => {
+    if (l.ub < uB) return;
+    const s0 = Math.max(f, uB);
+    const e1 = Math.min(l.ub, uT);
+    const whole = l.ub <= uT;
+    const uP = planTo(ahead(l.id));
+    const s1 = clamp(uP, s0, Math.max(s0, e1));
+    if (e1 <= s0 && !whole) return;
+    if (s1 > s0) {
       ctx.beginPath();
-      ctx.arc(m.x, m.y, R + 2.5, 0, TAU);
-      ctx.fillStyle = land;
-      ctx.fill();
+      trace(l, s0, s1, uP >= l.ub && whole ? mr : 0);
+      line(lineCol, lineW);
+    }
+    if (uP < l.ub && (e1 > s1 || whole)) {
       ctx.beginPath();
-      ctx.arc(m.x, m.y, R, 0, TAU);
-      ctx.fillStyle = ringTone(m);
-      ctx.fill();
-    } else {
+      trace(l, s1, Math.max(s1, e1), whole ? mr : 0);
+      dotted(dotCol, dotW, gap, s1 - uP);
+    }
+  };
+  const hovered = (id: string, s: Step) => hov?.kind === "step" && hov.g === id && hov.s.key === s.key;
+
+  ctx.lineJoin = "round";
+  for (const l of Lo.lanes) {
+    if (l.ub < uB || l.ua > uT) continue;
+    const g = W.by.get(l.id)!;
+    const isT = l === tgt;
+    const on = isOn(l.id);
+    const mr = l.reached ? G.DISC : G.RING;
+    const f = Math.max(l.ua, uB);
+    const pastTo = Math.min(l.ub, uYou, uT);
+    const pcol = on ? pal.ink : pal.past;
+    if (pastTo > f) {
       ctx.beginPath();
-      ctx.arc(m.x, m.y, R - 0.4, 0, TAU);
-      ctx.fillStyle = land;
-      ctx.fill();
-      ctx.lineWidth = on ? 3 : 2.4;
-      ctx.strokeStyle = ringTone(m);
+      trace(l, f, pastTo, l.reached ? mr : 0);
+      line(pcol, 2);
+    }
+    // The day the goal was set.
+    if (on && l.ua > uB) {
+      ctx.fillStyle = pcol;
+      ctx.fillRect(X(l.w) - 4, Math.round(Y(l.ua)) - 1, 8, 2);
+    }
+    if (g.kind === "goal" && !isT) {
+      aheadOf(l, uYou, on ? pal.ink2 : pal.rail, on ? 1.5 : 1, on ? pal.ink3 : pal.railDots, 1.7, 4.6, mr);
+      if (on && g.late) {
+        const ud = U(g.tip);
+        if (ud > uB && ud < uT && ud < l.ub - 2) {
+          ctx.fillStyle = pal.ink;
+          ctx.fillRect(X(Lo.wOf(l, ud)) - 4, Math.round(Y(ud)) - 1, 8, 2);
+        }
+      }
+    }
+    // What got done on it.
+    if (far) {
+      let lastD = -1e9;
+      for (const q of W.weekly(l.id)) {
+        const uu = Math.max(Math.min(U(q.a + 3.5), uYou - 5, l.ub - R - 3), l.ua + 3);
+        const rr = G.DOT * (0.66 + 0.19 * Math.min(q.c, 4));
+        if (uu < uB || uu > uT || uu > uYou - 3 || uu - lastD < rr * 2 + 1.5) continue;
+        if (isT && uYou - uu < G.NEAR - 4) continue; // under the arrow that is you
+        lastD = uu;
+        disc(X(Lo.wOf(l, uu)), Y(uu), rr, on ? pal.ink : pal.dot);
+      }
+    } else
+      for (const s of g.done) {
+        const uu = Math.min(U(s.n + 0.5), l.ub - 1);
+        if (uu < uB || uu > uT || (isT && uYou - uu < G.NEAR - 4)) continue;
+        const ww = Lo.wOf(l, uu);
+        const hv = hovered(l.id, s);
+        seen.dots.push({ g: l.id, s, u: uu, w: ww });
+        disc(X(ww), Y(uu), hv ? G.DOT + 1.8 : G.DOT, on || hv ? pal.ink : pal.dot);
+      }
+    // What is planned on the line pointed at, and what stands in the way there.
+    if (g.kind === "goal" && !isT && on) {
+      for (const s of g.ahead) {
+        const uu = Math.min(U(s.n + 0.5), l.ub - 1);
+        if (uu < uYou - 1 || uu < uB || uu > uT) continue;
+        const ww = Lo.wOf(l, uu);
+        seen.dots.push({ g: l.id, s, u: uu, w: ww });
+        if (hovered(l.id, s)) disc(X(ww), Y(uu), G.DOT + 2.2, pal.ink);
+        else ring(X(ww), Y(uu), near ? G.DOT + 0.9 : G.DOT + 0.2, pal.ink2, near ? 1.3 : 1.1);
+      }
+      for (const h of g.hurdles) {
+        const uu = Math.min(U(h.n + 0.5), l.ub - 1);
+        if (uu < uYou + 4 || uu < uB || uu > uT) continue;
+        const ww = Lo.wOf(l, uu);
+        const hv = hov?.kind === "obstacle" && hov.h.id === h.id;
+        seen.obst.push({ g: l.id, h, u: uu, w: ww });
+        diamond(X(ww), Y(uu), G.OB * 0.68, hv ? pal.ink : h.fix ? pal.ring : pal.ink3, 1.3, hv ? pal.ink : pal.bg);
+      }
+    }
+  }
+
+  // ── The way to the goal you are heading for, in ink from the arrow that is you: solid as far as its steps are
+  //    planned, dotted on from there.
+  if (tgt) {
+    const tg = ahead(tgt.id);
+    const lim = Math.min(tgt.ub, uT);
+    aheadOf(tgt, uYou, pal.ink, G.LINE, pal.ink, G.LINE * 0.72, G.LINE * 2.1, G.RING);
+    const BR = far ? G.BEAD - 0.8 : G.BEAD;
+    const leadOn = isOn(tgt.id);
+    const onRoute = (day: number) => {
+      const uu = Math.min(U(day + 0.5), tgt.ub - 1);
+      return uu > uYou + G.NEAR && uu < lim && uu > uB ? uu : null;
+    };
+    const obU = leadOn ? tg.hurdles.map((h) => onRoute(h.n)).filter((u): u is number => u !== null) : [];
+    let lastB = -1e9;
+    if (near || leadOn)
+      for (const s of tg.ahead) {
+        const uu = onRoute(s.n);
+        if (uu === null) continue;
+        // What stands in the way stands over it.
+        if (obU.some((q) => Math.abs(q - uu) < BR + G.OB + (far ? 5 : 1))) continue;
+        const ww = Lo.wOf(tgt, uu);
+        seen.beads.push({ g: tgt.id, s, u: uu, w: ww });
+        if (hovered(tgt.id, s)) {
+          disc(X(ww), Y(uu), BR + 2.4, pal.ink);
+          disc(X(ww), Y(uu), 1.7, pal.bg);
+          continue;
+        }
+        // Close behind the last one: that ring says both.
+        if (uu - lastB < BR * 2 + (far ? 8 : 4.5)) continue;
+        lastB = uu;
+        ring(X(ww), Y(uu), BR, pal.ink, far ? 1.8 : 2);
+      }
+    // The day it is due, where no step stands on it.
+    if (leadOn && tg.late) {
+      const ud = U(tg.tip);
+      if (!seen.beads.some((b) => Math.abs(b.u - ud) < G.BEAD + 5) && ud > uB && ud < uT && ud < tgt.ub - 2) {
+        ctx.fillStyle = pal.ink;
+        ctx.fillRect(X(Lo.wOf(tgt, ud)) - 6, Math.round(Y(ud)) - 1, 12, 2);
+      }
+    }
+    // What Claude suggests for the stretch with no plan: a fine ring from afar, a broken one close up.
+    for (const s of tg.ideas) {
+      const uu = onRoute(s.n);
+      if (uu === null) continue;
+      const ww = Lo.wOf(tgt, uu);
+      seen.beads.push({ g: tgt.id, s, u: uu, w: ww });
+      if (far) ring(X(ww), Y(uu), BR - 0.4, pal.ink3, 1.2);
+      else ring(X(ww), Y(uu), BR + 0.6, pal.ink, 1.4, [1.8, 2]);
+    }
+    if (leadOn)
+      for (const h of tg.hurdles) {
+        const uu = onRoute(h.n);
+        if (uu === null) continue;
+        const ww = Lo.wOf(tgt, uu);
+        const hv = hov?.kind === "obstacle" && hov.h.id === h.id;
+        seen.obst.push({ g: tgt.id, h, u: uu, w: ww });
+        diamond(X(ww), Y(uu), G.OB, h.fix && !hv ? pal.faint : pal.ink, 1.8, hv ? pal.ink : pal.bg);
+      }
+  }
+
+  // ── The goals, in one column at the right, each where its line ends: a ring for a goal ahead (a ring round a dot for
+  //    the one you are heading for, a broken ring for one with no date), a check for a goal reached.
+  const marks: LaneAt[] = [];
+  for (const l of Lo.lanes) {
+    if (l.ub < -12 || l.ub > VH + 10) continue;
+    const g = W.by.get(l.id)!;
+    const cx = X(Lo.wCol);
+    const cy = Y(l.ub);
+    const on = isOn(l.id);
+    const r = l.reached ? G.DISC : G.RING;
+    seen.rings.push({ g: l.id, u: l.ub, w: Lo.wCol, reached: l.reached });
+    marks.push(l);
+    later.push({ x: cx - r - 5, y: cy - r - 5, w: r * 2 + 10, h: r * 2 + 10 }, { x: X(l.w), y: cy - 4, w: Lo.wCol - l.w, h: 8 });
+    if (g.kind === "reached") {
+      if (sel === l.id) ring(cx, cy, r + 4, pal.ink, 1);
+      disc(cx, cy, r, on ? pal.ink : pal.ink3);
+      const k = r / 7;
+      ctx.beginPath();
+      ctx.moveTo(cx - 3.1 * k, cy + 0.2 * k);
+      ctx.lineTo(cx - 0.9 * k, cy + 2.4 * k);
+      ctx.lineTo(cx + 3.3 * k, cy - 2.2 * k);
+      ctx.strokeStyle = pal.bg;
+      ctx.lineWidth = 1.7;
+      ctx.lineCap = "round";
       ctx.stroke();
+      ctx.lineCap = "butt";
+    } else if (l === tgt) {
+      ring(cx, cy, r, pal.ink, 2.2);
+      disc(cx, cy, r * 0.38, pal.ink);
+    } else ring(cx, cy, r - 0.5, on ? pal.ink : pal.ink2, 1.6, g.due === null ? [2.4, 2.6] : []);
+  }
+
+  // Their names at the right of each, and nothing more: the one you are heading for in bold. When each is likely to be
+  // reached, and what is in the way, come on hover. Names of goals close together stack, as near their goals as they can.
+  type Sign = { l: LaneAt; isT: boolean; name: string; font: string; tw: number; h: number; want: number; y: number };
+  const tx = X(Lo.wCol) + G.RING + G.GAP;
+  const room = FW - 6 - tx;
+  let signs: Sign[] = [];
+  if (room >= 40)
+    for (const l of marks) {
+      const isT = l === tgt;
+      const font = `${isT || isOn(l.id) ? 600 : l.reached ? 400 : 500} ${G.NAME}px ${fam}`;
+      ctx.font = font;
+      const name = fit(W.by.get(l.id)!.goal.title, room);
+      const h = G.NAME + 5;
+      let want = Y(l.ub) - h / 2;
+      if (todayOn) want = l.ub < uYou ? Math.max(want, yNow + 5) : Math.min(want, yNow - 5 - h); // clear of today's line
+      // Half out of the view, it would push the others off their goals.
+      if (!isT && (want < 4 || want + h > VH - 4)) continue;
+      signs.push({ l, isT, name, font, tw: ctx.measureText(name).width, h, want, y: want });
     }
-    if (o.lit?.strong && o.lit.g === m.g && o.lit.k > 0.62) {
-      // the light arrives: the goal answers
-      const u = (o.lit.k - 0.62) / 0.38;
-      ctx.globalAlpha = 0.5 * (1 - u);
+  type Stack = { list: Sign[]; h: number; top: number };
+  // As near its goals as the stack can stand, inside the view.
+  const place = (st: Stack) => {
+    let acc = 0;
+    let sum = 0;
+    for (const sg of st.list) {
+      sum += sg.want - acc;
+      acc += sg.h + G.SG;
+    }
+    st.top = clamp(sum / st.list.length, 6, VH - 6 - st.h);
+  };
+  const stack = (list: Sign[]) => {
+    const stacks: Stack[] = [];
+    for (const sg of [...list].sort((p, q) => p.want - q.want)) {
+      stacks.push({ list: [sg], h: sg.h, top: 0 });
+      // A stack that runs into the one above joins it.
+      while (stacks.length > 1) {
+        const a = stacks[stacks.length - 2];
+        const b = stacks[stacks.length - 1];
+        place(a);
+        place(b);
+        if (a.top + a.h + G.SG <= b.top) break;
+        a.list = a.list.concat(b.list);
+        a.h += G.SG + b.h;
+        stacks.pop();
+      }
+    }
+    for (const st of stacks) {
+      place(st);
+      let y = st.top;
+      for (const sg of st.list) {
+        sg.y = y;
+        y += sg.h + G.SG;
+      }
+    }
+  };
+  // A name pushed far from its goal would stand by another: it waits for the pointer.
+  for (;;) {
+    stack(signs);
+    let worst: { sg: Sign; d: number } | null = null;
+    for (const sg of signs) {
+      const d = Math.abs(sg.y - sg.want);
+      if (!sg.isT && d > sg.h * 0.55 && (!worst || d > worst.d)) worst = { sg, d };
+    }
+    const lead1 = signs.find((sg) => sg.isT);
+    // The one you are heading for stands by its goal: the nearest other gives way.
+    if (!worst && lead1 && Math.abs(lead1.y - lead1.want) > lead1.h * 0.3)
+      for (const sg of signs) {
+        const d = Math.abs(sg.want - lead1.want);
+        if (!sg.isT && (!worst || d < worst.d)) worst = { sg, d };
+      }
+    if (!worst) break;
+    const gone = worst.sg;
+    signs = signs.filter((sg) => sg !== gone);
+  }
+  for (const sg of [...signs].sort((p, q) => Number(q.isT) - Number(p.isT))) {
+    const b = { x: tx - 4, y: sg.y - 2, w: sg.tw + 8, h: sg.h + 4 };
+    if (!free(b)) continue; // no room: the goal says it on hover
+    boxes.push(b);
+    seen.boxes.push({ ...b, g: sg.l.id, kind: sg.l.reached ? "reached" : "goal" });
+    ctx.font = sg.font;
+    ctx.fillStyle = sg.isT || isOn(sg.l.id) ? pal.ink : sg.l.reached ? pal.ink3 : pal.ink2;
+    ctx.fillText(sg.name, tx, sg.y + 2 + G.NAME - 1);
+  }
+  boxes.push(...later);
+
+  // The goal you are heading for is further up than the view: the head of the map says which, and how far.
+  if (tgt && tgt.ub > VH + 10 && uYou < VH - 60) {
+    const g = ahead(tgt.id);
+    const ex = X(Lo.span) + 18;
+    const ey = 26;
+    const left = Math.round(g.end - 1 - W.NOW);
+    const sub = g.due === null ? tr("no date") : trn(left, "in {n} day", "in {n} days");
+    ctx.font = `400 12px ${fam}`;
+    const sw = ctx.measureText(sub).width;
+    ctx.font = `600 12.5px ${fam}`;
+    const nm = fit(g.goal.title, Math.max(40, FW - 12 - ex - 22 - sw));
+    const nw = ctx.measureText(nm).width;
+    const be = { x: ex - 4, y: ey - 13, w: nw + sw + 34, h: 18 };
+    if (free(be)) {
+      boxes.push(be);
+      seen.boxes.push({ ...be, g: tgt.id, kind: "goal" });
       ctx.beginPath();
-      ctx.arc(m.x, m.y, GOAL_R + 3 + 14 * u, 0, TAU);
-      ctx.lineWidth = 1.5;
+      ctx.moveTo(ex + 1, ey - 3.5);
+      ctx.lineTo(ex + 5, ey - 7.5);
+      ctx.lineTo(ex + 9, ey - 3.5);
       ctx.strokeStyle = pal.ink;
+      ctx.lineWidth = 1.5;
+      ctx.lineCap = "round";
       ctx.stroke();
+      ctx.lineCap = "butt";
+      ctx.fillStyle = pal.ink;
+      ctx.fillText(nm, ex + 16, ey);
+      ctx.font = `400 12px ${fam}`;
+      ctx.fillStyle = pal.ink3;
+      ctx.fillText(sub, ex + 22 + nw, ey);
     }
   }
-  ctx.globalAlpha = 1;
 
-  ctx.textBaseline = "middle";
-  function words(m: GoalMark, on: boolean) {
-    const stepBack = (focus && focus !== m.g && point !== m.g) || (!focus && point && point !== m.g);
-    ctx.globalAlpha = m.a;
-    ctx.textAlign = m.lft ? "right" : "left";
-    font(nameSize, 600);
-    text(m.text ?? "", m.lx ?? 0, (m.ly ?? 0) + 0.5, stepBack ? pal.ink3 : m.done ? pal.ink2 : pal.ink);
-    if (on && m.sub) {
-      font(12.5, 400);
-      if (m.below) text(m.sub, m.lx ?? 0, (m.ly ?? 0) + 18.5, pal.ink3);
-      else {
-        // beside the name, or under it when there is no room
-        const sx = (m.lx ?? 0) + (m.nw ?? 0) + 10;
-        if (sx + ctx.measureText(m.sub).width < EW - 8) text(m.sub, sx, (m.ly ?? 0) + 1, pal.ink3);
-        else text(m.sub, m.lx ?? 0, (m.ly ?? 0) + 18.5, pal.ink3);
+  // ── Close up, the steps on your way say their names at the right of the lines, level with their day; another line's
+  //    steps say theirs while it is pointed at or open, each with its goal. Behind today they are what got done.
+  if (near) {
+    type Say = { b: Placed; mine: boolean; on: boolean };
+    const says: Say[] = [
+      ...seen.beads.map((b) => ({ b, mine: true, on: isOn(b.g) })),
+      ...seen.dots.filter((b) => b.g === lead || isOn(b.g)).map((b) => ({ b, mine: b.g === lead, on: isOn(b.g) })),
+    ];
+    says.sort((p, q) => Number(q.on) - Number(p.on) || Number(q.mine) - Number(p.mine) || Math.abs(p.b.u - uYou) - Math.abs(q.b.u - uYou));
+    const rows: number[] = [];
+    const step = 17;
+    const xn = X(Lo.span) + 20;
+    const space = FW - 12 - xn;
+    ctx.font = `400 12px ${fam}`;
+    for (const { b, mine } of says) {
+      if (Math.abs(b.u - uYou) < 11) continue;
+      const yb = Math.round(Y(b.u) + 4);
+      let y: number | null = null;
+      for (const d of z >= 60 ? [0, -step, step, -2 * step, 2 * step, -3 * step] : [0]) {
+        const yy = yb + d;
+        // On the same side of today's line as its step, and clear of the rows already there.
+        if (yy > 16 && yy < VH - 6 && (yy - 4 - yNow) * (yb - 4 - yNow) > 0 && rows.every((r) => Math.abs(r - yy) >= step)) {
+          y = yy;
+          break;
+        }
+      }
+      if (y === null) continue;
+      const gname = mine ? "" : W.by.get(b.g)!.goal.title;
+      const gw = gname ? Math.min(ctx.measureText(gname).width, space / 3) + 10 : 0;
+      if (space - gw < 60) continue;
+      const t = fit(b.s.title, space - gw);
+      const tw = ctx.measureText(t).width;
+      const bx = { x: xn - 2, y: y - 12, w: tw + gw + 4, h: 16 };
+      if (!free(bx)) continue;
+      boxes.push(bx);
+      rows.push(y);
+      say(t, xn, y, !b.s.done && b.s.task ? pal.ink : pal.ink2);
+      if (gname) say(fit(gname, gw - 10), xn + tw + 10, y, pal.faint);
+    }
+  }
+
+  ctx.restore();
+  seen.you = { x: X(tgt ? Lo.wOf(tgt, uYou) : 0), y: Y(uYou) };
+  return seen;
+}
+
+/** What is under a point of the map, the nearest first: a step, an obstacle, a goal, a name, a line, a week behind you. */
+export function hit(seen: Seen | null, G: Geo, x: number, y: number): Mark | null {
+  if (!seen) return null;
+  const Lo = seen.lo;
+  const u = G.VH - y;
+  const w = x - G.cross;
+  const dist = (uu: number, ww: number) => Math.hypot(G.cross + ww - x, G.VH - uu - y);
+  const nearest = <T extends { u: number; w: number }>(list: T[], within: number) => {
+    let best: T | null = null;
+    let bd = within;
+    for (const p of list) {
+      const d = dist(p.u, p.w);
+      if (d < bd) {
+        bd = d;
+        best = p;
       }
     }
-    ctx.textAlign = "left";
-  }
-  for (const m of marks) if (m.shown && !(point === m.g || focus === m.g)) words(m, false);
-  for (const m of marks) if (m.shown && (point === m.g || focus === m.g) && m !== active) words(m, true);
-  if (active) words(active, true);
-  ctx.globalAlpha = 1;
-
-  // where it began
-  const ys = Y(T0);
-  if (T0 < NOW - 1 && ys > -20 && ys < VH + 20 && ys - you.y > 30) {
-    font(12.5, 500);
-    const r = { x: X0 + half(T0) + 3, y: ys - 10, w: 160, h: 20 };
-    if (!blocked(r, gboxes)) text(`${tr("Start")} · ${formatShort(dayDate(T0))}`, X0 + half(T0) + 12, ys + 0.5, pal.ink3);
-  }
-  ctx.globalAlpha = 1;
-
-  // ── what the pointer can touch: a goal's ring, its name, and its branch
-  let hiY = you.y;
-  for (const m of marks) if (!m.done && m.side) hiY = Math.min(hiY, m.y1);
-  function along(m: GoalMark) {
-    const P: number[] = [];
-    if (m.done || !tree) return P;
-    if (m.side) {
-      const c1y = m.y1 - m.hh * 0.62;
-      const c2x = m.x0 + m.side * reach * 0.28;
-      const x3 = m.x - m.side * GOAL_R;
-      for (let i = 0; i <= 14; i++) {
-        const u = i / 14;
-        const q = 1 - u;
-        P.push(q * q * q * m.x0 + 3 * q * q * u * m.x0 + 3 * q * u * u * c2x + u * u * u * x3, q * q * q * m.y1 + 3 * q * q * u * c1y + 3 * q * u * u * m.y + u * u * u * m.y);
-      }
-    } else for (let y = Math.min(hiY, you.y - 20); y > m.y; y -= 7) P.push(m.x0, y);
-    return P;
-  }
-  // what the bar above names: the stretch the ruler shows, less a sliver at either edge
-  const sa = TY(VH - 16);
-  const sb = TY(16);
-  return {
-    a: sa,
-    b: Math.max(sb, sa + 1),
-    you,
-    x0: X0,
-    half: HALF_MAX,
-    sw: tree ? SW : ONE,
-    rules,
-    hits: marks.map((m) => ({ g: m.g, tx: m.x, ty: m.y, box: m.shown ? (m.box ?? null) : null, hid: !!m.hid, done: m.done, pts: along(m) })),
+    return best;
   };
+  const bead = nearest(seen.beads, 8);
+  if (bead) return { kind: "step", g: bead.g, s: bead.s, u: bead.u, w: bead.w };
+  const ob = nearest(seen.obst, 9);
+  if (ob) return { kind: "obstacle", g: ob.g, h: ob.h, u: ob.u, w: ob.w };
+  const rg = nearest(seen.rings, G.RING + 7);
+  if (rg) return { kind: rg.reached ? "reached" : "goal", g: rg.g, at: "ring", u: rg.u, w: rg.w };
+  const box = seen.boxes.find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+  if (box) return { kind: box.kind, g: box.g, at: "name", u: G.VH - (box.y + box.h / 2), w: box.x + box.w - G.cross };
+  const dot = nearest(seen.dots, 6);
+  if (dot) return { kind: "step", g: dot.g, s: dot.s, u: dot.u, w: dot.w };
+  // On a line ahead of today, or along its turn to its goal.
+  let lane: Mark | null = null;
+  let bd = Math.max(G.LW / 2, 5);
+  for (const l of Lo.lanes) {
+    if (Math.abs(u - l.ub) < 6 && w > l.w + G.R && w < Lo.wCol) return { kind: l.reached ? "reached" : "goal", g: l.id, at: "lane", u: l.ub, w };
+    if (l.reached || u <= Lo.uYou + 4 || u > l.ub) continue;
+    const d = Math.abs(w - Lo.wOf(l, u));
+    if (d < bd) {
+      bd = d;
+      lane = { kind: "goal", g: l.id, at: "lane", u, w: Lo.wOf(l, u) };
+    }
+  }
+  if (lane) return lane;
+  // Behind today: the week.
+  if (u < Lo.uYou - 2 && u > Lo.uStart && x >= seen.x0 - 8 && w <= Lo.span + 14) return { kind: "week", a: weekOf(Lo.T(u)), u };
+  return null;
 }

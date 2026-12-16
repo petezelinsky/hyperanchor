@@ -210,7 +210,7 @@ export function analytics(view: View, offset: number, todayKey: string, firstDay
   const gone = units.filter((u) => u.past && !u.before);
   const avg = gone.length ? gone.reduce((n, u) => n + u.tally.done, 0) / gone.length : 0;
 
-  // The rhythm: the sixteen weeks up to the end of the period (or today), a square a day.
+  // The rhythm: the sixteen weeks up to the end of the period (or today), a star a day.
   const until = b.end < today ? b.end : today;
   const from = addDays(startOfWeek(until), -7 * (RHYTHM_WEEKS - 1));
   const weeks: Page["rhythm"]["weeks"] = [];

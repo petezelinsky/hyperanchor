@@ -6,7 +6,7 @@ import { dayStats, monthStats, periodBounds, summarize, weekdayStats, type DaySt
 import type { SummaryInput } from "@/lib/summary";
 import type { Task } from "@/lib/types";
 import { m, num, tr, trn } from "@/lib/i18n";
-import { AiSummary, preloadSummaries } from "./AiSummary";
+import { AiSummary, preloadSummaries, type Dock } from "./AiSummary";
 import { DoneChart } from "./DoneChart";
 import { Effort } from "./Effort";
 import { fmt1 } from "./format";
@@ -42,6 +42,28 @@ function Arrow() {
     <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M6 10V2M2.5 5.5 6 2l3.5 3.5" />
     </svg>
+  );
+}
+
+/**
+ * The words a number can have under it in any period, unseen under the first number: the four columns take the width
+ * of the widest, so in this language they stand in the same place in a week, a month and a year.
+ */
+function Widest() {
+  const lines = [
+    tr("through yesterday"),
+    tr("so far"),
+    tr("on average"),
+    tr("of {n} so far", { n: num(365) }),
+    tr("{each} of 5 per task", { each: fmt1(4.5) }),
+    tr("on days gone by"),
+  ];
+  return (
+    <span aria-hidden="true" className="an-stat-w">
+      {lines.map((line) => (
+        <span key={line}>{line}</span>
+      ))}
+    </span>
   );
 }
 
@@ -86,12 +108,13 @@ function Head({ page, name }: { page: Page; name: string }) {
         </p>
       </div>
       <dl className="an-stats">
-        {stats.map((s) => (
+        {stats.map((s, i) => (
           <div key={s.k} className="an-stat">
             <dt>{s.k}</dt>
             <dd>
               <b>{s.v}</b>
               <span>{s.s}</span>
+              {i === 0 && <Widest />}
             </dd>
           </div>
         ))}
@@ -101,13 +124,14 @@ function Head({ page, name }: { page: Page; name: string }) {
 }
 
 /**
- * Analytics: one screen on a computer, made to be read at a glance. First the AI summary (written on request); then
- * the period's result, how it compares, and four plain numbers (pace, active days, effort, left open) in one block;
- * then the chart, taking what the rest leaves: a bar a day (a month, for a year), done in ink, left open in gray,
- * planned paler, the average dashed, today named; under it the effort of the period by size, and the rhythm of the last
- * sixteen weeks. Pointing at a bar says what it held; a click opens that day (that month, from a year). Another period
- * arrives as one page, softly; until its tasks have come from the server, the page shows its shape. The page's name,
- * its dates, the period switch and the arrows are in the bar above.
+ * Analytics: one screen on a computer, made to be read at a glance. First the period's result, how it compares, and
+ * four plain numbers (pace, active days, effort, left open) in one block; then, sharing the rest of the screen half and
+ * half, the chart (a bar a day, a month for a year: done in ink, left open in gray, planned paler, the
+ * average dashed, today named) and, under it, the effort of the period by size beside the rhythm of the last sixteen
+ * weeks, a star a day. Pointing at a bar says what it held; a click opens that day (that month, from a year). Another
+ * period arrives as one page, softly; until its tasks have come from the server, the page shows its shape. The page's
+ * name, its dates, the period switch and the arrows are in the bar above; so is the button that opens the AI summary, a
+ * sidebar on the right (AiSummary).
  */
 export function AnalyticsView({
   period,
@@ -122,6 +146,7 @@ export function AnalyticsView({
   onDrill,
   onOpenDay,
   onPlan,
+  dock,
 }: {
   period: Period;
   offset: number;
@@ -143,6 +168,8 @@ export function AnalyticsView({
   onMove?: (t: Task, date: string) => void;
   /** Goes to where this period gets planned (Week or Month). */
   onPlan: () => void;
+  /** Where the AI summary is shown, and whether it is open (the app's sidebar on the right, or a sheet on a phone). */
+  dock: Dock;
 }) {
   // Analytics shows weeks, months and years; a day (from before) is read as its week.
   const view: View = period === "day" ? "week" : period;
@@ -197,14 +224,15 @@ export function AnalyticsView({
   const monthOffset = (d: Date) => (d.getFullYear() - today.getFullYear()) * 12 + (d.getMonth() - today.getMonth());
 
   return (
-    // White, like the task pages, edge to edge of the work area (the lens takes its picture from here). The layout
-    // follows the width of this area, not of the window: a sidebar or a narrow window folds it the same way.
-    <div data-lens="" className="an">
+    // White, like the task pages, edge to edge of the work area. The layout follows the width of this area, not of the
+    // window: a sidebar on either side or a narrow window folds it the same way.
+    <div className="an">
+      {/* The summary draws itself into the sidebar on the right (or a sheet): it is about the period on screen. */}
+      {ai && <AiSummary key={`${view}:${ymd(start)}`} input={summaryInput} done={ready ? page.total.done : null} noun={view} name={name} account={account} dock={dock} />}
       {!ready ? (
-        <Shape ai={ai} key="shape" />
+        <Shape key="shape" />
       ) : (
         <div key={`${view}:${offset}`} className="an-col">
-          {ai && <AiSummary key={`${view}:${ymd(start)}`} input={summaryInput} done={page.total.done} noun={view} account={account} />}
           <Head page={page} name={name} />
           <DoneChart
             page={page}
@@ -226,30 +254,40 @@ export function AnalyticsView({
 }
 
 /** The page before its tasks have come: its shape, with a soft band of light passing over it. */
-function Shape({ ai }: { ai: boolean }) {
+function Shape() {
   return (
     <div aria-hidden="true" className="an-col an-shape">
-      {ai && (
-        <div className="an-card an-ai">
-          <div className="an-ai-row">
-            <span className="an-ai-i skeleton" style={{ borderRadius: 10 }} />
-            <span className="an-ai-t">
-              <span className="skeleton" style={{ width: 96, height: 12 }} />
-              <span className="skeleton" style={{ width: "46%", height: 11, marginTop: 9 }} />
-            </span>
-            <span className="skeleton" style={{ width: 118, height: 34, borderRadius: 10 }} />
-          </div>
-        </div>
-      )}
-      <div className="an-card an-head" style={{ height: 128 }}>
+      {/* (The block's own parts, each the height of its line, so it is as tall as the block in every layout.) */}
+      <div className="an-card an-head">
         <div className="an-res">
-          <span className="skeleton" style={{ width: 72, height: 11, marginTop: 4 }} />
-          <span className="skeleton" style={{ width: 150, height: 44, marginTop: 14, borderRadius: 10 }} />
-          <span className="skeleton" style={{ width: 210, height: 11, marginTop: 14 }} />
+          {/* (The big number's line is --big-lh tall: its bar stands in the middle of it.) */}
+          <span className="skeleton" style={{ width: 72, height: 11, marginTop: 3.5 }} />
+          <span className="skeleton" style={{ width: 150, height: 44, marginTop: "calc(5.5px + (var(--big-lh) - 44px) / 2)", borderRadius: 10 }} />
+          <span className="skeleton" style={{ width: 210, height: 11, margin: "calc(8.5px + (var(--big-lh) - 44px) / 2) 0 4.5px" }} />
         </div>
+        <dl className="an-stats">
+          {[56, 64, 48, 60].map((w, i) => (
+            // (Each bar sits in the line of what it stands for, so the lines keep their real heights.)
+            <div key={i} className="an-stat">
+              <dt>
+                <span className="skeleton" style={{ display: "inline-block", verticalAlign: "middle", width: w, height: 10, animationDelay: `${i * 60}ms` }} />
+              </dt>
+              <dd>
+                <b>
+                  <span className="skeleton" style={{ display: "inline-block", verticalAlign: "middle", width: 36, height: 22, borderRadius: 7, animationDelay: `${i * 60 + 30}ms` }} />
+                </b>
+                <span>
+                  <span className="skeleton" style={{ display: "inline-block", verticalAlign: "middle", width: w + 30, height: 10, animationDelay: `${i * 60 + 60}ms` }} />
+                </span>
+                {i === 0 && <Widest />}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </div>
       <div className="an-card an-chart">
-        <span className="skeleton" style={{ width: 110, height: 13, marginTop: 5 }} />
+        {/* (The chart's heading stands 4px in from the plot: the same edge as the other cards' headings.) */}
+        <span className="skeleton" style={{ width: 110, height: 13, margin: "5px 0 0 4px" }} />
         <div className="an-plot">
           <div className="an-area" style={{ display: "flex", alignItems: "flex-end", gap: "8%", padding: "0 3%" }}>
             {[46, 72, 38, 88, 60, 30, 52].map((h, i) => (
@@ -259,11 +297,11 @@ function Shape({ ai }: { ai: boolean }) {
         </div>
       </div>
       <div className="an-two">
-        <div className="an-card an-mix" style={{ height: 229 }}>
+        <div className="an-card an-mix">
           <span className="skeleton" style={{ width: 64, height: 13, marginTop: 5 }} />
           <span className="skeleton" style={{ width: "62%", height: 11, marginTop: 11 }} />
         </div>
-        <div className="an-card an-rh-card" style={{ height: 229 }}>
+        <div className="an-card an-rh-card">
           <span className="skeleton" style={{ width: 64, height: 13, marginTop: 5 }} />
           <span className="skeleton" style={{ width: "58%", height: 11, marginTop: 11 }} />
         </div>

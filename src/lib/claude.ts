@@ -9,6 +9,9 @@ export class AiError extends Error {
   }
 }
 
+/** The errors worth another try, by their type: an error in the middle of a streamed answer has a type, but no status. */
+const PASSING = new Set(["overloaded_error", "rate_limit_error", "api_error", "timeout_error"]);
+
 /** An error the Anthropic SDK threw, in the app's terms. Anything else isn't Anthropic's and is thrown on as it is. */
 export function failureOf(e: unknown): AiFailure {
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
@@ -21,8 +24,8 @@ export function failureOf(e: unknown): AiFailure {
   }
   if (e instanceof Anthropic.APIError) {
     // Overloaded (529) and the like are worth another try; anything else is ours to fix.
-    console.error(`Anthropic error ${e.status}:`, e.message);
-    return e.status && e.status >= 500 ? "busy" : "failed";
+    console.error(`Anthropic error ${e.status ?? e.type}:`, e.message);
+    return (e.status ? e.status >= 500 : PASSING.has(e.type ?? "")) ? "busy" : "failed";
   }
   throw e;
 }

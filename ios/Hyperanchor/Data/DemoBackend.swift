@@ -229,6 +229,10 @@ actor DemoBackend: Backend {
         return summaries.filter { !$0.deleted }.map(\.saved).reversed()
     }
 
+    func connections() async throws -> [ConnectedApp] { [] }
+
+    func disconnect(id: String) async throws {}
+
     func deleteSummary(id: String) async throws {
         try await roundTrip()
         // Already gone: as the server's 404, nothing to do.

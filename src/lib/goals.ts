@@ -65,6 +65,19 @@ export function stopOf(d: Due, todayKey: string) {
   return at < 0 ? stops.length - 1 : at;
 }
 
+// ── In what order ──
+
+/**
+ * Goals reached, the latest first; two reached at the same moment, as they were written down. (Goals in progress keep
+ * the order they were written down in, the order they come in.)
+ */
+export function latestReached(a: Goal, b: Goal) {
+  const x = a.reachedAt ?? "";
+  const y = b.reachedAt ?? "";
+  if (x !== y) return x < y ? 1 : -1;
+  return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1;
+}
+
 // ── Progress ──
 
 export type GoalWeek = { start: string; done: number };
@@ -130,4 +143,30 @@ export function weekMarks(steps: Task[], suggested: GoalStep[], todayKey: string
           : "";
     return { day, mark, today: day === todayKey };
   });
+}
+
+/**
+ * What a day's page offers from the goals: one step for a goal, never the whole week at once. Today that is the goal's
+ * step for today; with none for today, the latest one from the days gone by that wasn't taken (it is for today now);
+ * with none of those either, the nearest one ahead (it goes to its own day). Earlier ones no longer come up. A goal
+ * whose step was added or waved away today rests until tomorrow (`rested`). A day ahead offers its own steps; a day
+ * gone by offers none.
+ */
+export function stepsToOffer(steps: GoalStep[], selected: string, todayKey: string, rested: ReadonlySet<string>): GoalStep[] {
+  if (selected < todayKey) return [];
+  const pick = new Map<string, GoalStep>();
+  for (const s of [...steps].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))) {
+    const had = pick.get(s.goalId);
+    if (selected > todayKey) {
+      if (s.day === selected && !had) pick.set(s.goalId, s);
+    } else if (rested.has(s.goalId)) {
+      continue;
+    } else if (s.day <= todayKey) {
+      // The days go in order: each later step of the days gone by replaces the one before, and today's replaces those.
+      if (!had || had.day < todayKey) pick.set(s.goalId, s);
+    } else if (!had) {
+      pick.set(s.goalId, s);
+    }
+  }
+  return [...pick.values()].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
 }

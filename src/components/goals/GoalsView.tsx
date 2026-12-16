@@ -1,34 +1,56 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from "react";
 import { parseYmd, startOfWeek, ymd } from "@/lib/dates";
-import { goalProgress, type GoalProgress } from "@/lib/goals";
-import { tr, trn } from "@/lib/i18n";
+import { goalProgress, latestReached, type GoalProgress } from "@/lib/goals";
+import { num, tr } from "@/lib/i18n";
 import type { Goal, GoalStep, Task } from "@/lib/types";
 import { ChevronDown } from "../icons";
 import { reducedMotion } from "../motion";
-import { Button, Menu } from "../ui";
-import { Face } from "./Face";
+import { Button } from "../ui";
+import { Face, Tile } from "./Face";
+import { CARD_H, CARD_W, gridOf, PHONE_TILES, railScale, SIDE, slotOf, step, type Arrow } from "./grid";
 import { DetailsPage, GoalFoot, GoalTools, HistoryPage, NextPage } from "./pages";
 import type { GoalChange, GoalDraft, LoadError, Planning } from "./useGoals";
 
-const CARD_W = 300;
-const CARD_H = 424;
 /** The open sheet is scaled to fit the window, but never smaller than this: past it the page scrolls instead. */
 const MIN_SCALE = 0.85;
 /** Narrower than this (and on phones), a goal opens as a page of its own instead of unfolding. */
 const WIDE = 560;
-/** How many reached goals stay in the deck (the latest); earlier ones are a click away. */
-const REACHED_SHOWN = 3;
+/** The empty card, for a goal not written yet. */
 const NEW = "new";
+/** What moves when goals change places: the cards and the tiles (not a picture of one on its way out). */
+const MOVERS = ".gl-grid [data-goal], .gl-rail [data-goal], .gl-tiles [data-goal]";
 
 type Item = { key: string; goal: Goal | null };
 
+/** Where the sheet lies, in the page's own coordinates: its top left corner, and its size (1: a card at full size). */
+type Place = { x: number; y: number; s: number };
+/** A box on the page, in its own coordinates. */
+type Box = { x: number; y: number; w: number; h: number };
+
+const px = (n: number) => `${Math.round(n * 100) / 100}px`;
+/** The transform that lays the sheet (a card-sized box, turned about its top left corner) at `p`. */
+const placed = (p: Place) => `translate(${px(p.x)}, ${px(p.y)}) scale(${Math.round(p.s * 10000) / 10000})`;
+/** The scroll position nearest `now` at which `top`…`top + height` is in view, with a little room around it. */
+const viewFor = (top: number, height: number, now: number, room: number) => Math.max(0, Math.min(Math.max(now, top + height + 24 - room), top - 24));
+
+/** How long a card takes to find its place, and to fly to the other row, and how. */
+function cardMotion() {
+  const css = getComputedStyle(document.documentElement);
+  const ms = (name: string, fallback: number) => {
+    const v = css.getPropertyValue(name).trim();
+    const n = parseFloat(v);
+    return Number.isNaN(n) ? fallback : v.endsWith("ms") ? n : n * 1000;
+  };
+  return { place: ms("--duration-fold", 500), fly: ms("--duration-turn", 620), out: css.getPropertyValue("--ease-out").trim() || "ease", turn: css.getPropertyValue("--ease-turn").trim() || "ease" };
+}
+
 /**
- * The open sheet. `key`: the goal it shows (null: a new one). `R`, `D`: which halves are unfolded. It first lies on
- * its card (`lie`), then moves to the middle and unfolds (`open`), and folds back onto the card (`back`). The corner
- * page hangs on the bottom edge (`hx`) or the right one (`hy`): whichever was unfolded last. `still`: one frame without
- * motion, in which the sheet is laid on its card or the corner page changes edges.
+ * The open sheet. `key`: the goal it shows (null: a new one). `R`, `D`: which halves are unfolded. It first lies where
+ * it opened from (`lie`), then moves to the middle of the screen and unfolds (`open`), and folds back (`back`) onto its
+ * card. The corner page hangs on the bottom edge (`hx`) or the right one (`hy`): whichever was unfolded last. `still`:
+ * one frame without motion, in which the sheet is laid down or the corner page changes edges.
  */
 type Sheet = {
   key: string | null;
@@ -41,8 +63,15 @@ type Sheet = {
   late: boolean;
   /** Where the eye is, for the turning pages. */
   persp: string;
-  lieX: number;
-  lieS: number;
+  /**
+   * What it opened from: a card on the grid; a goal reached, from its tile on the shelf (it folds back there); or a new
+   * goal, from the place on the grid its card will take (no empty card stands there while goals are in progress).
+   */
+  from: "card" | "tile" | "slot";
+  /** Where it lay when it opened. */
+  lie: Place;
+  /** How far the page was scrolled when it opened: it opens in the middle of what is on screen, and the page comes back there. */
+  view: number;
   /** The room the sheet needed when it began to fold back (the page keeps it until the sheet is home). */
   need: number;
 };
@@ -52,13 +81,19 @@ const blank: GoalDraft = { title: "", description: "", due: null, dueKind: null,
 const draftOf = (g: Goal | null): GoalDraft => (g ? { title: g.title, description: g.description, due: g.due, dueKind: g.dueKind, ai: g.ai } : blank);
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
 
+/** What the page bar asks of Goals: New goal (as N does). */
+export type GoalsHandle = { newGoal: () => void };
+
 /**
- * Goals: as many as a person needs, each a card, and after the last one an empty card to write the next one on. The
- * cards lie spread out, the chosen one in front; a click opens it as a sheet that unfolds to the right (its details),
- * downward (what was done) or both ways (with what is next in the corner). On a phone the cards sit side by side and a
- * goal opens as a page.
+ * Goals: as many as a person needs, each a card. The goals in progress stand on one grid, upright and whole, in the
+ * order they were written down, lined up with the page's title and with New goal in the bar; under them, on a shelf,
+ * the goals reached, the latest first, a tile each (one row of them; Show all for the rest). New goal (or N) opens an
+ * empty sheet; with nothing in progress an empty card stands first on the grid. A click opens a goal as a sheet that
+ * unfolds to the right (its details), downward (what was done) or both ways (with what is next in the corner). On a
+ * phone the cards are a row to swipe, the tiles lie one above another, and a goal opens as a page.
  */
 export function GoalsView({
+  ref,
   goals,
   steps,
   tasks,
@@ -78,6 +113,7 @@ export function GoalsView({
   onOpenTasks,
   onReload,
 }: {
+  ref?: Ref<GoalsHandle>;
   goals: Goal[];
   /** The steps the AI suggests this week, still on offer. */
   steps: GoalStep[];
@@ -88,7 +124,7 @@ export function GoalsView({
   planning: Planning;
   /** Whether this server can plan steps. */
   ai: boolean;
-  /** A goal to bring to the front (its name was clicked on a task). */
+  /** A goal to bring into view (its name was clicked on a task, or on the Roadmap). */
   focus: string | null;
   onFocused: () => void;
   /** What scrolls the page on a computer. */
@@ -102,26 +138,32 @@ export function GoalsView({
   onReload: () => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
+  const gridEl = useRef<HTMLElement>(null);
+  const railEl = useRef<HTMLDivElement>(null);
+  const tilesEl = useRef<HTMLDivElement>(null);
   const sheetEl = useRef<HTMLDivElement>(null);
   const titleEl = useRef<HTMLTextAreaElement>(null);
   const notesEl = useRef<HTMLTextAreaElement>(null);
   const cardEls = useRef(new Map<string, HTMLElement>());
+  const tileEls = useRef(new Map<string, HTMLElement>());
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const busy = useRef(false);
 
-  const [size, setSize] = useState({ w: 0, h: 0, desk: true });
-  const [front, setFront] = useState(-1);
+  // `full`: the page's width with its scroll bar; `pad`: phones, the room the page keeps free at its foot.
+  const [size, setSize] = useState({ w: 0, h: 0, full: 0, pad: 0, desk: true });
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const queued = useRef<Sheet | null>(null);
   const [draft, setDraft] = useState<GoalDraft>(blank);
   const [foot, setFoot] = useState<"save" | "delete">("save");
-  // A goal being marked reached (ink rises through its card) or opened again (it drains).
-  const [wash, setWash] = useState<{ id: string; on: boolean } | null>(null);
-  // A deleted goal's card, dropping out of the deck.
-  const [leaving, setLeaving] = useState<{ goal: Goal; x: number } | null>(null);
-  // An earlier reached goal asked back into the deck.
-  const [pinned, setPinned] = useState<string | null>(null);
-  const [older, setOlder] = useState<{ rect: DOMRect; trigger: HTMLElement } | null>(null);
+  // A goal being marked reached (ink rises through its card), or opened again (its card comes back inked, and the ink
+  // drains). `was`: when it had been reached, for the inked face.
+  const [wash, setWash] = useState<{ id: string; ink: "rise" | "full" | "drain"; was: string | null } | null>(null);
+  // A goal leaving its place: a deleted one drops out; a reached one's card fades as its tile flies to the shelf.
+  const [gone, setGone] = useState<{ goal: Goal; at: Box; tile: boolean; fade: boolean } | null>(null);
+  // Where every goal was on screen just before a change, and the one that changes rows: each goes from there to its place.
+  const flip = useRef<{ at: Map<string, DOMRect>; mover: string | null } | null>(null);
+  // Every goal reached in view, not only the latest row of them.
+  const [allReached, setAllReached] = useState(false);
   // Phones: the goal open as a page (null key: a new one).
   const [page, setPage] = useState<{ key: string | null; to?: "done" } | null>(null);
 
@@ -136,22 +178,13 @@ export function GoalsView({
   }, []);
 
   // ── What there is ──────────────────────────────────────────────────────────────
-  // While ink rises (or drains), the deck stays as it was; it makes room when the card is done.
-  const isReached = (g: Goal) => (wash?.id === g.id ? !wash.on : !!g.reachedAt);
+  // While ink rises (or drains), a goal stays on the grid; it moves to the shelf once its card is inked through.
+  const isReached = (g: Goal) => !!g.reachedAt && wash?.id !== g.id;
   const active = goals.filter((g) => !isReached(g));
-  const reached = goals.filter(isReached).sort((a, b) => ((a.reachedAt ?? "") < (b.reachedAt ?? "") ? -1 : 1));
-  const latest = reached.slice(-REACHED_SHOWN);
-  const pin = pinned && !latest.some((g) => g.id === pinned) ? reached.find((g) => g.id === pinned) : undefined;
-  const kept = pin ? [pin, ...latest.slice(1)] : latest;
-  const earlier = reached.filter((g) => !kept.includes(g));
-  const items: Item[] = [
-    ...goals.filter((g) => active.includes(g) || kept.includes(g)).map((g) => ({ key: g.id, goal: g })),
-    // After the last goal, always, an empty card for the next one: a fresh one after each goal made or deleted (it
-    // appears in its place, it doesn't slide there).
-    { key: `${NEW}-${goals.length}`, goal: null },
-  ];
-  const n = items.length;
-  const at = front < 0 ? Math.floor((n - 1) / 2) : Math.min(front, n - 1);
+  const reached = goals.filter(isReached).sort(latestReached);
+  // A new goal's sheet opened from its place on the grid: the place is kept for it (an empty card, out of sight).
+  const pending = !!sheet && sheet.from === "slot" && !sheet.key;
+  const items: Item[] = [...active.map((g) => ({ key: g.id, goal: g })), ...(!active.length || pending ? [{ key: NEW, goal: null }] : [])];
 
   const linked = useMemo(() => {
     const map = new Map<string, Task[]>();
@@ -174,10 +207,14 @@ export function GoalsView({
     if (!el) return;
     const host = scroller.current;
     const measure = () => {
-      // Computers: the work area scrolls, and its height is the room there is. Phones: the page itself scrolls.
+      // Computers: the work area scrolls, and its height is the room there is. Phones: the page itself scrolls, and
+      // keeps some room free at its foot (the shelf's paper runs on under it).
       const desk = !!host && getComputedStyle(host).overflowY !== "visible";
-      const h = desk ? host.clientHeight : Math.max(0, window.innerHeight - el.getBoundingClientRect().top - window.scrollY);
-      setSize((s) => (s.w === el.clientWidth && s.h === h && s.desk === desk ? s : { w: el.clientWidth, h, desk }));
+      const pad = !desk && host ? parseFloat(getComputedStyle(host).paddingBottom) || 0 : 0;
+      const h = desk ? host.clientHeight : Math.max(0, window.innerHeight - el.getBoundingClientRect().top - window.scrollY - pad);
+      const w = el.clientWidth;
+      const full = host?.offsetWidth ?? w;
+      setSize((s) => (s.w === w && s.h === h && s.full === full && s.pad === pad && s.desk === desk ? s : { w, h, full, pad, desk }));
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -190,35 +227,40 @@ export function GoalsView({
     };
   }, [scroller, ready]);
   const wide = size.desk && size.w >= WIDE;
+  // The grid spans the page from edge to edge whether or not a scroll bar takes some of it, so the cards end under New
+  // goal either way and nothing moves when the bar comes or goes; the room it takes comes off the page's own margin.
+  const span = Math.min(size.full || size.w, size.w + SIDE);
+  const grid = useMemo(() => gridOf(span), [span]);
+  const right = SIDE + size.w - span;
+  const columns = { gridTemplateColumns: `repeat(${grid.cols}, ${px(grid.w)})`, paddingRight: right };
 
-  /**
-   * Where a card lies when n are spread out: evenly around the middle, the outer ones tilted and a little lower. With
-   * many cards they lie closer together, and the tilt and the drop stop growing past the third card out, so the deck
-   * stays a fan and doesn't curl.
-   */
-  const spread = (count: number, i: number) => {
-    const step = count > 1 ? Math.min(184, (size.w - 360) / (count - 1)) : 0;
-    const k = i - (count - 1) / 2;
-    const out = Math.sign(k) * Math.min(Math.abs(k), 3);
-    return { x: Math.round(k * step), y: Math.round(18 + Math.abs(out) * 8), r: out * 3 };
+  /** Where an element is on the page, in its own coordinates. */
+  const boxOf = (el: Element): Box | null => {
+    const st = stage.current;
+    if (!st) return null;
+    const r = el.getBoundingClientRect();
+    const b = st.getBoundingClientRect();
+    return { x: r.left - b.left, y: r.top - b.top, w: r.width, h: r.height };
   };
-  const deckTop = Math.max(24, Math.round((size.h - CARD_H) / 2 - 10));
-  /** Where the open sheet lies (from the deck's corner), how large, and how much room it needs. */
-  const fitOf = (R: boolean, D: boolean) => {
+  const placeOf = (b: Box): Place => ({ x: b.x, y: b.y, s: b.w / CARD_W });
+
+  /** Where the open sheet lies (on the page), how large, and how much room it needs. */
+  const fitOf = (R: boolean, D: boolean, view: number) => {
     const w = R ? CARD_W * 2 : CARD_W;
     const h = D ? CARD_H * 2 : CARD_H;
     const s = Math.max(MIN_SCALE, Math.min(1, (size.w - 32) / w, (size.h - 32) / h));
     const top = Math.max(16, Math.round((size.h - h * s) / 2));
-    return { s, x: Math.round(CARD_W / 2 - (w * s) / 2), y: top - deckTop, need: Math.round(top + h * s + 16) };
+    return { s, x: Math.round((size.w - w * s) / 2), y: top + view, need: Math.round(top + h * s + 16 + view) };
   };
 
   // ── The sheet ──────────────────────────────────────────────────────────────────
-  const emptyKey = items.find((it) => !it.goal)?.key ?? null;
-  const heldKey = sheet ? (sheet.key ?? emptyKey) : null;
+  // The card under the sheet (a new goal's: the empty one, or the place kept for it) is out of sight until it is back.
+  const heldKey = sheet && sheet.from !== "tile" ? (sheet.key ?? NEW) : null;
+  const heldAt = heldKey ? items.findIndex((it) => it.key === heldKey) : -1;
   const sheetGoal = sheet?.key ? (goals.find((g) => g.id === sheet.key) ?? null) : null;
 
-  // A change that needs one still frame first (the sheet laid on its card; the corner page on its other edge): the
-  // still state is drawn, the browser takes it in, and only then does the change itself follow.
+  // A change that needs one still frame first (the sheet laid down; the corner page on its other edge): the still
+  // state is drawn, the browser takes it in, and only then does the change itself follow.
   const stageTo = (pre: Sheet, next: Sheet) => {
     queued.current = next;
     setSheet(pre);
@@ -239,19 +281,12 @@ export function GoalsView({
       el.setSelectionRange(el.value.length, el.value.length);
     });
 
-  const open = (dir: "r" | "d", index = at) => {
-    if (sheet || busy.current || !wide) return;
-    const it = items[index];
-    if (!it) return;
-    const way = dir === "d" && !it.goal ? "r" : dir;
-    setDraft(draftOf(it.goal));
+  /** The sheet lies where it opens from (`lie`), then moves to the middle of what is on screen and unfolds. */
+  const start = (g: Goal | null, way: "r" | "d", lie: Place, from: Sheet["from"]) => {
+    setDraft(draftOf(g));
     setFoot("save");
-    // It lies exactly on the card (pressed a little, as the card is under the pointer), then moves and unfolds.
-    const el = cardEls.current.get(it.key);
-    const pressed = el ? parseFloat(getComputedStyle(el).scale) || 1 : 1;
-    const p = spread(n, index);
     const lying: Sheet = {
-      key: it.goal?.id ?? null,
+      key: g?.id ?? null,
       R: false,
       D: false,
       phase: "lie",
@@ -259,12 +294,49 @@ export function GoalsView({
       still: true,
       late: false,
       persp: way === "r" ? PERSP.r : PERSP.d,
-      lieX: p.x + (CARD_W / 2) * (1 - pressed),
-      lieS: pressed,
+      from,
+      lie,
+      view: scroller.current?.scrollTop ?? 0,
       need: 0,
     };
     stageTo(lying, { ...lying, phase: "open", still: false, R: way === "r", D: way === "d" });
-    if (way === "r") focusLater(it.goal ? "notes" : "title");
+    if (way === "r") focusLater(g ? "notes" : "title");
+  };
+  /** Phones: a goal opens as a page of its own (at what was done, from the weeks). */
+  const openPage = (g: Goal | null, to?: "done") => {
+    setDraft(draftOf(g));
+    setFoot("save");
+    setPage({ key: g?.id ?? null, to });
+  };
+  /** A card opens its goal: the sheet lies exactly on it (lifted, or pressed a little, as it is under the pointer). */
+  const openCard = (it: Item, dir: "r" | "d") => {
+    if (!wide) return openPage(it.goal, it.goal && dir === "d" ? "done" : undefined);
+    if (sheet || busy.current) return;
+    const el = cardEls.current.get(it.key);
+    const at = el && boxOf(el);
+    if (at) start(it.goal, it.goal ? dir : "r", placeOf(at), "card");
+  };
+  /** A reached goal opens from its tile, as wide as it. */
+  const openTile = (g: Goal) => {
+    if (!wide) return openPage(g);
+    if (sheet || busy.current) return;
+    const el = tileEls.current.get(g.id);
+    const at = el && boxOf(el);
+    if (at) start(g, "r", placeOf(at), "tile");
+  };
+  /** New goal: from the empty card, or from the place on the grid the new card will take. */
+  const newGoal = () => {
+    if (!wide) return page ? undefined : openPage(null);
+    if (busy.current) return;
+    if (sheet) {
+      // A goal is open: it folds back first, unless something in it was written and not saved.
+      if (sheet.phase === "open" && sheet.key && !dirty()) close(false, () => live.current.newGoal());
+      else if (sheet.phase === "open" && !sheet.key) titleEl.current?.focus({ preventScroll: true });
+      return;
+    }
+    const empty = items.find((it) => !it.goal);
+    if (empty) openCard(empty, "r");
+    else start(null, "r", slotOf(grid, active.length), "slot");
   };
   /** With the details open: the lower half unfolds — what was done, and what is next. */
   const unfoldD = () => {
@@ -318,7 +390,10 @@ export function GoalsView({
     return change.title ? onCreate({ title: change.title, description: change.description ?? "", due: change.due ?? null, dueKind: change.dueKind ?? null, ai: !!change.ai }) : null;
   };
 
-  /** The sheet folds back onto its card. `save` keeps what was written; `after` runs once the card is back. */
+  /**
+   * The sheet folds back onto its card (a new goal's: the place it opened from, where its card now stands), or onto its
+   * tile. `save` keeps what was written; `after` runs once it is back.
+   */
   const close = (save: boolean, after?: (id: string | null) => void) => {
     if (!sheet || sheet.phase !== "open") return;
     let key = sheet.key;
@@ -327,16 +402,23 @@ export function GoalsView({
     if (f instanceof HTMLElement && sheetEl.current?.contains(f)) f.blur();
     const both = sheet.R && sheet.D;
     busy.current = true;
-    const folding: Sheet = { ...sheet, key, R: false, D: false, phase: "back", late: both, hinge: both ? "hx" : sheet.hinge, still: false, need: fitOf(sheet.R, sheet.D).need };
+    // A tile is where the page lays it out: it is looked up again, in case the page moved.
+    const tile = sheet.from === "tile" && key ? tileEls.current.get(key) : null;
+    const at = tile ? boxOf(tile) : null;
+    const lie = at ? placeOf(at) : sheet.lie;
+    const home = sheet.from === "tile" || heldAt < 0 ? lie : slotOf(grid, heldAt);
+    const folding: Sheet = { ...sheet, key, lie, R: false, D: false, phase: "back", late: both, hinge: both ? "hx" : sheet.hinge, still: false, need: fitOf(sheet.R, sheet.D, sheet.view).need };
     if (both && sheet.hinge !== "hx") stageTo({ ...sheet, key, hinge: "hx", still: true }, folding);
     else setSheet(folding);
     if (both) later(120, () => setSheet((s) => (s && s.phase === "back" ? { ...s, persp: PERSP.r } : s)));
-    scroller.current?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+    // The page comes back to where it was, or as near to it as shows the place the sheet lands on.
+    const host = scroller.current;
+    if (host) host.scrollTo({ top: viewFor(home.y, at ? at.h : CARD_H * home.s, sheet.view, size.h), behavior: reducedMotion() ? "auto" : "smooth" });
+    const from = sheet.from;
     later(both ? 660 : 540, () => {
       setSheet(null);
       busy.current = false;
-      // Focus goes back to the card, for whoever came by keyboard.
-      if (document.activeElement === document.body) cardEls.current.get(key ?? emptyKey ?? "")?.querySelector<HTMLElement>(".gl-hit")?.focus({ preventScroll: true });
+      refocus.current = (from === "tile" ? tile : cardEls.current.get(key ?? NEW)?.querySelector<HTMLElement>(".gl-hit")) ?? null;
       after?.(key);
     });
   };
@@ -344,56 +426,156 @@ export function GoalsView({
     if (!draft.title.trim()) return titleEl.current?.focus({ preventScroll: true });
     close(true);
   };
-  /** Reached: once the sheet is back, ink rises through the card; then the deck makes room for an empty one. */
+  // Focus goes back to the card (or the tile) the sheet folded onto, for whoever came by keyboard, once the page is in
+  // reach again.
+  const refocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const el = refocus.current;
+    if (!el || sheet) return;
+    refocus.current = null;
+    if (document.activeElement === document.body) el.focus({ preventScroll: true });
+  });
+
+  // ── Goals changing places ──────────────────────────────────────────────────────
+  /** Takes note of where every goal is on screen, just before a change moves them (`mover`: the one changing rows). */
+  const snap = (mover: string | null) => {
+    const at = new Map<string, DOMRect>();
+    stage.current?.querySelectorAll<HTMLElement>(MOVERS).forEach((el) => at.set(el.dataset.goal ?? "", el.getBoundingClientRect()));
+    flip.current = { at, mover };
+  };
+  /** A goal leaves its place: a picture of it stays a moment, dropping out (`fade`: only fading). */
+  const leave = (g: Goal, fade: boolean) => {
+    const tile = tileEls.current.get(g.id);
+    const el = tile ?? cardEls.current.get(g.id);
+    const at = el && boxOf(el);
+    if (at) setGone({ goal: g, at, tile: !!tile, fade });
+    later(fade ? 260 : 360, () => setGone((x) => (x?.goal.id === g.id ? null : x)));
+  };
+
+  /**
+   * Reached: once the sheet is back, ink rises through the card; then the card folds down to a tile that takes the first
+   * place on the shelf. Opened again: from its tile the card comes back to its place on the grid, inked, and the ink
+   * drains.
+   */
   const reach = (g: Goal) => {
     const on = !g.reachedAt;
     const run = () => {
-      setWash({ id: g.id, on });
-      onUpdate(g.id, { reached: on });
-      later(on ? 1080 : 820, () => setWash(null));
+      if (on) {
+        setWash({ id: g.id, ink: "rise", was: null });
+        onUpdate(g.id, { reached: true });
+        later(1080, () => {
+          snap(g.id);
+          leave({ ...g, reachedAt: new Date().toISOString() }, true);
+          setWash(null);
+        });
+        return;
+      }
+      snap(g.id);
+      setWash({ id: g.id, ink: "full", was: g.reachedAt });
+      onUpdate(g.id, { reached: false });
+      later(cardMotion().fly, () => setWash((w) => (w?.id === g.id ? { ...w, ink: "drain" } : w)));
+      later(cardMotion().fly + 820, () => setWash((w) => (w?.id === g.id ? null : w)));
     };
     if (sheet) close(true, run);
     else run();
   };
-  /** Deleted: the sheet folds back, the card drops out, the deck closes up behind it. */
+  /** Deleted: the sheet folds back, the goal drops out, and the rest close up behind it. */
   const drop = (g: Goal) => {
     const run = () => {
-      const i = items.findIndex((it) => it.key === g.id);
-      setLeaving({ goal: g, x: spread(n, Math.max(0, i)).x });
+      snap(null);
+      leave(g, false);
       onRemove(g.id);
-      setFront((f) => Math.max(0, Math.min(f < 0 ? at : f, n - 2)));
-      later(360, () => setLeaving(null));
     };
     if (sheet) close(false, run);
     else run();
   };
-  const bring = (i: number) => {
-    if (sheet || busy.current || i === at || i < 0 || i >= n) return;
-    setFront(i);
-  };
-
-  // The card of the goal on the sheet is the one in front (a new goal's card too, once it exists).
-  useEffect(() => {
-    if (!heldKey) return;
-    const i = items.findIndex((it) => it.key === heldKey);
-    if (i >= 0 && i !== at) setFront(i);
+  // Each goal goes from where it was to its new place: the one that changes rows flies there over the rest (a card
+  // coming back from its tile unfolding from the tile's height as it goes), the others glide.
+  useLayoutEffect(() => {
+    const f = flip.current;
+    if (!f) return;
+    flip.current = null;
+    const st = stage.current;
+    if (!st) return;
+    const els = [...st.querySelectorAll<HTMLElement>(MOVERS)];
+    const mover = els.find((el) => el.dataset.goal === f.mover);
+    const card = mover && !mover.matches(".gl-tile") ? mover : null;
+    // A phone's row scrolls on its own: a card coming back to it comes into the row's view first.
+    const rail = card ? railEl.current : null;
+    if (rail && card) rail.scrollLeft += card.getBoundingClientRect().left - rail.getBoundingClientRect().left - SIDE;
+    const still = reducedMotion();
+    const m = cardMotion();
+    const radius = parseFloat(getComputedStyle(st).getPropertyValue("--radius-card")) || 16;
+    for (const el of still ? [] : els) {
+      const was = f.at.get(el.dataset.goal ?? "");
+      if (!was) continue;
+      const now = el.getBoundingClientRect();
+      const k = was.width / now.width;
+      const dx = was.left - now.left;
+      const dy = was.top - now.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(k - 1) < 0.005) continue;
+      const from = { transform: `translate(${px(dx)}, ${px(dy)}) scale(${k})`, transformOrigin: "0 0" };
+      if (el !== mover) {
+        el.animate([from, { transform: "none", transformOrigin: "0 0" }], { duration: m.place, easing: m.out });
+        continue;
+      }
+      const cut = now.height - was.height / k;
+      const round = `round ${px((radius * now.width) / CARD_W)}`;
+      const clip = cut > 0.5 ? [`inset(0 0 ${px(cut)} 0 ${round})`, `inset(0 0 0 0 ${round})`] : null;
+      el.style.zIndex = "2";
+      const a = el.animate(
+        [
+          { ...from, ...(clip && { clipPath: clip[0] }) },
+          { transform: "none", transformOrigin: "0 0", ...(clip && { clipPath: clip[1] }) },
+        ],
+        { duration: m.fly, easing: m.turn },
+      );
+      a.onfinish = a.oncancel = () => (el.style.zIndex = "");
+    }
+    // A card coming back to the grid is seen landing: the page scrolls as little as it takes.
+    if (!card) return;
+    const host = scroller.current;
+    const behavior = still ? "auto" : "smooth";
+    if (rail) window.scrollTo({ top: 0, behavior });
+    else if (host) host.scrollTo({ top: viewFor(card.offsetTop, card.offsetHeight, host.scrollTop, host.clientHeight), behavior });
   });
-  // Asked for from Tasks: that goal comes to the front (an earlier reached one comes back into the deck for it).
+
+  // Asked for from Tasks or the Roadmap: that goal comes into view, and the focus goes to it.
+  const limit = wide ? grid.cols : PHONE_TILES;
+  const shelfAll = allReached && reached.length > limit;
+  const onShelf = shelfAll ? reached : reached.slice(0, limit);
   useEffect(() => {
-    if (!focus || !ready) return;
-    const i = items.findIndex((it) => it.key === focus);
-    if (i >= 0) {
-      if (!sheet && !busy.current) setFront(i);
-      onFocused();
-    } else if (goals.some((g) => g.id === focus)) setPinned(focus);
-    else onFocused();
+    if (!focus || !ready || !size.w) return;
+    const g = goals.find((x) => x.id === focus);
+    // One under Show all: every goal reached comes into view first.
+    if (g && isReached(g) && !onShelf.includes(g)) return setAllReached(true);
+    const el = g ? (isReached(g) ? tileEls.current.get(g.id) : cardEls.current.get(g.id)) : null;
+    if (el) {
+      el.scrollIntoView({ block: "center", inline: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+      (el.matches(".gl-tile") ? el : el.querySelector<HTMLElement>(".gl-hit"))?.focus({ preventScroll: true });
+    }
+    onFocused();
   });
 
   // ── Keys ───────────────────────────────────────────────────────────────────────
-  const live = useRef({ open, close, save, unfoldD, unfoldR, foldD, bring, setFoot });
-  live.current = { open, close, save, unfoldD, unfoldR, foldD, bring, setFoot };
-  const state = useRef({ sheet, at, n, items, foot, wide, emptyKey });
-  state.current = { sheet, at, n, items, foot, wide, emptyKey };
+  /** The arrows go through the cards and on to the tiles, as they stand in rows; the first press finds the first card. */
+  const go = (key: Arrow) => {
+    const cards = [...(gridEl.current?.querySelectorAll<HTMLElement>(".gl-hit") ?? [])];
+    const tiles = [...(tilesEl.current?.querySelectorAll<HTMLElement>(".gl-tile") ?? [])];
+    const all = [...cards, ...tiles];
+    if (!all.length) return;
+    const f = document.activeElement;
+    const on = f instanceof HTMLElement ? (f.closest(".gl-slot")?.querySelector<HTMLElement>(".gl-hit") ?? f) : null;
+    const i = on ? all.indexOf(on) : -1;
+    const next = all[i < 0 ? 0 : step(i, key, cards.length, tiles.length, grid.cols)];
+    next.focus({ preventScroll: true });
+    (next.closest(".gl-slot") ?? next).scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+  };
+  const live = useRef({ close, save, unfoldD, unfoldR, foldD, setFoot, newGoal, go });
+  live.current = { close, save, unfoldD, unfoldR, foldD, setFoot, newGoal, go };
+  const state = useRef({ sheet, foot, wide, page });
+  state.current = { sheet, foot, wide, page };
+  useImperativeHandle(ref, () => ({ newGoal: () => live.current.newGoal() }), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // A menu or a popover (the calendar, the sheet's menu) handles its own keys.
@@ -402,7 +584,6 @@ export function GoalsView({
       const do_ = live.current;
       const typing = isTyping(e.target);
       const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
-      if (!s.wide) return;
       if (s.sheet) {
         if (s.sheet.phase !== "open") return;
         if (e.key === "Escape") {
@@ -424,14 +605,10 @@ export function GoalsView({
         }
         return;
       }
-      if (typing || !plain) return;
-      // A focused button answers Enter and Space itself.
-      const onButton = e.target instanceof HTMLElement && !!e.target.closest("button, a");
-      if (e.key === "ArrowRight" && s.at < s.n - 1) do_.bring(s.at + 1);
-      else if (e.key === "ArrowLeft" && s.at > 0) do_.bring(s.at - 1);
-      else if (e.key === "ArrowDown" && s.items[s.at]?.goal) do_.open("d");
-      else if ((e.key === "Enter" || e.key === " ") && !onButton) do_.open("r");
-      else if (e.key.toLowerCase() === "n" && s.emptyKey) do_.open("r", s.items.findIndex((it) => it.key === s.emptyKey));
+      // (A focused card or tile answers Enter and Space itself: it is a button.)
+      if (typing || !plain || s.page) return;
+      if (e.key.toLowerCase() === "n") do_.newGoal();
+      else if (s.wide && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown")) do_.go(e.key);
       else return;
       e.preventDefault();
     };
@@ -456,76 +633,101 @@ export function GoalsView({
     );
 
   const openTitle = (g: Goal | null) => (g ? tr("Open “{title}”", { title: g.title }) : tr("New goal"));
-  const faceOf = (it: Item, extra?: { won?: boolean }) => {
-    const g = it.goal;
+  const faceOf = (g: Goal | null) => {
     const p = progressOf(g);
-    const won = extra?.won ?? (!!g && !!g.reachedAt && wash?.id !== g.id);
-    return { id: g?.id ?? NEW, title: g?.title ?? "", description: g?.description ?? "", due: { due: g?.due ?? null, dueKind: g?.dueKind ?? null }, ai: ai && !!g?.ai, reachedAt: g?.reachedAt ?? null, weeks: p.weeks, inWeeks: p.inWeeks, todayKey, won, empty: !g };
+    return { id: g?.id ?? NEW, title: g?.title ?? "", description: g?.description ?? "", due: { due: g?.due ?? null, dueKind: g?.dueKind ?? null }, ai: ai && !!g?.ai, reachedAt: g?.reachedAt ?? null, weeks: p.weeks, inWeeks: p.inWeeks, todayKey, empty: !g };
   };
-  const hint = !goals.length && <p className="mx-auto max-w-[340px] text-center text-footnote text-balance text-ink-3">{tr("As many goals as you need. Each one moves by small steps you tick off in Tasks.")}</p>;
-  const olderLink = earlier.length > 0 && (
-    <button
-      type="button"
-      onClick={(e) => {
-        const el = e.currentTarget;
-        setOlder((o) => (o ? null : { rect: el.getBoundingClientRect(), trigger: el }));
-      }}
-      aria-haspopup="menu"
-      aria-expanded={!!older}
-      className="tap relative mx-auto flex items-center gap-1 text-caption font-medium text-ink-2 transition-colors duration-(--duration-fast) hover:text-ink"
-    >
-      {trn(earlier.length, "{n} more reached", "{n} more reached")}
-      <ChevronDown size={12} />
-    </button>
+  /** A card at `k` of its full size: on the grid, or in a phone's row. */
+  const card = (it: Item, k: number) => {
+    const g = it.goal;
+    return (
+      <div key={it.key} data-goal={g?.id} className="gl-slot" style={{ width: Math.round(CARD_W * k * 100) / 100, height: Math.round(CARD_H * k * 100) / 100 }}>
+        <div
+          ref={(el) => {
+            if (el) cardEls.current.set(it.key, el);
+            else cardEls.current.delete(it.key);
+          }}
+          className={`gl-card${it.key === heldKey ? " hold" : ""}`}
+          style={{ transform: `scale(${Math.round(k * 10000) / 10000})` }}
+        >
+          <Face {...faceOf(g)} even onWeeks={g ? () => openCard(it, "d") : undefined} weeksLabel={tr("What was done")} weeksOpen={false} />
+          <button type="button" className="gl-hit" aria-label={openTitle(g)} onClick={() => openCard(it, "r")} />
+          {g && wash?.id === g.id && (
+            <Wash ink={wash.ink}>
+              <Face {...faceOf(g)} won even reachedAt={g.reachedAt ?? wash.was ?? new Date().toISOString()} />
+            </Wash>
+          )}
+        </div>
+      </div>
+    );
+  };
+  const hint = !goals.length && <p className="col-start-1 mt-2 text-center text-footnote text-balance text-ink-3">{tr("As many goals as you need. Each one moves by small steps you tick off in Tasks.")}</p>;
+  /** The goals reached: one row of the latest (three on a phone), Show all for the rest; on the grid's columns. */
+  const shelf = (cols?: typeof columns) => (
+    <section className="gl-shelf" aria-label={tr("Reached|goals")} inert={!!sheet} style={cols && { paddingRight: cols.paddingRight }}>
+      <div className="gl-shelf-head">
+        <h2 className="text-footnote font-semibold text-ink">{tr("Reached|goals")}</h2>
+        <span className="tabular text-footnote text-ink-3">{num(reached.length)}</span>
+        {reached.length > limit && (
+          <Button variant="plain" size="sm" className="-mr-1.5 ml-auto pr-1.5" aria-expanded={shelfAll} onClick={() => setAllReached(!shelfAll)}>
+            {shelfAll ? tr("Show less") : tr("Show all")}
+            <span className={`gl-more${shelfAll ? " up" : ""}`}>
+              <ChevronDown size={13} />
+            </span>
+          </Button>
+        )}
+      </div>
+      <div ref={tilesEl} className="gl-tiles" style={cols && { gridTemplateColumns: cols.gridTemplateColumns }}>
+        {onShelf.map((g) => (
+          <Tile
+            key={g.id}
+            ref={(el) => {
+              if (el) tileEls.current.set(g.id, el);
+              else tileEls.current.delete(g.id);
+            }}
+            goal={g}
+            weeks={progressOf(g).weeks.length}
+            inWeeks={progressOf(g).inWeeks}
+            todayKey={todayKey}
+            onOpen={() => openTile(g)}
+          />
+        ))}
+      </div>
+    </section>
   );
-  const olderMenu = older && (
-    <Menu
-      anchor={older.rect}
-      trigger={older.trigger}
-      label={tr("Reached")}
-      className="max-w-[280px] min-w-[200px]"
-      onClose={() => setOlder(null)}
-      entries={[...earlier].reverse().map((g) => ({ label: g.title.length > 34 ? `${g.title.slice(0, 33)}…` : g.title, onSelect: () => setPinned(g.id) }))}
-    />
+  /** A goal on its way out: a picture of its card or its tile, where it was. */
+  const leaving = gone && (
+    <div key={gone.goal.id} aria-hidden="true" inert className={`gl-gone${gone.fade ? " fade" : ""}`} style={{ left: gone.at.x, top: gone.at.y, width: gone.at.w, height: gone.at.h }}>
+      {gone.tile ? (
+        <Tile goal={gone.goal} weeks={progressOf(gone.goal).weeks.length} inWeeks={progressOf(gone.goal).inWeeks} todayKey={todayKey} />
+      ) : (
+        <div className={`gl-card${gone.goal.reachedAt ? " gl-won" : ""}`} style={{ transform: `scale(${gone.at.w / CARD_W})` }}>
+          <Face {...faceOf(gone.goal)} won={!!gone.goal.reachedAt} even />
+        </div>
+      )}
+    </div>
   );
 
-  // ── Phones: the cards side by side; a goal opens as a page ─────────────────────
+  // ── Phones: the cards a row to swipe, the goals reached one above another; a goal opens as a page ──
   if (!wide) {
-    const k = size.w ? Math.min(1, (size.w - 56) / CARD_W) : 1;
-    const side = Math.max(16, Math.round((size.w - CARD_W * k) / 2));
+    const k = railScale(size.w);
     const pageGoal = page?.key ? (goals.find((g) => g.id === page.key) ?? null) : null;
-    const openPage = (it: Item, to?: "done") => {
-      setDraft(draftOf(it.goal));
-      setFoot("save");
-      setPage({ key: it.goal?.id ?? null, to });
-    };
     return (
-      <div ref={stage} className="gl pb-6">
+      <div ref={stage} className="gl gl-phone" style={{ minHeight: size.h || undefined, "--gl-k": k, "--gl-pad": `${size.pad}px` } as CSSProperties}>
         {size.w > 0 && (
-          <Rail side={side} start={at} count={n}>
-            {items.map((it) => {
-              const f = faceOf(it);
-              return (
-                <div key={it.key} className="gl-slot" style={{ width: Math.round(CARD_W * k), height: Math.round(CARD_H * k) }}>
-                  <div className={`gl-card${f.won ? " gl-won" : ""}`} style={{ transform: `scale(${k})` }}>
-                    <Face {...f} onWeeks={it.goal ? () => openPage(it, "done") : undefined} weeksLabel={tr("What was done")} />
-                    <button type="button" className="gl-hit" aria-label={openTitle(it.goal)} onClick={() => openPage(it)} />
-                    {it.goal && wash?.id === it.goal.id && (
-                      <Wash on={wash.on}>
-                        <Face {...faceOf(it, { won: true })} reachedAt={it.goal.reachedAt ?? new Date().toISOString()} />
-                      </Wash>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </Rail>
+          <>
+            <div ref={railEl} className="gl-rail" role="group" aria-label={tr("In progress")}>
+              {items.map((it) => card(it, k))}
+            </div>
+            {hint && (
+              <div className="mb-6 px-4" style={{ width: CARD_W * k + 2 * SIDE }}>
+                {hint}
+              </div>
+            )}
+            {reached.length > 0 && shelf()}
+            {leaving}
+          </>
         )}
-        <div className="flex flex-col gap-3 px-6">
-          {hint}
-          {olderLink}
-        </div>
-        {olderMenu}
         {page && (
           <PhonePage
             title={pageGoal ? tr("Goal") : tr("New goal")}
@@ -555,8 +757,10 @@ export function GoalsView({
                 onFoot={setFoot}
                 onSave={() => {
                   if (!draft.title.trim()) return titleEl.current?.focus();
-                  keep(pageGoal);
+                  const id = keep(pageGoal);
                   setPage(null);
+                  // A new goal's card is the last in the row: the row shows it.
+                  if (id && !pageGoal) later(60, () => cardEls.current.get(id)?.parentElement?.scrollIntoView({ inline: "start", block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" }));
                 }}
                 onDelete={() => {
                   if (!pageGoal) return;
@@ -568,12 +772,13 @@ export function GoalsView({
           >
             <div className={`gl-top relative px-5 pt-5 pb-3${pageGoal?.reachedAt ? " gl-won" : ""}`}>
               <Face
-                {...faceOf({ key: page.key ?? NEW, goal: pageGoal })}
+                {...faceOf(pageGoal)}
                 title={draft.title}
                 description=""
                 due={{ due: draft.due, dueKind: draft.dueKind }}
                 ai={ai && draft.ai}
                 empty={false}
+                won={!!pageGoal?.reachedAt}
                 flow
                 titleRef={titleEl}
                 edit={{ onChange: (title) => setDraft((d) => ({ ...d, title })), onEnter: () => notesEl.current?.focus() }}
@@ -613,25 +818,22 @@ export function GoalsView({
     );
   }
 
-  // ── Computers: the deck and the sheet ──────────────────────────────────────────
-  const fit = sheet ? fitOf(sheet.R, sheet.D) : null;
-  const heldAt = heldKey ? Math.max(0, items.findIndex((it) => it.key === heldKey)) : 0;
-  const transform = !sheet
-    ? undefined
-    : sheet.phase === "lie"
-      ? `translate(${sheet.lieX.toFixed(2)}px, 0px) scale(${sheet.lieS})`
-      : sheet.phase === "open" && fit
-        ? `translate(${fit.x}px, ${fit.y}px) scale(${fit.s})`
-        : `translate(${spread(n, heldAt).x}px, 0px)`;
-  const minHeight = Math.max(size.h, deckTop + CARD_H + 56, sheet?.phase === "open" && fit ? fit.need : 0, sheet?.phase === "back" ? sheet.need : 0);
+  // ── Computers: the grid, the shelf under it, and the sheet ─────────────────────
+  const fit = sheet ? fitOf(sheet.R, sheet.D, sheet.view) : null;
+  const home = !sheet ? null : sheet.from === "tile" || heldAt < 0 ? sheet.lie : slotOf(grid, heldAt);
+  const transform = !sheet || !home ? undefined : sheet.phase === "lie" ? placed(sheet.lie) : sheet.phase === "open" && fit ? placed(fit) : placed(home);
+  const minHeight = Math.max(size.h, sheet?.phase === "open" && fit ? fit.need : 0, sheet?.phase === "back" ? sheet.need : 0);
   const patch = (c: Partial<GoalDraft>) => setDraft((d) => ({ ...d, ...c }));
   const coverWon = !!sheetGoal?.reachedAt && wash?.id !== sheetGoal.id;
+  // Rising from a tile, or from the place a new card will take: neither is a card to lie on, so the sheet fades in as
+  // it rises (and out as it lands, unless a new goal's card now stands there).
+  const fade = sheet && (sheet.from === "tile" || (sheet.from === "slot" && !sheet.key));
 
   return (
     <div
       ref={stage}
-      className={`gl${sheet?.phase === "open" || sheet?.phase === "lie" ? " gl-open" : ""}${sheet?.phase === "back" ? " gl-closing" : ""}`}
-      style={{ minHeight: size.h ? minHeight : "100%", "--gl-top": `${deckTop}px` } as CSSProperties}
+      className={`gl gl-desk${sheet?.phase === "open" || sheet?.phase === "lie" ? " gl-open" : ""}`}
+      style={{ minHeight: size.h ? minHeight : "100%", "--gl-k": grid.k } as CSSProperties}
       onClick={(e) => {
         // A click beside the open sheet folds it back, unless something was written and not saved. (A click in a menu
         // or the calendar reaches here too, though they are drawn elsewhere on the page: those aren't beside it.)
@@ -641,40 +843,13 @@ export function GoalsView({
       }}
     >
       {size.w > 0 && (
-        <div className="gl-deck">
-          {items.map((it, i) => {
-            const off = i - at;
-            const p = spread(n, i);
-            const f = faceOf(it);
-            return (
-              <div
-                key={it.key}
-                ref={(el) => {
-                  if (el) cardEls.current.set(it.key, el);
-                  else cardEls.current.delete(it.key);
-                }}
-                inert={!!sheet}
-                className={`gl-card${off === 0 ? " front" : off < 0 ? " l" : " r"}${it.key === heldKey ? " hold" : ""}${f.won ? " gl-won" : ""}`}
-                style={{
-                  transform: off === 0 ? `translate(${p.x}px, 0px) rotate(0deg) scale(1)` : `translate(${p.x}px, ${p.y}px) rotate(${p.r}deg) scale(0.9)`,
-                  zIndex: off === 0 ? 50 : 40 - Math.abs(off) * 2 - (off > 0 ? 1 : 0),
-                }}
-              >
-                <Face {...f} onWeeks={it.goal ? () => (off === 0 ? open("d") : bring(i)) : undefined} weeksLabel={tr("What was done")} weeksOpen={false} />
-                <button type="button" className="gl-hit" aria-label={openTitle(it.goal)} onClick={() => (off === 0 ? open("r") : bring(i))} />
-                {it.goal && wash?.id === it.goal.id && (
-                  <Wash on={wash.on}>
-                    <Face {...faceOf(it, { won: true })} reachedAt={it.goal.reachedAt ?? new Date().toISOString()} />
-                  </Wash>
-                )}
-              </div>
-            );
-          })}
-          {leaving && (
-            <div key={leaving.goal.id} aria-hidden="true" className={`gl-card front leaving${leaving.goal.reachedAt ? " gl-won" : ""}`} style={{ transform: `translate(${leaving.x}px, 0px) rotate(0deg) scale(1)`, zIndex: 60 }}>
-              <Face {...faceOf({ key: leaving.goal.id, goal: leaving.goal })} />
-            </div>
-          )}
+        <>
+          <section ref={gridEl} className="gl-grid" aria-label={tr("In progress")} inert={!!sheet} style={columns}>
+            {items.map((it) => card(it, grid.k))}
+            {hint}
+          </section>
+          {reached.length > 0 && shelf(columns)}
+          {leaving}
 
           <div
             ref={sheetEl}
@@ -684,7 +859,7 @@ export function GoalsView({
             data-floating={sheet?.phase === "open" ? "" : undefined}
             className={`gl-sheet${sheet ? " live" : ""}${sheet?.phase === "open" ? " open move" : ""}${sheet?.phase === "back" ? ` back${sheet.late ? " late" : ""}` : ""}${sheet?.R ? " R" : ""}${sheet?.D ? " D" : ""}${
               sheet && !sheet.key ? " nog" : ""
-            }${sheet?.still ? " still" : ""}`}
+            }${sheet?.still ? " still" : ""}${fade ? " fade" : ""}`}
             style={{ transform, perspectiveOrigin: sheet?.persp, "--gl-rdelay": sheet?.late ? "120ms" : undefined } as CSSProperties}
           >
             <div className="gl-tw tc" />
@@ -700,13 +875,15 @@ export function GoalsView({
             >
               {sheet && (
                 <Face
-                  {...faceOf({ key: sheet.key ?? NEW, goal: sheetGoal })}
+                  {...faceOf(sheetGoal)}
                   title={draft.title}
                   description={draft.description}
                   due={{ due: draft.due, dueKind: draft.dueKind }}
                   ai={ai && draft.ai}
                   empty={false}
                   won={coverWon}
+                  // Lying on a card, it has the card's sizes; open, its own.
+                  even={sheet.from !== "tile" && sheet.phase !== "open"}
                   titleRef={titleEl}
                   edit={{ onChange: (title) => patch({ title }), onEnter: () => notesEl.current?.focus({ preventScroll: true }), locked: !(sheet.phase === "open" && sheet.R) }}
                   onWeeks={sheetGoal ? () => (sheet.D ? (sheet.R ? foldD() : close(false)) : unfoldD()) : undefined}
@@ -770,21 +947,17 @@ export function GoalsView({
               <ChevronDown size={14} />
             </button>
           </div>
-        </div>
+        </>
       )}
-      {(hint || olderLink) && !sheet && (
-        <div className="absolute inset-x-6 flex animate-rise flex-col gap-3" style={{ top: deckTop + CARD_H + 44 }}>
-          {hint}
-          {olderLink}
-        </div>
-      )}
-      {olderMenu}
     </div>
   );
 }
 
-/** Ink rising through a card (or draining from it): a second, reached face uncovered from the bottom up. */
-function Wash({ on, children }: { on: boolean; children: ReactNode }) {
+/**
+ * Ink in a card: rising through it as its goal is reached; and, as it is opened again, full while the card comes back
+ * to the grid, then draining. A second, reached face, uncovered from the bottom up.
+ */
+function Wash({ ink, children }: { ink: "rise" | "full" | "drain"; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [go, setGo] = useState(false);
   useLayoutEffect(() => {
@@ -792,24 +965,7 @@ function Wash({ on, children }: { on: boolean; children: ReactNode }) {
     setGo(true);
   }, []);
   return (
-    <div ref={ref} aria-hidden="true" className={`gl-wash gl-won${on ? (go ? " rise" : "") : go ? " drain" : " full"}`}>
-      {children}
-    </div>
-  );
-}
-
-/** Phones: the cards in a row that snaps, one to a screen, starting on the middle one. */
-function Rail({ side, start, count, children }: { side: number; start: number; count: number; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const slot = el?.children[start] as HTMLElement | undefined;
-    if (el && slot) el.scrollLeft = slot.offsetLeft - (el.clientWidth - slot.offsetWidth) / 2;
-    // Only when the deck is first laid out (or a card comes or goes), not on every draw.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [count]);
-  return (
-    <div ref={ref} className="gl-rail" style={{ padding: `24px ${side}px 28px` }}>
+    <div ref={ref} aria-hidden="true" className={`gl-wash gl-won${ink === "rise" ? (go ? " rise" : "") : ` ${ink}`}`}>
       {children}
     </div>
   );

@@ -7,8 +7,8 @@ import { isDate } from "@/lib/validate";
 const LIMIT = 50;
 
 /**
- * Every task of the person whose title or notes contain `q`: today and the days ahead first (soonest first), then the
- * past (most recent first). `today` is the person's local date; without it the server's date is used.
+ * Every task of the person whose title, notes or parts contain `q`: today and the days ahead first (soonest first), then
+ * the past (most recent first). `today` is the person's local date; without it the server's date is used.
  */
 export async function GET(req: NextRequest) {
   const userId = await currentUserId();
@@ -22,7 +22,8 @@ export async function GET(req: NextRequest) {
 
   const tasks = await sql<Task[]>`
     select ${sql.unsafe(TASK_COLUMNS)} from tasks
-    where user_id = ${userId} and (title ilike ${like} or description ilike ${like})
+    where user_id = ${userId}
+      and (title ilike ${like} or description ilike ${like} or exists (select 1 from jsonb_array_elements(parts) p where p->>'title' ilike ${like}))
     order by (date >= ${today}) desc,
       case when date >= ${today} then date end asc,
       date desc, created_at desc

@@ -5,6 +5,7 @@ import { Tooltips } from "@/components/Tooltips";
 import "./globals.css";
 import "../components/roadmap/roadmap.css";
 import "../components/analytics/analytics.css";
+import "../components/agent/agent.css";
 
 // SF Pro is used on Apple devices; Inter is the closest match elsewhere.
 const inter = Inter({ subsets: ["latin", "cyrillic"], variable: "--font-inter", display: "swap" });

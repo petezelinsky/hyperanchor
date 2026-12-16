@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { tr } from "@/lib/i18n";
 import { exitCopy, motion as motionTokens, reducedMotion as reduced } from "./motion";
@@ -73,6 +73,7 @@ export function SegmentedControl<T extends string>({
   onChange,
   label,
   size = "md",
+  quiet = false,
   className = "",
 }: {
   /** null: none of them (the view switch while Analytics is on screen). */
@@ -82,6 +83,8 @@ export function SegmentedControl<T extends string>({
   onChange: (v: T) => void;
   label: string;
   size?: "md" | "lg";
+  /** Settings' plain choice: a groove with no edge, and the chosen word as heavy as the other. */
+  quiet?: boolean;
   className?: string;
 }) {
   const found = options.findIndex((o) => o.value === value);
@@ -98,12 +101,12 @@ export function SegmentedControl<T extends string>({
           onChange,
         )
       }
-      className={`relative grid rounded-[9px] bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_var(--line)] ${className}`}
+      className={`relative grid rounded-[9px] p-0.5 ${quiet ? "bg-groove" : "bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)]"} ${className}`}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       <span
         aria-hidden="true"
-        className={`absolute inset-y-0.5 left-0.5 rounded-[7px] bg-surface shadow-lift transition-[transform,opacity] duration-(--duration-base) ease-out ${found < 0 ? "opacity-0" : ""}`}
+        className={`absolute inset-y-0.5 left-0.5 rounded-[7px] shadow-lift transition-[transform,opacity] duration-(--duration-base) ease-out ${quiet ? "bg-thumb" : "bg-surface"} ${found < 0 ? "opacity-0" : ""}`}
         style={{ width: `calc((100% - 4px) / ${options.length})`, transform: `translateX(${index * 100}%)` }}
       />
       {options.map((o, i) => {
@@ -120,7 +123,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(o.value)}
             className={`tap relative flex items-center justify-center gap-1.5 rounded-[7px] whitespace-nowrap transition-colors duration-(--duration-fast) ${
               size === "lg" ? "h-8 px-3 text-footnote" : "h-7 px-3 text-footnote"
-            } ${on ? "font-semibold text-ink" : "font-medium text-ink-3 hover:text-ink"}`}
+            } ${on ? `${quiet ? "font-medium" : "font-semibold"} text-ink` : "font-medium text-ink-3 hover:text-ink"}`}
           >
             {o.icon}
             {!o.iconOnly && o.label}
@@ -131,6 +134,30 @@ export function SegmentedControl<T extends string>({
   );
 }
 
+// ── Switch: on or off, a knob that slides across ─────────────────────────────
+
+/** On or off (WAI-ARIA switch), named by its row's words (`labelledBy`) or by `label`. */
+export function Switch({ on, onChange, label, labelledBy }: { on: boolean; onChange: (on: boolean) => void; label?: string; labelledBy?: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      aria-labelledby={labelledBy}
+      onClick={() => onChange(!on)}
+      className={`tap relative h-6 w-10 flex-none rounded-full transition-colors duration-(--duration-base) ease-out ${on ? "bg-ink" : "bg-ink-4"}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`absolute top-[3px] left-[3px] size-[18px] rounded-full shadow-(--shadow-knob) transition-[translate,background-color] duration-(--duration-base) ease-(--ease-spring) ${
+          on ? "translate-x-4 bg-elevated" : "bg-knob"
+        }`}
+      />
+    </button>
+  );
+}
+
 // ── Checkbox: a soft square with a firm edge; completing it pops, fills and draws the tick ──
 
 export function Checkbox({
@@ -138,16 +165,20 @@ export function Checkbox({
   onToggle,
   label,
   size = 20,
+  progress,
   className = "",
 }: {
   checked: boolean;
   onToggle: () => void;
   label: string;
   size?: number;
+  /** A task in parts: how far along it is (0 to 1), a line drawn round the box from the top. */
+  progress?: number;
   className?: string;
 }) {
   // The tick keeps the same weight on screen (about 1.6px) in a box of any size.
   const tick = (1.6 * 12) / (size * 0.72);
+  const radius = size <= 14 ? 4 : size <= 16 ? 5 : size <= 20 ? 6 : 8;
   // Animate only a change the user just made, not tasks that were already done when they rendered.
   const [celebrate, setCelebrate] = useState(false);
   const prev = useRef(checked);
@@ -170,7 +201,7 @@ export function Checkbox({
       style={{
         width: size,
         height: size,
-        borderRadius: size <= 16 ? 5 : size <= 20 ? 6 : 8,
+        borderRadius: radius,
         animation: celebrate ? "check-pop var(--duration-move) var(--ease-out)" : undefined,
       }}
       className={`group/check relative flex flex-none items-center justify-center border-[1.5px] transition-[background-color,border-color] duration-(--duration-fast) before:absolute before:-inset-1.5 before:content-[''] pointer-coarse:before:inset-auto pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-11 pointer-coarse:before:-translate-1/2 ${
@@ -179,6 +210,19 @@ export function Checkbox({
     >
       {celebrate && (
         <span aria-hidden="true" className="pointer-events-none absolute -inset-[1.5px] rounded-[inherit] bg-accent" style={{ animation: "ripple var(--duration-data) var(--ease-out) both" }} />
+      )}
+      {!checked && progress !== undefined && (
+        <svg aria-hidden="true" width={size} height={size} fill="none" className="pointer-events-none absolute -top-[1.5px] -left-[1.5px]">
+          <path
+            d={ringPath(size, radius)}
+            pathLength={100}
+            strokeDasharray="100 120"
+            strokeDashoffset={100 - Math.min(1, Math.max(0, progress)) * 100}
+            stroke="var(--accent)"
+            strokeWidth={1.5}
+            className="transition-[stroke-dashoffset] duration-(--duration-data) ease-out"
+          />
+        </svg>
       )}
       {/* Under the pointer an open box shows the tick it would get. */}
       {!checked && (
@@ -201,6 +245,15 @@ export function Checkbox({
       )}
     </button>
   );
+}
+
+/** The middle of a box's 1.5px edge (a box `size` wide, its corners `r` round), from the top centre round to the right. */
+function ringPath(size: number, r: number) {
+  const a = 0.75;
+  const b = size - 0.75;
+  const k = r - 0.75;
+  const arc = (x: number, y: number) => `A${k} ${k} 0 0 1 ${x} ${y}`;
+  return `M${size / 2} ${a}H${size - r}${arc(b, r)}V${size - r}${arc(size - r, b)}H${r}${arc(a, size - r)}V${r}${arc(r, a)}Z`;
 }
 
 // ── Progress ring ────────────────────────────────────────────────────────────
@@ -419,8 +472,53 @@ export type MenuEntry =
   /** `checked` makes the item one of a set of choices (a tick marks the current one). */
   | { label: string; onSelect: () => void; destructive?: boolean; disabled?: boolean; shortcut?: string; hint?: string; icon?: React.ReactNode; checked?: boolean }
   | { separator: true }
+  /** Names the items under it, up to the next separator: a screen reader meets them as a group of that name. */
   | { heading: string };
 
+type MenuItem = Extract<MenuEntry, { onSelect: () => void }>;
+/** An item and its place among the entries. */
+type ItemAt = { at: number; item: MenuItem };
+/** What a menu holds, in order: items, separators, and groups (a heading and the items under it). */
+type MenuPart = ItemAt | { at: number; separator: true } | { at: number; heading: string; items: ItemAt[] };
+
+function menuParts(entries: MenuEntry[]): MenuPart[] {
+  const parts: MenuPart[] = [];
+  let group: ItemAt[] | null = null;
+  for (const [at, e] of entries.entries()) {
+    if ("heading" in e) {
+      group = [];
+      parts.push({ at, heading: e.heading, items: group });
+    } else if ("separator" in e) {
+      group = null;
+      parts.push({ at, separator: true });
+    } else if (group) group.push({ at, item: e });
+    else parts.push({ at, item: e });
+  }
+  return parts;
+}
+
+/** The items the keys go through: the ones that can be picked, in order. */
+const menuItems = (menu: HTMLElement | null) => [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
+
+/**
+ * Gives an item the focus (and with it the light); a long menu scrolls a line at a time to keep it in view. Says whether
+ * it scrolled.
+ */
+function reach(menu: HTMLElement | null, item: HTMLElement | undefined) {
+  const top = menu?.scrollTop;
+  item?.focus({ preventScroll: true });
+  item?.scrollIntoView({ block: "nearest" });
+  return menu?.scrollTop !== top;
+}
+
+/**
+ * A menu of actions or choices (the WAI-ARIA menu pattern). The focus moves with the light, so a screen reader names the
+ * item the keys are on: ↑ ↓ go round the items that can be picked, Home and End go to the first and the last, Enter or
+ * Space picks one. Escape closes the menu and gives the focus back to the button that opened it; Tab closes it and moves
+ * on from that button. Opened from the keyboard it starts on its first item; opened with a pointer, on itself, with
+ * nothing lit. An item under the pointer is lit and takes the focus, so the keys go on from there. The menu holds only
+ * its items, groups and separators: a heading names the group under it, and `note` is read as the menu's description.
+ */
 export function Menu({
   anchor,
   entries,
@@ -428,7 +526,7 @@ export function Menu({
   align = "start",
   label = tr("Menu"),
   trigger,
-  header,
+  note,
   className = "min-w-[220px]",
 }: {
   anchor: Anchor;
@@ -437,95 +535,143 @@ export function Menu({
   align?: "start" | "end";
   label?: string;
   trigger?: HTMLElement | null;
-  /** Shown above the items (who is signed in, in the account menu). */
-  header?: React.ReactNode;
+  /** A quiet line under the items, set apart, about the menu as a whole (how the order it sets works, say). */
+  note?: string;
   className?: string;
 }) {
   const { ref, style, ready } = useFloating(anchor, align);
   const [active, setActive] = useState(-1);
+  // The keys lead until the pointer really moves. A menu the keyboard opens, or the keys scroll, can come or slide under
+  // a pointer resting there, and the browser then reports the pointer as coming onto that row: that mustn't take the
+  // light from the keys.
+  const keysLead = useRef(false);
+  const id = useId();
   useDismiss(ref, onClose, true, trigger);
   useLeaveGently(ref);
-  const items = entries.map((e, i) => ({ e, i })).filter(({ e }) => "onSelect" in e && !e.disabled);
 
-  // Take focus once visible, so the arrow keys and Enter work right away; on close, hand it back to the
-  // button that opened the menu unless something else (an editor, a dialog) has taken it.
+  // Take the focus once visible, so the keys work right away: the first item when the keyboard opened the menu (its
+  // button has the keyboard's ring and no pointer on it), else the menu itself. On close, hand it back to that button
+  // unless something else (an editor, a dialog) has taken it.
   useEffect(() => {
     if (!ready) return;
-    ref.current?.focus();
+    const first = trigger?.matches(":focus-visible:not(:hover)") ? menuItems(ref.current)[0] : undefined;
+    if (first) {
+      reach(ref.current, first);
+      keysLead.current = true;
+    } else ref.current?.focus();
     return () => {
       if (trigger?.isConnected && document.activeElement === document.body) trigger.focus({ preventScroll: true });
     };
   }, [ready, ref, trigger]);
 
-  const run = (e: MenuEntry) => {
-    if (!("onSelect" in e) || e.disabled) return;
-    onClose();
-    e.onSelect();
-  };
-
   const onKeyDown = (ev: React.KeyboardEvent) => {
-    const at = items.findIndex(({ i }) => i === active);
-    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    if (ev.key === "Tab") return onClose();
+    const list = menuItems(ref.current);
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    const down = (at + 1) % list.length;
+    const up = at < 0 ? list.length - 1 : (at - 1 + list.length) % list.length;
+    const to = { ArrowDown: down, ArrowUp: up, Home: 0, End: list.length - 1 }[ev.key];
+    if (to !== undefined) {
       ev.preventDefault();
-      const next = ev.key === "ArrowDown" ? (at + 1) % items.length : (at - 1 + items.length) % items.length;
-      setActive(items[next]?.i ?? -1);
+      if (reach(ref.current, list[to])) keysLead.current = true;
     } else if (ev.key === "Enter" || ev.key === " ") {
-      ev.preventDefault();
-      if (active >= 0) run(entries[active]);
-    } else if (ev.key === "Tab") {
-      onClose();
-    }
+      // The focused item answers them itself (a button: one click). With nothing lit there's nothing to pick.
+      if (at < 0) ev.preventDefault();
+    } else return;
+    // While the menu is open its keys are its own: the page under it doesn't act on them too.
+    ev.stopPropagation();
   };
 
+  const item = ({ at, item: e }: ItemAt) => {
+    const on = at === active;
+    return (
+      <button
+        key={at}
+        type="button"
+        role={e.checked === undefined ? "menuitem" : "menuitemradio"}
+        aria-checked={e.checked}
+        disabled={e.disabled}
+        tabIndex={-1}
+        onFocus={() => setActive(at)}
+        onMouseEnter={(ev) => {
+          if (!keysLead.current) ev.currentTarget.focus({ preventScroll: true });
+        }}
+        onMouseLeave={() => {
+          if (keysLead.current) return;
+          setActive(-1);
+          ref.current?.focus({ preventScroll: true });
+        }}
+        onClick={() => {
+          onClose();
+          e.onSelect();
+        }}
+        className={`flex h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-left whitespace-nowrap outline-none disabled:opacity-35 pointer-coarse:h-11 ${
+          e.destructive ? `text-red-ink ${on ? "bg-red-soft" : ""}` : `text-ink ${on ? "bg-surface-3" : ""}`
+        }`}
+      >
+        {e.icon && <span className={e.destructive ? "text-red-ink" : "text-ink-3"}>{e.icon}</span>}
+        <span className="flex-1">{e.label}</span>
+        {e.checked ? (
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="ml-6 text-ink-2">
+            <path d="M2.5 6.2 4.9 8.6 9.5 3.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        ) : e.hint ? (
+          <span className="pl-6 text-caption text-ink-3">{e.hint}</span>
+        ) : (
+          // (for the eye: the item's name is its words; the keys are listed in Settings → Shortcuts)
+          e.shortcut && (
+            <span aria-hidden="true" className="pl-6 text-caption text-ink-3 pointer-coarse:hidden">
+              {e.shortcut}
+            </span>
+          )
+        )}
+      </button>
+    );
+  };
+
+  // Headings and the note stay on screen but out of the menu's own content: each is read as the name of its group or as
+  // the menu's description.
+  const quiet = "px-2.5 pt-1.5 pb-1 text-caption font-medium text-ink-3";
   return createPortal(
     <div
       ref={ref}
       role="menu"
       aria-label={label}
+      aria-describedby={note ? `${id}-note` : undefined}
       tabIndex={-1}
       data-floating=""
       onKeyDown={onKeyDown}
+      onMouseMove={(ev) => {
+        // The pointer really moved: the light is its again, on the row under it.
+        if (!keysLead.current || !(ev.movementX || ev.movementY)) return;
+        keysLead.current = false;
+        (ev.target as Element).closest<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+      }}
       style={style}
-      className={`fixed z-[140] animate-pop-in rounded-lg bg-elevated p-1 text-footnote shadow-float outline-none ${className}`}
+      className={`fixed z-[140] animate-pop-in scroll-py-1 rounded-lg bg-elevated p-1 text-footnote shadow-float outline-none ${className}`}
     >
-      {header}
-      {entries.map((e, i) => {
-        if ("separator" in e) return <div key={i} role="separator" className="mx-2 my-1 h-px bg-line" />;
-        if ("heading" in e)
-          return (
-            <div key={i} className="px-2.5 pt-1.5 pb-1 text-caption font-medium text-ink-3">
-              {e.heading}
+      {menuParts(entries).map((p) =>
+        "item" in p ? (
+          item(p)
+        ) : "separator" in p ? (
+          <div key={p.at} role="separator" className="mx-2 my-1 h-px bg-line" />
+        ) : (
+          <div key={p.at} role="group" aria-labelledby={`${id}-${p.at}`}>
+            <div id={`${id}-${p.at}`} aria-hidden="true" className={quiet}>
+              {p.heading}
             </div>
-          );
-        const on = i === active;
-        return (
-          <button
-            key={i}
-            type="button"
-            role={e.checked === undefined ? "menuitem" : "menuitemradio"}
-            aria-checked={e.checked}
-            disabled={e.disabled}
-            onMouseEnter={() => setActive(i)}
-            onMouseLeave={() => setActive(-1)}
-            onClick={() => run(e)}
-            className={`flex h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-left whitespace-nowrap disabled:opacity-35 pointer-coarse:h-11 ${
-              e.destructive ? `text-red-ink ${on ? "bg-red-soft" : ""}` : `text-ink ${on ? "bg-surface-3" : ""}`
-            }`}
-          >
-            {e.icon && <span className={e.destructive ? "text-red-ink" : "text-ink-3"}>{e.icon}</span>}
-            <span className="flex-1">{e.label}</span>
-            {e.checked ? (
-              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="ml-6 text-ink-2">
-                <path d="M2.5 6.2 4.9 8.6 9.5 3.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            ) : e.hint ? (
-              <span className="pl-6 text-caption text-ink-3">{e.hint}</span>
-            ) : (
-              e.shortcut && <span className="pl-6 text-caption text-ink-3 pointer-coarse:hidden">{e.shortcut}</span>
-            )}
-          </button>
-        );
-      })}
+            {p.items.map(item)}
+          </div>
+        ),
+      )}
+      {note && (
+        <>
+          <div aria-hidden="true" className="mx-2 my-1 h-px bg-line" />
+          <p id={`${id}-note`} aria-hidden="true" className={quiet}>
+            {note}
+          </p>
+        </>
+      )}
     </div>,
     document.body,
   );
@@ -536,11 +682,19 @@ export function Menu({
  * behind holds still while it's open, and a sheet taller than the screen scrolls inside. `top` pins it near the
  * top of the screen, so a sheet that changes height (Settings tabs) grows downward instead of jumping.
  */
+/** What Tab reaches inside `root` now, in order: its controls that are switched on, on the screen and not inert. */
+function tabbable(root: HTMLElement) {
+  return [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]')].filter(
+    (el) => el.tabIndex >= 0 && !el.matches(":disabled") && !el.closest("[inert]") && el.getClientRects().length > 0,
+  );
+}
+
 export function Modal({
   label,
   onClose,
   top = false,
   sheet = false,
+  fill = false,
   className = "",
   children,
 }: {
@@ -549,6 +703,8 @@ export function Modal({
   top?: boolean;
   /** Phones: at the bottom of the screen, where the thumb is. */
   sheet?: boolean;
+  /** Phones: the whole screen (Settings, Usage); computers: near the top, as with `top`. */
+  fill?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -556,6 +712,21 @@ export function Modal({
   useDismiss(ref, onClose, true, null, false);
   useEffect(() => {
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
+  }, []);
+  useEffect(() => {
+    // The page under it is out of reach (it is modal): Tab and Shift+Tab go round the window's own controls.
+    const onKey = (e: KeyboardEvent) => {
+      const root = ref.current;
+      if (e.key !== "Tab" || e.defaultPrevented || !root?.contains(e.target as Node)) return;
+      const all = tabbable(root);
+      const at = document.activeElement;
+      if (!all.length || (e.shiftKey ? at === all[0] || at === root : at === all[all.length - 1])) {
+        e.preventDefault();
+        (e.shiftKey ? all[all.length - 1] : all[0])?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
   useEffect(() => {
     // The gutter stays, so locking the page doesn't shift it sideways where scrollbars take space.
@@ -573,11 +744,13 @@ export function Modal({
   return createPortal(
     <div
       className={`fixed inset-0 z-[110] flex animate-[fade_var(--duration-fast)_var(--ease-out)_both] justify-center bg-[var(--scrim)] ${
-        sheet
-          ? `items-end p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:p-4 ${top ? "md:items-start md:pt-[max(1rem,10vh)]" : "md:items-center"}`
-          : top
-            ? "items-start p-4 pt-[max(1rem,10vh)]"
-            : "items-center p-4"
+        fill
+          ? "items-stretch md:items-start md:px-4 md:pt-[max(1rem,10vh)] md:pb-6"
+          : sheet
+            ? `items-end p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:p-4 ${top ? "md:items-start md:pt-[max(1rem,10vh)]" : "md:items-center"}`
+            : top
+              ? "items-start p-4 pt-[max(1rem,10vh)]"
+              : "items-center p-4"
       }`}
     >
       <div
@@ -587,7 +760,9 @@ export function Modal({
         aria-label={label}
         tabIndex={-1}
         data-floating=""
-        className={`max-h-full w-full animate-pop-in overflow-y-auto overscroll-contain rounded-card bg-elevated shadow-float outline-none ${className}`}
+        className={`max-h-full w-full animate-pop-in overflow-y-auto overscroll-contain bg-elevated shadow-float outline-none ${
+          fill ? "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:rounded-card md:p-0" : "rounded-card"
+        } ${className}`}
       >
         {children}
       </div>
@@ -617,8 +792,12 @@ type Unfold = { anims: Animation[]; from: number; to: number };
  * it closes), and the list fades in from the top as it is uncovered, its lower edge soft rather than cut. It is laid out
  * once, at its full size, and nothing is laid out again frame by frame, so a long list opens as smoothly as a short one.
  * Its content exists only while open or closing.
+ *
+ * With `resize`, the space itself opens and closes frame by frame instead. That is for a box above something that takes
+ * the rest of the screen (the chart on Analytics): it shrinks and grows with the box in real time, rather than jumping
+ * to its new size at the start of an opening or the end of a closing.
  */
-export function Accordion({ open, children }: { open: boolean; children: React.ReactNode }) {
+export function Accordion({ open, resize = false, children }: { open: boolean; resize?: boolean; children: React.ReactNode }) {
   const [mounted, setMounted] = useState(open);
   // Opening mounts the content in the same render, so the first frame already has it in place (hidden).
   if (open && !mounted) setMounted(true);
@@ -633,6 +812,7 @@ export function Accordion({ open, children }: { open: boolean; children: React.R
     if (el) {
       el.style.maskImage = "";
       el.style.maskRepeat = "";
+      el.style.overflow = "";
     }
   };
 
@@ -660,6 +840,32 @@ export function Accordion({ open, children }: { open: boolean; children: React.R
       return;
     }
     const to = open ? 1 : 0;
+    if (resize) {
+      // The space itself, frame by frame: what's under it moves with it, and what fills the rest of the screen resizes.
+      const span = Math.max(140, m.move * Math.abs(to - now));
+      el.style.overflow = "hidden";
+      const anims = [el.animate([{ height: `${h * now}px` }, { height: `${h * to}px` }], { duration: span, easing: open ? m.out : m.fold, fill: "both" })];
+      const inner = el.firstElementChild;
+      if (inner)
+        anims.push(
+          inner.animate(open ? [{ opacity: now, transform: `translateY(${-6 * (1 - now)}px)` }, { opacity: 1, transform: "none" }] : [{ opacity: now }, { opacity: 0 }], {
+            duration: open ? span : span * 0.6,
+            easing: open ? m.out : m.in,
+            fill: "both",
+          }),
+        );
+      const run: Unfold = { anims, from: now, to };
+      running.current = run;
+      void anims[0].finished.then(
+        () => {
+          if (running.current !== run) return;
+          if (open) stop();
+          else setMounted(false);
+        },
+        () => {},
+      );
+      return;
+    }
     const duration = Math.max(120, m.base * 1.15 * Math.abs(to - now));
     const timing: KeyframeAnimationOptions = { duration, easing: open ? m.out : m.in, fill: "both" };
     // The edge: solid down to a soft band that ends where the rows below begin. The band narrows away as the last rows

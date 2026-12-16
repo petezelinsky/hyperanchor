@@ -1,11 +1,13 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Settings (SettingsSheet.tsx): a sheet on iPhone, a window on iPad. Sections are named, not painted: General
 /// (appearance, the first day of the week, the AI features and Claude's size guesses where the server offers them,
 /// sounds, the app icon's badge, and the keyboard shortcuts on iPad; the order of tasks is on the day itself, as on the
 /// web), Voice (the spoken language, only where the device listens itself: the server's speech model hears
-/// the language, and a mix of them), Your data, and the account,
+/// the language, and a mix of them), Your data, Connections (Claude: how to connect it, one level
+/// down) and the account,
 /// which opens one level down (deleting it lives there, at the very end). Privacy · Terms · Support and Sign out at the
 /// foot. Every change applies at once, except turning the AI on: that asks first, saying what goes where (AIConsent).
 /// Opened on the keyboard shortcuts (`?`), that list is the first page.
@@ -13,12 +15,14 @@ struct SettingsView: View {
     let user: AppUser
     @Environment(Router.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var connections = Connections()
 
     var body: some View {
         NavigationStack {
             page(router.settingsPage)
                 .navigationDestination(for: Router.SettingsPage.self) { page($0) }
         }
+        .environment(connections)
         .environment(\.settingsMargin, sizeClass == .regular ? 24 : 16)
         .presentationBackground(.elevated)
         .tint(.ink)
@@ -30,11 +34,12 @@ struct SettingsView: View {
         case .settings: GeneralSettings(user: user)
         case .account: AccountSettings(user: user)
         case .shortcuts: ShortcutsView()
+        case .claude: ClaudeSettings()
         }
     }
 }
 
-/// The first page: General, Voice, Your data, Account; the foot.
+/// The first page: General, Voice, Your data, Connections, Account; the foot.
 private struct GeneralSettings: View {
     let user: AppUser
     @Environment(AppModel.self) private var model
@@ -42,6 +47,7 @@ private struct GeneralSettings: View {
     @Environment(TaskStore.self) private var store
     @Environment(TodayClock.self) private var clock
     @Environment(Router.self) private var router
+    @Environment(Connections.self) private var connections
     @Environment(\.colorScheme) private var scheme
     @Environment(\.settingsMargin) private var margin
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -125,6 +131,14 @@ private struct GeneralSettings: View {
                     .accessibilityIdentifier("settings.export")
                 }
 
+                SettingsBand(title: "Connections")
+                NavigationLink(value: Router.SettingsPage.claude) {
+                    SettingsGoRow(title: "Claude", hint: "Plan your day and add tasks from a chat.", trail: connections.connected ? "Connected" : nil,
+                                  wraps: true, last: true) { ClaudeTile() }
+                }
+                .buttonStyle(RowPressStyle(radius: 0, pressed: .surface2))
+                .accessibilityIdentifier("settings.claude")
+
                 SettingsBand(title: "Account")
                 NavigationLink(value: Router.SettingsPage.account) {
                     SettingsGoRow(title: user.name, hint: user.email, last: true) { Avatar(user: user, size: 36) }
@@ -148,6 +162,7 @@ private struct GeneralSettings: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { if !typeSize.isAccessibilitySize { foot } }
         .settingsChrome("Settings")
         .aiQuestion(isPresented: $askingAI)
+        .task { await connections.load(model.session.backend) }
         .sheet(item: $legal) { SafariView(url: $0).ignoresSafeArea() }
         .fileExporter(isPresented: Binding(get: { exported != nil }, set: { if !$0 { exported = nil } }),
                       document: exported, contentType: .commaSeparatedText,

@@ -35,6 +35,10 @@
   --primary-hover: #2e2e2e;
   --on-primary: #ffffff;
 
+  --groove: #f2f2f2; /* the track of a two-way choice */
+  --thumb: #ffffff; /* what slides in it */
+  --knob: #ffffff; /* a switch that's off (on, it's elevated) */
+
   --accent: #2563eb; /* today, completion, progress, data */
   --accent-solid: #2563eb; /* accent behind white text: dark enough for 4.5:1 */
   --accent-hover: #1d4ed8;
@@ -63,41 +67,41 @@
   --material-well: rgba(255, 255, 255, 0.2); /* an empty week, a baseline on the material */
   --material-soft: rgba(255, 255, 255, 0.08); /* hover on the material */
 
+  --sky-star: #1b1b1b; /* Speak's starry sky: the stars (night ink on paper, starlight in the dark) */
+  --sky-cloud: #989898; /* the voice's light as it reaches the stars: a soft gray on paper (no new color there yet), blue in the dark */
+  --sky-hot: #141414; /* the same light at its brightest: the deepest ink on paper, white in the dark */
+
   --chart-open: #cdcdcd; /* a chart's bar: the part left open (what got done is ink) */
   --chart-planned: #ececec; /* a chart's bar: the part still planned */
-  --rhythm-0: #f0f0f0; /* the rhythm, a square a day: nothing done */
+  --rhythm-0: #f0f0f0; /* the rhythm, a star a day: nothing done */
   --rhythm-1: #dadada; /* 1 or 2 done */
   --rhythm-2: #b3b3b3; /* 3 to 4 done */
   --rhythm-3: #787878; /* 5 to 7 done */
   --rhythm-4: #161616; /* 8 or more done */
 
-  --map-past: #e2e2e2; /* the Roadmap: the road behind you */
-  --map-past-hover: #cdcdcd; /* a stretch behind you that is pointed at */
-  --map-past-on: #b3b3b3; /* a stretch behind you that is open */
-  --map-dim: #e2e2e2; /* the strands of the goals that step back */
-  --map-dim-hover: #c2c2c2; /* a strand that steps back, pointed at */
-  --map-tick: #cfcfcf; /* the ruler's ticks */
-  --map-halo: rgba(23, 23, 23, 0.055); /* the soft ground under what the pointer is on */
-  --map-select: rgba(23, 23, 23, 0.09); /* the soft ground under what is open */
-  --map-card: #ffffff; /* the cards over the map: what the pointer is on, the panel */
-  --map-line: #ededed; /* lines on those cards */
-  --banner-top: #1b1b1b; /* the next step, over the map: the app's black in both themes, at its top */
-  --banner-bottom: #0d0d0d; /* the next step: its foot */
-  --banner-light: rgba(255, 255, 255, 0.32); /* the next step: a little light from the top right corner */
-  --banner-edge: rgba(255, 255, 255, 0); /* the next step: a hairline round it, in the dark */
-  --banner-ink: #ffffff; /* text on the next step */
-  --banner-ink-2: rgba(255, 255, 255, 0.64);
-  --banner-ring: rgba(255, 255, 255, 0.62); /* the box that ticks the step */
+  --map-faint: #a3a3a3; /* the Roadmap: its quietest words and marks (the weeks' dates, a goal's name beside a step) */
+  --map-rail: #d2d2d2; /* the line to every goal ahead but the one you are heading for */
+  --map-rail-dots: #c2c2c2; /* those lines where nothing is planned yet, in dots */
+  --map-past: #d9d9d9; /* the road behind you */
+  --map-dot: #a6a6a6; /* a step done, behind you */
+  --map-ring: #b0b0b0; /* an obstacle with a step around it */
+  --map-tick: #cecece; /* beside a week behind you that is pointed at: how much got done each week (or day) */
+  --map-band: #f4f4f4; /* a week behind you that is pointed at */
+  --map-band-on: #eeeeee; /* a week behind you that is open */
+  --map-edge: #e2e2e2; /* the hairline round a card over the map, and round the phone's sheet */
+  --map-bar: #e2e2e2; /* the weeks planned, in a goal's strip of weeks */
+  --map-button: #f2f2f2; /* the round button that closes the phone's sheet */
 
   --shadow-lift: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.05), 0 2px 6px rgba(0, 0, 0, 0.03);
   --shadow-sheet: 0 0 0 1px rgba(0, 0, 0, 0.045), 0 1px 3px rgba(0, 0, 0, 0.04), 0 10px 30px -12px rgba(0, 0, 0, 0.07);
   --shadow-float: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 12px -2px rgba(0, 0, 0, 0.07), 0 18px 40px -12px rgba(0, 0, 0, 0.16);
   --shadow-fold: 0 6px 16px -4px rgba(0, 0, 0, 0.08), 0 32px 64px -20px rgba(0, 0, 0, 0.24);
   --shadow-material: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 26px 50px -18px rgba(0, 0, 0, 0.5), 0 8px 18px -10px rgba(0, 0, 0, 0.3);
+  --shadow-tile: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 12px 22px -16px rgba(0, 0, 0, 0.45);
   --shadow-write: 0 8px 22px -12px rgba(0, 0, 0, 0.22);
-  --shadow-map: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 28px rgba(0, 0, 0, 0.1);
-  --shadow-map-small: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.06);
   --shadow-pin: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.24);
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.18);
+  --shadow-rise: 0 -16px 48px -20px rgba(0, 0, 0, 0.22);
 
   /* Motion. One family of movements. Durations in ms; curves as cubic-bezier control points. Exits take about 70% of the entrance and ease in. */
   --duration-press: 100ms; /* a press, a tick */
@@ -178,6 +182,10 @@
   --primary-hover: #ffffff;
   --on-primary: #141414;
 
+  --groove: #131313; /* the track of a two-way choice */
+  --thumb: #2e2e2e; /* what slides in it */
+  --knob: #e5e5e5; /* a switch that's off (on, it's elevated) */
+
   --accent: #3b82f6; /* today, completion, progress, data */
   --accent-solid: #2563eb; /* accent behind white text: dark enough for 4.5:1 */
   --accent-hover: #5591f7;
@@ -206,41 +214,41 @@
   --material-well: rgba(0, 0, 0, 0.16); /* an empty week, a baseline on the material */
   --material-soft: rgba(0, 0, 0, 0.06); /* hover on the material */
 
+  --sky-star: #e9efff; /* Speak's starry sky: the stars (night ink on paper, starlight in the dark) */
+  --sky-cloud: #4f86ff; /* the voice's light as it reaches the stars: a soft gray on paper (no new color there yet), blue in the dark */
+  --sky-hot: #f2f7ff; /* the same light at its brightest: the deepest ink on paper, white in the dark */
+
   --chart-open: #4b4b4b; /* a chart's bar: the part left open (what got done is ink) */
   --chart-planned: #2a2a2a; /* a chart's bar: the part still planned */
-  --rhythm-0: #232323; /* the rhythm, a square a day: nothing done */
+  --rhythm-0: #232323; /* the rhythm, a star a day: nothing done */
   --rhythm-1: #3e3e3e; /* 1 or 2 done */
   --rhythm-2: #6e6e6e; /* 3 to 4 done */
   --rhythm-3: #ababab; /* 5 to 7 done */
   --rhythm-4: #f2f2f2; /* 8 or more done */
 
-  --map-past: #313131; /* the Roadmap: the road behind you */
-  --map-past-hover: #424242; /* a stretch behind you that is pointed at */
-  --map-past-on: #575757; /* a stretch behind you that is open */
-  --map-dim: #2c2c2c; /* the strands of the goals that step back */
-  --map-dim-hover: #575757; /* a strand that steps back, pointed at */
-  --map-tick: #404040; /* the ruler's ticks */
-  --map-halo: rgba(237, 237, 237, 0.08); /* the soft ground under what the pointer is on */
-  --map-select: rgba(237, 237, 237, 0.14); /* the soft ground under what is open */
-  --map-card: #1c1c1c; /* the cards over the map: what the pointer is on, the panel */
-  --map-line: #303030; /* lines on those cards */
-  --banner-top: #2a2a2a; /* the next step, over the map: the app's black in both themes, at its top */
-  --banner-bottom: #1d1d1d; /* the next step: its foot */
-  --banner-light: rgba(255, 255, 255, 0.26); /* the next step: a little light from the top right corner */
-  --banner-edge: rgba(255, 255, 255, 0.09); /* the next step: a hairline round it, in the dark */
-  --banner-ink: #ffffff; /* text on the next step */
-  --banner-ink-2: rgba(255, 255, 255, 0.64);
-  --banner-ring: rgba(255, 255, 255, 0.62); /* the box that ticks the step */
+  --map-faint: #5e5e5e; /* the Roadmap: its quietest words and marks (the weeks' dates, a goal's name beside a step) */
+  --map-rail: #363636; /* the line to every goal ahead but the one you are heading for */
+  --map-rail-dots: #444444; /* those lines where nothing is planned yet, in dots */
+  --map-past: #333333; /* the road behind you */
+  --map-dot: #6b6b6b; /* a step done, behind you */
+  --map-ring: #6b6b6b; /* an obstacle with a step around it */
+  --map-tick: #484848; /* beside a week behind you that is pointed at: how much got done each week (or day) */
+  --map-band: #1d1d1d; /* a week behind you that is pointed at */
+  --map-band-on: #242424; /* a week behind you that is open */
+  --map-edge: #333333; /* the hairline round a card over the map, and round the phone's sheet */
+  --map-bar: #3a3a3a; /* the weeks planned, in a goal's strip of weeks */
+  --map-button: #2a2a2a; /* the round button that closes the phone's sheet */
 
   --shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.5);
   --shadow-sheet: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 10px 30px -10px rgba(0, 0, 0, 0.6);
   --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 18px 40px -12px rgba(0, 0, 0, 0.7);
   --shadow-fold: 0 32px 64px -20px rgba(0, 0, 0, 0.85);
   --shadow-material: 0 26px 50px -18px rgba(0, 0, 0, 0.8);
+  --shadow-tile: 0 14px 26px -16px rgba(0, 0, 0, 0.8);
   --shadow-write: 0 8px 22px -12px rgba(0, 0, 0, 0.7);
-  --shadow-map: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px rgba(0, 0, 0, 0.55);
-  --shadow-map-small: 0 1px 2px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.4);
   --shadow-pin: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.24);
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-rise: 0 -16px 48px -20px rgba(0, 0, 0, 0.7);
 }
 
 :root[data-theme="dark"][data-accent="orange"] {
@@ -342,6 +350,9 @@
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-on-primary: var(--on-primary);
+  --color-groove: var(--groove);
+  --color-thumb: var(--thumb);
+  --color-knob: var(--knob);
   --color-accent: var(--accent);
   --color-accent-solid: var(--accent-solid);
   --color-accent-hover: var(--accent-hover);
@@ -472,6 +483,30 @@ svg[data-icon] * {
   -webkit-hyphenate-limit-after: 4;
 }
 
+/* Order is made by hand: under the pointer an open task shows a grip in the margin, to carry it by (drag.tsx lifts it
+   from anywhere on its card; the grip shows that it can be). Only with a mouse on a wide screen, where the margin is. */
+@utility grip {
+  @media (pointer: fine) and (width >= 48rem) {
+    &::before {
+      content: "";
+      position: absolute;
+      top: 15px;
+      left: -22px;
+      width: 22px;
+      height: 18px;
+      box-sizing: border-box;
+      padding: 0 8px 0 3px;
+      background: radial-gradient(circle at 50% 50%, var(--ink-3) 0 1.05px, transparent 1.4px) 0 0 / 5.5px 6px content-box content-box;
+      opacity: 0;
+      cursor: grab;
+      transition: opacity var(--duration-fast) ease;
+    }
+    &:hover::before {
+      opacity: 0.7;
+    }
+  }
+}
+
 /* While a task is dragged, the rows it passes over don't light up as if they were the target. */
 :root[data-dragging] [data-task-row][aria-selected="false"]:hover {
   background-color: transparent;
@@ -563,35 +598,7 @@ svg[data-icon] * {
   }
 }
 
-/* Focus mode's deck: a finished card lifts away, one put off sinks to the back; the cards under it move up by themselves. */
-/* A card that opens beside what it belongs to (what's coming, in the sidebar): in from the left, softly. */
-@keyframes soon-in {
-  from {
-    opacity: 0;
-    transform: translateX(-4px) scale(0.98);
-  }
-}
-@keyframes focus-in {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.97);
-  }
-}
-@keyframes focus-done {
-  0% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  /* Still whole while it comes off the deck (so the next card's words aren't read through it), then gone. */
-  50% {
-    opacity: 1;
-    transform: translateY(-20px) scale(1.01);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-44px) scale(1.02);
-  }
-}
+/* Focus mode's deck: a card put off sinks to the back; the cards under it move up by themselves. */
 @keyframes focus-later {
   0% {
     opacity: 1;
@@ -653,13 +660,6 @@ svg[data-icon] * {
   background-size: 100% 1.5px;
 }
 
-/* A chart's line drawing itself from left to right (the path is measured as 1 long). */
-@keyframes draw-line {
-  from {
-    stroke-dashoffset: 1;
-  }
-}
-
 /* A page of Analytics arriving (another period, another week): it comes up as one, softly. */
 @keyframes page-in {
   from {
@@ -690,6 +690,48 @@ svg[data-icon] * {
   }
 }
 
+/* Speak's sign, a pinch of the sky's dots (SkyMark): pointed at or focused, its button wakes them from the middle
+   out, as a voice wakes the sky. */
+.sky-mark circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* One pixel per point is too coarse for the faint outer dots (under a pixel wide, the outermost at half strength): there
+   the two outer rings are drawn a little larger and stronger, about as a sharper screen shows them, in light and in
+   dark. Sharper screens draw them as they are. */
+@media (max-resolution: 1.5dppx) {
+  .sky-mark [data-ring="3"] {
+    scale: 1.25;
+    opacity: 0.85;
+  }
+  .sky-mark [data-ring="4"] {
+    scale: 1.32;
+    opacity: 0.75;
+  }
+}
+@keyframes sky-wake {
+  38% {
+    transform: scale(1.5);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:is(:hover, :focus-visible) .sky-mark circle {
+    animation-name: sky-wake;
+    animation-duration: 620ms;
+    animation-timing-function: var(--ease-out);
+    animation-fill-mode: both;
+  }
+}
+
+/* Speak on a computer: each word comes into focus out of a soft blur. */
+@keyframes word-in {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(3px);
+  }
+}
+
 /* A sheet coming up from the bottom of the screen (the voice's tasks). */
 @keyframes sheet-up {
   from {
@@ -697,7 +739,7 @@ svg[data-icon] * {
   }
 }
 
-/* Something at work (the AI summary's mark while Claude reads): it breathes, gently. */
+/* Something at work (Claude's spark while it plans a goal's steps): it breathes, gently. */
 @keyframes breathe {
   0%,
   100% {
@@ -727,19 +769,6 @@ svg[data-icon] * {
 
 /* ── Landing ────────────────────────────────────────────────────────────────── */
 
-/* Showcase slides cross-fade: the new one slides in from the right as the old one leaves to the left. */
-@keyframes slide-in {
-  from {
-    opacity: 0;
-    transform: translateX(28px);
-  }
-}
-@keyframes slide-out {
-  to {
-    opacity: 0;
-    transform: translateX(-28px);
-  }
-}
 @keyframes word-cycle {
   0%,
   28% {

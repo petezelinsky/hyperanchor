@@ -89,12 +89,14 @@ export class LiquidLens {
 
   /**
    * `area`: the part of the page the ring rolls over (what scrolls: the work area); `content`: what is in it (drawn
-   * into the picture); `version`: changes whenever what's on it does, so an old picture is never played.
+   * into the picture); `version`: changes whenever what's on it does, so an old picture is never played; `layer`: how
+   * high the ring plays (over the page; over a sheet, when it rolls over one).
    */
   constructor(
     private readonly area: () => HTMLElement | null,
     private readonly content: () => HTMLElement | null,
     private readonly version: () => string = () => "",
+    private readonly layer: () => number = () => 70,
   ) {}
 
   /** A ring is on screen (held or rolling). */
@@ -254,7 +256,7 @@ export class LiquidLens {
     const ratio = pic.canvas.width / pic.w;
     view.width = pic.canvas.width;
     view.height = pic.canvas.height;
-    Object.assign(view.style, { position: "fixed", left: `${pic.x}px`, top: `${pic.y}px`, width: `${pic.w}px`, height: `${pic.h}px`, pointerEvents: "none", zIndex: "70" });
+    Object.assign(view.style, { position: "fixed", left: `${pic.x}px`, top: `${pic.y}px`, width: `${pic.w}px`, height: `${pic.h}px`, pointerEvents: "none", zIndex: String(this.layer()) });
     gl.viewport(0, 0, view.width, view.height);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic.canvas);
     gl.uniform1i(this.u.uTex, 0);

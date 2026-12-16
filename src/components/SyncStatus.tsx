@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { tr, trn } from "@/lib/i18n";
+import { num, tr, trn } from "@/lib/i18n";
 import { CloudOffIcon } from "./icons";
 import type { Trouble } from "./useTasks";
 
@@ -39,7 +39,7 @@ export function SyncStatus({ sync, className = "" }: { sync: Sync; className?: s
   const waiting = n ? (
     <>
       <span className="max-sm:hidden">{trn(n, "{n} change waiting", "{n} changes waiting")}</span>
-      <span className="sm:hidden">{tr("{n} waiting", { n })}</span>
+      <span className="sm:hidden">{tr("{n} waiting", { n: num(n) })}</span>
     </>
   ) : null;
   return (

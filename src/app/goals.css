@@ -1,9 +1,9 @@
 /*
- * Goals. A deck of cards, and one sheet of paper that unfolds from the card in front: its cover; the page folded behind
- * the right edge (the details); the one behind the bottom edge (what was done); and the corner behind both (what is
- * next). Every color, radius, shadow, duration and curve is a design token; the --gl-* names say what each one is
- * here, so a reached goal (its card inked through) swaps paper and ink in one place. Sizes are the card's own: it is
- * one object, 300 × 424, scaled as a whole to fit the window.
+ * Goals. A grid of cards, a shelf of tiles under it, and one sheet of paper that unfolds from a card: its cover; the
+ * page folded behind the right edge (the details); the one behind the bottom edge (what was done); and the corner
+ * behind both (what is next). Every color, radius, shadow, duration and curve is a design token; the --gl-* names say
+ * what each one is here, so a reached goal (its card inked through) swaps paper and ink in one place. Sizes are the
+ * card's own: it is one object, 300 × 424, scaled as a whole to fit its column (--gl-k: how far).
  */
 .gl,
 .gl-flow {
@@ -42,6 +42,7 @@
   --gl-well: var(--material-well);
 }
 .gl-card.gl-won,
+.gl-tile.gl-won,
 .gl-wash.gl-won,
 .gl-cover.gl-won,
 .gl-top.gl-won {
@@ -50,6 +51,7 @@
     linear-gradient(165deg, var(--material-top) 0%, var(--material) 60%, var(--material-bottom) 100%);
 }
 .gl-card.gl-won::before,
+.gl-tile.gl-won::before,
 .gl-wash.gl-won::before,
 .gl-cover.gl-won::before,
 .gl-top.gl-won::before {
@@ -61,14 +63,44 @@
   pointer-events: none;
 }
 
-/* ── The deck: every card at once, spread out; the chosen one in front, the others a little behind ── */
-.gl-deck {
-  position: absolute;
-  left: 50%;
-  top: var(--gl-top, 0px);
-  width: 300px;
-  height: 424px;
-  margin-left: -150px;
+/*
+ * ── The page: the goals in progress on one grid, every card upright, whole and the same size, lined up with the page's
+ * title on the left and with New goal on the right (the columns and the right edge are set in code); under it, the
+ * goals reached, on a shelf of quieter paper. On a phone the cards are a row to swipe.
+ */
+.gl-desk,
+.gl-phone {
+  display: flex;
+  flex-direction: column;
+}
+/* Phones: the shelf's paper runs on to the foot of the page, under the room the page keeps free there. */
+.gl-phone {
+  overflow-y: visible;
+}
+.gl-grid {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  padding: 20px 16px 24px;
+}
+.gl-grid,
+.gl-shelf {
+  transition: opacity 300ms ease 200ms;
+}
+/* Around the open sheet the page steps back, and comes back as the sheet folds home. */
+.gl-open .gl-grid,
+.gl-open .gl-shelf {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+.gl-slot {
+  position: relative;
+  flex: none;
+  transition: scale var(--duration-fast) ease;
+}
+.gl-slot:active {
+  scale: 0.985;
 }
 .gl-card {
   position: absolute;
@@ -76,16 +108,15 @@
   top: 0;
   width: 300px;
   height: 424px;
-  transform-origin: 50% 0;
+  transform-origin: 0 0;
   border-radius: var(--radius-card);
   background: var(--gl-paper);
-  box-shadow: var(--shadow-float);
+  /* At rest a card lies flat, a hairline and a soft shadow; under the pointer (or the keyboard) it lifts. */
+  box-shadow: var(--shadow-sheet);
   transition:
-    transform var(--duration-fold) var(--ease-out),
-    opacity var(--duration-move) ease,
-    translate 450ms var(--ease-out),
-    scale var(--duration-fast) ease;
-  /* A card that has just arrived fades in where it lies. */
+    translate var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) ease;
+  /* A card that has just arrived fades in where it stands. */
   animation: gl-deal var(--duration-move) ease backwards;
 }
 @keyframes gl-deal {
@@ -93,56 +124,133 @@
     opacity: 0;
   }
 }
-.gl-card.gl-won {
-  box-shadow: var(--shadow-material);
+@media (hover: hover) {
+  .gl-slot:hover .gl-card {
+    translate: 0 -3px;
+    box-shadow: var(--shadow-float);
+  }
 }
-.gl-card.front:active {
-  scale: 0.985;
+.gl-slot:has(.gl-hit:focus-visible) .gl-card {
+  translate: 0 -3px;
+  box-shadow: var(--shadow-float);
 }
 .gl-card.hold {
   visibility: hidden;
   transition: none;
 }
-.gl-card.leaving {
-  opacity: 0;
-  translate: 0 16px;
-  scale: 0.95;
+/* A goal on its way out, a picture of it where it was: a deleted one drops out; a reached one's card fades as its tile
+ * flies to the shelf. */
+.gl-gone {
+  position: absolute;
+  z-index: 1;
   pointer-events: none;
-  transition:
-    opacity 180ms ease,
-    translate 300ms var(--ease-in),
-    scale 300ms var(--ease-in);
+  animation:
+    gl-out 180ms ease both,
+    gl-sink 300ms var(--ease-in) both;
 }
-@media (hover: hover) {
-  .gl-card.l:hover,
-  .gl-card.r:hover {
-    translate: 0 -8px;
+.gl-gone.fade {
+  animation: gl-out var(--duration-base) ease both;
+}
+.gl-gone .gl-card,
+.gl-gone .gl-tile {
+  animation: none;
+}
+.gl-gone .gl-tile {
+  width: 100%;
+  height: 100%;
+}
+@keyframes gl-out {
+  to {
+    opacity: 0;
   }
 }
-/* While the sheet is open the other cards step aside. */
-.gl-open .gl-card.l,
-.gl-open .gl-card.r {
-  opacity: 0;
-  pointer-events: none;
+@keyframes gl-sink {
+  to {
+    translate: 0 16px;
+    scale: 0.95;
+  }
+}
+
+/*
+ * ── The goals reached: the latest first, one row of them (Show all for the rest), on the grid's columns. A tile is a
+ * reached goal's card folded down: Reached and the day, the goal, the steps done; its words start on the card's line.
+ */
+.gl-shelf {
+  flex: 1;
+  padding: 14px 16px 32px;
+  border-top: 1px solid var(--line);
+  background: var(--canvas);
+}
+.gl-shelf-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+}
+.gl-more {
+  display: inline-flex;
+  color: var(--ink-3);
+  transition: rotate var(--duration-base) var(--ease-out);
+}
+.gl-more.up {
+  rotate: 180deg;
+}
+.gl-tiles {
+  display: grid;
+  gap: 20px;
+  margin-top: 14px;
+}
+.gl-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 124px;
+  padding: 15px calc(24px * var(--gl-k, 1)) 14px calc(26px * var(--gl-k, 1));
+  border-radius: calc(var(--radius-card) * var(--gl-k, 1));
+  text-align: left;
+  color: var(--gl-ink);
+  cursor: pointer;
+  box-shadow: var(--shadow-tile);
   transition:
-    transform var(--duration-fold) var(--ease-out),
-    opacity 140ms ease,
-    translate 320ms var(--ease-out),
+    translate var(--duration-base) var(--ease-out),
     scale var(--duration-fast) ease;
+  animation: gl-deal var(--duration-move) ease backwards;
 }
-.gl-open .gl-card.l {
-  translate: -28px 0;
+.gl-tile > * {
+  position: relative;
 }
-.gl-open .gl-card.r {
-  translate: 28px 0;
+.gl-tile .gl-meta,
+.gl-tile .gl-cap {
+  font-size: 11px;
+  line-height: 14px;
 }
-.gl-closing .gl-card.l,
-.gl-closing .gl-card.r {
-  transition:
-    transform var(--duration-fold) var(--ease-out),
-    opacity 300ms ease 200ms,
-    translate 420ms var(--ease-out) 120ms,
-    scale var(--duration-fast) ease;
+.gl-tile .gl-cap {
+  margin-top: auto;
+  /* Room under a goal on two lines, where a phone's tile grows to fit it. */
+  padding-top: 8px;
+}
+.gl-tile-t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 10px;
+  font-size: 19px;
+  line-height: 23px;
+  font-weight: 300;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) {
+  .gl-tile:hover {
+    translate: 0 -3px;
+  }
+}
+.gl-tile:focus-visible {
+  translate: 0 -3px;
+}
+.gl-tile:active {
+  scale: 0.985;
 }
 /* The whole card opens its goal; the weeks at its foot open what was done. Both are plain buttons over the face. */
 .gl-hit {
@@ -253,7 +361,28 @@ textarea.gl-t::placeholder {
 .gl-d:empty {
   display: none;
 }
-/* How long is left, large: the one number a card is read for. In the deck only the card in front shows it. */
+/* On the grid every card's words are the same size, three lines of each at most; the rest is in the open goal. */
+.gl-face.even p.gl-t,
+.gl-face.even .gl-d:not(:empty) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: normal;
+}
+/* The sheet's words grow from its card's sizes to their own as it opens, and shrink back as it lands. */
+.gl-sheet .gl-t,
+.gl-sheet .gl-d {
+  transition:
+    font-size 460ms var(--ease-out),
+    line-height 460ms var(--ease-out),
+    height 460ms var(--ease-out);
+}
+.gl-face.fitting .gl-t,
+.gl-face.fitting .gl-d {
+  transition: none;
+}
+/* How long is left, large: the one number a card is read for. */
 .gl-big {
   display: flex;
   flex: none;
@@ -277,12 +406,6 @@ textarea.gl-t::placeholder {
   font-size: 13px;
   line-height: 18px;
   color: var(--gl-ink-2);
-}
-.gl-deck .gl-card .gl-big {
-  transition: opacity 300ms ease;
-}
-.gl-deck .gl-card:not(.front) .gl-big {
-  opacity: 0;
 }
 /* Its weeks: a bar a week, as tall as what was done in it (full at three steps); this week's in gray. */
 .gl-weeks {
@@ -383,6 +506,29 @@ textarea.gl-t::placeholder {
 }
 .gl-sheet.back.late {
   transition: transform 600ms var(--ease-fold);
+}
+/*
+ * Rising from a tile, or from the place a new goal's card will take, the sheet has no card of its shape to lie on: it
+ * fades in as it rises, and out as it lands (unless a new goal's card stands there now).
+ */
+.gl-sheet.fade {
+  opacity: 0;
+}
+.gl-sheet.fade.open {
+  opacity: 1;
+  transition:
+    transform var(--duration-turn) var(--ease-out),
+    opacity var(--duration-base) ease;
+}
+.gl-sheet.fade.back {
+  transition:
+    transform var(--duration-fold) var(--ease-fold),
+    opacity 200ms ease 300ms;
+}
+.gl-sheet.fade.back.late {
+  transition:
+    transform 600ms var(--ease-fold),
+    opacity 200ms ease 400ms;
 }
 /*
  * The shadow under each panel is a twin of it that turns with it. Twins reach 20px under their neighbours (as far as
@@ -1020,29 +1166,39 @@ textarea.gl-t::placeholder {
   scale: 1;
 }
 
-/* ── Phones: the cards side by side, one to a screen; a goal opens as a page of its own ── */
+/*
+ * ── Phones: the cards a row to swipe, the first under the page's title and the next showing its edge; the goals
+ * reached one above another under it. A goal opens as a page of its own.
+ */
 .gl-rail {
   display: flex;
-  gap: 14px;
+  gap: 12px;
+  padding: 20px 16px 24px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
+  scroll-padding-left: 16px;
   scrollbar-width: none;
 }
 .gl-rail::-webkit-scrollbar {
   display: none;
 }
-.gl-slot {
-  position: relative;
-  flex: none;
-  scroll-snap-align: center;
+.gl-rail .gl-slot {
+  scroll-snap-align: start;
+  /* Clear of the bar that stays on top as the page scrolls. */
+  scroll-margin-top: 64px;
 }
-.gl-slot .gl-card {
-  transform-origin: 0 0;
-  transition: scale var(--duration-fast) ease;
+.gl-phone .gl-shelf {
+  padding: 12px 16px calc(28px + var(--gl-pad, 0px));
+  margin-bottom: calc(-1 * var(--gl-pad, 0px));
 }
-.gl-slot .gl-card:active {
-  scale: 0.985;
+.gl-phone .gl-tiles {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.gl-phone .gl-tile {
+  height: auto;
+  min-height: 100px;
 }
 .gl-flow .gl-face {
   position: relative;

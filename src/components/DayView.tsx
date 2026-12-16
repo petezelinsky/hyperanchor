@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { dayDiff, dayName, formatMedium, parseYmd, relativeDay, yearAfter } from "@/lib/dates";
+import { stepsToOffer } from "@/lib/goals";
+import { progressOf } from "@/lib/parts";
 import type { Goal, GoalStep, Task } from "@/lib/types";
-import { tr, trn } from "@/lib/i18n";
+import { num, tr, trn } from "@/lib/i18n";
 import { ArrowRightIcon, GoalIcon, PlusIcon, SparkIcon, TrashIcon, XIcon } from "./icons";
 import { CARD } from "./table/TaskRow";
 import { FoldRow, NewTaskRow, TaskTable } from "./table/TaskTable";
@@ -41,6 +43,7 @@ export function DayView({
   tools,
   welcome,
   suggested,
+  rested,
   onAddStep,
   onDismissStep,
 }: {
@@ -61,6 +64,8 @@ export function DayView({
   welcome: Welcome;
   /** The steps the AI suggests for goals this week, still on offer. */
   suggested: GoalStep[];
+  /** The goals whose step for today was already added or waved away. */
+  rested: ReadonlySet<string>;
   onAddStep: (step: GoalStep) => void;
   onDismissStep: (step: GoalStep) => void;
 }) {
@@ -71,8 +76,9 @@ export function DayView({
   const past = selected < todayKey;
   const isToday = selected === todayKey;
 
-  // Today offers every step still suggested this week (ones meant for days gone by too); a day ahead, its own.
-  const offered = isToday ? suggested : suggested.filter((s) => s.day === selected);
+  // One step for a goal: today its nearest one (a goal whose step was taken or waved away today rests until tomorrow);
+  // a day ahead, its own.
+  const offered = stepsToOffer(suggested, selected, todayKey, rested);
 
   // A day with nothing on it (and nothing left over from earlier days): the way to add stands in the middle of the page.
   if (!welcome && !all.length && !(isToday && carried.length) && !offered.length && state.composer?.date !== selected)
@@ -200,7 +206,7 @@ function Carried({ tasks, todayKey, actions, onMoveAll }: { tasks: Task[]; today
           <ul className="mt-1 flex flex-col gap-1.5">
             {tasks.slice(0, limit).map((t) => (
               <li key={t.id} data-flip={t.id} className={`flex items-center gap-3 py-1.5 pr-1.5 pl-3 ${CARD}`}>
-                <Checkbox size={18} checked={t.done} onToggle={() => actions.toggle(t)} label={tr("Mark “{title}” as done", { title: t.title })} />
+                <Checkbox size={18} checked={t.done} progress={progressOf(t)} onToggle={() => actions.toggle(t)} label={tr("Mark “{title}” as done", { title: t.title })} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body text-ink">{t.title}</span>
                   <span className="block text-caption text-ink-3">{when(t.date)}</span>
@@ -221,7 +227,7 @@ function Carried({ tasks, todayKey, actions, onMoveAll }: { tasks: Task[]; today
               onClick={() => setLimit((l) => l + MORE)}
               className="tap relative mt-2.5 ml-3 text-caption font-medium text-ink-2 underline decoration-ink-4 underline-offset-[3px] hover:text-ink hover:decoration-current"
             >
-              {tr("Show {n} more", { n: Math.min(MORE, n - limit) })}
+              {tr("Show {n} more", { n: num(Math.min(MORE, n - limit)) })}
             </button>
           )}
         </div>
@@ -263,7 +269,7 @@ function FromGoals({
     } catch {}
   };
   const when = (s: GoalStep) => {
-    const length = tr("{n} min", { n: s.minutes });
+    const length = tr("{n} min", { n: num(s.minutes) });
     // A step meant for a day gone by is for today now.
     return s.day <= todayKey ? length : `${relativeDay(s.day, todayKey) ?? dayName(parseYmd(s.day))} · ${length}`;
   };
@@ -312,7 +318,7 @@ function FromGoals({
           </ul>
           <p className="mt-2 flex items-center gap-1.5 pl-3 text-caption text-ink-3">
             <SparkIcon size={12} className="flex-none" />
-            {tr("Suggested for goals with “Plan with AI” on. Add what fits your day.")}
+            {tr("One step a day for each goal with “Plan with AI” on. Add what fits.")}
           </p>
         </div>
       </Accordion>

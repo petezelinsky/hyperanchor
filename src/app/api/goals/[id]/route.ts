@@ -41,7 +41,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   return NextResponse.json({ goal });
 }
 
-/** Deletes a goal and what the AI suggested for it. Its tasks stay in the list, no longer tied to it. */
+/** Deletes a goal and what the AI suggested for it (steps, obstacles). Its tasks stay in the list, no longer tied to it. */
 export async function DELETE(_req: NextRequest, { params }: Ctx) {
   const userId = await currentUserId();
   if (!userId) return unauthorized();
@@ -53,6 +53,7 @@ export async function DELETE(_req: NextRequest, { params }: Ctx) {
     if (!rows.length) return false;
     await tx`update tasks set goal_id = null where user_id = ${userId} and goal_id = ${id}`;
     await tx`delete from goal_steps where user_id = ${userId} and goal_id = ${id}`;
+    await tx`delete from goal_obstacles where user_id = ${userId} and goal_id = ${id}`;
     return true;
   });
   if (!gone) return notFound();

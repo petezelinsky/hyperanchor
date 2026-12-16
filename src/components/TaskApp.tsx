@@ -4,9 +4,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { addDays, dayDiff, dayName, formatDayMonth, formatLong, formatMedium, formatShort, midSentence, monthGrid, MONTHS, parseYmd, relativeDay, setWeekStart, shortRange, startOfWeek, type WeekStart, yearAfter, ymd } from "@/lib/dates";
 import { periodBounds, type Period } from "@/lib/stats";
 import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib/tasks";
-import type { AppUser, Goal, GoalStep, SizeBy, Task, TaskDraft, Usage } from "@/lib/types";
+import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, SplitPart, Task, TaskDraft, Usage } from "@/lib/types";
+import { offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/parts";
 import { minutesToSize } from "@/lib/sizes";
-import { initLang, m, tr, trn } from "@/lib/i18n";
+import { initLang, m, num, tr, trn } from "@/lib/i18n";
+import { AgentSheet } from "./agent/AgentSheet";
+import { AgentBarActions, AgentView } from "./agent/AgentView";
+import { asksYou, useAgent } from "./agent/useAgent";
+import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
 import { AiConsentProvider, useAiGate } from "./AiConsent";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
@@ -14,13 +19,14 @@ import { DayView, type Focus, type Welcome } from "./DayView";
 import { DragProvider, type DropTarget } from "./drag";
 import { FocusPanel } from "./FocusPanel";
 import { useLang } from "./lang";
-import { GoalsView } from "./goals/GoalsView";
-import { RoadmapView, type RoadmapHandle, type RoadmapScale, type RoadmapSpan } from "./roadmap/RoadmapView";
+import { GoalsView, type GoalsHandle } from "./goals/GoalsView";
+import { RoadmapView, type MapStep, type RoadmapHandle, type RoadmapScale, type RoadmapSpan } from "./roadmap/RoadmapView";
+import { useObstacles } from "./roadmap/useObstacles";
 import { useGoals } from "./goals/useGoals";
-import { FocusIcon } from "./icons";
+import { FocusIcon, PlusIcon } from "./icons";
 import { MonthView } from "./MonthView";
 import { appearOnRender, cancelLeaving, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
-import { readSizeGuesses, readSort, readWeekStart, saveSort, saveWeekStart } from "./prefs";
+import { readObstacles, readRested, readSizeGuesses, readSort, readWeekStart, saveRested, saveSort, saveWeekStart } from "./prefs";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsSheet, type SettingsTab } from "./SettingsSheet";
 import { useSizeGuesses } from "./sizing";
@@ -38,9 +44,16 @@ const SAVE_DELAY = 600; // ms of typing inactivity before a PATCH
 /** Each composer gets its own number: a new one starts afresh (a counter, so two in the same millisecond still differ). */
 let composerNonce = 0;
 
-/** A new task as it is written: its words, and its size (the person's pick, or Claude's guess for these words). */
-type Draft = { title: string; description: string; size: number | null; sizeBy: SizeBy | null };
-const EMPTY_DRAFT: Draft = { title: "", description: "", size: null, sizeBy: null };
+/**
+ * A new task as it is written: its words, its size (the person's pick, or Claude's guess for these words), and the parts
+ * Claude offers for these words, which it keeps if it is big.
+ */
+type Draft = { title: string; description: string; size: number | null; sizeBy: SizeBy | null; split: SplitPart[] | null };
+const EMPTY_DRAFT: Draft = { title: "", description: "", size: null, sizeBy: null, split: null };
+/** No obstacles on the Roadmap (looks turned off): one list, so the map isn't built again on every render. */
+const NO_OBSTACLES: Obstacle[] = [];
+/** No goal rests yet today (see `rested`). */
+const NO_GOALS: ReadonlySet<string> = new Set();
 type Toast = { id: number; message: string; action?: { label: string; run: () => void } };
 
 /** Today's local date key; refreshes periodically and when the tab regains focus (e.g. after midnight). */
@@ -58,6 +71,32 @@ function useTodayKey() {
   return key;
 }
 
+/** Whether a media query matches, kept up to date as the window changes. */
+function useMedia(query: string) {
+  const [on, setOn] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const update = () => setOn(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, [query]);
+  return on;
+}
+
+/** Whether an element is at least `px` wide, kept up to date as it changes (measured before it is first seen). */
+function useWide(el: HTMLElement | null, px: number) {
+  const [on, setOn] = useState(false);
+  useLayoutEffect(() => {
+    if (!el) return;
+    setOn(el.getBoundingClientRect().width >= px);
+    const ro = new ResizeObserver(([e]) => setOn(e.contentRect.width >= px));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el, px]);
+  return on;
+}
+
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
 
@@ -66,15 +105,18 @@ const monthOf = (key: string) => {
   return { y: d.getFullYear(), m: d.getMonth() };
 };
 
-const VIEW_NAMES: View[] = ["day", "week", "month", "goals", "roadmap", "analytics"];
+const VIEW_NAMES: View[] = ["day", "week", "month", "goals", "roadmap", "analytics", "agent"];
 
-/** The view and the date in the address (?view=week&date=2026-11-12). A plain address is Day, today. */
-function fromAddress(): { view: View; date: string | null } {
+/**
+ * The view and the date in the address (?view=week&date=2026-11-12). A plain address is Day, today; so is the Agent
+ * page's where the server has no AI (`agent` false).
+ */
+function fromAddress(agent: boolean): { view: View; date: string | null } {
   const q = new URLSearchParams(window.location.search);
   const view = q.get("view") as View | null;
   const date = q.get("date");
   return {
-    view: view && VIEW_NAMES.includes(view) ? view : "day",
+    view: view && VIEW_NAMES.includes(view) && (agent || view !== "agent") ? view : "day",
     date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) && ymd(parseYmd(date)) === date ? date : null,
   };
 }
@@ -90,6 +132,11 @@ type Undo = { run: () => boolean; done: string };
 
 /** Wide enough for the sidebar to sit beside the work by default. */
 const WIDE = "(min-width: 1024px)";
+/**
+ * How wide the work area must be for the AI summary's sidebar (380px) to stand beside Analytics, the page keeping room
+ * for its two columns; narrower, the sidebar lies over the page's right side.
+ */
+const DOCK_BESIDE = 1100;
 
 /** The arrows' names and the way back, for each of Analytics' periods. */
 const PERIOD_WORDS = {
@@ -111,22 +158,27 @@ export function TaskApp(props: { user: AppUser; account: string; voice: boolean;
   );
 }
 
-function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
+function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
   // Everything below is drawn again when the language changes.
   const lang = useLang();
+  // Who is signed in; the name changes in Settings → Account.
+  const [user, setUser] = useState(signedIn);
   const todayKey = useTodayKey();
-  const [address] = useState(fromAddress);
+  const [address] = useState(() => fromAddress(voice));
   const [view, setView] = useState<View>(address.view);
   const [selected, setSelected] = useState(address.date ?? todayKey);
   const [cal, setCal] = useState(() => monthOf(address.date ?? todayKey));
   const [mini, setMini] = useState(() => monthOf(address.date ?? todayKey));
   const [stats, setStats] = useState<{ period: Period; offset: number }>({ period: "week", offset: 0 });
   // The Roadmap: how much time to a screen, and what it shows now (it says so itself; the bar shows it and its arrows).
-  const [roadmap, setRoadmap] = useState<{ scale: RoadmapScale; span: RoadmapSpan | null }>({ scale: "year", span: null });
+  const [roadmap, setRoadmap] = useState<{ scale: RoadmapScale | null; span: RoadmapSpan | null }>({ scale: "year", span: null });
   const roadmapRef = useRef<RoadmapHandle>(null);
+  const goalsRef = useRef<GoalsHandle>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [composer, setComposer] = useState<Composer | null>(null);
+  // The task whose line for a new part is open (its menu's "Split into parts", or "Add a part").
+  const [writingPart, setWritingPart] = useState<string | null>(null);
   // The order of tasks is a setting, remembered on this device.
   const [sort, setSortState] = useState<Sort>(readSort);
   const setSort = useCallback((s: Sort) => {
@@ -188,21 +240,66 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
       return isWide ? { ...p, wide: shown } : { ...p, narrow: shown };
     });
   }, []);
+  // The AI summary of Analytics: a sidebar on the right on a computer (beside the page on a wide window, over its right
+  // side on a narrower one), a sheet on a phone. A computer remembers whether it was left open; a phone opens it when
+  // asked. `summarySlot` is the place in the sidebar the summary is drawn into; `summaryMark`, whether the period on
+  // screen has one written or being written (the button's name says which; its spark breathes while Claude writes).
+  const onPhone = useMedia("(max-width: 767px)");
+  const [workArea, setWorkArea] = useState<HTMLElement | null>(null);
+  const dockBeside = useWide(workArea, DOCK_BESIDE);
+  const besideNow = useRef(dockBeside);
+  besideNow.current = dockBeside;
+  const [summaryOpen, setSummaryOpen] = useState(() => {
+    try {
+      return !window.matchMedia("(max-width: 767px)").matches && localStorage.getItem("hyperanchor:summary") === "open";
+    } catch {
+      return false;
+    }
+  });
+  const summaryNow = useRef(summaryOpen);
+  summaryNow.current = summaryOpen;
+  const [summarySlot, setSummarySlot] = useState<HTMLElement | null>(null);
+  const [summaryMark, setSummaryMark] = useState<SummaryMark>("none");
+  const toggleSummary = useCallback((next?: boolean) => {
+    const open = next ?? !summaryNow.current;
+    const inside = !!document.getElementById("ai-summary-panel")?.contains(document.activeElement);
+    setSummaryOpen(open);
+    if (!window.matchMedia("(max-width: 767px)").matches)
+      try {
+        localStorage.setItem("hyperanchor:summary", open ? "open" : "closed");
+      } catch {}
+    // Opened: reading starts in the sidebar. Closed from inside it: back to the button that opens it again.
+    requestAnimationFrame(() => {
+      if (open) document.getElementById("ai-summary-panel")?.focus({ preventScroll: true });
+      // (The bar is drawn twice, for computers and for phones: the button that can be seen.)
+      else if (inside) Array.from(document.querySelectorAll<HTMLElement>("[data-summary-toggle]")).find((b) => b.offsetParent)?.focus({ preventScroll: true });
+    });
+  }, []);
+  const closeSummary = useCallback(() => toggleSummary(false), [toggleSummary]);
+  // A window narrowed to a phone's width doesn't open the summary's sheet by itself: it opens when asked.
+  useEffect(() => {
+    if (onPhone) setSummaryOpen(false);
+  }, [onPhone]);
+  const dock = useMemo<Dock>(() => ({ open: summaryOpen, slot: summarySlot, phone: onPhone, onClose: closeSummary, onMark: setSummaryMark }), [summaryOpen, summarySlot, onPhone, closeSummary]);
   // The account panel, opened from the sidebar's foot (computers) or the avatar in the bar (phones).
   const [accountMenu, setAccountMenu] = useState<HTMLElement | null>(null);
-  // What speaking tasks has cost, asked for each time the panel opens (the last answer stays while the next one loads).
+  // What the AI has used today: asked as the app opens, each time the panel opens and after speaking (the last answer
+  // stays while the next one loads). The voice screen opens knowing whether there's anything left to speak with.
   const [usage, setUsage] = useState<Usage | null>(null);
-  useEffect(() => {
-    if (!accountMenu || !voice) return;
-    let alive = true;
+  const usageAsked = useRef(0);
+  const askUsage = useCallback(() => {
+    const asked = ++usageAsked.current;
     fetch("/api/usage")
       .then((r) => (r.ok ? (r.json() as Promise<Usage>) : null))
-      .then((u) => alive && u && setUsage(u))
+      .then((u) => u && asked === usageAsked.current && setUsage(u))
       .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [accountMenu, voice]);
+  }, []);
+  useEffect(() => {
+    if (voice) askUsage();
+  }, [voice, askUsage]);
+  useEffect(() => {
+    if (accountMenu && voice) askUsage();
+  }, [accountMenu, voice, askUsage]);
   // The month to pick a day from, opened from the title in the bar.
   const [picking, setPicking] = useState<HTMLElement | null>(null);
   // The voice screen: say (or type) everything at once, and it comes back as tasks on their days.
@@ -241,8 +338,40 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
   // Goals, and the steps the AI suggests for them. Read once the app opens: tasks name their goal, and Today offers the
   // week's steps. (Planning needs the AI, allowed, like speaking tasks.)
   const goalStore = useGoals(account, notify, { ai, todayKey, weekStart, onLinked: linked, tasksMark: mark, stepsTaken, onGone: untie });
+  // The obstacles Claude sees on the way to the goals (the Roadmap shows them), where the server can and unless the
+  // person turned it off in Settings: read once there are goals to read them for (the Roadmap opens with them in
+  // place), and looked for again while the Roadmap is open, once the goals are saved.
+  const [obstaclesOn, setObstaclesOn] = useState(true);
+  useEffect(() => {
+    const read = () => setObstaclesOn(readObstacles());
+    read();
+    window.addEventListener("hyperanchor:obstacles", read);
+    return () => window.removeEventListener("hyperanchor:obstacles", read);
+  }, []);
+  const {
+    obstacles,
+    remove: takeOff,
+    restore: putBack,
+  } = useObstacles({
+    read: ai && obstaclesOn && goalStore.ready && goalStore.goals.some((g) => !g.reachedAt),
+    look: view === "roadmap" && goalStore.waiting === 0,
+    goals: goalStore.goals,
+    todayKey,
+    account,
+  });
   // A goal asked for by name (on a task): the Goals page brings its card to the front.
   const [goalFocus, setGoalFocus] = useState<string | null>(null);
+  // The agent (where the server has the AI): it lives with the app, so the first open of the day can start the morning
+  // from any page, and the sidebar shows it at work. Its settings open from its page's bar.
+  const agent = useAgent({ on: voice, account, todayKey, notify, onTask: (t) => merge([t]), onSpent: askUsage });
+  const [agentSheet, setAgentSheet] = useState<HTMLElement | null>(null);
+  // Its questions still waiting for the person, as their rows say (a task done or moved to another day since no longer
+  // asks; an answer kept for later waits for tokens, not for the person, until they start over).
+  const asks = (agent.page?.items ?? []).filter((i) => {
+    const t = tasks[i.taskId];
+    return asksYou(i, agent.page?.left ?? 0) && !agent.busy[i.taskId] && (!t || (!t.done && t.date === todayKey));
+  }).length;
+  const agentMark = voice ? { asks, working: agent.working } : undefined;
 
   // ── Undo ────────────────────────────────────────────────────────────────────
   // The last 20 actions can be taken back: ⌘Z / Ctrl Z takes back the latest, a toast's Undo its own.
@@ -267,6 +396,8 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
     if (view === "analytics") return analyticsRange(stats.period, stats.offset, todayKey);
     // The Roadmap: the way behind (a year of done work) and the way ahead (a year of what's planned).
     if (view === "roadmap") return roadmapRange(todayKey);
+    // The agent works on today.
+    if (view === "agent") return [todayKey, todayKey];
     // Goals count by this week's steps, whichever day was last looked at.
     if (view === "goals") {
       const ws = startOfWeek(parseYmd(todayKey));
@@ -482,13 +613,36 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
         );
         const prev = c.after ? open.find((t) => t.id === c.after) : undefined;
         const position = placeBetween(prev, prev ? open[open.indexOf(prev) + 1] : open[0]);
-        const { size, sizeBy } = draft.current;
-        id = create({ title, description: draft.current.description.trim(), date: c.date, done: false, position, size, sizeBy: size === null ? null : sizeBy });
+        const { size, sizeBy, split } = draft.current;
+        id = create({
+          title,
+          description: draft.current.description.trim(),
+          date: c.date,
+          done: false,
+          position,
+          size,
+          sizeBy: size === null ? null : sizeBy,
+          split: size !== null && size >= SPLIT_FROM ? split : null,
+        });
       }
       draft.current = { ...EMPTY_DRAFT };
       const next = title && keepOpen ? { date: c.date, nonce: ++composerNonce, after: id } : null;
       latest.current.composer = next;
       setComposer(next);
+    };
+    /**
+     * A task just finished stays where it is for a moment while its tick plays, then travels down to Done (about 600 ms
+     * from the click in all). In focus the next card takes a little longer to come; without motion it moves on at once.
+     */
+    const settle = (id: string) => {
+      setSettling((s) => [...s, id]);
+      setTimeout(
+        () => {
+          prepareFlip(id);
+          setSettling((s) => s.filter((x) => x !== id));
+        },
+        reducedMotion() ? motion().reduced : latest.current.focusOn ? 520 : motion().base,
+      );
     };
     return {
       select: (id) => setSelectedId(id),
@@ -516,6 +670,7 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
       toggle: (task) => {
         // Reopened: it travels back up to what's left at once.
         if (task.done) prepareFlip(task.id);
+        // A task in parts takes them along: ticked, its open parts are ticked with it; opened again, so are they (parts.ts).
         edit(task.id, { done: !task.done });
         remember(() => {
           const t = latest.current.tasks[task.id];
@@ -524,18 +679,52 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
           edit(task.id, { done: task.done });
           return true;
         }, task.done ? tr("“{title}” is done again", { title: task.title }) : tr("“{title}” is open again", { title: task.title }));
-        if (task.done) return;
-        setSettling((s) => [...s, task.id]);
-        // The tick plays, then the row travels down to Done (about 600 ms from the click in all). In focus the next card
-        // takes a little longer to come; without motion the task moves on almost at once.
-        setTimeout(
-          () => {
-            prepareFlip(task.id);
-            setSettling((s) => s.filter((id) => id !== task.id));
-          },
-          reducedMotion() ? motion().reduced : latest.current.focusOn ? 520 : motion().base,
-        );
+        if (!task.done) settle(task.id);
       },
+      parts: (task, next, undone, toast) => {
+        const was = { done: task.done, parts: task.parts ?? null, ...(task.split ? { split: task.split } : {}) };
+        const { done } = settleParts(was, { parts: next });
+        if (done === false && was.done) prepareFlip(task.id);
+        // Sent with the parts they were made from, so only this change goes in. Parts written by hand answer Claude's
+        // offer as well: it goes for good.
+        edit(task.id, { parts: next, partsBase: was.parts, ...(task.split && next?.length ? { split: null } : {}) });
+        // The last part done: the task ticks itself, then goes down to Done as a ticked task does.
+        if (done && !was.done) settle(task.id);
+        const u = remember(() => {
+          const t = latest.current.tasks[task.id];
+          if (!t || sameParts(t.parts, was.parts)) return false;
+          if (t.done !== was.done) prepareFlip(task.id);
+          edit(task.id, { ...was, partsBase: t.parts ?? null });
+          return true;
+        }, undone);
+        if (toast) notify(toast, { label: tr("Undo"), run: () => undoThis(u) });
+      },
+      split: (task) => {
+        const offer = offerOf(task);
+        if (!offer) return;
+        edit(task.id, { parts: partsFrom(offer), partsBase: null, split: null });
+        remember(() => {
+          const t = latest.current.tasks[task.id];
+          if (!t || !t.parts?.length || t.split) return false;
+          edit(task.id, { parts: null, partsBase: t.parts, split: offer });
+          return true;
+        }, tr("Split undone"));
+      },
+      keepWhole: (task) => {
+        const offer = offerOf(task);
+        if (!offer) return;
+        prepareFlip();
+        edit(task.id, { split: null });
+        const u = remember(() => {
+          const t = latest.current.tasks[task.id];
+          if (!t || t.split || t.parts?.length) return false;
+          prepareFlip();
+          edit(task.id, { split: offer });
+          return true;
+        }, tr("Split offer is back"));
+        notify(tr("Kept as one task"), { label: tr("Undo"), run: () => undoThis(u) });
+      },
+      writePart: setWritingPart,
       move: (task, date) => {
         const from = task.date;
         // To a day on screen the row travels to its new place; to one off screen it slides toward it and the day's dot
@@ -642,7 +831,7 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
   // The tab shows what's left today — a gentle cue when the window is in the background.
   const leftToday = byDate(todayKey).filter((t) => !t.done).length;
   useEffect(() => {
-    document.title = leftToday ? `${tr("{n} left today", { n: leftToday })} · Hyperanchor` : "Hyperanchor";
+    document.title = leftToday ? `${tr("{n} left today", { n: num(leftToday) })} · Hyperanchor` : "Hyperanchor";
   }, [leftToday, lang]);
 
   const moveAllToToday = (list: Task[]) => {
@@ -685,6 +874,19 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
     return placeBetween(undefined, first);
   }, []);
   const { take, giveBack, dismiss, offer } = goalStore;
+  // Tasks offers one step a day for each goal: a goal whose step was added or waved away today rests until tomorrow.
+  const [rested, setRested] = useState<ReadonlySet<string>>(NO_GOALS);
+  useEffect(() => setRested(readRested(todayKey)), [todayKey, account]);
+  const rest = useCallback((goalId: string, on: boolean) => {
+    setRested((prev) => {
+      if (prev.has(goalId) === on) return prev;
+      const next = new Set(prev);
+      if (on) next.add(goalId);
+      else next.delete(goalId);
+      saveRested(latest.current.todayKey, next);
+      return next;
+    });
+  }, []);
   /** A step the AI suggested for a goal becomes a task on its day (today, if that day has passed). Undo takes it back. */
   const addStep = useCallback(
     (step: GoalStep) => {
@@ -696,31 +898,35 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
         step.id,
       );
       take(step);
+      rest(step.goalId, true);
       pulseDayOnRender(date);
       const u = remember(() => {
         if (!latest.current.tasks[id]) return false;
         prepareFlip();
         takeBack(id);
         giveBack(step);
+        rest(step.goalId, false);
         return true;
       }, tr("Step taken back"));
       notify(date === today ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) }), { label: tr("Undo"), run: () => undoThis(u) });
     },
-    [create, takeBack, take, giveBack, atTop, remember, undoThis, notify, dayLabel],
+    [create, takeBack, take, giveBack, rest, atTop, remember, undoThis, notify, dayLabel],
   );
   /** A suggested step waved away. */
   const dismissStep = useCallback(
     (step: GoalStep) => {
       prepareFlip();
       dismiss(step);
+      rest(step.goalId, true);
       const u = remember(() => {
         prepareFlip();
         offer(step);
+        rest(step.goalId, false);
         return true;
       }, tr("Step brought back"));
       notify(tr("Step dismissed"), { label: tr("Undo"), run: () => undoThis(u) });
     },
-    [dismiss, offer, remember, undoThis, notify],
+    [dismiss, offer, rest, remember, undoThis, notify],
   );
   /** A step of the person's own, written on a goal's sheet: a task for today, tied to the goal. */
   const newStep = useCallback(
@@ -730,6 +936,56 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
       remember(() => !!latest.current.tasks[id] && (remove(id), true), trn(1, "Task removed", "{n} tasks removed"));
     },
     [create, remove, atTop, remember],
+  );
+  /** Steps put into Tasks from the Roadmap (the way round an obstacle, or Claude's for where a goal's plan runs out):
+   *  each a task on its day (today, if that day has passed), tied to its goal. One Undo takes them all back. */
+  const addFromMap = useCallback(
+    (steps: MapStep[]) => {
+      const today = latest.current.todayKey;
+      // The tasks known here refresh only on the next render, so each day's top is worked out once and that day's
+      // steps stack under it, in the order given (in the room left above the first task).
+      const last = new Map<string, number>();
+      const added = steps.map((s) => {
+        const date = s.date < today ? today : s.date;
+        const above = last.get(date);
+        const position = above === undefined ? atTop(date) : above + 1;
+        last.set(date, position);
+        const size = s.minutes ? { size: minutesToSize(s.minutes), sizeBy: "ai" as const } : {};
+        return { date, id: create({ title: s.title, description: "", date, done: false, position, goalId: s.goalId, ...size }) };
+      });
+      const n = added.length;
+      if (!n) return;
+      const u = remember(() => {
+        const left = added.filter((a) => latest.current.tasks[a.id]);
+        for (const a of left) remove(a.id);
+        return left.length > 0;
+      }, trn(n, "Task removed", "{n} tasks removed"));
+      const date = added[0].date;
+      const said = n > 1 ? trn(n, "Added {n} task", "Added {n} tasks") : date === today ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) });
+      notify(said, { label: tr("Undo"), run: () => undoThis(u) });
+    },
+    [create, remove, atTop, remember, notify, undoThis, dayLabel],
+  );
+  /** The next step ticked off on the Roadmap's chip, with a way back. */
+  const tickFromMap = useCallback(
+    (task: Task) => {
+      actions.toggle(task);
+      // Toggling remembered how to take it back: the toast's Undo is that one.
+      const u = undos.current.at(-1);
+      notify(tr("“{title}” is done", { title: task.title }), u && { label: tr("Undo"), run: () => undoThis(u) });
+    },
+    [actions, notify, undoThis],
+  );
+  /** An obstacle that isn't the person's, taken off the Roadmap. Undo puts it back. */
+  const removeObstacle = useCallback(
+    (o: Obstacle) => {
+      void takeOff(o).then((ok) => {
+        if (!ok) notify(tr("Couldn’t remove it just now. Try again in a moment."));
+      });
+      const u = remember(() => (void putBack(o), true), tr("Obstacle put back"));
+      notify(tr("Obstacle removed"), { label: tr("Undo"), run: () => undoThis(u) });
+    },
+    [takeOff, putBack, remember, undoThis, notify],
   );
   // What Today offers from the goals: the steps suggested for the open ones that have AI planning on.
   const suggested = useMemo(() => {
@@ -749,6 +1005,17 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
   // Offered only where the server can do the sorting (it has an Anthropic key); until the AI is allowed, it asks first.
   const speakNow = useCallback(() => (ai ? openVoice() : aiGate.ask(openVoice)), [ai, aiGate, openVoice]);
   const speak = voice ? speakNow : undefined;
+  const closeVoice = useCallback(() => {
+    setSpeaking(false);
+    askUsage();
+  }, [askUsage]);
+  // Today's AI tokens are used up: the voice screen gives way to a task written by hand (as N would open it).
+  const writeInstead = useCallback(() => {
+    closeVoice();
+    const l = latest.current;
+    if (l.view !== "day" && l.view !== "week") setView("day");
+    actions.openComposer(l.selected);
+  }, [closeVoice, actions]);
   // What the spoken language is guessed from: the latest task titles (gathered only while someone needs them).
   const wantsSample = speaking || !!sheet;
   const sample = useMemo(
@@ -912,7 +1179,7 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
       if (l.view === "day" || l.view === "week") selectDate(ymd(addDays(parseYmd(l.selected), dir * (l.view === "day" ? 1 : 7))));
       else if (l.view === "month") setCal(({ y, m }) => monthOf(ymd(new Date(y, m + dir, 1))));
       else if (l.view === "roadmap") roadmapRef.current?.shift(dir < 0 ? -1 : 1);
-      else setStats((s) => ({ ...s, offset: Math.min(0, s.offset + dir) }));
+      else if (l.view === "analytics") setStats((s) => ({ ...s, offset: Math.min(0, s.offset + dir) }));
     };
     const onKey = (e: KeyboardEvent) => {
       // ⌘K / Ctrl K searches from anywhere, even mid-typing.
@@ -931,6 +1198,16 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
       if (document.querySelector("[data-floating]")) return; // a menu or popover handles its own keys
       const l = latest.current;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      // A task's own controls answer Space and Enter themselves (a part's box ticks that part, not the picked task), and
+      // so does a button reached from the keyboard (Tab to Focus mode's timer: Space opens its menu rather than finishing
+      // the task). One just clicked keeps the focus but not the keys (a key makes it :focus-visible too; the pointer is
+      // still on it).
+      if (
+        (k === " " || k === "Enter") &&
+        e.target instanceof Element &&
+        e.target.closest("[data-task-row] button, :is(button, a[href], [role='button']):focus-visible:not(:hover)")
+      )
+        return;
       const views: Record<string, View> = { d: "day", w: "week", m: "month", g: "goals", r: "roadmap", a: "analytics" };
       // Goals has keys of its own (the arrows go through the cards, Enter opens one): only the app-wide ones act there.
       if (l.view === "goals" && !views[k] && k !== "/" && k !== "[" && k !== "?" && k !== ",") return;
@@ -984,10 +1261,16 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
       else if (table && sel && (k === "Backspace" || k === "Delete")) actions.remove(sel);
       else if (k === "/") setSearching(true);
       else if (k === "[") toggleSidebar();
+      else if (k === "]" && l.view === "analytics" && voice) toggleSummary();
       else if (k === "?") setSheet("shortcuts");
       else if (k === ",") setSheet("general");
-      else if (k === "Escape") setSelectedId(null);
-      else return;
+      else if (k === "Escape") {
+        // The summary lying over the page (a narrower window) goes with Esc, as anything over the page does.
+        if (l.view === "analytics" && summaryNow.current && !besideNow.current) toggleSummary(false);
+        // So does the Roadmap's open goal or week, wherever the keyboard is (a dialog or menu over it went first).
+        if (l.view === "roadmap") roadmapRef.current?.close();
+        setSelectedId(null);
+      } else return;
       e.preventDefault();
     };
     window.addEventListener("pointerdown", onDown);
@@ -996,7 +1279,7 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [actions, selectDate, showView, setFocus, nudge, undoLast, speak, toggleSidebar]);
+  }, [actions, selectDate, showView, setFocus, nudge, undoLast, speak, toggleSidebar, toggleSummary, voice]);
 
   // The address follows the view and the date. A new view is a step in history, so Back returns to the last one; a new
   // date only replaces the address. A reload or a bookmark comes back to the same place.
@@ -1008,12 +1291,12 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
     if (isPlanner(view) && date !== todayKey) q.set("date", date);
     const search = q.toString() ? `?${q}` : "";
     if (search === window.location.search) return;
-    if (fromAddress().view !== view) window.history.pushState(null, "", search || window.location.pathname);
+    if (fromAddress(voice).view !== view) window.history.pushState(null, "", search || window.location.pathname);
     else window.history.replaceState(null, "", search || window.location.pathname);
-  }, [view, selected, cal, todayKey]);
+  }, [view, selected, cal, todayKey, voice]);
   useEffect(() => {
     const back = () => {
-      const { view: v, date } = fromAddress();
+      const { view: v, date } = fromAddress(voice);
       const key = date ?? latest.current.todayKey;
       if (v !== "day" && latest.current.focusOn) setFocus(false);
       setSelected(key);
@@ -1024,7 +1307,7 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
     };
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
-  }, [setFocus]);
+  }, [setFocus, voice]);
 
   // A new view starts at the top (the sheet scrolls on desktop, the page on phones).
   useEffect(() => {
@@ -1039,7 +1322,7 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
 
   // ── Layout ──────────────────────────────────────────────────────────────────
   const sync = { saving: saving || goalStore.saving, waiting: waiting + goalStore.waiting, trouble: trouble ?? goalStore.trouble };
-  const tableState = { todayKey, goals: goalStore.goals, selectedId, editing, composer, sort, sizing };
+  const tableState = { todayKey, goals: goalStore.goals, selectedId, editing, composer, sort, sizing, writingPart };
   const dayTasks = byDate(selected);
   const openAccount = (button: HTMLElement) => setAccountMenu((a) => (a ? null : button));
   const goToday = () => {
@@ -1110,6 +1393,9 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
   } else if (view === "goals") {
     const open = goalStore.goals.filter((g) => !g.reachedAt).length;
     head = { title: tr("Goals"), soft: open ? trn(open, "{n} active", "{n} active") : undefined };
+  } else if (view === "agent") {
+    // The agent's page is today's.
+    head = { title: tr("Agent"), soft: formatLong(now), softShort: formatMedium(now) };
   } else if (view === "roadmap") {
     head = { title: tr("Roadmap"), soft: roadmap.span?.label };
     nav = {
@@ -1117,7 +1403,8 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
       next: tr("Later"),
       onPrev: () => roadmapRef.current?.shift(-1),
       onNext: () => roadmapRef.current?.shift(1),
-      back: roadmap.span && !roadmap.span.today ? { label: tr("Back to today"), onClick: () => roadmapRef.current?.today() } : undefined,
+      prevDisabled: !!roadmap.span?.start,
+      nextDisabled: !!roadmap.span?.end,
     };
   } else {
     const b = periodBounds(stats.period, stats.offset, todayKey);
@@ -1156,9 +1443,10 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
         ]}
       />
     ) : view === "roadmap" ? (
+      // On a phone only: on a computer the zoom stands at the foot of the map.
       <SegmentedControl
         label={tr("Zoom")}
-        className="max-md:w-full max-md:max-w-[264px] max-md:[&>button]:px-1"
+        className="max-md:w-full max-md:max-w-[264px] max-md:[&>button]:px-1 md:hidden"
         value={roadmap.scale}
         // The scale already picked takes the map back to where that scale starts.
         onChange={(scale) => (scale === roadmap.scale ? roadmapRef.current?.zoom(scale) : setRoadmap((r) => ({ ...r, scale })))}
@@ -1181,7 +1469,8 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
         ]}
       />
     ) : undefined;
-  // What the page offers, on the right: how much of the day is done, and Focus (its word only where the bar has room).
+  // What the page offers, on the right: how much of the day is done, and Focus; on Goals, New goal (their words only
+  // where the bar has room).
   const barMeter = view === "day" && dayTasks.length > 0 ? <DayCount done={dayTasks.filter((t) => t.done).length} total={dayTasks.length} /> : undefined;
   const barActions = isPlanner(view) ? (
     <Button
@@ -1194,6 +1483,25 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
       <FocusIcon size={15} />
       <span className="@max-[700px]/appbar:hidden">{tr("Focus")}</span>
     </Button>
+  ) : view === "goals" && goalStore.ready ? (
+    <Button
+      onClick={() => goalsRef.current?.newGoal()}
+      aria-label={tr("New goal")}
+      data-tip={`${tr("New goal")} (N)`}
+      className="@max-[700px]/appbar:w-8 @max-[700px]/appbar:px-0 @min-[700px]/appbar:pr-3 @min-[700px]/appbar:pl-2.5"
+    >
+      <PlusIcon size={15} />
+      <span className="@max-[700px]/appbar:hidden">{tr("New goal")}</span>
+    </Button>
+  ) : view === "roadmap" ? (
+    <Button onClick={() => roadmapRef.current?.today()} data-tip={`${tr("Today")} (T)`}>
+      {tr("Today")}
+    </Button>
+  ) : view === "analytics" && voice && (!summaryOpen || onPhone) ? (
+    // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
+    <SummaryToggle open={summaryOpen} mark={summaryMark} onOpen={() => toggleSummary(true)} />
+  ) : view === "agent" && voice ? (
+    <AgentBarActions agent={agent} onSettings={setAgentSheet} />
   ) : undefined;
   const phone = typeof window !== "undefined" && !window.matchMedia("(min-width: 768px)").matches;
   const monthPicker = (large: boolean) => (
@@ -1222,138 +1530,153 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
             user={user}
             sync={sync}
             view={view}
+            agent={agentMark}
             onPage={goPage}
             onHide={toggleSidebar}
             onAccount={openAccount}
             accountOpen={!!accountMenu}
           />
         )}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <AppBar
-            user={user}
-            sync={sync}
-            head={head}
-            nav={nav}
-            center={center}
-            meter={barMeter}
-            actions={barActions}
-            sidebar={sidebar}
-            onShowSidebar={toggleSidebar}
-            onAccount={openAccount}
-            accountOpen={!!accountMenu}
-          />
-          {/* Computers: the work area scrolls inside. Phones: the page scrolls. */}
-          <main ref={scroller} className="min-h-0 flex-1 overflow-x-clip pb-[calc(env(safe-area-inset-bottom)+24px)] md:scroll-pt-4 md:overflow-y-auto md:pb-0">
-            {view === "day" && (
-              <DayView
-                selected={selected}
-                section={sections[0] ?? { date: selected, tasks: [] }}
-                state={tableState}
-                actions={actions}
-                completedOpen={completedOpen}
-                onCompletedOpen={(open) => {
-                  setCompletedOpen(open);
-                  try {
-                    localStorage.setItem("hyperanchor:completed", open ? "shown" : "hidden");
-                  } catch {}
-                }}
-                byDate={byDate}
-                onMoveToToday={moveAllToToday}
-                carried={carried}
-                onSpeak={speak}
-                tools={<SortButton sort={sort} onSort={setSort} />}
-                welcome={welcome}
-                suggested={suggested}
-                onAddStep={addStep}
-                onDismissStep={dismissStep}
-              />
-            )}
-            {view === "goals" && (
-              <GoalsView
-                goals={goalStore.goals}
-                steps={suggested}
-                tasks={tasks}
-                todayKey={todayKey}
-                ready={goalStore.ready}
-                loadError={goalStore.loadError}
-                planning={goalStore.planning}
-                ai={voice}
-                focus={goalFocus}
-                onFocused={() => setGoalFocus(null)}
-                scroller={scroller}
-                onCreate={goalStore.create}
-                onUpdate={goalStore.update}
-                onRemove={goalStore.remove}
-                onAddStep={addStep}
-                onNewStep={newStep}
-                onOpenTasks={() => {
-                  goToday();
-                  showView("day");
-                }}
-                onReload={goalStore.reload}
-              />
-            )}
-            {view === "week" && <WeekView selected={selected} sections={sections} state={tableState} actions={actions} />}
-            {view === "month" && (
-              <MonthView
-                year={cal.y}
-                month={cal.m}
-                selected={selected}
-                todayKey={todayKey}
-                byDate={byDate}
-                onShift={(n) => setCal(({ y, m }) => monthOf(ymd(new Date(y, m + n, 1))))}
-                onSelectDate={selectDate}
-                onOpenDay={openDay}
-                onToggle={actions.toggle}
-                onCreate={(date, title) => {
-                  // At the top of the day, as everywhere a task is written above its list.
-                  const first = sortTasks(
-                    byDate(date).filter((t) => !t.done),
-                    DEFAULT_SORT,
-                  )[0];
-                  create({ title, description: "", date, done: false, position: placeBetween(undefined, first) });
-                }}
-              />
-            )}
-            {view === "roadmap" && (
-              <RoadmapView
-                ref={roadmapRef}
-                tasks={tasks}
-                goals={goalStore.goals}
-                steps={suggested}
-                todayKey={todayKey}
-                ready={covers(...roadmapRange(todayKey)) && goalStore.ready}
-                scale={roadmap.scale}
-                onScale={(scale) => setRoadmap((r) => (r.scale === scale ? r : { ...r, scale }))}
-                onSpan={(span) => setRoadmap((r) => (r.span?.label === span.label && r.span.today === span.today ? r : { ...r, span }))}
-                onOpenDay={openDay}
-                onOpenGoal={(id) => {
-                  setGoalFocus(id);
-                  showView("goals");
-                }}
-                onToggle={actions.toggle}
-                onGoals={() => showView("goals")}
-              />
-            )}
-            {view === "analytics" && (
-              <AnalyticsView
-                period={stats.period}
-                offset={stats.offset}
-                todayKey={todayKey}
-                firstDay={firstDay}
-                ready={covers(...analyticsRange(stats.period, stats.offset, todayKey))}
-                ai={voice}
-                account={account}
-                byDate={byDate}
-                onOffset={(offset) => setStats((s) => ({ ...s, offset: Math.min(0, offset) }))}
-                onDrill={(period, offset) => setStats({ period, offset })}
-                onOpenDay={openDay}
-                onToggle={actions.toggle}
-                onMove={actions.move}
-                onPlan={() => showView(stats.period === "day" ? "day" : stats.period === "week" ? "week" : "month")}
-              />
-            )}
-          </main>
+        {/* The work area and, on Analytics, the AI summary beside it: the lens of the summary rolls over the two. */}
+        <div ref={setWorkArea} data-lens="" className="min-w-0 bg-surface md:flex md:flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <AppBar
+              user={user}
+              sync={sync}
+              head={head}
+              nav={nav}
+              center={center}
+              meter={barMeter}
+              actions={barActions}
+              sidebar={sidebar}
+              onShowSidebar={toggleSidebar}
+              onAccount={openAccount}
+              accountOpen={!!accountMenu}
+            />
+            {/* Computers: the work area scrolls inside. Phones: the page scrolls. */}
+            <main ref={scroller} className="min-h-0 flex-1 overflow-x-clip pb-[calc(env(safe-area-inset-bottom)+24px)] md:scroll-pt-4 md:overflow-y-auto md:pb-0">
+              {view === "day" && (
+                <DayView
+                  selected={selected}
+                  section={sections[0] ?? { date: selected, tasks: [] }}
+                  state={tableState}
+                  actions={actions}
+                  completedOpen={completedOpen}
+                  onCompletedOpen={(open) => {
+                    setCompletedOpen(open);
+                    try {
+                      localStorage.setItem("hyperanchor:completed", open ? "shown" : "hidden");
+                    } catch {}
+                  }}
+                  byDate={byDate}
+                  onMoveToToday={moveAllToToday}
+                  carried={carried}
+                  onSpeak={speak}
+                  tools={<SortButton sort={sort} onSort={setSort} />}
+                  welcome={welcome}
+                  suggested={suggested}
+                  rested={rested}
+                  onAddStep={addStep}
+                  onDismissStep={dismissStep}
+                />
+              )}
+              {view === "goals" && (
+                <GoalsView
+                  ref={goalsRef}
+                  goals={goalStore.goals}
+                  steps={suggested}
+                  tasks={tasks}
+                  todayKey={todayKey}
+                  ready={goalStore.ready}
+                  loadError={goalStore.loadError}
+                  planning={goalStore.planning}
+                  ai={voice}
+                  focus={goalFocus}
+                  onFocused={() => setGoalFocus(null)}
+                  scroller={scroller}
+                  onCreate={goalStore.create}
+                  onUpdate={goalStore.update}
+                  onRemove={goalStore.remove}
+                  onAddStep={addStep}
+                  onNewStep={newStep}
+                  onOpenTasks={() => {
+                    goToday();
+                    showView("day");
+                  }}
+                  onReload={goalStore.reload}
+                />
+              )}
+              {view === "week" && <WeekView selected={selected} sections={sections} state={tableState} actions={actions} />}
+              {view === "month" && (
+                <MonthView
+                  year={cal.y}
+                  month={cal.m}
+                  selected={selected}
+                  todayKey={todayKey}
+                  byDate={byDate}
+                  onShift={(n) => setCal(({ y, m }) => monthOf(ymd(new Date(y, m + n, 1))))}
+                  onSelectDate={selectDate}
+                  onOpenDay={openDay}
+                  onToggle={actions.toggle}
+                  onCreate={(date, title) => {
+                    // At the top of the day, as everywhere a task is written above its list.
+                    const first = sortTasks(
+                      byDate(date).filter((t) => !t.done),
+                      DEFAULT_SORT,
+                    )[0];
+                    create({ title, description: "", date, done: false, position: placeBetween(undefined, first) });
+                  }}
+                />
+              )}
+              {view === "roadmap" && (
+                <RoadmapView
+                  ref={roadmapRef}
+                  tasks={tasks}
+                  goals={goalStore.goals}
+                  obstacles={voice && obstaclesOn ? obstacles : NO_OBSTACLES}
+                  todayKey={todayKey}
+                  ready={covers(...roadmapRange(todayKey)) && goalStore.ready}
+                  ai={voice}
+                  scale={roadmap.scale}
+                  onScale={(scale) => setRoadmap((r) => (r.scale === scale ? r : { ...r, scale }))}
+                  onSpan={(span) => setRoadmap((r) => (r.span?.label === span.label && r.span.start === span.start && r.span.end === span.end ? r : { ...r, span }))}
+                  onTick={tickFromMap}
+                  onAdd={addFromMap}
+                  onRemoveObstacle={removeObstacle}
+                  onGoals={() => showView("goals")}
+                />
+              )}
+              {view === "agent" && voice && (
+                <AgentView agent={agent} tasks={byDate(todayKey)} ready={covers(todayKey, todayKey)} settling={settling} actions={actions} notify={notify} />
+              )}
+              {view === "analytics" && (
+                <AnalyticsView
+                  period={stats.period}
+                  offset={stats.offset}
+                  todayKey={todayKey}
+                  firstDay={firstDay}
+                  ready={covers(...analyticsRange(stats.period, stats.offset, todayKey))}
+                  ai={voice}
+                  account={account}
+                  byDate={byDate}
+                  onOffset={(offset) => setStats((s) => ({ ...s, offset: Math.min(0, offset) }))}
+                  onDrill={(period, offset) => setStats({ period, offset })}
+                  onOpenDay={openDay}
+                  onToggle={actions.toggle}
+                  onMove={actions.move}
+                  onPlan={() => showView(stats.period === "day" ? "day" : stats.period === "week" ? "week" : "month")}
+                  dock={dock}
+                />
+              )}
+            </main>
+          </div>
+          {view === "analytics" && voice && (
+            // The sidebar on the right: the summary draws itself into it (AiSummary). Closed, it takes no room and can't be
+            // reached; it opens beside the page on a wide window and over its right side on a narrower one.
+            <aside aria-label={tr("AI summary")} data-open={summaryOpen} data-beside={dockBeside} inert={!summaryOpen} className="an-dock">
+              <div ref={setSummarySlot} className="an-dock-in" />
+            </aside>
+          )}
         </div>
       </div>
 
@@ -1385,6 +1708,7 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
           anchor={accountMenu}
           phone={phone}
           view={view}
+          agent={agentMark}
           usage={voice ? usage : undefined}
           onPage={goPage}
           onSettings={() => setSheet("general")}
@@ -1399,6 +1723,7 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
           user={user}
           weekStart={weekStart}
           onWeekStart={changeWeekStart}
+          onRename={(name) => setUser((u) => ({ ...u, name }))}
           voice={voice}
           ai={ai}
           onAi={(on) => (on ? aiGate.ask() : aiGate.decline())}
@@ -1408,8 +1733,20 @@ function TaskAppBody({ user, account, voice, transcribe }: { user: AppUser; acco
         />
       )}
       {usageOpen && <UsageSheet onClose={() => setUsageOpen(false)} />}
+      {agentSheet && <AgentSheet agent={agent} opener={agentSheet} onClose={() => setAgentSheet(null)} />}
       {searching && <SearchPalette todayKey={todayKey} onOpen={openFound} onClose={() => setSearching(false)} />}
-      {speaking && <VoiceScreen todayKey={todayKey} weekStart={weekStart} server={transcribe} sample={sample} onAdd={addDrafts} onClose={() => setSpeaking(false)} />}
+      {speaking && (
+        <VoiceScreen
+          todayKey={todayKey}
+          weekStart={weekStart}
+          server={transcribe}
+          sample={sample}
+          left={usage?.today.left ?? null}
+          onAdd={addDrafts}
+          onNewTask={writeInstead}
+          onClose={closeVoice}
+        />
+      )}
 
       {/* One toast at a time: a new one takes the place of the last at once; the last one leaves gently. */}
       <div
@@ -1441,7 +1778,8 @@ function ToastView({ toast, replaced, onDone }: { toast: Toast; replaced: React.
         toast.action ? "py-1.5 pr-1.5 pl-4" : "px-4 py-2"
       }`}
     >
-      <span className="line-clamp-2 max-w-[min(60vw,420px)]">{toast.message}</span>
+      {/* As wide as a phone allows beside its button, so a longer sentence (Russian, Polish) is read whole. */}
+      <span className={`line-clamp-3 ${toast.action ? "max-w-[min(100vw_-_9rem,420px)]" : "max-w-[min(100vw_-_4rem,420px)]"}`}>{toast.message}</span>
       {toast.action && (
         <button
           type="button"

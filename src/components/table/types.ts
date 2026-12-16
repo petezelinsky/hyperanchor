@@ -1,5 +1,5 @@
 import type { Sort } from "@/lib/tasks";
-import type { Goal, Task } from "@/lib/types";
+import type { Goal, Part, Task } from "@/lib/types";
 
 export type Field = "title" | "description";
 
@@ -28,11 +28,23 @@ export type TableActions = {
   goal: (task: Task, goalId: string | null) => void;
   /** How big the task is, as the person picked it (0 to 5, XS to XXL). */
   size: (task: Task, size: number) => void;
+  /**
+   * The task's parts changed (one ticked, sized, renamed, added or taken out): the whole new list, null for none. The
+   * task is done once every part is. `undone` is what Undo says when it takes the change back; `toast`, if given, is
+   * said at once, with Undo beside it.
+   */
+  parts: (task: Task, parts: Part[] | null, undone: string, toast?: string) => void;
+  /** Claude's offer taken: its parts become the task's. */
+  split: (task: Task) => void;
+  /** Claude's offer waved away, for good ("Not now"). */
+  keepWhole: (task: Task) => void;
+  /** Opens the line to write a new part of this task on (null closes it). */
+  writePart: (id: string | null) => void;
   /** Shows a goal's card. */
   openGoal: (goalId: string) => void;
   openComposer: (date: string) => void;
   /** What a new task has so far: its words, and its size (the person's pick, or Claude's guess for these words). */
-  composerChange: (patch: Partial<Pick<Task, "title" | "description" | "size" | "sizeBy">>) => void;
+  composerChange: (patch: Partial<Pick<Task, "title" | "description" | "size" | "sizeBy" | "split">>) => void;
   composerSubmit: (keepOpen: boolean) => void;
   composerCancel: () => void;
   sort: (sort: Sort) => void;
@@ -48,4 +60,6 @@ export type TableState = {
   sort: Sort;
   /** Claude guesses a new task's size as it is written (the server can, and the person hasn't turned it off). */
   sizing: boolean;
+  /** The task whose line for a new part is open, if any. */
+  writingPart: string | null;
 };

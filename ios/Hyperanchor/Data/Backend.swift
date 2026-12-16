@@ -92,6 +92,19 @@ protocol Backend: Sendable {
     func planSteps(today: DayKey, weekStart: Int) async throws -> StepPlan
     /// `PATCH /api/goals/steps/:id`: a suggested step waved away, or brought back.
     func setStepState(id: String, state: GoalStep.State) async throws
+    /// `GET /api/connections`: the apps connected through the connector (Claude, for one).
+    func connections() async throws -> [ConnectedApp]
+    /// `DELETE /api/connections/:id`: disconnects one; what it was given stops working at once.
+    func disconnect(id: String) async throws
+}
+
+/// An app connected to Hyperanchor through its connector (`/mcp`), as Settings lists it.
+struct ConnectedApp: Codable, Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    /// ISO 8601 timestamps.
+    let connectedAt: String
+    let usedAt: String?
 }
 
 /// The real server, over HTTPS with a bearer token.
@@ -187,6 +200,19 @@ final class HTTPBackend: Backend {
 
     func usage() async throws -> Usage {
         try JSONDecoder().decode(Usage.self, from: try await send(URLRequest(url: baseURL.appending(path: "api/usage"))))
+    }
+
+    func connections() async throws -> [ConnectedApp] {
+        struct Answer: Decodable { let connections: [ConnectedApp] }
+        return try JSONDecoder().decode(Answer.self, from: try await send(URLRequest(url: baseURL.appending(path: "api/connections")))).connections
+    }
+
+    func disconnect(id: String) async throws {
+        do {
+            _ = try await send(request("api/connections/\(id)", method: "DELETE"))
+        } catch APIError.server(404, _) {
+            // Already disconnected.
+        }
     }
 
     func usage(history days: Int) async throws -> Usage {
@@ -420,6 +446,8 @@ extension Backend {
     func summaryStates(_ keys: [String]) async throws -> [String: SummaryState] { [:] }
     func summaries() async throws -> [SavedSummary] { [] }
     func deleteSummary(id: String) async throws {}
+    func connections() async throws -> [ConnectedApp] { [] }
+    func disconnect(id: String) async throws {}
 }
 
 extension CharacterSet {

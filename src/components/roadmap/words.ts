@@ -1,62 +1,31 @@
 /*
- * What the Roadmap says: the panel for a goal or a stretch of days, the card under the pointer, and the days in view
- * as the bar names them.
+ * What the Roadmap says, in the language on screen: the days and spans, when a goal is likely to be reached, and the
+ * card beside what is pointed at.
  */
-import { MONTHS, MONTHS_SHORT, dowIndex, formatLong, formatMedium, formatShort, shortRange, weekdayNames, yearAfter } from "@/lib/dates";
+import { dayName, formatLong, formatMedium, formatShort, MONTHS, MONTHS_SHORT, relativeDay, shortRange, yearAfter } from "@/lib/dates";
 import { tr, trn } from "@/lib/i18n";
+import { SIZE_TIMES, SIZES } from "@/lib/sizes";
+import type { Task } from "@/lib/types";
+import { dueShort } from "../goals/words";
 import type { Mark } from "./draw";
-import { dueShort, reachedOn } from "../goals/words";
-import { clamp, dayDate, monthStart, ymdOf, type Item, type Stats, type World } from "./world";
+import { dayDate, dayKey, ymdOf, type Ahead, type World } from "./world";
 
-const BAR_H = 84;
+const yearIf = (n: number, NOW: number) => (ymdOf(n).y !== ymdOf(NOW).y ? yearAfter(ymdOf(n).y) : "");
 
-export type Row =
-  | { kind: "head"; key: string; t: string; n: string; now: boolean }
-  | { kind: "task"; key: string; item: Item; t: string; st: "done" | "left" | "todo"; tag: string; note: string };
-export type Bar = { key: string; n: number; now: boolean; label: string; tip: string; hO: number; hD: number; dTop: boolean; empty: boolean; edge: "" | "l" | "r"; tipY: number };
-export type Panel = {
-  over: string;
-  title: string;
-  sum: string;
-  why: string;
-  kind: Mark["kind"];
-  rows: Row[];
-  bars: Bar[];
-  /** How far along: the bar (none when there is nothing to measure against) and the words under it. */
-  meter: { pct: number | null; m0: string; m1: string } | null;
-  empty: string;
-  /** Where the rest of it lives: the day in Tasks, or the goal in Goals. */
-  link: { day: string } | { goal: string } | null;
-};
+/** "Dec 10", with the year when it isn't this one. */
+export const shortDay = (n: number, NOW: number) => formatShort(dayDate(n)) + yearIf(n, NOW);
+/** "Thursday, December 10", with the year when it isn't this one. */
+const longDay = (n: number, NOW: number) => formatLong(dayDate(n)) + yearIf(n, NOW);
 
-/** "Today", "Tomorrow", "Yesterday", "In 3 days", "3 days ago". */
+/** A day as a step says it: "Today", "Tomorrow", "Yesterday", the weekday within the week ahead, else "Thu, Dec 10". */
 export function relDay(n: number, NOW: number) {
-  const d = n - NOW;
-  if (d === 0) return tr("Today");
-  if (d === 1) return tr("Tomorrow");
-  if (d === -1) return tr("Yesterday");
-  return d > 0 ? trn(d, "In {n} day", "In {n} days") : trn(-d, "{n} day ago", "{n} days ago");
+  const rel = relativeDay(dayKey(n), dayKey(NOW));
+  if (rel) return rel;
+  if (n > NOW && n - NOW < 7) return dayName(dayDate(n));
+  return formatMedium(dayDate(n)) + yearIf(n, NOW);
 }
 
-/** A day with its year when it isn't this one: "Thursday, December 3" / "Thursday, December 3, 2025". */
-const longDay = (n: number, NOW: number) => {
-  const y = ymdOf(n).y;
-  return formatLong(dayDate(n)) + (y !== ymdOf(NOW).y ? yearAfter(y) : "");
-};
-const shortDay = (n: number, NOW: number) => {
-  const y = ymdOf(n).y;
-  return formatShort(dayDate(n)) + (y !== ymdOf(NOW).y ? yearAfter(y) : "");
-};
-
-/** The ISO number of a week, by its Thursday. */
-function weekNo(a: number) {
-  let th = a;
-  while (new Date(th * 864e5).getUTCDay() !== 4) th++;
-  const { y } = ymdOf(th);
-  return Math.floor((th - monthStart(y, 1)) / 7) + 1;
-}
-
-/** The days in view, as the bar says them: "Dec 1 – 14", "Aug – Dec 2026", "Aug 2026 – Jul 2027". */
+/** The days in view, as the bar says them: "Nov 18 – Dec 26", "Aug – Dec 2026", "May 2026 – Sep 2027". */
 export function spanLabel(a: number, b: number, NOW: number) {
   if (!(b > a)) return "";
   const f = Math.floor(a);
@@ -68,192 +37,109 @@ export function spanLabel(a: number, b: number, NOW: number) {
   return `${MONTHS_SHORT[x.m - 1]} ${x.y} – ${MONTHS_SHORT[y.m - 1]} ${y.y}`;
 }
 
-/** A stretch in a few words: "19 done · effort 37 · 17 to go · 2 left open", "A quiet week". */
-export function sumOf(W: World, q: Stats, kind: Mark["kind"], a: number) {
-  const parts: string[] = [];
-  const togo = q.open + q.plan;
-  if (kind === "day" && a === W.NOW) {
-    parts.push(tr("{done} of {total} done", { done: q.done, total: q.done + q.open }));
-    if (q.eff) parts.push(tr("effort {n}", { n: q.eff }));
-  } else if (a > W.NOW) {
-    if (q.plan) parts.push(trn(q.plan, "{n} planned", "{n} planned"));
-  } else {
-    if (q.done) parts.push(trn(q.done, "{n} done", "{n} done"));
-    if (q.eff) parts.push(tr("effort {n}", { n: q.eff }));
-    if (togo) parts.push(trn(togo, "{n} to go", "{n} to go"));
+/** A week by its days: "Nov 30 – Dec 6". */
+export const weekSpan = (a: number, NOW: number) => shortRange(dayDate(a), dayDate(a + 6), ymdOf(NOW).y);
+
+/** A size in words: "XL, half a day". */
+const sizeWords = (size: number) => `${SIZES[size]}, ${tr(SIZE_TIMES[size])}`;
+
+/** How late a goal is likely to be: "5 days late", "3 weeks late", "a month late", "2 months late". */
+function lateWords(d: number) {
+  if (d < 14) return trn(d, "{n} day late", "{n} days late");
+  if (d < 28) return trn(Math.round(d / 7), "{n} week late", "{n} weeks late");
+  if (d < 45) return tr("a month late");
+  return trn(Math.round(d / 30), "{n} month late", "{n} months late");
+}
+
+/** When a goal is likely to be reached, and whether that is on time: "~ Jun · on time", "Jul 15 · 3 weeks late", "No date · no rush". */
+export function foreOf(g: Ahead, NOW: number, todayKey: string) {
+  if (g.due === null) return { when: tr("No date"), fore: tr("no rush"), late: false };
+  if (g.late && g.eta !== null) return { when: shortDay(g.eta, NOW), fore: lateWords(g.late), late: true };
+  return { when: dueShort(g.goal, todayKey), fore: tr("on time"), late: false };
+}
+
+/** How far the plan reaches: "Planned all the way · 7 steps", "Planned to May 20, then open", "Nothing planned yet". */
+function planLine(g: Ahead, NOW: number) {
+  if (!g.ahead.length) return g.gapFrom !== null ? tr("Nothing planned yet") : "";
+  if (g.gapFrom === null) return `${tr("Planned all the way")} · ${trn(g.ahead.length, "{n} step", "{n} steps")}`;
+  return tr("Planned to {date}, then open", { date: shortDay(g.ahead[g.ahead.length - 1].n, NOW) });
+}
+
+/** What got done in a week (its first day `a`), the newest day first; and the goals' steps among it. */
+export function weekOfWork(W: World, a: number) {
+  const days: { n: number; tasks: Task[] }[] = [];
+  for (let n = Math.min(a + 6, W.NOW); n >= a; n--) if (W.doneOn(n).length) days.push({ n, tasks: W.doneOn(n) });
+  const all = days.flatMap((d) => d.tasks);
+  return { days, all, steps: all.filter((t) => t.goalId && W.by.has(t.goalId)) };
+}
+
+/** A goal's name, for a task tied to it. */
+export const goalName = (W: World, id: string | null | undefined) => (id ? (W.by.get(id)?.goal.title ?? "") : "");
+
+/** A row of a card: a step (`s`), one done (`d`), something in the way (`ob`), or what Claude suggests (`fix`). */
+export type CardRow = { k: "s" | "d" | "ob" | "fix"; t: string; n: string };
+export type CardWords = { over: string; title: string; fc: { when: string; fore: string; late: boolean } | null; sum: string; rows: CardRow[] };
+
+/** What the card beside a thing pointed at says. */
+export function cardOf(W: World, m: Mark, todayKey: string): CardWords | null {
+  const NOW = W.NOW;
+  if (m.kind === "week") {
+    const q = weekOfWork(W, m.a);
+    return {
+      over: `${tr("Week")} · ${weekSpan(m.a, NOW)}`,
+      title: trn(q.all.length, "{n} task done", "{n} tasks done"),
+      fc: null,
+      sum: q.steps.length ? trn(q.steps.length, "{n} step toward goals", "{n} steps toward goals") : tr("No goal steps that week"),
+      rows: q.steps.slice(0, 3).map((t) => ({ k: "d", t: t.title || tr("Untitled"), n: goalName(W, t.goalId) })),
+    };
   }
-  if (q.left) parts.push(trn(q.left, "{n} left open", "{n} left open"));
-  if (parts.length) return parts.join(" · ");
-  if (a > W.NOW) return kind === "day" ? tr("A free day") : kind === "week" ? tr("A free week") : tr("A free month");
-  return kind === "day" ? tr("A day off") : kind === "week" ? tr("A quiet week") : tr("A quiet month");
-}
-
-/** The over-line and title of a stretch: "Today" over "Monday, December 7"; "Week 49 · this week" over "Dec 1 – 7". */
-function heading(W: World, m: Exclude<Mark, { kind: "goal" }>) {
-  if (m.kind === "day") return { over: relDay(m.a, W.NOW), title: longDay(m.a, W.NOW) };
-  const now = m.a <= W.NOW && W.NOW < m.b;
-  if (m.kind === "week")
-    return { over: tr("Week {n}", { n: weekNo(m.a) }) + (now ? ` · ${tr("this week|now")}` : ""), title: shortRange(dayDate(m.a), dayDate(m.b - 1), ymdOf(W.NOW).y) };
-  const { y, m: mo } = ymdOf(m.a);
-  return { over: String(y) + (now ? ` · ${tr("this month|now")}` : ""), title: MONTHS[mo - 1] };
-}
-
-/** The card under the pointer, for a stretch of days. */
-export function cardOf(W: World, m: Exclude<Mark, { kind: "goal" }>) {
-  return { ...heading(W, m), sum: sumOf(W, W.stats(m.a, m.b), m.kind, m.a) };
-}
-
-/** A goal's line when it is due: "Due Apr 30 · 148 days left", "Due today", "No rush", "Reached Nov 24". */
-export function dueLine(W: World, id: string, todayKey: string) {
-  const g = W.goals.get(id);
-  if (!g) return "";
-  if (g.reachedAt) return tr("Reached {date}", { date: reachedOn(g.reachedAt, todayKey) });
-  const s = W.strands.find((x) => x.g === id);
-  if (!g.due || !s || s.due === null) return tr("No rush");
-  const left = s.due - W.NOW;
-  const date = dueShort(g, todayKey);
-  if (left > 0) return `${tr("Due {date}", { date })} · ${trn(left, "{n} day left", "{n} days left")}`;
-  return left === 0 ? tr("Due today") : `${tr("Due {date}", { date })} · ${tr("Overdue")}`;
-}
-
-function row(W: World, t: Item, note: string, withGoal: boolean): Row {
-  const g = withGoal && t.g ? (W.goals.get(t.g)?.title ?? "") : "";
+  const line = W.by.get(m.g);
+  if (!line) return null;
+  const title = line.goal.title;
+  if (m.kind === "step") {
+    const s = m.s;
+    const idea = !s.task;
+    return {
+      over: idea ? tr("Suggested · {date}", { date: longDay(s.n, NOW) }) : s.done ? tr("Done · {date}", { date: longDay(s.n, NOW) }) : longDay(s.n, NOW),
+      title: s.title || tr("Untitled"),
+      fc: null,
+      sum: idea ? tr("Not on your plan yet") : s.size === null ? title : `${title} · ${sizeWords(s.size)}`,
+      rows: [],
+    };
+  }
+  if (m.kind === "obstacle") {
+    const { o, fix } = m.h;
+    return {
+      over: tr("On the way · {date}", { date: longDay(m.h.n, NOW) }),
+      title: o.title,
+      fc: null,
+      sum: o.why,
+      rows: fix ? [{ k: "s", t: tr("Planned: {step}", { step: fix.title }), n: "" }] : o.step ? [{ k: "fix", t: tr("Claude suggests: {step}", { step: o.step }), n: "" }] : [],
+    };
+  }
+  if (line.kind === "reached")
+    return { over: tr("Reached · {date}", { date: shortDay(line.n, NOW) }), title, fc: null, sum: trn(line.done.length, "{n} step done", "{n} steps done"), rows: [] };
+  // A goal ahead: what happened, when it is likely to be reached, what is next, and what Claude sees or suggests.
+  const g = line;
+  const rows: CardRow[] = [];
+  const ob = g.hurdles.find((h) => !h.fix);
+  for (const s of g.ahead.slice(0, ob ? 2 : 3)) rows.push({ k: "s", t: s.title || tr("Untitled"), n: relDay(s.n, NOW) });
+  if (ob) {
+    rows.push({ k: "ob", t: ob.o.title, n: shortDay(ob.n, NOW) });
+    if (ob.o.step) rows.push({ k: "fix", t: tr("Claude suggests: {step}", { step: ob.o.step }), n: "" });
+  } else if (g.ideas.length)
+    rows.push({ k: "fix", t: trn(g.ideas.length, "Claude suggests {n} step for the weeks with no plan", "Claude suggests {n} steps for the weeks with no plan"), n: "" });
   return {
-    kind: "task",
-    key: t.task.id,
-    item: t,
-    t: t.task.title || tr("Untitled"),
-    st: t.k === "done" ? "done" : t.k === "left" ? "left" : "todo",
-    tag: g,
-    note,
+    over: `${tr("Since {date}", { date: shortDay(g.made, NOW) })} · ${trn(g.done.length, "{n} step done", "{n} steps done")}`,
+    title,
+    fc: foreOf(g, NOW, todayKey),
+    sum: planLine(g, NOW),
+    rows,
   };
 }
 
-/** Everything the panel shows for a goal or a stretch of days. */
-export function panelOf(W: World, sel: Mark, todayKey: string): Panel {
-  const d: Panel = { over: "", title: "", sum: "", why: "", kind: sel.kind, rows: [], bars: [], meter: null, empty: "", link: null };
-  if (sel.kind === "goal") {
-    const g = W.goals.get(sel.goal);
-    if (!g) return d;
-    const todo = W.todo(g.id, 60);
-    const done = W.steps(g.id, 40);
-    const c = W.count(g.id);
-    d.over = g.reachedAt ? tr("Goal reached") : tr("Goal");
-    d.title = g.title;
-    d.why = g.description.trim();
-    d.sum = dueLine(W, g.id, todayKey);
-    d.link = { goal: g.id };
-    // how far along: the steps taken against the ones still planned. With nothing planned there is nothing to measure
-    // against, and a full bar would read as "finished", so only the words stay.
-    if (c.done + c.todo > 0)
-      d.meter = {
-        pct: g.reachedAt ? 100 : c.todo ? (100 * c.done) / (c.done + c.todo) : null,
-        m0: trn(c.done, "{n} step done", "{n} steps done"),
-        m1: g.reachedAt ? "" : c.todo ? trn(c.todo, "{n} planned", "{n} planned") : tr("Nothing planned yet"),
-      };
-    if (todo.length) {
-      d.rows.push({ kind: "head", key: "next", t: tr("Next"), n: trn(c.todo, "{n} step", "{n} steps"), now: false });
-      for (const t of todo) d.rows.push(row(W, t, relDay(t.n, W.NOW), false));
-    }
-    if (done.length) {
-      d.rows.push({ kind: "head", key: "done", t: tr("Done"), n: done.length >= 40 ? tr("The last 40") : trn(done.length, "{n} step", "{n} steps"), now: false });
-      for (const t of done) d.rows.push(row(W, t, shortDay(t.n, W.NOW), false));
-    }
-    if (!d.rows.length) d.empty = tr("No steps yet");
-    return d;
-  }
-  const q = W.stats(sel.a, sel.b);
-  const all = q.done + q.open + q.left + q.plan;
-  Object.assign(d, heading(W, sel));
-  d.sum = sumOf(W, q, sel.kind, sel.a);
-  if (sel.kind === "day") {
-    d.link = { day: dayKeyOf(sel.a) };
-    if (all > 0) d.meter = { pct: (100 * q.done) / Math.max(1, all), m0: "", m1: "" };
-  } else d.bars = bars(W, sel);
-  for (let n = Math.max(sel.a, W.T0); n < Math.min(sel.b, W.END); n++) {
-    const x = W.day(n);
-    if (!x.list.length) continue;
-    if (sel.kind !== "day")
-      d.rows.push({
-        kind: "head",
-        key: `h${n}`,
-        t: n === W.NOW ? tr("Today") : formatMedium(dayDate(n)),
-        n: n === W.NOW ? tr("{done} of {total}", { done: x.done, total: x.done + x.open }) : n < W.NOW ? (x.done ? trn(x.done, "{n} done", "{n} done") : "") : trn(x.plan, "{n} task", "{n} tasks"),
-        now: n === W.NOW,
-      });
-    // today: what is still to do first
-    const list = n === W.NOW ? x.list.filter((t) => t.k !== "done").concat(x.list.filter((t) => t.k === "done")) : x.list;
-    for (const t of list) d.rows.push(row(W, t, t.k === "left" ? tr("Left open") : "", true));
-  }
-  if (!d.rows.length) d.empty = sel.a > W.NOW ? tr("Nothing planned here yet.") : tr("Nothing here: a rest.");
-  return d;
-}
-
-const dayKeyOf = (n: number) => {
-  const d = dayDate(n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
-/* A week or a month as bars: one for a day, as tall as the day had tasks. The dark part is what got done, the light part
-   what did not, or not yet. A bar opens its day. */
-function bars(W: World, sel: Exclude<Mark, { kind: "goal" }>): Bar[] {
-  const out: Bar[] = [];
-  const cnt = sel.b - sel.a;
-  const wk = sel.kind === "week";
-  const has = sel.a <= W.NOW && W.NOW < sel.b;
-  const letters = weekdayNames("letter");
-  let most = 1;
-  for (let n = sel.a; n < sel.b; n++) most = Math.max(most, W.day(n).list.length);
-  for (let n = sel.a; n < sel.b; n++) {
-    const i = n - sel.a;
-    const x = W.day(n);
-    const tot = x.list.length;
-    const dn = x.done;
-    const rest = tot - dn;
-    const hT = tot ? Math.max(wk ? 8 : 5, Math.round((tot / most) * BAR_H)) : 0;
-    let hD = tot ? Math.round((hT * dn) / tot) : 0;
-    let hO: number;
-    if (dn && rest) {
-      hD = clamp(hD, 3, hT - 5);
-      hO = hT - hD - 2; // two parts: a gap of the ground between them
-    } else hO = rest ? hT : 0;
-    const c = (i + 0.5) / cnt;
-    const name = n === W.NOW ? tr("Today") : formatMedium(dayDate(n));
-    const what = !tot
-      ? n > W.NOW
-        ? tr("nothing planned")
-        : n === W.NOW
-          ? tr("nothing today")
-          : tr("a day off")
-      : n === W.NOW
-        ? tr("{done} of {total} done", { done: dn, total: tot })
-        : n < W.NOW
-          ? trn(dn, "{n} done", "{n} done") + (rest ? `, ${trn(rest, "{n} left open", "{n} left open")}` : "")
-          : trn(tot, "{n} task planned", "{n} tasks planned");
-    const tip = `${name} · ${what}${x.E && n <= W.NOW ? ` · ${tr("effort {n}", { n: x.E })}` : ""}`;
-    const label = wk ? letters[dowIndex(dayDate(n))] : n === W.NOW || (dowIndex(dayDate(n)) === 0 && !(has && Math.abs(n - W.NOW) < 3)) ? String(ymdOf(n).d) : "";
-    out.push({ key: String(n), n, now: n === W.NOW, label, tip, hO: tot ? hO : 2, hD, dTop: hO <= 0, empty: !tot, edge: c < 0.24 ? "l" : c > 0.76 ? "r" : "", tipY: (tot ? hT : 2) + 8 });
-  }
-  return out;
-}
-
-/** The goals in the order the panel's arrows walk them: reached (oldest first), then ahead (nearest first). */
-const goalOrder = (W: World) => W.reached.slice().reverse().map((x) => x.g).concat(W.strands.map((x) => x.g));
-
-/** The goal or stretch before or after an open one; null at either end. */
-export function shifted(W: World, s: Mark, dir: -1 | 1): Mark | null {
-  if (s.kind === "goal") {
-    const ids = goalOrder(W);
-    const i = ids.indexOf(s.goal) + dir;
-    return i >= 0 && i < ids.length ? { kind: "goal", goal: ids[i] } : null;
-  }
-  let n: Mark;
-  if (s.kind === "month") {
-    const { y, m } = ymdOf(s.a);
-    n = { kind: "month", a: monthStart(y, m + dir), b: monthStart(y, m + dir + 1) };
-  } else {
-    const d = s.kind === "week" ? 7 : 1;
-    n = { kind: s.kind, a: s.a + dir * d, b: s.b + dir * d };
-  }
-  return n.b <= W.T0 || n.a >= W.END ? null : n;
-}
+/** The map's name for screen readers, and how to use it. */
+export const mapLabel = () =>
+  tr(
+    "Your roadmap: a line for every goal, from the day you set it to the day you reach it. Under today’s line is what got done, over it what is planned and when each goal is likely to be reached. Drag or use the up and down arrows to move along it, scroll with Ctrl or press + and − to zoom, and use the left and right arrows to go from goal to goal. Click a goal, a step or a week to open it.",
+  );

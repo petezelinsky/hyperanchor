@@ -31,8 +31,6 @@ type Options = {
   speed: number;
   /** Reduced motion: the ring keeps breathing, the dots stay close. */
   reduced: boolean;
-  /** Grows in over the first moments. */
-  intro: boolean;
 };
 
 type Dot = {
@@ -85,7 +83,8 @@ export class ParticleRing {
   private kick = 0;
   private gateNow = 0;
   private level: number;
-  private shown: number;
+  /** It grows in over the first moments. */
+  private shown = 0;
   private readonly act = new Float32Array(BINS);
   private dots: Dot[] = [];
   private bands: Band[] = [];
@@ -98,9 +97,8 @@ export class ParticleRing {
     readonly canvas: HTMLCanvasElement,
     options: Partial<Options> = {},
   ) {
-    this.o = { count: 5200, radius: 226, spread: 44, dotSize: 2.5, seed: 7, color: "#000000", mode: "silent", intensity: 1, speed: 1, reduced: false, intro: true, ...options };
+    this.o = { count: 5200, radius: 226, spread: 44, dotSize: 2.5, seed: 7, color: "#000000", mode: "silent", intensity: 1, speed: 1, reduced: false, ...options };
     this.level = this.o.intensity;
-    this.shown = this.o.intro ? 0 : 1;
     this.build();
     this.resize();
   }
@@ -129,12 +127,6 @@ export class ParticleRing {
   /** A single breath out: the ring opens wide for a moment and settles back (the tasks are ready). */
   pulse() {
     this.kick = 1;
-  }
-
-  /** One still frame, `t` seconds into its life: the sphere drawn small, as an icon (see Orb). */
-  still(t = 0) {
-    if (t > 0) this.advance(t);
-    this.draw();
   }
 
   /** The canvas changed size on screen (or the screen's density changed). */

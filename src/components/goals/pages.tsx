@@ -489,7 +489,7 @@ export function NextPage({
   return (
     <>
       <PageHead left={tr("Next")} right={tr("this week")} />
-      <div className="gl-in mt-3.5 flex flex-none justify-between" role="img" aria-label={`${doneNow >= WEEK_STEPS ? num(doneNow) : tr("{done} of {total}", { done: doneNow, total: WEEK_STEPS })} ${tr("done")}`}>
+      <div className="gl-in mt-3.5 flex flex-none justify-between" role="img" aria-label={`${doneNow >= WEEK_STEPS ? num(doneNow) : tr("{done} of {total}", { done: num(doneNow), total: num(WEEK_STEPS) })} ${tr("done")}`}>
         {marks.map((m, i) => (
           <span key={m.day} className={`gl-day flex w-6 flex-col items-center gap-[7px] ${m.mark}${m.today ? " today" : ""}`} style={{ "--d": i } as CSSProperties}>
             <em className={`text-caption-2 leading-[13px] not-italic ${m.today ? "font-semibold text-ink" : "font-medium text-ink-3"}`}>{weekdayNames("letter")[i]}</em>
@@ -498,7 +498,7 @@ export function NextPage({
         ))}
       </div>
       <p className="gl-in mt-4 flex-none text-caption text-ink-3">
-        <b className="font-semibold text-ink-2">{doneNow >= WEEK_STEPS ? num(doneNow) : tr("{done} of {total}", { done: doneNow, total: WEEK_STEPS })}</b> {tr("done")}
+        <b className="font-semibold text-ink-2">{doneNow >= WEEK_STEPS ? num(doneNow) : tr("{done} of {total}", { done: num(doneNow), total: num(WEEK_STEPS) })}</b> {tr("done")}
         {planned > 0 && ` · ${trn(planned, "{n} more planned", "{n} more planned")}`}
         {doneNow >= WEEK_STEPS && ` · ${tr("a full week")}`}
       </p>

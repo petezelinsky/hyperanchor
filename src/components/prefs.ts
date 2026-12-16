@@ -127,6 +127,26 @@ export function saveSizeGuesses(on: boolean) {
   window.dispatchEvent(new Event("hyperanchor:size-guesses"));
 }
 
+const OBSTACLES_KEY = "hyperanchor:obstacles";
+
+/** Whether Claude looks ahead at the goals for obstacles on the Roadmap (Settings; on until turned off). */
+export function readObstacles() {
+  try {
+    return localStorage.getItem(OBSTACLES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function saveObstacles(on: boolean) {
+  try {
+    localStorage.setItem(OBSTACLES_KEY, on ? "on" : "off");
+  } catch {
+    // As above.
+  }
+  window.dispatchEvent(new Event("hyperanchor:obstacles"));
+}
+
 /** The lengths the focus timer offers, in minutes; the last one picked is remembered. */
 export const FOCUS_MINUTES = [5, 10, 15, 25, 45, 60];
 
@@ -146,4 +166,21 @@ export function saveFocusMinutes(n: number) {
   } catch {
     // As above.
   }
+}
+
+const REST_KEY = "hyperanchor:goals-rested";
+
+/** The goals whose step for today was already added or waved away (Tasks offers one a day for each goal). */
+export function readRested(todayKey: string): ReadonlySet<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(REST_KEY) ?? "null");
+    if (v && v.day === todayKey && Array.isArray(v.goals)) return new Set(v.goals.filter((g: unknown): g is string => typeof g === "string"));
+  } catch {}
+  return new Set();
+}
+
+export function saveRested(todayKey: string, goals: ReadonlySet<string>) {
+  try {
+    localStorage.setItem(REST_KEY, JSON.stringify({ day: todayKey, goals: [...goals] }));
+  } catch {}
 }

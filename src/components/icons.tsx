@@ -56,15 +56,6 @@ export const ChartIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Settings: two sliders. */
-export const SlidersIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M2.5 5H8.4M11.6 5H13.5M2.5 11h1.9M7.6 11h5.9" />
-    <circle cx="10" cy="5" r="1.6" />
-    <circle cx="6" cy="11" r="1.6" />
-  </Svg>
-);
-
 /** Keyboard shortcuts: a keyboard with a row of keys and the space bar. */
 export const KeyboardIcon = (p: IconProps) => (
   <Svg {...p}>
@@ -91,6 +82,13 @@ export const ChevronDown = (p: IconProps) => (
   </Svg>
 );
 
+/** A choice from a list: up and down, the list opens over it. */
+export const ChevronUpDownIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5.5 6.25 8 3.75l2.5 2.5M5.5 9.75 8 12.25l2.5-2.5" />
+  </Svg>
+);
+
 export const ChevronUp = (p: IconProps) => (
   <Svg {...p}>
     <path d="M3.5 10 8 5.5l4.5 4.5" />
@@ -110,15 +108,6 @@ export const EllipsisIcon = ({ size = 16, className }: IconProps) => (
     <circle cx="8" cy="8" r="0.95" />
     <circle cx="12.4" cy="8" r="0.95" />
   </svg>
-);
-
-/** Usage: a gauge, its hand part of the way round. */
-export const UsageIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M2.6 11.4a5.900 5.900 0 1 1 10.8 0" />
-    <path d="M8 9.2 10.500 5.800" />
-    <circle cx="8" cy="9.2" r="0.500" />
-  </Svg>
 );
 
 /** History: a clock whose hand turns back. */
@@ -149,13 +138,6 @@ export const ArrowRightIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Back: an arrow to the left. */
-export const ArrowLeftIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M13 8H3M7 4 3 8l4 4" />
-  </Svg>
-);
-
 /** Back to the present (today, this week, this month): an arrow that turns round. */
 export const ReturnIcon = (p: IconProps) => (
   <Svg {...p}>
@@ -164,15 +146,17 @@ export const ReturnIcon = (p: IconProps) => (
   </Svg>
 );
 
-export const TrashIcon = (p: IconProps) => (
+/** What comes after the next: an arrow that goes down, then turns on, as a navigator shows the turn after this one. */
+export const TurnIcon = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M2.8 4.3h10.4M6.4 4.3V3a1 1 0 0 1 1-1h1.2a1 1 0 0 1 1 1v1.3M4.2 4.3l.6 8.6a1.3 1.3 0 0 0 1.3 1.2h3.8a1.3 1.3 0 0 0 1.3-1.2l.6-8.6" />
+    <path d="M3.5 2.75V7.5a2.75 2.75 0 0 0 2.75 2.75h6.25" />
+    <path d="m9.5 7.25 3 3-3 3" />
   </Svg>
 );
 
-export const SignOutIcon = (p: IconProps) => (
+export const TrashIcon = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M6.5 2.5H4a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 4 13.5h2.5M10.5 11 13.5 8l-3-3M13.5 8H6.5" />
+    <path d="M2.8 4.3h10.4M6.4 4.3V3a1 1 0 0 1 1-1h1.2a1 1 0 0 1 1 1v1.3M4.2 4.3l.6 8.6a1.3 1.3 0 0 0 1.3 1.2h3.8a1.3 1.3 0 0 0 1.3-1.2l.6-8.6" />
   </Svg>
 );
 
@@ -240,10 +224,11 @@ export const FocusIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Goals: a milestone, the diamond a plan marks its goals with, its corners softened like the family's frames. */
+/** A goal: a ring with its centre, as in the sidebar and on the Roadmap's line (a diamond is an obstacle's mark). */
 export const GoalIcon = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M8.85 3.05 12.95 7.15a1.2 1.2 0 0 1 0 1.7l-4.1 4.1a1.2 1.2 0 0 1-1.7 0l-4.1-4.1a1.2 1.2 0 0 1 0-1.7l4.1-4.1a1.2 1.2 0 0 1 1.7 0Z" />
+    <circle cx="8" cy="8" r="5.4" />
+    <circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none" />
   </Svg>
 );
 
@@ -348,6 +333,15 @@ export const SidebarIcon = (p: IconProps) => (
   <Svg {...p}>
     <rect x="2" y="2.5" width="12" height="11" rx="2.4" />
     <path d="M6.2 2.5v11" />
+  </Svg>
+);
+
+/** Settings of a page: two sliders, each with its knob. */
+export const SlidersIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2.5 5h4.75M11.25 5h2.25M2.5 11h2.25M8.75 11h4.75" />
+    <circle cx="9.25" cy="5" r="1.75" />
+    <circle cx="6.75" cy="11" r="1.75" />
   </Svg>
 );
 

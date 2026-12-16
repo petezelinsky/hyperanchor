@@ -1,134 +1,269 @@
 "use client";
 
 /*
- * The panel for what is open on the map: a goal (how far along it is, what comes next, what got done) or a stretch of
- * days (a day, a week, a month: every task with what became of it, and its size). On a computer it lies over the map's
- * right side; on a phone it is a sheet.
+ * What is open, beside the map: a goal, a goal reached or a week behind you. On a computer it stands at the right of
+ * the map behind a hairline, like the sidebar; on a phone it is a sheet from below, and the map stays above it.
  */
-import { tr } from "@/lib/i18n";
-import { ChevronLeft, ChevronRight, OpenIcon, XIcon } from "../icons";
+import { useEffect, useRef } from "react";
+import { tr, trn } from "@/lib/i18n";
+import type { Obstacle } from "@/lib/types";
+import { CheckIcon, ChevronLeft, ChevronRight, SparkIcon, XIcon } from "../icons";
 import { SizeTag } from "../SizeTag";
-import type { Panel } from "./words";
+import type { Bar, PanelWords, Row } from "./panelWords";
+import type { Plan } from "./usePlans";
+import type { Hurdle } from "./world";
 
-const Check = () => (
-  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-    <path d="M2.2 5.3 4.2 7.2 7.9 3.2" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-export function PanelHead({
-  p,
-  onPrev,
-  onNext,
-  onClose,
-  onLink,
-  onBar,
-  prevOff,
-  nextOff,
-}: {
-  p: Panel;
+type PanelProps = {
+  /** The panel itself: the map reads its size to make room for it. */
+  box: React.RefObject<HTMLElement | null>;
+  words: PanelWords;
+  /** A phone's sheet rather than a computer's panel. */
+  sheet: boolean;
+  /** The row to show (a step or an obstacle clicked on the map), and whether the keyboard comes into the panel. */
+  row: string | null;
+  focus: boolean;
+  /** What Claude is doing for the goal's open stretch; whether it can be asked at all. */
+  plan: Plan | undefined;
+  ai: boolean;
+  prevOff: boolean;
+  nextOff: boolean;
   onPrev: () => void;
   onNext: () => void;
   onClose: () => void;
-  onLink: () => void;
-  onBar: (n: number) => void;
-  prevOff: boolean;
-  nextOff: boolean;
-}) {
+  onPlan: () => void;
+  onTake: () => void;
+  onSkip: () => void;
+  onFix: (h: Hurdle) => void;
+  onRemove: (o: Obstacle) => void;
+};
+
+/** The heights of a week's bars: a few px for a step, up to the strip's height (both bars of a week together). */
+function heights(b: Bar, room: number) {
+  const hd = b.d ? 5 + b.d * 8 : 0;
+  const hp = b.p ? 5 + b.p * 8 : 0;
+  const k = Math.min(1, room / (hd + hp + (hd && hp ? 1 : 0) || 1));
+  return { d: Math.round(hd * k), p: Math.round(hp * k) };
+}
+
+/** The goal week by week: done in ink, planned in gray, the open stretch as dots, this week marked. */
+function Strip({ strip, sheet }: { strip: NonNullable<PanelWords["strip"]>; sheet: boolean }) {
+  const room = sheet ? 30 : 36;
   return (
-    <header className="rm-dr-head">
-      <div className="rm-dr-top">
-        <p className="rm-dr-over">{p.over}</p>
-        <div className="rm-dr-nav">
-          <button type="button" className="rm-ib" aria-label={tr("Earlier")} data-tip={tr("Earlier")} onClick={onPrev} disabled={prevOff}>
-            <ChevronLeft />
-          </button>
-          <button type="button" className="rm-ib" aria-label={tr("Later")} data-tip={tr("Later")} onClick={onNext} disabled={nextOff}>
-            <ChevronRight />
-          </button>
-          <button type="button" className="rm-ib" aria-label={tr("Close")} data-tip={tr("Close")} onClick={onClose}>
-            <XIcon />
-          </button>
-        </div>
-      </div>
-      <h2 className="rm-dr-title">{p.title}</h2>
-      {p.sum && <p className="rm-dr-sum">{p.sum}</p>}
-      {p.why && <p className="rm-dr-why">{p.why}</p>}
-      {p.bars.length > 0 && (
-        <div className="rm-bars" data-kind={p.kind}>
-          {p.bars.map((b) => (
-            <button key={b.key} type="button" className="rm-bar" data-now={b.now} aria-label={b.tip} onClick={() => onBar(b.n)}>
-              <span className="rm-bar-col">
-                {(b.hO > 0 || b.empty) && <i className={b.empty ? "e" : "o"} data-top="true" style={{ height: b.hO }} />}
-                {b.hD > 0 && <i className="d" data-top={b.dTop} style={{ height: b.hD }} />}
-                <span className="rm-tip" data-edge={b.edge || undefined} style={{ bottom: b.tipY }} aria-hidden="true">
-                  {b.tip}
-                </span>
-              </span>
-              <span className="rm-bar-l" aria-hidden="true">
-                {b.label}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      {p.meter && (
-        <div className="rm-meter">
-          {p.meter.pct !== null && (
-            <span className="rm-meter-t">
-              <i style={{ width: `${p.meter.pct.toFixed(1)}%` }} />
+    <>
+      <div className="rm-wk" aria-hidden="true">
+        {strip.bars.map((b) => {
+          const h = heights(b, room);
+          return (
+            <span key={b.a} className="rm-wb" data-now={b.now} data-gap={b.gap} data-ob={b.ob}>
+              {h.p > 0 && <i className="p" style={{ height: h.p }} />}
+              {h.d > 0 && <i className="d" style={{ height: h.d }} />}
             </span>
-          )}
-          {(p.meter.m0 || p.meter.m1) && (
-            <p className="rm-meter-l">
-              <span>{p.meter.m0}</span>
-              <span>{p.meter.m1}</span>
-            </p>
-          )}
-        </div>
-      )}
-      {p.link && (
-        <button type="button" className="rm-link" onClick={onLink}>
-          {"goal" in p.link ? tr("Open in Goals") : tr("Open in Tasks")}
-          <OpenIcon size={14} />
-        </button>
-      )}
-    </header>
+          );
+        })}
+      </div>
+      <p className="rm-wk-l">
+        <span>{strip.from}</span>
+        <span>{strip.mid}</span>
+        <span>{strip.to}</span>
+      </p>
+    </>
   );
 }
 
-export function PanelList({ p }: { p: Panel }) {
-  if (!p.rows.length) return <p className="rm-dr-empty">{p.empty}</p>;
+function TaskRow({ r, idea = false, on }: { r: Extract<Row, { kind: "task" }>; idea?: boolean; on: boolean }) {
   return (
-    <ul className="rm-dr-list">
-      {p.rows.map((r) =>
-        r.kind === "head" ? (
-          <li key={r.key} className="rm-li" data-kind="head" data-now={r.now}>
-            <span className="rm-hd-t">{r.t}</span>
-            <span className="rm-hd-n">{r.n}</span>
-          </li>
+    <li className="rm-li" data-kind={idea ? "idea" : "task"} data-done={r.done} data-on={on} data-row={r.key}>
+      <span className="rm-is" role="img" aria-label={idea ? tr("Suggested") : r.done ? tr("Done") : tr("Planned")}>
+        <i>{r.done && <CheckIcon size={9} />}</i>
+      </span>
+      <span className="rm-li-main">
+        <span className="rm-li-t">{r.t}</span>
+        {r.meta && <span className="rm-li-m">{r.meta}</span>}
+      </span>
+      <SizeTag size={r.size} done={r.done} className="ml-3" />
+    </li>
+  );
+}
+
+/** The panel for one thing (a new one is a new panel): its list from the top, or from the row it was opened for. */
+export function Panel(p: PanelProps) {
+  const { words: w, sheet, plan, box, row, focus } = p;
+  const body = useRef<HTMLDivElement>(null);
+
+  // The row it was opened for comes into sight (when it is further down); the keyboard comes into the panel when it
+  // opened it.
+  useEffect(() => {
+    const list = body.current;
+    const el = row ? list?.querySelector<HTMLElement>(`[data-row="${CSS.escape(row)}"]`) : null;
+    if (list && el && el.offsetTop + el.offsetHeight > list.clientHeight) list.scrollTop = el.offsetTop - (sheet ? 44 : 120);
+  }, [row, sheet]);
+  useEffect(() => {
+    if (focus) box.current?.focus({ preventScroll: true });
+  }, [focus, box]);
+
+  // A sheet follows a finger down from its top, and closes when let go far enough down.
+  const pull = (e: React.PointerEvent) => {
+    const el = box.current;
+    if (!el || !e.isPrimary || e.button > 0) return;
+    const y0 = e.clientY;
+    let dy = 0;
+    const move = (m: PointerEvent) => {
+      dy = Math.max(0, m.clientY - y0);
+      el.style.transform = dy > 4 ? `translateY(${dy}px)` : "";
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      el.style.transform = "";
+      if (dy > 80) p.onClose();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
+
+  const head = (
+    <header className="rm-dr-head" onPointerDown={sheet ? pull : undefined}>
+      <div className="rm-dr-top">
+        <p className="rm-dr-over">{w.over}</p>
+        {sheet ? (
+          <button type="button" className="rm-x tap relative" aria-label={tr("Close")} onClick={p.onClose}>
+            <XIcon size={14} />
+          </button>
         ) : (
-          <li key={r.key} className="rm-li" data-kind="task" data-st={r.st}>
-            {/* what became of it: a disc with a check when done, an empty ring when not. It only says; tasks are ticked in Tasks */}
-            <span className="rm-is" role="img" aria-label={r.st === "done" ? tr("Done") : r.st === "left" ? tr("Left open") : tr("Not done yet")}>
-              <i>
-                <Check />
-              </i>
-            </span>
-            <span className="rm-li-main">
-              <span className="rm-li-t">{r.t}</span>
-              {(r.tag || r.note) && (
-                <span className="rm-li-m">
-                  {r.tag && <span className="rm-tag">{r.tag}</span>}
-                  {r.tag && r.note && <i aria-hidden="true" />}
-                  {r.note && <span className="rm-note">{r.note}</span>}
-                </span>
-              )}
-            </span>
-            <SizeTag size={r.item.size} done={r.st === "done"} className="ml-3" />
-          </li>
-        ),
+          <div className="rm-dr-nav">
+            <button type="button" className="rm-ib tap relative" aria-label={w.prev} data-tip={w.prev} disabled={p.prevOff} onClick={p.onPrev}>
+              <ChevronLeft size={16} />
+            </button>
+            <button type="button" className="rm-ib tap relative" aria-label={w.next} data-tip={w.next} disabled={p.nextOff} onClick={p.onNext}>
+              <ChevronRight size={16} />
+            </button>
+            <button type="button" className="rm-ib tap relative" aria-label={tr("Close")} data-tip={`${tr("Close")} (Esc)`} onClick={p.onClose}>
+              <XIcon size={14} />
+            </button>
+          </div>
+        )}
+      </div>
+      <h2 className="rm-dr-title">{w.title}</h2>
+      {w.sum && <p className="rm-dr-sum">{w.sum}</p>}
+      {w.fore && (
+        <p className="rm-dr-fc" data-late={w.fore.late}>
+          <span>{tr("Forecast")}</span>
+          <b>{w.fore.t}</b>
+        </p>
       )}
-    </ul>
+      {w.why && <p className="rm-dr-why">{w.why}</p>}
+      {w.strip && <Strip strip={w.strip} sheet={sheet} />}
+    </header>
+  );
+
+  const gap = w.gap;
+  const offer = plan?.phase === "offer" && gap?.ideas.length ? gap.ideas : null;
+  return (
+    <section
+      ref={box}
+      className={sheet ? "rm-sheet" : "rm-dr"}
+      role={sheet ? "dialog" : "region"}
+      aria-label={w.title}
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        p.onClose();
+      }}
+    >
+      {sheet && <span className="rm-grab" aria-hidden="true" onPointerDown={pull} />}
+      {head}
+      <div ref={body} className="rm-dr-body">
+        <ul className="rm-dr-list">
+          {gap && (
+            <li className="rm-li" data-kind="gap">
+              <span className="rm-gp" aria-hidden="true">
+                <svg width="18" height="6" viewBox="0 0 18 6">
+                  <path d="M2 3h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeDasharray="0.01 4.6" />
+                </svg>
+              </span>
+              <div className="rm-gp-main">
+                <p className="rm-gp-t">{gap.t}</p>
+                <p className="rm-gp-s">{gap.sub}</p>
+                {plan?.phase === "think" ? (
+                  <p className="rm-think" role="status">
+                    <SparkIcon size={14} />
+                    {tr("Looking at your weeks…")}
+                  </p>
+                ) : (
+                  p.ai &&
+                  !offer && (
+                    <button type="button" className="rm-plan tap relative" onClick={p.onPlan}>
+                      <SparkIcon size={14} />
+                      {plan?.phase === "error" ? tr("Try again") : tr("Plan next steps")}
+                    </button>
+                  )
+                )}
+              </div>
+            </li>
+          )}
+          {offer?.map((r) => <TaskRow key={r.key} r={r} idea on={p.row === r.key} />)}
+          {offer && (
+            <li className="rm-li" data-kind="acts">
+              <button type="button" className="rm-plan tap relative" onClick={p.onTake}>
+                {trn(offer.length, "Add {n} step", "Add {n} steps")}
+              </button>
+              <button type="button" className="rm-plan tap relative" data-ghost="true" onClick={p.onSkip}>
+                {tr("Not now")}
+              </button>
+            </li>
+          )}
+          {w.rows.map((r) =>
+            r.kind === "head" ? (
+              <li key={r.key} className="rm-li" data-kind="head">
+                <span className="rm-hd-t">{r.t}</span>
+                <span className="rm-hd-n">{r.n}</span>
+              </li>
+            ) : r.kind === "task" ? (
+              <TaskRow key={r.key} r={r} on={p.row === r.key} />
+            ) : r.kind === "obstacle" ? (
+              <li key={r.key} className="rm-li" data-kind="obst" data-done={!!r.fix} data-on={p.row === r.key} data-row={r.key}>
+                <span className="rm-ob" role="img" aria-label={tr("In the way")}>
+                  <i />
+                </span>
+                <div className="rm-ob-main">
+                  <p className="rm-ob-t">
+                    <span>{r.h.o.title}</span>
+                    <span>{r.when}</span>
+                  </p>
+                  {r.h.o.why && <p className="rm-ob-w">{r.h.o.why}</p>}
+                  {(r.fix || r.h.o.step) && (
+                    <div className="rm-ob-fix">
+                      <p>
+                        <b>{r.fix ? tr("Planned") : tr("Claude suggests")}</b>
+                        {r.fix || r.h.o.step}
+                      </p>
+                      {!r.fix && (
+                        <button type="button" className="rm-plan tap relative" data-ghost="true" onClick={() => p.onFix(r.h)}>
+                          {tr("Add step")}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {!r.fix && (
+                    <button type="button" className="rm-not tap relative" onClick={() => p.onRemove(r.h.o)}>
+                      {tr("Not an obstacle")}
+                    </button>
+                  )}
+                </div>
+              </li>
+            ) : (
+              <li key={r.key} className="rm-li" data-kind="more">
+                {r.t}
+              </li>
+            ),
+          )}
+        </ul>
+        {w.empty && <p className="rm-dr-empty">{w.empty}</p>}
+      </div>
+    </section>
   );
 }

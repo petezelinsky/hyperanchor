@@ -1,22 +1,21 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { SummaryInput } from "@/lib/summary";
 import { toUnlock, UNLOCK, type SavedSummary, type SummaryState } from "@/lib/summaries";
 import type { Usage } from "@/lib/types";
 import { getLang, m, num, tr, trn } from "@/lib/i18n";
 import { useAiGate } from "../AiConsent";
-import { ChevronDown, HistoryIcon, SparkIcon } from "../icons";
+import { HistoryIcon, SidebarIcon, SparkIcon, XIcon } from "../icons";
 import { LiquidLens } from "../lens";
-import { motion, reducedMotion } from "../motion";
-import { Accordion } from "../ui";
-import { writtenAt } from "./SummaryBody";
+import { barSquare } from "../Toolbar";
+import { IconButton, Modal } from "../ui";
+import { SummaryBody, writtenAt } from "./SummaryBody";
 import { SummaryHistory } from "./SummaryHistory";
 
 /** About what a summary costs (the server sets this much aside, and counts what it really cost). */
 const ABOUT = 3000;
-
-const HIDDEN = "hyperanchor:summary-hidden";
 
 /** Each period's state, kept while the page is open: coming back to a period shows its summary at once. */
 const known = new Map<string, SummaryState>();
@@ -64,89 +63,107 @@ const WORDS = {
   },
 } as const;
 
-/** What the one thing to try is for. */
-const NEXT: Record<string, string> = { day: m("Next day:"), week: m("Next week:"), month: m("Next month:"), year: m("Next year:") };
+/**
+ * Where the summary is shown. On a computer it is a sidebar on the right of Analytics (TaskApp draws the sidebar and
+ * hands over `slot`, the place inside it); on a phone it opens in a sheet. Open or not is the app's to say: the button
+ * in the bar opens it, and so does ].
+ */
+export type Dock = {
+  open: boolean;
+  /** The place inside the sidebar on the right that the summary is drawn into (computers). */
+  slot: HTMLElement | null;
+  /** A phone: the summary opens in a sheet instead. */
+  phone: boolean;
+  onClose: () => void;
+  /** Whether the period on screen has a summary written, or one being written (the button in the bar shows it). */
+  onMark: (mark: SummaryMark) => void;
+};
 
-/** Height follows the content: when what's inside changes (a skeleton becomes a summary), the box grows to it smoothly. */
-function Morph({ k, children }: { k: string; children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const last = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const h = el.offsetHeight;
-    const from = last.current;
-    last.current = h;
-    if (from == null || from === h || reducedMotion()) return;
-    const a = el.animate([{ height: `${from}px`, overflow: "hidden" }, { height: `${h}px`, overflow: "hidden" }], { duration: 460, easing: motion().out });
-    return () => a.cancel();
-  }, [k]);
-  return <div ref={ref}>{children}</div>;
+/** The period on screen: no summary yet, one written, or one being written. */
+export type SummaryMark = "none" | "written" | "writing";
+
+/**
+ * The button in the bar that opens the summary: a small square framed like the arrows beside the title, in their
+ * colors, with Claude's spark. The spark is an outline until the period on screen has a summary, and filled once it
+ * does; it turns under the pointer, and while Claude writes it breathes and a short arc runs round the frame.
+ */
+export function SummaryToggle({ open, mark, onOpen }: { open: boolean; mark: SummaryMark; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      data-summary-toggle=""
+      data-mark={mark}
+      onClick={onOpen}
+      aria-expanded={open}
+      aria-controls="ai-summary-panel"
+      aria-label={mark === "written" ? tr("AI summary: one is written for this period") : mark === "writing" ? tr("AI summary: Claude is writing it") : tr("AI summary")}
+      data-tip={tr("Show AI summary (])")}
+      className={barSquare}
+    >
+      <SparkIcon size={15} />
+    </button>
+  );
 }
 
-/** While Claude reads: the shape of a few lines, with a soft band of light passing over them. */
+/** While Claude reads: the shape of what it will write (the gist, three lines of what it saw, one thing to try), with light passing over it. */
 function Skeleton() {
   return (
-    <div aria-hidden="true" className="an-ai-skel">
-      {[92, 84, 58].map((w, i) => (
-        <span key={i} className="skeleton" style={{ width: `${w}%`, animationDelay: `${i * 120}ms` }} />
-      ))}
-    </div>
-  );
-}
-
-/**
- * What Claude wrote, across the card under its name: the gist, then what it saw, as one paragraph; then the one thing
- * to try. Freshly written, each part comes into focus in turn.
- */
-function Told({ s, noun, fresh }: { s: SavedSummary; noun: string; fresh: boolean }) {
-  const at = (ms: number) => (fresh ? ({ animationDelay: `${ms}ms` } as React.CSSProperties) : undefined);
-  const enter = fresh ? "summary-in" : "";
-  const n = s.summary.points.length;
-  return (
-    <div className="an-ai-body">
-      <p className="an-ai-text">
-        <b style={at(0)} className={enter}>
-          {s.summary.headline}
-        </b>
-        {s.summary.points.map((p, i) => (
-          <span key={i} style={at(140 + i * 90)} className={enter}>
-            {" "}
-            {p}
-          </span>
+    <div aria-hidden="true" className="an-sum-skel">
+      <span className="skeleton" style={{ width: "94%", height: 16 }} />
+      <span className="skeleton" style={{ width: "58%", height: 16, marginTop: 11, animationDelay: "80ms" }} />
+      <div className="an-sum-skel-pts">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i}>
+            <span className="skeleton" style={{ width: i === 3 ? "86%" : "92%", animationDelay: `${160 + i * 120}ms` }} />
+            <span className="skeleton" style={{ width: i === 3 ? "48%" : "64%", animationDelay: `${220 + i * 120}ms` }} />
+          </div>
         ))}
-      </p>
-      {s.summary.next && (
-        <p style={at(200 + n * 90)} className={`an-ai-next ${enter}`}>
-          <b>{tr(NEXT[noun] ?? NEXT.week)}</b> {s.summary.next}
-        </p>
-      )}
+      </div>
     </div>
   );
 }
 
+/** A scroller inside the scene that isn't at its top: a picture of the scene would show it unscrolled, so none is taken. */
+const scrolled = (scene: HTMLElement) => Array.from(scene.querySelectorAll<HTMLElement>("main, .an-sum-body")).some((el) => el.scrollTop > 1);
+
 /**
- * The AI summary, first on Analytics: one slim row (what it is, and Summarize) until it is written; then a few plain
- * lines on how the period went, written by Claude from the page's own numbers and task titles, within the day's token
- * allowance, and kept on the server so it reads the same anywhere.
+ * The AI summary: a sidebar on the right of Analytics (a sheet on a phone), opened from the bar. It says which period it
+ * is about; then, once written, a few plain lines on how the period went, written by Claude from the page's own numbers
+ * and task titles, within the day's token allowance, and kept on the server so it reads the same anywhere: the gist,
+ * what stood out, and one thing to try next.
  *
  * It waits for the period to have something in it: UNLOCK tasks done (8 for a week, 32 for a month, 128 for a year),
- * and after each summary as many more again before the next one. Until then the button is off and says, on hover (or
- * on a tap), how many are still to go. A summary can be hidden; once there are two, they gather in a history where each
- * can be read again or deleted. The press that asks for one sends a ring of liquid glass over the page (lens.ts) while
- * the card opens on a skeleton, which grows into the summary as it comes into focus.
+ * and after each summary as many more again before the next one. Until then a line fills towards it, and the button
+ * is off. Once there are two summaries, they gather in a history where each can be read again or deleted. The press
+ * that asks for one sends a ring of liquid glass over the page and the sidebar (lens.ts); the sidebar shows the shape
+ * of the summary while Claude reads, and the summary comes into focus in its place.
  */
-export function AiSummary({ input, done, noun, account }: { input: SummaryInput & { start: string; end: string }; done: number; noun: string; account: string }) {
+export function AiSummary({
+  input,
+  done,
+  noun,
+  name,
+  account,
+  dock,
+}: {
+  input: SummaryInput & { start: string; end: string };
+  /** Tasks done in the period: null until its tasks have come (until then nothing is offered, nor said to be missing). */
+  done: number | null;
+  noun: string;
+  /** The period's name on the page ("This week", "Last month", "Nov 9 – 15"). */
+  name: string;
+  account: string;
+  dock: Dock;
+}) {
   const { period, start } = input;
   const key = `${account}:${period}:${start}`;
   const [state, setState] = useState<SummaryState | null>(() => known.get(key) ?? null);
   const [writing, setWriting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [left, setLeft] = useState<number | null>(null);
-  const [hidden, setHidden] = useState(false);
   const [fresh, setFresh] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
-  // While the lens plays over the page (on a picture of it), the card holds what it showed; what changed underneath
+  // While the lens plays over the page (on a picture of it), the sidebar holds what it showed; what changed underneath
   // starts to show once the picture has faded, so the summary is seen arriving rather than appearing in a cut.
   const [held, setHeld] = useState(false);
   // Until the person allows the AI, the button asks first (AiConsent.tsx).
@@ -154,7 +171,7 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
   const alive = useRef(true);
   const panel = useRef<HTMLElement>(null);
   const lens = useRef<LiquidLens | null>(null);
-  // Every redraw of the page counts as a change: a picture taken before it is not played.
+  // Every redraw counts as a change: a picture taken before it is not played.
   const drawn = useRef(0);
   useEffect(() => {
     drawn.current += 1;
@@ -163,9 +180,9 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
   useEffect(() => {
     alive.current = true;
     try {
-      setHidden(localStorage.getItem(HIDDEN) === "1");
-      // Summaries used to be kept in this browser; they live on the server now, so the old copies go.
-      for (const k of Object.keys(localStorage)) if (k.startsWith("hyperanchor:summary:")) localStorage.removeItem(k);
+      // Summaries used to be kept in this browser, and could be hidden on the page; they live on the server and in the
+      // sidebar now, so the old copies (and the old choice) go.
+      for (const k of Object.keys(localStorage)) if (k.startsWith("hyperanchor:summary:") || k === "hyperanchor:summary-hidden") localStorage.removeItem(k);
     } catch {}
     fetch("/api/usage")
       .then((r) => (r.ok ? (r.json() as Promise<Usage>) : null))
@@ -195,19 +212,37 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
     };
   }, [key, period, start]);
 
+  // The bar's button shows whether the period has a summary written (or one on its way); a period that's gone from the
+  // page takes its mark along.
+  const { onMark } = dock;
+  const mark: SummaryMark = writing ? "writing" : state?.current ? "written" : "none";
+  useEffect(() => onMark(mark), [onMark, mark]);
+  useEffect(() => () => onMark("none"), [onMark]);
+
   const keep = (s: SummaryState) => {
     known.set(key, s);
     setState(s);
   };
 
-  // The lens: its picture of the page is taken once the page has settled, and again when it changes or the pointer comes
-  // near the button; never at the press itself.
+  // The lens rolls over the work area and the sidebar together (the element marked data-lens; on a phone, the sheet).
+  // Its picture is taken once the page has settled, and again when it changes or the pointer comes near the button;
+  // never at the press itself.
   useEffect(() => {
     if (!LiquidLens.supported()) return;
+    const scene = () => {
+      const el = panel.current?.closest<HTMLElement>("[data-lens]") ?? null;
+      return el && !scrolled(el) ? el : null;
+    };
     const l = new LiquidLens(
-      () => panel.current?.closest("main") ?? null,
-      () => panel.current?.closest<HTMLElement>("[data-lens]") ?? null,
-      () => String(drawn.current),
+      scene,
+      scene,
+      () => {
+        // The page gets narrower while the sidebar slides in: a picture taken on the way is not played.
+        const main = scene()?.querySelector("main");
+        return `${drawn.current}:${main ? Math.round(main.getBoundingClientRect().width) : 0}`;
+      },
+      // In a sheet, the ring plays over the sheet (which is over the page).
+      () => (panel.current?.closest("[role='dialog']") ? 115 : 70),
     );
     lens.current = l;
     return () => {
@@ -217,7 +252,7 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
   }, []);
   useEffect(() => {
     const l = lens.current;
-    if (!l) return;
+    if (!l || !dock.open) return;
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
     const later = (ms: number) =>
       setTimeout(() => {
@@ -225,26 +260,28 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
         else void l.prepare();
       }, ms);
     let timer = later(900);
-    const scrolled = () => {
+    const moved = () => {
       clearTimeout(timer);
       timer = later(300);
     };
-    window.addEventListener("scroll", scrolled, { capture: true, passive: true });
-    window.addEventListener("resize", scrolled, { passive: true });
+    window.addEventListener("scroll", moved, { capture: true, passive: true });
+    window.addEventListener("resize", moved, { passive: true });
     return () => {
       clearTimeout(timer);
-      window.removeEventListener("scroll", scrolled, { capture: true });
-      window.removeEventListener("resize", scrolled);
+      window.removeEventListener("scroll", moved, { capture: true });
+      window.removeEventListener("resize", moved);
     };
-  }, [state, writing, problem, hidden]);
+  }, [state, writing, problem, dock.open]);
 
   const current = state?.current ?? null;
   const since = state?.since ?? null;
-  const remaining = state ? toUnlock(period, done, since) : 0;
+  // Known: the period's summary state, and what got done in it.
+  const settled = !!state && done !== null;
+  const remaining = settled ? toUnlock(period, done, since) : 0;
   const short = left !== null && left < ABOUT;
   const when = period === "day" ? (input.current ? tr("today") : tr("that day")) : tr((input.current ? WORDS.when : WORDS.then)[period]);
 
-  const why = !state
+  const why = !settled
     ? undefined
     : remaining > 0
       ? current || since != null
@@ -253,14 +290,18 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
       : short
         ? tr("Not enough AI tokens left today. More tomorrow.")
         : undefined;
-  const can = !!state && !writing && !why;
+  const can = settled && !writing && !why;
 
   const write = async () => {
     setWriting(true);
     setProblem(null);
     setFresh(null);
     try {
-      const res = await fetch("/api/summary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(getLang() === "en" ? input : { ...input, lang: getLang() }) });
+      const res = await fetch("/api/summary", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(getLang() === "en" ? input : { ...input, lang: getLang() }),
+      });
       if (!alive.current) return;
       if (res.status === 401) return window.location.reload();
       const body = (await res.json().catch(() => null)) as { saved?: SavedSummary | null; left?: number; error?: string; done?: number; need?: number } | null;
@@ -282,19 +323,11 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
         keep({ current: saved, since: saved.done, total: (state?.total ?? 0) + 1 });
         setFresh(saved.id);
         if (typeof body.left === "number") setLeft(body.left);
-        if (hidden) toggleHidden(false);
       }
     } catch {
       if (alive.current) setProblem(tr(PROBLEMS.offline));
     }
     if (alive.current) setWriting(false);
-  };
-
-  const toggleHidden = (next = !hidden) => {
-    setHidden(next);
-    try {
-      localStorage.setItem(HIDDEN, next ? "1" : "0");
-    } catch {}
   };
 
   // The ring starts where the button is pressed (held: deeper); a key press sends a light one from the button's middle.
@@ -311,7 +344,7 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
   };
   const click = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (!can) {
-      // Off: a tap (no hover on phones) says why, under the row.
+      // Off: a tap (no hover on phones) says why, over the button.
       if (why) setProblem(`${why}.`);
       return;
     }
@@ -328,85 +361,138 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
     void write();
   };
 
-  // What the card's body shows: the skeleton while Claude reads, the summary, or nothing; held still under the lens.
-  type View = { kind: "none" } | { kind: "skeleton" } | { kind: "summary"; s: SavedSummary; fresh: boolean };
-  const actual: View = writing ? { kind: "skeleton" } : current && !hidden ? { kind: "summary", s: current, fresh: fresh === current.id } : { kind: "none" };
+  // What the sidebar shows: the shape of a summary while Claude reads, the summary, or what it will be; held still
+  // under the lens.
+  type View = { kind: "intro" } | { kind: "skeleton" } | { kind: "summary"; s: SavedSummary; fresh: boolean };
+  const actual: View = writing ? { kind: "skeleton" } : current ? { kind: "summary", s: current, fresh: fresh === current.id } : { kind: "intro" };
   const frozen = useRef<View>(actual);
   if (!held) frozen.current = actual;
   const view = held ? frozen.current : actual;
-  // What it last showed stays in place while the body folds away (an empty box can't fold smoothly).
-  const body = useRef<View>(view);
-  if (view.kind !== "none") body.current = view;
-  const shown = body.current;
 
-  const line = writing
-    ? tr(WORDS.reading[period])
-    : current
-      ? [tr("Written {when}", { when: writtenAt(current.createdAt) }), trn(current.tokens, "{n} token", "{n} tokens"), hidden ? tr("hidden") : ""].filter(Boolean).join(" · ")
-      : state && remaining > 0
-        ? since != null
-          ? trn(remaining, "The next summary unlocks after {n} more task done {when}.", "The next summary unlocks after {n} more tasks done {when}.", { when })
-          : trn(UNLOCK[period], "Unlocks once {n} task is done {when}: {left} to go.", "Unlocks once {n} tasks are done {when}: {left} to go.", { when, left: remaining })
-        : tr((input.current ? WORDS.going : WORDS.went)[period]);
-  // The cost, on the button (the line stays one plain sentence).
+  // The cost, under the button (or on it, once a summary is there).
   const cost = left === null ? tr("About {n} tokens.", { n: num(ABOUT) }) : tr("About {n} tokens of your {left} left today.", { n: num(ABOUT), left: num(left) });
-  // Once written, the button only shows when another summary can be asked for.
-  const button = writing || !current || can;
+  // How far the period has come towards its (next) summary.
+  const toGo = settled && remaining > 0 ? { have: UNLOCK[period] - remaining, need: UNLOCK[period] } : null;
+  const unlockLine = !settled
+    ? ""
+    : since != null
+      ? trn(remaining, "The next summary unlocks after {n} more task done {when}.", "The next summary unlocks after {n} more tasks done {when}.", { when })
+      : trn(UNLOCK[period], "Unlocks once {n} task is done {when}: {left} to go.", "Unlocks once {n} tasks are done {when}: {left} to go.", { when, left: num(remaining) });
+  // The period it is about: its name, and its dates when the name isn't them.
+  const about = name === input.label ? name : `${name} · ${input.label}`;
+  // Once written, the button only shows when another summary can be asked for (or while one is being written).
+  const button = writing || (settled && (!current || can));
+  // Under the first summary's button: what it costs, or why there are no tokens for it (the meter above says how many
+  // tasks are still to go).
+  const caption = current || writing ? null : can ? cost : remaining === 0 && why ? `${why}.` : null;
 
-  return (
-    <section ref={panel} aria-labelledby="ai-summary" aria-busy={writing} data-told={view.kind !== "none"} className="an-card an-ai">
-      <div className="an-ai-row">
-        <span aria-hidden="true" className="an-ai-i">
-          <SparkIcon size={15} />
+  const ui = (
+    <section
+      ref={panel}
+      id="ai-summary-panel"
+      tabIndex={-1}
+      aria-labelledby="ai-summary"
+      aria-busy={writing}
+      data-lens={dock.phone ? "" : undefined}
+      data-view={view.kind}
+      className="an-sum"
+    >
+      <header className="an-sum-h">
+        <span aria-hidden="true" className="an-sum-i" data-lit={!!current}>
+          <SparkIcon size={16} />
         </span>
-        <div className="an-ai-t">
-          <b id="ai-summary">{tr("AI summary")}</b>
-          <p>{line}</p>
-        </div>
-        <div className="an-ai-acts">
+        <h2 id="ai-summary">{tr("AI summary")}</h2>
+        <div className="an-sum-acts">
           {!!state && state.total >= 2 && (
-            <button type="button" onClick={() => setHistory(true)} aria-haspopup="dialog" data-tip={tr("Every summary written")} className="an-quiet">
-              <HistoryIcon size={14} />
-              {tr("History")}
-            </button>
+            <IconButton label={tr("History")} tip={tr("Every summary written")} size="sm" aria-haspopup="dialog" onClick={() => setHistory(true)} className="text-ink-3 hover:bg-line! hover:text-ink">
+              <HistoryIcon size={15} />
+            </IconButton>
+          )}
+          {dock.phone ? (
+            <IconButton label={tr("Close")} size="sm" onClick={dock.onClose} className="text-ink-3 hover:bg-line! hover:text-ink">
+              <XIcon size={15} />
+            </IconButton>
+          ) : (
+            <IconButton label={tr("Hide AI summary")} tip={tr("Hide AI summary (])")} size="sm" onClick={dock.onClose} className="text-ink-3 hover:bg-line! hover:text-ink">
+              <SidebarIcon size={16} className="-scale-x-100" />
+            </IconButton>
+          )}
+        </div>
+      </header>
+
+      <div className="an-sum-body">
+        <p className="an-sum-k">{about}</p>
+        <div key={view.kind === "summary" ? view.s.id : view.kind} className="an-sum-in">
+          {view.kind === "skeleton" ? (
+            <>
+              <p className="an-sum-reading">{tr(WORDS.reading[period])}</p>
+              <Skeleton />
+            </>
+          ) : view.kind === "summary" ? (
+            <SummaryBody s={view.s} noun={noun} fresh={view.fresh} />
+          ) : (
+            <div className="an-sum-intro">
+              <p className="an-sum-lead">{tr((input.current ? WORDS.going : WORDS.went)[period])}</p>
+              {toGo && (
+                <div className="an-sum-meter">
+                  <span aria-hidden="true" className="an-sum-track">
+                    <i style={{ width: `${(toGo.have / toGo.need) * 100}%` }} />
+                  </span>
+                  <span className="an-sum-frac">
+                    {num(toGo.have)}/{num(toGo.need)}
+                  </span>
+                </div>
+              )}
+              {toGo && <p className="an-sum-sub">{unlockLine}</p>}
+            </div>
+          )}
+        </div>
+
+        <footer className="an-sum-f">
+          {problem && !writing && (
+            <p role="status" className="an-sum-note">
+              {problem}
+            </p>
           )}
           {current && !writing && (
-            <button type="button" onClick={() => toggleHidden()} aria-expanded={!hidden} className="an-quiet">
-              {hidden ? tr("Show") : tr("Hide")}
-              <ChevronDown size={13} className={`transition-transform duration-(--duration-base) ${hidden ? "" : "rotate-180"}`} />
-            </button>
+            <p className="an-sum-meta">
+              {tr("Written {when}", { when: writtenAt(current.createdAt) })} · {trn(current.tokens, "{n} token", "{n} tokens")}
+            </p>
           )}
-          {button && (
+          {button ? (
             <button
               type="button"
               aria-disabled={!can}
               data-busy={writing}
+              data-again={!!current}
               onPointerEnter={(e) => e.pointerType === "mouse" && can && void lens.current?.prepare()}
               onFocus={(e) => e.currentTarget.matches(":focus-visible") && can && void lens.current?.prepare()}
               onPointerDown={press}
               onClick={click}
-              data-tip={why ?? (can ? cost : undefined)}
-              className="an-btn"
+              data-tip={current && can ? cost : undefined}
+              className="an-sum-btn"
             >
               {writing ? <span aria-hidden="true" className="an-spin" /> : <SparkIcon size={15} />}
               {writing ? tr("Writing…") : current ? tr("Write again") : tr("Summarize")}
             </button>
+          ) : (
+            why && <p className="an-sum-why">{why}.</p>
           )}
-        </div>
+          {caption && <p className="an-sum-cost">{caption}</p>}
+        </footer>
       </div>
+    </section>
+  );
 
-      {problem && !writing && (
-        <p role="status" className="an-ai-note">
-          {problem}
-        </p>
-      )}
-
-      <Accordion open={view.kind !== "none"}>
-        <Morph k={shown.kind === "summary" ? shown.s.id : shown.kind}>
-          {shown.kind === "skeleton" ? <Skeleton /> : shown.kind === "summary" ? <Told s={shown.s} noun={noun} fresh={shown.fresh} /> : null}
-        </Morph>
-      </Accordion>
-
+  return (
+    <>
+      {dock.phone
+        ? dock.open && (
+            <Modal label={tr("AI summary")} sheet onClose={dock.onClose} className="an-sheet">
+              {ui}
+            </Modal>
+          )
+        : dock.slot && createPortal(ui, dock.slot)}
       {history && (
         <SummaryHistory
           onClose={() => setHistory(false)}
@@ -421,6 +507,6 @@ export function AiSummary({ input, done, noun, account }: { input: SummaryInput 
           }}
         />
       )}
-    </section>
+    </>
   );
 }

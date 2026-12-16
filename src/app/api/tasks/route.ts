@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
 import { badRequest, currentUserId, unauthorized, TASK_COLUMNS, isJson } from "@/lib/api";
+import { settleParts } from "@/lib/parts";
 import { isDate, isUuid, parsePatch } from "@/lib/validate";
 import type { Task } from "@/lib/types";
 
@@ -31,8 +32,11 @@ export async function POST(req: NextRequest) {
   if (!isUuid(body?.id)) return badRequest("Invalid id");
   const parsed = parsePatch(body);
   if ("error" in parsed) return badRequest(parsed.error);
-  const { title, description = "", date, done = false, position = null, goalId = null, size = null, sizeBy = null } = parsed.patch;
+  const { title, description = "", date, position = null, goalId = null, size = null, sizeBy = null, split = null } = parsed.patch;
   if (!title || !date) return badRequest("Title and date are required");
+  // A task in parts is done when its last part is (parts.ts).
+  const { parts = null, done = false } = settleParts({ done: false, parts: null }, { done: parsed.patch.done ?? false, parts: parsed.patch.parts ?? null });
+  const json = { parts: parts && sql.json(parts), split: split && sql.json(split) };
   // A step the AI suggested for a goal, taken up as this task: the suggestion is marked as added along with it.
   const stepId = body.stepId === undefined || body.stepId === null ? null : body.stepId;
   if (stepId !== null && !isUuid(stepId)) return badRequest("Invalid step");
@@ -43,16 +47,16 @@ export async function POST(req: NextRequest) {
   const [task] = stepId
     ? await sql.begin(async (tx) => {
         const rows = await tx<Task[]>`
-          insert into tasks (id, user_id, date, title, description, done, "position", goal_id, size, size_by)
-          values (${body.id}, ${userId}, ${date}, ${title}, ${description}, ${done}, ${position}, ${goalId}, ${size}, ${sizeBy})
+          insert into tasks (id, user_id, date, title, description, done, "position", goal_id, size, size_by, parts, split)
+          values (${body.id}, ${userId}, ${date}, ${title}, ${description}, ${done}, ${position}, ${goalId}, ${size}, ${sizeBy}, ${json.parts}, ${json.split})
           on conflict (id) do nothing
           returning ${tx.unsafe(TASK_COLUMNS)}`;
         if (rows.length) await tx`update goal_steps set state = 'added', task_id = ${body.id} where id = ${stepId} and user_id = ${userId}`;
         return rows;
       })
     : await sql<Task[]>`
-        insert into tasks (id, user_id, date, title, description, done, "position", goal_id, size, size_by)
-        values (${body.id}, ${userId}, ${date}, ${title}, ${description}, ${done}, ${position}, ${goalId}, ${size}, ${sizeBy})
+        insert into tasks (id, user_id, date, title, description, done, "position", goal_id, size, size_by, parts, split)
+        values (${body.id}, ${userId}, ${date}, ${title}, ${description}, ${done}, ${position}, ${goalId}, ${size}, ${sizeBy}, ${json.parts}, ${json.split})
         on conflict (id) do nothing
         returning ${sql.unsafe(TASK_COLUMNS)}`;
   if (!task) return NextResponse.json({ error: "Task already exists" }, { status: 409 });

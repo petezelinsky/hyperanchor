@@ -53,7 +53,7 @@ final class Router {
     }
 
     /// Settings' own pages.
-    enum SettingsPage: Hashable { case settings, account, shortcuts }
+    enum SettingsPage: Hashable { case settings, account, shortcuts, claude }
 
     /// Why the AI question (AIConsent) is up over the page: once at the start, or before Speak while the AI is off.
     enum AIQuestion: Hashable, Identifiable {

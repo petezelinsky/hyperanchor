@@ -82,9 +82,10 @@ export function ComposerSize({
   const size = pick ?? (sizing ? guess?.size : null) ?? null;
   const guessed = pick === null;
 
-  // What the new task takes with it.
+  // What the new task takes with it: its size, and the parts Claude offers for these words (kept if it ends up big).
   useEffect(() => {
-    actions.composerChange(pick !== null ? { size: pick, sizeBy: "me" } : fresh && sizing ? { size: guess.size, sizeBy: "ai" } : { size: null, sizeBy: null });
+    const split = fresh && sizing ? guess.split : null;
+    actions.composerChange(pick !== null ? { size: pick, sizeBy: "me", split } : fresh && sizing ? { size: guess.size, sizeBy: "ai", split } : { size: null, sizeBy: null, split });
   }, [pick, fresh, guess, sizing, actions]);
 
   // The chip comes in quietly the first time it shows (nothing jumps in the field).

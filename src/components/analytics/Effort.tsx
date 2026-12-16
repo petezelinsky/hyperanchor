@@ -7,7 +7,8 @@ import type { Tally } from "./numbers";
 
 /**
  * The effort of the period: its done tasks by size, XS to XXL, a bar each, the count on top and the size with its word
- * under it. Only done tasks that have a size count; the line under the title says how many those are, and who sized them.
+ * under it. Only done tasks that have a size count; the line under the title, short enough for one line, says how many
+ * those are and who sized them.
  */
 export function Effort({ total, current }: { total: Tally; current: boolean }) {
   const { done, sized, byAi, levels } = total;
@@ -19,12 +20,12 @@ export function Effort({ total, current }: { total: Tally; current: boolean }) {
     : !sized
       ? trn(done, "The task done has no size yet", "None of the {n} tasks done has a size yet")
       : sized < done
-        ? trn(sized, "What the {n} sized task took, of {total} done", "What the {n} sized tasks took, of {total} done", { total: num(done) })
+        ? trn(sized, "{n} of {total} tasks done has a size", "{n} of {total} tasks done have a size", { total: num(done) })
         : byAi === sized
-          ? trn(done, "What the task done took, as Claude rated it", "What the {n} tasks done took, as Claude rated them")
+          ? trn(done, "{n} task done, sized by Claude", "{n} tasks done, sized by Claude")
           : !byAi
-            ? trn(done, "What the task done took, as you sized it", "What the {n} tasks done took, as you sized them")
-            : trn(done, "What the {n} task done took, as you and Claude sized it", "What the {n} tasks done took, as you and Claude sized them");
+            ? trn(done, "{n} task done, sized by you", "{n} tasks done, sized by you")
+            : trn(done, "{n} task done, sized by you and Claude", "{n} tasks done, sized by you and Claude");
   return (
     <section aria-labelledby="an-effort" className="an-card an-mix">
       <h2 id="an-effort">{tr("Effort")}</h2>

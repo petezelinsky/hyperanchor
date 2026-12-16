@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { addDays, formatLong, monthGrid, MONTHS, parseYmd, plural, weekdayNames, ymd } from "@/lib/dates";
+import { progressOf } from "@/lib/parts";
 import type { Task } from "@/lib/types";
-import { tr, trn } from "@/lib/i18n";
+import { num, tr, trn } from "@/lib/i18n";
 import { useDrag } from "./drag";
 import { ArrowRightIcon, PlusIcon, XIcon } from "./icons";
 import { MiniMonth } from "./Sidebar";
@@ -134,7 +135,7 @@ export function MonthView({
                     {t.title}
                   </span>
                 ))}
-                {ordered.length > shown(ordered.length) && <span className="flex-none text-caption text-ink-3">{tr("+{n} more", { n: ordered.length - shown(ordered.length) })}</span>}
+                {ordered.length > shown(ordered.length) && <span className="flex-none text-caption text-ink-3">{tr("+{n} more", { n: num(ordered.length - shown(ordered.length)) })}</span>}
               </button>
             );
           })}
@@ -196,7 +197,7 @@ function DayTasks({ tasks, onToggle, pad }: { tasks: Task[]; onToggle: (t: Task)
     <ul>
       {tasks.map((t) => (
         <li key={t.id} className={`relative flex items-start gap-3 py-[9px] ${pad}`}>
-          <Checkbox size={18} checked={t.done} onToggle={() => onToggle(t)} label={t.done ? tr("Mark “{title}” as open", { title: t.title }) : tr("Mark “{title}” as done", { title: t.title })} className="mt-px" />
+          <Checkbox size={18} checked={t.done} progress={progressOf(t)} onToggle={() => onToggle(t)} label={t.done ? tr("Mark “{title}” as open", { title: t.title }) : tr("Mark “{title}” as done", { title: t.title })} className="mt-px" />
           <span className={`min-w-0 flex-1 text-[16px] leading-5 break-words transition-colors duration-(--duration-base) md:text-body ${t.done ? "text-ink-3" : "text-ink"}`}>{t.title}</span>
         </li>
       ))}
@@ -227,7 +228,7 @@ function DayList({
           {formatLong(d)}
           <ArrowRightIcon size={12} className="text-ink-3" />
         </button>
-        <span className="tabular text-caption text-ink-3">{tasks.length ? tr("{done} of {total}", { done, total: tasks.length }) : ""}</span>
+        <span className="tabular text-caption text-ink-3">{tasks.length ? tr("{done} of {total}", { done: num(done), total: num(tasks.length) }) : ""}</span>
       </div>
       <NewTaskLine label={tr("New task on {day}", { day: formatLong(d) })} onCreate={onCreate} className="h-[50px] border-b border-line px-4" />
       <DayTasks tasks={tasks} onToggle={onToggle} pad="px-4" />
@@ -272,7 +273,7 @@ function DayPopover({
         {tasks.length ? <DayTasks tasks={tasks} onToggle={onToggle} pad="px-4" /> : <p className="px-4 py-3 text-body text-ink-3">{tr("Nothing planned.")}</p>}
       </div>
       <div className="flex h-12 flex-none items-center justify-between gap-3 border-t border-line pr-2.5 pl-4">
-        <span className="tabular text-caption text-ink-3">{tasks.length ? tr("{done} of {total} done", { done, total: tasks.length }) : tr("No tasks")}</span>
+        <span className="tabular text-caption text-ink-3">{tasks.length ? tr("{done} of {total} done", { done: num(done), total: num(tasks.length) }) : tr("No tasks")}</span>
         <Button size="sm" onClick={onOpenDay} className="gap-1.5 pr-2">
           {tr("Open day")}
           <ArrowRightIcon size={12} className="text-ink-3" />

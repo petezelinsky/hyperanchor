@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addDays, dayShort, parseYmd, ymd } from "@/lib/dates";
 import type { Task } from "@/lib/types";
-import { tr } from "@/lib/i18n";
+import { num, tr } from "@/lib/i18n";
 import { useDrag } from "../drag";
 import { PlusIcon } from "../icons";
 import { motion } from "../motion";
@@ -91,6 +91,7 @@ export function WeekBoard({ sections, state, actions }: { sections: Section[]; s
       selected={state.selectedId === t.id}
       active={menu?.task.id === t.id}
       editingField={state.editing?.id === t.id ? state.editing.field : null}
+      writing={state.writingPart === t.id}
       tomorrow={tomorrow}
       actions={actions}
       onMenu={openMenu}
@@ -130,7 +131,7 @@ export function WeekBoard({ sections, state, actions }: { sections: Section[]; s
             <div className="px-0.5 pt-3.5">
               <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
                 {/* How much is done, quiet, on the left; + on the right, where the hand goes after reading the day. */}
-                <span className="tabular truncate pl-1 text-caption text-ink-3" aria-label={all ? tr("{done} of {total} done", { done: doneN, total: all }) : undefined}>
+                <span className="tabular truncate pl-1 text-caption text-ink-3" aria-label={all ? tr("{done} of {total} done", { done: num(doneN), total: num(all) }) : undefined}>
                   {all ? `${doneN}/${all}` : ""}
                 </span>
                 <div className="flex flex-col items-center">

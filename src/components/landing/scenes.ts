@@ -1,0 +1,195 @@
+/*
+ * The showcase's four scenes, from the app's pages: Speak, a size on every task, the Roadmap, the week in Analytics.
+ * Each is drawn from its own clock `t` (ms since the scene began), and this works out what a scene shows at any `t`, so
+ * a scene can be replayed, frozen where it is, or shown finished (reduced motion) just by choosing `t`. The words are
+ * the scenes' own: the sign-in page is in English.
+ */
+import type { SkyMode } from "../sky/engine";
+
+/** The clock ticks in steps this long (ms). */
+export const STEP = 50;
+/** A button in a scene stays pressed this long. */
+const PRESS = 250;
+
+const during = (t: number, from: number, ms: number) => t >= from && t < from + ms;
+const reached = (times: readonly number[], t: number) => times.filter((at) => t >= at).length;
+
+// ── 1 · Speak: the assistant hears a day said out loud and writes it down; the words become three tasks ────────────
+
+/** What is said, a line a phrase: the words that become a task, the little words between, and the task's day. */
+export const SAID = [
+  { task: ["Email", "Dana", "the", "slides"], by: [], day: ["today,"] },
+  { task: ["dentist"], by: ["on"], day: ["Tuesday,"] },
+  { task: ["plan", "next", "week"], by: ["on"], day: ["Monday."] },
+];
+
+/** The tasks found in it (`lead` is what a task adds to the words that were said); sizes index SIZES. */
+export const FOUND = [
+  { lead: "", title: "Email Dana the slides", day: "Today", size: 0 },
+  { lead: "Book the ", title: "dentist", day: "Tuesday", size: 0 },
+  { lead: "", title: "Plan next week", day: "Monday", size: 2 },
+];
+
+export const SPEAK = {
+  /** The sky listens a moment before the voice begins. */
+  listen: 400,
+  /** When the voice is heard, a phrase at a time… */
+  phrases: [
+    [910, 2110],
+    [2410, 3110],
+    [3470, 4410],
+  ],
+  /** …and when each of its words is written down. */
+  words: [1265, 1527, 1654, 1927, 2204, 2783, 2910, 3204, 3699, 3881, 4074, 4219, 4507],
+  /** Done is pressed, and it looks for tasks in the words. */
+  done: 5050,
+  think: 5250,
+  /** The tasks are found: the words fly into them, and the sky flares and moves up beside them, smaller. */
+  found: 6550,
+  /** Add 3 tasks is pressed. */
+  add: 8550,
+  added: 8750,
+  end: 10300,
+};
+/** How small the sky gets once the tasks are found (it moves up beside them, see landing.css). */
+export const SKY_SMALL = 0.5;
+
+type SpeakPhase = "listen" | "think" | "found" | "added";
+
+export function speakAt(t: number) {
+  const phase: SpeakPhase = t < SPEAK.think ? "listen" : t < SPEAK.found ? "think" : t < SPEAK.added ? "found" : "added";
+  const sky: SkyMode = t < SPEAK.listen ? "rest" : t < SPEAK.think ? "voice" : t < SPEAK.found ? "think" : "found";
+  return {
+    phase,
+    sky,
+    /** How many of the words are written under the sky. */
+    heard: phase === "listen" ? reached(SPEAK.words, t) : SPEAK.words.length,
+    talking: SPEAK.phrases.some(([from, to]) => t >= from && t < to),
+    pressDone: during(t, SPEAK.done, PRESS),
+    pressAdd: during(t, SPEAK.add, PRESS),
+  };
+}
+
+// ── 2 · A size on every task: one is typed, Claude guesses its size, Enter puts it on the list, one more gets done ──
+
+export const TYPED = "Write the About page";
+/** Its size as Claude guesses it (an index of SIZES: XL, "Hard"). */
+export const GUESS = 4;
+/** When each letter is typed: unevenly, the way a person types. */
+const KEYS: number[] = [];
+for (let k = 0, at = 650; k < TYPED.length; k++) KEYS.push((at += 45 + (k % 4) * 18));
+
+export const SIZING = { think: 2240, guess: 3540, added: 4940, tick: 6290, end: 7800 };
+
+/** Today's list under it (sizes index SIZES); `TICKED` gets done. */
+export const LIST = [
+  { title: "Send the proposal to Dana", goal: "Studio site", size: 1 },
+  { title: "Gym, 45 minutes", goal: "Half marathon", size: 2 },
+  { title: "Call the bank", goal: "", size: 0 },
+  { title: "Pick up flowers for Sam", goal: "", size: 0 },
+  { title: "Reply to Marta", goal: "", size: 1 },
+];
+export const TICKED = 2;
+
+export function tasksAt(t: number) {
+  const typed = reached(KEYS, t);
+  const added = t >= SIZING.added;
+  const typing = typed > 0 && !added;
+  const ticked = t >= SIZING.tick;
+  return {
+    typed: typing ? TYPED.slice(0, typed) : "",
+    typing,
+    guess: !typing || t < SIZING.think ? "off" : t < SIZING.guess ? "wait" : "on",
+    added,
+    /** The new task stands out for a moment once it is on the list. */
+    lit: added && t < SIZING.added + 1500,
+    ticked,
+    done: ticked ? 3 : 2,
+    total: added ? 8 : 7,
+  };
+}
+
+// ── 3 · The Roadmap: the map draws itself, the next step is ticked off, Claude plans the part with no steps yet ────
+
+export const ROAD = { draw: 250, tick: 2400, next: 2950, think: 3700, found: 5000, press: 6200, fill: 6400, end: 8600 };
+
+export function roadAt(t: number) {
+  return {
+    drawn: t >= ROAD.draw,
+    /** The step in the chip is ticked, and the next one takes its place. */
+    ticked: t >= ROAD.tick && t < ROAD.next + 300,
+    next: t >= ROAD.next,
+    /** This week gets its dot on the road behind you. */
+    stepDone: t >= ROAD.tick + 150,
+    tip: t >= ROAD.fill + 300 ? "gone" : t >= ROAD.found ? "on" : t >= ROAD.think ? "wait" : "off",
+    press: during(t, ROAD.press, PRESS),
+    filled: t >= ROAD.fill,
+  };
+}
+
+/**
+ * The map in a card `width` wide: the goals' rings stand in a column (at most 268 in), their lanes come up from today
+ * and turn to them. The goal you are heading for has its next steps planned to `planned`; the steps Claude suggests
+ * stand on the part after it, the first on the way up and two along the turn.
+ */
+export function roadMap(width: number) {
+  const ring = Math.min(268, width - 118);
+  const end = ring - 6;
+  const lane = (x: number, from: number, y: number) => `M${x} ${from}V${y + 8}Q${x} ${y} ${x + 8} ${y}H${end}`;
+  return {
+    ring,
+    lane,
+    steps: [
+      [126, 222],
+      [127 + (end - 126) / 3, 204],
+      [127 + (2 * (end - 126)) / 3, 204],
+    ],
+  };
+}
+
+// ── 4 · Analytics: the week counts up, a star a day comes out, Claude writes a line about it ─────────────────────
+
+export const WEEK = { come: 250, ask: 2700, think: 2900, written: 4400, end: 8400 };
+export const WEEK_DONE = 41;
+
+export function weekAt(t: number) {
+  const q = Math.min(1, Math.max(0, (t - WEEK.come) / 900));
+  return {
+    shown: t >= WEEK.come,
+    count: Math.round(WEEK_DONE * (1 - (1 - q) ** 3)),
+    stars: t >= WEEK.come + 400,
+    press: during(t, WEEK.ask, PRESS),
+    summary: t >= WEEK.written ? "on" : t >= WEEK.think ? "wait" : "idle",
+  };
+}
+
+/** The last sixteen weeks, a star a day from Monday down: 0 (nothing done) to 4 (the fullest days). */
+export const RHYTHM = [
+  "2334000",
+  "2213010",
+  "2322102",
+  "3433100",
+  "3444102",
+  "3113410",
+  "3413111",
+  "2131300",
+  "2233412",
+  "1444400",
+  "2240221",
+  "1234213",
+  "2424121",
+  "1333211",
+  "3434234",
+  "4122231",
+];
+
+/** This week, a bar a day: the tasks done, and those left open. */
+export const BARS = [
+  [7, 0],
+  [8, 0],
+  [8, 0],
+  [8, 0],
+  [5, 3],
+  [3, 0],
+  [2, 1],
+];
