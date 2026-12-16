@@ -23,6 +23,8 @@ actor DemoBackend: Backend {
     /// Tasks done in a period when its last summary was written, by `SummaryState.key`.
     private var summarySince: [String: Int] = [:]
     private var userName = DemoBackend.user.name
+    /// When the last goal was written down: each one later than the one before, as the database's clock keeps them.
+    private var lastGoalMade = Date.distantPast
     private let today: DayKey
     private let latency: Duration
     /// Simulates losing the connection (`-offline`).
@@ -341,7 +343,9 @@ actor DemoBackend: Backend {
         guard notes.count <= Goal.notesMax else { throw APIError.server(status: 400, message: "Description is too long") }
         guard goals[goal.id] == nil else { return nil }
         guard goals.count < 1000 else { throw GoalFailure.tooMany }
-        let now = TaskItem.timestamp()
+        let instant = max(Date.now, lastGoalMade.addingTimeInterval(0.001))
+        lastGoalMade = instant
+        let now = TaskItem.timestamp(instant)
         let kept = Goal(id: goal.id, title: title, notes: notes, due: goal.due, ai: goal.ai, createdAt: now, updatedAt: now)
         goals[kept.id] = kept
         return kept

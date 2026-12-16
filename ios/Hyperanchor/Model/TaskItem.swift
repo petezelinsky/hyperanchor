@@ -263,11 +263,13 @@ struct TaskPatch: Codable, Hashable, Sendable {
             let offer = split.applied(to: t.split)
             t.split = offer?.isEmpty == true ? nil : offer
         }
+        // Parts sent without their base are measured from the parts the task has now (the server does the same).
         let next: PatchField<[TaskPart]>
-        switch (parts, partsBase) {
-        case (.unchanged, _): next = .unchanged
-        case (_, .unchanged): next = parts
-        default: next = .to(Parts.merge(now: task.parts, base: partsBase.applied(to: nil), next: parts.applied(to: nil)))
+        if parts.isUnchanged {
+            next = .unchanged
+        } else {
+            let base = partsBase.isUnchanged ? task.parts : partsBase.applied(to: nil)
+            next = .to(Parts.merge(now: task.parts, base: base, next: parts.applied(to: nil)))
         }
         let settled = Parts.settle(wasDone: task.done, wasParts: task.parts, done: done, parts: next)
         if let ticked = settled.done { t.done = ticked }

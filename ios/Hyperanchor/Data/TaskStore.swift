@@ -612,14 +612,19 @@ final class TaskStore {
         Set(outbox.map(\.taskID))
     }
 
-    /// A goal was deleted (the server unties its tasks itself): the tasks here let go of it too.
+    /// A goal was deleted (the server unties its tasks itself): the tasks here let go of it too. A task still waiting to
+    /// be saved lets go of it in what it sends as well, so it doesn't arrive tied to a goal that is gone.
     func untie(goalID: String) {
         let tied = tasks.values.filter { $0.goalID == goalID }
         guard !tied.isEmpty else { return }
         for t in tied {
-            var untied = t
-            untied.goalID = nil
-            put(untied)
+            if isBusy(t.id) {
+                edit(t.id, TaskPatch(goalID: .cleared))
+            } else {
+                var untied = t
+                untied.goalID = nil
+                put(untied)
+            }
         }
         saveSoon()
     }

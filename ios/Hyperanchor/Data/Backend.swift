@@ -176,7 +176,7 @@ final class HTTPBackend: Backend {
     }
 
     /// A new task as the server takes it: every field, and the step it takes up.
-    private struct NewTask: Encodable {
+    struct NewTask: Encodable {
         let task: TaskItem
         let stepID: String?
 
@@ -191,7 +191,7 @@ final class HTTPBackend: Backend {
             try c.encode(task.notes, forKey: .description)
             try c.encode(task.date, forKey: .date)
             try c.encode(task.done, forKey: .done)
-            try c.encode(task.position, forKey: .position)
+            try c.encodeIfPresent(task.position, forKey: .position)
             try c.encodeIfPresent(task.goalID, forKey: .goalId)
             if let size = task.sized {
                 try c.encode(size.value, forKey: .size)

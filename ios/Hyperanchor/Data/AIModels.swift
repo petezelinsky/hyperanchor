@@ -76,6 +76,22 @@ enum SummaryPeriod: String, Codable, Hashable, Sendable, CaseIterable {
     func toUnlock(done: Int, since: Int?) -> Int {
         max(0, (since ?? 0) + unlock - done)
     }
+
+    /// The day, week, month or year `offset` periods away from today's (offset ≤ 0): `periodBounds` on the web, which
+    /// knows a day too (Analytics' tabs, `Stats.Period`, don't have one).
+    func bounds(offset: Int, today: DayKey) -> Stats.Bounds {
+        switch self {
+        case .day:
+            let day = today.adding(days: offset)
+            return Stats.Bounds(start: day, end: day, days: 1)
+        case .week:
+            return Stats.bounds(.week, offset: offset, today: today)
+        case .month:
+            return Stats.bounds(.month, offset: offset, today: today)
+        case .year:
+            return Stats.bounds(.year, offset: offset, today: today)
+        }
+    }
 }
 
 /// What Progress sends for its AI summary (`SummaryInput` in src/lib/summary.ts).

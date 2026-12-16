@@ -24,7 +24,7 @@ extension HTTPBackend {
     }
 
     /// A new goal as the server takes it.
-    private struct NewGoal: Encodable {
+    struct NewGoal: Encodable {
         let goal: Goal
 
         enum CodingKeys: String, CodingKey { case id, title, description, due, dueKind, ai }

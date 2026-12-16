@@ -579,6 +579,8 @@ final class GoalStore {
     /// said in a toast (and it is back on the line).
     @discardableResult
     func removeObstacle(_ obstacle: Obstacle) -> TaskStore.Notice {
+        // Off the line at once (so it can go with an animation); the server is told next.
+        obstaclesOff.insert(obstacle.id)
         Task { [weak self] in
             guard let self else { return }
             if !(await self.takeOff(obstacle)) { self.onError?("Couldn’t remove it just now. Try again in a moment.") }
