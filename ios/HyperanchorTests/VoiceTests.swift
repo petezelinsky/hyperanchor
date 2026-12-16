@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Hyperanchor
 
@@ -58,38 +59,81 @@ final class VoiceTests: XCTestCase {
 
     func testARecordingWaitsWhileNoSoundComesThrough() {
         var watch = SilenceWatch(started: 0)
-        for t in stride(from: 0.1, through: 60, by: 0.1) {
+        for t in stride(from: 0.1, through: 59.9, by: 0.1) {
             XCTAssertNil(watch.update(level: 0, live: false, now: t).stop, "no telling a pause from a voice: wait for Done")
         }
-        XCTAssertEqual(watch.update(level: 0, live: false, now: 270.1).stop, .limit)
+        XCTAssertEqual(watch.update(level: 0, live: false, now: 60).stop, .limit, "a minute in any case")
     }
 
-    func testNothingSaidEndsListeningAfterTwelveSeconds() {
+    func testNothingSaidEndsListeningAfterFifteenSeconds() {
         var watch = SilenceWatch(started: 0)
-        XCTAssertNil(watch.update(level: 0.1, live: true, now: 11.9).stop, "0.1 is under the voice threshold")
-        XCTAssertEqual(watch.update(level: 0.1, live: true, now: 12.1).stop, .silence)
+        XCTAssertNil(watch.update(level: 0.1, live: true, now: 14.9).stop, "0.1 is under the voice threshold")
+        XCTAssertEqual(watch.update(level: 0.1, live: true, now: 15.1).stop, .silence)
     }
 
-    func testAPauseAfterWordsEndsListeningAfterThreeAndAHalfSeconds() {
+    func testTenSecondsOfSilenceAfterWordsEndListening() {
         var watch = SilenceWatch(started: 0)
         XCTAssertEqual(watch.update(level: 0.2, live: true, now: 1).speaking, true)
         // Once speaking, a voice only has to stay over the lower threshold.
         XCTAssertNil(watch.update(level: 0.1, live: true, now: 1.5).speaking)
         XCTAssertNil(watch.update(level: 0.05, live: true, now: 1.6).speaking, "held for a moment after the voice")
         XCTAssertEqual(watch.update(level: 0.05, live: true, now: 2.2).speaking, false)
-        XCTAssertNil(watch.update(level: 0, live: true, now: 4.9).stop)
-        XCTAssertEqual(watch.update(level: 0, live: true, now: 5.1).stop, .silence)
+        XCTAssertNil(watch.update(level: 0, live: true, now: 6).stop, "a pause to think never ends it")
+        XCTAssertNil(watch.update(level: 0, live: true, now: 11.4).stop)
+        XCTAssertEqual(watch.update(level: 0, live: true, now: 11.6).stop, .silence)
         XCTAssertTrue(watch.spoke)
     }
 
-    func testListeningStopsAtFourAndAHalfMinutes() {
+    func testListeningStopsAtAMinuteOrWhatTodaysTokensPayFor() {
         var watch = SilenceWatch(started: 10)
         var t = 10.0
-        while t < 279 {
+        while t < 69 {
             t += 1
             XCTAssertNil(watch.update(level: 0.5, live: true, now: t).stop)
         }
-        XCTAssertEqual(watch.update(level: 0.5, live: true, now: 280.1).stop, .limit)
+        XCTAssertEqual(watch.update(level: 0.5, live: true, now: 70).stop, .limit)
+        // Few tokens left: it ends sooner, and the limit can change while it listens.
+        var short = SilenceWatch(started: 0, longest: 20)
+        XCTAssertNil(short.update(level: 0.5, live: true, now: 19.9).stop)
+        short.longest = 30
+        XCTAssertNil(short.update(level: 0.5, live: true, now: 25).stop)
+        XCTAssertEqual(short.update(level: 0.5, live: true, now: 30).stop, .limit)
+    }
+
+    /// src/lib/allowance.ts: 2,100 tokens and 30 a second; a minute at most; under five seconds nothing starts.
+    func testHowLongTodaysTokensLetSomeoneSpeak() {
+        XCTAssertEqual(Speaking.seconds(left: 15_000), 60)
+        XCTAssertEqual(Speaking.seconds(left: 2_100 + 30 * 20), 20)
+        XCTAssertEqual(Speaking.seconds(left: 2_100 + 29), 0)
+        XCTAssertEqual(Speaking.seconds(left: 0), 0)
+        XCTAssertEqual(Speaking.seconds(left: -500), 0)
+        XCTAssertLessThan(Speaking.seconds(left: 2_100 + 30 * 4), Speaking.least)
+        XCTAssertEqual(Speaking.remaining(cap: 60, elapsed: 50.2), 10)
+        XCTAssertTrue(Speaking.countingDown(cap: 60, elapsed: 50.2))
+        XCTAssertFalse(Speaking.countingDown(cap: 60, elapsed: 49))
+        XCTAssertEqual(Speaking.remaining(cap: 60, elapsed: 60), 1, "never under one while it listens")
+    }
+
+    /// The day's tokens start over at midnight UTC.
+    func testSpeakingIsBackAtMidnightUTC() {
+        let now = ISO8601DateFormatter().date(from: "2026-12-16T22:30:00Z")!
+        XCTAssertEqual(Speaking.resets(after: now), ISO8601DateFormatter().date(from: "2026-12-17T00:00:00Z")!)
+    }
+
+    /// VoiceScreen.tsx: the sky on a tablet's width and 500 points of height; the phone's sheet takes half the screen,
+    /// or up to 280 points when half is too little.
+    func testWhereSpeaksPiecesGo() {
+        XCTAssertTrue(SpeakLayout.holdsSky(regular: true, height: 1024))
+        XCTAssertFalse(SpeakLayout.holdsSky(regular: true, height: 430), "an iPhone on its side keeps the sphere")
+        XCTAssertFalse(SpeakLayout.holdsSky(regular: false, height: 900))
+        XCTAssertEqual(SpeakLayout.sheetLimit(screen: 852), 426)
+        XCTAssertEqual(SpeakLayout.sheetLimit(screen: 393), 253)
+        XCTAssertEqual(SpeakLayout.sheetLimit(screen: 440), 280)
+        let pad = SpeakLayout.sky(screen: 1366)
+        XCTAssertEqual(pad.side, 400, "400 points at most")
+        XCTAssertEqual(SpeakLayout.sky(screen: 700).side, 700 * 0.445, accuracy: 0.001, "under half the screen")
+        let short = SpeakLayout.sky(screen: 540)
+        XCTAssertEqual(short.side, (540 - 540 * 0.138 - 222) / 1.07, accuracy: 0.001, "room for three lines of words")
     }
 
     func testWhatIsWorthSending() {
@@ -101,16 +145,66 @@ final class VoiceTests: XCTestCase {
         XCTAssertFalse(SilenceWatch.worthSending(reason: .stopped, seconds: 3, bytes: 0, live: true, spoke: true), "nothing recorded")
     }
 
+    // MARK: The sky
+
+    /// Draws `seconds` of the sky at 30 frames a second into a small canvas; whether it ended still.
+    @MainActor
+    private func run(_ sky: SkyEngine, from start: Date, seconds: Double) -> Date {
+        var now = start
+        for _ in 0..<Int(seconds * 30) {
+            now += 1.0 / 30
+            let at = now
+            _ = ImageRenderer(content: Canvas { context, size in sky.frame(at: at, size: size, in: &context) }
+                .frame(width: 96, height: 96)).cgImage
+        }
+        return now
+    }
+
+    /// The web's engine sleeps at rest: once it has opened and nothing new comes for a while, the twinkle slows to a stop
+    /// and no frame needs drawing; a voice wakes it, and it never sleeps while it listens.
+    @MainActor
+    func testTheSkySleepsAtRestAndWakesForAVoice() {
+        let sky = SkyEngine()
+        var now = Date(timeIntervalSinceReferenceDate: 0)
+        var twinkled = false
+        for _ in 0..<15 {
+            XCTAssertFalse(sky.settled && !twinkled, "it twinkles before it sleeps")
+            now = run(sky, from: now, seconds: 1)
+            twinkled = twinkled || sky.twinkling
+        }
+        XCTAssertTrue(twinkled, "at rest the stars twinkle for a while")
+        XCTAssertTrue(sky.settled, "after a while at rest with nothing new it holds still")
+        sky.listen = { SkyMath.murmur(0.1) }
+        sky.set(mode: .voice)
+        now = run(sky, from: now, seconds: 15)
+        XCTAssertFalse(sky.settled, "listening, it never sleeps")
+        sky.set(mode: .off)
+        _ = run(sky, from: now, seconds: 3)
+        XCTAssertTrue(sky.settled, "off: gray and still")
+    }
+
+    /// With Reduce Motion nothing twinkles: at rest it is still as soon as it has opened.
+    @MainActor
+    func testWithReduceMotionTheSkyIsStillAtRest() {
+        let sky = SkyEngine()
+        sky.slow = true
+        _ = run(sky, from: Date(timeIntervalSinceReferenceDate: 0), seconds: 1.5)
+        XCTAssertTrue(sky.settled)
+        XCTAssertFalse(sky.twinkling)
+    }
+
     func testListeningOnTheDeviceGoesByTheWords() {
         var watch = WordsWatch(started: 0)
-        XCTAssertNil(watch.stop(at: 11.9, anything: false))
-        XCTAssertEqual(watch.stop(at: 12.1, anything: false), .silence)
+        XCTAssertNil(watch.stop(at: 14.9, anything: false))
+        XCTAssertEqual(watch.stop(at: 15.1, anything: false), .silence)
         watch.heard(at: 3)
         XCTAssertTrue(watch.speaking(at: 3.6))
         XCTAssertFalse(watch.speaking(at: 3.8))
-        XCTAssertNil(watch.stop(at: 6.1, anything: true))
-        XCTAssertEqual(watch.stop(at: 6.3, anything: true), .silence)
-        XCTAssertEqual(watch.stop(at: 270.1, anything: true), .limit)
+        XCTAssertNil(watch.stop(at: 12.9, anything: true))
+        XCTAssertEqual(watch.stop(at: 13.1, anything: true), .silence)
+        watch.heard(at: 50)
+        XCTAssertEqual(watch.stop(at: 60, anything: true), .limit)
+        XCTAssertEqual(WordsWatch(started: 0, longest: 20).stop(at: 20, anything: true), .limit)
     }
 
     func testListeningClock() {

@@ -418,9 +418,9 @@ final class FlowTests: XCTestCase {
         app.launch()
         waitForTitle("Today")
         button("speak").tap()
-        // Three seconds of words, three and a half of quiet, then the thinking: the sheet rises with three tasks.
+        // Three seconds of words, ten of quiet, then the thinking: the sheet rises with three tasks.
         let add = button("speak.add")
-        waitFor(add, 20)
+        waitFor(add, 30)
         XCTAssertEqual(add.label, "Add 3 tasks")
         button("Leave out “Buy oat milk”").tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'speak.add' AND label == 'Add 2 tasks'")).firstMatch.waitForExistence(timeout: 3))
