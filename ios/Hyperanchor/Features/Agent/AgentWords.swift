@@ -15,8 +15,9 @@ enum AgentWords {
         var working = false
     }
 
-    /// What the agent has for the task, in a word or two at the end of its row (`short`: too few tokens to ask more of it).
-    static func label(_ item: AgentItem?, busy: AgentModel.Busy?, reading: Bool, short: Bool) -> Label? {
+    /// What the agent has for the task, in a word or two at the end of its row (`parts`: the task's own, once split;
+    /// `short`: too few tokens to ask more of it).
+    static func label(_ item: AgentItem?, parts own: [TaskPart]? = nil, busy: AgentModel.Busy?, reading: Bool, short: Bool) -> Label? {
         if let busy { return Label(text: busy == .answer ? "Preparing…" : "Changing…", tone: .quiet, working: true) }
         guard let item else { return reading ? Label(text: "Reading…", tone: .quiet, working: true) : nil }
         // On it from another device: an answer, a change, a task just given.
@@ -30,6 +31,10 @@ enum AgentWords {
         case .letter:
             return Label(text: "Draft ready")
         case .parts:
+            if let own, !own.isEmpty {
+                let (got, of) = Parts.tally(own)
+                return Label(text: "\(num(got)) of \(num(of))")
+            }
             let n = item.body.parts?.count ?? 0
             return Label(text: n == 1 ? "1 part" : "\(num(n)) parts")
         case .questions:
@@ -43,13 +48,13 @@ enum AgentWords {
     }
 
     /// What the agent made for a task, as VoiceOver hears it once it is there: the task's words, and the row's word or two.
-    static func said(title: String, item: AgentItem, left: Int) -> String {
-        guard let label = label(item, busy: nil, reading: false, short: item.need > left) else { return title }
+    static func said(title: String, parts: [TaskPart]? = nil, item: AgentItem, left: Int) -> String {
+        guard let label = label(item, parts: parts, busy: nil, reading: false, short: item.need > left) else { return title }
         return "“\(title)”: \(label.text)"
     }
 
     /// The line under the title: what the agent made.
-    static func preview(_ item: AgentItem?) -> String? {
+    static func preview(_ item: AgentItem?, parts own: [TaskPart]? = nil) -> String? {
         guard let item else { return nil }
         let squeezed = { (s: String?) -> String? in
             let line = (s ?? "").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
@@ -58,7 +63,10 @@ enum AgentWords {
         switch item.kind {
         case .ask: return item.answer.map { "Your answer: \($0)" } ?? item.question
         case .letter, .web: return squeezed(item.body.text)
-        case .parts: return squeezed(item.body.parts?.map(\.title).joined(separator: " · "))
+        case .parts:
+            // Split: the next of the task's own parts.
+            if let own, !own.isEmpty { return own.first { !$0.done }.map { "Next: \($0.title)" } }
+            return squeezed(item.body.parts?.map(\.title).joined(separator: " · "))
         case .questions: return squeezed(item.body.items?.joined(separator: " · "))
         case .none: return nil
         }

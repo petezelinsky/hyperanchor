@@ -116,4 +116,34 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(AgentWords.tokensLeft(13160), "13,160 tokens left")
         XCTAssertEqual(AgentScreen.sameTitle("Email  Priya — about the LAUNCH!"), AgentScreen.sameTitle("email priya about the launch"))
     }
+
+    /// Split: the suggested parts become the task's own; the row then counts them, shows the next one, and can't be
+    /// changed in a few words any more.
+    func testSplitIntoTheTasksOwnParts() async {
+        let backend = DemoBackend(today: today, latency: .zero)
+        let (agent, store) = make(backend)
+        await store.load(today...today)
+        await agent.load()
+        await agent.run()
+        let item = agent.page!.items.first { $0.kind == .parts && store.task($0.taskId)?.parts == nil }!
+        let suggested = item.body.parts ?? []
+        XCTAssertEqual(AgentWords.label(item, parts: nil, busy: nil, reading: false, short: false)?.text, "\(suggested.count) parts")
+        let next = suggested.map { TaskPart(id: Parts.newID(), title: $0.title, size: $0.taskSize) }
+        let outcome = store.changeParts(item.taskId, to: next, undone: "Split undone", toast: "Split into \(next.count) parts")
+        XCTAssertEqual(outcome.notice?.message, "Split into \(next.count) parts")
+        let own = store.task(item.taskId)!.parts!
+        XCTAssertEqual(own.map(\.title), suggested.map(\.title))
+        XCTAssertEqual(AgentWords.label(item, parts: own, busy: nil, reading: false, short: false)?.text, "0 of \(own.count)")
+        XCTAssertEqual(AgentWords.preview(item, parts: own), "Next: \(own[0].title)")
+        store.togglePart(item.taskId, part: own[0].id)
+        let ticked = store.task(item.taskId)!.parts!
+        XCTAssertEqual(AgentWords.label(item, parts: ticked, busy: nil, reading: false, short: false)?.text, "1 of \(own.count)")
+        XCTAssertEqual(AgentWords.preview(item, parts: ticked), "Next: \(own[1].title)")
+        XCTAssertFalse(item.kind.changeable(inParts: true))
+        XCTAssertTrue(item.kind.changeable(inParts: false))
+        // Undo takes the split back.
+        XCTAssertNotNil(store.undoLast())
+        XCTAssertNotNil(store.undoLast())
+        XCTAssertNil(store.task(item.taskId)?.parts)
+    }
 }

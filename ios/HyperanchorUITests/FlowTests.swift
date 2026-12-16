@@ -580,6 +580,14 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(app.switches["agent.settings.auto"].value as? String, "1")
         button("agent.settings.close").tap()
         XCTAssertTrue(app.switches["agent.settings.auto"].waitForNonExistence(timeout: 3))
+        // The parts it suggests become the task's own: Split, then ticked off as in Tasks.
+        app.buttons.matching(NSPredicate(format: "identifier == 'agent.row' AND label BEGINSWITH 'Review the design feedback'")).firstMatch.tap()
+        button("agent.split").tap()
+        waitFor(app.staticTexts["Split into 4 parts"])
+        let part = app.buttons.matching(identifier: "agent.part").firstMatch
+        waitFor(part)
+        part.tap()
+        waitFor(app.staticTexts.matching(NSPredicate(format: "identifier == 'agent.label' AND label == '1 of 4'")).firstMatch)
     }
 
     /// The AI not allowed: the morning asks first, and Allow starts it.
