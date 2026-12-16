@@ -1,0 +1,31 @@
+# The iPhone and iPad app, checked on a Mac: it is built, its unit and UI tests run, and every screen is photographed on
+# a small iPhone and an iPad in light and dark. What the run finds goes to the branch ci/ios-results, replaced on each
+# run (see ios/scripts/ci.sh).
+name: iOS
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["ios/**", "design/tokens.json", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, test and photograph every screen
+        run: ios/scripts/ci.sh
+      - name: Publish what the run found
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ios/scripts/ci.sh publish
