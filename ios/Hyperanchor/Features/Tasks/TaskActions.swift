@@ -50,7 +50,7 @@ struct TaskActions {
     }
 
     /// The toast for an action, its Undo opening things up again where they were.
-    private func show(_ notice: TaskStore.Notice?) {
+    func show(_ notice: TaskStore.Notice?) {
         guard let notice else { return }
         guard let step = notice.undo else { return toaster.show(notice.message) }
         toaster.show(notice.message, action: "Undo") { [store] in
@@ -64,8 +64,8 @@ struct TaskActions {
     }
 }
 
-/// A task's menu (the long press and "…"), as on the web: done or open, edit, the three moves, up and down in the
-/// person's own order, and delete.
+/// A task's menu (the long press and "…"), as on the web: done or open, edit, split into parts, how big it is, the three
+/// moves, up and down in the person's own order, the goal it is a step towards, and delete.
 struct TaskMenuItems: View {
     let task: TaskItem
     let actions: TaskActions
@@ -76,6 +76,8 @@ struct TaskMenuItems: View {
     var nudge: ((Int) -> Void)?
     /// Moves the task to another day (the Day list lets the row slide toward it first); by default straight away.
     var move: ((DayKey) -> Void)?
+    /// Opens the line for a new part inside the task ("Split into parts", "Add a part"), where the list has one.
+    var writePart: (() -> Void)?
 
     init(task: TaskItem, actions: TaskActions, toggle: @escaping () -> Void, edit: (() -> Void)? = nil) {
         self.task = task
@@ -85,11 +87,13 @@ struct TaskMenuItems: View {
     }
 
     init(task: TaskItem, actions: TaskActions, toggle: @escaping () -> Void, edit: (() -> Void)?,
-         order: (up: Bool, down: Bool)?, nudge: @escaping (Int) -> Void, move: @escaping (DayKey) -> Void) {
+         order: (up: Bool, down: Bool)?, nudge: @escaping (Int) -> Void, move: @escaping (DayKey) -> Void,
+         writePart: (() -> Void)? = nil) {
         self.init(task: task, actions: actions, toggle: toggle, edit: edit)
         self.order = order
         self.nudge = nudge
         self.move = move
+        self.writePart = writePart
     }
 
     var body: some View {
@@ -97,6 +101,12 @@ struct TaskMenuItems: View {
         if let edit {
             Button("Edit", systemImage: "pencil", action: edit)
         }
+        // By hand any open task can be split: the line for its first part (or the next one) opens inside it.
+        if let writePart, !task.done {
+            Button(task.parts?.isEmpty == false ? "Add a part" : "Split into parts", systemImage: "list.bullet.indent", action: writePart)
+                .disabled((task.parts?.count ?? 0) >= Parts.partsMax)
+        }
+        SizeMenu(task: task) { actions.store.setSize(task.id, $0) }
         Divider()
         Button("Move to today", systemImage: "sun.max") { go(actions.today) }
             .disabled(task.date == actions.today)
@@ -111,6 +121,7 @@ struct TaskMenuItems: View {
             Button("Move down", systemImage: "arrow.down") { nudge(1) }
                 .disabled(!order.down)
         }
+        GoalMenu(task: task) { actions.store.setGoal(task.id, $0) }
         Divider()
         Button("Delete", systemImage: "trash", role: .destructive) { actions.delete(task) }
     }
@@ -126,6 +137,10 @@ enum TaskField: Hashable {
     case notes(String)
     case newTitle
     case newNotes
+    /// A part's words being edited (by the part's id).
+    case part(String)
+    /// The line a new part of a task is written on (by the task's id).
+    case newPart(String)
 }
 
 /// The new task being written, at the top of its day (the web's composer): an empty box, "New task", and "Notes" under
@@ -138,19 +153,25 @@ struct ComposerRow: View {
     /// Changes each time the row starts afresh: the field fades in.
     var run = 0
     var cancel: (() -> Void)?
+    /// The new task's size (Claude's guess as it is written, or the pick), at the end of the row.
+    var size: ComposerSize?
+    var sizing = false
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(SizeGuesser.self) private var guesser
     @ScaledMetric(relativeTo: .callout) private var firstLine: CGFloat = 50
     @ScaledMetric(relativeTo: .callout) private var padding: CGFloat = 14
     @State private var shown = 1.0
 
     init(title: Binding<String>, notes: Binding<String>, focus: FocusState<TaskField?>.Binding, run: Int = 0,
-         cancel: (() -> Void)? = nil, submit: @escaping () -> Void) {
+         cancel: (() -> Void)? = nil, size: ComposerSize? = nil, sizing: Bool = false, submit: @escaping () -> Void) {
         _title = title
         _notes = notes
         self.focus = focus
         self.run = run
         self.cancel = cancel
+        self.size = size
+        self.sizing = sizing
         self.submit = submit
     }
 
@@ -185,6 +206,11 @@ struct ComposerRow: View {
             }
             .padding(.vertical, padding - 1)
             .padding(.trailing, 12)
+            if let size {
+                ComposerSizeButton(model: size, sizing: sizing)
+                    .frame(height: firstLine)
+                    .padding(.trailing, 8)
+            }
         }
         .padding(.leading, wide ? 12 : 16)
         .frame(minHeight: firstLine)
@@ -200,7 +226,10 @@ struct ComposerRow: View {
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(RowBox(wide: wide, fill: .surface2))
-        .onChange(of: title) { _, t in if t.count > TaskItem.titleMax { title = String(t.prefix(TaskItem.titleMax)) } }
+        .onChange(of: title) { _, t in
+            if t.count > TaskItem.titleMax { title = String(t.prefix(TaskItem.titleMax)) }
+            size?.typed(t, sizing: sizing, guesser: guesser)
+        }
         .onChange(of: notes) { _, n in if n.count > TaskItem.notesMax { notes = String(n.prefix(TaskItem.notesMax)) } }
     }
 

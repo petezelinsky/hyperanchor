@@ -166,6 +166,16 @@ final class Preferences {
         didSet { defaults.set(showBadge, forKey: "showBadge") }
     }
 
+    /// Claude guesses how big tasks are (Settings → Size guesses on the web), where the server offers it. On by default.
+    var sizeGuesses: Bool {
+        didSet { defaults.set(sizeGuesses, forKey: "sizeGuesses") }
+    }
+
+    /// Today's "From your goals" is open (the web keeps it as `hyperanchor:from-goals`). Open by default.
+    var fromGoalsOpen: Bool {
+        didSet { defaults.set(fromGoalsOpen, forKey: "fromGoalsOpen") }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -181,6 +191,8 @@ final class Preferences {
         voiceLanguage = defaults.string(forKey: "voiceLanguage")
         sidebarHidden = defaults.bool(forKey: "sidebarHidden")
         welcomed = defaults.bool(forKey: "welcomed")
+        sizeGuesses = defaults.object(forKey: "sizeGuesses") as? Bool ?? true
+        fromGoalsOpen = defaults.object(forKey: "fromGoalsOpen") as? Bool ?? true
         DayKey.weekStart = weekStart
     }
 }

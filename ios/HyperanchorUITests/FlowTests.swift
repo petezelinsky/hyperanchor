@@ -216,6 +216,31 @@ final class FlowTests: XCTestCase {
         waitFor(button("30-minute walk"))
     }
 
+    func testPickASizeFromTheMenu() {
+        app.launch()
+        let row = button("Call Mom")
+        waitFor(row)
+        row.press(forDuration: 1.0)
+        button("How big is it?").tap()
+        let xs = app.buttons.matching(NSPredicate(format: "identifier == 'size.XS' OR label BEGINSWITH 'XS'")).firstMatch
+        waitFor(xs)
+        xs.tap()
+        waitFor(button("Size XS: A minute. Change"))
+    }
+
+    func testTickAPart() {
+        app.launch()
+        // Today's design review is in four parts, two of them done; its parts show under it.
+        let box = button("part.box.Answer the open questions")
+        waitFor(box)
+        waitFor(button("2 of 4 parts done"))
+        box.tap()
+        waitFor(button("3 of 4 parts done"))
+        XCTAssertEqual(box.value as? String, "Done")
+        // The task stays open until its last part is done.
+        waitFor(button("Mark “Review the design feedback” as done"))
+    }
+
     func testFocusOneThingAtATime() {
         app.launch()
         button("focus").tap()

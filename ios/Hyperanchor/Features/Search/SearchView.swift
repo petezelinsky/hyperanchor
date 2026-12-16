@@ -113,9 +113,12 @@ struct SearchView: View {
 
     private func row(_ task: TaskItem, query: String, active: Bool) -> some View {
         let notes = task.notes.replacingOccurrences(of: #"\s*\n\s*"#, with: " · ", options: .regularExpression)
+        // A task found by its parts says which.
+        let needle = query.lowercased()
+        let parts = needle.isEmpty ? "" : (task.parts ?? []).filter { $0.title.lowercased().contains(needle) }.map(\.title).joined(separator: " · ")
         return Button { open(task) } label: {
             HStack(alignment: .top, spacing: 12) {
-                CheckCircle(checked: task.done, size: 18)
+                CheckCircle(checked: task.done, size: 18, progress: task.progress)
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(Self.marked(task.title, query, step: Tokens.Typography.body))
@@ -123,6 +126,11 @@ struct SearchView: View {
                         .foregroundStyle(task.done ? .ink3 : .ink)
                     if !notes.isEmpty {
                         Text(Self.marked(notes, query, step: Tokens.Typography.caption))
+                            .font(.token(Tokens.Typography.caption))
+                            .foregroundStyle(.ink3)
+                    }
+                    if !parts.isEmpty {
+                        Text(Self.marked(parts, query, step: Tokens.Typography.caption))
                             .font(.token(Tokens.Typography.caption))
                             .foregroundStyle(.ink3)
                     }
@@ -137,7 +145,7 @@ struct SearchView: View {
         }
         .buttonStyle(RowPressStyle(radius: Tokens.Radius.sm, pressed: .surface3))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([task.title, task.done ? "done" : nil, notes.isEmpty ? nil : notes].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([task.title, task.done ? "done" : nil, notes.isEmpty ? nil : notes, parts.isEmpty ? nil : parts].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint("Opens its day")
         .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("search.result")

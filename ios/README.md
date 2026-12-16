@@ -84,6 +84,41 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
 weekStart|order|sounds|badge|shortcuts|language|export|account|version|signOut|privacy|terms|support|delete|delete.cancel|
 delete.confirm|delete.error`, `search.field|cancel|result|note`, `toast`, `toast.action`, `signin.apple|google|error`.
 
+## Задачи: размеры, части, шаги целей
+
+Как в списках задач сайта (`SizeTag.tsx`, `TaskParts.tsx`, `ComposerSize.tsx`, `TaskTable.tsx`, «From your goals» в
+`DayView.tsx`); код — `Features/Tasks/SizeTag.swift`, `TaskParts.swift`, `TaskGoals.swift`, `ComposerSize.swift`,
+`Features/Day/FromGoals.swift`. Всё чёрно-белое, как требует CLAUDE.md для новых понятий.
+
+- **Размер** — маленькая метка XS…XXL справа в строке задачи (Day, Week, строки недели на iPhone); у выбранной задачи
+  без размера — «–». Касание или «How big is it?» в меню задачи открывает шесть размеров со словом и временем
+  («M Some effort · about an hour»). Догадка Claude выглядит так же, как выбор человека (как на сайте); различает их
+  VoiceOver («Claude's guess») и строка «Claude's guess. Your pick replaces it.» в меню. Выбор человека всегда побеждает.
+- **Догадки Claude** (`SizeGuesser`, `POST /api/tasks/size`): для пишущейся задачи — через 550 мс тишины, от трёх букв;
+  кнопка размера в конце поля «New task» (iPhone — в нижней строке). Новая задача берёт выбор человека или догадку для
+  ровно этих слов, а с ней части, которые Claude предлагает для большой задачи. Задачи без размера Claude оценивает фоном
+  пачками, как `sizing.ts`. Только когда сервер предлагает AI и догадки не выключены (`prefs.sizeGuesses`, по умолчанию
+  включены; переключатель — забота Settings).
+- **Части**: «Split into parts» / «Add a part» в меню (до 50), строка «First part» / «Next part» под задачей (Return —
+  следующая, Esc или пустая строка — конец). Под задачей — части с кружками, размером и, у выбранной задачи, ×; касание
+  слов выбранной задачи правит их (пустые — часть уходит); меню части — Mark as done/open, Edit, How big is it?,
+  Remove. В строке — «2 of 4» со стрелкой (сворачивает части), кружок задачи заполняется по кольцу (Day, Week, Month,
+  Focus, Search). Задача становится сделанной вместе с последней частью. Предложение Claude — пунктирная метка
+  «✦ Split into 4»: части пунктиром, Split / Not now. В Week части видны и отмечаются, писать новые — в Day. Порядок
+  частей не меняется (на сайте тоже).
+- **Цель задачи**: «A step towards» в меню — цели в работе (и текущая), касание отмеченной отвязывает. Название цели —
+  серой строкой под задачей (на iPad — справа, перед размером). Это текст, не ссылка: страницы Goals в приложении пока нет.
+- **From your goals** (Today): свёрнутая группа после оставшихся задач — шаг на сегодня от каждой цели с «Plan with AI»:
+  название, «20 min» или «Fri · 20 min», цель; Add (или свайп вправо) делает задачу со `stepId`, × / свайп влево — «Not
+  now». Свёрнутость запоминается (`prefs.fromGoalsOpen`). Отмена добавленного шага возвращает шаг (`?step=back`).
+- **Отмена** (⌘Z, встряхивание, тост) покрывает размеры, части (отметка, правка, добавление, удаление, Split, Not now),
+  цель задачи и шаги целей — словами сайта.
+- Поиск находит задачу и по словам её частей (как сервер) и показывает совпавшие части строкой под задачей.
+
+Идентификаторы: `size.button`, `size.XS|S|M|L|XL|XXL` (пункты «How big is it?»), `composer.size`, `parts.chip`,
+`parts.offer`, `offer.split`, `offer.keep`, `part.<название>`, `part.box.<название>`, `part.new`, `part.field`,
+`task.goal`, `fold.goals`, `step.<название>`, `step.add`, `step.dismiss`.
+
 ## Логотип, иконка и экран запуска
 
 Логотипа в интерфейсе нет, как на сайте: везде название `hyperanchor` текстом (`Wordmark`). Иконка приложения — как

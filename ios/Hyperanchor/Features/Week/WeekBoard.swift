@@ -218,43 +218,76 @@ private struct LaneCard: View {
     let laneWidth: CGFloat
     let work: WeekWork
 
+    @Environment(GoalStore.self) private var goals
     @State private var hovering = false
+    /// The parts unfolded under the card's words (they wait to be unfolded).
+    @State private var partsOpen = false
 
     var body: some View {
         let selected = work.router.selectedTask == task.id
         let editing = work.state.editing == task.id
         let compact = task.done && !selected && !editing
         let showsMenu = (selected || hovering) && !editing
-        HStack(alignment: .top, spacing: 8) {
-            TaskCheckbox(task: task, size: 16) { work.toggle(task) }
-                .padding(-14)
-                .padding(.top, 1)
-            Group {
-                if editing {
-                    TextField("Task title", text: work.titleBinding(task.id).returnSubmits { work.focus.wrappedValue = nil }, axis: .vertical)
-                        .font(.token(Tokens.Typography.footnote))
-                        .foregroundStyle(.ink)
-                        .lineLimit(1...8)
-                        .focused(work.focus, equals: .title(task.id))
-                        .submitLabel(.done)
-                        .onSubmit { work.focus.wrappedValue = nil }
-                        .accessibilityIdentifier("task.title.field")
-                } else {
-                    Text(CalmHyphens.apply(task.title))
-                        .font(.token(Tokens.Typography.footnote))
-                        .foregroundStyle(task.done ? .ink3 : .ink)
-                        .lineLimit(selected ? nil : compact ? 1 : 2)
-                        .truncationMode(.tail)
-                        .animation(Motion.out(Tokens.Motion.base), value: task.done)
-                        .accessibilityLabel(task.title)
-                        .accessibilityValue(task.done ? "Done" : "Open")
-                        .accessibilityHint(selected ? "Edits the title" : "Picks the task")
-                        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityActions { menu }
+        let goal = goals.title(of: task)
+        let hasParts = task.parts?.isEmpty == false
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                TaskCheckbox(task: task, size: 16) { work.toggle(task) }
+                    .padding(-14)
+                    .padding(.top, 1)
+                Group {
+                    if editing {
+                        TextField("Task title", text: work.titleBinding(task.id).returnSubmits { work.focus.wrappedValue = nil }, axis: .vertical)
+                            .font(.token(Tokens.Typography.footnote))
+                            .foregroundStyle(.ink)
+                            .lineLimit(1...8)
+                            .focused(work.focus, equals: .title(task.id))
+                            .submitLabel(.done)
+                            .onSubmit { work.focus.wrappedValue = nil }
+                            .accessibilityIdentifier("task.title.field")
+                    } else {
+                        Text(CalmHyphens.apply(task.title))
+                            .font(.token(Tokens.Typography.footnote))
+                            .foregroundStyle(task.done ? .ink3 : .ink)
+                            .lineLimit(selected ? nil : compact ? 1 : 2)
+                            .truncationMode(.tail)
+                            .animation(Motion.out(Tokens.Motion.base), value: task.done)
+                            .accessibilityLabel(task.title)
+                            .accessibilityValue(task.done ? "Done" : "Open")
+                            .accessibilityHint(selected ? "Edits the title" : "Picks the task")
+                            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityActions { menu }
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, selected && !editing ? 24 : 0)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, selected && !editing ? 24 : 0)
+            // Under the words: the parts' count and the goal, the size at the end (a finished card stays one line).
+            if !compact, !editing, task.size != nil || goal != nil || hasParts {
+                HStack(spacing: 8) {
+                    if hasParts {
+                        PartsChip(task: task, open: partsOpen, compact: true) {
+                            withAnimation(Motion.choose(Motion.out(), reduceMotion: work.reduceMotion)) { partsOpen.toggle() }
+                        }
+                    }
+                    if let goal { GoalWord(title: goal, caption: true) }
+                    Spacer(minLength: 0)
+                    if task.size != nil || selected {
+                        SizeButton(size: task.size, by: task.sizeBy, done: task.done, note: SizeChoices.note(for: task)) {
+                            work.store.setSize(task.id, $0)
+                        }
+                    }
+                }
+                .frame(height: 22)
+                .padding(.top, 4)
+                .padding(.leading, 24)
+            }
+            if partsOpen, hasParts, !compact {
+                PartLines(task: task)
+                    .padding(.leading, 24)
+                    .padding(.top, 2)
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, 6)
         .padding(.vertical, compact ? 5 : 6)

@@ -12,12 +12,20 @@ final class ListEditor {
     private(set) var composerDay: DayKey?
     var newTitle = ""
     var newNotes = ""
+    /// The new task's size as it is written: Claude's guess, or the person's pick.
+    let newSize = ComposerSize()
+    /// Claude guesses sizes (the server offers it, and the person hasn't turned it off): the list keeps this current.
+    var sizing = false
     /// Changes each time the new-task row starts afresh (the next one fades in).
     private(set) var composerRun = 0
     /// Just ticked: still listed with what's left while the tick plays (240 ms), then it travels into Done.
     private(set) var settling: Set<String> = []
     /// On their way to another day: still listed (as they were) while they slide 24 pt toward it and fade.
     private(set) var leaving: [String: Leaving] = [:]
+    /// The task whose line for a new part is open (its menu's "Split into parts", or "Add a part").
+    private(set) var writingPart: String?
+    /// The part whose words are being edited.
+    private(set) var editingPart: String?
 
     struct Leaving {
         let task: TaskItem
@@ -55,6 +63,17 @@ final class ListEditor {
         }
     }
 
+    /// A task that just finished some other way (its last part ticked): it stays where it is while its box fills, then
+    /// travels into Done.
+    func settle(_ id: String) {
+        let reduce = UIAccessibility.isReduceMotionEnabled
+        settling.insert(id)
+        Task {
+            try? await Task.sleep(for: .seconds(reduce ? Tokens.Motion.reduced : Tokens.Motion.base))
+            withAnimation(Motion.choose(Motion.travel, reduceMotion: reduce)) { _ = settling.remove(id) }
+        }
+    }
+
     // MARK: Moving to another day
 
     /// Moves a task to another day: it stays in the list a moment longer, sliding 24 pt toward that day as it fades
@@ -72,6 +91,32 @@ final class ListEditor {
             withAnimation(Motion.choose(Motion.settle, reduceMotion: reduce)) { _ = leaving.removeValue(forKey: task.id) }
         }
     }
+
+    // MARK: Parts
+
+    /// Opens the line to write a new part of `task` on (its first, or the next one) and gives it the keyboard.
+    func writePart(_ task: TaskItem, store: TaskStore, focus: FocusState<TaskField?>.Binding) {
+        finishEditing(store: store)
+        closeComposer(store: store)
+        editingPart = nil
+        writingPart = task.id
+        Task { focus.wrappedValue = .newPart(task.id) }
+    }
+
+    /// Closes the line for a new part.
+    func stopWritingPart() { writingPart = nil }
+
+    /// Opens a part's words in a field.
+    func editPart(_ part: TaskPart, store: TaskStore, focus: FocusState<TaskField?>.Binding) {
+        finishEditing(store: store)
+        closeComposer(store: store)
+        writingPart = nil
+        editingPart = part.id
+        Task { focus.wrappedValue = .part(part.id) }
+    }
+
+    /// The part's words are no longer being edited.
+    func stopEditingPart() { editingPart = nil }
 
     // MARK: Editing a task's words
 
@@ -130,14 +175,16 @@ final class ListEditor {
         let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty {
             let notes = newNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sized = newSize.taken(sizing: sizing)
             let added = withAnimation(TaskActions.motion(Motion.out(Tokens.Motion.base))) {
                 store.createAtTop(title: String(title.prefix(TaskItem.titleMax)), notes: String(notes.prefix(TaskItem.notesMax)),
-                                  date: day, after: lastAdded)
+                                  date: day, after: lastAdded, size: sized.size, split: sized.split)
             }
             lastAdded = added.id
         }
         newTitle = ""
         newNotes = ""
+        newSize.reset()
         if keepOpen, !title.isEmpty, let focus {
             composerRun += 1
             Task {
@@ -159,6 +206,7 @@ final class ListEditor {
         pendingClose?.cancel()
         newTitle = ""
         newNotes = ""
+        newSize.reset()
         composerDay = nil
         lastAdded = nil
         focus.wrappedValue = nil
@@ -182,7 +230,8 @@ final class ListEditor {
                 return
             }
             closeComposer(store: store)
-        case nil:
+        case .part, .newPart, nil:
+            // A part's field settles itself as it loses the keyboard.
             break
         }
     }
@@ -192,6 +241,8 @@ final class ListEditor {
         closeComposer(store: store)
         settling = []
         leaving = [:]
+        writingPart = nil
+        editingPart = nil
     }
 }
 

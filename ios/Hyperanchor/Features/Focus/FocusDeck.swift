@@ -202,7 +202,7 @@ struct FocusCardFace: View {
     private var box: some View {
         if let tick {
             Button(action: tick) {
-                FocusBox(checked: finished)
+                FocusBox(checked: finished, progress: task.progress)
                     .padding(9) // a 44-point target around the 26-point box, without taking room
                     .contentShape(Rectangle())
             }
@@ -211,7 +211,7 @@ struct FocusCardFace: View {
             .accessibilityLabel(finished ? "“\(task.title)” is done" : "Mark “\(task.title)” as done")
             .accessibilityIdentifier("focus.checkbox")
         } else {
-            FocusBox(checked: finished)
+            FocusBox(checked: finished, progress: task.progress)
         }
     }
 
@@ -298,15 +298,18 @@ private struct StruckTitle: View {
 struct FocusBox: View {
     let checked: Bool
     var size: CGFloat = 26
+    /// A task in parts: how far along it is, drawn round the open box from the top.
+    var progress: Double?
 
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawn: CGFloat
     @State private var pops = 0
 
-    init(checked: Bool, size: CGFloat = 26) {
+    init(checked: Bool, size: CGFloat = 26, progress: Double? = nil) {
         self.checked = checked
         self.size = size
+        self.progress = progress
         _drawn = State(initialValue: checked ? 1 : 0)
     }
 
@@ -317,6 +320,12 @@ struct FocusBox: View {
                 .fill(.surface)
                 .strokeBorder(.checkRing, lineWidth: 1.5)
                 .opacity(checked ? 0 : 1)
+            if let progress {
+                BoxRing(radius: 8)
+                    .trim(from: 0, to: max(0, min(1, progress)))
+                    .stroke(palette.accent, lineWidth: 1.5)
+                    .opacity(checked ? 0 : 1)
+            }
             shape
                 .fill(palette.accent)
                 .opacity(checked ? 1 : 0)

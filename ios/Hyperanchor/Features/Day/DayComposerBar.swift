@@ -7,7 +7,12 @@ struct DayComposerBar: View {
     @Binding var text: String
     var focus: FocusState<TaskField?>.Binding
     let speaks: Bool
+    /// The new task's size as it is written (Claude's guess, or the pick), at the end of the field.
+    var size: ComposerSize?
+    var sizing = false
     let add: () -> Void
+
+    @Environment(SizeGuesser.self) private var guesser
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ScaledMetric(relativeTo: .callout) private var height: CGFloat = 50
@@ -61,6 +66,7 @@ struct DayComposerBar: View {
                 }
                 .onChange(of: text) { _, next in
                     if next.count > TaskItem.titleMax { text = String(next.prefix(TaskItem.titleMax)) }
+                    size?.typed(next, sizing: sizing, guesser: guesser)
                 }
                 .onKeyPress(.escape) {
                     text = ""
@@ -70,6 +76,11 @@ struct DayComposerBar: View {
                 .accessibilityLabel("New task title")
                 .accessibilityHint("Adds the task at the end of the day")
                 .accessibilityIdentifier("composer.title")
+            if let size {
+                ComposerSizeButton(model: size, sizing: sizing, compact: true)
+                    .padding(.vertical, -10)
+                    .padding(.trailing, -10)
+            }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)

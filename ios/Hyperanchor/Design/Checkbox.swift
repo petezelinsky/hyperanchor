@@ -7,15 +7,18 @@ import SwiftUI
 struct CheckCircle: View {
     let checked: Bool
     var size: CGFloat = 20
+    /// A task in parts: how far along it is (0…1), a line drawn round the open box from the top. Nil: in one piece.
+    var progress: Double?
 
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var celebrations = 0
     @State private var drawn: CGFloat
 
-    init(checked: Bool, size: CGFloat = 20) {
+    init(checked: Bool, size: CGFloat = 20, progress: Double? = nil) {
         self.checked = checked
         self.size = size
+        self.progress = progress
         _drawn = State(initialValue: checked ? 1 : 0)
     }
 
@@ -29,6 +32,13 @@ struct CheckCircle: View {
                 .fill(.surface)
                 .strokeBorder(.checkRing, lineWidth: 1.5)
                 .opacity(checked ? 0 : 1)
+            if let progress {
+                BoxRing(radius: radius)
+                    .trim(from: 0, to: max(0, min(1, progress)))
+                    .stroke(palette.accent, style: StrokeStyle(lineWidth: 1.5, lineCap: .butt))
+                    .opacity(checked ? 0 : 1)
+                    .animation(Motion.choose(Motion.out(Tokens.Motion.data), reduceMotion: reduceMotion), value: progress)
+            }
             box
                 .fill(palette.accent)
                 .scaleEffect(checked ? 1 : 0.7)
@@ -83,6 +93,26 @@ struct CheckCircle: View {
     }
 }
 
+/// The edge of a box, from the middle of its top round to the right and back (the web's `ringPath`): drawn over the
+/// box's own edge as its parts get done.
+struct BoxRing: Shape {
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let a: CGFloat = 0.75
+        let r = max(0, radius - a)
+        let minX = rect.minX + a, minY = rect.minY + a, maxX = rect.maxX - a, maxY = rect.maxY - a
+        var p = Path()
+        p.move(to: CGPoint(x: rect.midX, y: minY))
+        p.addArc(tangent1End: CGPoint(x: maxX, y: minY), tangent2End: CGPoint(x: maxX, y: maxY), radius: r)
+        p.addArc(tangent1End: CGPoint(x: maxX, y: maxY), tangent2End: CGPoint(x: minX, y: maxY), radius: r)
+        p.addArc(tangent1End: CGPoint(x: minX, y: maxY), tangent2End: CGPoint(x: minX, y: minY), radius: r)
+        p.addArc(tangent1End: CGPoint(x: minX, y: minY), tangent2End: CGPoint(x: maxX, y: minY), radius: r)
+        p.addLine(to: CGPoint(x: rect.midX, y: minY))
+        return p
+    }
+}
+
 /// The tick, in a 12×12 box: M2.6 6.3 5 8.6 9.4 3.7 (as on the web).
 struct Checkmark: Shape {
     func path(in rect: CGRect) -> Path {
@@ -103,15 +133,24 @@ struct TaskCheckbox: View {
 
     var body: some View {
         Button(action: toggle) {
-            CheckCircle(checked: task.done, size: size)
+            CheckCircle(checked: task.done, size: size, progress: task.progress)
                 .frame(width: max(44, size + 16), height: max(44, size + 16))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .sensoryFeedback(trigger: task.done) { _, done in done ? .impact(flexibility: .soft, intensity: 0.8) : .selection }
         .accessibilityLabel(task.done ? "Mark “\(task.title)” as open" : "Mark “\(task.title)” as done")
-        .accessibilityValue(task.done ? "Done" : "Open")
+        .accessibilityValue(value)
         .accessibilityIdentifier("checkbox")
+    }
+}
+
+extension TaskCheckbox {
+    /// "Done", "Open", or for a task in parts "Open, 2 of 4 parts done".
+    var value: String {
+        guard !task.done, let parts = task.parts, !parts.isEmpty else { return task.done ? "Done" : "Open" }
+        let (got, of) = Parts.tally(parts)
+        return "Open, \(got) of \(of) \(of == 1 ? "part" : "parts") done"
     }
 }
 

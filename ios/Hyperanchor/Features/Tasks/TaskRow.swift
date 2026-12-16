@@ -11,8 +11,9 @@ private struct MoreTile: Shape {
     }
 }
 
-/// A task in a list, as the web's row: its square box, its title with its notes quietly beside it, and "…" for its
-/// menu; a hairline under it from where the words start. A tap picks it and shows it whole (the title wraps, the notes
+/// A task in a list, as the web's row: its square box, its title with its notes quietly beside it, at its end the goal
+/// it is a step of, its size and "…" for its menu; a hairline under it from where the words start. A big task carries
+/// its parts inside it (or Claude's offer of parts), folded away and back by the count beside its size. A tap picks it and shows it whole (the title wraps, the notes
 /// show in full); a tap on the picked task edits it, the title in a field that grows. Swipe right: done (or open
 /// again); swipe left: tomorrow. Long press: the menu — and, where the list allows it, a drag to another place.
 struct EditableTaskRow: View {
@@ -26,12 +27,16 @@ struct EditableTaskRow: View {
     var order: (up: Bool, down: Bool)?
 
     @Environment(Router.self) private var router
+    @Environment(GoalStore.self) private var goals
     @Environment(\.palette) private var palette
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     /// Grows the row's measures with the text (Dynamic Type), from the web's 50-point rows (48 on iPad).
     @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
+    /// The parts (or Claude's offer) are out: a task under way shows its parts at first, a finished one folds them away,
+    /// and an offer waits to be opened.
+    @State private var partsOpen: Bool
 
     init(task: TaskItem, editor: ListEditor, focus: FocusState<TaskField?>.Binding, actions: TaskActions,
          hairline: Bool = true, order: (up: Bool, down: Bool)? = nil) {
@@ -41,6 +46,7 @@ struct EditableTaskRow: View {
         self.actions = actions
         self.hairline = hairline
         self.order = order
+        _partsOpen = State(initialValue: task.parts?.isEmpty == false && !task.done)
     }
 
     var body: some View {
@@ -50,18 +56,32 @@ struct EditableTaskRow: View {
         let leaving = editor.leaving[task.id]
         // The box and "…" center on the first line of the title.
         let firstLine = (wide ? 48 : 50) * scale
-        HStack(alignment: .top, spacing: 0) {
-            TaskCheckbox(task: task, size: 18, toggle: toggle)
-                // A 30-point column, the box at its start; the 44-point target reaches past it.
-                .padding(.leading, -13)
-                .padding(.trailing, -1)
-                .frame(height: firstLine)
-            words(picked: picked, editing: editing, padding: (wide ? 13 : 14) * scale)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            more(wide: wide)
-                .frame(height: firstLine)
+        let writing = editor.writingPart == task.id
+        let partsShown = (partsOpen || writing) && (task.offer != nil || task.parts?.isEmpty == false || writing)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                TaskCheckbox(task: task, size: 18, toggle: toggle)
+                    // A 30-point column, the box at its start; the 44-point target reaches past it.
+                    .padding(.leading, -13)
+                    .padding(.trailing, -1)
+                    .frame(height: firstLine)
+                words(picked: picked, editing: editing, padding: (wide ? 13 : 14) * scale)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !editing {
+                    accessories(picked: picked, wide: wide, open: partsShown)
+                        .frame(height: firstLine)
+                }
+                more(wide: wide)
+                    .frame(height: firstLine)
+            }
+            if partsShown {
+                DayPartsList(task: task, picked: picked, editor: editor, focus: focus, actions: actions, trailing: wide ? 40 : 44)
+                    .padding(.leading, 30)
+                    .transition(.opacity)
+            }
         }
         .padding(.leading, wide ? 12 : 16)
+        .onChange(of: writing) { _, now in if now { partsOpen = true } }
         .frame(minHeight: firstLine)
         .rowHairline(hairline && !picked, wide: wide)
         .offset(x: leaving.map { reduceMotion ? 0 : CGFloat($0.direction) * 24 } ?? 0)
@@ -129,7 +149,7 @@ struct EditableTaskRow: View {
         } else {
             // A button rather than a tap gesture: it answers at once in a row that can also be dragged.
             Button(action: tap) {
-                Group {
+                VStack(alignment: .leading, spacing: 0) {
                     if picked {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(task.title)
@@ -157,6 +177,11 @@ struct EditableTaskRow: View {
                             }
                         }
                     }
+                    // iPhone: the goal goes under the words, which keep the room they need.
+                    if sizeClass != .regular, let goal = goals.title(of: task) {
+                        GoalWord(title: goal)
+                            .padding(.top, 2)
+                    }
                 }
                 .multilineTextAlignment(.leading)
                 .padding(.vertical, padding)
@@ -172,6 +197,27 @@ struct EditableTaskRow: View {
             .accessibilityActions { voiceOverActions }
             .accessibilityIdentifier("task.\(task.title)")
         }
+    }
+
+    /// At the row's end, on the first line: the parts' count (or Claude's offer), the goal it is a step of (iPad; on
+    /// iPhone it goes under the words) and its size. A task nobody has sized shows its (empty) tag only once picked, so a
+    /// list without sizes stays quiet.
+    private func accessories(picked: Bool, wide: Bool, open: Bool) -> some View {
+        HStack(spacing: 12) {
+            PartsChip(task: task, open: open) {
+                withAnimation(TaskActions.motion(open ? Motion.in(Tokens.Motion.base) : Motion.out())) { partsOpen = !open }
+            }
+            if wide, let goal = goals.title(of: task) {
+                GoalWord(title: goal)
+                    .frame(maxWidth: 190, alignment: .trailing)
+            }
+            if task.size != nil || picked {
+                SizeButton(size: task.size, by: task.sizeBy, done: task.done, note: SizeChoices.note(for: task)) {
+                    actions.store.setSize(task.id, $0)
+                }
+            }
+        }
+        .padding(.trailing, wide ? 6 : 2)
     }
 
     /// "…": the same menu as the long press. On iPad its pointer tile (28 points) keeps the same 12 points from the row's
@@ -200,13 +246,17 @@ struct EditableTaskRow: View {
     private var menuItems: some View {
         TaskMenuItems(task: task, actions: actions, toggle: toggle, edit: edit, order: order,
                       nudge: { actions.nudge(task, by: $0) },
-                      move: { editor.leave(task, to: $0, actions: actions) })
+                      move: { editor.leave(task, to: $0, actions: actions) },
+                      writePart: writePart)
     }
 
     /// VoiceOver: the menu's actions, on the row itself (the swipes add Done or Open and Tomorrow on their own).
     @ViewBuilder
     private var voiceOverActions: some View {
         Button("Edit", action: edit)
+        if !task.done, (task.parts?.count ?? 0) < Parts.partsMax {
+            Button(task.parts?.isEmpty == false ? "Add a part" : "Split into parts", action: writePart)
+        }
         if task.date != actions.today {
             Button("Move to today") { editor.leave(task, to: actions.today, actions: actions) }
         }
@@ -225,6 +275,15 @@ struct EditableTaskRow: View {
     private func toggle() { editor.toggle(task, actions: actions, focus: focus) }
 
     private func edit() { editor.startEditing(task, field: .title(task.id), store: actions.store, focus: focus) }
+
+    /// "Split into parts" / "Add a part": the task is picked and the line for its next part opens inside it.
+    private func writePart() {
+        router.selectedTask = task.id
+        withAnimation(TaskActions.motion(Motion.out())) {
+            partsOpen = true
+            editor.writePart(task, store: actions.store, focus: focus)
+        }
+    }
 
     /// The first tap picks the task (and shows it whole); a tap on the picked task edits it.
     private func tap() {

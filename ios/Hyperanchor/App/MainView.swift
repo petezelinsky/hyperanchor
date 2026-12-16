@@ -61,6 +61,8 @@ struct MainView: View {
         .background(.surface)
         .tint(palette.accent)
         .environment(sync)
+        // The goals are read and Claude sizes tasks in the background, whichever page is open.
+        .taskHelpers()
         .sheet(isPresented: $router.showSettings) {
             SettingsView(user: user)
         }

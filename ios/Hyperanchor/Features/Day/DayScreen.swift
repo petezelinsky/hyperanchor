@@ -7,6 +7,7 @@ struct DayScreen: View {
     let user: AppUser
 
     @Environment(TaskStore.self) private var store
+    @Environment(GoalStore.self) private var goals
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
     @Environment(Preferences.self) private var prefs
@@ -24,8 +25,9 @@ struct DayScreen: View {
     /// Speak is offered only where the server can sort speech into tasks (the app's one figure for the AI).
     private var speaks: Bool { AIOffer.shared.offered }
     @State private var width: CGFloat = 0
-    /// iPhone: what's being written in the bar at the bottom.
+    /// iPhone: what's being written in the bar at the bottom, and its size.
     @State private var draft = ""
+    @State private var draftSize = ComposerSize()
     @FocusState private var focus: TaskField?
 
     private var today: DayKey { clock.today }
@@ -52,6 +54,7 @@ struct DayScreen: View {
         .background(.surface)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: focus) { old, new in editor.focusChanged(from: old, to: new, store: store, focus: $focus) }
+        .onChange(of: Sizing.on(prefs), initial: true) { _, on in editor.sizing = on }
         .onChange(of: day) { _, _ in
             editor.reset(store: store)
             earlierOpen = false
@@ -102,7 +105,7 @@ struct DayScreen: View {
             // iPhone: new tasks are written at the bottom, where the thumb is; the list scrolls under the bar.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !wide {
-                    DayComposerBar(text: $draft, focus: $focus, speaks: speaks) { addAtEnd(proxy) }
+                    DayComposerBar(text: $draft, focus: $focus, speaks: speaks, size: draftSize, sizing: Sizing.on(prefs)) { addAtEnd(proxy) }
                 }
             }
         }
@@ -125,7 +128,9 @@ struct DayScreen: View {
                     notes: Binding(get: { editor.newNotes }, set: { editor.newNotes = $0 }),
                     focus: $focus,
                     run: editor.composerRun,
-                    cancel: { editor.cancelComposer(focus: $focus) }
+                    cancel: { editor.cancelComposer(focus: $focus) },
+                    size: editor.newSize,
+                    sizing: editor.sizing
                 ) {
                     editor.submitComposer(store: store, keepOpen: true, focus: $focus)
                 }
@@ -156,6 +161,16 @@ struct DayScreen: View {
             DayShowMore(count: count) {
                 withAnimation(TaskActions.motion(Motion.out())) { earlierShown += DayEntry.moreEarlier }
             }
+        case .step(let step):
+            GoalStepRow(step: step, goal: goals.goal(step.goalID), today: today) {
+                let notice = withAnimation(TaskActions.motion(Motion.settle)) { goals.addStep(step) }
+                actions.show(notice)
+            } dismiss: {
+                let notice = withAnimation(TaskActions.motion(Motion.settle)) { goals.dismissStep(step) }
+                actions.show(notice)
+            }
+        case .goalsNote:
+            GoalStepsNote()
         }
     }
 
@@ -183,7 +198,9 @@ struct DayScreen: View {
                 : [],
             earlierOpen: earlierOpen,
             earlierShown: earlierShown,
-            doneOpen: prefs.completedExpanded
+            doneOpen: prefs.completedExpanded,
+            offered: goals.stepsToOffer(on: day),
+            goalsOpen: prefs.fromGoalsOpen
         ))
     }
 
@@ -205,11 +222,14 @@ struct DayScreen: View {
     /// in) and brings it into view just above the bar; the field stays open for the next one.
     private func addAtEnd(_ proxy: ScrollViewProxy) {
         let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sized = draftSize.taken(sizing: Sizing.on(prefs))
         draft = ""
+        draftSize.reset()
         guard !title.isEmpty else { return }
         let last = store.openInOrder(on: day).last
         let added = withAnimation(TaskActions.motion(Motion.out())) {
-            store.create(title: String(title.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil))
+            store.create(title: String(title.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil),
+                         size: sized.size, split: sized.split)
         }
         Task {
             try? await Task.sleep(for: .milliseconds(60))
@@ -233,6 +253,11 @@ struct DayScreen: View {
             let opening = !prefs.completedExpanded
             withAnimation(TaskActions.motion(opening ? Motion.out() : Motion.in(Tokens.Motion.base))) {
                 prefs.completedExpanded = opening
+            }
+        case .goals:
+            let opening = !prefs.fromGoalsOpen
+            withAnimation(TaskActions.motion(opening ? Motion.out() : Motion.in(Tokens.Motion.base))) {
+                prefs.fromGoalsOpen = opening
             }
         }
     }
@@ -304,13 +329,30 @@ struct DayEntry: Identifiable {
         case earlier(TaskItem, Edge)
         /// "Show 40 more".
         case more(Int)
+        /// A step the AI suggests for a goal, under "From your goals".
+        case step(GoalStep)
+        /// The line under the goals' steps: where they come from.
+        case goalsNote
     }
 
     enum Fold {
-        case earlier, done
+        case goals, earlier, done
 
-        var label: String { self == .earlier ? "From earlier days" : "Done" }
-        var identifier: String { self == .earlier ? "fold.earlier" : "fold.done" }
+        var label: String {
+            switch self {
+            case .goals: return "From your goals"
+            case .earlier: return "From earlier days"
+            case .done: return "Done"
+            }
+        }
+
+        var identifier: String {
+            switch self {
+            case .goals: return "fold.goals"
+            case .earlier: return "fold.earlier"
+            case .done: return "fold.done"
+            }
+        }
     }
 
     /// Where a line sits in the earlier days' framed list.
@@ -363,10 +405,13 @@ extension DayEntry {
         var earlierOpen = false
         var earlierShown = DayEntry.firstEarlier
         var doneOpen = true
+        /// What the goals suggest for the day: one step for each goal planned by the AI (`GoalStore.stepsToOffer`).
+        var offered: [GoalStep] = []
+        var goalsOpen = true
     }
 
     /// The day's rows, top to bottom: what's left open on a past day; "New task"; what's left (or one sentence when
-    /// nothing is); today's tasks from earlier days, folded; what's done, folded.
+    /// nothing is); the steps the goals suggest, folded; today's tasks from earlier days, folded; what's done, folded.
     static func rows(_ input: Input) -> [DayEntry] {
         let day = input.day, today = input.today
         let past = day < today
@@ -401,6 +446,14 @@ extension DayEntry {
                 ? past ? "Nothing was planned." : isToday ? "Nothing planned yet." : "Nothing planned for \(Dates.dayName(day)) yet."
                 : isToday ? "All done for today." : "Everything on this day is done."
             out.append(DayEntry(id: "cleared", kind: .cleared(words)))
+        }
+
+        if !input.offered.isEmpty {
+            out.append(DayEntry(id: "fold.goals", kind: .fold(.goals, count: input.offered.count, open: input.goalsOpen)))
+            if input.goalsOpen {
+                for step in input.offered { out.append(DayEntry(id: "step.\(step.id)", kind: .step(step))) }
+                out.append(DayEntry(id: "goals.note", kind: .goalsNote))
+            }
         }
 
         let carried = isToday ? input.carried : []

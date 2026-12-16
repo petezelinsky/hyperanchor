@@ -58,7 +58,8 @@ struct PlannerActions {
     }
 }
 
-/// A task's actions, as the web's menu (⋯ and the long press): done or open, edit, three moves, delete.
+/// A task's actions, as the web's menu (⋯ and the long press): done or open, edit, how big it is, three moves, the goal
+/// it is a step towards, delete.
 struct PlannerTaskMenu: View {
     let task: TaskItem
     let today: DayKey
@@ -67,6 +68,8 @@ struct PlannerTaskMenu: View {
     let move: (DayKey) -> Void
     let delete: () -> Void
 
+    @Environment(TaskStore.self) private var store
+
     var body: some View {
         let tomorrow = today.adding(days: 1)
         let nextWeek = today.startOfWeek.adding(days: 7)
@@ -74,6 +77,7 @@ struct PlannerTaskMenu: View {
         if let edit {
             Button("Edit", systemImage: "pencil", action: edit)
         }
+        SizeMenu(task: task) { store.setSize(task.id, $0) }
         Divider()
         Button("Move to today", systemImage: "arrow.down.to.line") { move(today) }
             .disabled(task.date == today)
@@ -81,6 +85,7 @@ struct PlannerTaskMenu: View {
             .disabled(task.date == tomorrow)
         Button("Move to next week", systemImage: "arrow.right.to.line") { move(nextWeek) }
             .disabled(task.date == nextWeek)
+        GoalMenu(task: task) { store.setGoal(task.id, $0) }
         Divider()
         Button("Delete", systemImage: "trash", role: .destructive, action: delete)
     }

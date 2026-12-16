@@ -183,56 +183,91 @@ private struct BandRow: View {
     let hairline: Bool
     let work: WeekWork
 
+    @Environment(GoalStore.self) private var goals
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The parts unfolded under the words (they wait to be unfolded, as on the week's cards).
+    @State private var partsOpen = false
 
     var body: some View {
         let selected = work.router.selectedTask == task.id
         let editing = work.state.editing == task.id
         let tomorrow = work.today.adding(days: 1)
-        HStack(alignment: .top, spacing: 0) {
-            TaskCheckbox(task: task, size: 18) { work.toggle(task) }
-                .padding(-13)
-                .frame(width: 30, height: 22, alignment: .leading)
-            Group {
-                if editing {
-                    TextField("Task title", text: work.titleBinding(task.id).returnSubmits { work.focus.wrappedValue = nil }, axis: .vertical)
-                        .font(.token(Tokens.Typography.callout))
-                        .foregroundStyle(.ink)
-                        .lineLimit(1...8)
-                        .focused(work.focus, equals: .title(task.id))
-                        .submitLabel(.done)
-                        .onSubmit { work.focus.wrappedValue = nil }
-                        .accessibilityIdentifier("task.title.field")
-                } else {
-                    Text(task.title)
-                        .font(.token(Tokens.Typography.callout))
-                        .foregroundStyle(task.done ? .ink3 : .ink)
-                        // One line, as in Day; huge text gets three before it's cut.
-                        .lineLimit(selected ? nil : typeSize.isAccessibilitySize ? 3 : 1)
-                        .animation(Motion.out(Tokens.Motion.base), value: task.done)
+        let goal = goals.title(of: task)
+        let hasParts = task.parts?.isEmpty == false
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                TaskCheckbox(task: task, size: 18) { work.toggle(task) }
+                    .padding(-13)
+                    .frame(width: 30, height: 22, alignment: .leading)
+                Group {
+                    if editing {
+                        TextField("Task title", text: work.titleBinding(task.id).returnSubmits { work.focus.wrappedValue = nil }, axis: .vertical)
+                            .font(.token(Tokens.Typography.callout))
+                            .foregroundStyle(.ink)
+                            .lineLimit(1...8)
+                            .focused(work.focus, equals: .title(task.id))
+                            .submitLabel(.done)
+                            .onSubmit { work.focus.wrappedValue = nil }
+                            .accessibilityIdentifier("task.title.field")
+                    } else {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(task.title)
+                                .font(.token(Tokens.Typography.callout))
+                                .foregroundStyle(task.done ? .ink3 : .ink)
+                                // One line, as in Day; huge text gets three before it's cut.
+                                .lineLimit(selected ? nil : typeSize.isAccessibilitySize ? 3 : 1)
+                                .animation(Motion.out(Tokens.Motion.base), value: task.done)
+                            // The goal goes under the words, as in Day on iPhone.
+                            if let goal { GoalWord(title: goal) }
+                        }
+                        .accessibilityElement(children: .combine)
                         .accessibilityValue(task.done ? "Done" : "Open")
                         .accessibilityHint(selected ? "Edits the title" : "Picks the task")
                         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                         .accessibilityActions { menu }
+                    }
                 }
+                .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+                .padding(.trailing, 8)
+                if !editing {
+                    HStack(spacing: 12) {
+                        if hasParts {
+                            PartsChip(task: task, open: partsOpen) {
+                                withAnimation(Motion.choose(Motion.out(), reduceMotion: work.reduceMotion)) { partsOpen.toggle() }
+                            }
+                        }
+                        if task.size != nil || selected {
+                            SizeButton(size: task.size, by: task.sizeBy, done: task.done, note: SizeChoices.note(for: task)) {
+                                work.store.setSize(task.id, $0)
+                            }
+                        }
+                    }
+                    .frame(height: 22)
+                    .padding(.trailing, 2)
+                }
+                Menu {
+                    menu
+                } label: {
+                    Image(systemName: Icon.more)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.ink2)
+                        .frame(width: 36, height: 50)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .padding(.vertical, -14)
+                .accessibilityLabel("More actions")
             }
-            .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-            .padding(.trailing, 8)
-            Menu {
-                menu
-            } label: {
-                Image(systemName: Icon.more)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.ink2)
-                    .frame(width: 36, height: 50)
-                    .contentShape(Rectangle())
+            if partsOpen, hasParts {
+                PartLines(task: task, box: 16, font: Tokens.Typography.body)
+                    .padding(.leading, 30)
+                    .padding(.trailing, 36)
+                    .padding(.top, 6)
+                    .transition(.opacity)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .padding(.vertical, -14)
-            .accessibilityLabel("More actions")
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)

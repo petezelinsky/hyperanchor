@@ -103,6 +103,17 @@ final class ScreenshotTour: XCTestCase {
         app.buttons["focus"].firstMatch.tap()
         sleep(1)
         snap("23 Focus")
+
+        // Tasks in parts, sizes and the goals' steps.
+        launch()
+        app.buttons["part.Answer the open questions"].firstMatch.tap()
+        snap("24 Task in parts")
+        launch()
+        app.swipeUp()
+        snap("25 From your goals")
+        launch()
+        app.buttons["Size S: Light. Change"].firstMatch.tap()
+        snap("26 How big is it")
     }
 
     private func launch(_ arguments: String...) {

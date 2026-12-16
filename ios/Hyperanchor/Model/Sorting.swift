@@ -82,9 +82,11 @@ enum TaskSorting {
         }
     }
 
-    /// Title or notes contain the query (case-insensitive); an empty query matches everything.
+    /// Title, notes or a part contain the query (case-insensitive), as the server searches; an empty query matches
+    /// everything.
     static func matches(_ task: TaskItem, query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return q.isEmpty || task.title.lowercased().contains(q) || task.notes.lowercased().contains(q)
+            || (task.parts ?? []).contains { $0.title.lowercased().contains(q) }
     }
 }
