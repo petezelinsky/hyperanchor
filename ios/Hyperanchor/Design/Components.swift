@@ -40,71 +40,71 @@ struct Avatar: View {
     }
 }
 
-/// Black (white in dark mode) — the primary action, as on the web.
-struct PrimaryButtonStyle: ButtonStyle {
+// The app's buttons are iOS's own (bordered prominent and bordered), in the app's colors: the system draws their shape,
+// their press and their disabled state, and on iOS 26 their glass. These three styles only pick which, how large and
+// in what tint, so every screen asks for the same few.
+
+/// The primary action: iOS's filled button, black (white in dark mode), large; full width unless `fill` is off.
+struct PrimaryButtonStyle: PrimitiveButtonStyle {
     var height: CGFloat = 50
     /// Full width (otherwise as wide as its label).
     var fill = true
-    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold))
-            .foregroundStyle(.onPrimary)
-            .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
-            .padding(.horizontal, fill ? 16 : 20)
-            .background(.primaryFill, in: RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.spring(duration: 0.2), value: configuration.isPressed)
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.onPrimary)
+                .frame(maxWidth: fill ? .infinity : nil, minHeight: height - 14)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.Radius.lg))
+        .controlSize(.large)
+        .tint(.primaryFill)
     }
 }
 
-/// White surface with a hairline ring — the secondary action.
-struct SecondaryButtonStyle: ButtonStyle {
+/// A secondary action: iOS's tinted button, the ink's gray behind ink words.
+struct SecondaryButtonStyle: PrimitiveButtonStyle {
     var compact = false
     var height: CGFloat = 44
-    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(compact ? .footnote.weight(.semibold) : .body.weight(.medium))
-            .foregroundStyle(.ink)
-            .padding(.horizontal, compact ? 11 : 16)
-            .frame(minHeight: compact ? 30 : height)
-            .background(configuration.isPressed ? .surface3 : .surface, in: RoundedRectangle(cornerRadius: compact ? Tokens.Radius.sm : Tokens.Radius.lg, style: .continuous))
-            .elevation(Tokens.Shadow.lift, cornerRadius: compact ? Tokens.Radius.sm : Tokens.Radius.lg)
-            .opacity(isEnabled ? 1 : 0.4)
-            .contentShape(Rectangle())
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label
+                .font(compact ? .footnote.weight(.semibold) : .body.weight(.medium))
+                .foregroundStyle(.ink)
+                .frame(minHeight: compact ? 0 : height - 14)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: compact ? Tokens.Radius.sm : Tokens.Radius.lg))
+        .controlSize(compact ? .small : .large)
+        .tint(.ink)
     }
 }
 
-/// The web's plain button (`Button`, secondary, md): the page's color with a hairline ring, 32 pt tall, a 13 pt label.
-/// `.danger` is the quiet red one ("Delete account…"), `.destructive` the filled red one ("Delete for good"). The tap
-/// area is at least 44 pt tall, as on the web's touch screens.
-struct OutlineButtonStyle: ButtonStyle {
+/// A small action beside others (the web's plain button): iOS's tinted button, small. `.danger` is the quiet red one
+/// ("Delete account…"), `.destructive` the filled red one ("Delete for good"). The tap area reaches 44 points.
+struct OutlineButtonStyle: PrimitiveButtonStyle {
     enum Tone { case normal, danger, destructive }
     var tone: Tone = .normal
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.narrowWindow) private var narrow
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
-        configuration.label
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .labelStyle(OutlineLabelStyle())
-            .foregroundStyle(tone == .destructive ? Color.surface : tone == .danger ? .redInk : .ink)
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            // 36 points under a finger (iPhone, beside the 36-point switches), the web's 32 under a pointer.
-            .frame(minHeight: narrow ? 36 : 32)
-            .background(tone == .destructive ? Color.redInk : configuration.isPressed ? (tone == .danger ? .redSoft : .surface3) : .surface, in: shape)
-            .overlay { if tone != .destructive { shape.strokeBorder(.line2, lineWidth: 1) } }
-            .opacity(isEnabled ? (tone == .destructive && configuration.isPressed ? 0.9 : 1) : 0.4)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+        let button = Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label
+                .font(.token(Tokens.Typography.footnote, weight: .medium))
+                .labelStyle(OutlineLabelStyle())
+                .foregroundStyle(tone == .destructive ? Color.white : tone == .danger ? .redInk : .ink)
+                .lineLimit(1)
+        }
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.Radius.sm))
+        .controlSize(.regular)
+        .tint(tone == .normal ? Color.ink : .redInk)
+        return Group {
+            if tone == .destructive { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 }
 

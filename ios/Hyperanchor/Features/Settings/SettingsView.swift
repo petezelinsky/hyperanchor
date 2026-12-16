@@ -65,7 +65,7 @@ private struct GeneralSettings: View {
                     // Until one is picked, the device's setting is the one shown.
                     SegmentedSwitch(label: "Appearance", options: [(Preferences.Appearance.light, "Light"), (.dark, "Dark")],
                                     selection: Binding(get: { prefs.appearance ?? (scheme == .dark ? .dark : .light) }, set: { prefs.appearance = $0 }),
-                                    width: 168, quiet: true)
+                                    width: 168)
                         .accessibilityIdentifier("settings.appearance")
                 }
                 // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
@@ -81,7 +81,7 @@ private struct GeneralSettings: View {
                     }
                 }
                 SettingsRow(title: "Week starts on") {
-                    SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 168, quiet: true)
+                    SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 168)
                         .accessibilityIdentifier("settings.weekStart")
                 }
                 SettingsSwitchRow(title: "Sounds", isOn: sounds, id: "settings.sounds")

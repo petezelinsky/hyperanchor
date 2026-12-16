@@ -99,7 +99,7 @@ struct SettingsRow<Control: View>: View {
     }
 }
 
-/// A setting that is on or off: its name and the web's switch.
+/// A setting that is on or off: its name and iOS's own switch.
 struct SettingsSwitchRow: View {
     let title: String
     @Binding var isOn: Bool
@@ -109,51 +109,19 @@ struct SettingsSwitchRow: View {
     var body: some View {
         SettingsRow(title: title, last: last, stacks: false) {
             Toggle(isOn: $isOn) { Text(title) }
-                .toggleStyle(InkSwitchStyle(id: id))
+                .labelsHidden()
+                .appSwitch()
+                .accessibilityIdentifier(id)
         }
         .accessibilityElement(children: .contain)
     }
 }
 
-/// The web's Switch: a 40 × 24 track, ink when on and a pale gray when off, with a knob that slides across and carries
-/// the knob's shadow from the tokens. A finger gets 44 points around it. VoiceOver meets it as iOS's own switch.
-struct InkSwitchStyle: ToggleStyle {
-    let id: String
-
-    func makeBody(configuration: Configuration) -> some View {
-        InkSwitch(isOn: configuration.$isOn, label: configuration.label, id: id)
-    }
-}
-
-private struct InkSwitch<Label: View>: View {
-    @Binding var isOn: Bool
-    let label: Label
-    let id: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button {
-            withAnimation(Motion.choose(.spring(duration: Tokens.Motion.base, bounce: 0.25), reduceMotion: reduceMotion)) { isOn.toggle() }
-        } label: {
-            Capsule()
-                .fill(isOn ? Color.ink : .ink4)
-                .frame(width: 40, height: 24)
-                .overlay(alignment: isOn ? .trailing : .leading) {
-                    Circle()
-                        .fill(isOn ? Color.elevated : .knob)
-                        .elevation(Tokens.Shadow.knob, in: Circle())
-                        .frame(width: 18, height: 18)
-                        .padding(3)
-                }
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .sensoryFeedback(.selection, trigger: isOn)
-        .accessibilityRepresentation {
-            Toggle(isOn: $isOn) { label }
-                .accessibilityIdentifier(id)
-        }
+extension View {
+    /// iOS's own switch, everywhere the app has one (Settings, a goal's "Plan with AI"): the system's green when on, as
+    /// in Settings on the iPhone — the one place the app keeps a system color, so the switch reads as the iPhone's own.
+    func appSwitch() -> some View {
+        toggleStyle(.switch).tint(Color(uiColor: .systemGreen))
     }
 }
 

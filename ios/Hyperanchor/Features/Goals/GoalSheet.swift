@@ -330,7 +330,7 @@ struct GoalSheet: View {
                     .type(Tokens.Typography.footnote, weight: .medium)
                     .foregroundStyle(.ink2)
             }
-            .tint(.ink)
+            .appSwitch()
             .accessibilityHint("Each week, AI suggests small steps for this goal in Tasks.")
             .accessibilityIdentifier("goal.ai")
         }

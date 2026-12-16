@@ -43,6 +43,9 @@ struct SpeakDesk: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.showsKeyHints) private var keyHints
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// An iPad's proportions for the buttons; an iPhone's are a little tighter, so three share its width.
+    private var regular: Bool { sizeClass == .regular }
     @Environment(\.openURL) private var openURL
     @FocusState private var field: DraftField?
     /// Writing down or finding the tasks has taken long: a way out shows.
@@ -300,14 +303,14 @@ struct SpeakDesk: View {
                 .font(.token(Tokens.Typography.callout))
                 .foregroundStyle(Color.ink)
                 .padding(.trailing, 6)
-            VoiceButton("Keep", variant: .secondary, wide: true) { model.confirming = false }
+            VoiceButton("Keep", variant: .secondary, wide: regular) { model.confirming = false }
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("speak.keep")
-            VoiceButton("Leave", variant: .dangerQuiet, wide: true, action: model.close)
+            VoiceButton("Leave", variant: .dangerQuiet, wide: regular, action: model.close)
                 .accessibilityIdentifier("speak.leave")
         case .listen:
             cancel
-            VoiceButton(variant: .primary, wide: true, action: model.stop) {
+            VoiceButton(variant: .primary, wide: regular, action: model.stop) {
                 HStack(spacing: 8) {
                     Text("Done")
                     if keyHints { KeyHint(key: "↵", tone: .onPrimary) }
@@ -324,10 +327,10 @@ struct SpeakDesk: View {
         case .act:
             cancel
             if model.problem?.again != nil {
-                VoiceButton("Try again", variant: .secondary, wide: true, action: model.retry)
+                VoiceButton("Try again", variant: .secondary, wide: regular, action: model.retry)
                     .accessibilityIdentifier("speak.retry")
             } else {
-                VoiceButton(variant: .secondary, wide: true, action: model.more) {
+                VoiceButton(variant: .secondary, wide: regular, action: model.more) {
                     HStack(spacing: 8) {
                         if !model.typing { SkyMark() }
                         Text(model.typing ? "Type more" : n > 0 ? "Speak more" : "Speak again")
@@ -337,7 +340,7 @@ struct SpeakDesk: View {
                 .wakesSkyMark()
                 .accessibilityIdentifier("speak.more")
             }
-            VoiceButton(variant: .primary, wide: true, action: add) {
+            VoiceButton(variant: .primary, wide: regular, action: add) {
                 HStack(spacing: 8) {
                     Text(n > 0 ? "Add \(VoiceCopy.tasks(n))" : "Add tasks")
                     if n > 0, keyHints { KeyHint(key: "↵", tone: .onPrimary) }
@@ -349,7 +352,7 @@ struct SpeakDesk: View {
         case .type:
             cancel
             review(primary: false)
-            VoiceButton("Sort into tasks", variant: .primary, wide: true) { Task { await model.sort(model.text) } }
+            VoiceButton("Sort into tasks", variant: .primary, wide: regular) { Task { await model.sort(model.text) } }
                 .disabled(model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityIdentifier("speak.sort")
@@ -359,7 +362,7 @@ struct SpeakDesk: View {
             if n > 0 {
                 review(primary: true)
             } else {
-                VoiceButton(variant: .primary, wide: true, action: newTask) {
+                VoiceButton(variant: .primary, wide: regular, action: newTask) {
                     HStack(spacing: 8) {
                         Image(systemName: Icon.plus).font(.system(size: 13, weight: .medium))
                         Text("New task")
@@ -371,13 +374,13 @@ struct SpeakDesk: View {
             cancel
             review(primary: false)
             if let problem = model.problem, problem.settings {
-                VoiceButton("Open Settings", variant: .primary, wide: true) {
+                VoiceButton("Open Settings", variant: .primary, wide: regular) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 .accessibilityIdentifier("speak.settings")
             } else {
                 let retry = model.problem?.audio != nil || model.problem?.again != nil
-                VoiceButton(variant: retry ? .secondary : .primary, wide: true, action: model.listen) {
+                VoiceButton(variant: retry ? .secondary : .primary, wide: regular, action: model.listen) {
                     HStack(spacing: 8) {
                         SkyMark()
                         Text("Speak again")
@@ -387,7 +390,7 @@ struct SpeakDesk: View {
                 .wakesSkyMark()
                 .accessibilityIdentifier("speak.again")
                 if retry {
-                    VoiceButton("Try again", variant: .primary, wide: true, action: model.retry)
+                    VoiceButton("Try again", variant: .primary, wide: regular, action: model.retry)
                         .accessibilityIdentifier("speak.retry")
                 }
             }
@@ -396,7 +399,7 @@ struct SpeakDesk: View {
 
     /// One step back: listening, writing down or finding the tasks stops; at the tasks, it asks before leaving.
     private var cancel: some View {
-        VoiceButton(variant: .secondary, wide: true, action: model.back) {
+        VoiceButton(variant: .secondary, wide: regular, action: model.back) {
             HStack(spacing: 8) {
                 Text("Cancel")
                 if keyHints { KeyHint(key: "Esc", tone: .onSecondary) }
@@ -410,7 +413,7 @@ struct SpeakDesk: View {
     private func review(primary: Bool) -> some View {
         let n = model.count
         if n > 0 {
-            VoiceButton("Review \(VoiceCopy.tasks(n))", variant: primary ? .primary : .secondary, wide: true) { model.review = true }
+            VoiceButton("Review \(VoiceCopy.tasks(n))", variant: primary ? .primary : .secondary, wide: regular) { model.review = true }
                 .accessibilityIdentifier("speak.review")
         }
     }

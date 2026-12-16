@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Week, Month, Year (the web's zoom): in the bar on a phone, at the foot of the map on iPad. Picking the scale already
-/// on brings its view back; none is on after a zoom of the person's own.
+/// Week, Month, Year (the web's zoom): in the bar on a phone, at the foot of the map on iPad. None is on after a zoom of
+/// the person's own; T brings today back.
 struct RoadmapZoom: View {
     var compact = false
     @Environment(Router.self) private var router
@@ -12,10 +12,7 @@ struct RoadmapZoom: View {
                             router.roadmapScale = scale
                             if let scale { router.roadmapRequest = .zoom(scale, UUID()) }
                         }),
-                        compact: compact,
-                        reselect: {
-                            if let scale = router.roadmapScale { router.roadmapRequest = .zoom(scale, UUID()) }
-                        })
+                        compact: compact)
             .accessibilityIdentifier("zoomSwitch")
     }
 }

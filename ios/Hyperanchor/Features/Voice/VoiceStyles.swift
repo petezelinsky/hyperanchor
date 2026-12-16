@@ -21,7 +21,8 @@ struct VoiceButtonStyle: ButtonStyle {
         configuration.label
             .font(size == .lg ? .token(Tokens.Typography.callout, weight: .medium) : .token(Tokens.Typography.footnote, weight: .medium))
             .foregroundStyle(foreground(pressed))
-            .multilineTextAlignment(.center)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
             // Stretched buttons share the row, so their padding is only a minimum (two fit side by side on an SE).
             .padding(.horizontal, size == .lg ? (fill ? 12 : 20) : size == .md ? 12 : 10)
             .padding(.vertical, 4)
@@ -94,8 +95,9 @@ struct VoiceButton<Label: View>: View {
         let button = Button(action: action) {
             label()
                 .foregroundStyle(foreground)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
+                // One line: three buttons share an iPhone's width, so a long one shrinks a little rather than wrap.
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: fill ? .infinity : nil)
                 .frame(minWidth: wide && variant == .primary ? 116 : nil)
         }

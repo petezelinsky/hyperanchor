@@ -3,7 +3,7 @@
 Всё, что нужно для первой версии: тексты карточки (их вставляют в App Store Connect как есть), ответы на анкеты,
 скриншоты и порядок шагов. Скриншоты в `Screenshots/` — приложение на образцовых данных (`-uitest`) на симуляторах
 нужных размеров (iPhone 17 Pro Max 6.9″ — 1320×2868, iPad Pro 13″ — 2064×2752, время 9:41): Today, Goals, Roadmap,
-Agent, Week, Analytics и Today в тёмной теме. Переснять: запустить приложение с `-uitest -aiConsent yes -appearance
+Speak, Week, Analytics и Today в тёмной теме. Переснять: запустить приложение с `-uitest -aiConsent yes -appearance
 light -tab <страница>` и `xcrun simctl io <udid> screenshot`, строка состояния — `xcrun simctl status_bar … override
 --time 9:41`.
 
@@ -25,10 +25,10 @@ light -tab <страница>` и `xcrun simctl io <udid> screenshot`, стро�
 | Age rating | 4+ (во всех вопросах анкеты — None / No) |
 
 **Promotional text (≤170):**
-Plan the day, set goals and see the road to them, and let an AI agent start your morning. Free, no ads, the same tasks on iPhone, iPad and the web.
+Plan the day, set goals and see the road to them, and just say your tasks out loud. Free, no ads, the same tasks on iPhone, iPad and the web.
 
 **Keywords (≤100):**
-planner,to do,todo,tasks,daily,weekly,goals,focus,productivity,habit,calendar,roadmap,agent
+planner,to do,todo,tasks,daily,weekly,goals,focus,productivity,habit,calendar,roadmap,voice
 
 **Description:**
 
@@ -46,9 +46,6 @@ Write down what you want to reach and by when. Each goal shows the days left and
 ROADMAP
 All your goals on one line through the months ahead: where you are today, what comes next, and the obstacles to watch for on the way.
 
-AGENT
-Every morning the agent goes through your day and starts what it can: drafts the letter, splits a big task into parts, lists what to ask on a call. When it needs to know more, it asks one question. It never sends, buys or books anything.
-
 FOCUS
 One task at a time. Done lifts it away and the next one rises; Not now sends it to the back. Jot down a stray thought without leaving.
 
@@ -62,7 +59,7 @@ EVERYWHERE YOU ARE
 The same tasks on iPhone, iPad and hyperanchor.app. Changes you make offline are kept and sent when you're back online. A Today widget shows what's left at a glance. Connect Hyperanchor to Claude to ask about your tasks and goals there.
 
 YOUR CHOICE ON AI
-The AI features (Speak, size guesses, Plan with AI, the summary, obstacles and the agent) ask before anything is sent, and the app works fully without them.
+The AI features (Speak, size guesses, Plan with AI, the summary and obstacles) ask before anything is sent, and the app works fully without them.
 
 MADE TO FEEL RIGHT
 Light and dark, Dynamic Type and VoiceOver, keyboard shortcuts on iPad, and a count of today's open tasks on the app icon if you want it.
@@ -83,15 +80,15 @@ Do you or your third-party partners collect data from this app? — **Yes**. Н�
 
 Всё остальное — Not collected. Это совпадает с `PrivacyInfo.xcprivacy` в приложении и с Privacy Policy на сайте.
 
-**Согласие на AI** (Guideline 5.1.2(i), для ответов выше и для ревьюера). Шесть функций отправляют слова человека
+**Согласие на AI** (Guideline 5.1.2(i), для ответов выше и для ревьюера). В приложении пять функций отправляют слова человека
 сторонним AI: Size guesses — названия задач в Claude (Anthropic); Speak — запись и несколько последних названий задач в
 OpenAI, текст в Claude; Plan with AI — название, заметка, срок и шаги цели в Claude; AI summary — числа периода и
 названия задач в Claude; Obstacles on the Roadmap — цели (название, заметка, срок, шаги, другие цели) в Claude, который
-отмечает, где на пути может стать трудно (выключается в Settings → Mark obstacles on the Roadmap); Agent — названия и
-заметки задач дня (и что человек сам написал агенту) в Claude, который начинает то, что может, и задаёт вопросы. До первой отправки приложение спрашивает (лист «Allow AI features?» после входа; то же — при
+отмечает, где на пути может стать трудно (выключается в Settings → Mark obstacles on the Roadmap). Шестая, Agent, пока только на сайте (`Features.agent` в
+приложении выключен, его строки в вопросе нет). До первой отправки приложение спрашивает (лист «Allow AI features?» после входа; то же — при
 нажатии Speak, Summarize или Plan with AI, пока AI выключен): что уходит, кому и зачем, ссылка на Privacy Policy, Allow
 и Not now. Без согласия ничего не уходит, даже догадки размеров в фоне; приложение работает без AI. Ответ меняют в
-Settings → AI features. Тот же вопрос теми же словами задаёт сайт.
+Settings → AI features. Тот же вопрос задаёт сайт, где к ним добавляется Agent.
 
 **Экран Speak — что куда уходит** (для ответов выше и для вопросов ревьюера):
 
@@ -123,7 +120,7 @@ Settings → AI features. Тот же вопрос теми же словами 
 - Sign-in required: **Yes**. Demo account не нужен — Notes for review:
   > Sign in with Apple works with any Apple ID; there is no separate account to create. Google sign-in is also offered.
   > Account deletion: Settings → Account → Delete account (also revokes Sign in with Apple).
-  > AI features (size guesses, Speak, Plan with AI, AI summary, obstacles on the Roadmap, Agent) send the user's words
+  > AI features (size guesses, Speak, Plan with AI, AI summary, obstacles on the Roadmap) send the user's words
   > to Anthropic's Claude, and Speak's recording to OpenAI. The app asks for consent before anything is sent — a sheet after sign-in, and again when one of
   > these features is used while AI is off — and Settings → AI features turns it on or off. Without consent the app
   > works fully, with these features off.

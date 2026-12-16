@@ -3,77 +3,32 @@ import SwiftUI
 // The pieces of the bar on top and the sidebar, drawn like the web's (Sidebar.tsx, Toolbar.tsx, ui.tsx): quiet outlined
 // buttons, a segmented switch, the arrows in one frame.
 
-/// The web's SegmentedControl: a recessed track (a little darker than the page, with a hairline ring) and a raised
-/// thumb that slides to the picked segment in 240 ms. Segments are all as wide as the widest (or share `width` when that
-/// is wider); a label is never cut. VoiceOver reads each segment as a button, the picked one selected; at the largest text
-/// sizes a long press shows it enlarged (the bar stops growing).
+/// A choice among a few, side by side: iOS's own segmented control (Day / Week / Month, Analytics' periods, the Roadmap's
+/// zoom, Appearance and the week's first day in Settings). Its segments share the width, as wide as the widest label (or
+/// `width` when set); VoiceOver, the large content viewer and the selection feel are the system's.
 struct SegmentedSwitch<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
-    /// Narrower segments, where room is short.
+    /// Smaller, where room is short.
     var compact = false
-    /// SF Symbols before the labels, in the options' order (Appearance: a sun and a moon).
-    var symbols: [String] = []
-    /// A set width, shared equally (Settings: 176 pt).
+    /// A set width, shared equally (Settings).
     var width: CGFloat?
-    /// The segment already picked, tapped again (the Roadmap's scale: back to where that scale starts).
-    var reselect: (() -> Void)?
-    /// The web's `quiet` control (Settings): the groove's gray with no ring, and the thumb's own color.
-    var quiet = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.narrowWindow) private var narrow
-    @Namespace private var thumb
-
-    /// A segment's height: the web's 28 points under a pointer (iPad), 32 under a finger (iPhone, as iOS's own).
-    private var segmentHeight: CGFloat { narrow ? 32 : 28 }
 
     var body: some View {
-        EqualWidthHStack(minWidth: width.map { $0 - 4 } ?? 0) {
-            ForEach(Array(options.enumerated()), id: \.offset) { i, option in
-                segment(option.value, option.label, symbol: i < symbols.count ? symbols[i] : nil)
+        Picker(label, selection: $selection) {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                Text(option.label).tag(option.value)
             }
         }
-        .padding(2)
-        .background(quiet ? Color.groove : .surface2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(quiet ? .clear : Color.line, lineWidth: 1))
-        .fixedSize()
-        // Like iOS's own segmented control it stops growing (here at the first accessibility size); a long press on a
-        // segment shows it enlarged.
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(compact ? .small : .regular)
+        .frame(width: width)
+        .fixedSize(horizontal: width == nil, vertical: true)
+        // Like iOS's own it stops growing at the first accessibility size (a long press shows a segment enlarged).
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(label)
         .sensoryFeedback(.selection, trigger: selection)
-    }
-
-    private func segment(_ value: Value, _ text: String, symbol: String?) -> some View {
-        let on = value == selection
-        return Button {
-            guard !on else { reselect?(); return }
-            withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { selection = value }
-        } label: {
-            HStack(spacing: 6) {
-                if let symbol { Image(systemName: symbol).imageScale(.small) }
-                Text(text).lineLimit(1)
-            }
-            .font(.token(Tokens.Typography.footnote, weight: on && !quiet ? .semibold : .medium))
-            .foregroundStyle(on ? .ink : .ink3)
-            .padding(.horizontal, compact ? 8 : 12)
-            .frame(maxWidth: .infinity, minHeight: segmentHeight)
-            .background {
-                if on {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(quiet ? Color.thumb : .surface)
-                        .elevation(Tokens.Shadow.lift, cornerRadius: 7)
-                        .matchedGeometryEffect(id: "thumb", in: thumb)
-                }
-            }
-            .contentShape(TallerShape(by: (44 - segmentHeight) / 2))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(text)
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityShowsLargeContentViewer()
     }
 }
 
