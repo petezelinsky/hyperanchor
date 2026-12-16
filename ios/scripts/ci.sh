@@ -75,8 +75,9 @@ IFS='|' read -r PAD PAD_NAME PAD_OS < <(pick "iPad Pro 13-inch (M5)" "iPad Pro 1
 
 # --- Build --------------------------------------------------------------------------------------------------------------
 START=$SECONDS
+# Every file's errors in one run, not only the first failing batch's.
 xcodebuild -project "$PROJECT" -scheme Hyperanchor -destination "generic/platform=iOS Simulator" \
-  -derivedDataPath "$DD" build-for-testing > "$WORK/build.log" 2>&1
+  -derivedDataPath "$DD" -IDEBuildingContinueBuildingAfterErrors=YES build-for-testing > "$WORK/build.log" 2>&1
 BUILD=$?
 grep -E ':[0-9]+:([0-9]+:)? (fatal )?error: ' "$WORK/build.log" | sed "s|$ROOT/||" | sort -u > "$OUT/build-errors.txt"
 grep -E '^(xcodebuild: )?error: ' "$WORK/build.log" | sort -u >> "$OUT/build-errors.txt"
