@@ -363,7 +363,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   const [goalFocus, setGoalFocus] = useState<string | null>(null);
   // The agent (where the server has the AI): it lives with the app, so the first open of the day can start the morning
   // from any page, and the sidebar shows it at work. Its settings open from its page's bar.
-  const agent = useAgent({ on: voice, account, todayKey, notify, onTask: (t) => merge([t]), onSpent: askUsage });
+  const agent = useAgent({ on: voice, account, todayKey, notify, onTask: (t) => merge([t]), onSpent: askUsage, gate: aiGate });
   const [agentSheet, setAgentSheet] = useState<HTMLElement | null>(null);
   // Its questions still waiting for the person, as their rows say (a task done or moved to another day since no longer
   // asks; an answer kept for later waits for tokens, not for the person, until they start over).
