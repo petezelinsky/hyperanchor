@@ -112,9 +112,9 @@ final class SpeakModel {
             return TimeInterval(left) <= Speaking.countdown
                 ? "Listening · \(left) \(left == 1 ? "second" : "seconds") left"
                 : "Listening · \(listeningClock(elapsed))"
-        case .hearing: "Writing it down…"
-        case .sorting: "Sorting into tasks…"
-        case .idle: ""
+        case .hearing: return "Writing it down…"
+        case .sorting: return "Sorting into tasks…"
+        case .idle: return ""
         }
     }
 

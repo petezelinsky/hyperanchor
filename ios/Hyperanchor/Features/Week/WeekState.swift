@@ -249,12 +249,12 @@ struct WeekWork {
         if router.selectedTask == task.id { router.selectedTask = nil }
         state.exits[task.id] = reduceMotion ? 0 : (day > task.date ? 1 : -1)
         let state = state
-        let actions = actions
+        let mover = actions
         let leave = Motion.choose(Motion.in(Tokens.Motion.base), reduceMotion: reduceMotion)
         Task {
             // A frame for the row to learn which way it leaves, then it goes.
             try? await Task.sleep(for: .milliseconds(20))
-            withAnimation(leave) { actions.move(task, to: day) }
+            withAnimation(leave) { mover.move(task, to: day) }
             try? await Task.sleep(for: .seconds(Tokens.Motion.move))
             state.exits[task.id] = nil
         }
