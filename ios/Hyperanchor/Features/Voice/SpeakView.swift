@@ -1,9 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// Speak your tasks: the whole screen, plain (white, or near-black in dark mode). The sphere listens in the middle and
-/// moves to every sound; listening ends with Done, after a long silence, or at a minute (counted down over its last
-/// seconds), and what was said comes back as tasks on their days in a window over the screen, to look over and add.
+/// Speak your tasks: the whole screen, plain (white, or near-black in dark mode). On iPhone the sphere listens in the
+/// middle and moves to every sound; listening ends with Done, after a long silence, or at a minute (counted down over its
+/// last seconds), and what was said comes back as tasks on their days in a window over the screen, to look over and add.
+/// On iPad, in a window at least 768 × 500 points, the starry sky listens instead (`SkyStage`); a narrower or shorter
+/// window (Split View, Slide Over, a small Stage Manager window) keeps the sphere, as the web does on a phone.
 /// Typing (or pasting) works the same way. With today's AI tokens used up, the sphere rests in gray, the screen says
 /// when speaking is back, and New task writes one by hand. The screen makes no sounds of its own; the start and end of
 /// listening are felt.
@@ -33,25 +35,33 @@ private struct SpeakScreen: View {
     @State private var started = 0
     @State private var stopped = 0
     @FocusState private var typingFocused: Bool
+    @AccessibilityFocusState private var doneFocused: Bool
 
     private var wide: Bool { sizeClass == .regular }
 
+    /// The starry sky takes the screen in a regular-width window at least 768 × 500 points, the web's limit (a computer's
+    /// window); anything narrower or shorter keeps the sphere.
+    nonisolated static func showsSky(regular: Bool, window: CGSize) -> Bool {
+        regular && window.width >= 768 && window.height >= 500
+    }
+
     var body: some View {
         GeometryReader { root in
-            ZStack {
-                VStack(spacing: 0) {
-                    header
-                    stage
-                    foot(bottomInset: root.safeAreaInsets.bottom)
-                }
-                .accessibilityHidden(model.review)
-                if model.review {
-                    ReviewWindow(model: model, wide: wide, today: clock.today, bottomInset: root.safeAreaInsets.bottom, add: add)
-                        .transition(.opacity)
-                        .zIndex(1)
+            // the whole window: what the screen has, and what the status bar, the home indicator and the keyboard take
+            let insets = root.safeAreaInsets
+            let window = CGSize(width: root.size.width + insets.leading + insets.trailing,
+                                height: root.size.height + insets.top + insets.bottom)
+            let sky = Self.showsSky(regular: wide, window: window)
+            Group {
+                if sky {
+                    SkyStage(model: model, window: window, insets: insets, today: clock.today, add: add,
+                             writeInstead: writeInstead, openSettings: openSettings)
+                        .offset(x: -insets.leading, y: -insets.top)
+                } else {
+                    phone(bottomInset: insets.bottom)
                 }
             }
-            .animation(reduceMotion ? Motion.reduced : .easeOut(duration: Tokens.Motion.fast), value: model.review)
+            .onChange(of: sky, initial: true) { _, shown in model.sky = shown }
         }
         .background(Color.surface.ignoresSafeArea())
         .task { model.open(context) }
@@ -61,6 +71,13 @@ private struct SpeakScreen: View {
         }
         .onChange(of: model.phase) { old, new in
             if new == .listening { started += 1 } else if old == .listening { stopped += 1 }
+            // VoiceOver goes to Done as listening starts (under the sky, the stage moves it itself)
+            if new == .listening, !model.sky, UIAccessibility.isVoiceOverRunning {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(150))
+                    doneFocused = true
+                }
+            }
         }
         .sensoryFeedback(.start, trigger: started)
         .sensoryFeedback(.stop, trigger: stopped)
@@ -84,18 +101,39 @@ private struct SpeakScreen: View {
             weekStart: { [prefs] in prefs.weekStart },
             language: prefs.voiceLanguage,
             sample: store.tasks.values.sorted { $0.updatedAt > $1.updatedAt }.prefix(40).map(\.title),
-            simulated: app.launch.uiTest,
+            // the demo and the UI tests act out a voice: there's no microphone to read in the simulator
+            simulated: app.launch.demo,
             onDevice: ProcessInfo.processInfo.arguments.contains("-listenOnDevice"),
             unauthorized: { [store] in store.onUnauthorized?() },
             close: { [dismiss] in dismiss() }
         )
     }
 
+    // MARK: The phone's layout (and a narrow iPad window's)
+
+    private func phone(bottomInset: CGFloat) -> some View {
+        ZStack {
+            VStack(spacing: 0) {
+                header
+                stage
+                foot(bottomInset: bottomInset)
+            }
+            .accessibilityHidden(model.review)
+            if model.review {
+                ReviewWindow(model: model, wide: wide, today: clock.today, bottomInset: bottomInset, add: add)
+                    .transition(.opacity)
+                    .zIndex(1)
+            }
+        }
+        .animation(reduceMotion ? Motion.reduced : .easeOut(duration: Tokens.Motion.fast), value: model.review)
+    }
+
     // MARK: Header
 
     private var header: some View {
         HStack(spacing: 8) {
-            VoiceButton(variant: .secondary, size: .md, action: model.leave) {
+            // one step back, as Esc: listening, writing down or sorting stops (back to the tasks, if there are any)
+            VoiceButton(variant: .secondary, size: .md, action: model.back) {
                 HStack(spacing: 8) {
                     Image(systemName: Icon.close).font(.system(size: 12, weight: .medium))
                     Text("Cancel")
@@ -247,10 +285,8 @@ private struct SpeakScreen: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .accessibilityIdentifier("speak.sort")
             } else if let problem = model.problem, problem.settings, model.phase == .idle {
-                VoiceButton("Open Settings", variant: .primary, fill: !wide, wide: wide) {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }
-                .accessibilityIdentifier("speak.settings")
+                VoiceButton("Open Settings", variant: .primary, fill: !wide, wide: wide, action: openSettings)
+                    .accessibilityIdentifier("speak.settings")
             } else if model.problem?.audio != nil, model.phase == .idle {
                 VoiceButton(variant: .secondary, fill: !wide, wide: wide, action: model.listen) { speakAgain }
                 VoiceButton("Try again", variant: .primary, fill: !wide, wide: wide, action: model.retry)
@@ -264,6 +300,7 @@ private struct SpeakScreen: View {
                 }
                 .keyboardShortcut(.return, modifiers: [])
                 .accessibilityLabel("Done speaking")
+                .accessibilityFocused($doneFocused)
                 .accessibilityIdentifier("speak.done")
             } else {
                 VoiceButton(variant: .primary, fill: !wide, wide: wide, action: model.listen) { speakAgain }
@@ -278,10 +315,11 @@ private struct SpeakScreen: View {
     }
 
     private var speakAgain: some View {
-        HStack(spacing: 8) {
-            Orb(size: 20)
-            Text("Speak again")
-        }
+        SkyLabel("Speak again")
+    }
+
+    private func openSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
     }
 
     // MARK: Adding

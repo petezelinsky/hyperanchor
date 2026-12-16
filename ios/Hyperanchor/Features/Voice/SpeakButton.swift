@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// Speak your tasks, with the voice screen's sphere drawn small and still as its sign. It opens the voice screen
-/// (`router.showSpeak`), and V does the same on a keyboard. Two forms: `.compact`, a round 44-point button for the bar at
-/// the foot of Day (Liquid Glass on iOS 26 and later, a material elsewhere, solid with Reduce Transparency), and
-/// `.full`, the web's small quiet chip with the word "Speak". It shows only where the server offers speaking tasks
-/// (`Usage.features.voice`); it asks the server itself, now and then, so whoever places it needs nothing else.
+/// Speak your tasks, with a pinch of the starry sky's dots as its sign (`SkyMark`, as on the web, phones included); the
+/// dots wake as the pointer comes over it. It opens the voice screen (`router.showSpeak`), and V does the same on a
+/// keyboard. Two forms: `.compact`, a round 44-point button for the bar at the foot of Day (Liquid Glass on iOS 26 and
+/// later, a material elsewhere, solid with Reduce Transparency), and `.full`, the web's small quiet chip with the word
+/// "Speak". It shows only where the server offers speaking tasks (`Usage.features.voice`); it asks the server itself,
+/// now and then, so whoever places it needs nothing else.
 struct SpeakButton: View {
     enum Form {
-        /// A round 44-point button with the sphere only.
+        /// A round 44-point button with the sign only.
         case compact
-        /// The sphere and "Speak" in a small outlined chip (the web's `SpeakChip`).
+        /// The sign and "Speak" in a small outlined chip (the web's `SpeakChip`).
         case full
     }
 
@@ -17,6 +18,7 @@ struct SpeakButton: View {
     @Environment(Router.self) private var router
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var wake = 0
     private let offer = AIOffer.shared
 
     init(_ form: Form = .compact) {
@@ -34,6 +36,7 @@ struct SpeakButton: View {
         Group {
             if offer.offered {
                 button
+                    .onHover { if $0 { wake += 1 } }
                     .keyboardShortcut("v", modifiers: [])
                     .accessibilityLabel("Speak your tasks")
                     .accessibilityIdentifier("speak")
@@ -51,21 +54,21 @@ struct SpeakButton: View {
         case .full:
             Button(action: open) {
                 HStack(spacing: 6) {
-                    Orb(size: 16)
+                    SkyMark(size: 16, wake: wake)
                     Text("Speak")
                 }
             }
             .buttonStyle(ChipStyle())
         case .compact:
-            let sphere = Orb(size: 22)
+            let sign = SkyMark(size: 20, wake: wake)
                 .foregroundStyle(Color.ink)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
             if #available(iOS 26.0, *), !reduceTransparency {
-                Button(action: open) { sphere.glassEffect(.regular.interactive(), in: .circle) }
+                Button(action: open) { sign.glassEffect(.regular.interactive(), in: .circle) }
                     .buttonStyle(.plain)
             } else {
-                Button(action: open) { sphere }
+                Button(action: open) { sign }
                     .buttonStyle(RoundStyle(solid: reduceTransparency))
             }
         }

@@ -301,20 +301,20 @@ final class Microphone: @unchecked Sendable {
     }
 }
 
-/// A voice for the UI tests (`-uitest`), where no microphone is asked for: about three seconds of syllables after a
-/// short wait, then quiet, so listening runs its whole course, stopping by itself.
+/// A voice for the demo and the UI tests (`-demo`, `-uitest`), where no microphone is asked for: the sky's acted-out
+/// voice (`Murmur`, as the web acts one out where there's no microphone to read), for six seconds after a short wait,
+/// then quiet, so listening runs its whole course and stops by itself (or at Done).
 final class SimulatedVoice: HeardSource, @unchecked Sendable {
+    /// When it talks, in seconds after listening starts.
+    static let talks: ClosedRange<Double> = 0.6...6.6
+
     private let started = CACurrentMediaTime()
 
     private func reading(at now: Double) -> Heard {
         let t = now - started
-        guard t > 0.6, t < 3.6 else { return .silence }
-        let x = t * 4.3
-        let f = x - x.rounded(.down)
-        let level = Float(f < 0.22 ? 0.5 - 0.5 * cos(f / 0.22 * .pi) : exp(-(f - 0.22) * 2.8)) * 0.8
-        var bands = SIMD16<Float>.zero
-        for k in 0..<16 { bands[k] = level * Float(0.4 + 0.6 * abs(sin(Double(k) * 0.9 + t * 3))) }
-        return Heard(level: level, bands: bands)
+        guard Self.talks.contains(t) else { return .silence }
+        let bands = Murmur.bands(at: t)
+        return Heard(level: bands.max(), bands: bands)
     }
 
     func heard(at now: Double) -> Heard? { reading(at: now) }

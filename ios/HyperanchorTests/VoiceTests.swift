@@ -1,3 +1,4 @@
+import QuartzCore
 import XCTest
 @testable import Hyperanchor
 
@@ -281,16 +282,20 @@ final class VoiceTests: XCTestCase {
 
 // MARK: - The screen's steps
 
-/// A server for the voice screen: what it answers can be set per test.
+/// A server for the voice screen: what it answers can be set per test, and how long it takes (it answers even when the
+/// screen has stopped waiting, as a server would).
 private actor VoiceBackend: Backend {
     var drafts: [TaskDraft] = []
     var failure: AIFailure?
     var left = 10_000
+    var heard = "Tomorrow call the bank"
+    var delay = Duration.zero
     private(set) var sorted: [String] = []
 
     func set(drafts: [TaskDraft]) { self.drafts = drafts }
     func set(failure: AIFailure?) { self.failure = failure }
     func set(left: Int) { self.left = left }
+    func set(delay: Duration) { self.delay = delay }
 
     nonisolated func setToken(_ token: String?) {}
     func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
@@ -306,10 +311,23 @@ private actor VoiceBackend: Backend {
         Usage(today: .init(used: 10_000 - left, left: left, limit: 10_000), features: .init(voice: true, transcribe: true, summary: true))
     }
 
+    func transcribe(audio: Data, mimeType: String, seconds: Double, language: String?) async throws -> (text: String, left: Int) {
+        await wait()
+        return (heard, 9500)
+    }
+
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) {
         sorted.append(text)
+        let answer = drafts
+        await wait()
         if let failure { throw failure }
-        return (drafts, 9000)
+        return (answer, 9000)
+    }
+
+    /// The time it takes: a request that was dropped meanwhile still gets its answer (the sleep ends early when the
+    /// request is cancelled, and the answer comes back regardless).
+    private func wait() async {
+        if delay > .zero { try? await Task.sleep(for: delay) }
     }
 }
 
@@ -422,6 +440,113 @@ final class SpeakModelTests: XCTestCase {
         model.end()
     }
 
+    /// Waits (a little) until `condition` holds.
+    private func until(_ condition: () -> Bool) async {
+        let end = CACurrentMediaTime() + 3
+        while !condition(), CACurrentMediaTime() < end { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    func testCancelDropsWhatIsOnItsWay() async {
+        await backend.set(drafts: [TaskDraft(title: "Call the bank", date: today)])
+        let model = typingModel()
+        await model.sort("Call the bank")
+        XCTAssertEqual(model.count, 1)
+
+        // Cancel while sorting: back to the tasks in hand, and the answer, when it comes, changes nothing
+        await backend.set(drafts: [TaskDraft(title: "Buy oat milk", date: today)])
+        await backend.set(delay: .milliseconds(300))
+        model.more()
+        let sorting = Task { await model.sort("Buy oat milk") }
+        await until { model.busy }
+        XCTAssertTrue(model.busy)
+        model.back()
+        XCTAssertFalse(model.busy, "the request is dropped")
+        XCTAssertTrue(model.review, "back to the tasks in hand")
+        await sorting.value
+        XCTAssertEqual(model.drafts.items.map(\.title), ["Call the bank"], "its answer changes nothing")
+        XCTAssertNil(model.problem)
+        XCTAssertEqual(closed, 0)
+
+        // with nothing in hand, Cancel closes the screen
+        let other = typingModel()
+        let job = Task { await other.sort("Buy oat milk") }
+        await until { other.busy }
+        other.back()
+        XCTAssertEqual(closed, 1)
+        await job.value
+        XCTAssertEqual(other.count, 0)
+    }
+
+    func testLeavingAsksEvenWhileMoreIsSorted() async {
+        await backend.set(drafts: [TaskDraft(title: "Call the bank", date: today)])
+        let model = typingModel()
+        await model.sort("Call the bank")
+
+        await backend.set(drafts: [TaskDraft(title: "Buy oat milk", date: today)])
+        await backend.set(delay: .milliseconds(200))
+        let sorting = Task { await model.sort("Buy oat milk") }
+        await until { model.busy }
+        model.discard()
+        XCTAssertTrue(model.confirming, "with tasks in hand it asks first, even while sorting")
+        await sorting.value
+        XCTAssertEqual(model.count, 2)
+        XCTAssertTrue(model.confirming, "the answer doesn't take the question away")
+
+        model.back()
+        XCTAssertFalse(model.confirming, "one step back: the question goes")
+        model.back()
+        XCTAssertTrue(model.confirming, "at the tasks, Cancel asks before leaving")
+        model.discard()
+        XCTAssertEqual(closed, 1)
+    }
+
+    func testWhatItIsDoingIsSaidInTheSameWordsEverywhere() async {
+        await backend.set(drafts: [TaskDraft(title: "Call the bank", date: today)])
+        await backend.set(delay: .milliseconds(200))
+        let model = typingModel()
+        let sorting = Task { await model.sort("Call the bank") }
+        await until { model.busy }
+        XCTAssertEqual(model.doing, "Sorting into tasks…")
+        XCTAssertEqual(model.status, model.doing, "VoiceOver hears what the screen says")
+        XCTAssertEqual(model.caption, model.doing)
+        model.sky = true
+        XCTAssertEqual(model.status, "Finding tasks…", "under the sky it finds the tasks")
+        await sorting.value
+        XCTAssertEqual(model.status, "1 task ready to add")
+    }
+
+    func testUnderTheSkyTheWordsStayAndTheTasksComeNew() async {
+        await backend.set(drafts: [TaskDraft(title: "Call the bank", date: today.adding(days: 1))])
+        let model = typingModel()
+        model.sky = true
+        model.type(false)
+        XCTAssertEqual(model.phase, .listening)
+        XCTAssertEqual(model.skyMode, .voice)
+        XCTAssertEqual(model.hint, "Say what you’re going to do, and when.")
+
+        let began = CACurrentMediaTime()
+        let hearing = Task { await model.hear(Recording(data: Data(count: 2048), seconds: 3)) }
+        await until { model.busy }
+        XCTAssertEqual(model.skyMode, .think, "the sky thinks while the tasks are found")
+        XCTAssertFalse(model.review, "no window: the tasks come under the sky")
+        await hearing.value
+        XCTAssertGreaterThan(CACurrentMediaTime() - began, SpeakModel.thinking - 0.1, "it thinks for a moment first")
+        XCTAssertEqual(model.said, "Tomorrow call the bank", "the words stay where they were said, to become the tasks")
+        XCTAssertTrue(model.review)
+        XCTAssertTrue(model.lifted)
+        XCTAssertEqual(model.skyMode, .found, "the stars flare as the tasks come")
+        XCTAssertEqual(model.fresh, Set(model.drafts.items.map(\.id)))
+
+        // a moment later they're no longer new: they never land again, and the sky rests
+        await until { model.fresh.isEmpty }
+        XCTAssertTrue(model.fresh.isEmpty)
+        XCTAssertEqual(model.skyMode, .rest)
+        model.review = false
+        model.review = true
+        XCTAssertEqual(model.skyMode, .rest, "Review brings the tasks back without a new flare")
+        model.end()
+    }
+
     func testFewTokensLeftShortenListening() async {
         await backend.set(left: 2_460)
         AIOffer.shared.reset()
@@ -436,6 +561,7 @@ final class SpeakModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .listening)
         XCTAssertEqual(model.cap, 12)
         XCTAssertTrue(model.hint.contains("up to 12 seconds"))
+        XCTAssertEqual(model.note, "Few AI tokens left today: up to 12 seconds this time.", "under the sky, too")
         model.end()
     }
 }

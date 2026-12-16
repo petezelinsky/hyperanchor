@@ -9,9 +9,13 @@ import UIKit
 /// writes the words under the sphere as they come. Then a window comes up at once, with lines filling in while the words
 /// are sorted, then the tasks on their days: each can be reworded, moved to another day or left out. From there it's one
 /// step to add them, to speak some more, or to leave. Typing (or pasting) works the same way.
+/// On iPad (`sky`) the starry sky listens instead: the tasks come once the sky has thought for a moment, under it rather
+/// than in a window, and the words said stay where they were said, to become them.
 /// Listening ends with Done, after a long silence, or at a minute, counted down over its last seconds; then what was
-/// said is written down and sorted by itself. Near the end of the day's AI tokens it runs only as long as what's left
-/// can hear and sort, and once they're used up the screen says when speaking is back and offers a task written by hand.
+/// said is written down and sorted by itself. Cancel stops writing down or sorting too: what was on its way is dropped,
+/// and its answer, whenever it comes, changes nothing. Near the end of the day's AI tokens it runs only as long as
+/// what's left can hear and sort, and once they're used up the screen says when speaking is back and offers a task
+/// written by hand.
 @MainActor
 @Observable
 final class SpeakModel {
@@ -48,6 +52,11 @@ final class SpeakModel {
 
     /// The most that is sorted at once (the server's limit).
     static let textMax = 6000
+    /// The least time the sky spends thinking over spoken words (seconds): about one turn of its wave, so the pause
+    /// reads as thought, not as a stall.
+    static let thinking: Double = 1.9
+    /// How long tasks that have just come stay new (seconds): long enough to land, after which they never land again.
+    static let newFor: Double = 1.6
 
     private(set) var phase = Phase.idle {
         didSet { updateRings() }
@@ -81,6 +90,10 @@ final class SpeakModel {
     private(set) var typeFocus = 0
     /// Opening: how the server listens is still being asked (a moment at most).
     private(set) var starting = true
+    /// The starry sky is shown (iPad) instead of the sphere: set by the screen as its layout changes.
+    var sky = false
+    /// Tasks that have just come in under the sky: they land in their rows once, then are no longer new.
+    private(set) var fresh: Set<UUID> = []
 
     @ObservationIgnored private var context: Context?
     @ObservationIgnored private var recorder: Recorder?
@@ -92,6 +105,11 @@ final class SpeakModel {
     @ObservationIgnored private var alive = false
     /// The person switched between typing and speaking themselves.
     @ObservationIgnored private var chose = false
+    /// What's on its way to the server (being written down, or sorted into tasks), so it can be dropped; and which
+    /// request is the current one (an answer to any other changes nothing).
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var workID = 0
+    @ObservationIgnored private var unmark: Task<Void, Never>?
 
     // MARK: What the screen shows
 
@@ -104,38 +122,82 @@ final class SpeakModel {
     /// How many tasks would be added.
     var count: Int { drafts.count }
 
+    /// What it is doing while the person waits, in the same words on the screen and for VoiceOver.
+    var doing: String {
+        switch phase {
+        case .hearing: return "Writing it down…"
+        case .sorting: return sky ? "Finding tasks…" : "Sorting into tasks…"
+        case .listening, .idle: return ""
+        }
+    }
+
+    /// Seconds before listening ends by itself (whole, at least one).
+    private var remaining: Int { max(1, Int((cap - elapsed).rounded(.up))) }
+
+    /// Over the last seconds of listening, the time left is counted down.
+    var countingDown: Bool { phase == .listening && TimeInterval(remaining) <= Speaking.countdown }
+
     /// Under the sphere: what's happening; over the last seconds of listening, the time left before it ends by itself.
     var caption: String {
         switch phase {
         case .listening:
-            let left = max(1, Int((cap - elapsed).rounded(.up)))
-            return TimeInterval(left) <= Speaking.countdown
+            let left = remaining
+            return countingDown
                 ? "Listening · \(left) \(left == 1 ? "second" : "seconds") left"
                 : "Listening · \(listeningClock(elapsed))"
-        case .hearing: return "Writing it down…"
-        case .sorting: return "Sorting into tasks…"
+        case .hearing, .sorting: return doing
         case .idle: return ""
         }
     }
 
+    /// With few tokens left, how long there is to speak this time.
+    private var fewTokens: String { "Few AI tokens left today: up to \(Int(cap)) \(Int(cap) == 1 ? "second" : "seconds") this time." }
+
     /// Under the sphere when there are no words to show (and, with few tokens left, how long there is to speak).
     var hint: String {
         if phase == .listening {
-            guard cap < Speaking.longest else { return "Say what you need to do, and when." }
-            return "Say what you need to do, and when.\nFew AI tokens left today: up to \(Int(cap)) seconds this time."
+            guard cap < Speaking.longest else { return "Say what you’re going to do, and when." }
+            return "Say what you’re going to do, and when.\n\(fewTokens)"
         }
         if typing || hearing || starting { return "" }
-        return count > 0 ? "Anything else? Speak again, or add what you have." : "Press Speak again and say what you need to do."
+        return count > 0 ? "Anything else? Speak again, or add what you have." : "Press Speak again and say what you’re going to do."
     }
 
-    /// For VoiceOver: what state the screen is in, without reading every word as it is heard.
+    /// Under the sky, only when time matters: the last seconds counted down, or how long few tokens leave to speak.
+    var note: String {
+        if countingDown { return caption }
+        return phase == .listening && cap < Speaking.longest ? fewTokens : ""
+    }
+
+    /// For VoiceOver: what state the screen is in, without reading every word as it is heard (what it is doing in the
+    /// same words as on the screen).
     var status: String {
+        if !doing.isEmpty { return doing }
+        if phase == .listening { return "Listening" }
+        if let problem { return problem.message }
+        if count > 0 { return "\(VoiceCopy.tasks(count)) ready to add" }
+        return resting ? VoiceCopy.usedUp : ""
+    }
+
+    // MARK: The sky (iPad)
+
+    /// The tasks are up, under a smaller sky.
+    var lifted: Bool { sky && review && !drafts.isEmpty && !typing }
+
+    /// What the sky does: dims with today's tokens used up; listens; thinks while the words are written down and the
+    /// tasks found; flares as new tasks come in (not when the same ones come back up); else rests.
+    var skyMode: SkyMode {
+        if resting { return .off }
         switch phase {
-        case .sorting: "Sorting into tasks"
-        case .hearing: "Writing down what you said"
-        case .listening: "Listening"
-        case .idle: problem?.message ?? (count > 0 ? "\(VoiceCopy.tasks(count)) ready to add" : resting ? VoiceCopy.usedUp : "")
+        case .listening: return .voice
+        case .hearing, .sorting: return .think
+        case .idle: return lifted && !fresh.isEmpty ? .found : .rest
         }
+    }
+
+    /// The voice's 16 bands, for the sky, while there is something to read.
+    func skyBands() -> SIMD16<Float>? {
+        source?.heard(at: CACurrentMediaTime())?.bands
     }
 
     // MARK: Opening and closing
@@ -195,35 +257,52 @@ final class SpeakModel {
         phase = .idle
     }
 
-    /// The screen is gone: the microphone closes and nothing more is reported.
+    /// The screen is gone: the microphone closes, what was on its way is dropped and nothing more is reported.
     func end() {
         alive = false
+        drop()
+        unmark?.cancel()
         cancelListening()
     }
 
     /// Leaves the screen.
     func close() {
+        drop()
         cancelListening()
         context?.close()
     }
 
-    /// Leaving the stage: with tasks waiting, they're shown first, so nothing said is lost to a slip of the hand.
+    /// Leaving the stage: listening stops, and so does writing down or sorting (what was on its way is dropped). With
+    /// tasks waiting, they're shown first, so nothing said is lost to a slip of the hand.
     func leave() {
         guard !drafts.isEmpty else { return close() }
+        drop()
         cancelListening()
         saying = ""
         speaking = false
-        if phase == .listening { phase = .idle }
+        phase = .idle
         review = true
     }
 
-    /// Closing the window: with tasks in it, only after a second, deliberate step.
+    /// Closing the window: with tasks in it, only after a second, deliberate step (whatever else is going on).
     func discard() {
-        if !drafts.isEmpty, !confirming, phase != .sorting {
+        if !drafts.isEmpty, !confirming {
             confirming = true
             return
         }
         close()
+    }
+
+    /// One step back (Cancel, Esc): the question goes away; listening, writing down or sorting stops (back to the
+    /// tasks, if there are any); at the tasks, the screen closes, after asking.
+    func back() {
+        if confirming {
+            confirming = false
+        } else if review, phase == .idle {
+            discard()
+        } else {
+            leave()
+        }
     }
 
     /// What Add saves (nil while there's nothing to add); listening stops.
@@ -243,6 +322,7 @@ final class SpeakModel {
 
     func listen() {
         guard let context else { return }
+        drop()
         cancelListening()
         problem = nil
         review = false
@@ -335,70 +415,122 @@ final class SpeakModel {
     /// Sends a recording to be written down; the words that come back are sorted into tasks.
     func hear(_ audio: Recording) async {
         guard let context else { return }
+        drop()
+        let id = workID
         // Listening stops when the app goes to the background; what was said still gets there.
         let time = BackgroundTime()
         defer { time.end() }
         phase = .hearing
         problem = nil
-        do {
-            let answer = try await context.backend.transcribe(
-                audio: audio.data, mimeType: Recording.mimeType, seconds: audio.seconds, language: SpokenLanguage.picked(context.language))
-            guard alive else { return }
-            AIOffer.shared.left(answer.left)
-            let words = answer.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !words.isEmpty else {
-                phase = .idle
-                problem = Problem(message: VoiceCopy.nothingHeard)
-                return
+        let job = Task { [weak self] in
+            do {
+                let answer = try await context.backend.transcribe(
+                    audio: audio.data, mimeType: Recording.mimeType, seconds: audio.seconds, language: SpokenLanguage.picked(context.language))
+                guard let self, self.current(id) else { return }
+                self.work = nil
+                AIOffer.shared.left(answer.left)
+                let words = answer.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !words.isEmpty else {
+                    self.phase = .idle
+                    self.problem = Problem(message: VoiceCopy.nothingHeard)
+                    return
+                }
+                self.said = words
+                await self.sort(words)
+            } catch {
+                guard let self, self.current(id) else { return }
+                self.work = nil
+                if (error as? APIError) == .unauthorized { return context.unauthorized() }
+                let failure = error as? AIFailure ?? .failed
+                if failure == .limit { self.spent = true }
+                self.phase = .idle
+                self.problem = Problem(message: VoiceCopy.hearing(failure), audio: [.busy, .failed, .offline].contains(failure) ? audio : nil)
             }
-            said = words
-            await sort(words)
-        } catch {
-            guard alive else { return }
-            if (error as? APIError) == .unauthorized { return context.unauthorized() }
-            let failure = error as? AIFailure ?? .failed
-            if failure == .limit { spent = true }
-            phase = .idle
-            problem = Problem(message: VoiceCopy.hearing(failure), audio: [.busy, .failed, .offline].contains(failure) ? audio : nil)
         }
+        work = job
+        await job.value
     }
 
-    /// Sends `words` to be sorted; the window comes up at once, and the tasks that come back join the ones already there.
+    /// Sends `words` to be sorted; the tasks that come back join the ones already there. On a phone (and typed) the
+    /// window comes up at once, with lines filling in; under the sky, spoken words are thought over for a moment and the
+    /// tasks come with its flare. A question on the screen stays: what comes back never answers it.
     func sort(_ words: String) async {
         guard let context else { return }
         let clean = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
+        drop()
         guard clean.count <= Self.textMax else {
             phase = .idle
             review = true
             problem = Problem(message: VoiceCopy.tooMuch)
             return
         }
+        let id = workID
+        let spoken = sky && !typing
+        let began = CACurrentMediaTime()
         phase = .sorting
         problem = nil
-        confirming = false
-        review = true
+        review = !sky
         let time = BackgroundTime()
         defer { time.end() }
-        do {
-            let answer = try await context.backend.parseTasks(text: clean, today: context.today(), weekStart: context.weekStart())
-            guard alive else { return }
-            AIOffer.shared.left(answer.left)
-            said = ""
-            text = ""
-            if answer.tasks.isEmpty {
-                problem = Problem(message: VoiceCopy.noTasks)
-            } else {
-                drafts.append(answer.tasks)
+        let job = Task { [weak self] in
+            do {
+                let answer = try await context.backend.parseTasks(text: clean, today: context.today(), weekStart: context.weekStart())
+                guard let self, self.current(id) else { return }
+                AIOffer.shared.left(answer.left)
+                if spoken {
+                    // the sky thinks for at least a moment, then flares as the tasks come
+                    let wait = SpeakModel.thinking - (CACurrentMediaTime() - began)
+                    if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                    guard self.current(id) else { return }
+                }
+                // (under the sky the words stay where they were said, to become the tasks)
+                if !self.sky { self.said = "" }
+                self.text = ""
+                if answer.tasks.isEmpty {
+                    self.problem = Problem(message: VoiceCopy.noTasks)
+                } else {
+                    self.drafts.append(answer.tasks)
+                    if self.sky { self.mark(answer.tasks.map(\.id)) }
+                }
+            } catch {
+                guard let self, self.current(id) else { return }
+                if (error as? APIError) == .unauthorized { return context.unauthorized() }
+                let failure = error as? AIFailure ?? .failed
+                if failure == .limit { self.spent = true }
+                self.problem = Problem(message: VoiceCopy.sorting(failure), again: [.busy, .failed, .offline].contains(failure) ? clean : nil)
             }
-        } catch {
-            guard alive else { return }
-            if (error as? APIError) == .unauthorized { return context.unauthorized() }
-            let failure = error as? AIFailure ?? .failed
-            if failure == .limit { spent = true }
-            problem = Problem(message: VoiceCopy.sorting(failure), again: [.busy, .failed, .offline].contains(failure) ? clean : nil)
+            guard let self else { return }
+            // Whatever came of it, the tasks are up now (or what went wrong).
+            self.work = nil
+            self.review = true
+            self.phase = .idle
         }
-        phase = .idle
+        work = job
+        await job.value
+    }
+
+    /// Whether `id` is still the request that counts: the screen is open and nothing has dropped it.
+    private func current(_ id: Int) -> Bool {
+        alive && id == workID
+    }
+
+    /// What's on its way (being written down or sorted) is dropped: its answer, whenever it comes, changes nothing.
+    private func drop() {
+        workID += 1
+        work?.cancel()
+        work = nil
+    }
+
+    /// New tasks under the sky: they land once, and a moment later they're no longer new.
+    private func mark(_ ids: [UUID]) {
+        fresh.formUnion(ids)
+        unmark?.cancel()
+        unmark = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(SpeakModel.newFor))
+            guard !Task.isCancelled, let self else { return }
+            self.fresh = []
+        }
     }
 
     /// Try again: the recording or the words that didn't get through.

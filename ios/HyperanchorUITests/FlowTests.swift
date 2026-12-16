@@ -223,4 +223,51 @@ final class FlowTests: XCTestCase {
         button("focus.exit").tap()
         waitForTitle("Today")
     }
+
+    // MARK: Speak
+
+    /// Speak listens at once (to an acted-out voice here, there's no microphone) and Cancel closes it. On iPad it is the
+    /// starry sky; on iPhone, the sphere.
+    func testSpeakOpensAndCancels() {
+        app.launch()
+        waitForTitle("Today")
+        let speak = button("speak")
+        waitFor(speak)
+        speak.tap()
+        waitFor(button("speak.done"))
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            waitFor(app.descendants(matching: .any)["speak.sky"])
+        }
+        sleep(1) // (the sky's buttons come in once listening has begun)
+        button("speak.cancel").tap()
+        XCTAssertTrue(button("speak.done").waitForNonExistence(timeout: 3))
+        waitForTitle("Today")
+    }
+
+    /// On iPad the tasks found come under the sky, out of the words said. Leaving with them asks first: Keep keeps
+    /// them, Leave leaves.
+    func testSpeakFindsTasksUnderTheSky() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "The starry sky: iPad.")
+        app.launch()
+        waitForTitle("Today")
+        button("speak").tap()
+        waitFor(button("speak.done"))
+        sleep(2) // a little of the acted-out voice
+        button("speak.done").tap()
+        let add = button("speak.add")
+        waitFor(add, 15)
+        XCTAssertEqual(add.label, "Add 3 tasks")
+        waitFor(app.textFields["draft.title"])
+        sleep(2) // (the tasks land, then the buttons come)
+        button("speak.cancel").tap()
+        waitFor(button("speak.keep"))
+        button("speak.keep").tap()
+        waitFor(add)
+        sleep(1)
+        button("speak.cancel").tap()
+        waitFor(button("speak.leave"))
+        button("speak.leave").tap()
+        XCTAssertTrue(add.waitForNonExistence(timeout: 3))
+        waitForTitle("Today")
+    }
 }

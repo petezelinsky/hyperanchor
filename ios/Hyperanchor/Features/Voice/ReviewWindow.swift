@@ -1,9 +1,11 @@
 import SwiftUI
+import UIKit
 
 /// The window with the tasks: up as soon as sorting starts, with lines filling in while it works, then the tasks, each
 /// one editable in place (its title, and its note when it has one), movable to another day, or left out; no
-/// checkboxes. Add them, speak (or type) more, or leave, which asks first while tasks are in hand. A card at the foot
-/// of the screen on iPhone, in the middle on iPad.
+/// checkboxes. Add them, speak (or type) more, or leave, which asks first while tasks are in hand (even while more are
+/// sorted). A card at the foot of the screen on iPhone (with the web sheet's `rise` shadow), in the middle on iPad.
+/// VoiceOver follows it: Add as the tasks come, Keep when it asks, and back to Close after Keep.
 struct ReviewWindow: View {
     @Bindable var model: SpeakModel
     let wide: Bool
@@ -17,6 +19,9 @@ struct ReviewWindow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var listHeight: CGFloat = 0
     @State private var risen = false
+    @AccessibilityFocusState private var focus: Focus?
+
+    private enum Focus: Hashable { case add, keep, close }
 
     var body: some View {
         ZStack(alignment: wide ? .center : .bottom) {
@@ -35,6 +40,20 @@ struct ReviewWindow: View {
         }
         .onAppear {
             withAnimation(reduceMotion ? Motion.reduced : Motion.out()) { risen = true }
+            if !model.busy, model.count > 0 { follow(.add) }
+        }
+        .onChange(of: model.busy) { _, busy in
+            if !busy, model.count > 0, !model.confirming { follow(.add) }
+        }
+        .onChange(of: model.confirming) { _, asking in follow(asking ? .keep : .close) }
+    }
+
+    /// The focus goes to the next step's button (only while VoiceOver is on).
+    private func follow(_ next: Focus) {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(150))
+            focus = next
         }
     }
 
@@ -53,7 +72,9 @@ struct ReviewWindow: View {
         .background(Color.elevated, in: shape)
         .clipShape(shape)
         .contentShape(shape)
-        .elevation(Tokens.Shadow.float, in: shape)
+        // on iPhone the card rises from the foot as the web's sheet does: a hairline, and a shadow cast upward
+        .overlay { if !wide { shape.strokeBorder(Color.line, lineWidth: 1) } }
+        .elevation(wide ? Tokens.Shadow.float : Tokens.Shadow.rise, in: shape)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("speak.window")
@@ -65,7 +86,8 @@ struct ReviewWindow: View {
         let n = model.count
         return HStack(spacing: 12) {
             if model.busy { RingSpinner() }
-            Text(model.busy ? "Sorting into tasks…" : n > 0 ? "\(VoiceCopy.tasks(n)) to add" : "Nothing to add yet")
+            // (what it's doing in the same words as VoiceOver hears)
+            Text(model.busy ? model.doing : n > 0 ? "\(VoiceCopy.tasks(n)) to add" : "Nothing to add yet")
                 .font(.token(Tokens.Typography.headline, weight: .semibold))
                 .foregroundStyle(Color.ink)
                 .lineLimit(2)
@@ -73,6 +95,7 @@ struct ReviewWindow: View {
                 .accessibilityAddTraits(.isHeader)
             VoiceIconButton(symbol: Icon.close, label: "Close", ringed: true) { model.discard() }
                 .keyboardShortcut(model.confirming ? nil : .cancelAction)
+                .accessibilityFocused($focus, equals: .close)
                 .accessibilityIdentifier("speak.close")
         }
         .padding(.leading, 20)
@@ -148,6 +171,7 @@ struct ReviewWindow: View {
         HStack(spacing: 8) {
             VoiceButton("Keep", variant: .secondary, fill: stacked, wide: wide) { model.confirming = false }
                 .keyboardShortcut(.cancelAction)
+                .accessibilityFocused($focus, equals: .keep)
                 .accessibilityIdentifier("speak.keep")
             VoiceButton("Leave", variant: .dangerQuiet, fill: stacked, wide: wide, action: model.close)
                 .accessibilityIdentifier("speak.leave")
@@ -162,10 +186,7 @@ struct ReviewWindow: View {
                 .accessibilityIdentifier("speak.retry")
         } else {
             VoiceButton(variant: .secondary, fill: !wide, wide: wide, action: model.more) {
-                HStack(spacing: 8) {
-                    if !model.typing { Orb(size: 20) }
-                    Text(model.typing ? "Type more" : n > 0 ? "Speak more" : "Speak again")
-                }
+                SkyLabel(model.typing ? "Type more" : n > 0 ? "Speak more" : "Speak again", mark: !model.typing)
             }
             .disabled(model.busy || model.out)
             .accessibilityIdentifier("speak.more")
@@ -179,158 +200,7 @@ struct ReviewWindow: View {
         }
         .disabled(n == 0 || model.busy)
         .keyboardShortcut(.return, modifiers: [])
+        .accessibilityFocused($focus, equals: .add)
         .accessibilityIdentifier("speak.add")
-    }
-}
-
-/// One task to add: its title (and note) to reword in place, its day, and a way to leave it out.
-private struct DraftRow: View {
-    let model: SpeakModel
-    let draft: TaskDraft
-    let today: DayKey
-    /// The last line of the list: the footer's own line is under it.
-    let last: Bool
-
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @FocusState private var field: Field?
-    @State private var picking = false
-
-    private enum Field: Hashable { case title, note }
-
-    var body: some View {
-        Group {
-            if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) {
-                    words
-                    HStack(spacing: 4) {
-                        day
-                        Spacer(minLength: 0)
-                        leaveOut
-                    }
-                }
-                .padding(.vertical, 8)
-            } else {
-                HStack(spacing: 8) {
-                    words
-                    day
-                    leaveOut
-                }
-            }
-        }
-        .padding(.leading, 20)
-        .padding(.trailing, 6)
-        .frame(minHeight: 52)
-        .overlay(alignment: .bottom) {
-            if !last { Rectangle().fill(Color.line).frame(height: 1) }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Leave out") { model.drafts.leaveOut(draft.id) }
-    }
-
-    /// The title, and the note under it when there is one (or while it's being written).
-    private var words: some View {
-        let editing = field != nil
-        return VStack(alignment: .leading, spacing: 2) {
-            TextField("Task", text: titleBinding, axis: .vertical)
-                .font(.callout)
-                .foregroundStyle(Color.ink)
-                .submitLabel(.done)
-                .focused($field, equals: .title)
-                .accessibilityLabel("Task")
-                .accessibilityIdentifier("draft.title")
-            if !draft.notes.isEmpty || field == .note {
-                TextField("Note", text: Binding(get: { draft.notes }, set: { model.drafts.setNotes(draft.id, $0) }), axis: .vertical)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.ink2)
-                    .lineLimit(1...6)
-                    .focused($field, equals: .note)
-                    .accessibilityLabel("Note")
-                    .accessibilityIdentifier("draft.note")
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background {
-            RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
-                .fill(editing ? Color.surface2 : .clear)
-                .overlay {
-                    if editing {
-                        RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(Color.line2, lineWidth: 1)
-                    }
-                }
-        }
-        .padding(.leading, -8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.easeOut(duration: Tokens.Motion.fast), value: editing)
-    }
-
-    /// A title is one line: Return finishes the edit (as on the web), and lines pasted in join with spaces.
-    private var titleBinding: Binding<String> {
-        Binding(get: { draft.title }, set: { value in
-            let breaks = value.filter(\.isNewline).count
-            if breaks == 1, value.count == draft.title.count + 1 {
-                field = nil
-                model.drafts.setTitle(draft.id, value.filter { !$0.isNewline })
-            } else {
-                model.drafts.setTitle(draft.id, value)
-            }
-        })
-    }
-
-    /// The day it goes to: the week ahead, the first day of next week, or any date.
-    private var day: some View {
-        let label = DraftDays.label(draft.date, today: today)
-        return Menu {
-            Picker(selection: Binding(get: { draft.date }, set: { model.drafts.move(draft.id, to: $0) })) {
-                ForEach(DraftDays.choices(for: draft.date, today: today)) { choice in
-                    Text(choice.label).tag(choice.date)
-                }
-            } label: {
-                Text("Day")
-            }
-            .pickerStyle(.inline)
-            Button("Pick a date…", systemImage: "calendar") { picking = true }
-        } label: {
-            HStack(spacing: 4) {
-                Text(label)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Color.ink3)
-            }
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(Color.ink)
-            .lineLimit(1)
-            .padding(.leading, 10)
-            .padding(.trailing, 8)
-            .frame(minHeight: 28)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(Color.line2, lineWidth: 1) }
-            .tapTarget()
-        }
-        .menuOrder(.fixed)
-        .fixedSize()
-        .accessibilityLabel("Day")
-        .accessibilityValue(label)
-        .accessibilityHint("Changes the day")
-        .accessibilityIdentifier("draft.day")
-        .popover(isPresented: $picking, arrowEdge: .top) {
-            DatePicker("Day", selection: Binding(get: { draft.date.date() }, set: {
-                model.drafts.move(draft.id, to: DayKey($0))
-                picking = false
-            }), in: today.date()..., displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .tint(Color.ink)
-                .frame(width: 320)
-                .padding(8)
-                .presentationCompactAdaptation(.popover)
-        }
-    }
-
-    private var leaveOut: some View {
-        VoiceIconButton(symbol: Icon.close, label: "Leave out “\(draft.title)”", size: 28, iconSize: 12) {
-            model.drafts.leaveOut(draft.id)
-        }
-        .accessibilityIdentifier("draft.leaveOut")
     }
 }

@@ -3,6 +3,8 @@ import SwiftUI
 /// The web's buttons on the voice screen (`Button` in src/components/ui.tsx): secondary, white with a hairline ring;
 /// primary, black (white in dark mode); plain, gray words; danger-quiet, red words on white. Sizes: sm 28 pt and md 32 pt
 /// (footnote), lg 44 pt on phones and 40 on iPad (callout). Pressed, they take the web's hover and active looks.
+/// `pill`: the round buttons at the foot of the sky (iPad), 44 pt high and at least 112 wide, the quiet ones gray with
+/// no ring.
 struct VoiceButtonStyle: ButtonStyle {
     enum Variant { case primary, secondary, plain, dangerQuiet }
     enum Size { case sm, md, lg }
@@ -13,11 +15,14 @@ struct VoiceButtonStyle: ButtonStyle {
     var fill = false
     /// iPad's proportions for lg: 40 pt high, a little rounder, and the primary at least 140 wide.
     var wide = false
+    /// Round, at the foot of the sky.
+    var pill = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
-        let shape = RoundedRectangle(cornerRadius: size == .lg && wide ? 10 : Tokens.Radius.sm, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: pill ? height / 2 : size == .lg && wide ? 10 : Tokens.Radius.sm,
+                                     style: pill ? .circular : .continuous)
         configuration.label
             .font(size == .lg ? .token(Tokens.Typography.callout, weight: .medium) : .token(Tokens.Typography.footnote, weight: .medium))
             .foregroundStyle(foreground(pressed))
@@ -25,11 +30,12 @@ struct VoiceButtonStyle: ButtonStyle {
             // Stretched buttons share the row, so their padding is only a minimum (two fit side by side on an SE).
             .padding(.horizontal, size == .lg ? (fill ? 12 : 20) : size == .md ? 12 : 10)
             .padding(.vertical, 4)
-            .frame(minWidth: size == .lg && wide && variant == .primary ? 140 : nil)
+            .frame(minWidth: pill ? 112 : size == .lg && wide && variant == .primary ? 140 : nil)
             .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
             .background(background(pressed), in: shape)
             .overlay {
-                if variant == .secondary || variant == .dangerQuiet { shape.strokeBorder(Color.line2, lineWidth: 1) }
+                // (the quiet pills are gray, with no ring)
+                if variant == .dangerQuiet || (variant == .secondary && !pill) { shape.strokeBorder(Color.line2, lineWidth: 1) }
             }
             .contentShape(shape)
             .scaleEffect(pressed && variant != .plain ? 0.98 : 1)
@@ -41,7 +47,7 @@ struct VoiceButtonStyle: ButtonStyle {
         switch size {
         case .sm: 28
         case .md: 32
-        case .lg: wide ? 40 : 44
+        case .lg: wide && !pill ? 40 : 44
         }
     }
 
@@ -57,7 +63,7 @@ struct VoiceButtonStyle: ButtonStyle {
     private func background(_ pressed: Bool) -> Color {
         switch variant {
         case .primary: pressed ? Tokens.primaryHover.color : .primaryFill
-        case .secondary: pressed ? .surface3 : .surface
+        case .secondary: pill ? (pressed ? .line2 : .surface3) : pressed ? .surface3 : .surface
         case .plain: pressed ? .line : .clear
         case .dangerQuiet: pressed ? .redSoft : .surface
         }
@@ -74,6 +80,8 @@ struct VoiceButton<Label: View>: View {
     var fill = false
     /// iPad's proportions.
     var wide = false
+    /// Round, at the foot of the sky (iPad).
+    var pill = false
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
@@ -84,7 +92,7 @@ struct VoiceButton<Label: View>: View {
             glass
         } else {
             Button(action: action, label: label)
-                .buttonStyle(VoiceButtonStyle(variant: variant, size: size, fill: fill, wide: wide))
+                .buttonStyle(VoiceButtonStyle(variant: variant, size: size, fill: fill, wide: wide, pill: pill))
         }
     }
 
@@ -97,7 +105,7 @@ struct VoiceButton<Label: View>: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: fill ? .infinity : nil)
-                .frame(minWidth: wide && variant == .primary ? 116 : nil)
+                .frame(minWidth: pill ? 80 : wide && variant == .primary ? 116 : nil)
         }
         .font(size == .lg ? .token(Tokens.Typography.callout, weight: .medium) : .token(Tokens.Typography.footnote, weight: .medium))
         .controlSize(size == .lg ? .large : .regular)
@@ -121,8 +129,8 @@ struct VoiceButton<Label: View>: View {
 
 extension VoiceButton where Label == Text {
     init(_ title: String, variant: VoiceButtonStyle.Variant, size: VoiceButtonStyle.Size = .lg, fill: Bool = false, wide: Bool = false,
-         action: @escaping () -> Void) {
-        self.init(variant: variant, size: size, fill: fill, wide: wide, action: action) { Text(title) }
+         pill: Bool = false, action: @escaping () -> Void) {
+        self.init(variant: variant, size: size, fill: fill, wide: wide, pill: pill, action: action) { Text(title) }
     }
 }
 

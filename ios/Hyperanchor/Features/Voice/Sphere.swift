@@ -17,29 +17,3 @@ struct Sphere: View {
         .accessibilityHidden(true)
     }
 }
-
-/// The sphere, small (Orb.tsx): the voice screen's own ring of dots, drawn once and still, as the sign of everything
-/// spoken (the Speak buttons). Fewer, larger dots than on the voice screen, so the ring still reads as dots at the size
-/// of an icon. It takes the color of the text around it.
-struct Orb: View {
-    var size: CGFloat = 16
-
-    var body: some View {
-        Canvas { context, canvasSize in
-            Self.ring.draw(in: &context, size: canvasSize)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-
-    @MainActor private static let ring: ParticleRing = {
-        var o = ParticleRing.Options()
-        o.count = 700
-        o.dotSize = 14
-        o.spread = 56
-        o.intro = false
-        let ring = ParticleRing(o)
-        ring.settle(0.4)
-        return ring
-    }()
-}

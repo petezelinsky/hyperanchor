@@ -84,6 +84,49 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
 weekStart|order|sounds|badge|shortcuts|language|export|account|version|signOut|privacy|terms|support|delete|delete.cancel|
 delete.confirm|delete.error`, `search.field|cancel|result|note`, `toast`, `toast.action`, `signin.apple|google|error`.
 
+## Голос (Speak)
+
+Кнопка **Speak** (клавиша `V`) открывает экран голоса на весь экран (`Features/Voice/`). Её знак, как на сайте и на
+телефонах тоже, — щепотка точек звёздного неба (`SkyMark`, 21 точка); когда на кнопку наводят указатель, точки
+просыпаются от середины (с Reduce Motion — нет).
+
+- **iPhone** — как было: сфера слушает посередине, задачи приходят в листе снизу (`SpeakView`, `ReviewWindow`). Тень
+  листа — токен `rise` (вверх; в тёмной теме плотнее) с линией по краю, как у листа на сайте. Так же выглядит Speak на
+  iPad в окне уже 768 pt или ниже 500 pt (Split View, Slide Over, маленькое окно Stage Manager), как на сайте в коротком
+  окне.
+- **iPad** (regular-ширина и окно от 768 × 500 pt — `DESK` сайта) — звёздное небо (`SkyStage` в `SpeakSky.swift`),
+  вёрстка компьютера из `VoiceScreen.tsx` в тех же числах: небо в 13,8% от верха, размером min(400, 44,5% высоты, место
+  под три строки слов над кнопками). Сказанное проявляется под небом по слову (`SpokenWords`: только целые строки, не
+  больше четырёх, старое растворяется сверху). После Done облака плывут, пока задачи ищутся (не меньше 1,9 с), потом
+  звёзды вспыхивают, небо поднимается и уменьшается, а слова становятся задачами: заголовок каждой летит в свою карточку
+  оттуда, где был сказан, день — из слова, которое его назвало (`Landing.plan` — порт `landings` из `landing.ts`), карточки
+  проявляются вокруг. Кнопки — круглые, внизу, по шагам: Cancel · Done; Cancel · Speak more · Add N tasks; вопрос
+  «Leave without adding…» · Keep · Leave; Esc — шаг назад. «Type instead» — в углу; набранное ищется так же, задачи
+  проявляются на месте поля. Токены на сегодня кончились — небо гаснет, экран говорит, когда голос вернётся, и предлагает
+  New task.
+- **Небо** (`Features/Voice/Sky/`: `SkyEngine` — построчный порт `engine.ts`, `SkyColors`, `SkyMath`, `Murmur`,
+  `SkyView`, `SkyMark`): SwiftUI `Canvas` + `TimelineView`, точки рисуются пачками (тихие — по 256 ступеням яркости,
+  яркие — по цвету и силе), так что кадр — несколько сотен заливок, а не одна на точку; состояние точек — в плоских
+  буферах. Слушает 16 полос того же измерителя микрофона, что и сфера. Рисует, только пока что-то меняется: 60 кадров/с в
+  движении, 30 в покое, когда мерцают одни звёзды, и ни одного, когда после 8 с покоя мерцание замедлилось до
+  остановки; не рисует вне экрана и в фоне. Reduce Motion — ничего не плывёт, не искрится и не летит (звёзды только
+  светлеют и гаснут, задачи просто появляются); Reduce Transparency — слова наверху обрезаются без растворения, кнопки
+  без стекла. Цвета — токены `sky-star`, `sky-cloud`, `sky-hot`.
+- **Cancel и фокус** (как в вебе): Cancel и Esc во время записи в текст или разбора отменяют запрос, и его ответ, когда бы
+  ни пришёл, ничего не меняет; с задачами экран возвращается к ним, без задач закрывается. Уйти с задачами на руках —
+  всегда через вопрос, даже пока идёт разбор, и пришедший ответ вопрос не убирает. VoiceOver ведёт фокус по шагам: Done,
+  когда начинается слушание, Add N tasks, когда пришли задачи, Keep, когда экран спрашивает, и обратно после Keep. Что
+  происходит, одинаково на экране и для VoiceOver: «Writing it down…», «Finding tasks…» на iPad, «Sorting into tasks…» на
+  iPhone.
+- **Демо и тесты**: в `-demo` и `-uitest` микрофона нет — вместо него «сыгранный» голос (`Murmur`, как `murmur.ts` на
+  сайте: около четырёх слогов в секунду, шесть секунд), чтобы небо двигалось и на скриншотах; демо-сервер «записывает» его
+  в три задачи. В `-uitest` небо (`speak.sky`) сообщает, как рисует: «N fps, X ms a frame, D dots»; `ScreenshotTour`
+  пишет это в имя снимка «24 Speak, listening, …» (это симулятор на машине CI, а не замер на устройстве).
+
+Идентификаторы: `speak`, `speak.cancel`, `speak.done`, `speak.type`, `speak.field`, `speak.sort`, `speak.again`,
+`speak.more`, `speak.add`, `speak.review`, `speak.newTask`, `speak.retry`, `speak.settings`, `speak.keep`, `speak.leave`,
+`speak.close`, `speak.window`, `speak.words`, `speak.sky` (только в `-uitest`), `draft.title|note|day|leaveOut`.
+
 ## Логотип, иконка и экран запуска
 
 Логотипа в интерфейсе нет, как на сайте: везде название `hyperanchor` текстом (`Wordmark`). Иконка приложения — как
@@ -132,7 +175,7 @@ Hyperanchor/
   Resources/             иконка, цвета, PrivacyInfo.xcprivacy
 Shared/                  снимок «на сегодня» для виджета (App Group)
 HyperanchorWidget/       виджет Today (small, medium)
-HyperanchorTests/        unit-тесты: даты/сортировка/аналитика против веба, TaskStore
+HyperanchorTests/        unit-тесты: даты/сортировка/аналитика и небо голоса против веба, TaskStore, шаги экрана голоса
 HyperanchorUITests/      основные сценарии на демо-аккаунте
 scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (светлая, тёмная, tinted) и знак экрана запуска
 ```
@@ -146,7 +189,9 @@ scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (
 **Паритет с вебом.** Расчёты аналитики, даты и сортировка — порт `src/lib/*.ts`. `node scripts/ios-fixtures.mjs`
 прогоняет настоящий TypeScript веба на сгенерированных задачах и пишет эталоны в
 `HyperanchorTests/Fixtures/web-fixtures.json`; `WebParityTests` требует точного совпадения (включая округление
-JavaScript). Цвета, радиусы и тени — из `design/tokens.json` (`npm run tokens`).
+JavaScript). Так же `node scripts/ios-sky-fixtures.mjs` прогоняет палитры, арифметику и «сыгранный» голос неба
+(`src/components/sky/`) и план посадки слов (`landing.ts`) — `SkyParityTests` сверяет с ними Swift. Цвета, радиусы и
+тени — из `design/tokens.json` (`npm run tokens`).
 
 **Проект.** `Hyperanchor.xcodeproj` использует синхронизированные с диском папки (Xcode 16+): новые файлы в
 `Hyperanchor/`, `Shared/`, тестах и виджете подхватываются без правки проекта.

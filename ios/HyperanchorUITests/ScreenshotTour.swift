@@ -102,6 +102,19 @@ final class ScreenshotTour: XCTestCase {
         app.buttons["focus"].firstMatch.tap()
         sleep(1)
         snap("23 Focus")
+
+        // Speak, to the acted-out voice: on iPad the starry sky (the name says how it has been drawing), on iPhone the
+        // sphere; then the tasks found in what was said
+        launch()
+        app.buttons["speak"].firstMatch.tap()
+        sleep(3)
+        let sky = app.descendants(matching: .any)["speak.sky"].firstMatch
+        let report = sky.exists ? (sky.value as? String ?? "") : ""
+        snap(report.isEmpty ? "24 Speak, listening" : "24 Speak, listening, \(report)")
+        app.buttons["speak.done"].firstMatch.tap()
+        _ = app.buttons["speak.add"].firstMatch.waitForExistence(timeout: 15)
+        sleep(3)
+        snap("25 Speak, tasks found")
     }
 
     private func launch(_ arguments: String...) {
