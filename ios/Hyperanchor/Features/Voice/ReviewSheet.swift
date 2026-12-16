@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The sheet with the tasks (VoiceScreen.tsx): it comes up from under the screen and lifts the stage with it, the sphere
-/// staying in sight above, smaller; it never takes more than half the screen (a long list scrolls inside). Lines fill in
+/// The sheet with the tasks (VoiceScreen.tsx, on a phone): it comes up from under the screen and lifts the stage with it,
+/// the sphere staying in sight above, smaller; it never takes more than half the screen (a long list scrolls inside),
+/// unless half is too little for two tasks (an iPhone on its side): then up to 280 points. Lines fill in
 /// while it sorts, then the tasks come in one by one, each editable in place (its title, and its note when it has one),
 /// movable to another day (any day) or left out; no checkboxes. Its handle and its header pull it back down, and the
 /// tasks stay ("Review N tasks" on the stage brings them back). Add them, speak (or type) more, or leave, which asks
@@ -19,7 +20,6 @@ struct ReviewSheet: View {
     @Environment(\.showsKeyHints) private var keyHints
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var scheme
     @State private var listHeight: CGFloat = 0
     /// The handle's and header's height, and the footer's: the list gets the rest, up to half the screen.
     @State private var top: CGFloat = 80
@@ -63,7 +63,8 @@ struct ReviewSheet: View {
                 .ignoresSafeArea(.container, edges: .bottom)
                 .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.1), radius: 24, y: -12)
+        // (the design's "rise": as before in light, deeper in dark)
+        .elevation(Tokens.Shadow.rise, in: shape)
         .frame(maxWidth: wide ? 720 : .infinity)
         .padding(.horizontal, wide ? 16 : 0)
         .offset(y: pull)
@@ -111,7 +112,7 @@ struct ReviewSheet: View {
         return HStack(spacing: 12) {
             if model.busy { RingSpinner() }
             VStack(alignment: .leading, spacing: 0) {
-                Text(model.busy ? "Sorting into tasks…" : n > 0 ? "\(VoiceCopy.tasks(n)) to add" : "Nothing to add yet")
+                Text(model.busy ? model.doing : n > 0 ? "\(VoiceCopy.tasks(n)) to add" : "Nothing to add yet")
                     .font(.token(Tokens.Typography.headline, weight: .semibold))
                     .foregroundStyle(Color.ink)
                     .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
@@ -155,6 +156,14 @@ struct ReviewSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
+            } else if model.out, !model.busy, !items.isEmpty {
+                // Why there's no speaking more: said once, quietly, under the tasks.
+                Text(VoiceCopy.limit)
+                    .font(.token(Tokens.Typography.footnote))
+                    .foregroundStyle(Color.ink3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
             }
         }
         .animation(reduceMotion ? Motion.reduced : Motion.out(), value: items.map(\.id))
@@ -212,10 +221,11 @@ struct ReviewSheet: View {
                 if model.typing {
                     Text("Type more")
                 } else {
-                    OrbLabel(text: n > 0 ? "Speak more" : "Speak again")
+                    SkyLabel(text: n > 0 ? "Speak more" : "Speak again")
                 }
             }
-            .disabled(model.busy || model.spent)
+            .wakesSkyMark()
+            .disabled(model.busy || model.out)
             .accessibilityIdentifier("speak.more")
         }
         if wide { Spacer(minLength: 0) }
@@ -243,8 +253,9 @@ enum DraftField: Hashable {
     }
 }
 
-/// One task to add: its title (and note) to reword in place, its day, and a way to leave it out.
-private struct DraftRow: View {
+/// One task to add: its title (and note) to reword in place, its day, and a way to leave it out (a line of the sheet on
+/// an iPhone, a card under the sky on an iPad).
+struct DraftRow: View {
     let model: SpeakModel
     let draft: TaskDraft
     let today: DayKey
@@ -409,7 +420,7 @@ private struct DraftRow: View {
 
 /// A task just sorted comes in out of a soft blur, settling up 8 points (the web's `summary-in`, 620 ms), the first after
 /// 120 ms and each next one 70 ms later; with Reduce Motion it only fades in. Shown once: `done` forgets it.
-private struct ComingIn: ViewModifier {
+struct ComingIn: ViewModifier {
     /// Its place among the tasks that came in together; nil once it has been shown.
     let order: Int?
     let done: () -> Void

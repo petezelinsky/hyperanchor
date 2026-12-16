@@ -5,7 +5,8 @@ import Speech
 /// Listening on the device (src/components/voice/dictation.ts), for a server that doesn't write speech down itself:
 /// Apple's speech recognizer, on the device wherever it can be, turns what is said into words as they come, and they
 /// show under the sphere. A recognizer ends a stretch by itself now and then; listening goes on in a new one, keeping
-/// the words of the last. Words still being worked out when listening stops are kept too.
+/// the words of the last. Words still being worked out when listening stops are kept too. Listening ends with Done,
+/// after a long silence, or at `longest` (a minute, or less when today's tokens run low).
 @MainActor
 final class Dictation {
     struct Handlers {
@@ -42,12 +43,24 @@ final class Dictation {
     private var looking: Task<Void, Never>?
     private var generation = 0
     private var over = false
+    private var longest: TimeInterval
 
-    /// `language`: a tag such as "ru-RU" (the guess, or the one picked in Settings).
-    init(language: String, simulated: Bool, handlers: Handlers) {
+    /// `language`: a tag such as "ru-RU" (the guess, or the one picked in Settings). `longest`: seconds before listening
+    /// ends by itself and what was heard is sorted.
+    init(language: String, simulated: Bool, longest: TimeInterval = Speaking.longest, handlers: Handlers) {
         self.language = language
         self.simulated = simulated
+        self.longest = longest
         self.handlers = handlers
+    }
+
+    /// Seconds since listening started.
+    var elapsed: TimeInterval { watch.started > 0 ? CACurrentMediaTime() - watch.started : 0 }
+
+    /// Listening ends by itself `seconds` after it started (today's tokens, heard again while listening).
+    func limit(to seconds: TimeInterval) {
+        longest = seconds
+        watch.longest = seconds
     }
 
     /// What the sphere moves to: the same microphone, read alongside the recognizer.
@@ -98,7 +111,7 @@ final class Dictation {
     }
 
     private func begin() {
-        watch = WordsWatch(started: CACurrentMediaTime())
+        watch = WordsWatch(started: CACurrentMediaTime(), longest: longest)
         looking = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
@@ -203,7 +216,8 @@ final class Dictation {
         }
     }
 
-    /// Ten times a second: the pause after the last words, and the end of a stretch that never says so.
+    /// Ten times a second: the silence after the last words, the time running out, and the end of a stretch that never
+    /// says so.
     private func look() {
         guard !over else { return }
         let now = CACurrentMediaTime()

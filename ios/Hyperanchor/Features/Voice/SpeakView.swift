@@ -1,11 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// Speak your tasks: the whole screen, plain (white, or near-black in dark mode). The sphere listens in the middle and
-/// moves to every sound; listening stops by itself after a pause, or with Done. While what was said is written down and
-/// sorted the sphere thinks; then the tasks come up on their days in a sheet from under the screen, to look over and add,
-/// the sphere staying in sight above it. Typing (or pasting) works the same way. The screen makes no sounds of its own;
-/// the start and end of listening are felt.
+/// Speak your tasks: the whole screen, plain (white, or near-black in dark mode). On an iPhone the sphere listens in the
+/// middle and moves to every sound; while what was said is written down and sorted it thinks; then the tasks come up on
+/// their days in a sheet from under the screen, to look over and add, the sphere staying in sight above it. On an iPad
+/// (and any window that holds it) the starry sky listens instead, and the words said become the tasks right under it
+/// (SpeakDesk.swift). Listening ends with Done, after a long silence, or at a minute (counted down over its last
+/// seconds). Typing (or pasting) works the same way. With today's AI tokens used up, the sphere rests in gray (the sky
+/// dims), the screen says when speaking is back, and New task writes one by hand. The screen makes no sounds of its
+/// own; the start and end of listening are felt.
 struct SpeakView: View {
     var body: some View {
         SpeakScreen()
@@ -19,6 +22,7 @@ private struct SpeakScreen: View {
     @Environment(TodayClock.self) private var clock
     @Environment(Preferences.self) private var prefs
     @Environment(Toaster.self) private var toaster
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -37,23 +41,15 @@ private struct SpeakScreen: View {
 
     var body: some View {
         GeometryReader { root in
-            // The sheet takes its place under the stage and pushes it up (the sphere gets smaller with it); the foot's
-            // buttons give way to it.
-            VStack(spacing: 0) {
-                header
-                stage
-                if model.review {
-                    // As tall as it needs, up to half the screen (all the room under the header with the keyboard up);
-                    // the stage takes what's left.
-                    ReviewSheet(model: model, wide: wide, today: clock.today,
-                                maxHeight: min(sheetHeight(root), root.size.height - headerHeight), add: add)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+            let desk = SpeakLayout.holdsSky(regular: wide, height: root.size.height + root.safeAreaInsets.top + root.safeAreaInsets.bottom)
+            Group {
+                if desk {
+                    SpeakDesk(model: model, today: clock.today, typingBox: AnyView(typingBox), add: add, newTask: writeInstead)
                 } else {
-                    foot(bottomInset: root.safeAreaInsets.bottom)
-                        .transition(.opacity)
+                    phone(root)
                 }
             }
-            .animation(reduceMotion ? Motion.reduced : Self.rise, value: model.review)
+            .onChange(of: desk, initial: true) { _, desk in model.desk = desk }
         }
         .background(Color.surface.ignoresSafeArea())
         .task { model.open(context) }
@@ -79,14 +75,36 @@ private struct SpeakScreen: View {
         }
     }
 
+    /// An iPhone (or a window too short for the sky): the sphere, and the sheet with the tasks.
+    private func phone(_ root: GeometryProxy) -> some View {
+            // The sheet takes its place under the stage and pushes it up (the sphere gets smaller with it); the foot's
+            // buttons give way to it.
+            VStack(spacing: 0) {
+                header
+                stage
+                if model.review {
+                    // As tall as it needs, up to half the screen (all the room under the header with the keyboard up);
+                    // the stage takes what's left.
+                    ReviewSheet(model: model, wide: wide, today: clock.today,
+                                maxHeight: min(sheetHeight(root), root.size.height - headerHeight), add: add)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                } else {
+                    foot(bottomInset: root.safeAreaInsets.bottom)
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? Motion.reduced : Self.rise, value: model.review)
+    }
+
     /// How the sheet comes up and goes down (520 ms, the web's `cubic-bezier(0.16, 1, 0.3, 1)`).
     private static let rise = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.52)
 
-    /// Half the screen, less the home bar the sheet reaches down over.
+    /// Half the screen, less the home bar the sheet reaches down over; unless half is too little for two tasks (an
+    /// iPhone on its side): then up to 280 points, the sphere still in sight above.
     private func sheetHeight(_ root: GeometryProxy) -> CGFloat {
         let insets = root.safeAreaInsets
         let screen = root.size.height + insets.top + insets.bottom
-        return screen / 2 - (insets.bottom > 100 ? 0 : insets.bottom)
+        return SpeakLayout.sheetLimit(screen: screen) - (insets.bottom > 100 ? 0 : insets.bottom)
     }
 
     private var context: SpeakModel.Context {
@@ -107,8 +125,9 @@ private struct SpeakScreen: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            // With the sheet up it asks first, as its Close does; otherwise tasks in hand are shown before leaving.
-            VoiceButton(variant: .secondary, size: .md, action: { model.review ? model.discard() : model.leave() }) {
+            // One step back: listening, writing down or sorting stops (to the tasks, if there are any); with the sheet up
+            // it asks first, as its Close does.
+            VoiceButton(variant: .secondary, size: .md, action: model.back) {
                 HStack(spacing: 8) {
                     Image(systemName: Icon.close).font(.system(size: 12, weight: .medium))
                     Text("Cancel")
@@ -119,7 +138,8 @@ private struct SpeakScreen: View {
             .keyboardShortcut(model.review ? nil : .cancelAction)
             .accessibilityIdentifier("speak.cancel")
             Spacer(minLength: 8)
-            if model.hears {
+            // Typing is sorted by the AI too: with today's tokens used up there's nothing to switch to.
+            if model.hears, !(model.out && !model.typing) {
                 VoiceButton(model.typing ? "Speak instead" : "Type instead", variant: .plain, size: .md) { model.type(!model.typing) }
                     .tapTarget()
                     .disabled(model.busy || model.hearing)
@@ -167,7 +187,9 @@ private struct SpeakScreen: View {
         return VStack(spacing: 0) {
             Sphere(ring: model.ring(diameter: largest, reduced: reduceMotion), lively: model.phase != .idle)
                 .frame(width: diameter, height: diameter)
-                .foregroundStyle(Color.ink)
+                // Today's tokens are used up: the sphere rests, in gray, until they start over.
+                .foregroundStyle(model.resting ? Color.ink4 : Color.ink)
+                .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.base), value: model.resting)
             if !model.review {
                 Caption(model: model)
                     .padding(.top, 4)
@@ -178,10 +200,20 @@ private struct SpeakScreen: View {
     }
 
     /// What was heard (quieter while it is sorted), or what went wrong, or what to say: a quiet line, and an example
-    /// under it, smaller still.
+    /// under it, smaller still (or, with today's tokens used up, when speaking is back).
     private var words: some View {
         Group {
-            if let problem = model.problem, model.phase != .listening {
+            if model.resting {
+                VStack(spacing: 6) {
+                    Text(VoiceCopy.usedUp)
+                        .font(.token(wide ? Tokens.Typography.headline : Tokens.Typography.callout))
+                        .foregroundStyle(Color.ink)
+                    Text(VoiceCopy.untilThen)
+                        .font(.token(Tokens.Typography.footnote))
+                        .foregroundStyle(Color.ink3)
+                }
+                .transition(.opacity.animation(.easeOut(duration: Tokens.Motion.base)))
+            } else if let problem = model.problem, model.phase != .listening {
                 Text(problem.message)
                     .font(.token(wide ? Tokens.Typography.headline : Tokens.Typography.callout))
                     .foregroundStyle(Color.ink2)
@@ -265,10 +297,21 @@ private struct SpeakScreen: View {
         let bottom: CGFloat = bottomInset > 100 ? 8 : max(wide ? 16 : 0, (wide ? 36 : 16) - bottomInset)
         return HStack(spacing: 8) {
             if n > 0, !model.review {
-                VoiceButton("Review \(VoiceCopy.tasks(n))", variant: .secondary, fill: !wide, wide: wide) { model.review = true }
+                VoiceButton("Review \(VoiceCopy.tasks(n))", variant: model.resting ? .primary : .secondary, fill: !wide, wide: wide) { model.review = true }
                     .accessibilityIdentifier("speak.review")
             }
-            if model.typing {
+            if model.resting {
+                // Speaking is over for today: a task written by hand is the way on (the tasks already sorted come first).
+                if n == 0 {
+                    VoiceButton(variant: .primary, fill: !wide, wide: wide, action: writeInstead) {
+                        HStack(spacing: 8) {
+                            Image(systemName: Icon.plus).font(.system(size: 13, weight: .medium))
+                            Text("New task")
+                        }
+                    }
+                    .accessibilityIdentifier("speak.newTask")
+                }
+            } else if model.typing {
                 VoiceButton("Sort into tasks", variant: .primary, fill: !wide, wide: wide) { Task { await model.sort(model.text) } }
                     .disabled(model.busy || model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -280,6 +323,7 @@ private struct SpeakScreen: View {
                 .accessibilityIdentifier("speak.settings")
             } else if model.problem?.audio != nil, model.phase == .idle {
                 VoiceButton(variant: .secondary, fill: !wide, wide: wide, action: model.listen) { speakAgain }
+                    .wakesSkyMark()
                 VoiceButton("Try again", variant: .primary, fill: !wide, wide: wide, action: model.retry)
                     .accessibilityIdentifier("speak.retry")
             } else if model.phase == .listening {
@@ -294,7 +338,8 @@ private struct SpeakScreen: View {
                 .accessibilityIdentifier("speak.done")
             } else {
                 VoiceButton(variant: .primary, fill: !wide, wide: wide, action: model.listen) { speakAgain }
-                    .disabled(model.busy || model.hearing || model.spent || model.starting)
+                    .disabled(model.busy || model.hearing || model.out || model.starting)
+                    .wakesSkyMark()
                     .accessibilityIdentifier("speak.again")
             }
         }
@@ -305,10 +350,19 @@ private struct SpeakScreen: View {
     }
 
     private var speakAgain: some View {
-        OrbLabel(text: "Speak again")
+        SkyLabel(text: "Speak again")
     }
 
     // MARK: Adding
+
+    /// Today's tokens are used up: the screen gives way to a task written by hand (as N would open it), once it's down.
+    private func writeInstead() {
+        model.close()
+        Task { [router] in
+            try? await Task.sleep(for: .milliseconds(350))
+            router.newTask()
+        }
+    }
 
     /// What was sorted becomes tasks, in the order it was said; one Undo takes all of them back.
     private func add() {

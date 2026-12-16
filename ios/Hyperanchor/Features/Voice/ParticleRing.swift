@@ -34,8 +34,6 @@ final class ParticleRing {
         var speed: Float = 1
         /// Reduce Motion: the ring keeps breathing, the dots stay close.
         var reduced = false
-        /// Grows in over the first moments.
-        var intro = true
     }
 
     private struct Dot {
@@ -82,7 +80,8 @@ final class ParticleRing {
     /// A breath out (see `pulse`), fading.
     private var kick: Float = 0
     private var level: Float
-    private var shown: Float
+    /// It grows in over the first moments.
+    private var shown: Float = 0
     private var lastFrame: Date?
 
     init(_ o: Options = Options()) {
@@ -92,7 +91,6 @@ final class ParticleRing {
         radius = o.radius
         dotSize = o.dotSize
         level = o.intensity
-        shown = o.intro ? 0 : 1
         build(o)
     }
 
@@ -183,11 +181,6 @@ final class ParticleRing {
         guard let last = lastFrame else { return }
         let dt = Float(min(0.05, max(0, date.timeIntervalSince(last))))
         if dt > 0 { advance(dt) }
-    }
-
-    /// One still frame `seconds` into its life (the small sphere on the Speak buttons).
-    func settle(_ seconds: Float) {
-        advance(seconds)
     }
 
     /// A single breath out: the ring opens wide for a moment and settles back (the tasks are ready).
