@@ -139,7 +139,21 @@ boot() { # boot <id>: up to three tries, ten minutes each
   return 1
 }
 
-test_run() { # test_run <name> <only-testing> <destination id>
+test_run() { # test_run <name> <only-testing> <destination id>: once more when the simulator, not a test, failed
+  local name="$1" only="$2" id="$3"
+  test_once "$@"
+  local code=$?
+  if [ $code -ne 0 ] && grep -qE "failed to initialize for UI testing|Unable to boot the Simulator|Timed out trying to boot|launchd failed to respond" "$WORK/$name.log"; then
+    echo "$name: the simulator failed, ran again" >> "$OUT/logs/boot.txt"
+    mv "$WORK/$name.log" "$WORK/$name-first.log"
+    rm -rf "$WORK/$name.xcresult"
+    test_once "$@"
+    code=$?
+  fi
+  return $code
+}
+
+test_once() {
   local name="$1" only="$2" id="$3"
   boot "$id"
   [ -n "${STATUS_BAR:-}" ] && {

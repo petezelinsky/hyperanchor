@@ -28,7 +28,8 @@ final class ScreenshotTour: XCTestCase {
 
         launch()
         snap("02 Today")
-        app.buttons["newTask"].firstMatch.tap()
+        // iPad: "New task" at the top of the day; iPhone: the bar at the bottom is the field itself.
+        if pad { app.buttons["newTask"].firstMatch.tap() } else { app.textFields["composer.title"].firstMatch.tap() }
         if app.textFields["composer.title"].waitForExistence(timeout: 3) {
             app.textFields["composer.title"].typeText("Book a table for Friday")
         }
