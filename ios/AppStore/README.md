@@ -22,20 +22,29 @@
 | Age rating | 4+ (во всех вопросах анкеты — None / No) |
 
 **Promotional text (≤170):**
-Plan the day, focus on one thing at a time, and see your week and month at a glance. Free, no ads, and the same tasks on iPhone, iPad and the web.
+Plan the day, set goals and see the road to them, and let an AI agent start your morning. Free, no ads, the same tasks on iPhone, iPad and the web.
 
 **Keywords (≤100):**
-planner,to do,todo,tasks,daily,weekly,focus,checklist,productivity,habit,calendar,list,organizer
+planner,to do,todo,tasks,daily,weekly,goals,focus,productivity,habit,calendar,roadmap,agent
 
 **Description:**
 
-Hyperanchor is a calm, fast planner for your day, week and month.
+Hyperanchor is a calm, fast planner for your day, week and month — and for the goals they lead to.
 
 TODAY
-Write down what matters, check it off, move the rest to tomorrow with a swipe. Tasks left open on earlier days wait for you in one tap.
+Write down what matters, check it off, move the rest to tomorrow with a swipe. Split a big task into parts and tick them off one by one. Tasks left open on earlier days wait for you in one tap.
 
 SPEAK YOUR TASKS
 Say what you need to do, and when, in your own words and in your own language. It comes back as tasks on their days: reword one, move it to another day or leave it out, then add them all at once. Typing or pasting works the same way.
+
+GOALS
+Write down what you want to reach and by when. Each goal shows the days left and what you did for it week by week; reached goals go on a shelf of their own. Tasks can be steps towards a goal, and Plan with AI suggests the next ones.
+
+ROADMAP
+All your goals on one line through the months ahead: where you are today, what comes next, and the obstacles to watch for on the way.
+
+AGENT
+Every morning the agent goes through your day and starts what it can: drafts the letter, splits a big task into parts, lists what to ask on a call. When it needs to know more, it asks one question. It never sends, buys or books anything.
 
 FOCUS
 One task at a time. Done lifts it away and the next one rises; Not now sends it to the back. Jot down a stray thought without leaving.
@@ -44,10 +53,13 @@ WEEK AND MONTH
 See the whole week day by day, and the month as a calendar with what's planned and what's done.
 
 PROGRESS
-What got done this week, month or year, day by day and by weekday, a year of activity at a glance and what's still open, with a short summary when you want one — so you can see your progress, not just your list.
+What got done this week, month or year, day by day and by effort, a year of activity at a glance and what's still open, with a short AI summary when you want one.
 
 EVERYWHERE YOU ARE
-The same tasks on iPhone, iPad and hyperanchor.app. Changes you make offline are kept and sent when you're back online. A Today widget shows what's left at a glance.
+The same tasks on iPhone, iPad and hyperanchor.app. Changes you make offline are kept and sent when you're back online. A Today widget shows what's left at a glance. Connect Hyperanchor to Claude to ask about your tasks and goals there.
+
+YOUR CHOICE ON AI
+The AI features (Speak, size guesses, Plan with AI, the summary, obstacles and the agent) ask before anything is sent, and the app works fully without them.
 
 MADE TO FEEL RIGHT
 Light and dark, Dynamic Type and VoiceOver, keyboard shortcuts on iPad, and a count of today's open tasks on the app icon if you want it.
