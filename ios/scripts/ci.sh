@@ -2,7 +2,8 @@
 # The iOS app's check on a Mac, run by GitHub Actions (.github/workflows/ios.yml):
 #   ios/scripts/ci.sh           builds the app, runs the unit tests and the UI tests, and takes the screenshot tour on a
 #                               small iPhone and an iPad in light and dark; everything it finds goes to one folder
-#   ios/scripts/ci.sh publish   pushes that folder to the branch ci/ios-results, as one commit that replaces the last
+#   ios/scripts/ci.sh publish   pushes that folder, as one commit that replaces the last, to ci/ios-results for the main
+#                               work branch, or to ci/ios-results-<name> for a section's branch claude/ios-<name>
 #
 # The folder: summary.md (what passed, with counts), build-errors.txt and build-warnings.txt (file:line: message),
 # unit.txt and ui.txt (each failing test with its message), shots/<device>/NN name (light|dark).jpg, and logs/.
@@ -22,8 +23,12 @@ if [ "${1:-}" = "publish" ]; then
   git add -A
   git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
     commit -q -m "iOS check of ${GITHUB_SHA:0:7} on ${GITHUB_REF_NAME:-?}"
-  git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci/ios-results
-  echo "Published to ci/ios-results."
+  case "${GITHUB_REF_NAME:-}" in
+    claude/ios-*) TARGET="ci/ios-results-${GITHUB_REF_NAME#claude/ios-}" ;;
+    *) TARGET="ci/ios-results" ;;
+  esac
+  git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$TARGET"
+  echo "Published to $TARGET."
   exit 0
 fi
 

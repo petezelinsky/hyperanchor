@@ -1,6 +1,6 @@
 # The iPhone and iPad app, checked on a Mac: it is built, its unit and UI tests run, and every screen is photographed on
-# a small iPhone and an iPad in light and dark. What the run finds goes to the branch ci/ios-results, replaced on each
-# run (see ios/scripts/ci.sh).
+# a small iPhone and an iPad in light and dark. What the run finds goes to a branch of its own, replaced on each run:
+# ci/ios-results, or ci/ios-results-<name> for a branch claude/ios-<name> (see ios/scripts/ci.sh).
 name: iOS
 
 on:
