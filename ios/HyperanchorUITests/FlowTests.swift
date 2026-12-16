@@ -177,8 +177,10 @@ final class FlowTests: XCTestCase {
         waitFor(photos)
         photos.tap()
         waitFor(button("Mark “Pick the photos” as open"))
-        // On the picked task a part's words are a field away; cleared words take the part out ("Part removed").
-        button("task.Launch the new website").tap()
+        // On the picked task a part's words are a field away; cleared words take the part out ("Part removed"). (The
+        // row is tapped on its words' start: in its middle, on a wide iPhone, sits the "2 of 4" chip that folds the parts.)
+        let website = button("task.Launch the new website").coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+        website.tap()
         let domain = app.descendants(matching: .any)["part.Set up the domain"].firstMatch
         waitFor(domain)
         domain.tap()
@@ -187,7 +189,7 @@ final class FlowTests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Set up the domain".count) + "Point the domain")
         // Leaving the field keeps the words, as Return does (Return can't be sent from here): the keyboard goes to the
         // task's own title.
-        button("task.Launch the new website").tap()
+        website.tap()
         waitFor(button("Mark “Point the domain” as done"))
         button("Mark “Point the domain” as done").tap()
         button("Mark “Test on a phone” as done").tap()

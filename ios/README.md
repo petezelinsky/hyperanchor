@@ -27,6 +27,7 @@ xcodebuild -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -destination '
 | `-appearance light\|dark` | внешний вид при запуске |
 | `-tab day\|week\|month\|goals\|roadmap\|analytics\|agent` | страница при запуске |
 | `-quickFocus` | вместе с `-demo`: минута таймера Focus длится секунду (тесты, скриншоты) |
+| `-speak` | вместе с `-demo`: Speak открыт с запуска (с `-uitest` голос изображается — скриншоты Speak) |
 | `-aiLeft 500` | вместе с `-demo`/`-uitest`: сколько AI-токенов на сегодня осталось (Agent без токенов) |
 | `-aiConsent ask\|yes\|no` | вместе с `-demo`/`-uitest`: ответ на вопрос об AI на этот запуск — `ask` спрашивает при запуске, `no` — отказано; без аргумента `yes`, и тесты со скриншотами идут как раньше |
 

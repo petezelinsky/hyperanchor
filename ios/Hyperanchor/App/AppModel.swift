@@ -22,8 +22,8 @@ enum AppConfig {
 
 /// Launch arguments for working without a server: `-demo` (sample data, signed in), `-uitest` (the same,
 /// with fresh preferences), plus `-signedOut`, `-offline`, `-today YYYY-MM-DD`, `-appearance light|dark`,
-/// `-tab day|week|month|goals|roadmap|analytics|agent`, `-quickFocus` (with `-demo`: the focus timer's minutes last a
-/// second), `-aiLeft N` (with `-demo`: today's AI tokens left, for the Agent's "out of tokens") and `-aiConsent ask|yes|no` (with `-demo`: the answer to the AI question for this launch; yes unless named,
+/// `-tab day|week|month|goals|roadmap|analytics|agent`, `-speak` (with `-demo`: Speak open at launch), `-quickFocus`
+/// (with `-demo`: the focus timer's minutes last a second), `-aiLeft N` (with `-demo`: today's AI tokens left, for the Agent's "out of tokens") and `-aiConsent ask|yes|no` (with `-demo`: the answer to the AI question for this launch; yes unless named,
 /// since the demo's server is in memory and sends nothing anywhere) for tests and screenshots.
 struct LaunchOptions {
     let demo: Bool
@@ -34,6 +34,8 @@ struct LaunchOptions {
     let appearance: Preferences.Appearance?
     let tab: Router.Tab?
     let quickFocus: Bool
+    /// With `-demo`: Speak opens at launch (screenshots of it).
+    let speak: Bool
     /// With `-demo`: today's AI tokens left at launch.
     let aiLeft: Int?
     /// The demo's answer to the AI question (`.some(nil)`: asked); nil off the demo, where the person's own answer counts.
@@ -52,6 +54,7 @@ struct LaunchOptions {
         appearance = value("-appearance").flatMap(Preferences.Appearance.init)
         tab = value("-tab").flatMap(Router.Tab.init)
         quickFocus = demo && arguments.contains("-quickFocus")
+        speak = demo && arguments.contains("-speak")
         aiLeft = demo ? value("-aiLeft").flatMap { Int($0) } : nil
         switch demo ? value("-aiConsent") ?? "yes" : nil {
         case "ask": aiConsent = .some(nil)

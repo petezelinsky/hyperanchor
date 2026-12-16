@@ -4,7 +4,7 @@
 скриншоты и порядок шагов. Скриншоты в `Screenshots/` — приложение на образцовых данных (`-uitest`) на симуляторах
 нужных размеров (iPhone 17 Pro Max 6.9″ — 1320×2868, iPad Pro 13″ — 2064×2752, время 9:41): Today, Goals, Roadmap,
 Speak, Week, Analytics и Today в тёмной теме. Переснять: запустить приложение с `-uitest -aiConsent yes -appearance
-light -tab <страница>` и `xcrun simctl io <udid> screenshot`, строка состояния — `xcrun simctl status_bar … override
+light -tab <страница>` (Speak — ещё `-speak`, снимок через 14 секунд, когда задачи найдены) и `xcrun simctl io <udid> screenshot`, строка состояния — `xcrun simctl status_bar … override
 --time 9:41`.
 
 ## Карточка (App Store Connect → App Information / Version)

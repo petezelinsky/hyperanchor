@@ -156,6 +156,12 @@ struct MainView: View {
             if voice == false || !Features.agent, router.tab == .agent { router.open(.tasks) }
         }
         .onDisappear { AIOffer.shared.reset() }
+        // `-speak` (screenshots): Speak opens once the page is up.
+        .task {
+            guard model.launch.speak else { return }
+            try? await Task.sleep(for: .milliseconds(800))
+            router.showSpeak = true
+        }
         .task(id: widgetSnapshot) {
             widgetSnapshot.save()
             WidgetCenter.shared.reloadAllTimelines()

@@ -50,6 +50,8 @@ struct SpeakDesk: View {
     @FocusState private var field: DraftField?
     /// Writing down or finding the tasks has taken long: a way out shows.
     @State private var waited = false
+    /// A narrow iPhone (an SE, under 400 points): Cancel is a cross, so the step's two buttons keep their words whole.
+    @State private var narrow = false
 
     /// The step the screen is at: what its buttons are for.
     private enum Step: Hashable { case ask, listen, work, act, type, rest, idle }
@@ -121,6 +123,7 @@ struct SpeakDesk: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topTrailing) { typeInstead }
+            .onChange(of: geo.size.width, initial: true) { _, width in narrow = width < 400 }
         }
         .task(id: working) {
             waited = false
@@ -332,9 +335,10 @@ struct SpeakDesk: View {
             } else {
                 VoiceButton(variant: .secondary, wide: regular, action: model.more) {
                     HStack(spacing: 8) {
-                        if !model.typing { SkyMark() }
+                        if !model.typing, !narrow { SkyMark() }
                         Text(model.typing ? "Type more" : n > 0 ? "Speak more" : "Speak again")
                     }
+                    .fixedSize()
                 }
                 .disabled(model.out)
                 .wakesSkyMark()
@@ -345,6 +349,7 @@ struct SpeakDesk: View {
                     Text(n > 0 ? "Add \(VoiceCopy.tasks(n))" : "Add tasks")
                     if n > 0, keyHints { KeyHint(key: "↵", tone: .onPrimary) }
                 }
+                .fixedSize()
             }
             .disabled(n == 0)
             .keyboardShortcut(.return, modifiers: [])
@@ -400,12 +405,17 @@ struct SpeakDesk: View {
     /// One step back: listening, writing down or finding the tasks stops; at the tasks, it asks before leaving.
     private var cancel: some View {
         VoiceButton(variant: .secondary, wide: regular, action: model.back) {
-            HStack(spacing: 8) {
-                Text("Cancel")
-                if keyHints { KeyHint(key: "Esc", tone: .onSecondary) }
+            if narrow {
+                Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
+            } else {
+                HStack(spacing: 8) {
+                    Text("Cancel")
+                    if keyHints { KeyHint(key: "Esc", tone: .onSecondary) }
+                }
             }
         }
         .keyboardShortcut(.cancelAction)
+        .accessibilityLabel("Cancel")
         .accessibilityIdentifier("speak.cancel")
     }
 
