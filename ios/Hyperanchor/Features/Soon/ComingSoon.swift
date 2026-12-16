@@ -138,10 +138,10 @@ private struct TimelinePreview: View {
                 .accessibilityHidden(true)
 
                 VStack(spacing: 0) {
-                    GoalStep(state: .done, title: "Call the bank about the card limit")
-                    GoalStep(state: .done, title: "Review Jonas’s pull request")
-                    GoalStep(state: .done, title: "Gym")
-                    GoalStep(state: .todo, title: "Book the dentist", last: true)
+                    SoonGoalStepRow(state: .done, title: "Call the bank about the card limit")
+                    SoonGoalStepRow(state: .done, title: "Review Jonas’s pull request")
+                    SoonGoalStepRow(state: .done, title: "Gym")
+                    SoonGoalStepRow(state: .todo, title: "Book the dentist", last: true)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
@@ -212,10 +212,10 @@ private struct GoalsPreview: View {
             .padding(.vertical, 16)
             .hairline()
             VStack(spacing: 0) {
-                GoalStep(state: .done, title: "Flights booked")
-                GoalStep(state: .done, title: "A room in Alfama")
-                GoalStep(state: .now, title: "Days planned", note: "3 of 5")
-                GoalStep(state: .todo, title: "Packing list", last: true)
+                SoonGoalStepRow(state: .done, title: "Flights booked")
+                SoonGoalStepRow(state: .done, title: "A room in Alfama")
+                SoonGoalStepRow(state: .now, title: "Days planned", note: "3 of 5")
+                SoonGoalStepRow(state: .todo, title: "Packing list", last: true)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
@@ -245,7 +245,7 @@ private struct GoalsPreview: View {
     }
 }
 
-private struct GoalStep: View {
+private struct SoonGoalStepRow: View {
     enum Kind { case done, now, todo }
     let state: Kind
     let title: String
