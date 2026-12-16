@@ -135,7 +135,9 @@ Goals, Roadmap, Analytics и Agent — последний только там, �
   клавиатуры — тоже; экранный Return убирает клавиатуру и оставляет результаты. Без сети — «You’re offline» вместо
   «No tasks match».
 - **Отмена**: ⌘Z и встряхивание iPhone (после вопроса, как везде в iOS) отменяют последнее действие (`store.undoLast`),
-  тост говорит, что вернулось. Тост — один за раз: новый сразу занимает место старого, ушедший тает за 110 мс. На
+  тост говорит, что вернулось. Тост — один за раз: новый сразу занимает место старого, ушедший тает за 110 мс; держится
+  4 с, с кнопкой 6 с, как на сайте. Слова занимают ширину телефона рядом с кнопкой (до 420 pt) и обрезаются только после
+  третьей строки, как на сайте с 15 декабря. На
   iOS 26 тост — капсула Liquid Glass (Undo — стеклянная кнопка), с Reduce Transparency и до iOS 26 — чёрная плашка, как
   на сайте. Страница со своей панелью внизу поднимает тосты над ней (`toastInset(_:)`, его ставит сама `ComposerBar`).
 
@@ -149,17 +151,38 @@ Goals, Roadmap, Analytics и Agent — последний только там, �
   без размера тега нет. Имя цели — серое слово, которое открывает цель: на iPhone своей строкой под названием, на iPad в
   конце, рядом с размером (до 190 pt, первым уступает название); его зона нажатия почти не тянется вверх, чтобы тап по
   двухстрочной задаче не открывал Goals. Заметки видны тихо после названия (на сайте их в строке нет). Долгое нажатие —
-  меню: Size, переносы на другой день, «A step towards». На iPhone нет «⋯»: его заменяют долгое нажатие, тег и свайпы
-  (вправо — сделано, влево — на завтра); на iPad «⋯» есть, для курсора.
-- **Day.** На iPhone новая задача пишется в нижней панели, под большим пальцем; на iPad — строка «New task» сверху, с
-  порядком и Speak. Порядок (`Features/Day/DaySort.swift`, как `SortButton`): знак ↑↓, меню «Task order» — My order,
-  Newest first, Name A–Z, Name Z–A — и что сейчас делает перетаскивание. Он виден, когда в дне больше одной задачи
-  (выполненные считаются): на iPhone — во второй строке шапки перед счётом дня, на iPad — в конце строки New task, с
-  названием порядка, пока задачи отсортированы. В Settings порядка больше нет, как и на сайте. Задача, брошенная в
-  отсортированный список, делает то, что было на экране, собственным порядком дня и встаёт туда, куда её бросили
-  (тост «Switched to My order», Undo — «Order restored»; `TaskStore+Order.swift`). «From your goals»
-  (`Features/Day/DaySteps.swift`) — шаги, которые Claude предложил для целей с «Plan with AI»: Add и Not now, оба с
-  Undo; взятый шаг получает размер по своим минутам. Дальше — «From earlier days» и «Done».
+  меню: Split into parts (Add a part), Size, переносы на другой день, «A step towards» (группа с заголовком, как на
+  сайте). На iPhone нет «⋯»: его заменяют долгое нажатие, тег и свайпы (вправо — сделано, влево — на завтра); на iPad
+  «⋯» есть, для курсора.
+- **Порядок** — только свой (владелец убрал сортировку 14 декабря): ни кнопки порядка, ни `prefs.sort`, ни сортировки
+  по имени или дате. Задачи перетаскиваются, ⌥↑ / ⌥↓ и Move up / Move down двигают их всегда
+  (`TaskSorting.inOrder` — порядок дня, как сортировка сайта по умолчанию).
+- **Части большой задачи** (`Model/TaskParts.swift` — порт `src/lib/parts.ts`; `Features/Tasks/TaskPartsView.swift`,
+  `TaskStore+Parts.swift` — как `TaskParts.tsx` и `parts`/`split`/`keepWhole` в `TaskApp.tsx`). Части живут внутри
+  задачи: у каждой свои слова, размер и квадратик; задача сделана, когда сделана последняя часть (она отмечается сама,
+  постояв на месте, как отмеченная задача, и уезжает в Done). Отмеченная задача отмечает открытые части «вместе с собой»,
+  открытая снова — открывает их обратно. Квадратик задачи обводится по мере готовности частей, рядом со словами —
+  «1 of 4» со стрелкой, которая сворачивает и разворачивает части (в Day у начатой задачи они раскрыты, у сделанной и
+  в Week — свёрнуты). Для XL и XXL, если это несколько разных дел, Claude с догадкой размера предлагает 3–5 частей:
+  пунктирный «✦ Split into 4» рядом со словами; тап показывает части с пунктирными квадратиками и размерами, Split
+  делает их частями задачи (⌘Z — «Split undone»), Not now убирает предложение навсегда (тост «Kept as one task», Undo —
+  «Split offer is back»). Предложение приходит с ответом на догадку (`split` у `POST /api/tasks/size` и `splits` у
+  пакетной догадки) и уходит с новой задачей. Вручную делится любая открытая задача: «Split into parts» в меню открывает
+  строку первой части (дальше «Next part»; Return добавляет и открывает следующую, пустой Return или уход с поля
+  закрывают, на 50-й части строка закрывается сама). На выбранной задаче тап по словам части открывает поле (пустые
+  слова — часть убрана, тост «Part removed», Undo — «Part brought back»), видны размеры частей и ×. Тап по
+  квадратику части отмечает её (⌘Z — «“…” is open again»), без тоста, как на сайте. Каждое изменение уходит
+  `PATCH` с новым списком и тем, из которого он сделан (`parts` + `partsBase`): сервер вливает его в то, что у задачи
+  сейчас (`mergeParts`), и приложение берёт его ответ — части с другого устройства не теряются. В Week (доска и
+  список) части разворачиваются под словами по «1 of 4», без размеров; предложение ждёт Day, как на сайте. Пока пишутся
+  слова части, нижняя панель Day уступает место клавиатуре. VoiceOver: части — отдельные кнопки, сворачивание — действие
+  строки.
+- **Day.** На iPhone новая задача пишется в нижней панели, под большим пальцем; на iPad — строка «New task» сверху, со
+  Speak. «From your goals» (`Features/Day/DaySteps.swift`) — шаги, которые Claude предложил для целей с «Plan with AI»,
+  по одному на цель (`stepsToOffer`): сегодня — шаг на сегодня, без него — последний из прошедших дней, без них —
+  ближайший впереди; цель, чей шаг сегодня взят или отклонён, отдыхает до завтра (запоминается на день, как
+  `readRested` на сайте); другой день предлагает свои шаги, прошедший — ничего. Add и Not now, оба с Undo; взятый шаг
+  получает размер по своим минутам. Дальше — «From earlier days» и «Done».
 - **Новая задача и догадка Claude** (`Features/Tasks/SizeGuesser.swift`, как `ComposerSize`): спрашивает через 550 мс
   после последней буквы, от трёх букв и никогда после выбора человека; одни и те же слова дважды не спрашивает (ключ
   `sameTitle`, до 300 названий), прежний запрос отменяет, когда слова меняются; догадка для уже изменённых слов тускнеет
@@ -497,22 +520,23 @@ Hyperanchor/
                          кэш на диске, Keychain, сессия, что предлагает AI сервера
   Design/                Tokens.swift (генерируется), тема, чекбокс, кольцо, конфетти, кнопки, тосты, знаки страниц,
                          TextScale (во сколько Dynamic Type вырастил текст: для высот строк и знаков)
-  Model/                 DayKey, даты, сортировка, размеры, цели, аналитика, Roadmap — порт src/lib и src/components
+  Model/                 DayKey, даты, порядок, части задач, размеры, цели, аналитика, Roadmap — порт src/lib и src/components
                          с проверкой против веба
   Features/              Day, Week, Month и общие строки задач (Tasks), Goals, Roadmap, Analytics, Focus, Search,
                          Settings (с Usage), Voice
   Resources/             иконка, цвета, PrivacyInfo.xcprivacy
 Shared/                  снимок «на сегодня» для виджета (App Group)
 HyperanchorWidget/       виджет Today (small, medium)
-HyperanchorTests/        unit-тесты: даты, сортировка, Analytics, цели, Roadmap против веба; хранилища задач и целей;
+HyperanchorTests/        unit-тесты: даты, порядок, части задач, Analytics, цели, Roadmap против веба; хранилища задач и целей;
                          размеры и догадки
 HyperanchorUITests/      основные сценарии на демо-аккаунте (FlowTests), туры страниц, ScreenshotTour
 scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (светлая, тёмная, tinted) и знак экрана запуска
 ```
 
-**Паритет с вебом.** Даты, сортировка, размеры, цели, Roadmap и числа Analytics — порт кода веба. `node
+**Паритет с вебом.** Даты, порядок, части задач, размеры, цели, Roadmap и числа Analytics — порт кода веба. `node
 scripts/ios-fixtures.mjs` прогоняет настоящий TypeScript веба на сгенерированных задачах и пишет эталоны в
-`HyperanchorTests/Fixtures/`: `web-fixtures.json` (даты, сортировка, прежняя аналитика — `WebParityTests`),
+`HyperanchorTests/Fixtures/`: `web-fixtures.json` (даты, порядок, прежняя аналитика — `WebParityTests`; части —
+`settleParts` и `mergeParts` — `TaskPartsTests`),
 `web-analytics.json` (каждая страница Analytics по `src/components/analytics/numbers.ts` — `AnalyticsPageTests`) и
 `web-roadmap.json` (задачи, цели и шаги четырёх дорог и что из них делают `world.ts`, `words.ts`, `draw.ts` и
 `engine.ts`: дорога, дни, панели, слова, ходы камеры, кадры холста, куда попадает указатель — `Roadmap*Tests`). Код сайта
@@ -528,7 +552,7 @@ scripts/ios-fixtures.mjs` прогоняет настоящий TypeScript ве�
 `agent.row`, `agent.label`, `agent.answer`, `agent.answer.send`, `agent.text`, `agent.copy`, `agent.openClaude`,
 `agent.change`, `agent.changeWords`, `agent.undo`, `agent.give`, `agent.left`, `agent.done`, `agent.tokens`,
 `agent.settings`, `agent.badge`; задачи — `task.<название>`, `checkbox`, `task.size`,
-`task.more`, `day.order`, `composer.title`, `composer.size`, `composer.add`, `step.add`, `step.dismiss`; цели —
+`task.more`, `task.partsCount`, `task.splitOffer`, `part.*`, `parts.split`, `parts.notNow`, `composer.title`, `composer.size`, `composer.add`, `step.add`, `step.dismiss`; цели —
 `goal.title`, `goal.notes`, `goal.save`, `goal.close`, `goal.more`, `goal.ai`, `goal.step`; Settings — `settings.<строка>`
 (`settings.ai`, `settings.sizeGuesses`, `settings.weekStart`…); вопрос об AI — `ai.consent`, `ai.allow`, `ai.notNow`; Focus — `focus.*`; голос — `speak.*`; поиск — `search.*`; тост —
 `toast`, `toast.action`.

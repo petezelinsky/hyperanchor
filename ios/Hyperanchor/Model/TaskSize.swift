@@ -52,6 +52,19 @@ struct SizeGuess: Codable, Hashable, Sendable {
 
     var size: TaskSize
     var like: Like?
+    /// For a big task (XL, XXL) that is several different jobs: the parts Claude offers (3 to 5, L at most). It goes with
+    /// the task when it is added, and shows as "Split into 4" while the task stays big, open and in one piece.
+    var split: [SplitPart]?
+}
+
+extension SizeGuess {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        size = try c.decode(TaskSize.self, forKey: .size)
+        like = try c.decodeIfPresent(Like.self, forKey: .like)
+        // An offer this app can't read is no offer, never a failed guess.
+        split = ((try? c.decodeIfPresent([SplitPart].self, forKey: .split)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
+    }
 }
 
 /// Claude's guesses for tasks that have no size yet (`POST /api/tasks/size` with `{ ids }`): the server keeps each as
@@ -59,12 +72,15 @@ struct SizeGuess: Codable, Hashable, Sendable {
 /// (`limit`, `busy`, …), when some were.
 struct SizeBatch: Decodable, Sendable {
     var sizes: [String: TaskSize]
+    /// The parts Claude offers for the big tasks it sized that are several jobs, kept on them by the server.
+    var splits: [String: [SplitPart]] = [:]
     var error: String?
 
-    enum CodingKeys: String, CodingKey { case sizes, error }
+    enum CodingKeys: String, CodingKey { case sizes, splits, error }
 
-    init(sizes: [String: TaskSize], error: String? = nil) {
+    init(sizes: [String: TaskSize], splits: [String: [SplitPart]] = [:], error: String? = nil) {
         self.sizes = sizes
+        self.splits = splits
         self.error = error
     }
 
@@ -72,6 +88,7 @@ struct SizeBatch: Decodable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let raw = try c.decodeIfPresent([String: Int].self, forKey: .sizes) ?? [:]
         sizes = raw.compactMapValues(TaskSize.init(rawValue:))
+        splits = ((try? c.decodeIfPresent([String: [SplitPart]].self, forKey: .splits)) ?? nil) ?? [:]
         error = try c.decodeIfPresent(String.self, forKey: .error)
     }
 }

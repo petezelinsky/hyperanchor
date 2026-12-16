@@ -1,10 +1,10 @@
-// Runs the web's date, sorting and analytics code (src/lib/*.ts) on a fixed set of tasks and writes the
+// Runs the web's date, sorting, parts and analytics code (src/lib/*.ts) on a fixed set of tasks and writes the
 // results to ios/HyperanchorTests/Fixtures/web-fixtures.json; the Analytics page's numbers
 // (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json; and the Roadmap
 // (src/components/roadmap/world.ts, words.ts, draw.ts, engine.ts) on the tasks and goals in ios-fixtures-roadmap.mjs to
 // web-roadmap.json; and the Goals page's grid (src/components/goals/grid.ts) and the order of goals reached to
 // web-goals.json. The iOS unit tests check that the Swift ports produce exactly the same numbers, labels and
-// drawings. Re-run after changing src/lib/dates.ts, tasks.ts, stats.ts, sizes.ts or goals.ts, the page's numbers.ts,
+// drawings. Re-run after changing src/lib/dates.ts, tasks.ts, parts.ts, stats.ts, sizes.ts or goals.ts, the page's numbers.ts,
 // the Goals grid or the Roadmap's code:
 //   node scripts/ios-fixtures.mjs
 
@@ -22,6 +22,7 @@ register("./web-modules.mjs", import.meta.url);
 const dates = await import("../src/lib/dates.ts");
 const stats = await import("../src/lib/stats.ts");
 const tasksLib = await import("../src/lib/tasks.ts");
+const partsLib = await import("../src/lib/parts.ts");
 const pageNumbers = await import("../src/components/analytics/numbers.ts");
 
 const { addDays, parseYmd, ymd } = dates;
@@ -178,8 +179,63 @@ const numbers = {
   toFixed0: [0.5, 1.5, 2.5, -0.5, 12.4999, -3.5].map((v) => [v, v.toFixed(0)]),
 };
 
+// A big task's parts (src/lib/parts.ts): whether the task is done and its parts go together (`settleParts`), and a change
+// made from a copy that may be behind, worked into the parts the task has now (`mergeParts`).
+const part = (id, title, size, done = false, withTask = false) => ({ id, title, size, done, ...(withTask ? { withTask: true } : {}) });
+const pa = part("a", "Pack the books", 2);
+const pb = part("b", "Book the movers", 1, true);
+const pc = part("c", "Change the address", 1);
+const pd = part("d", "Pack the kitchen", 3);
+const px = part("x", "Water the plants", null);
+const tick = (p, withTask = false) => part(p.id, p.title, p.size, true, withTask);
+const settleCases = [
+  // Ticking a task ticks its open parts along with it; opening it again opens those, not the one done on its own.
+  { was: { done: false, parts: [pa, pb, pc] }, change: { done: true } },
+  { was: { done: true, parts: [tick(pa, true), pb, tick(pc, true)] }, change: { done: false } },
+  // Finished part by part, then opened: every part opens.
+  { was: { done: true, parts: [tick(pa), pb, tick(pc)] }, change: { done: false } },
+  // Opening a task some of whose parts are open (it can't be done then, but the server may say so).
+  { was: { done: true, parts: [pa, pb] }, change: { done: false } },
+  // New parts decide.
+  { was: { done: false, parts: [pa, pb] }, change: { parts: [tick(pa), pb] } },
+  { was: { done: true, parts: [tick(pa), pb] }, change: { parts: [pa, pb] } },
+  { was: { done: true, parts: [tick(pa), pb] }, change: { parts: [tick(pa), pb, pd] } },
+  // No parts: a task in one piece again, as done as it was (or as said with them).
+  { was: { done: false, parts: [pa] }, change: { parts: null } },
+  { was: { done: false, parts: [pa] }, change: { parts: [], done: true } },
+  { was: { done: false, parts: null }, change: { done: true } },
+  { was: { done: false, parts: [pa, pb] }, change: {} },
+].map((c) => ({ ...c, result: partsLib.settleParts(c.was, c.change) }));
+const mergeCases = [
+  // Made from what the task has now: the list it sends.
+  { now: [pa, pb, pc], base: [pa, pb, pc], next: [part("a", "Pack all the books", 2), pb, pc] },
+  // A part added elsewhere stays, after the one before it there.
+  { now: [pa, px, pb, pc], base: [pa, pb, pc], next: [pa, part("b", "Book the movers", 1, false), pc] },
+  // A part taken out elsewhere stays out, though this change renamed it.
+  { now: [pa, pb], base: [pa, pb, pc], next: [pa, pb, part("c", "Change the address at the bank", 1)] },
+  // This change moved parts: its order, with the one added elsewhere woven in.
+  { now: [pa, px, pb, pc], base: [pa, pb, pc], next: [pc, pb, pa] },
+  // Both changed one part, in different fields: each keeps its own.
+  { now: [part("a", "Pack the books", 3), pb], base: [pa, pb], next: [part("a", "Pack the old books", 2), pb, pd] },
+  // Every part taken out: those added elsewhere survive.
+  { now: [pa, px], base: [pa], next: null },
+  { now: [pa], base: [pa], next: null },
+  // A box ticked along with its task, then changed by hand: it is its own again; one not changed keeps the mark.
+  { now: [tick(pa, true), tick(pc, true)], base: [tick(pa, true), tick(pc, true)], next: [pa, tick(pc, true)] },
+  // The offer taken (from no parts at all).
+  { now: null, base: null, next: [pa, pd] },
+  // Taken while another device had split it by hand: both lists, this one's first.
+  { now: [px], base: null, next: [pa, pd] },
+].map((c) => ({ ...c, result: partsLib.mergeParts(c.now, c.base, c.next) }));
+// The same change sent twice comes to the same parts.
+for (const c of mergeCases) {
+  const again = partsLib.mergeParts(c.result, c.base, c.next);
+  if (JSON.stringify(again) !== JSON.stringify(c.result)) throw new Error(`mergeParts twice: ${JSON.stringify(c)}`);
+}
+const parts = { settle: settleCases, merge: mergeCases };
+
 await mkdir(new URL("ios/HyperanchorTests/Fixtures/", root), { recursive: true });
-await writeFile(OUT, JSON.stringify({ tasks, scenarios, dates: dateCases, grids, ranges, sortSample, sorting, matching, numbers }));
+await writeFile(OUT, JSON.stringify({ tasks, scenarios, dates: dateCases, grids, ranges, sortSample, sorting, matching, numbers, parts }));
 console.log(`Wrote ${OUT.pathname}: ${tasks.length} tasks, ${scenarios.length} scenarios`);
 
 // ── The Analytics page (numbers.ts): its numbers for weeks, months and years, on tasks with sizes ──

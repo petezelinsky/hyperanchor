@@ -123,7 +123,7 @@ final class SizeGuessing {
             let answer = try await backend.guessSizes(ids: batch)
             // Asked once a launch; when the answer stopped short (an error), the ones left unsized are asked again later.
             asked.formUnion(batch.filter { answer.error == nil || answer.sizes[$0] != nil })
-            store.sized(answer.sizes)
+            store.sized(answer.sizes, splits: answer.splits)
             if let error = answer.error {
                 // Some were sized and the rest not (the day's guesses ran out midway, say): those wait as a refusal would.
                 let failure = AIFailure(rawValue: error) ?? .failed

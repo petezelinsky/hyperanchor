@@ -86,27 +86,18 @@ final class WebParityTests: XCTestCase {
         }
     }
 
-    func testSortingAndFilter() {
+    func testOrderAndFilter() {
         let sample = Self.fixtures.sortSample
-        // The web's sorts by the names scripts/ios-fixtures.mjs gives them.
-        let sorts: [String: TaskSort] = [
-            "manual": .manual,
-            "orderAdded": TaskSort(key: .added, ascending: true),
-            "newestFirst": .newestFirst,
-            "nameAscending": .nameAscending,
-            "nameDescending": .nameDescending,
-        ]
-        for (name, expected) in Self.fixtures.sorting {
-            guard let sort = sorts[name] else { return XCTFail("No sort named \(name)") }
-            XCTAssertEqual(TaskSorting.sorted(sample, by: sort).map(\.id), expected, name)
-        }
+        // The day's own order (the web's default sort; the app has no other).
+        let manual = try? XCTUnwrap(Self.fixtures.sorting["manual"])
+        XCTAssertEqual(TaskSorting.inOrder(sample).map(\.id), manual)
         for m in Self.fixtures.matching {
             XCTAssertEqual(sample.filter { TaskSorting.matches($0, query: m.query) }.map(\.id), m.ids, "query “\(m.query)”")
         }
     }
 
     func testAnalyticsMatchTheWeb() {
-        let byDateMap = Dictionary(grouping: TaskSorting.sorted(Self.fixtures.tasks, by: TaskSort(key: .added, ascending: true)), by: \.date)
+        let byDateMap = Dictionary(grouping: Self.fixtures.tasks.sorted(by: TaskSorting.addedBefore), by: \.date)
         let byDate = { (d: DayKey) in byDateMap[d] ?? [] }
         XCTAssertFalse(Self.fixtures.scenarios.isEmpty)
         XCTAssertEqual(Set(Self.fixtures.scenarios.map(\.weekStart)), [0, 1], "weeks starting on Monday and on Sunday")

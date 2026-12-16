@@ -26,7 +26,7 @@ struct MonthNumbersPage: View {
     var body: some View {
         let grid = Dates.monthGrid(year: month.year, month: month.month)
         let selected = router.selected
-        let tasks = TaskSorting.sorted(store.tasks(on: selected), by: .manual)
+        let tasks = TaskSorting.inOrder(store.tasks(on: selected))
         ScrollViewReader { proxy in
             List {
                 MonthNumbers(month: month) { picked.at = .now }

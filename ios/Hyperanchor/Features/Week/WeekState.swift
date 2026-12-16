@@ -7,7 +7,7 @@ enum WeekField: Hashable {
 }
 
 /// A day of the week on screen: what's left (with tasks ticked a moment ago, until their tick has played), then what's
-/// done, each in the order the tasks are shown in (the person's own unless sorted: Task order, in Day).
+/// done, each in the day's own order.
 struct WeekDay: Identifiable {
     let day: DayKey
     let open: [TaskItem]
@@ -18,10 +18,10 @@ struct WeekDay: Identifiable {
     var finished: Int { done.count + open.count { $0.done } }
 
     @MainActor
-    static func week(from start: DayKey, store: TaskStore, sort: TaskSort, settling: Set<String>) -> [WeekDay] {
+    static func week(from start: DayKey, store: TaskStore, settling: Set<String>) -> [WeekDay] {
         (0..<7).map { i in
             let day = start.adding(days: i)
-            let list = TaskSorting.sorted(store.tasks(on: day), by: sort)
+            let list = TaskSorting.inOrder(store.tasks(on: day))
             return WeekDay(day: day,
                            open: list.filter { !$0.done || settling.contains($0.id) },
                            done: list.filter { $0.done && !settling.contains($0.id) })
@@ -78,8 +78,6 @@ struct WeekWork {
     let router: Router
     let state: WeekState
     let actions: PlannerActions
-    /// The order the days' tasks are shown in (the person's own unless they sorted them in Day).
-    let prefs: Preferences
     /// The days on screen.
     let week: ClosedRange<DayKey>
     let reduceMotion: Bool
@@ -90,9 +88,29 @@ struct WeekWork {
     let bar: FocusState<TaskField?>.Binding
 
     var today: DayKey { actions.today }
-    var sort: TaskSort { prefs.sort }
     /// iPhone: a new task is being written in the bar.
     var writing: Bool { phone && bar.wrappedValue == .newTitle }
+
+    /// What a task's parts can do here: a task its last part ticks stays a moment, as a ticked one does.
+    var parts: PartsWork {
+        let state = state
+        let travel = Motion.choose(Motion.travel, reduceMotion: reduceMotion)
+        let wait = reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.base
+        return PartsWork(store: store, toaster: actions.toaster) { id in
+            state.settling.insert(id)
+            Task {
+                try? await Task.sleep(for: .seconds(wait))
+                withAnimation(travel) { _ = state.settling.remove(id) }
+            }
+        }
+    }
+
+    /// "Split into parts" / "Add a part": the task is picked and the line for its next part opens inside it.
+    func writePart(_ task: TaskItem) {
+        if focus.wrappedValue != nil { focus.wrappedValue = nil }
+        router.selectedTask = task.id
+        animate(Motion.out(Tokens.Motion.base)) { router.writingPart = task.id }
+    }
 
     private func animate(_ animation: Animation, _ change: () -> Void) {
         withAnimation(Motion.choose(animation, reduceMotion: reduceMotion), change)
@@ -344,18 +362,11 @@ struct WeekWork {
         animate(Motion.in(Tokens.Motion.base)) { actions.delete(task) }
     }
 
-    /// A dropped task takes the place it was dropped in, and stays picked. Into a day sorted for show, what's on screen
-    /// becomes that day's own order first, and the order is the person's again (as on the web).
+    /// A dropped task takes the place it was dropped in, and stays picked.
     func drop(_ id: String, on day: DayKey, at index: Int?) {
         state.dragging = nil
         state.dropSpot = nil
-        if let index, !sort.allowsReordering {
-            let sort = sort
-            let prefs = prefs
-            animate(Motion.travel) { actions.dropIntoSorted(id, on: day, by: sort, at: index) { prefs.sort = .manual } }
-        } else {
-            animate(Motion.travel) { actions.place(id, on: day, at: index) }
-        }
+        animate(Motion.travel) { actions.place(id, on: day, at: index) }
         router.selectedTask = id
     }
 
@@ -371,7 +382,7 @@ struct WeekWork {
 
     /// ⌥↑ / ⌥↓: the picked task one place up or down its day, in the person's own order.
     func nudge(_ direction: Int) {
-        guard sort.allowsReordering, let id = router.selectedTask else { return }
+        guard let id = router.selectedTask else { return }
         animate(Motion.travel) { store.nudge(id, by: direction) }
     }
 

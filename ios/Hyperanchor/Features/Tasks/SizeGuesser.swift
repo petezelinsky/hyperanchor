@@ -49,6 +49,9 @@ final class SizeGuesser {
         guard let guess, fresh, sizing else { return nil }
         return .to(guess.size, by: .ai)
     }
+    /// The parts Claude offers for a big task, which go with it when it is added (whatever size it ends up with: the
+    /// task keeps them only while it is big), from a guess made for its very words.
+    var takenSplit: [SplitPart]? { fresh && sizing ? guess?.split : nil }
     /// The sentence under the sizes.
     var footer: String? { size == nil ? nil : Self.footer(guess, picked: picked) }
 

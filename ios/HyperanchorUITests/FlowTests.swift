@@ -172,25 +172,35 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 3))
     }
 
-    /// The order of the day's tasks is on the day itself (the web's sort button), not in Settings.
-    func testTheDaysOrderIsOnTheDay() {
+    /// A big task in parts (the sample's "Launch the new website", 1 of 4 done): a tap on a part's box ticks it, the last
+    /// part ticks the task itself, and a part's words are edited on the picked task. Claude's offer shows beside another
+    /// big task's words.
+    func testABigTaskInParts() {
         app.launch()
         waitForTitle("Today")
-        let order = button("day.order")
-        waitFor(order)
-        order.press(forDuration: 0.1)
-        let byName = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Name A–Z")).firstMatch
-        waitFor(byName)
-        byName.press(forDuration: 0.1)
-        XCTAssertTrue(byName.waitForNonExistence(timeout: 3))
-        waitFor(app.buttons.matching(NSPredicate(format: "identifier == 'day.order' AND label ENDSWITH %@", "Name A–Z")).firstMatch)
-        order.press(forDuration: 0.1)
-        // (A line of text in a menu reads as an item of its own, not as static text.)
-        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Dragging is off while tasks are sorted.")).firstMatch)
-        let mine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "My order")).firstMatch
-        waitFor(mine)
-        mine.press(forDuration: 0.1)
-        waitFor(app.buttons.matching(NSPredicate(format: "identifier == 'day.order' AND label ENDSWITH %@", "My order")).firstMatch)
+        let photos = button("Mark “Pick the photos” as done")
+        waitFor(photos)
+        photos.tap()
+        waitFor(button("Mark “Pick the photos” as open"))
+        // On the picked task a part's words are a field away; cleared words take the part out ("Part removed").
+        button("task.Launch the new website").tap()
+        let domain = app.descendants(matching: .any)["part.Set up the domain"].firstMatch
+        waitFor(domain)
+        domain.tap()
+        let field = app.textFields["part.field"].firstMatch
+        waitFor(field)
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Set up the domain".count) + "Point the domain")
+        // Leaving the field keeps the words, as Return does (Return can't be sent from here): the keyboard goes to the
+        // task's own title.
+        button("task.Launch the new website").tap()
+        waitFor(button("Mark “Point the domain” as done"))
+        button("Mark “Point the domain” as done").tap()
+        button("Mark “Test on a phone” as done").tap()
+        // The last part done: the task ticked itself.
+        waitFor(button("Mark “Launch the new website” as open"))
+        // Claude's offer, beside the words of a big task in one piece.
+        let about = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Claude suggests splitting “Write the about page” into 4 parts")).firstMatch
+        waitFor(about)
     }
 
     /// Deleting the account, all the way: back to the sign-in screen, without a note about a session that ended.
@@ -288,7 +298,7 @@ final class FlowTests: XCTestCase {
 
         button("Mark “Buy oat milk” as done").tap()
         // The day's count in the bar.
-        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.count' AND label == '3 of 7 done'")).firstMatch)
+        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.count' AND label == '3 of 9 done'")).firstMatch)
         // Ticked, it joins Done at the foot of the list: on a small phone with the keyboard up, below what's in view.
         let reopen = button("Mark “Buy oat milk” as open")
         for _ in 0..<3 where !reopen.waitForExistence(timeout: 1) { app.swipeUp() }

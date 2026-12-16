@@ -326,7 +326,7 @@ extension TaskStore {
     /// A day's tasks in the person's own order, as the web hands them to the summary.
     func progressTasks(on day: DayKey) -> [TaskItem] {
         let list = tasks(on: day)
-        return list.contains { $0.position != nil } ? TaskSorting.sorted(list, by: .manual) : list
+        return list.contains { $0.position != nil } ? TaskSorting.inOrder(list) : list
     }
 }
 

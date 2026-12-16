@@ -44,17 +44,6 @@ struct TaskActions {
         withAnimation(Self.motion(Motion.settle)) { store.nudge(task.id, by: direction) }
     }
 
-    /// A task dropped into its day while the list is sorted for show: what's on screen becomes the day's own order, with
-    /// the task where it was dropped, and the order is the person's again (`mine`): "Switched to My order", as on the
-    /// web. ⌘Z (or a shake) puts the task back where it was.
-    func dropIntoSorted(_ task: TaskItem, by sort: TaskSort, at index: Int, mine: () -> Void) {
-        withAnimation(Self.motion(Motion.settle)) {
-            _ = store.dropIntoSorted(task.id, on: task.date, by: sort, at: index, today: today)
-            mine()
-        }
-        toaster.show("Switched to My order")
-    }
-
     /// A task dragged to `index` among `date`'s open tasks (the list has already moved it there).
     func place(_ task: TaskItem, on date: DayKey, at index: Int) {
         show(store.place(task.id, on: date, at: index, today: today))
@@ -75,10 +64,15 @@ struct TaskActions {
 
     /// A step a goal suggests becomes a task at the top of its day (today, for a day gone by): "Added to today", with
     /// Undo, which takes the task back and offers the step again.
-    func takeStep(_ step: GoalStep, goals: GoalStore) {
+    /// `rest`: the goal rests until tomorrow (true), or wakes again with Undo (false).
+    func takeStep(_ step: GoalStep, goals: GoalStore, rest: @escaping @MainActor (Bool) -> Void = { _ in }) {
         let notice = withAnimation(Self.motion(Motion.travel)) {
-            let notice = store.takeStep(step, today: today) { goals.giveBack(step) }
+            let notice = store.takeStep(step, today: today) {
+                goals.giveBack(step)
+                rest(false)
+            }
             goals.take(step)
+            rest(true)
             return notice
         }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -86,10 +80,14 @@ struct TaskActions {
     }
 
     /// "Not now": the step goes — "Step dismissed", with Undo, which brings it back.
-    func dismissStep(_ step: GoalStep, goals: GoalStore) {
-        withAnimation(Self.motion(Motion.in(Tokens.Motion.base))) { goals.dismiss(step) }
+    func dismissStep(_ step: GoalStep, goals: GoalStore, rest: @escaping @MainActor (Bool) -> Void = { _ in }) {
+        withAnimation(Self.motion(Motion.in(Tokens.Motion.base))) {
+            goals.dismiss(step)
+            rest(true)
+        }
         let undo = store.remember("Step brought back") {
             goals.offer(step)
+            rest(false)
             return true
         }
         show(TaskStore.Notice(message: "Step dismissed", undo: undo))
@@ -117,6 +115,8 @@ struct TaskMenuItems: View {
     let actions: TaskActions
     let toggle: () -> Void
     var edit: (() -> Void)?
+    /// "Split into parts" (or "Add a part"): the line for its next part opens inside the task. Nil: not offered.
+    var writePart: (() -> Void)?
     /// Move up / Move down (a day in My order): whether each way is open. Nil: not offered.
     var order: (up: Bool, down: Bool)?
     var nudge: ((Int) -> Void)?
@@ -130,6 +130,11 @@ struct TaskMenuItems: View {
         Button(task.done ? "Mark as open" : "Mark as done", systemImage: task.done ? "square" : "checkmark.square", action: toggle)
         if let edit {
             Button("Edit", systemImage: "pencil", action: edit)
+        }
+        // By hand any open task can be split: the line for its first part (or the next one) opens inside it.
+        if let writePart, !task.done {
+            Button(task.parts == nil ? "Split into parts" : "Add a part", systemImage: "list.bullet.indent", action: writePart)
+                .disabled((task.parts?.count ?? 0) >= Parts.most)
         }
         SizeMenu(task: task) { actions.setSize(task, $0) }
         Divider()

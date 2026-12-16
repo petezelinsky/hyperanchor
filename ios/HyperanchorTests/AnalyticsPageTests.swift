@@ -463,23 +463,24 @@ final class AnalyticsPageTests: XCTestCase {
         XCTAssertEqual(AnalyticsWords.periodName("month"), "Month")
     }
 
-    /// The same as the web's summary input for the demo's tasks on Friday, November 13, 2026, with the period's days.
+    /// The same as the web's summary input for the demo's tasks on Friday, November 13, 2026, with the period's days (the
+    /// day's last two are the big task in parts and the one Claude offers to split).
     func testWhatTheSummaryIsWrittenFrom() {
         let today = DayKey("2026-11-13")!
-        let byDate = Dictionary(grouping: DemoBackend.sample(today: today), by: \.date).mapValues { TaskSorting.sorted($0, by: .manual) }
+        let byDate = Dictionary(grouping: DemoBackend.sample(today: today), by: \.date).mapValues { TaskSorting.inOrder($0) }
         let input = Stats.summaryInput(.week, offset: 0, today: today, firstDay: byDate.keys.min()) { byDate[$0] ?? [] }
         XCTAssertEqual(input.period, .week)
         XCTAssertEqual(input.start, DayKey("2026-11-09")!)
         XCTAssertEqual(input.end, DayKey("2026-11-15")!)
         XCTAssertEqual(input.label, "Nov 9 – 15")
         XCTAssertTrue(input.current)
-        XCTAssertEqual([input.done, input.planned, input.upcoming, input.activeDays, input.elapsedDays], [10, 17, 3, 5, 5])
+        XCTAssertEqual([input.done, input.planned, input.upcoming, input.activeDays, input.elapsedDays], [10, 19, 3, 5, 5])
         XCTAssertEqual(input.previous, .init(done: 18, planned: 19))
         XCTAssertEqual(input.series.map(\.label), ["Mon Nov 9", "Tue Nov 10", "Wed Nov 11", "Thu Nov 12", "Fri Nov 13 (today)", "Sat Nov 14", "Sun Nov 15"])
-        XCTAssertEqual(input.series.map(\.planned), [4, 2, 3, 3, 5, 2, 1])
+        XCTAssertEqual(input.series.map(\.planned), [4, 2, 3, 3, 7, 2, 1])
         XCTAssertEqual(input.weekdays, [])
         XCTAssertEqual(input.doneTitles.count, 10)
-        XCTAssertEqual(input.openTitles.first?.title, "30-minute walk")
+        XCTAssertEqual(input.openTitles.first?.title, "Write the about page")
         XCTAssertEqual(input.openTitles.first?.date, "Nov 13")
 
         let year = Stats.summaryInput(.year, offset: 0, today: today, firstDay: byDate.keys.min()) { byDate[$0] ?? [] }

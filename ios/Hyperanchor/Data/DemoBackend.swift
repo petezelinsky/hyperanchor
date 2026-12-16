@@ -274,7 +274,7 @@ actor DemoBackend: Backend {
             .filter { $0.size == size && Self.sameTitle($0.title) != key && !Self.words($0.title).isDisjoint(with: words) }
             .max { $0.date < $1.date }
             .map { SizeGuess.Like(title: $0.title, date: $0.date) }
-        return SizeGuess(size: size, like: like)
+        return SizeGuess(size: size, like: like, split: size.rawValue >= Parts.splitFrom.rawValue ? Self.splitOf(title) : nil)
     }
 
     /// Sizes the tasks that have none yet and keeps each as Claude's guess (a size the person picked is never touched).
@@ -282,14 +282,20 @@ actor DemoBackend: Backend {
         do { try await roundTrip() } catch { throw AIFailure.offline }
         try? await Task.sleep(for: .milliseconds(300))
         var sizes: [String: TaskSize] = [:]
+        var splits: [String: [SplitPart]] = [:]
         for id in Set(ids) {
             guard var t = tasks[id], t.size == nil else { continue }
             t.size = Self.sizeOf(t.title) ?? .m
             t.sizeBy = .ai
+            // A big task that is several jobs comes with the parts Claude offers, kept on it as the server keeps them.
+            if let size = t.size, size.rawValue >= Parts.splitFrom.rawValue, !t.done, t.parts == nil, let split = Self.splitOf(t.title) {
+                t.split = split
+                splits[id] = split
+            }
             tasks[id] = t
             sizes[id] = t.size
         }
-        return SizeBatch(sizes: sizes)
+        return SizeBatch(sizes: sizes, splits: splits)
     }
 
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot {
@@ -401,6 +407,25 @@ actor DemoBackend: Backend {
         return nil
     }
 
+    /// The parts the demo's Claude offers for a big task that is several different jobs (3 to 5, L at most); nil for one
+    /// that is one job, however big.
+    static func splitOf(_ title: String) -> [SplitPart]? {
+        let t = title.lowercased()
+        if t.contains("about page") || t.contains("website") || t.contains("site") {
+            return [SplitPart(title: "Gather what to say", size: .m), SplitPart(title: "Write the first draft", size: .l),
+                    SplitPart(title: "Pick a photo", size: .s), SplitPart(title: "Read it aloud and trim", size: .s)]
+        }
+        if t.contains("move house") {
+            return [SplitPart(title: "Book the movers", size: .s), SplitPart(title: "Pack the books", size: .m),
+                    SplitPart(title: "Change the address", size: .s), SplitPart(title: "Pack the kitchen", size: .l)]
+        }
+        if t.contains("quarterly") || t.contains("refactor") {
+            return [SplitPart(title: "List what changed", size: .m), SplitPart(title: "Sketch the plan", size: .l),
+                    SplitPart(title: "Ask for feedback", size: .s)]
+        }
+        return nil
+    }
+
     private static func ideas(for goal: String) -> [(String, Int)] {
         let g = goal.lowercased()
         if g.contains("marathon") || g.contains("run") { return [("Easy 5 km before breakfast", 35), ("Stretch and foam roll", 20)] }
@@ -442,6 +467,17 @@ actor DemoBackend: Backend {
         add(0, "Review the design feedback", "", done: false)
         add(0, "Call Mom", "", done: false)
         add(0, "30-minute walk", "", done: false)
+        // A big task under way in parts, and one Claude offers to split.
+        add(0, "Launch the new website", "", done: false)
+        out[out.count - 1].parts = [
+            TaskPart(id: "p1a2b3c4", title: "Write the home page copy", size: .l, done: true),
+            TaskPart(id: "p2b3c4d5", title: "Pick the photos", size: .m),
+            TaskPart(id: "p3c4d5e6", title: "Set up the domain", size: .s),
+            TaskPart(id: "p4d5e6f7", title: "Test on a phone", size: .s),
+        ]
+        add(0, "Write the about page", "", done: false)
+        out[out.count - 1].sizeBy = .ai
+        out[out.count - 1].split = splitOf("Write the about page")
         add(1, "Dentist at 10:00", "Bring the insurance card", done: false)
         add(1, "Draft the newsletter", "", done: false)
         add(2, "Team retro", "", done: false)

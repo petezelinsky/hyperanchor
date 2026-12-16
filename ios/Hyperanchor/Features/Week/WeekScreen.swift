@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The week, from edge to edge of the work area (`WeekView` on the web): seven lanes side by side where they fit (iPad),
 /// a list of days elsewhere. Which week it is, and the way to others, is in the bar above; the order within a day is the
-/// person's own unless they sorted the tasks (Task order, in Day), and the week starts on the day they chose. On iPhone
+/// person's own, and the week starts on the day they chose. On iPhone
 /// new tasks are written in the bar at the bottom, as in Day, and go to the day picked (a day's + picks it).
 struct WeekScreen: View {
     let user: AppUser
@@ -26,10 +26,10 @@ struct WeekScreen: View {
         // changes.
         let _ = prefs.weekStart
         let start = router.selected.startOfWeek
-        let days = WeekDay.week(from: start, store: store, sort: prefs.sort, settling: state.settling)
+        let days = WeekDay.week(from: start, store: store, settling: state.settling)
         let work = WeekWork(store: store, router: router, state: state,
                             actions: PlannerActions(store: store, toaster: toaster, today: clock.today),
-                            prefs: prefs, week: start...start.adding(days: 6), reduceMotion: reduceMotion, focus: $focus,
+                            week: start...start.adding(days: 6), reduceMotion: reduceMotion, focus: $focus,
                             phone: narrow, bar: $bar)
         // Read here, so the week is drawn again when the bar takes or gives up the keyboard.
         let writing = bar == .newTitle

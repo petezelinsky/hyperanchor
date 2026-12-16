@@ -41,24 +41,14 @@ struct PlannerActions {
         announce(notice)
     }
 
-    /// A task dropped into a day sorted for show: what's on screen becomes that day's own order, with the task where it
-    /// was dropped, and the order is the person's again (`mine`). Within its own day that's what the toast says ("Switched
-    /// to My order"); from another day, "Moved to …" with Undo, as any move.
-    func dropIntoSorted(_ id: String, on day: DayKey, by sort: TaskSort, at index: Int, mine: () -> Void) {
-        let from = store.task(id)?.date
-        let notice = store.dropIntoSorted(id, on: day, by: sort, at: index, today: today)
-        mine()
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if from == day { toaster.show("Switched to My order") } else { announce(notice) }
-    }
-
     /// A new task at the top of its day, after the one written just before it (so a run lands in the order written),
     /// with the size it takes from the composer (the person's pick or Claude's guess).
     @discardableResult
     func create(_ title: String, on day: DayKey, after: String?, size: SizeChange? = nil) -> TaskItem? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
-        return store.createAtTop(title: String(t.prefix(TaskItem.titleMax)), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me)
+        return store.createAtTop(title: String(t.prefix(TaskItem.titleMax)), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me,
+                                 split: SizeGuesser.shared.takenSplit)
     }
 
     /// iPhone, from the bar at the bottom: a new task after the last of its day's open tasks, so a run of them lands
@@ -69,7 +59,7 @@ struct PlannerActions {
         guard !t.isEmpty else { return nil }
         let last = store.openInOrder(on: day).last
         return store.create(title: String(t.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil),
-                            size: size?.size, sizeBy: size?.by ?? .me)
+                            size: size?.size, sizeBy: size?.by ?? .me, split: SizeGuesser.shared.takenSplit)
     }
 
     /// A size picked from the tag or the menu, felt lightly. As on the web there's no toast: ⌘Z (or a shake) takes it
@@ -102,6 +92,8 @@ struct PlannerTaskMenu: View {
     let today: DayKey
     let toggle: () -> Void
     var edit: (() -> Void)?
+    /// "Split into parts" (or "Add a part"): the line for its next part opens inside the task. Nil: not offered.
+    var writePart: (() -> Void)?
     let setSize: (TaskSize) -> Void
     let move: (DayKey) -> Void
     /// The goals it can be a step towards, tying it to one (nil lets it go), and the way to one.
@@ -116,6 +108,10 @@ struct PlannerTaskMenu: View {
         Button(task.done ? "Mark as open" : "Mark as done", systemImage: task.done ? "square" : "checkmark.square", action: toggle)
         if let edit {
             Button("Edit", systemImage: "pencil", action: edit)
+        }
+        if let writePart, !task.done {
+            Button(task.parts == nil ? "Split into parts" : "Add a part", systemImage: "list.bullet.indent", action: writePart)
+                .disabled((task.parts?.count ?? 0) >= Parts.most)
         }
         SizeMenu(task: task, pick: setSize)
         Divider()
@@ -224,7 +220,7 @@ struct TaskDragPreview: View {
     var body: some View {
         let card = RoundedRectangle(cornerRadius: TaskCard.radius, style: .continuous)
         HStack(spacing: 12) {
-            CheckCircle(checked: task.done, size: 18)
+            CheckCircle(checked: task.done, size: 18, progress: Parts.progress(task))
             Text(task.title)
                 .font(.token(Tokens.Typography.body))
                 .foregroundStyle(task.done ? .ink3 : .ink)
