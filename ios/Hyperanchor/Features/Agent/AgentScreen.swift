@@ -162,7 +162,7 @@ struct AgentScreen: View {
                     .padding(.top, 4)
                     .padding(.bottom, 12)
             } else {
-                LazyVStack(spacing: 6) {
+                VStack(spacing: 6) {
                     ForEach(l.main) { task in
                         let item = items[task.id]
                         AgentRow(task: task, item: item, reading: task.id == l.reading || agent.giving.contains { $0.id == task.id },
@@ -170,7 +170,6 @@ struct AgentScreen: View {
                                  toggle: { toggle(task, item) }, tick: { tick(task) }, withAI: withAI) { words in
                             withAI { Task { await answer(task, words) } }
                         }
-                        .id(task.id)
                     }
                     ForEach(l.pending) { g in
                         PendingAgentRow(title: g.title)

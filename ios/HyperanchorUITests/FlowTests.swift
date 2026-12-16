@@ -485,4 +485,67 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(sizes.waitForNonExistence(timeout: 3))
         XCTAssertFalse(app.staticTexts["Allow AI features?"].exists)
     }
+
+    // MARK: Agent
+
+    /// A text on screen that starts with `start`.
+    private func text(startingWith start: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+    }
+
+    /// The Agent page from the side panel or the sidebar: the morning goes through the day; the question is answered and
+    /// becomes things to ask, one ticked off; a task given to the agent comes back as a draft; its settings open from the
+    /// bar.
+    func testAgentGoesThroughTheDay() {
+        app.launch()
+        page("agent").tap()
+        waitForTitle("Agent")
+        waitFor(text(startingWith: "Let the agent start your day"))
+        button("agent.go").tap()
+        waitFor(text(startingWith: "This morning the agent started 1 of your 3 tasks"), 15)
+        // The question waits open, with its field.
+        let answer = app.textFields["agent.answer"]
+        waitFor(answer)
+        answer.tap()
+        answer.typeText("The trip in May")
+        button("agent.answer.send").tap()
+        waitFor(app.buttons["Tick off: The trip in May?"], 10)
+        app.buttons["Tick off: The trip in May?"].tap()
+        XCTAssertTrue(app.buttons["Tick off: The trip in May?"].isSelected)
+        // A task given to the agent: added to the day, and its draft opens.
+        let give = app.textFields["agent.give"]
+        waitFor(give)
+        give.tap()
+        give.typeText("Email Priya about the launch\n")
+        waitFor(app.descendants(matching: .any)["agent.text"], 10)
+        waitFor(button("agent.copy"))
+        // Its settings, from the bar (iPhone: back at the top, where the bar's second row is).
+        if !pad { app.scrollViews["agent.page"].swipeDown(velocity: .fast) }
+        button("agent.settings").tap()
+        waitFor(app.switches["agent.settings.auto"])
+        XCTAssertEqual(app.switches["agent.settings.auto"].value as? String, "1")
+        button("agent.settings.close").tap()
+        XCTAssertTrue(app.switches["agent.settings.auto"].waitForNonExistence(timeout: 3))
+    }
+
+    /// The AI not allowed: the morning asks first, and Allow starts it.
+    func testAgentAsksBeforeTheAI() {
+        app.launchArguments += ["-aiConsent", "no", "-tab", "agent"]
+        app.launch()
+        waitForTitle("Agent")
+        button("agent.go").tap()
+        waitFor(app.staticTexts["Allow AI features?"])
+        button("ai.allow").tap()
+        waitFor(text(startingWith: "This morning the agent"), 15)
+    }
+
+    /// Too few of today's tokens for a morning: the button is off, and the page says when the agent is back.
+    func testAgentOutOfTokens() {
+        app.launchArguments += ["-tab", "agent", "-aiLeft", "500"]
+        app.launch()
+        waitForTitle("Agent")
+        waitFor(text(startingWith: "Not enough AI tokens left today."))
+        XCTAssertFalse(button("agent.go").isEnabled)
+        waitFor(app.staticTexts["agent.tokens"].exists ? app.staticTexts["agent.tokens"] : app.descendants(matching: .any)["agent.tokens"])
+    }
 }
