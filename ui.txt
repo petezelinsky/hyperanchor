@@ -1,0 +1,42 @@
+HyperanchorUITests testAddATaskAndComplete()
+    Failed to synthesize event: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextField, {{16.0, 782.0}, {316.0, 50.0}}, identifier: 'composer.title', label: 'New task title', placeholderValue: 'New task'
+Element debug description:
+Attributes: TextField, 0x10cb76990, {{16.0, 782.0}, {316.0, 50.0}}, identifier: 'composer.title', label: 'New task title', placeholderValue: 'New task'
+Element subtree:
+ →TextField, 0x10cb76990, {{16.0, 782.0}, {316.0, 50.0}}, identifier: 'composer.title', label: 'New task title', placeholderValue: 'New task'
+Path to element:
+ →Application, 0x10cb6d870, pid: 25598, label: 'Hyperanchor'
+  ↳Window (Main), 0x10cb6f310, {{0.0, 0.0}, {402.0, 874.0}}
+   ↳Other, 0x10cb6f6d0, {{0.0, 0.0}, {402.0, 874.0}}
+    ↳Other, 0x10cb6f7f0, {{0.0, 0.0}, {402.0, 874.0}}
+     ↳Other, 0x10cb6f430, {{0.0, 0.0}, {402.0, 874.0}}
+      ↳Other, 0x10cb6f550, {{0.0, 0.0}, {402.0, 874.0}}
+       ↳TextField, 0x10cb76990, {{16.0, 782.0}, {316.0, 50.0}}, identifier: 'composer.title', label: 'New task title', placeholderValue: 'New task'
+Query chain:
+ →Find: Target Application 'app.hyperanchor'
+  Output: {
+    Application, 0x10cd48570, pid: 25598, label: 'Hyperanchor'
+  }
+  ↪︎Find: Descendants matching type TextField
+    Output: {
+      TextField, 0x10cb61700, {{16.0, 782.0}, {316.0, 50.0}}, identifier: 'composer.title', label: 'New task title', placeholderValue: 'New task'
+    }
+    ↪︎Find: Elements matching predicate '"composer.title" IN identifiers'
+      Output: {
+        TextField, 0x10ce58840, {{16.0, 782.0}, {316.0, 50.0}}, identifier: 'composer.title', label: 'New task title', placeholderValue: 'New task'
+      }
+
+HyperanchorUITests testDeleteFromTheMenuAndUndo()
+    Failed to tap "Delete" Button: No matches found for first query match sequence: `Descendants matching type Button` -> `Elements matching predicate '"Delete" IN identifiers'`, given input App element pid: 28627
+Possibly caused by runtime issues:
+Automation type mismatch: computed Button from legacy attributes vs PopUpButton from modern attribute. Input attributes and values: {
+    "XC_kAXXCAttributeAutomationType" = 14;
+    "XC_kAXXCAttributeElementBaseType" = UIResponder;
+    "XC_kAXXCAttributeElementType" = "SwiftUI.AccessibilityNode";
+    "XC_kAXXCAttributeTraits" = 1108101562369;
+}
+See test report attachments for more detail.
+
+HyperanchorUITests testSearchWithNothingFound()
+    XCTAssertTrue failed - Missing "search.field" TextField
+

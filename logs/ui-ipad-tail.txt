@@ -1,0 +1,200 @@
+    t =    57.46s             Wait for app.hyperanchor to idle
+    t =    57.50s             Find the "speak.keep" Button
+    t =    58.14s             Check for interrupting elements affecting "speak.keep" Button
+    t =    61.64s                 Wait for com.apple.springboard to idle
+    t =    61.83s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    61.84s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    61.89s             Synthesize event
+    t =    62.87s             Wait for app.hyperanchor to idle
+    t =    63.50s         Waiting 5.0s for "speak.add" Button to exist
+    t =    64.56s             Checking `Expect predicate `existsNoRetry == 1` for object "speak.add" Button`
+    t =    64.56s                 Checking existence of `"speak.add" Button`
+    t =    65.80s         Tap "speak.cancel" Button
+    t =    65.81s             Wait for app.hyperanchor to idle
+    t =    65.82s             Find the "speak.cancel" Button
+    t =    65.88s             Check for interrupting elements affecting "speak.cancel" Button
+    t =    66.18s                 Wait for com.apple.springboard to idle
+    t =    66.31s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    66.31s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    66.33s             Synthesize event
+    t =    66.68s             Wait for app.hyperanchor to idle
+    t =    67.30s         Waiting 5.0s for "speak.leave" Button to exist
+    t =    68.31s             Checking `Expect predicate `existsNoRetry == 1` for object "speak.leave" Button`
+    t =    68.31s                 Checking existence of `"speak.leave" Button`
+    t =    69.46s         Tap "speak.leave" Button
+    t =    69.46s             Wait for app.hyperanchor to idle
+    t =    69.48s             Find the "speak.leave" Button
+    t =    69.66s             Check for interrupting elements affecting "speak.leave" Button
+    t =    70.04s                 Wait for com.apple.springboard to idle
+    t =    70.18s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    70.19s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    70.21s             Synthesize event
+    t =    70.64s             Wait for app.hyperanchor to idle
+    t =    71.40s         Waiting 3.0s for "speak.add" Button to not exist
+    t =    72.40s             Checking `Expect predicate `existsNoRetry == 0` for object "speak.add" Button`
+    t =    72.40s                 Checking existence of `"speak.add" Button`
+    t =    74.27s         Waiting 5.0s for Any (First Match) to exist
+    t =    75.29s             Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    75.29s                 Checking existence of `Any (First Match)`
+    t =    75.40s Tear Down
+Test Case '-[HyperanchorUITests.FlowTests testSpeakFindsTasksUnderTheSky]' passed (78.072 seconds).
+Test Case '-[HyperanchorUITests.FlowTests testSpeakOpensAndCancels]' started.
+    t =     0.00s Start Test at 2026-12-16 13:32:43.579
+    t =     0.03s Set Up
+    t =     0.04s         Open app.hyperanchor
+    t =     0.04s             Launch app.hyperanchor
+    t =     0.04s                 Terminate app.hyperanchor:73987
+    t =     4.94s                 Setting up automation session
+    t =    10.20s                 Wait for app.hyperanchor to idle
+    t =    17.28s         Waiting 5.0s for Any (First Match) to exist
+    t =    18.32s             Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    18.32s                 Checking existence of `Any (First Match)`
+    t =    18.40s         Waiting 5.0s for "speak" Button to exist
+    t =    19.42s             Checking `Expect predicate `existsNoRetry == 1` for object "speak" Button`
+    t =    19.42s                 Checking existence of `"speak" Button`
+    t =    20.14s         Tap "speak" Button
+    t =    20.14s             Wait for app.hyperanchor to idle
+    t =    20.15s             Find the "speak" Button
+    t =    20.68s             Check for interrupting elements affecting "speak" Button
+    t =    20.99s                 Wait for com.apple.springboard to idle
+    t =    21.11s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    21.12s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    21.14s             Synthesize event
+    t =    21.58s             Wait for app.hyperanchor to idle
+    t =    23.88s         Waiting 5.0s for "speak.done" Button to exist
+    t =    24.92s             Checking `Expect predicate `existsNoRetry == 1` for object "speak.done" Button`
+    t =    24.92s                 Checking existence of `"speak.done" Button`
+    t =    25.41s         Waiting 5.0s for "speak.sky" Any to exist
+    t =    26.45s             Checking `Expect predicate `existsNoRetry == 1` for object "speak.sky" Any`
+    t =    26.45s                 Checking existence of `"speak.sky" Any`
+    t =    28.09s         Tap "speak.cancel" Button
+    t =    28.09s             Wait for app.hyperanchor to idle
+    t =    28.44s             Find the "speak.cancel" Button
+    t =    28.75s             Check for interrupting elements affecting "speak.cancel" Button
+    t =    29.39s                 Wait for com.apple.springboard to idle
+    t =    29.53s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    29.55s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    29.74s             Synthesize event
+    t =    30.43s             Wait for app.hyperanchor to idle
+    t =    32.03s         Waiting 3.0s for "speak.done" Button to not exist
+    t =    33.04s             Checking `Expect predicate `existsNoRetry == 0` for object "speak.done" Button`
+    t =    33.04s                 Checking existence of `"speak.done" Button`
+    t =    34.26s         Waiting 5.0s for Any (First Match) to exist
+    t =    35.29s             Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    35.29s                 Checking existence of `Any (First Match)`
+    t =    35.37s Tear Down
+Test Case '-[HyperanchorUITests.FlowTests testSpeakOpensAndCancels]' passed (36.557 seconds).
+Test Case '-[HyperanchorUITests.FlowTests testViewsArrowsAndTheWayBack]' started.
+    t =     0.00s Start Test at 2026-12-16 13:33:20.137
+    t =     0.03s Set Up
+    t =     0.04s         Open app.hyperanchor
+    t =     0.04s             Launch app.hyperanchor
+    t =     0.04s                 Terminate app.hyperanchor:75760
+    t =     4.04s                 Setting up automation session
+    t =     8.74s                 Wait for app.hyperanchor to idle
+    t =    16.91s         Waiting 5.0s for Any (First Match) to exist
+    t =    17.93s             Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    17.93s                 Checking existence of `Any (First Match)`
+    t =    18.06s         Tap "Week" Button
+    t =    18.06s             Wait for app.hyperanchor to idle
+    t =    18.07s             Find the "Week" Button
+    t =    18.18s             Check for interrupting elements affecting "Week" Button
+    t =    18.63s                 Wait for com.apple.springboard to idle
+    t =    18.75s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    18.75s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    19.14s             Synthesize event
+    t =    19.67s             Wait for app.hyperanchor to idle
+    t =    21.42s         Waiting 5.0s for Any (First Match) to exist
+    t =    22.47s             Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    22.47s                 Checking existence of `Any (First Match)`
+    t =    22.84s         Tap "Next week" Button
+    t =    22.84s             Wait for app.hyperanchor to idle
+    t =    22.85s             Find the "Next week" Button
+    t =    22.96s             Check for interrupting elements affecting "chevron.right" Button
+    t =    23.40s                 Wait for com.apple.springboard to idle
+    t =    23.63s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    23.64s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    23.66s             Synthesize event
+    t =    24.02s             Wait for app.hyperanchor to idle
+    t =    24.43s         Waiting 5.0s for Any (First Match) to exist
+    t =    25.46s             Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    25.46s                 Checking existence of `Any (First Match)`
+    t =    25.52s         Tap "bar.back" Button
+    t =    25.52s             Wait for app.hyperanchor to idle
+    t =    25.53s             Find the "bar.back" Button
+    t =    25.64s             Check for interrupting elements affecting "bar.back" Button
+    t =    25.82s                 Wait for com.apple.springboard to idle
+    t =    25.94s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    25.94s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    25.96s             Synthesize event
+    t =    26.29s             Wait for app.hyperanchor to idle
+    t =    27.19s         Waiting 5.0s for Any (First Match) to exist
+    t =    28.19s             Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    28.20s                 Checking existence of `Any (First Match)`
+    t =    28.26s         Tap "Month" Button
+    t =    28.26s             Wait for app.hyperanchor to idle
+    t =    28.27s             Find the "Month" Button
+    t =    28.39s             Check for interrupting elements affecting "Month" Button
+    t =    28.61s                 Wait for com.apple.springboard to idle
+    t =    28.73s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    28.73s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    28.79s             Synthesize event
+    t =    29.14s             Wait for app.hyperanchor to idle
+    t =    29.63s         Waiting 5.0s for Any (First Match) to exist
+    t =    30.70s             Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    30.70s                 Checking existence of `Any (First Match)`
+    t =    31.13s         Tap "Day" Button
+    t =    31.13s             Wait for app.hyperanchor to idle
+    t =    31.16s             Find the "Day" Button
+    t =    31.47s             Check for interrupting elements affecting "Day" Button
+    t =    31.85s                 Wait for com.apple.springboard to idle
+    t =    31.97s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    31.98s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    32.03s             Synthesize event
+    t =    32.36s             Wait for app.hyperanchor to idle
+    t =    33.29s         Waiting 5.0s for Any (First Match) to exist
+    t =    34.33s             Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    34.33s                 Checking existence of `Any (First Match)`
+    t =    34.40s         Tap "Next day" Button
+    t =    34.40s             Wait for app.hyperanchor to idle
+    t =    34.41s             Find the "Next day" Button
+    t =    34.48s             Check for interrupting elements affecting "chevron.right" Button
+    t =    34.82s                 Wait for com.apple.springboard to idle
+    t =    34.93s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    34.93s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    34.95s             Synthesize event
+    t =    35.31s             Wait for app.hyperanchor to idle
+    t =    36.18s         Waiting 5.0s for Any (First Match) to exist
+    t =    37.19s             Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    37.20s                 Checking existence of `Any (First Match)`
+    t =    37.25s         Tap "bar.back" Button
+    t =    37.25s             Wait for app.hyperanchor to idle
+    t =    37.26s             Find the "bar.back" Button
+    t =    37.36s             Check for interrupting elements affecting "bar.back" Button
+    t =    37.53s                 Wait for com.apple.springboard to idle
+    t =    37.68s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    37.68s Ignoring failure to get hierarchy for remote element in process 61038 (Error getting main window kAXErrorServerNotFound)
+    t =    37.70s             Synthesize event
+    t =    38.05s             Wait for app.hyperanchor to idle
+    t =    38.96s         Waiting 5.0s for Any (First Match) to exist
+    t =    39.96s             Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    39.96s                 Checking existence of `Any (First Match)`
+    t =    40.16s         Checking existence of `"bar.back" Button`
+    t =    41.32s Tear Down
+Test Case '-[HyperanchorUITests.FlowTests testViewsArrowsAndTheWayBack]' passed (42.716 seconds).
+Test Suite 'FlowTests' failed at 2026-12-16 13:34:02.853.
+	 Executed 14 tests, with 3 failures (0 unexpected) in 1008.035 (1008.062) seconds
+Test Suite 'HyperanchorUITests.xctest' failed at 2026-12-16 13:34:02.855.
+	 Executed 14 tests, with 3 failures (0 unexpected) in 1008.035 (1008.064) seconds
+Test Suite 'Selected tests' failed at 2026-12-16 13:34:02.856.
+	 Executed 14 tests, with 3 failures (0 unexpected) in 1008.035 (1008.067) seconds
+2026-12-16 13:34:05.469 xcodebuild[47473:134020] [MT] IDETestOperationsObserverDebug: 1228.341 elapsed -- Testing started completed.
+2026-12-16 13:34:05.469 xcodebuild[47473:134020] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-16 13:34:05.469 xcodebuild[47473:134020] [MT] IDETestOperationsObserverDebug: 1228.341 sec, +1228.341 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/_temp/ios-work/ui-ipad.xcresult
+
+** TEST EXECUTE FAILED **
+
+Testing started

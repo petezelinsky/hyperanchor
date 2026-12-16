@@ -1,0 +1,9 @@
+HyperanchorUITests testDeleteFromTheMenuAndUndo()
+    Failed to get background assertion for target app with pid 56558: Timed out while acquiring background assertion.
+
+HyperanchorUITests testSearchOpensTheFoundTasksDay()
+    XCTAssertTrue failed - Missing "search.field" TextField
+
+HyperanchorUITests testSearchWithNothingFound()
+    XCTAssertTrue failed - Missing "search.field" TextField
+
