@@ -77,12 +77,12 @@ enum AnalyticsWords {
     /// "Done per day", "Done per month".
     static func chartTitle(_ period: Stats.Period) -> String { period == .year ? "Done per month" : "Done per day" }
 
-    /// The legend over the chart: Done, then Open, Planned and Average where the chart shows them.
+    /// The legend over the chart: Done, then Open and Planned where the chart shows them (the average's dashed line
+    /// says its own name at its end: "avg 6.5").
     static func legend(_ page: Stats.Page) -> [String] {
         ["Done"]
             + (page.units.contains { $0.tally.open > 0 } ? ["Open"] : [])
             + (page.units.contains { $0.tally.planned > 0 } ? ["Planned"] : [])
-            + (page.avg > 0 ? ["Average"] : [])
     }
 
     /// "avg 5.7", "avg 12".
@@ -128,7 +128,7 @@ enum AnalyticsWords {
             lines.append("Before you started")
         } else {
             if u.now && period != .year {
-                lines.append("\(t.done) of \(t.done + t.open) done")
+                lines.append("\(Stats.num(t.done)) of \(Stats.num(t.done + t.open)) done")
             } else if t.done > 0 {
                 let open = t.open > 0 ? "\(Stats.num(t.open)) \(u.past ? "left open" : "open")" : ""
                 lines.append(["\(Stats.num(t.done)) done", open].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -167,22 +167,19 @@ enum AnalyticsWords {
 
     // MARK: Effort
 
-    /// The line under "Effort": how many of the done tasks have a size, and who sized them.
+    /// The line under "Effort", short enough for one line: how many of the done tasks have a size, and who sized them.
     static func effortNote(_ t: Stats.Tally, current: Bool) -> String {
         let n = Stats.num(t.done)
         if t.done == 0 { return current ? "Nothing done yet" : "Nothing done then" }
         if t.sized == 0 { return t.done == 1 ? "The task done has no size yet" : "None of the \(n) tasks done has a size yet" }
         if t.sized < t.done {
             let s = Stats.num(t.sized)
-            return t.sized == 1 ? "What the \(s) sized task took, of \(n) done" : "What the \(s) sized tasks took, of \(n) done"
+            return t.sized == 1 ? "\(s) of \(n) tasks done has a size" : "\(s) of \(n) tasks done have a size"
         }
-        if t.byAi == t.sized {
-            return t.done == 1 ? "What the task done took, as Claude rated it" : "What the \(n) tasks done took, as Claude rated them"
-        }
-        if t.byAi == 0 {
-            return t.done == 1 ? "What the task done took, as you sized it" : "What the \(n) tasks done took, as you sized them"
-        }
-        return t.done == 1 ? "What the \(n) task done took, as you and Claude sized it" : "What the \(n) tasks done took, as you and Claude sized them"
+        let tasks = t.done == 1 ? "\(n) task done" : "\(n) tasks done"
+        if t.byAi == t.sized { return "\(tasks), sized by Claude" }
+        if t.byAi == 0 { return "\(tasks), sized by you" }
+        return "\(tasks), sized by you and Claude"
     }
 
     /// A size's column: "A minute · under 5 min · 3 tasks" when pointed at, and for VoiceOver
@@ -203,25 +200,41 @@ enum AnalyticsWords {
         "\(current ? "this" : "that") \(period.rawValue)"
     }
 
-    /// The line under "AI summary": Claude reading, when the summary was written and what it cost, how close the next
-    /// one is, or what it will be.
-    static func summaryLine(_ period: Stats.Period, current: Bool, state: SummaryState?, writing: Bool, remaining: Int,
-                            hidden: Bool, today: DayKey) -> String {
-        if writing { return "Claude is reading your \(period.rawValue)…" }
-        if let saved = state?.current {
-            let tokens = "\(Stats.num(saved.tokens)) \(saved.tokens == 1 ? "token" : "tokens")"
-            return (["Written \(writtenAt(saved.createdAt, today: today))", tokens] + (hidden ? ["hidden"] : [])).joined(separator: " · ")
-        }
-        let when = when(period, current: current)
-        if let state, remaining > 0 {
-            if state.since != nil {
-                return "The next summary unlocks after \(remaining) more \(remaining == 1 ? "task" : "tasks") done \(when)."
-            }
-            let unlock = SummaryInput.Period(rawValue: period.rawValue)?.unlock ?? 0
-            return "Unlocks once \(unlock) \(unlock == 1 ? "task is" : "tasks are") done \(when): \(remaining) to go."
-        }
-        return current ? "How this \(period.rawValue) is going, in a few lines, written by Claude."
+    /// While Claude reads: "Claude is reading your week…".
+    static func summaryReading(_ period: Stats.Period) -> String { "Claude is reading your \(period.rawValue)…" }
+
+    /// Before a summary is written, what it will be: "How this week is going, in a few lines, written by Claude."
+    static func summaryLead(_ period: Stats.Period, current: Bool) -> String {
+        current ? "How this \(period.rawValue) is going, in a few lines, written by Claude."
             : "How that \(period.rawValue) went, in a few lines, written by Claude."
+    }
+
+    /// How far the period has come towards its (next) summary, under the meter: "Unlocks once 8 tasks are done this
+    /// week: 3 to go.", "The next summary unlocks after 1 more task done that week."
+    static func summaryUnlock(_ period: Stats.Period, current: Bool, since: Int?, remaining: Int) -> String {
+        let when = when(period, current: current)
+        if since != nil {
+            return "The next summary unlocks after \(Stats.num(remaining)) more \(remaining == 1 ? "task" : "tasks") done \(when)."
+        }
+        let unlock = SummaryInput.Period(rawValue: period.rawValue)?.unlock ?? 0
+        return "Unlocks once \(Stats.num(unlock)) \(unlock == 1 ? "task is" : "tasks are") done \(when): \(Stats.num(remaining)) to go."
+    }
+
+    /// Under a summary: "Written today at 9:05 PM · 2,800 tokens".
+    static func summaryMeta(_ saved: SavedSummary, today: DayKey) -> String {
+        "Written \(writtenAt(saved.createdAt, today: today)) · \(Stats.num(saved.tokens)) \(saved.tokens == 1 ? "token" : "tokens")"
+    }
+
+    /// The period the summary is about: its name, and its dates when the name isn't them ("This week · Dec 7 – 13").
+    static func summaryAbout(name: String, label: String) -> String { name == label ? name : "\(name) · \(label)" }
+
+    /// The button in the bar, for VoiceOver: whether the period on screen has a summary, or one being written.
+    static func summaryToggle(_ mark: SummaryMark) -> String {
+        switch mark {
+        case .written: "AI summary: one is written for this period"
+        case .writing: "AI summary: Claude is writing it"
+        case .none: "AI summary"
+        }
     }
 
     /// Why the button is off, said on a tap (and to the pointer): nil when it isn't. `left` is today's tokens left
@@ -229,7 +242,7 @@ enum AnalyticsWords {
     static func summaryWhy(_ period: Stats.Period, current: Bool, state: SummaryState?, remaining: Int, left: Int?) -> String? {
         guard let state else { return nil }
         let when = when(period, current: current)
-        let n = "\(remaining) more \(remaining == 1 ? "task" : "tasks")"
+        let n = "\(Stats.num(remaining)) more \(remaining == 1 ? "task" : "tasks")"
         if remaining > 0 {
             return state.current != nil || state.since != nil
                 ? "Write again after \(n) done \(when)"

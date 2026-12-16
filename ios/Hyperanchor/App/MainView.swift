@@ -64,6 +64,8 @@ struct MainView: View {
             }
             // iPhone's Day keeps New task and Speak in a bar at the bottom: toasts float above it.
             .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0)
+            // iPad, on Analytics: the AI summary's sidebar on the right of the work area (and the lens over both).
+            .summaryDock(active: wide && router.tab == .analytics && AIOffer.shared.summary != false)
         }
         .background(.surface)
         // Narrower than 1024 points, the sidebar keeps its own answer (and starts hidden).

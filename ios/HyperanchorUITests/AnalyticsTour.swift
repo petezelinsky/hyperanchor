@@ -1,7 +1,7 @@
 import XCTest
 
 /// Not a check of behavior: walks through Analytics — the week, the month and the year; pointing at a bar and at a day
-/// of Rhythm; the summary waiting, written, hidden, and its history; a year before the first day; large text — and
+/// of Rhythm; the summary (a sheet on iPhone, the sidebar on iPad) waiting, written, pulled up, and its history; a year before the first day; large text — and
 /// attaches a screenshot of each, for design review. Skipped unless asked for:
 ///   TEST_RUNNER_ANALYTICS_TOUR=1 xcodebuild test … -only-testing:HyperanchorUITests/AnalyticsTour -resultBundlePath Tour.xcresult
 ///   xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screenshots
@@ -54,7 +54,21 @@ final class AnalyticsTour: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-uitest", "-today", today, "-tab", "analytics", "-appearance", appearance] + extra
         app.launch()
-        _ = app.staticTexts["AI summary"].waitForExistence(timeout: 8)
+        _ = app.buttons["Previous week"].firstMatch.waitForExistence(timeout: 8)
+        sleep(1)
+    }
+
+    /// Opens the summary from the bar's button, unless it is open already (the iPad keeps its sidebar open).
+    private func openSummary() {
+        guard !app.descendants(matching: .any)["summary.panel"].exists else { return }
+        tap(app.buttons["summary.toggle"].firstMatch)
+        sleep(1)
+    }
+
+    /// iPhone: closes the summary's sheet (the iPad's sidebar stays).
+    private func closeSummary() {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        tap(app.buttons["Close"].firstMatch)
         sleep(1)
     }
 
@@ -74,8 +88,9 @@ final class AnalyticsTour: XCTestCase {
         element.press(forDuration: 0.1)
     }
 
-    /// Summarize, and wait for the summary to come into focus.
+    /// Opens the summary, presses Summarize, and waits for the summary to come into focus.
     private func summarize() {
+        openSummary()
         let button = app.buttons["Summarize"].firstMatch
         guard button.waitForExistence(timeout: 4) else { return }
         button.press(forDuration: 0.1)
@@ -101,22 +116,28 @@ final class AnalyticsTour: XCTestCase {
         // The summary waits for more done: a tap on its button says why.
         app.swipeDown()
         app.swipeDown()
+        openSummary()
         tap(app.buttons["Summarize"].firstMatch)
         sleep(1)
         snap("\(appearance) 05 summary waits")
+        closeSummary()
 
-        // Last week: written, then folded away and back.
+        // Last week: written, its sheet pulled up to the whole screen (iPhone), and the bar's button filled.
         launch(appearance)
         tap(app.buttons["Previous week"].firstMatch)
         sleep(2)
         snap("\(appearance) 06 last week")
         summarize()
         snap("\(appearance) 07 last week, written")
-        tap(app.buttons["Hide"].firstMatch)
-        sleep(1)
-        snap("\(appearance) 08 last week, summary hidden")
-        tap(app.buttons["Show"].firstMatch)
-        sleep(1)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            // By its head (the words scroll under it): up to the whole screen.
+            let head = app.staticTexts["AI summary"].firstMatch
+            head.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)))
+            sleep(1)
+            snap("\(appearance) 08 last week, summary pulled up")
+        }
+        closeSummary()
         // Hold a bar and slide along to another (the chart in sight first).
         let monday = element("Monday, Nov 30")
         if monday.frame.maxY > app.frame.maxY - 120 {
@@ -144,6 +165,7 @@ final class AnalyticsTour: XCTestCase {
         snap("\(appearance) 13 history, delete asks")
         tap(app.buttons["Close"].firstMatch)
         sleep(1)
+        closeSummary()
 
         // The month and the year.
         launch(appearance)
