@@ -519,6 +519,8 @@ final class FlowTests: XCTestCase {
         give.typeText("Email Priya about the launch\n")
         waitFor(app.descendants(matching: .any)["agent.text"], 10)
         waitFor(button("agent.copy"))
+        // Every letter of it, the last one too.
+        XCTAssertTrue(button("Mark “Email Priya about the launch” as done").exists)
         // Its settings, from the bar (iPhone: back at the top, where the bar's second row is).
         if !pad { app.scrollViews["agent.page"].swipeDown(velocity: .fast) }
         button("agent.settings").tap()

@@ -284,6 +284,8 @@ private struct AgentMade: View {
     private var question: some View {
         let words = AgentRules.oneLine(answer).trimmingCharacters(in: .whitespaces)
         let send = {
+            // The words as they are now (the last letter typed may not be drawn yet).
+            let words = AgentRules.oneLine(answer).trimmingCharacters(in: .whitespaces)
             guard !words.isEmpty, !off, !(short && words == item.answer) else { return }
             onAnswer(words)
         }
@@ -534,7 +536,11 @@ private struct AgentMade: View {
     /// A change asked for in a few words, in place of the actions (Return sends it).
     private var changeLine: some View {
         let words = AgentRules.oneLine(ask).trimmingCharacters(in: .whitespaces)
-        let send = { guard !words.isEmpty, !off else { return }; sendChange(words) }
+        let send = {
+            let words = AgentRules.oneLine(ask).trimmingCharacters(in: .whitespaces)
+            guard !words.isEmpty, !off else { return }
+            sendChange(words)
+        }
         return HStack(spacing: 4) {
             AgentField(placeholder: AgentWords.changePlaceholder(item.kind), text: $ask, max: AgentRules.wordsMax, off: off, focus: $focus, id: .change) { send() }
                 .accessibilityLabel("What should the agent change?")

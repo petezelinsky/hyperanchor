@@ -466,7 +466,6 @@ private struct GiveLine: View {
     @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
-        let title = AgentRules.oneLine(value).trimmingCharacters(in: .whitespaces)
         HStack(spacing: 0) {
             Image(systemName: "plus")
                 .font(.system(size: 10, weight: .semibold))
@@ -482,6 +481,8 @@ private struct GiveLine: View {
                 .focused($focused)
                 .submitLabel(.send)
                 .onSubmit {
+                    // The words as they are now (the last letter typed may not be drawn yet).
+                    let title = AgentRules.oneLine(value).trimmingCharacters(in: .whitespaces)
                     guard !title.isEmpty else { return }
                     value = ""
                     focused = true
