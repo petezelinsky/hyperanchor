@@ -41,6 +41,9 @@ note() { echo "$*" >> "$SUMMARY"; }
 XCODE="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)"
 [ -n "$XCODE" ] && sudo xcode-select -s "$XCODE"
 ls -d /Applications/Xcode*.app > "$OUT/logs/xcodes.txt" 2>&1
+# Xcode 26 ships the Metal compiler as a download of its own, and the app has shaders (.metal).
+xcodebuild -downloadComponent MetalToolchain > "$OUT/logs/metal-toolchain.txt" 2>&1 ||
+  echo "(the Metal toolchain download failed: see logs/metal-toolchain.txt)" >> "$OUT/logs/xcodes.txt"
 
 # --- Simulators: the first of each list that the machine has, on the newest iOS ----------------------------------------
 xcrun simctl list devices available > "$OUT/logs/simulators.txt" 2>&1
