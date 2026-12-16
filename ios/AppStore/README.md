@@ -1,8 +1,11 @@
 # Hyperanchor в App Store
 
 Всё, что нужно для первой версии: тексты карточки (их вставляют в App Store Connect как есть), ответы на анкеты,
-скриншоты и порядок шагов. Скриншоты в `Screenshots/` сняты тестом `ScreenshotTour` на симуляторах нужных размеров
-(iPhone 6.9″ — 1320×2868, iPad 13″ — 2064×2752, время 9:41); переснять — см. `ios/README.md`.
+скриншоты и порядок шагов. Скриншоты в `Screenshots/` — приложение на образцовых данных (`-uitest`) на симуляторах
+нужных размеров (iPhone 17 Pro Max 6.9″ — 1320×2868, iPad Pro 13″ — 2064×2752, время 9:41): Today, Goals, Roadmap,
+Agent, Week, Analytics и Today в тёмной теме. Переснять: запустить приложение с `-uitest -aiConsent yes -appearance
+light -tab <страница>` и `xcrun simctl io <udid> screenshot`, строка состояния — `xcrun simctl status_bar … override
+--time 9:41`.
 
 ## Карточка (App Store Connect → App Information / Version)
 
@@ -140,7 +143,12 @@ Settings → AI features. Тот же вопрос теми же словами 
    затем Redeploy. Экран OAuth consent должен быть «In production».
 4. **Почта поддержки**: убедиться, что `support@hyperanchor.app` и `privacy@hyperanchor.app` принимают письма.
 5. **App Store Connect** → Apps → «+» → New App: iOS, имя и SKU из таблицы, Bundle ID `app.hyperanchor`.
-6. **Сборка**: в Xcode схема Hyperanchor, устройство «Any iOS Device (arm64)» → Product → Archive →
+6. **Сборка**. Перед первой: Xcode → Settings → Components → **Metal Toolchain** → Get (без него не соберётся
+   шейдер кольца у Summarize, и архив упадёт). Сайт и сервер с этой веткой должны быть уже выкачены на hyperanchor.app
+   (согласие на AI для Agent на сайте, тексты согласия, Privacy Policy). Если вход через Google к этому времени не
+   настроен (шаг 3), кнопки Google в приложении не будет — тогда в описании заменить последнюю строку на «Sign in with
+   Apple.».
+   В Xcode схема Hyperanchor, устройство «Any iOS Device (arm64)» → Product → Archive →
    Distribute App → App Store Connect → Upload. Номер сборки (`CURRENT_PROJECT_VERSION`) для каждой следующей
    загрузки увеличивать на 1.
 7. **TestFlight**: сборка появится через 10–30 минут; поставить себе через приложение TestFlight и пройти вход,
