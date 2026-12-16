@@ -123,11 +123,11 @@ struct FocusView: View {
     @ViewBuilder
     private func content(queue: [TaskItem], done: Int, total: Int) -> some View {
         if let top = queue.first {
-            let putOff: ((TaskItem) -> Void)? = queue.count > 1 ? { putOff($0) } : nil
+            let later: ((TaskItem) -> Void)? = queue.count > 1 ? { self.putOff($0) } : nil
             VStack(spacing: 48) {
                 FocusDeck(cards: Array(queue.prefix(3)), finishing: finishing, sinking: sinking,
                           position: "Task \(min(done + 1, total)) of \(total)", spoken: $spoken,
-                          tick: { finish($0) }, later: putOff, placed: { topFrame = $0 })
+                          tick: { finish($0) }, later: later, placed: { topFrame = $0 })
                 // The two ways on, quiet, under the deck (the box on the card finishes the task too).
                 FocusActions(canPutOff: queue.count > 1, done: { finish(top) }, later: { self.putOff(top) })
             }
