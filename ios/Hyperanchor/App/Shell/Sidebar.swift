@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// iPad: the sidebar on the left for the whole height (`Sidebar` in Sidebar.tsx). It can be hidden, with its button or
-/// `[`, and stays as it was left. The name on top; the pages (Home: the day, the week, the month; Progress; Goals and
-/// Agent, coming); saving's status; and the account at the foot, which opens the account panel.
+/// `[`, and stays as it was left. The name on top; the pages (Tasks: the day, the week, the month; Goals; the Roadmap;
+/// Analytics); saving's status; and the account at the foot, which opens the account menu.
 struct Sidebar: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -27,6 +27,8 @@ struct Sidebar: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 12)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Pages")
 
             Spacer(minLength: 0)
             SyncStatus()
@@ -47,7 +49,7 @@ struct Sidebar: View {
     }
 }
 
-/// A page in the sidebar: its icon and name, Soon when it isn't open yet, raised when it's the one on screen.
+/// A page in the sidebar (`SideRow` in Sidebar.tsx): its sign and its name, raised when it's the one on screen.
 struct PageRow: View {
     let page: Router.Page
     let current: Bool
@@ -56,15 +58,12 @@ struct PageRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: Icon.symbol(for: page))
-                    .font(.system(size: 14, weight: .regular))
+                PageIcon(page: page)
                     .foregroundStyle(current ? .ink : .ink2)
-                    .frame(width: 16)
                 Text(page.label)
                     .font(.token(Tokens.Typography.footnote, weight: current ? .semibold : .medium))
                     .foregroundStyle(.ink)
                 Spacer(minLength: 4)
-                if page.soon { SoonTag() }
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 36)
@@ -78,14 +77,14 @@ struct PageRow: View {
             .contentShape(TallerShape(by: 4))
         }
         .buttonStyle(RowPressStyle(radius: Tokens.Radius.sm, pressed: .line))
-        .accessibilityLabel(page.soon ? "\(page.label), soon" : page.label)
+        .accessibilityLabel(page.label)
         .accessibilityAddTraits(current ? .isSelected : [])
         .accessibilityIdentifier("page.\(page.rawValue)")
     }
 }
 
 /// The account at the sidebar's foot: avatar, name and email, and three dots, one above the other. Raised while its
-/// panel is open.
+/// menu is open, which starts at the dots.
 private struct AccountRow: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -124,7 +123,8 @@ private struct AccountRow: View {
         .buttonStyle(RowPressStyle(radius: 10, pressed: .line))
         .accessibilityLabel("\(user.name): account")
         .accessibilityIdentifier("account")
-        .popover(isPresented: $router.showAccount, arrowEdge: .bottom) {
+        // From the dots, as on the web: the menu opens beside the row's end, not over the name.
+        .popover(isPresented: $router.showAccount, attachmentAnchor: .point(.trailing), arrowEdge: .leading) {
             AccountPanel(user: user, phone: false)
         }
     }
@@ -142,64 +142,60 @@ struct RowPressStyle: ButtonStyle {
     }
 }
 
-/// The account panel (`AccountPanel` in Sidebar.tsx): who is signed in; how many of today's AI tokens are left (only where
-/// the server offers the AI); Settings and the keyboard shortcuts; signing out as the last line. iPhone, which has no
-/// sidebar, finds the pages here too, the one on screen marked with a dot.
+/// The account menu (`AccountPanel` in Sidebar.tsx), words only: Usage (how many of today's AI tokens are left; only where
+/// the server offers the AI), Settings, and signing out as the last line. iPhone, which has no sidebar, finds who is
+/// signed in on top, then the pages, the one on screen marked with a dot, and Search.
 struct AccountPanel: View {
     let user: AppUser
     let phone: Bool
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
     @Environment(AppModel.self) private var model
-    /// What a line asked for, done once the panel has gone (a window can't open while it is still leaving).
+    /// What a line asked for, done once the menu has gone (a window can't open while it is still leaving).
     @State private var then: (() -> Void)?
     private let offer = AIOffer.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Avatar(user: user, size: 36)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(user.name).font(.token(Tokens.Typography.footnote, weight: .semibold)).foregroundStyle(.ink)
-                    Text(user.email).font(.token(Tokens.Typography.caption)).foregroundStyle(.ink3).truncationMode(.middle)
-                }
-                .lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
-            .padding(.bottom, 10)
-            .accessibilityElement(children: .combine)
-
-            if offer.voice != false {
-                rule
-                TokensLeft(usage: offer.usage)
-            }
-
-            rule
             if phone {
+                HStack(spacing: 12) {
+                    Avatar(user: user, size: 36)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(user.name).font(.token(Tokens.Typography.callout, weight: .semibold)).foregroundStyle(.ink)
+                        Text(user.email).font(.token(Tokens.Typography.footnote)).foregroundStyle(.ink3).truncationMode(.middle)
+                    }
+                    .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+                .accessibilityElement(children: .combine)
+                rule
                 ForEach(Router.Page.allCases) { page in
-                    PanelRow(title: page.label, symbol: Icon.symbol(for: page), soon: page.soon, current: router.page == page) {
+                    MenuRow(title: page.label, current: router.page == page) {
                         router.showAccount = false
                         router.go(to: page, today: clock.today)
                     }
                     .accessibilityIdentifier("page.\(page.rawValue)")
                 }
-                // A phone has no keyboard for ⌘K or /: Search sits here, beside Settings.
-                PanelRow(title: "Search", symbol: Icon.search) { go { router.showSearch = true } }
+                // A phone has no keyboard for ⌘K or /: Search sits here, after the pages.
+                MenuRow(title: "Search") { go { router.showSearch = true } }
                     .accessibilityIdentifier("account.search")
+                rule
             }
-            PanelRow(title: "Settings", symbol: Icon.settings) { go { router.openSettings() } }
+            if offer.voice != false {
+                // What the AI has used, in a window of its own; the line itself says how much of today is left.
+                MenuRow(title: "Usage", note: offer.usage.map { "\(UsageChart.count($0.today.left)) left today" }) { go { router.showUsage = true } }
+                    .accessibilityIdentifier("account.usage")
+            }
+            MenuRow(title: "Settings") { go { router.openSettings() } }
                 .accessibilityIdentifier("settings")
-            if !phone {
-                PanelRow(title: "Keyboard shortcuts", symbol: Icon.keyboard) { go { router.openSettings(.shortcuts) } }
-                    .accessibilityIdentifier("account.shortcuts")
-            }
             rule
-            PanelRow(title: "Sign out", symbol: Icon.signOut) { go { model.signOut() } }
+            MenuRow(title: "Sign out") { go { model.signOut() } }
                 .accessibilityIdentifier("account.signOut")
         }
         .padding(6)
-        .frame(width: 300)
+        .frame(width: phone ? 270 : 240)
         .presentationBackground(.elevated)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .task { await offer.refresh(model.session.backend) }
@@ -219,65 +215,30 @@ struct AccountPanel: View {
     }
 }
 
-/// "Tokens left today" with today's allowance as a thin bar.
-private struct TokensLeft: View {
-    /// nil while it loads.
-    let usage: Usage?
-
-    var body: some View {
-        let fraction = usage.map { $0.today.limit > 0 ? max(0, min(1, Double($0.today.left) / Double($0.today.limit))) : 0 } ?? 0
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("Tokens left today")
-                Spacer(minLength: 0)
-                Text(usage.map { Self.count($0.today.left) } ?? "–").monospacedDigit()
-            }
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(.ink)
-            Capsule()
-                .fill(.line2)
-                .frame(height: 3)
-                .overlay(alignment: .leading) {
-                    GeometryReader { g in
-                        Capsule().fill(.ink).frame(width: g.size.width * fraction)
-                    }
-                }
-                .animation(.easeOut(duration: Tokens.Motion.data), value: fraction)
-        }
-        .padding(.horizontal, 10)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(usage.map { "\(Self.count($0.today.left)) of \(Self.count($0.today.limit)) tokens left today" } ?? "Tokens left today: loading")
-        .accessibilityIdentifier("account.tokens")
-    }
-
-    /// "8,160", as the web writes it.
-    static func count(_ n: Int) -> String {
-        n.formatted(.number.locale(Locale(identifier: "en_US")))
-    }
-}
-
-/// A line in the account panel: its icon, its name, Soon, and a dot for the page on screen. 44 pt tall to tap.
-private struct PanelRow: View {
+/// A line of the account menu: its name, a quiet word at its end ("8,160 left today"), and a dot for the page on
+/// screen. 44 pt tall to tap.
+private struct MenuRow: View {
     let title: String
-    let symbol: String
-    var soon = false
+    var note: String?
     var current = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(.ink2)
-                    .frame(width: 16)
+            HStack(spacing: 12) {
                 Text(title)
-                    .font(.token(Tokens.Typography.footnote, weight: .medium))
+                    .font(.token(Tokens.Typography.body, weight: .medium))
                     .foregroundStyle(.ink)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
-                if soon { SoonTag() }
+                if let note {
+                    Text(note)
+                        .font(.token(Tokens.Typography.caption))
+                        .monospacedDigit()
+                        .foregroundStyle(.ink3)
+                        .lineLimit(1)
+                        .transition(.opacity)
+                }
                 if current {
                     Circle().fill(.ink).frame(width: 6, height: 6).accessibilityHidden(true)
                 }
@@ -285,9 +246,11 @@ private struct PanelRow: View {
             .padding(.horizontal, 10)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .animation(.easeOut(duration: Tokens.Motion.base), value: note)
         }
         .buttonStyle(RowPressStyle())
-        .accessibilityLabel(soon ? "\(title), soon" : title)
+        .accessibilityLabel(title)
+        .accessibilityValue(note ?? "")
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 }
@@ -380,11 +343,11 @@ struct DayPicker: View {
 }
 
 extension Router {
-    /// A page from the sidebar or the account panel.
+    /// A page from the sidebar or the account menu.
     func go(to page: Page, today: DayKey) {
         selectedTask = nil
-        if page == .home {
-            goHome(today: today)
+        if page == .tasks {
+            goToTasks(today: today)
         } else {
             focus = false
             open(page)

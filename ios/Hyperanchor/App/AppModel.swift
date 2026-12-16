@@ -22,7 +22,7 @@ enum AppConfig {
 
 /// Launch arguments for working without a server: `-demo` (sample data, signed in), `-uitest` (the same,
 /// with fresh preferences), plus `-signedOut`, `-offline`, `-today YYYY-MM-DD`, `-appearance light|dark`,
-/// `-accent graphite|blue|orange|green` and `-tab day|week|month|analytics|goals|agent` for tests and screenshots.
+/// `-accent graphite|blue|orange|green` and `-tab tasks|day|week|month|goals|roadmap|analytics` for tests and screenshots.
 struct LaunchOptions {
     let demo: Bool
     let uiTest: Bool
@@ -45,7 +45,7 @@ struct LaunchOptions {
         today = value("-today").flatMap(DayKey.init)
         appearance = value("-appearance").flatMap(Preferences.Appearance.init)
         accent = value("-accent").flatMap(AccentChoice.init)
-        tab = value("-tab").flatMap(Router.Tab.init)
+        tab = value("-tab").flatMap { Router.Tab(argument: $0) }
     }
 }
 

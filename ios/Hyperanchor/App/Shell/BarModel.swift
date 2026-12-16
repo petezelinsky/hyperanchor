@@ -57,18 +57,16 @@ struct BarModel {
             case .month: "\(Dates.months[b.start.month - 1]) \(b.start.year)"
             case .year: String(b.start.year)
             }
-            head = Head(title: "Progress", soft: soft)
+            head = Head(title: "Analytics", soft: soft)
             let name = router.period.rawValue
             nav = Nav(prev: "Previous \(name)", next: "Next \(name)", nextDisabled: router.periodOffset == 0,
                       back: router.periodOffset != 0 ? "Back to this \(name)" : nil)
-        case .timeline:
-            head = Head(title: "Timeline")
-            nav = nil
         case .goals:
             head = Head(title: "Goals")
             nav = nil
-        case .agent:
-            head = Head(title: "Agent")
+
+        case .roadmap:
+            head = Head(title: "Roadmap")
             nav = nil
         }
     }

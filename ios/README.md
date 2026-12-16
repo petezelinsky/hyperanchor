@@ -1,8 +1,8 @@
 # Hyperanchor for iPhone and iPad
 
 Нативное приложение (SwiftUI, iOS 17+, Swift 6) с тем же функционалом и видом, что и [hyperanchor.app](https://hyperanchor.app):
-Home (Day · Week · Month), Progress, Goals и Agent (пока «Soon»), режим Focus, поиск, голос, вход через Apple и Google,
-общие с сайтом задачи. Сторонних зависимостей нет.
+Tasks (Day · Week · Month), Goals и Roadmap (пока «Soon»), Analytics, режим Focus, поиск, голос, вход через Apple и
+Google, общие с сайтом задачи. Agent сайта в приложении пока нет. Сторонних зависимостей нет.
 
 ## Запуск
 
@@ -24,7 +24,7 @@ xcodebuild -project ios/Hyperanchor.xcodeproj -scheme Hyperanchor -destination '
 | `-signedOut` | вместе с `-demo`/`-uitest`: экран входа с кнопками-заглушками |
 | `-offline` | демо-сервер «без сети»: изменения копятся в очереди |
 | `-today 2026-10-22` | фиксирует «сегодня» (скриншоты, тесты) |
-| `-appearance light\|dark`, `-accent graphite\|blue\|orange\|green`, `-tab day\|week\|month\|analytics\|goals\|agent` | внешний вид и страница при запуске |
+| `-appearance light\|dark`, `-accent graphite\|blue\|orange\|green`, `-tab tasks\|day\|week\|month\|goals\|roadmap\|analytics` | внешний вид и страница при запуске (`tasks` — Day) |
 
 Скриншоты всех экранов в светлой и тёмной теме (для проверки дизайна и для App Store) снимает `ScreenshotTour`;
 по умолчанию он пропускается:
@@ -35,13 +35,14 @@ TEST_RUNNER_SCREENSHOTS=1 xcodebuild test -project ios/Hyperanchor.xcodeproj -sc
 xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screenshots
 ```
 
-## Каркас: шапка, сайдбар, панель аккаунта
+## Каркас: шапка, сайдбар, меню аккаунта
 
-Как на сайте (`Sidebar.tsx`, `TaskApp.tsx`), от края до края, без таб-бара. Страницы (`PageContent` в `App/MainView.swift`)
-рисуют только содержимое — без своих навигационных панелей и заголовков; Goals и Agent — страницы-анонсы «Soon»
-(`Features/Soon/ComingSoon.swift`, как `ComingSoon.tsx` на сайте).
+Как на сайте (`Sidebar.tsx`, `TaskApp.tsx`), от края до края, без таб-бара. Страницы те же и в том же порядке, что в
+сайдбаре сайта: Tasks (Day · Week · Month), Goals, Roadmap, Analytics. Страницы (`PageContent` в `App/MainView.swift`,
+по строке на страницу) рисуют только содержимое — без своих навигационных панелей и заголовков; Goals и Roadmap пока
+страницы-анонсы «Soon» (`Features/Soon/ComingSoon.swift`).
 
-- **iPhone** — шапка в две строки. Первая: `hyperanchor` текстом, переключатель Day / Week / Month (на Progress — Week /
+- **iPhone** — шапка в две строки. Первая: `hyperanchor` текстом, переключатель Day / Week / Month (на Analytics — Week /
   Month / Year), аватар. Вторая: стрелки ‹ ›, название и дата («Today Fri, Nov 13»), иконка возврата к сегодня (только
   вдали от него), «Saving…» / «Offline · 3 waiting», кольцо со счётом дня «2/5» и Focus (только знак). Первая строка
   стоит на месте, вторая уезжает вместе со страницей, и у первой появляется линия снизу, только когда под ней что-то
@@ -50,39 +51,53 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
   белая с линией. Шапка, как системные панели iOS, растёт с
   размером текста только до предела (первая строка не растёт вовсе), а при самых крупных размерах долгое нажатие
   показывает кнопку крупно (Large Content Viewer); подписи переключателя никогда не обрезаются.
-- **iPad** — слева сайдбар во всю высоту: название, Home / Progress / Goals «Soon» / Agent «Soon», статус сохранения,
-  аккаунт с «⋮». Прячется кнопкой в его шапке или клавишей `[`, выбор запоминается (`prefs.sidebarHidden`). Справа одна
+- **iPad** — слева сайдбар во всю высоту: название, Tasks / Goals / Roadmap / Analytics со знаками сайта
+  (`App/Shell/PageIcon.swift` рисует `NavTasksIcon`… из `icons.tsx`), статус сохранения, аккаунт с «⋮». Прячется кнопкой в его шапке или клавишей `[`, выбор запоминается (`prefs.sidebarHidden`). Справа одна
   строка в три части: стрелки, название и полная дата («Today Friday, November 13», а если не влезает — короткая);
   переключатель в середине; счёт дня и Focus справа. Когда места мало (портрет рядом с сайдбаром, узкое окно),
   переключатель сужается и встаёт рядом с Focus, а Focus — только знаком, чтобы дата осталась хотя бы короткой.
 - **Название дня и недели** — кнопка: месяц, чтобы выбрать день (на iPhone — лист снизу, на iPad — поповер): сегодня —
   залитая плитка, выбранный день — с обводкой, дни с незакрытыми задачами — тёмные.
-- **Панель аккаунта** (аватар на iPhone, строка аккаунта в сайдбаре на iPad): кто вошёл, «Tokens left today» с полосой
-  (только если сервер предлагает AI, `GET /api/usage`), на iPhone — страницы с точкой у текущей и Search (на телефоне
-  нет клавиатуры для ⌘K и `/`), Settings, на iPad — Keyboard shortcuts, последней строкой — Sign out.
-- **Settings** — лист (iPhone) / окно (iPad): General — Appearance, Accent (в iOS остаётся выбор: Graphite по умолчанию,
-  Blue, Orange, Green), Week starts on, Task order, Sounds, бейдж на иконке, Keyboard shortcuts (iPad); Voice — язык речи
-  (Automatic или конкретный; раздел есть, только если сервер предлагает голос); Your data — выгрузка всех задач в CSV
-  (`GET /api/export` → «Сохранить в Файлы»); Connections — строка Claude («Connected», если подключено), уровнем ниже —
-  как подключить Claude (Add to Claude, шаги, примеры, Connected apps с Disconnect, адрес и команда для Claude Code с
-  Copy; см. README сайта, «Коннектор»); Account — уровнем ниже: имя, почта, чем вошли, и в самом конце удаление
-  аккаунта в два шага. Внизу Privacy · Terms · Support и Sign out (не влезают в строку — Sign out под ссылками; при
-  размерах текста для универсального доступа они в конце страницы, а не прикреплены), в конце — версия.
-- **Поиск** (`/` и ⌘K с клавиатуры, как на сайте; на iPhone ещё строка Search в панели аккаунта): поле сразу с
+- **Меню аккаунта** (аватар на iPhone; строка аккаунта в сайдбаре на iPad — меню открывается сбоку, от «⋮»): только
+  слова, как на сайте. На iPhone сверху — кто вошёл, страницы с точкой у текущей и Search (на телефоне нет клавиатуры
+  для ⌘K и `/`). Дальше Usage с остатком дня в конце строки («13,160 left today»; только если сервер предлагает AI,
+  `GET /api/usage`), Settings, последней строкой — Sign out.
+- **Usage** — своё окно (iPhone — на весь экран, iPad — окно), как `UsageSheet.tsx`: Today — сколько токенов ушло из
+  дневных 15,000, полоса и «13,160 left · starts over at 1:00 AM» (лимит обнуляется в полночь UTC, время — по часам
+  телефона); последние 14 дней — столбики со штриховой линией дневного лимита (касание дня — его цифры в строке
+  заголовка, вместо среднего) и строки Last 7 days / Busiest day / Days with AI; в конце — что расходует токены.
+  Расчёты (`Features/Settings/UsageChart.swift`) сверены с `usage.ts` сайта в `UsageChartTests`. Блок дней
+  показывается, только когда сервер отдаёт историю (`GET /api/usage?history=14`).
+- **Settings** — один тихий лист (iPhone — на весь экран, iPad — окно), как `SettingsSheet.tsx`: строки одной высоты
+  (52 pt на iPhone, 48 на iPad) с волосяными линиями между ними под маленькими названиями групп, без рамок; любое
+  изменение применяется сразу. General — Appearance и Week starts on (тихий выбор из двух: `groove` и `thumb`), Accent (в
+  iOS остаётся выбор: Graphite по умолчанию, Blue, Orange, Green), Spoken language (Automatic или конкретный; только
+  если сервер предлагает голос), Task order, Sounds и App icon badge (переключатели сайта: дорожка ink / ink-4, ручка с
+  тенью `knob`, `Design/Controls.swift`; VoiceOver видит обычный переключатель). Claude — строка «Hyperanchor in Claude»
+  («Connected», если подключено), уровнем ниже только слова: подключено ли, Open Claude / Add to Claude, три шага,
+  Try asking (открывает новый чат в Claude с вопросом), Connected apps с Disconnect, Connect by hand (адрес с Copy; на
+  iPad ещё команда для Claude Code; см. README сайта, «Коннектор»). Account — уровнем ниже: имя, почта, чем вошли,
+  Export tasks (CSV, `GET /api/export` → «Сохранить в Файлы»), Sign out и в самом конце удаление аккаунта в два шага.
+  Внизу Privacy · Terms · Support (на iPad рядом Keyboard shortcuts `?`), под ними версия.
+- **Поиск** (`/` и ⌘K с клавиатуры, как на сайте; на iPhone ещё строка Search в меню аккаунта): поле сразу с
   фокусом, результаты по дням (сегодня и вперёд, потом прошлое), совпадения выделены, выполненные — тихие; ↑ ↓ и Return
   или касание открывают день с выбранной задачей. Без сети — «You’re offline» вместо «No tasks match».
-- **Клавиатура** (`App/AppCommands.swift`, видно при удержании ⌘): N, V, F, `/`, ⌘K, T, ← →, D W M, A, `[`, ⌘Z, ↑ ↓,
-  ⌥↑ ⌥↓, Space, Return, ⌫, Esc, `,`, `?`. Пока печатаешь в поле, клавиши без ⌘ уходят в поле, а ⌘Z отменяет набор.
+- **Клавиатура** (только iPad с клавиатурой; `App/AppCommands.swift`, видно при удержании ⌘): N, V, F, `/`, ⌘K, T, ← →,
+  D W M, G R A (Goals, Roadmap, Analytics), `[`, ⌘Z, ↑ ↓, ⌥↑ ⌥↓, Space, Return, ⌫, Esc, `,`, `?`. Список в Settings
+  (`?`) — как на сайте, с клавишами карты Roadmap (↑ ↓, + −, ← →). Пока печатаешь в поле, клавиши без ⌘ уходят в поле,
+  а ⌘Z отменяет набор.
 - **Отмена**: ⌘Z и встряхивание iPhone (после вопроса, как везде в iOS) отменяют последнее действие (`store.undoLast`),
   тост говорит, что вернулось. Тост — один за раз: новый сразу занимает место старого, ушедший тает за 110 мс. На iOS 26
   тост — капсула Liquid Glass (Undo — стеклянная кнопка), с Reduce Transparency и до iOS 26 — чёрная плашка, как на
   сайте. Страница со своей панелью внизу поднимает тосты над ней (`toastInset(_:)`; Day на iPhone — на 64 pt).
 
 Идентификаторы для UI-тестов: `viewSwitch`, `periodSwitch`, `bar.title`, `bar.back`, `bar.count`, `focus`,
-`syncStatus`, `account`, `sidebar.hide`, `sidebar.show`, `page.home|progress|goals|agent`, `settings` (строка в панели),
-`account.tokens`, `account.shortcuts`, `account.signOut`, `dayPicker`, `day.YYYY-MM-DD`, `settings.close|appearance|accent|
-weekStart|order|sounds|badge|shortcuts|language|export|account|version|signOut|privacy|terms|support|delete|delete.cancel|
-delete.confirm|delete.error`, `search.field|cancel|result|note`, `toast`, `toast.action`, `signin.apple|google|error`.
+`syncStatus`, `account`, `sidebar.hide`, `sidebar.show`, `page.tasks|goals|roadmap|analytics`, `settings` (строка в
+меню), `account.usage`, `account.search`, `account.signOut`, `dayPicker`, `day.YYYY-MM-DD`, `settings.close|appearance|
+accent|language|weekStart|order|sounds|badge|claude|account|shortcuts|privacy|terms|support|version|export|export.error|
+signOut|delete|delete.cancel|delete.confirm|delete.error|addToClaude|copyConnector|copyCommand|disconnect`,
+`usage.close|used|left|reading|chart|failed`, `search.field|cancel|result|note`, `toast`, `toast.action`,
+`signin.apple|google|error`.
 
 ## Логотип, иконка и экран запуска
 
@@ -122,17 +137,17 @@ API_BASE_URL = http:/$()/localhost:3000     // по умолчанию https://h
 Config/                  xcconfig, Info.plist, entitlements (приложение и виджет)
 Hyperanchor/
   App/                   точка входа, AppModel, Router (навигация и запросы от клавиатуры), шорткаты, встряхивание
-  App/Shell/             шапка (BarModel, AppBar), сайдбар, панель аккаунта, выбор дня, кусочки шапки
+  App/Shell/             шапка (BarModel, AppBar), сайдбар и знаки страниц, меню аккаунта, выбор дня, кусочки шапки
   Auth/                  экран входа (один экран, проявляется из экрана запуска), Sign in with Apple, Google OAuth + PKCE
   Data/                  Backend (HTTP с Bearer-токеном и демо в памяти), TaskStore, кэш на диске, Keychain, сессия
-  Design/                Tokens.swift (генерируется), тема, чекбокс, кольцо, конфетти, кнопки, тосты
+  Design/                Tokens.swift (генерируется), тема, чекбокс, кольцо, конфетти, кнопки, переключатель, тосты
   Model/                 DayKey, даты, сортировка, аналитика — порт src/lib с проверкой против веба
-  Features/              Day, Focus, Week, Month, Analytics (Progress), Search, Settings, Soon (Goals и Agent), Voice,
-                         общие строки задач
+  Features/              Day, Focus, Week, Month, Analytics, Search, Settings (и Usage), Soon (Goals и Roadmap),
+                         Voice, общие строки задач
   Resources/             иконка, цвета, PrivacyInfo.xcprivacy
 Shared/                  снимок «на сегодня» для виджета (App Group)
 HyperanchorWidget/       виджет Today (small, medium)
-HyperanchorTests/        unit-тесты: даты/сортировка/аналитика против веба, TaskStore
+HyperanchorTests/        unit-тесты: даты/сортировка/аналитика и Usage против веба, TaskStore, страницы (Router)
 HyperanchorUITests/      основные сценарии на демо-аккаунте
 scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (светлая, тёмная, tinted) и знак экрана запуска
 ```

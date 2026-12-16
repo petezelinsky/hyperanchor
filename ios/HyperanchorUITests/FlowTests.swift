@@ -1,8 +1,8 @@
 import XCTest
 
 /// The main flows, against the in-memory demo backend (`-uitest`): signing in; the bar (the view switch, the arrows,
-/// the way back, the month to pick a day from); the pages from the account panel (iPhone) or the sidebar (iPad);
-/// Settings; Search; and the tasks themselves (add, complete, delete, move, focus).
+/// the way back, the month to pick a day from); the pages from the account menu (iPhone) or the sidebar (iPad);
+/// Settings and Usage; Search; and the tasks themselves (add, complete, delete, move, focus).
 /// "Today" is pinned to Thursday, October 22, 2026, so the sample data is always the same.
 @MainActor
 final class FlowTests: XCTestCase {
@@ -29,12 +29,12 @@ final class FlowTests: XCTestCase {
         waitFor(match, file: file, line: line)
     }
 
-    /// A segment of the bar's switch (Day / Week / Month, or Progress's periods).
+    /// A segment of the bar's switch (Day / Week / Month, or Analytics' periods).
     private func segment(_ label: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'viewSwitch', 'periodSwitch'}")).firstMatch.buttons[label]
     }
 
-    /// iPad lists the pages in the sidebar; iPhone in the account panel.
+    /// iPad lists the pages in the sidebar; iPhone in the account menu.
     private func page(_ name: String) -> XCUIElement {
         let row = button("page.\(name)")
         if !row.exists { button("account").tap() }
@@ -45,6 +45,11 @@ final class FlowTests: XCTestCase {
         button("account").tap()
         button("settings").tap()
         waitFor(app.navigationBars["Settings"])
+    }
+
+    /// Any element with this identifier whose label starts with `text`.
+    private func labelled(_ id: String, _ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", id, text)).firstMatch
     }
 
     // MARK: Signing in
@@ -93,14 +98,27 @@ final class FlowTests: XCTestCase {
 
     func testPagesFromTheAccountOrTheSidebar() {
         app.launch()
-        page("progress").tap()
-        waitForTitle("Progress")
+        page("analytics").tap()
+        waitForTitle("Analytics")
         segment("Month").tap()
-        waitForTitle("Progress, October 2026")
+        waitForTitle("Analytics, October 2026")
         page("goals").tap()
         waitForTitle("Goals")
-        page("home").tap()
+        page("roadmap").tap()
+        waitForTitle("Roadmap")
+        XCTAssertFalse(button("page.agent").exists)
+        page("tasks").tap()
         waitForTitle("Today")
+    }
+
+    func testTasksComesBackToTheViewLeft() {
+        app.launch()
+        segment("Week").tap()
+        waitForTitle("This week")
+        page("roadmap").tap()
+        waitForTitle("Roadmap")
+        page("tasks").tap()
+        waitForTitle("This week")
     }
 
     // MARK: Settings
@@ -114,11 +132,20 @@ final class FlowTests: XCTestCase {
 
         button("settings.order").tap()
         button("Name A–Z").tap()
-        waitFor(app.staticTexts["Dragging is off while tasks are sorted."])
+        // The row says the order picked.
+        waitFor(app.buttons.matching(NSPredicate(format: "identifier == 'settings.order' AND (value == 'Name A–Z' OR label CONTAINS 'Name A–Z')")).firstMatch)
+
+        // A switch, as VoiceOver meets it.
+        let sounds = app.switches.matching(NSPredicate(format: "identifier == 'settings.sounds' OR label == 'Sounds'")).firstMatch
+        waitFor(sounds)
+        let before = sounds.value as? String
+        sounds.tap()
+        XCTAssertNotEqual(sounds.value as? String, before)
 
         button("settings.account").tap()
         waitFor(app.navigationBars["Account"])
         waitFor(app.staticTexts["alex@example.com"])
+        waitFor(button("settings.export"))
         button("settings.delete").tap()
         waitFor(app.staticTexts["Delete your account?"])
         button("settings.delete.cancel").tap()
@@ -135,7 +162,24 @@ final class FlowTests: XCTestCase {
         app.launch()
         app.typeKey("?", modifierFlags: .shift)
         waitFor(app.navigationBars["Keyboard shortcuts"])
-        waitFor(app.staticTexts["Undo the last action"])
+        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Undo the last action'")).firstMatch)
+        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Roadmap:'")).firstMatch)
+    }
+
+    // MARK: Usage
+
+    func testUsageFromTheAccountMenu() {
+        app.launch()
+        button("account").tap()
+        let usage = button("account.usage")
+        waitFor(usage)
+        usage.tap()
+        waitFor(app.navigationBars["Usage"])
+        // The demo account has used 1,840 of the day's 15,000.
+        waitFor(labelled("usage.used", "1,840"))
+        waitFor(labelled("usage.left", "13,160 left"))
+        button("usage.close").tap()
+        XCTAssertTrue(app.navigationBars["Usage"].waitForNonExistence(timeout: 3))
     }
 
     // MARK: Search

@@ -1,61 +1,64 @@
 import Foundation
 import Observation
 
-/// Where the person is in the app, as the web's address keeps it: the screen (Day · Week · Month are Home; then
-/// Progress, Goals and Agent), the day on screen, the month and Progress's period, and what is open over the page.
-/// The keyboard shortcuts drive the same state.
+/// Where the person is in the app, as the web's address keeps it: the page (Tasks: its Day · Week · Month; then Goals,
+/// Roadmap and Analytics, as the web's sidebar lists them), the day on screen, the month and Analytics' period, and what
+/// is open over the page. The keyboard shortcuts drive the same state.
 @MainActor
 @Observable
 final class Router {
-    /// The web's `View`: Home's three views, then the other pages.
+    /// The web's `View`: the planner's three views (Tasks), then the other pages.
     enum Tab: String, Hashable, CaseIterable {
-        case day, week, month, analytics, timeline, goals, agent
+        case day, week, month, goals, roadmap, analytics
 
         var label: String {
             switch self {
             case .day: "Day"
             case .week: "Week"
             case .month: "Month"
-            case .analytics: "Progress"
-            case .timeline: "Timeline"
             case .goals: "Goals"
-            case .agent: "Agent"
+            case .roadmap: "Roadmap"
+            case .analytics: "Analytics"
             }
         }
 
-        /// Day, Week or Month: the planner (Home).
+        /// Day, Week or Month: the planner (Tasks).
         var isPlanner: Bool { self == .day || self == .week || self == .month }
         var page: Page {
             switch self {
-            case .day, .week, .month: .home
-            case .analytics: .progress
-            case .timeline: .timeline
+            case .day, .week, .month: .tasks
             case .goals: .goals
-            case .agent: .agent
+            case .roadmap: .roadmap
+            case .analytics: .analytics
             }
         }
 
         /// The planner's switch.
         static let planner: [Tab] = [.day, .week, .month]
+
+        /// `-tab` at launch: a view (`day`, `week`, `month`) or a page by its name (`tasks` is the day).
+        init?(argument: String) {
+            if argument == Page.tasks.rawValue {
+                self = .day
+            } else {
+                self.init(rawValue: argument)
+            }
+        }
     }
 
-    /// The sidebar's pages (and, on iPhone, the account panel's).
+    /// The pages, in the web's order (its sidebar, and on iPhone the account menu).
     enum Page: String, Hashable, CaseIterable, Identifiable {
-        case home, progress, timeline, goals, agent
+        case tasks, goals, roadmap, analytics
         var id: String { rawValue }
 
         var label: String {
             switch self {
-            case .home: "Home"
-            case .progress: "Progress"
-            case .timeline: "Timeline"
+            case .tasks: "Tasks"
             case .goals: "Goals"
-            case .agent: "Agent"
+            case .roadmap: "Roadmap"
+            case .analytics: "Analytics"
             }
         }
-
-        /// Not built yet: marked Soon.
-        var soon: Bool { self == .timeline || self == .goals || self == .agent }
     }
 
     /// Settings' own pages.
@@ -64,7 +67,7 @@ final class Router {
     var tab: Tab {
         didSet { if tab.isPlanner { lastPlanner = tab } }
     }
-    /// The planner view Home goes back to.
+    /// The planner view Tasks goes back to.
     private(set) var lastPlanner: Tab = .day
     var page: Page { tab.page }
 
@@ -81,6 +84,8 @@ final class Router {
 
     var focus = false
     var showSettings = false
+    /// The AI's use today and over the last days (from the account menu).
+    var showUsage = false
     var showShortcuts = false
     /// The page Settings opens on.
     var settingsPage: SettingsPage = .settings
@@ -119,16 +124,16 @@ final class Router {
         showSpeak = false
         showDayPicker = false
         showAccount = false
+        showUsage = false
     }
 
-    /// Opens a page (Home: the planner view last on screen).
+    /// Opens a page (Tasks: the planner view last on screen).
     func open(_ page: Page) {
         switch page {
-        case .home: tab = lastPlanner
-        case .progress: tab = .analytics
-        case .timeline: tab = .timeline
+        case .tasks: tab = lastPlanner
         case .goals: tab = .goals
-        case .agent: tab = .agent
+        case .roadmap: tab = .roadmap
+        case .analytics: tab = .analytics
         }
     }
 
@@ -160,18 +165,18 @@ final class Router {
         case .week: selected.startOfWeek == today.startOfWeek
         case .month: month == today.startOfMonth
         case .analytics: periodOffset == 0
-        case .timeline, .goals, .agent: true
+        case .goals, .roadmap: true
         }
     }
 
-    /// ← / →: the previous or next day, week, month or Progress period.
+    /// ← / →: the previous or next day, week, month or Analytics period.
     func step(_ direction: Int) {
         switch tab {
         case .day: selected = selected.adding(days: direction)
         case .week: selected = selected.adding(days: 7 * direction)
         case .month: month = month.addingMonths(direction)
         case .analytics: periodOffset = min(0, periodOffset + direction)
-        case .timeline, .goals, .agent: break
+        case .goals, .roadmap: break
         }
         if tab == .day || tab == .week { month = selected.startOfMonth }
     }

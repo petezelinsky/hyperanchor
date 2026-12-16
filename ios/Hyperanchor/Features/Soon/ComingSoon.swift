@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Pages that aren't open yet: Timeline, Goals and Agent (ComingSoon.tsx). Each says in a few lines what it will be, and shows it
-/// with a quiet example that can't be touched. One centered column on the page's white.
+/// Pages that aren't open here yet: Goals and the Roadmap. Each says in a few lines what it will be, and shows it with a
+/// quiet example that can't be touched. One centered column on the page's white.
 struct ComingSoon: View {
     let page: Router.Page
 
@@ -16,9 +16,8 @@ struct ComingSoon: View {
             VStack(alignment: .leading, spacing: 0) {
                 SoonTag()
                 switch page {
-                case .timeline: TimelinePreview()
-                case .goals: GoalsPreview()
-                default: AgentPreview()
+                case .roadmap: RoadmapPreview()
+                default: GoalsPreview()
                 }
             }
             .opacity(shown ? 1 : 0)
@@ -74,107 +73,77 @@ extension View {
     }
 }
 
-// MARK: - Timeline
+// MARK: - Roadmap
 
-/// "Where the week went.": two weeks as bars, one day pointed at, and what was on it.
-private struct TimelinePreview: View {
-    /// Two weeks of November, Monday first: how many tasks each day held.
-    private static let load = [4, 6, 5, 7, 3, 1, 0, 5, 8, 6, 4, 3, 2, 1]
-    /// The day pointed at: Thursday, November 12.
-    private static let pick = 10
-    private static let top = 8.0
-    private static let gap: CGFloat = 5
-    private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
+/// "One road to every goal.": the goals on one map, each in its own lane rising from today to the month it's due; the
+/// one in hand drawn in ink.
+private struct RoadmapPreview: View {
+    /// From the top: the goal, how many months from now it's due, whether it's the one in hand.
+    private static let goals: [(name: String, month: Int, now: Bool)] = [
+        ("Lisbon fund", 5, false),
+        ("Half-marathon", 4, false),
+        ("10 dishes", 3, false),
+        ("Portfolio site", 2, true),
+    ]
+    private static let months = ["Today", "Jan", "Feb", "Mar", "Apr", "May"]
+    private static let row: CGFloat = 34
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SoonTitle(text: "Where the week went.")
-            SoonLead(text: "The line of time: day, week, month, year. Bars show the load; point at one to see what was there.")
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Thu, Nov 12").type(Tokens.Typography.callout, weight: .semibold).foregroundStyle(.ink)
-                        Text("3 of 4 done").type(Tokens.Typography.footnote).foregroundStyle(.ink3)
-                    }
-                    Spacer(minLength: 8)
-                    // The scale it will offer, drawn quietly (nothing to press yet).
-                    HStack(spacing: 0) {
-                        ForEach(["Day", "Week", "Month", "Year"], id: \.self) { s in
-                            Text(s)
-                                .type(Tokens.Typography.caption, weight: .medium)
-                                .foregroundStyle(s == "Day" ? .ink : .ink3)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background {
-                                    if s == "Day" {
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.surface)
-                                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-                                    }
-                                }
-                        }
-                    }
-                    .padding(2)
-                    .background(.surface2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.line, lineWidth: 1))
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
-                .hairline(.bottom)
-
-                VStack(spacing: 8) {
-                    bars.frame(height: 76)
-                    HStack(spacing: Self.gap) {
-                        ForEach(Self.load.indices, id: \.self) { i in
-                            Text(Self.letters[i % 7])
-                                .type(Tokens.Typography.caption2, weight: i == Self.pick ? .semibold : .regular)
-                                .foregroundStyle(i == Self.pick ? .ink : .ink3)
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
-                .padding(.bottom, 12)
-                .accessibilityHidden(true)
-
-                VStack(spacing: 0) {
-                    GoalStep(state: .done, title: "Call the bank about the card limit")
-                    GoalStep(state: .done, title: "Review Jonas’s pull request")
-                    GoalStep(state: .done, title: "Gym")
-                    GoalStep(state: .todo, title: "Book the dentist", last: true)
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
-                .hairline(.top)
-            }
-            .exampleCard()
-            .padding(.top, 36)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Example: two weeks of November, with Thursday, November 12 pointed at. 3 of 4 done: Call the bank about the card limit, done. Review Jonas’s pull request, done. Gym, done. Book the dentist.")
+            SoonTitle(text: "One road to every goal.")
+            SoonLead(text: "Every goal has its lane on one map. Where the plan runs out, Claude suggests the next steps.")
+            map
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .exampleCard()
+                .padding(.top, 36)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Example: four goals on one map, from today up. Portfolio site, in hand, due in February. 10 dishes in March. Half-marathon in April. Lisbon fund in May.")
         }
     }
 
-    /// The bars, and the finger: a hairline from the top down to the day it points at.
-    private var bars: some View {
-        GeometryReader { g in
-            let n = CGFloat(Self.load.count)
-            let w = (g.size.width - Self.gap * (n - 1)) / n
-            ZStack(alignment: .bottomLeading) {
-                HStack(alignment: .bottom, spacing: Self.gap) {
-                    ForEach(Self.load.indices, id: \.self) { i in
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(i == Self.pick ? Color.ink : .line2)
-                            .frame(width: w, height: max(0.05, Double(Self.load[i]) / Self.top) * g.size.height)
-                    }
+    /// The months up the left side, today at the foot with its line across, and a lane to each goal.
+    private var map: some View {
+        let goals = Self.goals
+        let months = Self.months
+        let row = Self.row
+        return Canvas { context, size in
+            let foot = size.height - row / 2
+            for (i, month) in months.enumerated() {
+                let label = Text(month)
+                    .font(.caption2.weight(i == 0 ? .semibold : .regular))
+                    .foregroundStyle(i == 0 ? Color.ink : Color.ink3)
+                context.draw(label, at: CGPoint(x: 0, y: foot - CGFloat(i) * row), anchor: .leading)
+            }
+            var today = Path()
+            today.move(to: CGPoint(x: 44, y: foot))
+            today.addLine(to: CGPoint(x: size.width, y: foot))
+            context.stroke(today, with: .color(Color.line2), lineWidth: 1)
+
+            let ring: CGFloat = 60 + CGFloat(goals.count) * 12 + 14
+            for (j, goal) in goals.enumerated() {
+                let x: CGFloat = 60 + CGFloat(j) * 12
+                let top = foot - CGFloat(goal.month) * row
+                var lane = Path()
+                lane.move(to: CGPoint(x: x, y: foot))
+                lane.addLine(to: CGPoint(x: x, y: top + 6))
+                lane.addQuadCurve(to: CGPoint(x: x + 6, y: top), control: CGPoint(x: x, y: top))
+                lane.addLine(to: CGPoint(x: ring - 6, y: top))
+                context.stroke(lane, with: .color(goal.now ? Color.ink : Color.ink4),
+                               style: StrokeStyle(lineWidth: goal.now ? 2 : 1, lineCap: .round, lineJoin: .round))
+                let circle = Path(ellipseIn: CGRect(x: ring - 5, y: top - 5, width: 10, height: 10))
+                context.stroke(circle, with: .color(goal.now ? Color.ink : Color.ink3), lineWidth: goal.now ? 2 : 1.25)
+                if goal.now {
+                    context.fill(Path(ellipseIn: CGRect(x: ring - 2, y: top - 2, width: 4, height: 4)), with: .color(Color.ink))
                 }
-                let x = (w + Self.gap) * CGFloat(Self.pick) + w / 2
-                let fingerHeight = (1 - Double(Self.load[Self.pick]) / Self.top) * g.size.height - 4
-                Rectangle().fill(.ink)
-                    .frame(width: 1, height: max(0, fingerHeight))
-                    .overlay(alignment: .top) { Circle().fill(.ink).frame(width: 7, height: 7).offset(y: -3) }
-                    .position(x: x, y: max(0, fingerHeight) / 2)
+                let title = Text(goal.name)
+                    .font(.footnote.weight(goal.now ? .semibold : .regular))
+                    .foregroundStyle(goal.now ? Color.ink : Color.ink2)
+                context.draw(title, at: CGPoint(x: ring + 12, y: top), anchor: .leading)
             }
         }
+        .frame(height: row * CGFloat(months.count))
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -289,56 +258,6 @@ private struct GoalStep: View {
         .overlay(alignment: .bottom) {
             if !last { Rectangle().fill(.line).frame(height: 1) }
         }
-    }
-}
-
-// MARK: - Agent
-
-private struct AgentPreview: View {
-    private static let steps = [
-        ("You say it.", "Out loud or typed, the way it comes to mind."),
-        ("It knows you.", "What you tell it once, it keeps."),
-        ("It does the work.", "It searches, reads, compares and writes it up."),
-        ("You decide once.", "One card, one tap. Then nothing needs you."),
-    ]
-
-    var body: some View {
-        SoonTitle(text: "Nothing needs you.")
-        SoonLead(text: "An AI agent that leads your life and makes it better.")
-
-        VStack(spacing: 0) {
-            ForEach(Array(Self.steps.enumerated()), id: \.offset) { i, step in
-                HStack(alignment: .top, spacing: 16) {
-                    Text(verbatim: "\(i + 1)")
-                        .type(Tokens.Typography.caption, weight: .semibold)
-                        .foregroundStyle(.ink2)
-                        .monospacedDigit()
-                        .frame(width: 24, height: 24)
-                        .background(.surface3, in: Circle())
-                        .padding(.top, 1)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(step.0)
-                            .type(Tokens.Typography.callout, weight: .semibold)
-                            .foregroundStyle(.ink)
-                        Text(step.1)
-                            .type(Tokens.Typography.body)
-                            .foregroundStyle(.ink3)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
-                .overlay(alignment: .bottom) {
-                    if i < Self.steps.count - 1 { Rectangle().fill(.line).frame(height: 1) }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Step \(i + 1): \(step.0) \(step.1)")
-            }
-        }
-        .exampleCard()
-        .padding(.top, 36)
     }
 }
 

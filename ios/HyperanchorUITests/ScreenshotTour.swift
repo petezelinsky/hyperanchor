@@ -55,31 +55,42 @@ final class ScreenshotTour: XCTestCase {
         snap("09 Month")
 
         launch("-tab", "analytics")
-        snap("10 Progress, week")
+        snap("10 Analytics, week")
         app.swipeUp()
-        snap("11 Progress, week, scrolled")
+        snap("11 Analytics, week, scrolled")
         launch("-tab", "analytics")
         app.buttons["Month"].firstMatch.tap()
-        snap("12 Progress, month")
+        snap("12 Analytics, month")
         app.buttons["Year"].firstMatch.tap()
-        snap("13 Progress, year")
+        snap("13 Analytics, year")
 
         launch("-tab", "goals")
         snap("14 Goals")
-        launch("-tab", "agent")
-        snap("15 Agent")
+        launch("-tab", "roadmap")
+        snap("15 Roadmap")
 
         launch()
         app.buttons["account"].firstMatch.tap()
-        snap("16 Account")
+        snap("16 Account menu")
+        app.buttons["account.usage"].firstMatch.tap()
+        sleep(1)
+        snap("17 Usage")
+
+        launch()
+        app.buttons["account"].firstMatch.tap()
         app.buttons["settings"].firstMatch.tap()
         sleep(1)
-        snap("17 Settings")
+        snap("18 Settings")
         app.swipeUp()
-        snap("18 Settings, scrolled")
+        snap("19 Settings, scrolled")
         app.buttons["settings.account"].firstMatch.tap()
         sleep(1)
-        snap("19 Settings, account")
+        snap("20 Settings, account")
+        app.navigationBars["Account"].buttons.firstMatch.tap()
+        sleep(1)
+        app.buttons["settings.claude"].firstMatch.tap()
+        sleep(1)
+        snap("21 Settings, Claude")
 
         launch()
         app.typeKey("k", modifierFlags: .command)
@@ -87,21 +98,21 @@ final class ScreenshotTour: XCTestCase {
             app.textFields["search.field"].typeText("plan")
         }
         sleep(1)
-        snap("20 Search")
+        snap("22 Search")
 
         if pad {
             launch()
             app.typeKey("?", modifierFlags: .shift)
-            snap("21 Keyboard shortcuts")
+            snap("23 Keyboard shortcuts")
             launch()
             app.buttons["sidebar.hide"].firstMatch.tap()
-            snap("22 Sidebar hidden")
+            snap("24 Sidebar hidden")
         }
 
         launch()
         app.buttons["focus"].firstMatch.tap()
         sleep(1)
-        snap("23 Focus")
+        snap("25 Focus")
     }
 
     private func launch(_ arguments: String...) {

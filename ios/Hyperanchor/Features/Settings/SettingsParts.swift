@@ -1,11 +1,18 @@
 import SwiftUI
+import UIKit
 
-// The pieces Settings is made of (SettingsSheet.tsx): sections named, not painted — a small capital heading, then rows
-// split by hairlines, the setting's name (and a hint) on the left and its control on the right.
+// The pieces Settings and Usage are made of (sheet.tsx): rows that belong together under a small name, plain rows of one
+// height split by hairlines, a setting's name on the left and its control or value at the end. Nothing is framed. One
+// margin all round (16 pt on iPhone, 24 on iPad): every control ends on the line the text keeps to.
 
 /// The page's side margin: 16 pt on iPhone, 24 in the iPad window.
 struct SettingsMargin: EnvironmentKey {
     static let defaultValue: CGFloat = 16
+}
+
+/// How tall a row is: 52 pt on iPhone, 48 in the iPad window (the web's phones and computers).
+struct SettingsRowHeight: EnvironmentKey {
+    static let defaultValue: CGFloat = 52
 }
 
 extension EnvironmentValues {
@@ -13,162 +20,216 @@ extension EnvironmentValues {
         get { self[SettingsMargin.self] }
         set { self[SettingsMargin.self] = newValue }
     }
-}
 
-/// A section's name: small capitals, no color.
-struct SettingsBand: View {
-    let title: String
-    @Environment(\.settingsMargin) private var margin
-
-    var body: some View {
-        Text(title.uppercased())
-            .font(.token(Tokens.Typography.caption2, weight: .semibold))
-            .tracking(0.06 * 11)
-            .foregroundStyle(.ink3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, margin)
-            .padding(.top, 20)
-            .padding(.bottom, 6)
-            .accessibilityAddTraits(.isHeader)
+    var settingsRowHeight: CGFloat {
+        get { self[SettingsRowHeight.self] }
+        set { self[SettingsRowHeight.self] = newValue }
     }
 }
 
-/// One setting: its name (and a hint, wrapping beside the control) on the left, the control on the right; at the
-/// largest text sizes the control goes under the name. A hairline under it unless it's the last of its section.
-struct SettingsRow<Control: View>: View {
+extension View {
+    /// Settings' and Usage's margin and row height for this device.
+    func settingsLayout() -> some View {
+        modifier(SettingsLayout())
+    }
+}
+
+private struct SettingsLayout: ViewModifier {
+    func body(content: Content) -> some View {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        content
+            .environment(\.settingsMargin, pad ? 24 : 16)
+            .environment(\.settingsRowHeight, pad ? 48 : 52)
+    }
+}
+
+/// Rows that belong together, under a small name (`Group` in sheet.tsx): sentence case and quiet. The first group sits
+/// closer to the top. `hidden`: a name for VoiceOver only.
+struct SettingsGroup<Content: View>: View {
+    let label: String
+    var hidden = false
+    var first = false
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let stack = VStack(alignment: .leading, spacing: 0) {
+            if !hidden {
+                Text(label)
+                    .font(.token(Tokens.Typography.caption, weight: .semibold))
+                    .foregroundStyle(.ink3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 4)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            content
+        }
+        .padding(.top, first ? 4 : 28)
+        if hidden {
+            stack.accessibilityElement(children: .contain).accessibilityLabel(label)
+        } else {
+            stack
+        }
+    }
+}
+
+/// One line of a group (`Row` in sheet.tsx): its name, and what goes with it at the end (a control, a value). Every row
+/// is one height; `sep` draws the hairline that splits it from the row above. At the largest text sizes what goes with
+/// the name moves under it.
+struct SettingsRow<Trailing: View>: View {
     let title: String
-    var hint: String?
-    var last = false
-    @ViewBuilder let control: Control
-    @Environment(\.settingsMargin) private var margin
+    var sep = false
+    /// The control says the name to VoiceOver itself (a switch, a field): the words only show.
+    var titleHidden = false
+    @ViewBuilder let trailing: Trailing
+    @Environment(\.settingsRowHeight) private var height
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
             if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 10) {
-                    words
-                    control
+                VStack(alignment: .leading, spacing: 8) {
+                    name
+                    trailing
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
             } else {
-                HStack(spacing: 16) {
-                    words.frame(maxWidth: .infinity, alignment: .leading)
-                    control.fixedSize()
+                HStack(spacing: 0) {
+                    name.layoutPriority(1)
+                    Spacer(minLength: 16)
+                    trailing
                 }
+                .padding(.vertical, 6)
             }
         }
-        .padding(.horizontal, margin)
-        .padding(.vertical, 8)
-        .frame(minHeight: hint == nil ? 52 : 64)
-        .overlay(alignment: .bottom) {
-            if !last { Rectangle().fill(.line).frame(height: 1) }
+        .frame(minHeight: height)
+        .overlay(alignment: .top) {
+            if sep { Rectangle().fill(.line).frame(height: 1) }
         }
         .accessibilityElement(children: .contain)
     }
 
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.token(Tokens.Typography.body, weight: .medium))
-                .foregroundStyle(.ink)
-            if let hint {
-                Text(hint)
-                    .font(.token(Tokens.Typography.caption))
-                    .foregroundStyle(.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
+    private var name: some View {
+        Text(title)
+            .font(.token(Tokens.Typography.body, weight: .medium))
+            .foregroundStyle(.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityHidden(titleHidden)
     }
 }
 
-/// A line that opens a page one level down: its name (a hint under it, something before it), a word of state before
-/// the framed chevron ("Connected"), if any. A hint that is an address stays on one line; one that is a sentence
-/// (`wraps`) may take two.
-struct SettingsGoRow<Lead: View>: View {
+/// A setting that is on or off: its name, and the switch at the end of the row.
+struct SettingsSwitchRow: View {
     let title: String
-    var hint: String?
-    var trail: String?
-    var wraps = false
-    var top = false
-    var last = false
-    @ViewBuilder let lead: Lead
-    @Environment(\.settingsMargin) private var margin
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Binding var isOn: Bool
+    var sep = false
+    let id: String
 
     var body: some View {
-        HStack(spacing: 16) {
-            HStack(spacing: 12) {
-                lead
-                // One line each, cut in the middle. At accessibility sizes the name wraps, and the hint (an address)
-                // shrinks rather than break.
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title)
-                        .font(.token(Tokens.Typography.body, weight: .medium))
-                        .foregroundStyle(.ink)
-                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                    if let hint {
-                        Text(hint)
-                            .font(.token(Tokens.Typography.caption))
-                            .foregroundStyle(.ink3)
-                            .lineLimit(wraps ? 2 : 1)
-                            .fixedSize(horizontal: false, vertical: wraps)
-                            .minimumScaleFactor(typeSize.isAccessibilitySize && !wraps ? 0.5 : 1)
-                    }
-                }
-                .truncationMode(wraps ? .tail : .middle)
-            }
-            Spacer(minLength: 0)
-            HStack(spacing: 10) {
-                if let trail {
-                    Text(trail)
-                        .font(.token(Tokens.Typography.caption))
-                        .foregroundStyle(.ink3)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .transition(.opacity)
-                }
-                Image(systemName: Icon.next)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.ink2)
-                    .frame(width: 28, height: 28)
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-                    .accessibilityHidden(true)
-            }
+        SettingsRow(title: title, sep: sep, titleHidden: true) {
+            Toggle(title, isOn: $isOn)
+                .toggleStyle(InkSwitchStyle())
+                .accessibilityIdentifier(id)
         }
-        .padding(.horizontal, margin)
-        .padding(.vertical, 8)
-        .frame(minHeight: hint == nil ? 52 : 64)
-        .overlay(alignment: .top) {
-            if top { Rectangle().fill(.line).frame(height: 1) }
-        }
-        .overlay(alignment: .bottom) {
-            if !last { Rectangle().fill(.line).frame(height: 1) }
-        }
-        .contentShape(Rectangle())
-        .animation(.easeOut(duration: Tokens.Motion.base), value: trail)
     }
 }
 
-extension SettingsGoRow where Lead == EmptyView {
-    init(title: String, hint: String? = nil, top: Bool = false, last: Bool = false) {
-        self.init(title: title, hint: hint, top: top, last: last) { EmptyView() }
+/// A value at the end of a row: quiet, on one line, cut in the middle (an address keeps both ends).
+struct SettingsValue: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.token(Tokens.Typography.body))
+            .foregroundStyle(.ink3)
+            .lineLimit(1)
+            .truncationMode(.middle)
     }
 }
 
-/// A choice among several (the web's Pick): a framed button showing the current one; it opens the list, the current one
-/// ticked. Native menu, the web's look.
+/// A line that goes somewhere (`goRow` in sheet.tsx: a page one level down, a link, an action). It lights up whole while
+/// pressed, 12 points wider than the text on both sides, and the hairline over it (`sep`) steps aside meanwhile.
+struct SettingsGoStyle: ButtonStyle {
+    var sep = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        SettingsGoBody(configuration: configuration, sep: sep)
+    }
+}
+
+private struct SettingsGoBody: View {
+    let configuration: ButtonStyleConfiguration
+    let sep: Bool
+    @Environment(\.settingsRowHeight) private var height
+
+    var body: some View {
+        let pressed = configuration.isPressed
+        configuration.label
+            .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+            .padding(.horizontal, 12)
+            .background(pressed ? Color.surface3 : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(alignment: .top) {
+                if sep {
+                    Rectangle().fill(.line).frame(height: 1).padding(.horizontal, 12).opacity(pressed ? 0 : 1)
+                }
+            }
+            .padding(.horizontal, -12)
+            .contentShape(Rectangle())
+            .animation(.easeOut(duration: Tokens.Motion.fast), value: pressed)
+    }
+}
+
+/// The arrow at the end of a line that opens a page one level down.
+struct SettingsChevron: View {
+    var body: some View {
+        Image(systemName: Icon.next)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.ink3)
+            .accessibilityHidden(true)
+    }
+}
+
+/// What didn't work, under the row it belongs to: in red, said at once to VoiceOver.
+struct SettingsError: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.token(Tokens.Typography.footnote, weight: .medium))
+            .foregroundStyle(.redInk)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 8)
+            .onAppear { UIAccessibility.post(notification: .announcement, argument: text) }
+    }
+}
+
+/// A few quiet words under a group (what a setting costs, where to paste an address).
+struct SettingsNote: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.token(Tokens.Typography.footnote))
+            .foregroundStyle(.ink3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A choice among several (`Pick` in SettingsSheet.tsx): the current one in plain words with ⌃⌄ after it, which opens
+/// the list over it (a native menu, the current one ticked).
 struct SettingsPick<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
     /// What the button says (by default the picked option's label).
     var value: String?
-    /// A divider after the first option (the language list: Automatic, then the languages).
+    /// A divider after the first option (the languages: Automatic, then each language).
     var dividerAfterFirst = false
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let shown = value ?? options.first { $0.value == selection }?.label ?? ""
         Menu {
             Picker(label, selection: $selection) {
                 ForEach(Array(options.prefix(dividerAfterFirst ? 1 : options.count).enumerated()), id: \.offset) { _, o in
@@ -184,29 +245,22 @@ struct SettingsPick<Value: Hashable>: View {
                 }
             }
         } label: {
-            HStack(spacing: 8) {
-                Text(value ?? options.first { $0.value == selection }?.label ?? "")
+            HStack(spacing: 6) {
+                Text(shown)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-                Image(systemName: "chevron.down")
+                Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.ink3)
             }
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(.ink)
+            .font(.token(Tokens.Typography.body))
+            .foregroundStyle(.ink2)
             .padding(.leading, 12)
-            .padding(.trailing, 10)
-            // 176 points beside the row's title; at accessibility sizes, under it, the row's whole width.
-            .frame(width: typeSize.isAccessibilitySize ? nil : 176)
-            .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
             .frame(minHeight: 32)
-            .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
             .contentShape(TallerShape(by: 6))
         }
         .menuOrder(.fixed)
         .accessibilityLabel(label)
-        .accessibilityValue(value ?? options.first { $0.value == selection }?.label ?? "")
+        .accessibilityValue(shown)
     }
 }
 

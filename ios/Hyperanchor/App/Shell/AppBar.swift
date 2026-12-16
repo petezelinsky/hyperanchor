@@ -3,7 +3,7 @@ import SwiftUI
 /// iPad: the bar on top of the work area (`AppBar` in Sidebar.tsx), one row in three parts that never crowd each other.
 /// On the left, what's on screen: the arrows, then its name and date (the arrows come first, so they stay put however
 /// long the date is), and the way back to the present once away from it. In the middle, the switch (Day / Week / Month,
-/// or Progress's periods). On the right, the day's count beside Focus. With the sidebar hidden, the button that brings
+/// or Analytics' periods). On the right, the day's count beside Focus. With the sidebar hidden, the button that brings
 /// it back is the only thing before the arrows, and saving's status moves to the right. Short of room (in portrait beside
 /// the sidebar, a narrow window) the switch narrows and moves beside the page's actions and Focus shows just its sign,
 /// so the date keeps at least its short form. The bar stops growing at the larger text sizes (a long press enlarges a
@@ -254,7 +254,7 @@ struct BarTitle: View {
     }
 }
 
-/// The switch in the middle: Day / Week / Month, or Progress's periods. Nothing on Goals and Agent.
+/// The switch in the middle: Day / Week / Month, or Analytics' periods. Nothing on Goals and the Roadmap (yet).
 struct BarSwitch: View {
     var compact = false
     @Environment(Router.self) private var router
@@ -329,7 +329,7 @@ struct FocusButton: View {
     }
 }
 
-/// The avatar (iPhone, top right): opens the account panel. Ringed while the panel is open.
+/// The avatar (iPhone, top right): opens the account menu. Ringed while the menu is open.
 struct AccountButton: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -391,14 +391,14 @@ extension Router {
         tab = view
     }
 
-    /// Home (sidebar, account panel): from another page, the planner view last on screen; from Home itself, today.
-    func goHome(today: DayKey) {
+    /// Tasks (sidebar, account menu): from another page, the planner view last on screen; from Tasks itself, today.
+    func goToTasks(today: DayKey) {
         focus = false
-        if page == .home {
+        if page == .tasks {
             goToToday(today)
             show(.day)
         } else {
-            open(.home)
+            open(.tasks)
         }
     }
 

@@ -4,9 +4,10 @@ import SwiftUI
 // buttons, a segmented switch, the arrows in one frame.
 
 /// The web's SegmentedControl: a recessed track (a little darker than the page, with a hairline ring) and a raised
-/// thumb that slides to the picked segment in 240 ms. Segments are all as wide as the widest (or share `width` when that
-/// is wider); a label is never cut. VoiceOver reads each segment as a button, the picked one selected; at the largest text
-/// sizes a long press shows it enlarged (the bar stops growing).
+/// thumb that slides to the picked segment in 240 ms; `quiet` (Settings' plain two-way choice) is a groove with no edge
+/// and the `thumb` color, the picked word no heavier than the other. Segments are all as wide as the widest (or share
+/// `width` when that is wider); a label is never cut. VoiceOver reads each segment as a button, the picked one
+/// selected; at the largest text sizes a long press shows it enlarged (the bar stops growing).
 struct SegmentedSwitch<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, label: String)]
@@ -15,8 +16,10 @@ struct SegmentedSwitch<Value: Hashable>: View {
     var compact = false
     /// SF Symbols before the labels, in the options' order (Appearance: a sun and a moon).
     var symbols: [String] = []
-    /// A set width, shared equally (Settings: 176 pt).
+    /// A set width, shared equally (Settings: 168 pt).
     var width: CGFloat?
+    /// Settings' plain choice: the `groove` with no edge, the picked word as heavy as the other.
+    var quiet = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var thumb
 
@@ -27,8 +30,10 @@ struct SegmentedSwitch<Value: Hashable>: View {
             }
         }
         .padding(2)
-        .background(.surface2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.line, lineWidth: 1))
+        .background(quiet ? Tokens.groove.color : Color.surface2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay {
+            if !quiet { RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.line, lineWidth: 1) }
+        }
         .fixedSize()
         // Like iOS's own segmented control it stops growing (here at the first accessibility size); a long press on a
         // segment shows it enlarged.
@@ -48,14 +53,14 @@ struct SegmentedSwitch<Value: Hashable>: View {
                 if let symbol { Image(systemName: symbol).imageScale(.small) }
                 Text(text).lineLimit(1)
             }
-            .font(.token(Tokens.Typography.footnote, weight: on ? .semibold : .medium))
+            .font(.token(Tokens.Typography.footnote, weight: on && !quiet ? .semibold : .medium))
             .foregroundStyle(on ? .ink : .ink3)
             .padding(.horizontal, compact ? 8 : 12)
             .frame(maxWidth: .infinity, minHeight: 28)
             .background {
                 if on {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(.surface)
+                        .fill(quiet ? Tokens.thumb.color : Color.surface)
                         .elevation(Tokens.Shadow.lift, cornerRadius: 7)
                         .matchedGeometryEffect(id: "thumb", in: thumb)
                 }
@@ -285,15 +290,15 @@ private struct SavingDot: View {
     }
 }
 
-/// "Soon": a page that isn't open yet.
+/// "Soon": something that isn't open yet (`SoonTag` in Soon.tsx), a quiet pill.
 struct SoonTag: View {
     var body: some View {
         Text("Soon")
             .font(.token(Tokens.Typography.caption2, weight: .medium))
             .foregroundStyle(.ink3)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 8)
             .frame(minHeight: 18)
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.line2, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(.line2, lineWidth: 1))
     }
 }
 

@@ -119,7 +119,7 @@ enum Icon {
     static let progress = "chart.bar"
     /// A milestone diamond (the web's new Goals mark).
     static let goals = "diamond"
-    /// One slender four-pointed spark: Agent, and anything the AI does.
+    /// One slender four-pointed spark: anything the AI does.
     static let agent = "sparkle"
     /// Three spans of time, one after another.
     static let timeline = "calendar.day.timeline.left"
@@ -137,14 +137,4 @@ enum Icon {
     static let next = "chevron.right"
     static let close = "xmark"
     static let summary = "sparkle"
-
-    static func symbol(for page: Router.Page) -> String {
-        switch page {
-        case .home: home
-        case .progress: progress
-        case .timeline: timeline
-        case .goals: goals
-        case .agent: agent
-        }
-    }
 }

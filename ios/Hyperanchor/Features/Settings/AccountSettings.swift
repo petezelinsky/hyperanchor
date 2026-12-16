@@ -1,43 +1,102 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Settings → Account, one level down: who is signed in and with what; then deleting the account, at the very end,
-/// which takes a second, deliberate step (the web's DeleteAccount). For Apple accounts the deletion asks to confirm the
-/// sign-in first, so the server can revoke the app's access (App Store 5.1.1(v)).
+/// Settings → Account, one level down (`AccountPage` in SettingsSheet.tsx): the name and the email, and what you
+/// signed in with; the tasks as a CSV file; signing out and, at the very end, deleting the account, which takes a
+/// second, deliberate step. For Apple accounts the deletion asks to confirm the sign-in first, so the server can revoke
+/// the app's access (App Store 5.1.1(v)).
 struct AccountSettings: View {
     let user: AppUser
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
+    @Environment(TodayClock.self) private var clock
     @Environment(\.settingsMargin) private var margin
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var asking = false
     @State private var deleting = false
-    @State private var failed = false
+    @State private var deleteFailed = false
+    @State private var export = Export.idle
+    @State private var exported: CSVFile?
     @AccessibilityFocusState private var questionFocused: Bool
+
+    /// Where exporting the tasks is: fetching the file, saved (for a moment), or what went wrong.
+    enum Export: Equatable {
+        case idle, busy, done
+        case failed(String)
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Color.clear.frame(height: 6)
-                SettingsRow(title: "Name") { value(user.name) }
-                SettingsRow(title: "Email", last: provider == nil) { value(user.email, address: true) }
-                if let provider {
-                    SettingsRow(title: "Signed in with", last: true) { value(provider) }
+            VStack(spacing: 0) {
+                SettingsGroup(label: "Profile", first: true) {
+                    SettingsRow(title: "Name") { SettingsValue(text: user.name) }
+                    SettingsRow(title: "Email", sep: true) { SettingsValue(text: user.email) }
+                    if let provider {
+                        SettingsRow(title: "Signed in with", sep: true) { SettingsValue(text: provider) }
+                    }
                 }
-                Text("Appearance, the accent and the first day of the week are saved on this device.")
-                    .font(.token(Tokens.Typography.caption))
-                    .foregroundStyle(.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, margin)
-                    .padding(.top, 4)
-                    .padding(.bottom, 8)
 
-                SettingsBand(title: "Delete account")
-                if asking { question } else { intro }
+                SettingsGroup(label: "Your data") {
+                    SettingsRow(title: "Export tasks") { exportButton }
+                    if case .failed(let message) = export {
+                        SettingsError(text: message)
+                            .accessibilityIdentifier("settings.export.error")
+                    }
+                }
+
+                SettingsGroup(label: "Sign out or delete the account", hidden: true) {
+                    Button {
+                        router.showSettings = false
+                        model.signOut()
+                    } label: {
+                        Text("Sign out")
+                            .font(.token(Tokens.Typography.body, weight: .medium))
+                            .foregroundStyle(.ink)
+                    }
+                    .buttonStyle(SettingsGoStyle())
+                    .accessibilityIdentifier("settings.signOut")
+
+                    if asking {
+                        question
+                    } else {
+                        Button {
+                            asking = true
+                        } label: {
+                            Text("Delete account…")
+                                .font(.token(Tokens.Typography.body, weight: .medium))
+                                .foregroundStyle(.redInk)
+                        }
+                        .buttonStyle(SettingsGoStyle(sep: true))
+                        .transition(.opacity)
+                        .accessibilityIdentifier("settings.delete")
+                    }
+                }
             }
+            .padding(.horizontal, margin)
+            .padding(.bottom, 12)
         }
         .settingsChrome("Account")
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: asking)
+        .fileExporter(isPresented: saving, document: exported, contentType: .commaSeparatedText,
+                      defaultFilename: "hyperanchor-tasks-\(clock.today.description)") { result in
+            switch result {
+            case .success:
+                saved()
+            case .failure(let error):
+                let cancelled = (error as? CocoaError)?.code == .userCancelled
+                export = cancelled ? .idle : .failed("Couldn’t save the file. Try again.")
+            }
+        }
+    }
+
+    /// The system's sheet to save the file, open while there's a file to save. Closed without saving, the button is as
+    /// it was.
+    private var saving: Binding<Bool> {
+        Binding(get: { exported != nil }, set: { shown in
+            guard !shown else { return }
+            exported = nil
+            if export == .busy { export = .idle }
+        })
     }
 
     /// Apple or Google (nothing for the demo account).
@@ -49,32 +108,24 @@ struct AccountSettings: View {
         }
     }
 
-    /// Beside the title, one line cut in the middle. At accessibility sizes, under it, a name wraps and an address
-    /// shrinks rather than break (a hyphen in an address would read as part of it).
-    private func value(_ text: String, address: Bool = false) -> some View {
-        Text(text)
-            .font(.token(Tokens.Typography.body))
-            .foregroundStyle(.ink3)
-            .lineLimit(typeSize.isAccessibilitySize && !address ? 3 : 1)
-            .minimumScaleFactor(typeSize.isAccessibilitySize && address ? 0.5 : 1)
-            .truncationMode(.middle)
-    }
-
-    private var intro: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("This erases every task and the account itself, for good. Nothing can bring them back, so export your tasks first if you might want them.")
-                .font(.token(Tokens.Typography.body))
-                .foregroundStyle(.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 440, alignment: .leading)
-            Button("Delete account…") { asking = true }
-            .buttonStyle(OutlineButtonStyle(tone: .danger))
-            .accessibilityIdentifier("settings.delete")
+    /// Download CSV; once the file is saved, "Downloaded" for a moment.
+    @ViewBuilder
+    private var exportButton: some View {
+        if export == .done {
+            Button {} label: {
+                Label("Downloaded", systemImage: "checkmark")
+            }
+            .buttonStyle(OutlineButtonStyle())
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("settings.export")
+        } else {
+            Button(action: download) {
+                Label("Download CSV", systemImage: "arrow.down.to.line")
+            }
+            .buttonStyle(OutlineButtonStyle())
+            .disabled(export == .busy)
+            .accessibilityIdentifier("settings.export")
         }
-        .padding(.horizontal, margin)
-        .padding(.top, 4)
-        .padding(.bottom, 20)
-        .transition(.opacity)
     }
 
     private var question: some View {
@@ -88,7 +139,7 @@ struct AccountSettings: View {
                 .font(.token(Tokens.Typography.footnote))
                 .foregroundStyle(.ink2)
                 .fixedSize(horizontal: false, vertical: true)
-            if failed {
+            if deleteFailed {
                 Text("Couldn’t delete your account. Check your connection and try again.")
                     .font(.token(Tokens.Typography.footnote, weight: .medium))
                     .foregroundStyle(.redInk)
@@ -100,7 +151,7 @@ struct AccountSettings: View {
                 Spacer(minLength: 0)
                 Button("Cancel") {
                     asking = false
-                    failed = false
+                    deleteFailed = false
                 }
                 .buttonStyle(OutlineButtonStyle())
                 .accessibilityIdentifier("settings.delete.cancel")
@@ -114,19 +165,39 @@ struct AccountSettings: View {
             .padding(.top, 6)
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.redSoft, in: RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
-        .padding(.horizontal, margin)
-        .padding(.top, 4)
-        .padding(.bottom, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
         .transition(.opacity)
         .accessibilityElement(children: .contain)
         // VoiceOver goes to the question as it appears.
         .onAppear { questionFocused = true }
     }
 
+    /// Every task as a CSV file: fetched first, so the row can say when the file is saved, or that it didn't come.
+    private func download() {
+        export = .busy
+        Task {
+            do {
+                exported = CSVFile(data: try await model.session.backend.exportCSV())
+            } catch {
+                export = .failed("The file didn’t download. Check your connection and try again.")
+            }
+        }
+    }
+
+    private func saved() {
+        export = .done
+        Task {
+            try? await Task.sleep(for: .seconds(1.8))
+            if export == .done { export = .idle }
+        }
+    }
+
     private func deleteAccount() async {
         deleting = true
-        failed = false
+        deleteFailed = false
         defer { deleting = false }
         do {
             var code: String?
@@ -140,7 +211,7 @@ struct AccountSettings: View {
             model.accountChanged()
             model.session.notice = nil
         } catch is APIError {
-            failed = true
+            deleteFailed = true
         } catch {
             // Closed Apple's confirmation: nothing happened.
         }

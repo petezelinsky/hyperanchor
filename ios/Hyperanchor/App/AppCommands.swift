@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 
 /// Keyboard shortcuts, as on the web (TaskApp.tsx): N new task, V speak, F focus, / and ⌘K search, T today, ← → the day
-/// (week, month, period) before and after, D W M the planner's views, A Progress, [ the sidebar, ⌘Z undo, ↑ ↓ pick a
-/// task, ⌥↑ ⌥↓ move it, Space done, Return edit, ⌫ delete, Esc deselect, "," Settings, "?" the shortcut list.
+/// (week, month, period) before and after, D W M the planner's views, G Goals, R the Roadmap, A Analytics, [ the
+/// sidebar, ⌘Z undo, ↑ ↓ pick a task, ⌥↑ ⌥↓ move it, Space done, Return edit, ⌫ delete, Esc deselect, "," Settings,
+/// "?" the shortcut list.
 /// Declared as menu commands, so iPadOS lists them while ⌘ is held (and in the menu bar). Plain keys stand aside while a
 /// text field is being typed in; ⌘Z then undoes the typing, as it always does.
 struct AppCommands: Commands {
@@ -42,7 +43,8 @@ struct AppCommands: Commands {
                 .keyboardShortcut("/", modifiers: [])
                 .disabled(!plain || !keys.onPage)
             Divider()
-            ForEach([Router.Tab.day, .week, .month, .analytics], id: \.self) { tab in
+            // D W M, G R A: the views and pages by their first letter.
+            ForEach([Router.Tab.day, .week, .month, .goals, .roadmap, .analytics], id: \.self) { tab in
                 Button(tab.label) { keys.show(tab) }
                     .keyboardShortcut(KeyEquivalent(Character(String(tab.rawValue.prefix(1)))), modifiers: [])
                     .disabled(!plain || keys.covered)
@@ -108,9 +110,11 @@ struct KeyboardActions {
     var signedIn: Bool { model.store != nil }
     private var router: Router { model.router }
 
-    /// Something covers the page: a sheet (Settings, Search, the month to pick a day from) or the voice screen.
-    /// Focus is not counted: it takes its own keys (Space, N, F, Esc).
-    var covered: Bool { router.showSettings || router.showSearch || router.showDayPicker || router.showSpeak || router.showAccount }
+    /// Something covers the page: a sheet (Settings, Usage, Search, the month to pick a day from), the account menu or
+    /// the voice screen. Focus is not counted: it takes its own keys (Space, N, F, Esc).
+    var covered: Bool {
+        router.showSettings || router.showUsage || router.showSearch || router.showDayPicker || router.showSpeak || router.showAccount
+    }
     /// The page itself has the keyboard: nothing over it, not even focus.
     var onPage: Bool { !covered && !router.focus }
     var speakOffered: Bool { AIOffer.shared.voice == true }

@@ -63,6 +63,11 @@ struct MainView: View {
         .environment(sync)
         .sheet(isPresented: $router.showSettings) {
             SettingsView(user: user)
+                .windowSized()
+        }
+        .sheet(isPresented: $router.showUsage) {
+            UsageView()
+                .windowSized()
         }
         .sheet(isPresented: $router.showSearch) {
             SearchView()
@@ -82,7 +87,8 @@ struct MainView: View {
             Button("Undo") { model.keyboard.undo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, !router.showSettings, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.focus, !router.showSpeak else { return }
+            guard store.undoCount > 0, !router.showSettings, !router.showUsage, !router.showSearch, !router.showDayPicker, !router.showAccount,
+                  !router.focus, !router.showSpeak else { return }
             askUndo = true
         }
         // The keyboard shortcut list now lives in Settings.
@@ -170,6 +176,12 @@ private struct DayPickerSheet: View {
 }
 
 extension View {
+    /// Settings and Usage: on iPad a window of their own over the page (the web's 560-point sheet), not the page sheet's
+    /// whole column (iOS 18 and later; before, the system's sheet). On iPhone, the whole screen, as on the web's phones.
+    func windowSized() -> some View {
+        modifier(WindowSizedSheet())
+    }
+
     /// Toasts show above the bottom edge of the area this is applied to (20 pt on iPhone, 24 on iPad, as on the web),
     /// lifted above a bar the page keeps at the bottom: by what the page says with `toastInset(_:)`, else by `lift`.
     func toastHost(bottom: CGFloat = 20, lift: CGFloat = 0) -> some View {
@@ -185,6 +197,16 @@ extension View {
     }
 }
 
+private struct WindowSizedSheet: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.presentationSizing(.form)
+        } else {
+            content
+        }
+    }
+}
+
 /// How high a page's own bottom bar is (nil: it has none).
 struct ToastInsetKey: PreferenceKey {
     static let defaultValue: CGFloat? = nil
@@ -194,7 +216,7 @@ struct ToastInsetKey: PreferenceKey {
     }
 }
 
-/// The page on screen: Home's day, week or month; Progress; Goals and Agent (coming).
+/// The page on screen: Tasks' day, week or month; Goals; the Roadmap; Analytics.
 struct PageContent: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -204,10 +226,12 @@ struct PageContent: View {
         case .day: DayScreen(user: user)
         case .week: WeekScreen(user: user)
         case .month: MonthScreen(user: user)
-        case .analytics: AnalyticsScreen(user: user)
+
         case .goals: ComingSoon(page: .goals)
-        case .timeline: ComingSoon(page: .timeline)
-        case .agent: ComingSoon(page: .agent)
+
+        case .roadmap: ComingSoon(page: .roadmap)
+
+        case .analytics: AnalyticsScreen(user: user)
         }
     }
 }
