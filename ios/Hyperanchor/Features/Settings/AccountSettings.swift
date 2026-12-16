@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings → Account, one level down (`AccountPage` in SettingsSheet.tsx): the name and the email, and what you
+/// Settings → Account, one level down (`AccountPage` in SettingsSheet.tsx): the name (yours to change) and the email, and what you
 /// signed in with; the tasks as a CSV file; signing out and, at the very end, deleting the account, which takes a
 /// second, deliberate step. For Apple accounts the deletion asks to confirm the sign-in first, so the server can revoke
 /// the app's access (App Store 5.1.1(v)).
@@ -29,7 +29,7 @@ struct AccountSettings: View {
         ScrollView {
             VStack(spacing: 0) {
                 SettingsGroup(label: "Profile", first: true) {
-                    SettingsRow(title: "Name") { SettingsValue(text: user.name) }
+                    NameRow()
                     SettingsRow(title: "Email", sep: true) { SettingsValue(text: user.email) }
                     if let provider {
                         SettingsRow(title: "Signed in with", sep: true) { SettingsValue(text: provider) }
@@ -214,6 +214,81 @@ struct AccountSettings: View {
             deleteFailed = true
         } catch {
             // Closed Apple's confirmation: nothing happened.
+        }
+    }
+}
+
+/// The name shown in the app, yours to change (`NameRow` in SettingsSheet.tsx): saved as you leave the field or press
+/// Return, and as the page goes if it's still in it. An empty field isn't a name: the name comes back. It shows
+/// everywhere once the server has kept it; if it can't, the one before comes back and the row says so.
+private struct NameRow: View {
+    @Environment(AppModel.self) private var model
+    @State private var draft = ""
+    @State private var failed = false
+    /// The name on its way to the server (asked once, however the field is left).
+    @State private var sending: String?
+    @FocusState private var editing: Bool
+
+    /// The server's limit (`NAME_MAX`).
+    private static let longest = 100
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+        VStack(spacing: 0) {
+            SettingsRow(title: "Name", titleHidden: true) {
+                TextField("Name", text: $draft)
+                    .textContentType(.name)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($editing)
+                    .onSubmit { save() }
+                    .font(.token(Tokens.Typography.body))
+                    .foregroundStyle(.ink)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: 240, minHeight: 36)
+                    .background(editing ? Color.elevated : Color.surface2, in: shape)
+                    .overlay(shape.strokeBorder(editing ? Color.ink : Color.line2, lineWidth: editing ? 1.5 : 1))
+                    .animation(.easeOut(duration: Tokens.Motion.fast), value: editing)
+                    .accessibilityLabel("Name")
+                    .accessibilityIdentifier("settings.name")
+                    // The field takes what the name leaves, up to its width.
+                    .layoutPriority(1)
+            }
+            if failed {
+                SettingsError(text: "Your name wasn’t saved. Check your connection and try again.")
+                    .accessibilityIdentifier("settings.name.error")
+            }
+        }
+        .onAppear { draft = model.session.user?.name ?? "" }
+        .onChange(of: draft) { _, text in
+            if text.count > Self.longest { draft = String(text.prefix(Self.longest)) }
+        }
+        .onChange(of: editing) { _, now in
+            if !now { save() }
+        }
+        .onDisappear { save(leaving: true) }
+    }
+
+    private func save(leaving: Bool = false) {
+        let before = model.session.user?.name ?? ""
+        let next = draft.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !next.isEmpty else {
+            if !leaving { draft = before }
+            return
+        }
+        if !leaving { draft = next }
+        guard next != before, next != sending else { return }
+        sending = next
+        failed = false
+        Task {
+            do {
+                try await model.session.rename(next)
+            } catch {
+                if !editing { draft = model.session.user?.name ?? before }
+                failed = true
+            }
+            if sending == next { sending = nil }
         }
     }
 }

@@ -20,6 +20,8 @@ final class AIOffer {
     var transcribe: Bool? { usage.map { $0.features?.transcribe ?? true } }
     /// The summary in Progress.
     var summary: Bool? { usage.map { $0.features?.summary ?? true } }
+    /// Steps planned for goals, obstacles on the Roadmap, size guesses.
+    var goals: Bool? { usage.map { $0.features?.goals ?? true } }
     /// Whether the Speak button is offered (until the server answers it is, as on the web).
     var offered: Bool { SpeakButton.isOffered(usage: usage) }
     /// Today's tokens left, as last heard.

@@ -157,6 +157,42 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 3))
     }
 
+    func testRenameInSettings() {
+        app.launch()
+        openSettings()
+        button("settings.account").tap()
+        let field = app.textFields["settings.name"]
+        waitFor(field)
+        XCTAssertEqual(field.value as? String, "Alex Morgan")
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "Sam  Lee\n")
+        app.navigationBars["Account"].buttons.firstMatch.tap()
+        // Saved, with the spaces tidied: Settings and the account menu say the new name.
+        waitFor(app.buttons.matching(NSPredicate(format: "identifier == 'settings.account' AND label BEGINSWITH 'Sam Lee'")).firstMatch)
+    }
+
+    /// The page keys, as on the web: D W M the views, G R A the pages, / and ⌘K search. Each is checked on its own, so one
+    /// run says which of them a keyboard reaches.
+    func testKeysForTheViewsAndPages() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "A hardware keyboard's keys: iPad.")
+        continueAfterFailure = true
+        app.launch()
+        waitForTitle("Today")
+        for (key, title) in [("w", "This week"), ("g", "Goals"), ("r", "Roadmap"), ("a", "Analytics"), ("d", "Today")] {
+            app.typeKey(key, modifierFlags: [])
+            waitForTitle(title)
+        }
+        let field = app.textFields["search.field"]
+        app.typeKey("/", modifierFlags: [])
+        waitFor(field)
+        if field.exists {
+            button("search.cancel").tap()
+            XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+        }
+        app.typeKey("k", modifierFlags: .command)
+        waitFor(field)
+    }
+
     func testKeyboardShortcutsOpenOnTheirOwn() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "A hardware keyboard's list: iPad.")
         app.launch()
@@ -201,6 +237,7 @@ final class FlowTests: XCTestCase {
 
     func testSearchWithNothingFound() {
         app.launch()
+        waitForTitle("Today")
         app.typeKey("k", modifierFlags: .command)
         let field = app.textFields["search.field"]
         waitFor(field)

@@ -19,8 +19,10 @@ private struct UsagePage: View {
     @Environment(Router.self) private var router
     @Environment(\.settingsMargin) private var margin
     @State private var failed = false
-    /// The last days, oldest first; nil until (and unless) the server has said.
+    /// The last days, oldest first; nil while they're on their way.
     @State private var history: [UsageChart.Day]?
+    /// The server didn't send the days (it couldn't be reached, or is older than the history): the chart stays away.
+    @State private var noHistory = false
     private let offer = AIOffer.shared
 
     var body: some View {
@@ -36,11 +38,11 @@ private struct UsagePage: View {
                         .accessibilityIdentifier("usage.failed")
                 } else {
                     today
-                    if let history {
+                    if !noHistory {
                         LastDays(days: history, limit: limit)
                     }
                     SettingsNote(text: "Speaking tasks, sorting them, the AI summary and the steps planned for your goals all draw on the same \(UsageChart.count(limit)) tokens a day. A minute of speech takes about 1,000, sorting it about 2,000, a summary about 3,000, a week of steps for your goals about 1,000.")
-                        .padding(.top, history == nil ? 28 : 6)
+                        .padding(.top, noHistory ? 28 : 6)
                 }
             }
             .padding(.horizontal, margin)
@@ -113,9 +115,20 @@ private struct UsagePage: View {
         }
     }
 
+    /// Today's figure is the one the whole app shares (the account menu says the same); the days come with their own
+    /// question (`GET /api/usage?history=14`).
     private func load() async {
-        // Today's figure is the one the whole app shares (the account menu says the same).
-        if await offer.refresh(model.session.backend) == nil, offer.usage == nil { failed = true }
+        let backend = model.session.backend
+        if await offer.refresh(backend) == nil, offer.usage == nil {
+            failed = true
+            return
+        }
+        let answer = try? await backend.usage(history: UsageChart.days)
+        if let days = answer?.history {
+            history = days.map { UsageChart.Day(day: $0.day.description, tokens: $0.tokens, requests: $0.requests) }
+        } else {
+            noHistory = true
+        }
     }
 }
 

@@ -66,8 +66,9 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
   дневных 15,000, полоса и «13,160 left · starts over at 1:00 AM» (лимит обнуляется в полночь UTC, время — по часам
   телефона); последние 14 дней — столбики со штриховой линией дневного лимита (касание дня — его цифры в строке
   заголовка, вместо среднего) и строки Last 7 days / Busiest day / Days with AI; в конце — что расходует токены.
-  Расчёты (`Features/Settings/UsageChart.swift`) сверены с `usage.ts` сайта в `UsageChartTests`. Блок дней
-  показывается, только когда сервер отдаёт историю (`GET /api/usage?history=14`).
+  Расчёты (`Features/Settings/UsageChart.swift`) сверены с `usage.ts` сайта в `UsageChartTests`. Дни приходят
+  отдельным запросом (`GET /api/usage?history=14`); пока идут — тихие серые столбики, а если сервер их не отдал, блока
+  нет.
 - **Settings** — один тихий лист (iPhone — на весь экран, iPad — окно), как `SettingsSheet.tsx`: строки одной высоты
   (52 pt на iPhone, 48 на iPad) с волосяными линиями между ними под маленькими названиями групп, без рамок; любое
   изменение применяется сразу. General — Appearance и Week starts on (тихий выбор из двух: `groove` и `thumb`), Accent (в
@@ -76,7 +77,9 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
   тенью `knob`, `Design/Controls.swift`; VoiceOver видит обычный переключатель). Claude — строка «Hyperanchor in Claude»
   («Connected», если подключено), уровнем ниже только слова: подключено ли, Open Claude / Add to Claude, три шага,
   Try asking (открывает новый чат в Claude с вопросом), Connected apps с Disconnect, Connect by hand (адрес с Copy; на
-  iPad ещё команда для Claude Code; см. README сайта, «Коннектор»). Account — уровнем ниже: имя, почта, чем вошли,
+  iPad ещё команда для Claude Code; см. README сайта, «Коннектор»). Account — уровнем ниже: имя (поле: сохраняется при
+  уходе из поля, по Return и при закрытии, `PATCH /api/account`; пустое не сохраняется; если сервер не принял — прежнее
+  имя и строка об ошибке), почта, чем вошли,
   Export tasks (CSV, `GET /api/export` → «Сохранить в Файлы»), Sign out и в самом конце удаление аккаунта в два шага.
   Внизу Privacy · Terms · Support (на iPad рядом Keyboard shortcuts `?`), под ними версия.
 - **Поиск** (`/` и ⌘K с клавиатуры, как на сайте; на iPhone ещё строка Search в меню аккаунта): поле сразу с
@@ -94,8 +97,8 @@ xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screens
 Идентификаторы для UI-тестов: `viewSwitch`, `periodSwitch`, `bar.title`, `bar.back`, `bar.count`, `focus`,
 `syncStatus`, `account`, `sidebar.hide`, `sidebar.show`, `page.tasks|goals|roadmap|analytics`, `settings` (строка в
 меню), `account.usage`, `account.search`, `account.signOut`, `dayPicker`, `day.YYYY-MM-DD`, `settings.close|appearance|
-accent|language|weekStart|order|sounds|badge|claude|account|shortcuts|privacy|terms|support|version|export|export.error|
-signOut|delete|delete.cancel|delete.confirm|delete.error|addToClaude|copyConnector|copyCommand|disconnect`,
+accent|language|weekStart|order|sounds|badge|claude|account|shortcuts|privacy|terms|support|version|name|name.error|
+export|export.error|signOut|delete|delete.cancel|delete.confirm|delete.error|addToClaude|copyConnector|copyCommand|disconnect`,
 `usage.close|used|left|reading|chart|failed`, `search.field|cancel|result|note`, `toast`, `toast.action`,
 `signin.apple|google|error`.
 
@@ -139,15 +142,18 @@ Hyperanchor/
   App/                   точка входа, AppModel, Router (навигация и запросы от клавиатуры), шорткаты, встряхивание
   App/Shell/             шапка (BarModel, AppBar), сайдбар и знаки страниц, меню аккаунта, выбор дня, кусочки шапки
   Auth/                  экран входа (один экран, проявляется из экрана запуска), Sign in with Apple, Google OAuth + PKCE
-  Data/                  Backend (HTTP с Bearer-токеном и демо в памяти), TaskStore, кэш на диске, Keychain, сессия
+  Data/                  Backend (HTTP с Bearer-токеном и демо в памяти), TaskStore, GoalStore, SizeGuesser, кэш на
+                         диске, Keychain, сессия
   Design/                Tokens.swift (генерируется), тема, чекбокс, кольцо, конфетти, кнопки, переключатель, тосты
-  Model/                 DayKey, даты, сортировка, аналитика — порт src/lib с проверкой против веба
+  Model/                 DayKey, даты, сортировка, аналитика, размеры, части, цели — порт src/lib с проверкой
+                         против веба
   Features/              Day, Focus, Week, Month, Analytics, Search, Settings (и Usage), Soon (Goals и Roadmap),
                          Voice, общие строки задач
   Resources/             иконка, цвета, PrivacyInfo.xcprivacy
 Shared/                  снимок «на сегодня» для виджета (App Group)
 HyperanchorWidget/       виджет Today (small, medium)
-HyperanchorTests/        unit-тесты: даты/сортировка/аналитика и Usage против веба, TaskStore, страницы (Router)
+HyperanchorTests/        unit-тесты: даты/сортировка/аналитика/цели/части и Usage против веба, TaskStore, GoalStore,
+                         TaskPatch, страницы (Router)
 HyperanchorUITests/      основные сценарии на демо-аккаунте
 scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (светлая, тёмная, tinted) и знак экрана запуска
 ```
@@ -158,10 +164,25 @@ scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (
 хранится на диске вместе с кэшем задач — приложение открывается сразу с сохранённым, а сделанное без сети уходит,
 когда сеть появляется (несохранённые операции по одной задаче склеиваются).
 
+**Цели, размеры, части.** У задачи есть цель (`goalID`), размер 0…5 с тем, кто его дал (`size`, `sizeBy`: человек или
+догадка Claude), части (`parts`; задача сделана, когда сделана последняя) и предложение частей от Claude (`split`).
+Старые ответы сервера и кэш читаются мягко: чего нет — nil. Изменение задачи (`TaskPatch`) знает три состояния поля
+(`PatchField`: не трогать, `.set`, `.cleared`) и хранит их в очереди на диске; очистить поле можно только явно
+(`.cleared` или `.to(nil)`). Новые части уходят вместе со списком, из которого сделаны (`TaskPatch(parts:from:)`), и
+сливаются с тем, что сейчас на сервере, как это делает сервер (`Parts.merge`, `Parts.settle`) — два устройства не
+затирают друг друга. `Sizes`, `Parts` и `Goals` — порт `sizes.ts`, `parts.ts` и `goals.ts`. `GoalStore` повторяет
+веб-`useGoals` и данные Roadmap (`useObstacles`, `usePlans`): цели и предложенные шаги недели, своя очередь изменений
+на диске (`GoalCache`), план недели — один запрос, когда цель его ждёт, после исчерпанного лимита — пауза на час.
+Шаги целей — это задачи `TaskStore`: принятый шаг создаётся со `stepId`, отменённый удаляется с `?step=back` и снова
+предлагается; Undo всех действий — общий стек `TaskStore`. `SizeGuesser` — догадки Claude о размере
+(`src/components/sizing.ts`): для пишущейся задачи и фоном для задач без размера. Демо-сервер (`-demo`, `-uitest`)
+умеет всё это: цели со всеми видами сроков и без, достигнутые, шаги и препятствия, размеры, задачу в частях и
+предложение частей, итоги периодов.
+
 **Паритет с вебом.** Расчёты аналитики, даты и сортировка — порт `src/lib/*.ts`. `node scripts/ios-fixtures.mjs`
 прогоняет настоящий TypeScript веба на сгенерированных задачах и пишет эталоны в
-`HyperanchorTests/Fixtures/web-fixtures.json`; `WebParityTests` требует точного совпадения (включая округление
-JavaScript). Цвета, радиусы и тени — из `design/tokens.json` (`npm run tokens`).
+`HyperanchorTests/Fixtures/web-fixtures.json`; `WebParityTests` и `GoalsParityTests` требуют точного совпадения
+(включая округление JavaScript). Цвета, радиусы и тени — из `design/tokens.json` (`npm run tokens`).
 
 **Проект.** `Hyperanchor.xcodeproj` использует синхронизированные с диском папки (Xcode 16+): новые файлы в
 `Hyperanchor/`, `Shared/`, тестах и виджете подхватываются без правки проекта.
