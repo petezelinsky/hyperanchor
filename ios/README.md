@@ -124,15 +124,17 @@ Hyperanchor/
   App/                   точка входа, AppModel, Router (навигация и запросы от клавиатуры), шорткаты, встряхивание
   App/Shell/             шапка (BarModel, AppBar), сайдбар, панель аккаунта, выбор дня, кусочки шапки
   Auth/                  экран входа (один экран, проявляется из экрана запуска), Sign in with Apple, Google OAuth + PKCE
-  Data/                  Backend (HTTP с Bearer-токеном и демо в памяти), TaskStore, кэш на диске, Keychain, сессия
+  Data/                  Backend (HTTP с Bearer-токеном и демо в памяти), TaskStore, GoalStore, SizeGuesser, кэш на
+                         диске, Keychain, сессия
   Design/                Tokens.swift (генерируется), тема, чекбокс, кольцо, конфетти, кнопки, тосты
-  Model/                 DayKey, даты, сортировка, аналитика — порт src/lib с проверкой против веба
+  Model/                 DayKey, даты, сортировка, аналитика, размеры, части, цели — порт src/lib с проверкой
+                         против веба
   Features/              Day, Focus, Week, Month, Analytics (Progress), Search, Settings, Soon (Goals и Agent), Voice,
                          общие строки задач
   Resources/             иконка, цвета, PrivacyInfo.xcprivacy
 Shared/                  снимок «на сегодня» для виджета (App Group)
 HyperanchorWidget/       виджет Today (small, medium)
-HyperanchorTests/        unit-тесты: даты/сортировка/аналитика против веба, TaskStore
+HyperanchorTests/        unit-тесты: даты/сортировка/аналитика/цели/части против веба, TaskStore, GoalStore, TaskPatch
 HyperanchorUITests/      основные сценарии на демо-аккаунте
 scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (светлая, тёмная, tinted) и знак экрана запуска
 ```
@@ -143,10 +145,25 @@ scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (
 хранится на диске вместе с кэшем задач — приложение открывается сразу с сохранённым, а сделанное без сети уходит,
 когда сеть появляется (несохранённые операции по одной задаче склеиваются).
 
+**Цели, размеры, части.** У задачи есть цель (`goalID`), размер 0…5 с тем, кто его дал (`size`, `sizeBy`: человек или
+догадка Claude), части (`parts`; задача сделана, когда сделана последняя) и предложение частей от Claude (`split`).
+Старые ответы сервера и кэш читаются мягко: чего нет — nil. Изменение задачи (`TaskPatch`) знает три состояния поля
+(`PatchField`: не трогать, `.set`, `.cleared`) и хранит их в очереди на диске; очистить поле можно только явно
+(`.cleared` или `.to(nil)`). Новые части уходят вместе со списком, из которого сделаны (`TaskPatch(parts:from:)`), и
+сливаются с тем, что сейчас на сервере, как это делает сервер (`Parts.merge`, `Parts.settle`) — два устройства не
+затирают друг друга. `Sizes`, `Parts` и `Goals` — порт `sizes.ts`, `parts.ts` и `goals.ts`. `GoalStore` повторяет
+веб-`useGoals` и данные Roadmap (`useObstacles`, `usePlans`): цели и предложенные шаги недели, своя очередь изменений
+на диске (`GoalCache`), план недели — один запрос, когда цель его ждёт, после исчерпанного лимита — пауза на час.
+Шаги целей — это задачи `TaskStore`: принятый шаг создаётся со `stepId`, отменённый удаляется с `?step=back` и снова
+предлагается; Undo всех действий — общий стек `TaskStore`. `SizeGuesser` — догадки Claude о размере
+(`src/components/sizing.ts`): для пишущейся задачи и фоном для задач без размера. Демо-сервер (`-demo`, `-uitest`)
+умеет всё это: цели со всеми видами сроков и без, достигнутые, шаги и препятствия, размеры, задачу в частях и
+предложение частей, итоги периодов.
+
 **Паритет с вебом.** Расчёты аналитики, даты и сортировка — порт `src/lib/*.ts`. `node scripts/ios-fixtures.mjs`
 прогоняет настоящий TypeScript веба на сгенерированных задачах и пишет эталоны в
-`HyperanchorTests/Fixtures/web-fixtures.json`; `WebParityTests` требует точного совпадения (включая округление
-JavaScript). Цвета, радиусы и тени — из `design/tokens.json` (`npm run tokens`).
+`HyperanchorTests/Fixtures/web-fixtures.json`; `WebParityTests` и `GoalsParityTests` требуют точного совпадения
+(включая округление JavaScript). Цвета, радиусы и тени — из `design/tokens.json` (`npm run tokens`).
 
 **Проект.** `Hyperanchor.xcodeproj` использует синхронизированные с диском папки (Xcode 16+): новые файлы в
 `Hyperanchor/`, `Shared/`, тестах и виджете подхватываются без правки проекта.

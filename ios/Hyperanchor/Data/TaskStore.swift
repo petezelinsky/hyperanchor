@@ -7,12 +7,19 @@ struct PendingOperation: Codable, Sendable, Identifiable {
         case create(TaskItem)
         case update(TaskPatch)
         case delete
+
+        var isCreate: Bool { if case .create = self { true } else { false } }
+        var isDelete: Bool { if case .delete = self { true } else { false } }
     }
 
     var id = UUID()
     let taskID: String
     var kind: Kind
     var attempts = 0
+    /// A create: the step the AI suggested for a goal that this task takes up (the server marks it as added).
+    var stepID: String?
+    /// A delete: the task came from a suggested step and is being taken back, so the step goes on offer again.
+    var stepBack: Bool?
 }
 
 /// The app's copy of the tasks — the iOS counterpart of the web's `useTasks`.
@@ -58,6 +65,9 @@ final class TaskStore {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var retryDelay: Duration = .seconds(5)
     @ObservationIgnored private var lastCreated = Date.distantPast
+    /// How many changes the server has confirmed. A read that was on its way while one was confirmed may show a task as
+    /// it was before (and the change no longer waits, to be put on top), so it is followed by another.
+    @ObservationIgnored private var confirmed = 0
 
     init(backend: Backend, cache: TaskCache?) {
         self.backend = backend
@@ -131,6 +141,7 @@ final class TaskStore {
         guard !loading.contains(range) else { return }
         loading.insert(range)
         defer { loading.remove(range) }
+        let seen = confirmed
         do {
             let fetched = try await backend.fetchTasks(from: range.lowerBound, to: range.upperBound)
             var next: [String: TaskItem] = [:]
@@ -139,6 +150,10 @@ final class TaskStore {
             if next != tasks { replaceAll(next) }
             setOnline(true)
             saveSoon()
+            if confirmed != seen {
+                // A change was confirmed while this was on its way: read again once this read is over.
+                Task { [weak self] in await self?.load(range) }
+            }
         } catch APIError.offline {
             setOnline(false)
         } catch APIError.unauthorized {
@@ -161,15 +176,23 @@ final class TaskStore {
     // MARK: Changing
 
     /// Adds a task and returns it. `position` places it in the day's manual order (nil: by its creation time, the end).
+    /// `goalID` ties it to a goal, `size` sizes it (the person's pick, or Claude's guess), `parts` puts it in parts (it is
+    /// done when they all are), `split` keeps Claude's offer of parts. `stepID`: the step the AI suggested for a goal that
+    /// it takes up (the server marks the step as added; see `GoalStore.addStep`).
     @discardableResult
-    func create(title: String, notes: String = "", date: DayKey, done: Bool = false, position: Double? = nil) -> TaskItem {
+    func create(title: String, notes: String = "", date: DayKey, done: Bool = false, position: Double? = nil,
+                goalID: String? = nil, size: TaskSize? = nil, parts: [TaskPart]? = nil, split: [SplitPart]? = nil,
+                stepID: String? = nil) -> TaskItem {
         // Strictly increasing, so tasks added in quick succession keep their order.
         let instant = max(Date.now, lastCreated.addingTimeInterval(0.001))
         lastCreated = instant
         let now = TaskItem.timestamp(instant)
-        let task = TaskItem(id: TaskItem.newID(), date: date, title: title, notes: notes, done: done, position: position, createdAt: now, updatedAt: now)
+        var task = TaskItem(id: TaskItem.newID(), date: date, title: title, notes: notes, done: done, position: position, createdAt: now,
+                            updatedAt: now, goalID: goalID, size: size?.value, sizeBy: size?.by, parts: parts, split: split)
+        // A task in parts is done when its last part is (as the server keeps it).
+        if let list = task.parts { task.done = list.allSatisfy(\.done) }
         put(task)
-        enqueue(task.id, .create(task))
+        enqueue(task.id, .create(task), stepID: stepID)
         return task
     }
 
@@ -211,14 +234,25 @@ final class TaskStore {
     /// Deletes a task; returns it for undo.
     @discardableResult
     func remove(_ id: String) -> TaskItem? {
+        discard(id, stepBack: false)
+    }
+
+    /// Takes back a task made from a step the AI suggested (Undo of adding it): the task goes, and the step is on offer
+    /// again (`?step=back`). See `GoalStore.addStep`.
+    @discardableResult
+    func takeBack(_ id: String) -> TaskItem? {
+        discard(id, stepBack: true)
+    }
+
+    private func discard(_ id: String, stepBack: Bool) -> TaskItem? {
         draftTimers.removeValue(forKey: id)?.cancel()
         drafts[id] = nil
         guard let task = drop(id) else { return nil }
-        enqueue(id, .delete)
+        enqueue(id, .delete, stepBack: stepBack ? true : nil)
         return task
     }
 
-    /// Puts a deleted task back (undo), keeping its id.
+    /// Puts a deleted task back (undo), keeping its id: whole, with its goal, its size, its parts and Claude's offer.
     func restore(_ task: TaskItem) {
         put(task)
         enqueue(task.id, .create(task))
@@ -301,12 +335,20 @@ final class TaskStore {
 
     /// A new task written at the top of its day's open tasks, after `after` (the one written just before it), so a run
     /// of new tasks lands in the order written.
+    /// `size` and `split`: the size picked (or guessed) while it was written, and the parts Claude offers for it.
     @discardableResult
-    func createAtTop(title: String, notes: String = "", date: DayKey, after: String? = nil) -> TaskItem {
+    func createAtTop(title: String, notes: String = "", date: DayKey, after: String? = nil, goalID: String? = nil,
+                     size: TaskSize? = nil, split: [SplitPart]? = nil) -> TaskItem {
         let open = openInOrder(on: date)
         let prev = after.flatMap { id in open.first { $0.id == id } }
         let next = prev.flatMap { p in open.firstIndex(of: p).flatMap { $0 + 1 < open.count ? open[$0 + 1] : nil } } ?? (prev == nil ? open.first : nil)
-        return create(title: title, notes: notes, date: date, position: TaskSorting.placeBetween(prev, next))
+        return create(title: title, notes: notes, date: date, position: TaskSorting.placeBetween(prev, next), goalID: goalID, size: size,
+                      split: split)
+    }
+
+    /// The position that puts a new task at the top of `date`'s open tasks (`atTop` on the web).
+    func topPosition(on date: DayKey) -> Double {
+        TaskSorting.placeBetween(nil, openInOrder(on: date).first)
     }
 
     /// The way back after a task changed place: to its old day, at its old place among that day's open tasks.
@@ -442,6 +484,151 @@ final class TaskStore {
         }
     }
 
+    // MARK: Sizes, goals and parts (each one can be taken back)
+
+    /// A size the person picked (nil: none). Undo puts back the size it had, Claude's guess included.
+    func setSize(_ id: String, _ size: Int?) {
+        guard let task = tasks[id] else { return }
+        if task.size == size && (size == nil || task.sizeBy == .me) { return }
+        let was = task.sized
+        edit(id, TaskPatch(size: .to(size.map { TaskSize($0) })))
+        remember("Size change undone") { [weak self] in
+            guard let self, let t = self.tasks[id], t.size == size else { return false }
+            self.edit(id, TaskPatch(size: .to(was)))
+            return true
+        }
+    }
+
+    /// Ties a task to a goal (nil: to none). Undo ties it back as it was.
+    func setGoal(_ id: String, _ goalID: String?) {
+        guard let task = tasks[id], task.goalID != goalID else { return }
+        let was = task.goalID
+        edit(id, TaskPatch(goalID: .to(goalID)))
+        remember("Goal change undone") { [weak self] in
+            guard let self, let t = self.tasks[id], t.goalID == goalID else { return false }
+            self.edit(id, TaskPatch(goalID: .to(was)))
+            return true
+        }
+    }
+
+    /// New parts for a task, as the person left them (nil or none: back in one piece): a part written, ticked, renamed,
+    /// sized, moved or removed. They go with the parts they were made from, so only this change goes in and two devices
+    /// editing the same task don't undo each other; the task is done once every part is. Parts written by hand answer
+    /// Claude's offer as well: it goes for good. `undone` is what Undo says afterwards; with `toast`, the notice to show.
+    @discardableResult
+    func setParts(_ id: String, _ next: [TaskPart]?, undone: String, toast: String? = nil) -> Notice? {
+        guard let task = tasks[id] else { return nil }
+        let wasDone = task.done
+        let wasParts = task.parts
+        let wasSplit = task.split
+        var patch = TaskPatch(parts: next, from: wasParts)
+        if wasSplit != nil, let list = next, !list.isEmpty { patch.split = .cleared }
+        edit(id, patch)
+        let step = remember(undone) { [weak self] in
+            guard let self, let t = self.tasks[id], !Parts.same(t.parts, wasParts) else { return false }
+            var back = TaskPatch(parts: wasParts, from: t.parts)
+            back.done = wasDone
+            if let wasSplit { back.split = .set(wasSplit) }
+            self.edit(id, back)
+            return true
+        }
+        return toast.map { Notice(message: $0, undo: step) }
+    }
+
+    /// Claude's offer of parts taken: they become the task's parts, each still to do. Undo puts the offer back.
+    func takeSplit(_ id: String) {
+        guard let offer = tasks[id]?.offer else { return }
+        edit(id, TaskPatch(parts: .set(Parts.from(offer)), partsBase: .cleared, split: .cleared))
+        remember("Split undone") { [weak self] in
+            guard let self, let t = self.tasks[id], let parts = t.parts, !parts.isEmpty, t.split == nil else { return false }
+            self.edit(id, TaskPatch(parts: .cleared, partsBase: .set(parts), split: .set(offer)))
+            return true
+        }
+    }
+
+    /// Claude's offer of parts waved away: the task stays in one piece. Undo brings the offer back.
+    @discardableResult
+    func keepWhole(_ id: String) -> Notice? {
+        guard let offer = tasks[id]?.offer else { return nil }
+        edit(id, TaskPatch(split: .cleared))
+        let step = remember("Split offer is back") { [weak self] in
+            guard let self, let t = self.tasks[id], t.split == nil, t.parts?.isEmpty ?? true else { return false }
+            self.edit(id, TaskPatch(split: .set(offer)))
+            return true
+        }
+        return Notice(message: "Kept as one task", undo: step)
+    }
+
+    // MARK: For the goals and the size guesses
+
+    /// How many changes the server has confirmed so far: taken before the goals are read, for `linked`.
+    var mark: Int { confirmed }
+
+    /// The tasks tied to goals from `from` on, as the server has them (the goals' read brings them). A task here that
+    /// the server no longer ties to a goal was untied elsewhere, so it lets go of its goal; tasks with changes still
+    /// waiting keep their own state. `mark`: what `mark` said before the goals were asked for. A change confirmed since
+    /// may be missing from `list`, so then nothing changes and the answer is false (ask again).
+    func linked(from: DayKey, list: [TaskItem], mark: Int) -> Bool {
+        guard confirmed == mark else { return false }
+        let listed = Set(list.map(\.id))
+        var next = tasks
+        for t in tasks.values where t.goalID != nil && t.date >= from && !listed.contains(t.id) && !isBusy(t.id) {
+            var untied = t
+            untied.goalID = nil
+            next[t.id] = untied
+        }
+        for t in list where !isBusy(t.id) { next[t.id] = t }
+        if next != tasks {
+            replaceAll(next)
+            saveSoon()
+        }
+        return true
+    }
+
+    /// The suggested steps whose tasks are still waiting to be saved (and haven't been taken back since): until the
+    /// server hears of the task it still has the step on offer, and it mustn't be offered beside its own task.
+    func stepsTaken() -> Set<String> {
+        let gone = Set(outbox.filter { $0.kind.isDelete }.map(\.taskID))
+        return Set(outbox.compactMap { op in op.kind.isCreate && !gone.contains(op.taskID) ? op.stepID : nil })
+    }
+
+    /// Sizes Claude guessed on the server (it keeps them there): shown here at once for the tasks that still have none,
+    /// with the parts it offers for a big task that is open and in one piece. Nothing is sent back.
+    func sized(sizes: [String: Int], splits: [String: [SplitPart]]) {
+        var changed = false
+        for (id, guessed) in sizes {
+            guard var t = tasks[id], t.size == nil, Sizes.isSize(guessed) else { continue }
+            t.size = guessed
+            t.sizeBy = .ai
+            if let offer = splits[id], !t.done, t.parts == nil, t.split == nil { t.split = offer }
+            put(t)
+            changed = true
+        }
+        if changed { saveSoon() }
+    }
+
+    /// Ids of the tasks with changes still waiting to be saved (the server doesn't have them as they are here yet).
+    func waitingIDs() -> Set<String> {
+        Set(outbox.map(\.taskID))
+    }
+
+    /// A goal was deleted (the server unties its tasks itself): the tasks here let go of it too. A task still waiting to
+    /// be saved lets go of it in what it sends as well, so it doesn't arrive tied to a goal that is gone.
+    func untie(goalID: String) {
+        let tied = tasks.values.filter { $0.goalID == goalID }
+        guard !tied.isEmpty else { return }
+        for t in tied {
+            if isBusy(t.id) {
+                edit(t.id, TaskPatch(goalID: .cleared))
+            } else {
+                var untied = t
+                untied.goalID = nil
+                put(untied)
+            }
+        }
+        saveSoon()
+    }
+
     // MARK: Undo
 
     /// One action that can be taken back: `run` does it (false when it no longer applies); `done` is what to say after.
@@ -484,27 +671,30 @@ final class TaskStore {
 
     // MARK: Sync
 
-    private func enqueue(_ taskID: String, _ kind: PendingOperation.Kind) {
+    private func enqueue(_ taskID: String, _ kind: PendingOperation.Kind, stepID: String? = nil, stepBack: Bool? = nil) {
         // Fold into the task's last queued change while it hasn't been sent yet.
         if let i = outbox.lastIndex(where: { $0.taskID == taskID }), outbox[i].id != inFlight {
             switch (outbox[i].kind, kind) {
             case (.create(let t), .update(let p)):
+                // (The step it takes up stays with it.)
                 outbox[i].kind = .create(p.applied(to: t))
                 return afterChange()
             case (.update(let a), .update(let b)):
                 outbox[i].kind = .update(a.merged(with: b))
                 return afterChange()
             case (.create, .delete):
-                outbox.remove(at: i) // never reached the server
+                // Never reached the server: neither did the step it took up, which is still on offer there.
+                outbox.remove(at: i)
                 return afterChange()
             case (.update, .delete):
                 outbox[i].kind = .delete
+                outbox[i].stepBack = stepBack
                 return afterChange()
             default:
                 break
             }
         }
-        outbox.append(PendingOperation(taskID: taskID, kind: kind))
+        outbox.append(PendingOperation(taskID: taskID, kind: kind, stepID: stepID, stepBack: stepBack))
         afterChange()
     }
 
@@ -525,14 +715,21 @@ final class TaskStore {
     private func drain() async {
         while let op = outbox.first, !Task.isCancelled {
             inFlight = op.id
+            var worked: TaskItem?
             do {
                 switch op.kind {
-                case .create(let t): try await backend.createTask(t)
-                case .update(let p): try await backend.updateTask(id: op.taskID, patch: p)
-                case .delete: try await backend.deleteTask(id: op.taskID)
+                case .create(let t):
+                    try await backend.createTask(t, stepID: op.stepID)
+                case .update(let p):
+                    let answer = try await backend.patchTask(id: op.taskID, patch: p)
+                    if !p.parts.isUnchanged || p.done != nil { worked = answer }
+                case .delete:
+                    try await backend.deleteTask(id: op.taskID, stepBack: op.stepBack ?? false)
                 }
                 inFlight = nil
+                confirmed += 1
                 outbox.removeAll { $0.id == op.id }
+                if let worked { adopt(worked) }
                 setOnline(true)
                 saveSoon()
             } catch APIError.offline {
@@ -553,6 +750,13 @@ final class TaskStore {
                     try? await Task.sleep(for: .seconds(2 * (op.attempts + 1)))
                     continue
                 }
+                if (error as? APIError)?.status == 404, !op.kind.isCreate {
+                    // Gone on the server (deleted elsewhere): it goes here too, without a word.
+                    outbox.removeAll { $0.id == op.id }
+                    if !outbox.contains(where: { $0.taskID == op.taskID }) && drafts[op.taskID] == nil { _ = drop(op.taskID) }
+                    saveSoon()
+                    continue
+                }
                 // The server said no: drop this task's queued changes and show what the server has.
                 outbox.removeAll { $0.taskID == op.taskID }
                 saveSoon()
@@ -560,6 +764,16 @@ final class TaskStore {
                 for range in ranges.reversed() { await load(range) }
             }
         }
+    }
+
+    /// The parts and done the server worked out for a change that went through (merged with what other devices did to
+    /// the parts): shown here, unless a newer change to the task is waiting or being typed.
+    private func adopt(_ answer: TaskItem) {
+        guard let mine = tasks[answer.id], !isBusy(answer.id), mine.done != answer.done || !Parts.same(mine.parts, answer.parts) else { return }
+        var next = mine
+        next.done = answer.done
+        next.parts = answer.parts
+        put(next)
     }
 
     private func setOnline(_ online: Bool) {

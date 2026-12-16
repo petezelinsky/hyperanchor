@@ -61,8 +61,13 @@ final class AppModel {
     let router: Router
     /// The signed-in account's tasks; nil while signed out.
     private(set) var store: TaskStore?
+    /// The signed-in account's goals, their suggested steps and the Roadmap; nil while signed out.
+    private(set) var goals: GoalStore?
+    /// Claude's guesses of how big tasks are.
+    let sizes: SizeGuesser
 
     @ObservationIgnored private var account: String?
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var network: NetworkMonitor?
 
     init(launch: LaunchOptions = LaunchOptions(ProcessInfo.processInfo.arguments)) {
@@ -72,15 +77,17 @@ final class AppModel {
             ? DemoBackend(today: clock.today, latency: launch.uiTest ? .milliseconds(30) : .milliseconds(150), offline: launch.offline)
             : HTTPBackend(baseURL: AppConfig.apiBaseURL)
         session = Session(backend: backend, keychain: launch.demo ? nil : Keychain(), signedIn: launch.demo && !launch.signedOut ? DemoBackend.user : nil)
+        sizes = SizeGuesser(backend: backend)
 
-        let defaults: UserDefaults
+        let suite: UserDefaults
         if launch.uiTest {
-            defaults = UserDefaults(suiteName: "app.hyperanchor.uitest")!
-            defaults.removePersistentDomain(forName: "app.hyperanchor.uitest")
+            suite = UserDefaults(suiteName: "app.hyperanchor.uitest")!
+            suite.removePersistentDomain(forName: "app.hyperanchor.uitest")
         } else {
-            defaults = .standard
+            suite = .standard
         }
-        prefs = Preferences(defaults: defaults)
+        defaults = suite
+        prefs = Preferences(defaults: suite)
         if let a = launch.appearance { prefs.appearance = a }
         if let a = launch.accent { prefs.accent = a }
         router = Router(today: clock.today, tab: launch.tab ?? .day)
@@ -89,6 +96,7 @@ final class AppModel {
         network = NetworkMonitor { [weak self] available in
             guard self?.launch.demo == false else { return }
             self?.store?.networkChanged(available: available)
+            self?.goals?.networkChanged(available: available)
         }
     }
 
@@ -108,11 +116,25 @@ final class AppModel {
             }
             return store
         }
+        goals = store.map { tasks in
+            let cache = launch.demo ? nil : GoalCache(directory: TaskCache.defaultDirectory, account: session.accountID ?? "")
+            let clock = self.clock
+            let made = GoalStore(backend: session.backend, cache: cache, tasks: tasks, defaults: defaults,
+                                 today: { clock.today }, weekStart: { DayKey.weekStart }, ai: { AIOffer.shared.goals ?? true })
+            made.onError = { [toaster] message in toaster.show(message) }
+            made.onUnauthorized = { [weak self] in
+                self?.session.expired()
+                self?.accountChanged()
+            }
+            return made
+        }
+        sizes.reset()
         router.reset(today: clock.today)
     }
 
     func signOut() {
         store?.reset()
+        goals?.reset()
         session.signOut()
         accountChanged()
     }
@@ -130,6 +152,7 @@ final class AppModel {
         clock.refresh()
         guard let store else { return }
         Task { await store.refresh() }
+        goals?.wake()
         // Today's AI allowance may have changed elsewhere (the web, another day): the figure is asked for again.
         Task { await AIOffer.shared.refreshIfStale(session.backend, after: 30) }
     }
