@@ -32,6 +32,15 @@ enum Dates {
     static func medium(_ d: DayKey) -> String { "\(dayShort(d)), \(monthsShort[d.month - 1]) \(d.day)" }
     /// "Oct 23"
     static func short(_ d: DayKey) -> String { "\(monthsShort[d.month - 1]) \(d.day)" }
+    /// "October 23"
+    static func dayMonth(_ d: DayKey) -> String { "\(months[d.month - 1]) \(d.day)" }
+    /// A date's year, set after it: ", 2025".
+    static func yearAfter(_ year: Int) -> String { ", \(year)" }
+
+    /// A clock time: "9:41 AM" (`formatTime` on the web, in English).
+    static func time(_ date: Date) -> String {
+        date.formatted(.dateTime.hour(.defaultDigits(amPM: .abbreviated)).minute(.twoDigits).locale(Locale(identifier: "en_US")))
+    }
 
     /// "Today" / "Tomorrow" / "Yesterday", otherwise nil.
     static func relative(_ key: DayKey, today: DayKey) -> String? {
@@ -63,8 +72,9 @@ enum Dates {
     /// "Nov 9 – 15", "Oct 26 – Nov 1", with ", 2027" when the week ends in another year than `thisYear`
     /// (`shortRange` on the web).
     static func shortRange(_ start: DayKey, _ end: DayKey, thisYear: Int) -> String {
-        let span = start.month == end.month ? "\(monthsShort[start.month - 1]) \(start.day) – \(end.day)" : "\(short(start)) – \(short(end))"
-        return end.year != thisYear ? "\(span), \(end.year)" : span
+        let oneMonth = start.month == end.month && start.year == end.year
+        let span = oneMonth ? "\(monthsShort[start.month - 1]) \(start.day) – \(end.day)" : "\(short(start)) – \(short(end))"
+        return end.year != thisYear ? span + yearAfter(end.year) : span
     }
 
     /// "1 task", "3 tasks"

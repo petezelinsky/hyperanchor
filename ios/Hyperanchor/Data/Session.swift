@@ -62,6 +62,15 @@ final class Session {
         notice = "Your session has ended. Please sign in again."
     }
 
+    /// Changes the name shown from now on (`PATCH /api/account`), here and on the server; throws when the server says no.
+    func rename(_ name: String) async throws {
+        let kept = try await backend.renameAccount(name)
+        guard var renamed = user else { return }
+        renamed.name = kept
+        user = renamed
+        if let stored = keychain?.load() { keychain?.save(Keychain.Stored(token: stored.token, user: renamed)) }
+    }
+
     /// Deletes the account and everything in it, then signs out. For Apple, `appleAuthorizationCode` lets the server revoke the token.
     func deleteAccount(appleAuthorizationCode: String?) async throws {
         try await backend.deleteAccount(appleAuthorizationCode: appleAuthorizationCode)
