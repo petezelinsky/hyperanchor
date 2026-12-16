@@ -19,16 +19,21 @@ struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     var size: TaskSize?
     /// Who gave it the size: the person, or Claude's guess from the title. A size the person picked is never guessed over.
     var sizeBy: SizeBy?
+    /// A big task's parts, in order (`TaskParts.swift`); nil for a task in one piece. The task is done when its last part is.
+    var parts: [TaskPart]?
+    /// The parts Claude offers for a big task, once: nil after they are taken (as `parts`) or waved away.
+    var split: [SplitPart]?
     /// ISO 8601 timestamps; creation order sorts by `createdAt` as a string, as on the web.
     var createdAt: String
     var updatedAt: String
 
     enum CodingKeys: String, CodingKey {
-        case id, date, title, notes = "description", done, position, goalId, size, sizeBy, createdAt, updatedAt
+        case id, date, title, notes = "description", done, position, goalId, size, sizeBy, parts, split, createdAt, updatedAt
     }
 
     init(id: String, date: DayKey, title: String, notes: String, done: Bool, position: Double? = nil, goalId: String? = nil,
-         size: TaskSize? = nil, sizeBy: SizeBy? = nil, createdAt: String, updatedAt: String) {
+         size: TaskSize? = nil, sizeBy: SizeBy? = nil, parts: [TaskPart]? = nil, split: [SplitPart]? = nil, createdAt: String,
+         updatedAt: String) {
         self.id = id
         self.date = date
         self.title = title
@@ -38,6 +43,8 @@ struct TaskItem: Codable, Identifiable, Hashable, Sendable {
         self.goalId = goalId
         self.size = size
         self.sizeBy = size == nil ? nil : sizeBy ?? .me
+        self.parts = parts?.isEmpty == true ? nil : parts
+        self.split = split?.isEmpty == true ? nil : split
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -54,6 +61,9 @@ struct TaskItem: Codable, Identifiable, Hashable, Sendable {
         // A size this app doesn't know (a newer server) reads as none rather than failing the whole list.
         size = (try? c.decodeIfPresent(Int.self, forKey: .size)).flatMap { $0.flatMap(TaskSize.init(rawValue:)) }
         sizeBy = size == nil ? nil : (try? c.decodeIfPresent(SizeBy.self, forKey: .sizeBy)) ?? .me
+        // Parts or an offer this app can't read (a newer server) read as none rather than failing the whole list.
+        parts = ((try? c.decodeIfPresent([TaskPart].self, forKey: .parts)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
+        split = ((try? c.decodeIfPresent([SplitPart].self, forKey: .split)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
         createdAt = try c.decode(String.self, forKey: .createdAt)
         updatedAt = try c.decode(String.self, forKey: .updatedAt)
     }
@@ -101,13 +111,17 @@ struct TaskPatch: Codable, Hashable, Sendable {
     /// Tied to a goal, or let go of it.
     var goal: GoalLink?
     var size: SizeChange?
+    /// The task's whole new list of parts, with the list it was made from. Whether the task is done follows them.
+    var parts: PartsChange?
+    /// Claude's offer waved away for good, or put back (Undo).
+    var split: SplitChange?
 
     enum CodingKeys: String, CodingKey {
-        case title, notes = "description", date, done, position, goalId, size, sizeBy, restore
+        case title, notes = "description", date, done, position, goalId, size, sizeBy, restore, parts, partsBase, split
     }
 
     init(title: String? = nil, notes: String? = nil, date: DayKey? = nil, done: Bool? = nil, position: Double? = nil,
-         goal: GoalLink? = nil, size: SizeChange? = nil) {
+         goal: GoalLink? = nil, size: SizeChange? = nil, parts: PartsChange? = nil, split: SplitChange? = nil) {
         self.title = title
         self.notes = notes
         self.date = date
@@ -115,6 +129,8 @@ struct TaskPatch: Codable, Hashable, Sendable {
         self.position = position
         self.goal = goal
         self.size = size
+        self.parts = parts
+        self.split = split
     }
 
     init(from decoder: Decoder) throws {
@@ -134,6 +150,13 @@ struct TaskPatch: Codable, Hashable, Sendable {
                 self.size = .to(size, by: try c.decodeIfPresent(SizeBy.self, forKey: .sizeBy) ?? .me,
                                 restore: try c.decodeIfPresent(Bool.self, forKey: .restore) ?? false)
             }
+        }
+        if c.contains(.parts) {
+            parts = PartsChange(next: try c.decodeIfPresent([TaskPart].self, forKey: .parts),
+                                base: try c.decodeIfPresent([TaskPart].self, forKey: .partsBase))
+        }
+        if c.contains(.split) {
+            split = try c.decodeIfPresent([SplitPart].self, forKey: .split).map(SplitChange.to) ?? .cleared
         }
     }
 
@@ -160,14 +183,38 @@ struct TaskPatch: Codable, Hashable, Sendable {
         case nil:
             break
         }
+        if let parts {
+            // An empty list is no parts; the list it was made from always goes along (null: it had none).
+            if let next = parts.next, !next.isEmpty { try c.encode(next, forKey: .parts) } else { try c.encodeNil(forKey: .parts) }
+            if let base = parts.base, !base.isEmpty { try c.encode(base, forKey: .partsBase) } else { try c.encodeNil(forKey: .partsBase) }
+        }
+        switch split {
+        case .to(let offer)?: try c.encode(offer, forKey: .split)
+        case .cleared?: try c.encodeNil(forKey: .split)
+        case nil: break
+        }
     }
 
-    var isEmpty: Bool { title == nil && notes == nil && date == nil && done == nil && position == nil && goal == nil && size == nil }
+    var isEmpty: Bool {
+        title == nil && notes == nil && date == nil && done == nil && position == nil && goal == nil && size == nil && parts == nil && split == nil
+    }
 
-    /// `other`'s fields win.
+    /// `other`'s fields win. Parts changed by both go as one change, measured from the list the first was made from (as
+    /// the web's `useTasks` sends them).
     func merged(with other: TaskPatch) -> TaskPatch {
-        TaskPatch(title: other.title ?? title, notes: other.notes ?? notes, date: other.date ?? date, done: other.done ?? done,
-                  position: other.position ?? position, goal: other.goal ?? goal, size: other.size ?? size)
+        var parts: PartsChange? = switch (parts, other.parts) {
+        case let (first?, then?): PartsChange(next: then.next, base: first.base)
+        case let (first, then): then ?? first
+        }
+        // Done said after new parts: the parts it sends are ticked (or opened) along with the task, or the parts would
+        // decide it back.
+        if other.parts == nil, let done = other.done, let list = parts?.next, !list.isEmpty,
+           let settled = Parts.settle(wasDone: !done, wasParts: list, done: done, parts: nil).parts, let ticked = settled {
+            parts?.next = ticked
+        }
+        return TaskPatch(title: other.title ?? title, notes: other.notes ?? notes, date: other.date ?? date, done: other.done ?? done,
+                         position: other.position ?? position, goal: other.goal ?? goal, size: other.size ?? size, parts: parts,
+                         split: other.split ?? split)
     }
 
     func applied(to task: TaskItem) -> TaskItem {
@@ -191,6 +238,18 @@ struct TaskPatch: Codable, Hashable, Sendable {
         case nil:
             break
         }
+        // As the server works it out (taskUpdate.ts): new parts are merged into the ones the task has, and whether it is
+        // done follows its parts.
+        var merged: [TaskPart]?? = nil
+        if let change = parts { merged = .some(Parts.merge(now: task.parts, base: change.base, next: change.next)) }
+        let settled = Parts.settle(wasDone: task.done, wasParts: task.parts, done: done, parts: merged)
+        if let done = settled.done { t.done = done }
+        if let parts = settled.parts { t.parts = parts }
+        switch split {
+        case .to(let offer)?: t.split = offer
+        case .cleared?: t.split = nil
+        case nil: break
+        }
         return t
     }
 
@@ -208,6 +267,8 @@ struct TaskPatch: Codable, Hashable, Sendable {
             // Claude's guess comes back as a guess, over the person's pick it was replaced by.
             p.size = old.size.map { .to($0, by: old.sizeBy ?? .me, restore: old.sizeBy == .ai) } ?? .cleared
         }
+        if old.parts != task.parts { p.parts = PartsChange(next: old.parts, base: task.parts) }
+        if old.split != task.split { p.split = old.split.map(SplitChange.to) ?? .cleared }
         return p
     }
 }

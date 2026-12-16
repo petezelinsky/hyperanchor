@@ -193,13 +193,14 @@ final class TaskStore {
     /// `size` comes with who gave it: the person's pick, or Claude's guess (`sizeBy: .ai`).
     @discardableResult
     func create(title: String, notes: String = "", date: DayKey, done: Bool = false, position: Double? = nil, goalId: String? = nil,
-                size: TaskSize? = nil, sizeBy: SizeBy = .me, stepId: String? = nil) -> TaskItem {
+                size: TaskSize? = nil, sizeBy: SizeBy = .me, split: [SplitPart]? = nil, stepId: String? = nil) -> TaskItem {
         // Strictly increasing, so tasks added in quick succession keep their order.
         let instant = max(Date.now, lastCreated.addingTimeInterval(0.001))
         lastCreated = instant
         let now = TaskItem.timestamp(instant)
         let task = TaskItem(id: TaskItem.newID(), date: date, title: title, notes: notes, done: done, position: position, goalId: goalId,
-                            size: size, sizeBy: sizeBy, createdAt: now, updatedAt: now)
+                            size: size, sizeBy: sizeBy, split: (size?.rawValue ?? -1) >= Parts.splitFrom.rawValue ? split : nil,
+                            createdAt: now, updatedAt: now)
         put(task)
         enqueue(task.id, stepId.map { .createStep(task, stepId: $0) } ?? .create(task), title: task.title)
         if size == nil { onTasksChanged?() }
@@ -320,7 +321,7 @@ final class TaskStore {
 
     /// A day's open tasks in the person's own order, without `excluding`.
     func openInOrder(on day: DayKey, excluding: String? = nil) -> [TaskItem] {
-        TaskSorting.sorted(tasks(on: day).filter { !$0.done && $0.id != excluding }, by: .manual)
+        TaskSorting.inOrder(tasks(on: day).filter { !$0.done && $0.id != excluding })
     }
 
     /// The position that puts a task at `index` of `list` (a day's open tasks without it). Splitting the same gap over
@@ -339,12 +340,12 @@ final class TaskStore {
     /// of new tasks lands in the order written.
     @discardableResult
     func createAtTop(title: String, notes: String = "", date: DayKey, after: String? = nil, goalId: String? = nil, size: TaskSize? = nil,
-                     sizeBy: SizeBy = .me, stepId: String? = nil) -> TaskItem {
+                     sizeBy: SizeBy = .me, split: [SplitPart]? = nil, stepId: String? = nil) -> TaskItem {
         let open = openInOrder(on: date)
         let prev = after.flatMap { id in open.first { $0.id == id } }
         let next = prev.flatMap { p in open.firstIndex(of: p).flatMap { $0 + 1 < open.count ? open[$0 + 1] : nil } } ?? (prev == nil ? open.first : nil)
         return create(title: title, notes: notes, date: date, position: TaskSorting.placeBetween(prev, next), goalId: goalId, size: size,
-                      sizeBy: sizeBy, stepId: stepId)
+                      sizeBy: sizeBy, split: split, stepId: stepId)
     }
 
     /// The way back after a task changed place: to its old day, at its old place among that day's open tasks.
@@ -571,13 +572,17 @@ final class TaskStore {
     }
 
     private func drain() async {
+        var worked: [TaskItem] = []
+        defer { adopt(worked) }
         while !paused, let op = outbox.first, !Task.isCancelled {
             inFlight = op.id
             do {
                 switch op.kind {
                 case .create(let t): try await backend.createTask(t, stepId: nil)
                 case .createStep(let t, let stepId): try await backend.createTask(t, stepId: stepId)
-                case .update(let p): try await backend.updateTask(id: op.taskID, patch: p)
+                case .update(let p):
+                    let answer = try await backend.updateTaskAnswer(id: op.taskID, patch: p)
+                    if p.parts != nil || p.done != nil, let answer { worked.append(answer) }
                 case .delete: try await backend.deleteTask(id: op.taskID, stepBack: false)
                 case .deleteStep: try await backend.deleteTask(id: op.taskID, stepBack: true)
                 }
@@ -621,6 +626,20 @@ final class TaskStore {
             trouble = nil
             retryDelay = .seconds(2)
         }
+    }
+
+    /// The parts and done the server worked out for changes that went through (merged with what other devices did to the
+    /// parts): shown here, unless a newer change to the task is waiting or being typed (`adopt` on the web).
+    private func adopt(_ worked: [TaskItem]) {
+        var changed = false
+        for answer in worked {
+            guard var mine = tasks[answer.id], !isBusy(answer.id), mine.done != answer.done || mine.parts != answer.parts else { continue }
+            mine.done = answer.done
+            mine.parts = answer.parts
+            put(mine)
+            changed = true
+        }
+        if changed { saveSoon() }
     }
 
     /// A request got through: the connection is there (a server's trouble clears only once the queue is empty), and
@@ -715,12 +734,14 @@ extension TaskStore {
 
     /// Sizes Claude guessed on the server (it keeps them there): shown at once on the tasks that still have none.
     /// Nothing is sent back.
-    func sized(_ sizes: [String: TaskSize]) {
+    /// The parts Claude offers come with them, on a big task that is open and in one piece.
+    func sized(_ sizes: [String: TaskSize], splits: [String: [SplitPart]] = [:]) {
         var changed = false
         for (id, size) in sizes {
             guard var task = tasks[id], task.size == nil else { continue }
             task.size = size
             task.sizeBy = .ai
+            if let split = splits[id], !split.isEmpty, !task.done, task.parts == nil, task.split == nil { task.split = split }
             put(task)
             changed = true
         }

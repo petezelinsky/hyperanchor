@@ -36,6 +36,9 @@ protocol Backend: Sendable {
     /// `stepId`: the step the AI suggested for a goal that this task takes up (the server marks it added).
     func createTask(_ task: TaskItem, stepId: String?) async throws
     func updateTask(id: String, patch: TaskPatch) async throws
+    /// `PATCH /api/tasks/:id`, answered with the task as the server made it: parts and done worked out against what it
+    /// had (another device may have changed the parts), which the app takes on. Nil where a backend doesn't say.
+    func updateTaskAnswer(id: String, patch: TaskPatch) async throws -> TaskItem?
     /// `stepBack`: the task took up a suggested step and is being taken back (Undo): the step is on offer again.
     func deleteTask(id: String, stepBack: Bool) async throws
     /// `POST /api/auth/mobile`
@@ -139,18 +142,26 @@ final class HTTPBackend: Backend {
         struct Body: Encodable {
             let id: String, title: String, description: String, date: DayKey, done: Bool, position: Double?
             let goalId: String?, size: Int?, sizeBy: SizeBy?, stepId: String?
+            let parts: [TaskPart]?, split: [SplitPart]?
         }
         do {
             _ = try await send(request("api/tasks", method: "POST", body: Body(id: task.id, title: task.title, description: task.notes, date: task.date, done: task.done, position: task.position,
                                                                              goalId: task.goalId, size: task.size?.rawValue,
-                                                                             sizeBy: task.size == nil ? nil : task.sizeBy ?? .me, stepId: stepId)))
+                                                                             sizeBy: task.size == nil ? nil : task.sizeBy ?? .me, stepId: stepId,
+                                                                             parts: task.parts, split: task.split)))
         } catch APIError.server(409, _) {
             // Already there: an earlier attempt reached the server before the connection dropped.
         }
     }
 
     func updateTask(id: String, patch: TaskPatch) async throws {
-        _ = try await send(request("api/tasks/\(id)", method: "PATCH", body: patch))
+        _ = try await updateTaskAnswer(id: id, patch: patch)
+    }
+
+    func updateTaskAnswer(id: String, patch: TaskPatch) async throws -> TaskItem? {
+        struct Answer: Decodable { let task: TaskItem }
+        let data = try await send(request("api/tasks/\(id)", method: "PATCH", body: patch))
+        return try? JSONDecoder().decode(Answer.self, from: data).task
     }
 
     func deleteTask(id: String, stepBack: Bool) async throws {
@@ -425,6 +436,10 @@ extension URLError {
 /// Stand-ins for backends that don't offer the newer calls (test doubles): nothing found, nothing offered.
 extension Backend {
     func createTask(_ task: TaskItem) async throws { try await createTask(task, stepId: nil) }
+    func updateTaskAnswer(id: String, patch: TaskPatch) async throws -> TaskItem? {
+        try await updateTask(id: id, patch: patch)
+        return nil
+    }
     func deleteTask(id: String) async throws { try await deleteTask(id: id, stepBack: false) }
     func guessSize(title: String) async throws -> SizeGuess { throw AIFailure.notConfigured }
     func guessSizes(ids: [String]) async throws -> SizeBatch { throw AIFailure.notConfigured }
