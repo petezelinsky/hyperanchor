@@ -18,9 +18,10 @@ import { ru } from "./locales/ru";
  * - `m("Rising")`: only marks a sentence for the lists, where it is kept as data and translated when shown.
  * - `tr("Open|action")`: a note after a bar tells two meanings of one English word apart; it is never shown.
  *
- * Which language: chosen in Settings and kept on this device. Dates follow it (dates.ts); so do numbers. The app
- * itself is drawn in the browser only, so the choice is known before anything is on screen; the pages the server
- * draws (sign-in, the legal pages) stay in English.
+ * Which language: chosen in Settings and kept on this device. Until a choice is made, a browser in Belarusian gets
+ * Belarusian, and any other English. Dates follow it (dates.ts); so do numbers. The app itself is drawn in the browser
+ * only, so the language is known before anything is on screen; the pages the server draws (sign-in, the legal pages)
+ * stay in English.
  */
 export type Lang = "en" | "ru" | "pl" | "be";
 /** Each language by its own name, as Settings offers them. */
@@ -101,13 +102,31 @@ function apply(lang: Lang) {
   if (typeof document !== "undefined") document.documentElement.lang = lang;
 }
 
-/** Reads the language kept on this device. Called once, as the app's code loads, before anything is drawn. */
+/**
+ * The browser's language, taken without asking: Belarusian, when the browser lists it before English, Russian and
+ * Polish. Any other browser keeps English until Settings says otherwise.
+ */
+function browserLang(): Lang | null {
+  const asked = navigator.languages?.length ? navigator.languages : [navigator.language];
+  for (const tag of asked) {
+    const code = (tag ?? "").split("-")[0].toLowerCase();
+    if (isLang(code)) return code === "be" ? code : null;
+  }
+  return null;
+}
+
+/**
+ * Reads the language kept on this device, else the browser's (not kept, so the browser decides until Settings does).
+ * Called once, as the app's code loads, before anything is drawn.
+ */
 export function initLang() {
   if (typeof window === "undefined") return;
+  let kept: string | null = null;
   try {
-    const kept = localStorage.getItem(STORE_KEY);
-    if (isLang(kept)) apply(kept);
+    kept = localStorage.getItem(STORE_KEY);
   } catch {}
+  const lang = isLang(kept) ? kept : browserLang();
+  if (lang) apply(lang);
 }
 
 /** Changes the language everywhere at once, and keeps the choice. */
