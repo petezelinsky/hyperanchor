@@ -201,7 +201,7 @@ struct SummaryHistory: View {
             .padding(.top, 16)
             .padding(.bottom, 14)
             if expanded {
-                SummaryBody(saved: s)
+                SummaryBody(saved: s, headline: false)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 20)
                     .transition(.opacity)
@@ -281,55 +281,5 @@ struct SummaryHistory: View {
                 }
             }
         }
-    }
-}
-
-/// A summary read whole in the history (SummaryBody.tsx, its headline already on show): what Claude saw, numbered, each
-/// on a soft card; then the one thing to try, the only dark block of the sheet.
-private struct SummaryBody: View {
-    let saved: SavedSummary
-    @ScaledMetric(relativeTo: .caption2) private var number: CGFloat = 20
-
-    var body: some View {
-        let s = saved.summary
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(s.points.enumerated()), id: \.offset) { i, point in
-                HStack(alignment: .top, spacing: 12) {
-                    Text(Stats.num(i + 1))
-                        .type(Tokens.Typography.caption2, weight: .semibold)
-                        .foregroundStyle(.ink2)
-                        .monospacedDigit()
-                        .frame(width: number, height: number)
-                        .background(.surface, in: Circle())
-                        .overlay(Circle().strokeBorder(.line, lineWidth: 1))
-                        .accessibilityHidden(true)
-                    Text(point)
-                        .type(Tokens.Typography.body)
-                        .foregroundStyle(.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(16)
-                .background(.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.line, lineWidth: 1))
-            }
-            if !s.next.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 12, weight: .medium))
-                        .opacity(0.7)
-                        .accessibilityHidden(true)
-                    (Text(AnalyticsWords.next(saved.period)).fontWeight(.semibold) + Text(" ") + Text(s.next).foregroundStyle(Color.onPrimary.opacity(0.85)))
-                        .type(Tokens.Typography.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .foregroundStyle(.onPrimary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .background(.primaryFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-        }
-        .textSelection(.enabled)
     }
 }

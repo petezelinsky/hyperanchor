@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Analytics (AnalyticsView.tsx), on a white page: first the AI summary; then the period's result, how it compares, and
+/// Analytics (AnalyticsView.tsx), on a white page: first the period's result, how it compares, and
 /// four plain numbers in one block; then the chart, a bar a day (a month, for a year); under it the effort of the
 /// period by size, and the rhythm of the last sixteen weeks. Tapping a bar says what it held, a second tap opens that day
 /// (that month, from a year). Another period arrives as one page, softly; while a period with nothing on this device
@@ -9,7 +9,8 @@ import SwiftUI
 /// As on the web, the blocks fold by the width of the work area, and a window the size of a computer's (1024 × 700
 /// points and more: the iPad on its side) shows it all on one screen, the chart taking what the rest leaves; elsewhere
 /// the page scrolls and the chart keeps a height of its own. The page's name, its dates, the period switch and the
-/// arrows are in the bar above.
+/// arrows are in the bar above; so is the button that opens the AI summary (a sidebar on the right on iPad, a sheet on
+/// iPhone: SummaryPanel), about the period on screen, which the page publishes to it.
 struct AnalyticsScreen: View {
     let user: AppUser
 
@@ -19,7 +20,7 @@ struct AnalyticsScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.pageTopInset) private var topInset
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var lens = LensDriver()
+    @Environment(\.horizontalSizeClass) private var sizeClass
     /// The work area: its width (the page folds by it) and its height inside the bars.
     @State private var area: CGSize = .zero
     /// The window's size: a computer's (1024 × 700 and more) shows the page on one screen.
@@ -28,6 +29,7 @@ struct AnalyticsScreen: View {
     @State private var fetched: Set<String> = []
     /// The AI on offer and today's tokens left: one figure for the whole app.
     private let offer = AIOffer.shared
+    private let dock = SummaryDock.shared
 
     var body: some View {
         let today = clock.today
@@ -50,11 +52,11 @@ struct AnalyticsScreen: View {
         ScrollView {
             Group {
                 if ready {
-                    column(page, offset: offset, today: today, account: account, gap: gap, height: height,
-                           plotHeight: oneScreen ? nil : phone ? 190 : 220, tight: tight, summary: summary)
+                    column(page, offset: offset, today: today, gap: gap, height: height,
+                           plotHeight: oneScreen ? nil : phone ? 190 : 220, tight: tight)
                         .modifier(PageIn(key: "\(period.rawValue):\(offset)"))
                 } else {
-                    PageShape(summary: summary, gap: gap, height: height, plotHeight: oneScreen ? nil : phone ? 190 : 220)
+                    PageShape(gap: gap, height: height, plotHeight: oneScreen ? nil : phone ? 190 : 220)
                         .transition(.opacity)
                 }
             }
@@ -64,17 +66,29 @@ struct AnalyticsScreen: View {
             .padding(.bottom, bottom)
             .frame(maxWidth: .infinity)
             .environment(\.analyticsWidth, room)
-            .lensContent(lens)
+            // iPad: the summary's ring rolls over the work area this page fills, and scrolling the page ends it.
+            .modifier(LensContentIf(driver: dock.lens, enabled: sizeClass == .regular))
         }
         .pageTopMargin()
         .scrollBounceBehavior(.basedOnSize)
         .background(.surface)
-        .lensSurface(lens)
         // The scroll view's own frame is the work area: the bars and the home indicator it reaches under (its safe
         // area's insets) are already outside it.
         .onGeometryChange(for: CGSize.self) { $0.size } action: { area = $0 }
         .background(WindowSizeReader { window = $0 })
         .animation(Motion.choose(Motion.out(), reduceMotion: reduceMotion), value: ready)
+        // The period on screen, for the AI summary (the button in the bar, the sidebar, the sheet).
+        .onChange(of: "\(account) \(period.rawValue) \(offset) \(today) \(ready ? page.total.done : -1) \(summary)", initial: true) {
+            publish(page, offset: offset, today: today, account: account, done: ready ? page.total.done : nil, summary: summary)
+        }
+        .onDisappear {
+            dock.context = nil
+            dock.sheet = false
+        }
+        // iPhone: the summary in a sheet from the bottom.
+        .sheet(isPresented: Binding(get: { dock.sheet }, set: { dock.sheet = $0 })) {
+            SummarySheet()
+        }
         .refreshable {
             await store.load(range)
             await offer.refresh(model.session.backend)
@@ -104,19 +118,30 @@ struct AnalyticsScreen: View {
 
     // MARK: The page
 
-    private func column(_ page: Stats.Page, offset: Int, today: DayKey, account: String, gap: CGFloat, height: CGFloat?,
-                        plotHeight: CGFloat?, tight: Bool, summary: Bool) -> some View {
+    /// Tells the summary which period is on screen (nothing, when the server doesn't offer it).
+    private func publish(_ page: Stats.Page, offset: Int, today: DayKey, account: String, done: Int?, summary: Bool) {
+        guard summary else {
+            dock.context = nil
+            dock.sheet = false
+            return
+        }
+        let period = page.period
+        let firstDay = store.firstDay
+        let store = store
+        dock.context = SummaryContext(
+            period: period, start: page.start, current: page.current, done: done,
+            name: AnalyticsWords.name(page, offset: offset, today: today), label: AnalyticsWords.label(page, today: today),
+            account: account
+        ) {
+            Stats.summaryInput(period, offset: offset, today: today, firstDay: firstDay, byDate: store.progressTasks(on:))
+        }
+    }
+
+    private func column(_ page: Stats.Page, offset: Int, today: DayKey, gap: CGFloat, height: CGFloat?,
+                        plotHeight: CGFloat?, tight: Bool) -> some View {
         let period = page.period
         let label = AnalyticsWords.label(page, today: today)
-        let firstDay = store.firstDay
         return PageColumn(spacing: gap, height: height) {
-            if summary {
-                SummaryRow(period: period, start: page.start, current: page.current, done: page.total.done, account: account,
-                           lens: lens, tight: tight) {
-                    Stats.summaryInput(period, offset: offset, today: today, firstDay: firstDay, byDate: store.progressTasks(on:))
-                }
-                .id("\(period.rawValue):\(page.start)")
-            }
             ResultCard(page: page, name: AnalyticsWords.name(page, offset: offset, today: today), tight: tight)
             DoneChart(page: page, today: today, label: label, plotHeight: plotHeight, tight: tight) { unit in
                 open(unit, period: period, today: today)
@@ -184,7 +209,6 @@ private struct PageIn: ViewModifier {
 /// The page before its tasks have come (`Shape` in AnalyticsView.tsx): its blocks' shape, with a soft band of light
 /// passing over it.
 private struct PageShape: View {
-    let summary: Bool
     let gap: CGFloat
     let height: CGFloat?
     let plotHeight: CGFloat?
@@ -192,21 +216,6 @@ private struct PageShape: View {
 
     var body: some View {
         PageColumn(spacing: gap, height: height) {
-            if summary {
-                HStack(spacing: 14) {
-                    Skeleton(radius: 10).frame(width: 32, height: 32)
-                    VStack(alignment: .leading, spacing: 9) {
-                        Skeleton().frame(width: 96, height: 12)
-                        GeometryReader { geo in Skeleton().frame(width: geo.size.width * 0.46, height: 11) }
-                            .frame(height: 11)
-                    }
-                    Skeleton(radius: 10).frame(width: 118, height: 34)
-                }
-                .padding(.leading, 16)
-                .padding(.trailing, 14)
-                .padding(.vertical, 13)
-                .analyticsCard()
-            }
             VStack(alignment: .leading, spacing: 0) {
                 Skeleton().frame(width: 72, height: 11).padding(.top, 4)
                 Skeleton(radius: 10).frame(width: 150, height: 44).padding(.top, 14)
@@ -318,5 +327,15 @@ extension TaskStore {
     func progressTasks(on day: DayKey) -> [TaskItem] {
         let list = tasks(on: day)
         return list.contains { $0.position != nil } ? TaskSorting.sorted(list, by: .manual) : list
+    }
+}
+
+/// The page's scroll reports to the lens only where the lens plays over it (iPad).
+private struct LensContentIf: ViewModifier {
+    let driver: LensDriver
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled { content.lensContent(driver) } else { content }
     }
 }

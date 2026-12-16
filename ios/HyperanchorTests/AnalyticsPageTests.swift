@@ -214,7 +214,7 @@ final class AnalyticsPageTests: XCTestCase {
         ]
         let page = Stats.analytics(.week, offset: 0, today: today, firstDay: today) { $0 == today ? tasks : [] }
         XCTAssertEqual(Self.tally(page.total), [3, 1, 0, 4, 2, 1, 1, 1, 1, 0, 0, 0, 1, 0])
-        XCTAssertEqual(AnalyticsWords.effortNote(page.total, current: true), "What the 2 sized tasks took, of 3 done")
+        XCTAssertEqual(AnalyticsWords.effortNote(page.total, current: true), "2 of 3 tasks done have a size")
     }
 
     // MARK: The words
@@ -254,7 +254,7 @@ final class AnalyticsPageTests: XCTestCase {
                        [16.67, 33.33, 83.33, 83.33, 66.67, 66.67, 0])
         XCTAssertNil(AnalyticsWords.empty(page, label: label))
 
-        XCTAssertEqual(AnalyticsWords.effortNote(page.total, current: page.current), "What the 11 sized tasks took, of 13 done")
+        XCTAssertEqual(AnalyticsWords.effortNote(page.total, current: page.current), "11 of 13 tasks done have a size")
         XCTAssertEqual(TaskSize.allCases.map { AnalyticsWords.level($0, count: page.total.levels[$0.rawValue]).tip }, [
             "A minute · under 5 min · 3 tasks", "Light · under 30 min · 0 tasks", "Some effort · about an hour · 1 task",
             "Real work · a few hours · 0 tasks", "Hard · half a day · 4 tasks", "A big push · a day or more · 3 tasks",
@@ -284,7 +284,7 @@ final class AnalyticsPageTests: XCTestCase {
         XCTAssertEqual(AnalyticsWords.figures(page).map { [$0.name, $0.value, $0.note] }, [
             ["Per day", "3", "on average"], ["Active days", "6", "of 7"], ["Effort", "53", "2.5 of 5 per task"], ["Left open", "9", "on days gone by"],
         ])
-        XCTAssertEqual(AnalyticsWords.legend(page), ["Done", "Open", "Average"])
+        XCTAssertEqual(AnalyticsWords.legend(page), ["Done", "Open"])
         XCTAssertEqual(AnalyticsWords.chartSummary(page, label: label), "Tasks done per day, Nov 16 – 22. Average 3.")
         XCTAssertEqual("avg " + AnalyticsWords.average(page.avg), "avg 3")
         XCTAssertEqual(AnalyticsWords.percent(page.avg, of: page.scale), 50)
@@ -293,7 +293,7 @@ final class AnalyticsPageTests: XCTestCase {
             "Wednesday, Nov 18: 4 done · 2 left open, Effort 8 · 2 a task", "Thursday, Nov 19: 4 done · 2 left open, Effort 11 · 2.8 a task",
             "Friday, Nov 20: A day off", "Saturday, Nov 21: 5 done, Effort 11 · 2.2 a task", "Sunday, Nov 22: 4 done, Effort 10 · 2.5 a task",
         ])
-        XCTAssertEqual(AnalyticsWords.effortNote(page.total, current: page.current), "What the 21 tasks done took, as Claude rated them")
+        XCTAssertEqual(AnalyticsWords.effortNote(page.total, current: page.current), "21 tasks done, sized by Claude")
         XCTAssertEqual(page.rhythm.map { $0.month.map { Dates.monthsShort[$0 - 1] } ?? "" },
                        ["Aug", "", "", "", "Sep", "", "", "", "Oct", "", "", "", "Nov", "", "", ""])
     }
@@ -314,7 +314,7 @@ final class AnalyticsPageTests: XCTestCase {
         let bars = page.units.map { AnalyticsWords.bar($0, period: page.period, today: c.today) }
         XCTAssertEqual(bars.map(\.wide).enumerated().filter { !$0.element.isEmpty }.map(\.element), ["1", "8", "15", "22", "29"])
         XCTAssertEqual(Array(bars.prefix(3).map(\.spoken)), ["Sunday, Nov 1: A day off", "Monday, Nov 2: 1 done", "Tuesday, Nov 3: 1 done · 1 left open"])
-        XCTAssertEqual(AnalyticsWords.effortNote(page.total, current: false), "What the 55 sized tasks took, of 68 done")
+        XCTAssertEqual(AnalyticsWords.effortNote(page.total, current: false), "55 of 68 tasks done have a size")
     }
 
     /// This year: a bar a month, this one "so far", the months ahead planned, every other month's label on a phone.
@@ -338,7 +338,7 @@ final class AnalyticsPageTests: XCTestCase {
         XCTAssertEqual(bars.first?.lines, ["49 done · 34 left open", "Effort 86 · 2.5 a task"])
         XCTAssertEqual(bars.last?.lines, ["50 done · 4 open", "Effort 103 · 2.6 a task", "29 planned"])
         XCTAssertEqual(AnalyticsWords.percent(page.avg, of: page.scale), 31.45)
-        XCTAssertEqual(AnalyticsWords.effortNote(page.total, current: true), "What the 469 sized tasks took, of 569 done")
+        XCTAssertEqual(AnalyticsWords.effortNote(page.total, current: true), "469 of 569 tasks done have a size")
     }
 
     /// A year before the person's first day: before they started, no day to count a pace by, nothing done, nothing
@@ -365,20 +365,20 @@ final class AnalyticsPageTests: XCTestCase {
     /// The other things Effort's line says, and the first period, the same as before, a week of another year.
     func testOtherWordsAsTheWebSaysThem() {
         let sized = Self.page(Self.pageCase("week", 0, on: "2026-11-15"))
-        XCTAssertEqual(AnalyticsWords.effortNote(sized.total, current: true), "What the 12 tasks done took, as you sized them")
+        XCTAssertEqual(AnalyticsWords.effortNote(sized.total, current: true), "12 tasks done, sized by you")
         XCTAssertEqual(AnalyticsWords.comparison(sized).text, "The same as this time last week")
         let unsized = Self.page(Self.pageCase("week", -1, on: "2026-11-15"))
         XCTAssertEqual(AnalyticsWords.effortNote(unsized.total, current: false), "None of the 12 tasks done has a size yet")
         XCTAssertEqual(AnalyticsWords.figures(unsized)[2].value, "–")
         XCTAssertEqual(AnalyticsWords.figures(unsized)[2].note, "no sizes yet")
         let both = Self.page(Self.pageCase("week", -1, on: "2026-12-07"))
-        XCTAssertEqual(AnalyticsWords.effortNote(both.total, current: false), "What the 6 tasks done took, as you and Claude sized them")
+        XCTAssertEqual(AnalyticsWords.effortNote(both.total, current: false), "6 tasks done, sized by you and Claude")
         let first = Self.page(Self.pageCase("week", 0, on: "2026-12-07", first: nil))
         XCTAssertEqual(AnalyticsWords.comparison(first).text, "The first week here")
         let otherYear = Self.page(Self.pageCase("week", -3, on: "2026-01-01"))
         XCTAssertEqual(AnalyticsWords.label(otherYear, today: DayKey("2026-01-01")!), "Dec 8 – 14, 2025")
         let sunday = Self.page(Self.pageCase("week", 0, on: "2026-11-15", weekStart: 0))
-        XCTAssertEqual(AnalyticsWords.effortNote(sunday.total, current: true), "What the 17 tasks done took, as Claude rated them")
+        XCTAssertEqual(AnalyticsWords.effortNote(sunday.total, current: true), "17 tasks done, sized by Claude")
         XCTAssertEqual(Dates.weekdayNames(.letter), ["S", "M", "T", "W", "T", "F", "S"])
 
         // Days before the first one, on Rhythm.
@@ -414,8 +414,8 @@ final class AnalyticsPageTests: XCTestCase {
         XCTAssertEqual(SummaryInput.Period.month.toUnlock(done: 0, since: nil), 32)
     }
 
-    /// What the summary's card says (AiSummary.tsx): its line, why its button is off, what it costs, the server's own
-    /// count, and when a summary was written.
+    /// What the summary says (AiSummary.tsx): what it will be, how close it is, why its button is off, what it costs,
+    /// the server's own count, and when a summary was written.
     func testWhatTheSummarysCardSays() throws {
         let today = DayKey("2026-12-07")!
         let at = TaskItem.timestamp(today.date().addingTimeInterval(21 * 3600 + 5 * 60))
@@ -423,19 +423,18 @@ final class AnalyticsPageTests: XCTestCase {
                                  summary: AISummary(headline: "A good week.", points: ["One.", "Two."], next: "Rest."), tokens: 2800, createdAt: at)
         let none = SummaryState(current: nil, since: nil, total: 0)
         let written = SummaryState(current: saved, since: 9, total: 1)
-        let line = { (state: SummaryState?, writing: Bool, remaining: Int, hidden: Bool, current: Bool) in
-            AnalyticsWords.summaryLine(.week, current: current, state: state, writing: writing, remaining: remaining, hidden: hidden, today: today)
-        }
-        XCTAssertEqual(line(none, true, 0, false, true), "Claude is reading your week…")
-        XCTAssertEqual(line(nil, false, 0, false, true), "How this week is going, in a few lines, written by Claude.")
-        XCTAssertEqual(line(none, false, 0, false, false), "How that week went, in a few lines, written by Claude.")
-        XCTAssertEqual(line(none, false, 3, false, true), "Unlocks once 8 tasks are done this week: 3 to go.")
-        XCTAssertEqual(line(SummaryState(current: nil, since: 9, total: 0), false, 1, false, false),
+        XCTAssertEqual(AnalyticsWords.summaryReading(.week), "Claude is reading your week…")
+        XCTAssertEqual(AnalyticsWords.summaryLead(.week, current: true), "How this week is going, in a few lines, written by Claude.")
+        XCTAssertEqual(AnalyticsWords.summaryLead(.week, current: false), "How that week went, in a few lines, written by Claude.")
+        XCTAssertEqual(AnalyticsWords.summaryUnlock(.week, current: true, since: nil, remaining: 3),
+                       "Unlocks once 8 tasks are done this week: 3 to go.")
+        XCTAssertEqual(AnalyticsWords.summaryUnlock(.week, current: false, since: 9, remaining: 1),
                        "The next summary unlocks after 1 more task done that week.")
-        XCTAssertEqual(line(written, false, 8, false, true), "Written today at 9:05\u{202F}PM · 2,800 tokens")
-        XCTAssertEqual(line(written, false, 8, true, true), "Written today at 9:05\u{202F}PM · 2,800 tokens · hidden")
-        XCTAssertEqual(AnalyticsWords.summaryLine(.month, current: true, state: none, writing: false, remaining: 31, hidden: false, today: today),
+        XCTAssertEqual(AnalyticsWords.summaryUnlock(.month, current: true, since: nil, remaining: 31),
                        "Unlocks once 32 tasks are done this month: 31 to go.")
+        XCTAssertEqual(AnalyticsWords.summaryMeta(saved, today: today), "Written today at 9:05\u{202F}PM · 2,800 tokens")
+        XCTAssertEqual(AnalyticsWords.summaryAbout(name: "This week", label: "Dec 7 – 13"), "This week · Dec 7 – 13")
+        XCTAssertEqual(AnalyticsWords.summaryAbout(name: "2026", label: "2026"), "2026")
 
         let why = { (state: SummaryState?, remaining: Int, left: Int?) in
             AnalyticsWords.summaryWhy(.week, current: true, state: state, remaining: remaining, left: left)
@@ -603,6 +602,22 @@ final class AnalyticsPageTests: XCTestCase {
         XCTAssertEqual(book.states["a:week:2026-12-07"], SummaryState(current: nil, since: 9, total: 1))
         XCTAssertEqual(book.states["a:month:2026-12-01"], SummaryState(current: nil, since: nil, total: 1))
         XCTAssertEqual(book.states["b:week:2026-12-07"], SummaryState(current: nil, since: nil, total: 5))
+    }
+
+    /// A summary written: its period shows it from the count it was written at, and every period of the account counts
+    /// one more, so History shows wherever it's opened (another account's stay as they were).
+    func testTheBookCountsAWrittenSummaryEverywhere() {
+        let today = DayKey("2026-11-23")!
+        let saved = SavedSummary(id: "s", period: "week", start: today, end: today.adding(days: 6), label: "Nov 23 – 29", done: 22,
+                                 summary: AISummary(headline: "H", points: [], next: ""), tokens: 1, createdAt: "x")
+        let book = SummaryBook()
+        book.keep(SummaryState(current: nil, since: nil, total: 0), for: "a:week:2026-11-23")
+        book.keep(SummaryState(current: nil, since: 20, total: 1), for: "a:week:2026-11-30")
+        book.keep(SummaryState(current: nil, since: nil, total: 5), for: "b:week:2026-11-23")
+        book.wrote(saved, for: "a:week:2026-11-23", account: "a", had: nil)
+        XCTAssertEqual(book.states["a:week:2026-11-23"], SummaryState(current: saved, since: 22, total: 1))
+        XCTAssertEqual(book.states["a:week:2026-11-30"], SummaryState(current: nil, since: 20, total: 2))
+        XCTAssertEqual(book.states["b:week:2026-11-23"], SummaryState(current: nil, since: nil, total: 5))
     }
 
     /// Signing out or deleting the account leaves no summary in memory, nor a period marked as being written.

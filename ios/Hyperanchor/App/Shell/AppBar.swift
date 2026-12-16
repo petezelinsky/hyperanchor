@@ -338,10 +338,17 @@ struct BarActions: View {
     var focus = true
     @Environment(Router.self) private var router
 
+    @Environment(Preferences.self) private var prefs
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
         if router.tab.isPlanner {
             if count { BarCount() }
             if focus { FocusButton(wide: wide) }
+        } else if router.tab == .analytics, AIOffer.shared.summary != false,
+                  SummaryDock.shared.context != nil, sizeClass != .regular || !prefs.summaryOpen {
+            // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
+            SummaryToggle()
         }
     }
 }

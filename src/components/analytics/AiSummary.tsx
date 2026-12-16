@@ -320,6 +320,10 @@ export function AiSummary({
         }
       } else {
         const saved = body.saved;
+        // Every period of the account counts one summary more (History shows once there are two, wherever it's opened).
+        known.forEach((s, k) => {
+          if (k !== key && k.startsWith(`${account}:`)) known.set(k, { ...s, total: s.total + 1 });
+        });
         keep({ current: saved, since: saved.done, total: (state?.total ?? 0) + 1 });
         setFresh(saved.id);
         if (typeof body.left === "number") setLeft(body.left);

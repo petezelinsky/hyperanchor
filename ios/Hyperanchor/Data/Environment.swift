@@ -184,6 +184,11 @@ final class Preferences {
         didSet { defaults.set(showBadge, forKey: "showBadge") }
     }
 
+    /// iPad: the AI summary's sidebar on Analytics was left open (the web remembers it on a computer).
+    var summaryOpen: Bool {
+        didSet { defaults.set(summaryOpen, forKey: "summaryOpen") }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -200,6 +205,7 @@ final class Preferences {
         sidebarHiddenWide = defaults.bool(forKey: "sidebarHidden")
         sidebarShownNarrow = defaults.bool(forKey: "sidebarShownNarrow")
         welcomed = defaults.bool(forKey: "welcomed")
+        summaryOpen = defaults.bool(forKey: "summaryOpen")
         DayKey.weekStart = weekStart
     }
 }
