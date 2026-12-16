@@ -1,9 +1,9 @@
 /**
  * The words dates are written with, in one language: the weekdays (by Date.getDay(): 0 = Sunday) and the months, each
- * month three ways: on its own as a heading ("November"), inside a date ("November 11", "11 ноября", "11 listopada"),
- * and short ("Nov"). English is what the app starts with (and what the iOS parity fixtures are made in); the language
- * chosen in Settings swaps the set (`setDateLocale`). This file stays free of imports: scripts/ios-fixtures.mjs runs it
- * on its own.
+ * month three ways: on its own as a heading ("November"), inside a date ("November 11", "11 ноября", "11 listopada",
+ * "11 лістапада"), and short ("Nov"). English is what the app starts with (and what the iOS parity fixtures are made
+ * in); the language chosen in Settings swaps the set (`setDateLocale`). This file stays free of imports:
+ * scripts/ios-fixtures.mjs runs it on its own.
  */
 type DateWords = {
   days: string[];
@@ -69,7 +69,23 @@ const PL: DateWords = {
   yesterday: "Wczoraj",
   tag: "pl-PL",
 };
-const WORDS: Record<string, DateWords> = { en: EN, ru: RU, pl: PL };
+const BE_SHORT = ["сту", "лют", "сак", "кра", "мая", "чэр", "ліп", "жні", "вер", "кас", "ліс", "сне"];
+const BE: DateWords = {
+  days: ["Нядзеля", "Панядзелак", "Аўторак", "Серада", "Чацвер", "Пятніца", "Субота"],
+  daysShort: ["Нд", "Пн", "Аў", "Ср", "Чц", "Пт", "Сб"],
+  daysLetter: ["Н", "П", "А", "С", "Ч", "П", "С"],
+  months: ["Студзень", "Люты", "Сакавік", "Красавік", "Май", "Чэрвень", "Ліпень", "Жнівень", "Верасень", "Кастрычнік", "Лістапад", "Снежань"],
+  monthsIn: ["студзеня", "лютага", "сакавіка", "красавіка", "мая", "чэрвеня", "ліпеня", "жніўня", "верасня", "кастрычніка", "лістапада", "снежня"],
+  monthsShort: BE_SHORT,
+  monthsShortAlone: BE_SHORT.map((m) => (m === "мая" ? "май" : m)),
+  dayFirst: true,
+  today: "Сёння",
+  tomorrow: "Заўтра",
+  yesterday: "Учора",
+  // Belarusian clocks read as Russian ones do (14:05); Chrome has no Belarusian time format of its own.
+  tag: "ru-RU",
+};
+const WORDS: Record<string, DateWords> = { en: EN, ru: RU, pl: PL, be: BE };
 let W = EN;
 
 /** The months on their own, as headings ("November 2026"), in the language on screen. */
@@ -77,7 +93,7 @@ export const MONTHS = [...EN.months];
 /** The months short and on their own (an axis of a chart). */
 export const MONTHS_SHORT = [...EN.monthsShortAlone];
 
-/** Switches the words dates are written with ("en", "ru", "pl"). The lists above change in place. */
+/** Switches the words dates are written with ("en", "ru", "pl", "be"). The lists above change in place. */
 export function setDateLocale(lang: string) {
   W = WORDS[lang] ?? EN;
   MONTHS.splice(0, 12, ...W.months);

@@ -154,7 +154,7 @@ export function madeOf(raw: unknown, task: AgentTask): Made {
 }
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const LANGUAGES = { ru: "Russian", pl: "Polish" } as const;
+const LANGUAGES = { ru: "Russian", pl: "Polish", be: "Belarusian" } as const;
 
 /** The day, the person and what they told the agent, ahead of every request's task. */
 function about(ctx: Context) {
@@ -240,7 +240,7 @@ export const changeEstimate = (task: AgentTask, ctx: Context, made: Made, asked:
 /** The person, without the app's language: what the page is told it needs holds for each of them. */
 export type Person = Omit<Context, "lang">;
 /** In whichever of the app's languages a request says the most (the page's may change before it asks). */
-const most = (cost: (lang: Lang) => number) => Math.max(cost("en"), cost("ru"), cost("pl"));
+const most = (cost: (lang: Lang) => number) => Math.max(cost("en"), cost("ru"), cost("pl"), cost("be"));
 /** The longest words a person can send, and a task as long as the agent reads them. */
 const longest = (n: number) => "x".repeat(n);
 const LONGEST_TASK: AgentTask = { title: longest(TITLE_READ), description: longest(NOTE_READ), inParts: false };
