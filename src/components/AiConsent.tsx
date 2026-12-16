@@ -5,9 +5,9 @@ import { rich, tr } from "@/lib/i18n";
 import { Button, Modal } from "./ui";
 
 /*
- * Before anything goes to an AI. Size guesses, Speak, "Plan with AI" and the AI summary send the person's words to
- * Anthropic's Claude, and Speak's recording to OpenAI to be written down. Nothing goes to either until the person allows
- * it, in a window that says what goes where and why: asked once, when the app first opens with the AI on offer, and
+ * Before anything goes to an AI. Size guesses, Speak, "Plan with AI", the AI summary, the obstacles on the Roadmap and
+ * the Agent send the person's words to Anthropic's Claude, and Speak's recording to OpenAI to be written down. Nothing
+ * goes to either until the person allows it, in a window that says what goes where and why: asked once, when the app first opens with the AI on offer, and
  * again when one of those features is used while it is off. The answer is kept in this browser for this account, and
  * Settings → AI features changes it. The iPhone app asks the same, in the same words (App Store Review Guideline
  * 5.1.2(i) asks for it there).
@@ -91,13 +91,15 @@ export function AiConsentProvider({ account, offered, children }: { account: str
   );
 }
 
-/** The four features: what each sends, to whom, and why. */
+/** The six features: what each sends, to whom, and why. */
 function features() {
   return [
     { key: "sizes", title: tr("Size guesses"), what: tr("Task titles go to Claude, which guesses how big each task is.") },
     { key: "speak", title: tr("Speak"), what: tr("Your voice and a few recent task titles go to OpenAI to be written down; the text goes to Claude to become tasks.") },
     { key: "plan", title: rich("Plan with {ai}", { ai: "AI" }), what: tr("A goal’s name, note, deadline and steps go to Claude, which suggests next steps each week.") },
     { key: "summary", title: tr("AI summary"), what: tr("When you ask, a period’s numbers and task titles go to Claude, which writes a few lines about it.") },
+    { key: "obstacles", title: tr("Obstacles on the Roadmap"), what: tr("Your goals, with their notes, deadlines and steps, go to Claude, which marks where the way may get hard.") },
+    { key: "agent", title: tr("Agent"), what: tr("To plan your day, its task titles and notes go to Claude, which starts what it can and asks what it needs to know.") },
   ];
 }
 
@@ -110,7 +112,7 @@ function AiConsentDialog({ phone, onAllow, onNotNow }: { phone: boolean; onAllow
   return (
     <Modal label={tr("Allow AI features?")} onClose={onNotNow} sheet className="max-w-[460px] px-5 pt-5 pb-4 md:px-6 md:pt-6 md:pb-5">
       <h2 className="font-display text-title-2 font-semibold tracking-[-0.02em]">{tr("Allow AI features?")}</h2>
-      <p className="mt-1 text-body text-ink-2">{tr("These four send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it.")}</p>
+      <p className="mt-1 text-body text-ink-2">{tr("These six send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it.")}</p>
       <dl className="mt-4 border-t border-line">
         {features().map((f) => (
           <div key={f.key} className="border-b border-line py-2.5">

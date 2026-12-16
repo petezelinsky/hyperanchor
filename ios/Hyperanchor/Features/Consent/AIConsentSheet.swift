@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The question before anything goes to an AI (the web's `AiConsentDialog`, in the same words): what each of the four
+/// The question before anything goes to an AI (the web's `AiConsentDialog`, in the same words): what each of the six
 /// features sends, to whom and why, then Allow or Not now. The welcome's look — a title, a line, the features under each
 /// other between hairlines — in a sheet as tall as it is on iPhone (it scrolls where the text is large), a form sheet on
 /// iPad. Allow is the black button at the foot, under the thumb; swiping the sheet away is Not now.
@@ -12,12 +12,14 @@ struct AIConsentSheet: View {
     @State private var bottomInset: CGFloat = 0
     @State private var policy: URL?
 
-    /// The four features: what each sends, to whom, and why.
+    /// The six features: what each sends, to whom, and why.
     static let features: [(title: String, what: String)] = [
         ("Size guesses", "Task titles go to Claude, which guesses how big each task is."),
         ("Speak", "Your voice and a few recent task titles go to OpenAI to be written down; the text goes to Claude to become tasks."),
         ("Plan with AI", "A goal’s name, note, deadline and steps go to Claude, which suggests next steps each week."),
         ("AI summary", "When you ask, a period’s numbers and task titles go to Claude, which writes a few lines about it."),
+        ("Obstacles on the Roadmap", "Your goals, with their notes, deadlines and steps, go to Claude, which marks where the way may get hard."),
+        ("Agent", "To plan your day, its task titles and notes go to Claude, which starts what it can and asks what it needs to know."),
     ]
 
     var body: some View {
@@ -27,7 +29,7 @@ struct AIConsentSheet: View {
                     .type(Tokens.Typography.title2, weight: .semibold)
                     .foregroundStyle(.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text("These four send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it.")
+                Text("These six send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it.")
                     .type(Tokens.Typography.body)
                     .foregroundStyle(.ink2)
                     .fixedSize(horizontal: false, vertical: true)
