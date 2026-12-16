@@ -84,7 +84,9 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
                 appleButton
-                googleButton
+                // Google only once the build has its iOS client ID (App.xcconfig): without one the button could only
+                // fail, which App Review counts as a broken feature. Demo and UI tests sign in without it.
+                if offersGoogle { googleButton }
             }
             .disabled(working != nil)
 
@@ -151,6 +153,8 @@ struct SignInView: View {
             .accessibilityIdentifier("signin.apple")
         }
     }
+
+    private var offersGoogle: Bool { model.launch.demo || !AppConfig.googleClientID.isEmpty }
 
     private var googleButton: some View {
         Button { Task { await signInWithGoogle() } } label: {
