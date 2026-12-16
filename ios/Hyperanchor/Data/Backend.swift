@@ -96,6 +96,23 @@ protocol Backend: Sendable {
     func connections() async throws -> [ConnectedApp]
     /// `DELETE /api/connections/:id`: disconnects one; what it was given stops working at once.
     func disconnect(id: String) async throws
+
+    // MARK: The agent (AgentBackend.swift). Each throws `AgentProblem` (the server's word), or `APIError.unauthorized`.
+
+    /// `GET /api/agent?day=`: the Agent page for the person's own date.
+    func agentDay(_ day: DayKey) async throws -> AgentDay
+    /// `PATCH /api/agent`: every morning, and what the agent should know.
+    func agentSettings(auto: Bool?, notes: String?) async throws -> AgentSettings
+    /// `POST /api/agent/run`: the agent goes through the day; its answer streams in, event by event.
+    func agentRun(day: DayKey, lang: String) async throws -> AsyncThrowingStream<AgentEvent, Error>
+    /// `POST /api/agent/answer`: the person's answer to the agent's question.
+    func agentAnswer(taskId: String, answer: String, lang: String) async throws -> AgentAnswer
+    /// `POST /api/agent/change`: a change, in the person's own words (`text`: the letter as they edited it).
+    func agentChange(taskId: String, words: String, text: String?, lang: String) async throws -> AgentChange
+    /// `POST /api/agent/give`: a task given to the agent (added to the day, `id` its new id) and gone through at once.
+    func agentGive(day: DayKey, title: String, id: String, lang: String) async throws -> AgentGiven
+    /// `PATCH /api/agent/items/:taskId`: what the person did with a result.
+    func agentEdit(taskId: String, change: AgentEdit) async throws -> AgentItem
 }
 
 /// An app connected to Hyperanchor through its connector (`/mcp`), as Settings lists it.
@@ -110,8 +127,8 @@ struct ConnectedApp: Codable, Identifiable, Hashable, Sendable {
 /// The real server, over HTTPS with a bearer token.
 final class HTTPBackend: Backend {
     let baseURL: URL
-    private let token = OSAllocatedUnfairLock<String?>(initialState: nil)
-    private let session: URLSession
+    let token = OSAllocatedUnfairLock<String?>(initialState: nil)
+    let session: URLSession
 
     init(baseURL: URL) {
         self.baseURL = baseURL
@@ -377,7 +394,7 @@ final class HTTPBackend: Backend {
         }
     }
 
-    private func request(_ path: String, method: String, body: (some Encodable)? = nil as String?) throws -> URLRequest {
+    func request(_ path: String, method: String, body: (some Encodable)? = nil as String?) throws -> URLRequest {
         var r = URLRequest(url: baseURL.appending(path: path))
         r.httpMethod = method
         if let body {
@@ -387,7 +404,7 @@ final class HTTPBackend: Backend {
         return r
     }
 
-    private func send(_ request: URLRequest, authorized: Bool = true) async throws -> Data {
+    func send(_ request: URLRequest, authorized: Bool = true) async throws -> Data {
         var r = request
         if authorized, let token = token.withLock({ $0 }) {
             r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
