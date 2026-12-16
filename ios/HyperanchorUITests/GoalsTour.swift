@@ -1,8 +1,8 @@
 import XCTest
 
-/// Not a check of behavior: walks through the Goals page — the cards, a goal open with its menu and calendar, a step
-/// taken, a goal reached, a new goal, the page offline and with no goals — and attaches a screenshot of each, in light
-/// and dark, for design review. Skipped unless asked for:
+/// Not a check of behavior: walks through the Goals page — the cards in progress and the shelf of goals reached, a goal
+/// open with its menu and calendar, a step taken, a goal reached, a new goal, the page offline and with no goals — and
+/// attaches a screenshot of each, in light and dark, for design review. Skipped unless asked for:
 ///   TEST_RUNNER_SCREENSHOTS=1 xcodebuild test … -only-testing:HyperanchorUITests/GoalsTour -resultBundlePath Goals.xcresult
 ///   xcrun xcresulttool export attachments --path Goals.xcresult --output-path Screenshots
 @MainActor
@@ -32,7 +32,7 @@ final class GoalsTour: XCTestCase {
         snap("32 Goal, XXL, scrolled")
     }
 
-    /// Four goals reached: the page shows the three latest and a menu to bring back the one before.
+    /// Four goals reached: the shelf shows a row of the latest (three on iPhone), Show all the rest.
     func testReachedPile() {
         appearance = "light"
         launch()
@@ -42,11 +42,11 @@ final class GoalsTour: XCTestCase {
         create("Bake a loaf of sourdough")
         reach("Bake a loaf of sourdough")
         snap("40 Four reached")
-        app.buttons["goals.earlier"].firstMatch.tap()
-        snap("41 Earlier reached")
-        app.buttons["Read 12 books this year"].firstMatch.tap()
-        sleep(1)
-        snap("42 Brought back")
+        app.buttons["goals.showAll"].firstMatch.tap()
+        app.swipeUp()
+        snap("41 All reached")
+        open("Read 12 books this year")
+        snap("42 A goal reached, open")
     }
 
     /// Eight goals in the works: every card still within a finger's reach.
@@ -57,42 +57,35 @@ final class GoalsTour: XCTestCase {
             create(title)
         }
         snap("50 Eight goals")
-        if spread {
-            bringForward(run)
-        } else {
-            for _ in 0..<3 { app.swipeRight(); usleep(400_000) }
-        }
-        snap("51 Eight goals, another")
+        app.swipeUp()
+        snap("51 Eight goals, scrolled")
     }
 
-    /// A hardware keyboard, the keys of the web's Goals: ← → go through the cards, Space (or ↵) opens a goal, ↓ what was
-    /// done, N a new goal; the app's own keys stand aside while a goal is open. (Return and Esc sent from a test never
-    /// reach the app as key presses, so ↵, Esc and ⌘↵ aren't checked here.)
+    /// A hardware keyboard on iPad, the keys of the web's Goals: ← → ↑ ↓ go through the cards and on to the tiles (the
+    /// one the keyboard is on lifts), Space (or ↵) opens it, ↓ in it what was done, N a new goal; the app's own keys
+    /// stand aside while a goal is open. (Return and Esc sent from a test never reach the app as key presses, so ↵, Esc
+    /// and ⌘↵ aren't checked here.)
     func testKeys() {
+        guard pad else { return }
         appearance = "light"
         launch()
-        let first = middle
+        app.typeKey(XCUIKeyboardKey.rightArrow, modifierFlags: [])
         app.typeKey(XCUIKeyboardKey.rightArrow, modifierFlags: [])
         sleep(1)
-        XCTAssertNotEqual(middle, first, "→ brings the next card")
-        snap("70 Keys, next card")
-        app.typeKey(XCUIKeyboardKey.leftArrow, modifierFlags: [])
+        snap("70 Keys, the second card")
+        app.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: [])
+        app.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: [])
         sleep(1)
-        XCTAssertEqual(middle, first, "← brings the card before")
+        snap("71 Keys, down to the shelf")
         app.typeKey(XCUIKeyboardKey.space, modifierFlags: [])
         XCTAssertTrue(app.buttons["goal.close"].waitForExistence(timeout: 3), "Space opens the goal")
-        XCTAssertTrue(app.staticTexts[first].exists, "the goal in front")
         sleep(1)
-        snap("71 Keys, goal open")
+        snap("72 Keys, goal open")
+        app.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: [])
+        snap("72b Keys, what was done")
         app.typeKey("d", modifierFlags: [])
         sleep(1)
         XCTAssertTrue(app.buttons["goal.close"].exists, "D doesn't take the page away from a goal open")
-        app.buttons["goal.close"].firstMatch.tap()
-        sleep(1)
-        app.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: [])
-        XCTAssertTrue(app.buttons["goal.close"].waitForExistence(timeout: 3), "↓ opens what was done")
-        sleep(1)
-        snap("72 Keys, what was done")
         app.buttons["goal.close"].firstMatch.tap()
         sleep(1)
         app.typeKey("n", modifierFlags: [])
@@ -101,7 +94,7 @@ final class GoalsTour: XCTestCase {
         snap("73 Keys, new goal")
     }
 
-    /// iPad on its side: the cards spread out wide.
+    /// iPad on its side: more cards to a row.
     func testLandscape() {
         guard pad else { return }
         appearance = "light"
@@ -125,12 +118,8 @@ final class GoalsTour: XCTestCase {
 
         launch()
         snap("01 Goals")
-        // iPhone: the next card along the rail. iPad: a card at the back, brought to the front.
-        if spread {
-            bringForward(run)
-        } else {
-            app.swipeLeft()
-        }
+        // iPhone: the next card along the row. iPad: the page to its foot.
+        if pad { app.swipeUp() } else { card(run).swipeLeft() }
         snap("02 Another goal")
 
         launch()
@@ -177,8 +166,17 @@ final class GoalsTour: XCTestCase {
         app.buttons["Mark as reached"].firstMatch.tap()
         usleep(600_000)
         snap("13 Reaching", settle: false)
+        usleep(800_000)
+        snap("13b On its way to the shelf", settle: false)
         sleep(2)
         snap("14 Reached")
+        open(run)
+        app.buttons["goal.more"].firstMatch.tap()
+        app.buttons["Mark as not reached"].firstMatch.tap()
+        usleep(900_000)
+        snap("14b Coming back", settle: false)
+        sleep(2)
+        snap("14c Back on the grid")
 
         newGoal()
         snap("15 New goal")
@@ -206,54 +204,21 @@ final class GoalsTour: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
     }
 
-    /// iPad: the card in front stands upright at full size; the ones behind are smaller.
-    private func inFront(_ card: XCUIElement) -> Bool { card.frame.height > 421 }
-
-    /// iPad: a tap on the part of a back card that shows beside the front one.
-    private func bringForward(_ title: String) {
-        let card = card(title)
-        guard card.waitForExistence(timeout: 3), !inFront(card) else { return }
-        let front = app.buttons.matching(identifier: "goals.card").allElementsBoundByIndex.first(where: inFront)
-            ?? app.buttons["goals.new"].firstMatch
-        let left = card.frame.midX < front.frame.midX
-        card.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.08 : 0.92, dy: 0.5)).press(forDuration: 0.1)
-        sleep(1)
-    }
-
-    /// iPhone: swipes the rail until the card stands in the middle. (Across the middle of the screen: a swipe from a card
-    /// peeking in at the left edge would open the menu.)
-    private func center(_ card: XCUIElement) {
-        let middle = app.windows.firstMatch.frame.midX
-        for _ in 0..<5 {
-            guard card.waitForExistence(timeout: 2) else { return }
-            let x = card.frame.midX
-            if abs(x - middle) < 40 { return }
-            if x > middle { app.swipeLeft() } else { app.swipeRight() }
+    /// iPhone: swipes the row along until the card is on screen; a tile below, the page up.
+    private func show(_ element: XCUIElement) {
+        // Wholly on screen (a card of the row further on, a tile under the page's foot, are not).
+        let screen = app.windows.firstMatch.frame
+        for _ in 0..<5 where !screen.contains(element.frame) {
+            let row = app.scrollViews["goals.row"].firstMatch
+            if element.identifier == "goals.tile" { app.swipeUp() } else if element.frame.minX < 0 { row.swipeRight() } else { row.swipeLeft() }
             sleep(1)
         }
-    }
-
-    /// iPad's spread: the cards behind the one in front are smaller. (Many cards on a narrow iPad lie side by side.)
-    private var spread: Bool {
-        pad && app.buttons.matching(NSPredicate(format: "identifier IN %@", ["goals.card", "goals.new"])).allElementsBoundByIndex.contains { !inFront($0) }
-    }
-
-    /// The card in front (iPad's spread) or in the middle of the screen (side by side).
-    private var middle: String {
-        let cards = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["goals.card", "goals.new"])).allElementsBoundByIndex
-        if spread { return cards.first(where: inFront)?.label ?? "" }
-        let mid = app.windows.firstMatch.frame.midX
-        return cards.min { abs($0.frame.midX - mid) < abs($1.frame.midX - mid) }?.label ?? ""
-    }
-
-    private func show(_ card: XCUIElement, _ title: String) {
-        if spread { bringForward(title) } else { center(card) }
     }
 
     private func open(_ title: String, toDone: Bool = false) {
         let card = card(title)
         guard card.waitForExistence(timeout: 4) else { return }
-        show(card, title)
+        show(card)
         if toDone {
             // Its weeks, at the foot of the card.
             card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).press(forDuration: 0.1)
@@ -265,10 +230,9 @@ final class GoalsTour: XCTestCase {
     }
 
     private func newGoal() {
-        let new = app.buttons["goals.new"].firstMatch
+        let new = app.buttons["goals.newGoal"].firstMatch
         guard new.waitForExistence(timeout: 4) else { return }
-        show(new, "New goal")
-        new.press(forDuration: 0.1)
+        new.tap()
         _ = app.buttons["goal.save"].waitForExistence(timeout: 4)
         sleep(1)
     }

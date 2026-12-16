@@ -2,9 +2,10 @@
 // results to ios/HyperanchorTests/Fixtures/web-fixtures.json; the Analytics page's numbers
 // (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json; and the Roadmap
 // (src/components/roadmap/world.ts, words.ts, draw.ts, engine.ts) on the tasks and goals in ios-fixtures-roadmap.mjs to
-// web-roadmap.json. The iOS unit tests check that the Swift ports produce exactly the same numbers, labels and
-// drawings. Re-run after changing src/lib/dates.ts, tasks.ts, stats.ts or sizes.ts, the page's numbers.ts or the
-// Roadmap's code:
+// web-roadmap.json; and the Goals page's grid (src/components/goals/grid.ts) and the order of goals reached to
+// web-goals.json. The iOS unit tests check that the Swift ports produce exactly the same numbers, labels and
+// drawings. Re-run after changing src/lib/dates.ts, tasks.ts, stats.ts, sizes.ts or goals.ts, the page's numbers.ts,
+// the Goals grid or the Roadmap's code:
 //   node scripts/ios-fixtures.mjs
 
 import { register } from "node:module";
@@ -287,6 +288,42 @@ console.log(`Wrote ${OUT.pathname}: ${tasks.length} tasks, ${scenarios.length} s
   const ANALYTICS = new URL("ios/HyperanchorTests/Fixtures/web-analytics.json", root);
   await writeFile(ANALYTICS, JSON.stringify({ tasks: rows, pages, scale }));
   console.log(`Wrote ${ANALYTICS.pathname}: ${rows.length} tasks, ${pages.length} pages`);
+}
+
+// ── The Goals page (src/components/goals/grid.ts, latestReached in src/lib/goals.ts): the grid at every width, the
+// row's card size, where the arrows go, and the order of the shelf ──
+{
+  const grid = await import("../src/components/goals/grid.ts");
+  const goalsLib = await import("../src/lib/goals.ts");
+  const grids = [];
+  for (let span = 0; span <= 1600; span += 7) grids.push([span, ...Object.values(grid.gridOf(span))]);
+  for (const span of [32, 286, 287, 561, 562, 836, 837, 1111, 1112, 744.5, 1023.25]) grids.push([span, ...Object.values(grid.gridOf(span))]);
+  const rails = [];
+  for (let w = 0; w <= 600; w += 3) rails.push([w, grid.railScale(w)]);
+  const steps = [];
+  for (const cols of [1, 2, 3, 4])
+    for (const cards of [0, 1, 2, 3, 5, 7])
+      for (const tiles of [0, 1, 2, 4, 6])
+        for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"])
+          for (let i = 0; i < cards + tiles; i++) steps.push([i, key, cards, tiles, cols, grid.step(i, key, cards, tiles, cols)]);
+  // Goals reached at different moments, two at the same one, written down in another order.
+  const at = (n) => `2026-${String(1 + (n % 12)).padStart(2, "0")}-${String(1 + ((n * 7) % 28)).padStart(2, "0")}T${String(n % 24).padStart(2, "0")}:00:00.000Z`;
+  const reached = Array.from({ length: 14 }, (_, n) => ({
+    id: `00000000-0000-4000-9000-${String((n * 5) % 14).padStart(12, "0")}`,
+    title: `Goal ${n}`,
+    description: "",
+    due: null,
+    dueKind: null,
+    ai: false,
+    plannedWeek: null,
+    reachedAt: n % 5 === 0 ? at(3) : at(n * 11),
+    createdAt: n % 4 === 0 ? "2026-01-05T10:00:00.000Z" : at(n * 3 + 1),
+    updatedAt: "2026-01-05T10:00:00.000Z",
+  }));
+  const order = [...reached].sort(goalsLib.latestReached).map((g) => g.id);
+  const GOALS = new URL("ios/HyperanchorTests/Fixtures/web-goals.json", root);
+  await writeFile(GOALS, JSON.stringify({ grids, rails, steps, reached, order }));
+  console.log(`Wrote ${GOALS.pathname}: ${grids.length} grids, ${steps.length} steps, ${order.length} goals reached`);
 }
 
 // ── The Roadmap (src/components/roadmap/*.ts): its data, and what the web says, places and draws, see ios-fixtures-roadmap.mjs ──

@@ -70,6 +70,16 @@ enum GoalMath {
         return stops.indices.first { i in i > 0 && (stops[i].due.map { stop in stop >= due } ?? false) } ?? stops.count - 1
     }
 
+    // MARK: In what order
+
+    /// Goals reached, the latest first; two reached at the same moment, as they were written down (`latestReached`).
+    /// (Goals in progress keep the order they were written down in, the order they come in.)
+    static func latestReached(_ a: Goal, _ b: Goal) -> Bool {
+        let x = a.reachedAt ?? "", y = b.reachedAt ?? ""
+        if x != y { return x > y }
+        return a.createdAt != b.createdAt ? a.createdAt < b.createdAt : a.id < b.id
+    }
+
     // MARK: Progress
 
     /// A week a goal has been going: its first day and the steps done in it (`GoalWeek`).

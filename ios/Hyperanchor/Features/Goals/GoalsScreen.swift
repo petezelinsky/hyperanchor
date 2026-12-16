@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Goals (`GoalsView.tsx`): as many as a person needs, each a card — the days left the large number, a bar a week — and
-/// after the last one an empty card to write the next one on; a goal reached turns into the black material. iPad: the
-/// cards lie spread out, the chosen one in front and upright, the others tilted and a little lower; a swipe or a tap on
-/// a card behind brings it forward. iPhone (and wherever the spread would leave a finger too little of each card): the
-/// cards side by side, one to a screen, starting on the middle one. The three latest goals reached stay among the cards
-/// and earlier ones are a menu away. A card opens its goal in a sheet (`GoalSheet`).
+/// Goals (`GoalsView.tsx`): as many as a person needs, each a card — the days left the large number, a bar a week. The
+/// goals in progress stand in the order they were written down: on iPad on one grid, every card upright, whole and the
+/// same size (`GoalGrid`), as many to a row as fit; on iPhone (and in a window narrower than 560 points) in a row to
+/// swipe, the first under the page's name and the next showing its edge. Under them, apart, on a shelf of the quieter
+/// paper, the goals reached, the latest first, a tile each: one row of them (three, one above another, on iPhone), Show
+/// all for the rest. New goal is in the bar (and N); with nothing in progress an empty card stands first. A card or a tile
+/// opens its goal in a sheet (`GoalSheet`), which grows out of it.
 struct GoalsScreen: View {
     let user: AppUser
     @Environment(GoalStore.self) private var goals
@@ -16,39 +17,43 @@ struct GoalsScreen: View {
     @Environment(Preferences.self) private var prefs
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The sheet grows out of a card or a tile, and folds back onto it.
     @Namespace private var zoom
+    /// A goal reached goes from its card to its tile, and back.
+    @Namespace private var fly
 
-    /// The card in front (iPad), or on screen (iPhone), by its key; nil: the middle one.
-    @State private var front: String?
     @State private var opened: Opened?
-    /// What happens once the sheet is gone: a goal reached or deleted, or the way to Tasks.
+    /// What happens once the sheet is gone: a goal reached or deleted, a new card shown, the way to Tasks.
     @State private var afterClose: (() -> Void)?
-    /// A goal being reached (ink rises through its card) or opened again (it drains).
+    /// A goal being reached (ink rises through its card) or coming back from the shelf (the ink drains).
     @State private var wash: Wash?
-    /// An earlier reached goal asked back into the deck.
-    @State private var pinned: String?
-    @State private var hovered: String?
-    @State private var dragFrom: Int?
-    @State private var draggedAt = Date.distantPast
+    /// A goal being deleted: its card drops out (the others close up behind it).
+    @State private var dropping: String?
+    /// A goal reached on its way from its card to its tile (it lands on the shelf whole, not fading in).
+    @State private var flying: String?
+    /// Every goal reached in view, not only the latest row of them.
+    @State private var allReached = false
+    /// The card or the tile the keyboard is on (iPad with a keyboard): it lifts.
+    @State private var selected: String?
+    /// The card the row (iPhone) shows first.
+    @State private var railAt: String?
+    /// A card or a tile to bring into view.
+    @State private var reveal: Reveal?
     @State private var width: CGFloat = 0
-    @State private var ticks = 0
     @State private var reachedCount = 0
 
-    /// How many reached goals stay in the deck (the latest); earlier ones are in the menu.
-    private static let reachedShown = 3
-    private static let wideEnough: CGFloat = 560
-    /// The least of each card behind that the spread leaves to tap; closer than this, the cards go side by side.
-    private static let fingerRoom: CGFloat = 44
-
     struct Opened: Identifiable {
-        /// The card it was opened from.
+        /// The card or the tile it was opened from ("new" for a new goal).
         let id: String
         let goal: Goal?
         let toDone: Bool
+        /// It grows out of a card or a tile on the page (not a new goal asked for from the bar).
+        let zooms: Bool
     }
 
     struct Wash: Equatable {
         let id: String
+        /// Rising (being reached); false: draining (coming back).
         let on: Bool
         let reachedAt: String
     }
@@ -58,52 +63,47 @@ struct GoalsScreen: View {
         let goal: Goal?
     }
 
+    struct Reveal: Equatable {
+        let id: String
+        var anchor: UnitPoint?
+        let request = UUID()
+    }
+
+    private static let newKey = "new"
+
     private var today: DayKey { clock.today }
     private var aiOffered: Bool { AIOffer.shared.usage?.features?.goals != false }
+    private var wide: Bool { !narrow && width >= GoalGrid.wide }
+    private var grid: GoalGrid.Grid { GoalGrid.grid(width) }
 
     // MARK: What there is
 
-    /// While ink rises (or drains), the deck stays as it was; it makes room once the card is done.
-    private func isReached(_ g: Goal) -> Bool { wash?.id == g.id ? !wash!.on : g.reached }
+    /// While ink rises through its card, a goal reached stays on the grid; it goes to the shelf once the card is inked.
+    private func isReached(_ g: Goal) -> Bool { g.reached && !(wash?.id == g.id && wash?.on == true) }
 
-    private var reachedInOrder: [Goal] {
-        goals.goals.filter(isReached).sorted { ($0.reachedAt ?? "") < ($1.reachedAt ?? "") }
-    }
+    private var active: [Goal] { goals.goals.filter { !isReached($0) } }
+    private var reached: [Goal] { goals.goals.filter(isReached).sorted(by: GoalMath.latestReached) }
 
-    /// The reached goals the deck keeps: the latest three, or an earlier one asked back in place of the oldest of them.
-    private var kept: [Goal] {
-        let reached = reachedInOrder
-        let latest = Array(reached.suffix(Self.reachedShown))
-        guard let pinned, !latest.contains(where: { $0.id == pinned }), let pin = reached.first(where: { $0.id == pinned }) else { return latest }
-        return [pin] + latest.dropFirst()
-    }
-
-    /// The cards, in the order the goals were written down, and after the last one, always, the empty card for the next.
-    /// The empty card is a fresh one after each goal made or deleted (it appears in its place rather than sliding there).
+    /// The goals in progress in the order they were written down; with none, the empty card for the next one.
     private var items: [Item] {
-        let kept = Set(kept.map(\.id))
-        let list = goals.goals.filter { !isReached($0) || kept.contains($0.id) }.map { Item(id: $0.id, goal: $0) }
-        return list + [Item(id: "new-\(goals.goals.count)", goal: nil)]
+        let list = active.map { Item(id: $0.id, goal: $0) }
+        return list.isEmpty ? [Item(id: Self.newKey, goal: nil)] : list
     }
 
-    private var earlier: [Goal] {
-        let kept = Set(kept.map(\.id))
-        return reachedInOrder.filter { !kept.contains($0.id) }
+    /// How many goals reached the shelf shows before Show all: a row of the grid's columns, or three on iPhone.
+    private var limit: Int { wide ? grid.cols : GoalGrid.phoneTiles }
+    private var onShelf: [Goal] {
+        let all = reached
+        return allReached && all.count > limit ? all : Array(all.prefix(limit))
     }
 
-    private func index(of key: String?, in items: [Item]) -> Int {
-        if let key, let i = items.firstIndex(where: { $0.id == key }) { return i }
-        if let key, key.hasPrefix("new-"), let i = items.firstIndex(where: { $0.goal == nil }) { return i }
-        return max(0, (items.count - 1) / 2)
-    }
-
-    private func model(_ item: Item, linked: [String: [TaskItem]]) -> GoalFaceModel {
-        guard let g = item.goal else { return .empty(today: today) }
+    private func faceModel(_ goal: Goal?, linked: [String: [TaskItem]]) -> GoalFaceModel {
+        guard let g = goal else { return .empty(today: today) }
         let progress = GoalMath.goalProgress(g, steps: linked[g.id] ?? [], today: today)
         return GoalFaceModel(goal: g, progress: progress, today: today, aiOffered: aiOffered, won: g.reached && wash?.id != g.id)
     }
 
-    /// The reached face the ink uncovers while `item` is being reached or opened again.
+    /// The reached face the ink uncovers while `item` is being reached or comes back from the shelf.
     private func washed(_ model: GoalFaceModel, _ item: Item) -> (Bool, GoalFaceModel)? {
         guard let wash, wash.id == item.id else { return nil }
         var face = model
@@ -120,13 +120,10 @@ struct GoalsScreen: View {
             if !goals.ready {
                 if let error = goals.loadError { failed(error) } else { Color.clear }
             } else {
-                let items = self.items
-                let linked = Dictionary(grouping: tasks.tasks.values.filter { $0.goalId != nil }) { $0.goalId ?? "" }
-                if narrow || (width > 0 && !Self.spreads(items.count, in: width)) { rail(items, linked: linked) } else { deck(items, linked: linked) }
+                page
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { if goals.ready { keys } }
         .background(.surface)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .sheet(item: $opened, onDismiss: {
@@ -135,13 +132,13 @@ struct GoalsScreen: View {
             run?()
         }) { o in
             GoalSheet(goal: o.goal, toDone: o.toDone) { end in ended(end) }
-                .modifier(GoalZoomIn(id: o.id, namespace: zoom))
+                .modifier(GoalZoomIn(id: o.id, namespace: zoom, on: o.zooms))
                 .modifier(GoalSheetSizing())
         }
-        .sensoryFeedback(.selection, trigger: ticks)
         .sensoryFeedback(.success, trigger: reachedCount)
         .onChange(of: router.goalFocus, initial: true) { _, _ in takeFocus() }
         .onChange(of: goals.ready) { _, _ in takeFocus() }
+        .onChange(of: router.newGoalRequest) { _, request in if request != nil { newGoal() } }
         // A goal open: the app's plain keys stand aside (the goal's own are Esc and ⌘↵).
         .onChange(of: opened != nil) { _, open in router.goalOpen = open }
         .onDisappear { router.goalOpen = false }
@@ -170,214 +167,113 @@ struct GoalsScreen: View {
         .padding(.bottom, 80)
     }
 
-    /// Under the cards: how goals work, before the first one; the earlier reached goals.
-    @ViewBuilder
-    private var below: some View {
-        let earlier = self.earlier
-        if goals.goals.isEmpty || !earlier.isEmpty {
-            VStack(spacing: 4) {
-                if goals.goals.isEmpty {
-                    Text("As many goals as you need. Each one moves by small steps you tick off in Tasks.")
-                        .type(Tokens.Typography.footnote)
-                        .foregroundStyle(.ink3)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 340)
-                }
-                if !earlier.isEmpty {
-                    Menu {
-                        Section("Reached") {
-                            ForEach(earlier.reversed()) { g in
-                                Button(g.title.count > 34 ? "\(g.title.prefix(33))…" : g.title) { bringBack(g) }
-                            }
+    private var page: some View {
+        let linked = Dictionary(grouping: tasks.tasks.values.filter { $0.goalId != nil }) { $0.goalId ?? "" }
+        let items = self.items
+        let reached = self.reached
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if width > 0 {
+                        Group {
+                            if wide { gridOfCards(items, linked: linked) } else { row(items, linked: linked) }
                         }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("\(earlier.count) more reached")
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 10, weight: .semibold))
-                        }
-                        .type(Tokens.Typography.caption, weight: .medium)
-                        .foregroundStyle(.ink2)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        // A card coming back from the shelf travels over its paper.
+                        .zIndex(wash?.on == false ? 1 : 0)
+                        if !reached.isEmpty { shelf(reached, linked: linked) }
                     }
-                    .accessibilityIdentifier("goals.earlier")
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+            .pageTopMargin()
+            .background { keys(items) }
+            .onChange(of: reveal) { _, r in
+                guard let r else { return }
+                withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { proxy.scrollTo(r.id, anchor: r.anchor) }
+            }
+        }
+        // Show all and Show less: the rest of the tiles come and go.
+        .animation(Motion.choose(Motion.out(Tokens.Motion.fold), reduceMotion: reduceMotion), value: allReached)
+    }
+
+    /// How goals work, before the first one (under the empty card).
+    private var hint: some View {
+        Text("As many goals as you need. Each one moves by small steps you tick off in Tasks.")
+            .type(Tokens.Typography.footnote)
+            .foregroundStyle(.ink3)
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 24)
-        }
     }
 
-    /// A keyboard (`PageKeys`): ← → go through the cards, ↵ or Space opens the one in front, ↓ what was done with it, N a
-    /// new goal. Not while a goal is open, something else covers the page or a field is being typed in.
-    private var keys: some View {
-        PageKeys(keys: [.left, .right, .enter, .space, .down, .new],
-                 active: opened == nil && model.keyboard.onPage && !TypingWatch.shared.active) { key in
-            let items = self.items
-            let at = index(of: front, in: items)
-            switch key {
-            case .left: bring(at - 1, items)
-            case .right: bring(at + 1, items)
-            case .down: if items[at].goal != nil { open(items[at], toDone: true) }
-            case .new: if let new = items.last { open(new) }
-            default: open(items[at])
+    // MARK: iPad: the grid
+
+    private func gridOfCards(_ items: [Item], linked: [String: [TaskItem]]) -> some View {
+        let g = grid
+        let columns = Array(repeating: GridItem(.fixed(g.w), spacing: GoalGrid.gap, alignment: .topLeading), count: g.cols)
+        return VStack(alignment: .leading, spacing: 28) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: GoalGrid.gap) {
+                ForEach(items) { item in card(item, k: g.k, linked: linked) }
             }
+            // From the left edge, as wide as its columns (a card stops growing at 300 points; the room left stays at the right).
+            .frame(width: CGFloat(g.cols) * g.w + CGFloat(g.cols - 1) * GoalGrid.gap)
+            if goals.goals.isEmpty { hint.frame(width: g.w) }
         }
-        .frame(width: 0, height: 0)
-        .accessibilityHidden(true)
+        .padding(EdgeInsets(top: GoalGrid.top, leading: GoalGrid.side, bottom: 24, trailing: GoalGrid.side))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("In progress")
     }
 
-    // MARK: iPad: the deck
+    // MARK: iPhone: the row
 
-    /// How far apart `n` cards lie spread over `width`: evenly around the middle, 184 at most.
-    private static func step(_ n: Int, in width: CGFloat) -> CGFloat {
-        n > 1 ? max(0, min(184, (width - 360) / CGFloat(n - 1))) : 0
-    }
-
-    /// The deck needs the width of a card and some, and a finger's room of every card behind the one in front.
-    private static func spreads(_ n: Int, in width: CGFloat) -> Bool {
-        width >= wideEnough && (n < 2 || step(n, in: width) >= fingerRoom)
-    }
-
-    private func deck(_ items: [Item], linked: [String: [TaskItem]]) -> some View {
-        GeometryReader { g in
-            let w = g.size.width
-            let top = max(24, ((g.size.height - GoalCardSize.height) / 2 - 10).rounded())
-            let at = index(of: front, in: items)
-            ZStack(alignment: .top) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
-                    deckCard(item, i: i, at: at, items: items, width: w, linked: linked)
+    private func row(_ items: [Item], linked: [String: [TaskItem]]) -> some View {
+        let k = GoalGrid.railScale(width)
+        return VStack(alignment: .leading, spacing: 0) {
+            ScrollView(.horizontal) {
+                HStack(spacing: GoalGrid.railGap) {
+                    ForEach(items) { item in card(item, k: k, linked: linked) }
                 }
+                .scrollTargetLayout()
+                .padding(.top, GoalGrid.top)
+                .padding(.bottom, 24)
             }
-            .frame(width: w, height: GoalCardSize.height, alignment: .top)
-            .contentShape(Rectangle())
-            .simultaneousGesture(drag(items, at: at))
-            .animation(.easeOut(duration: 0.2), value: hovered)
-            .padding(.top, top)
-            .frame(width: w, height: g.size.height, alignment: .top)
-            .overlay(alignment: .top) {
-                below
-                    .padding(.top, top + GoalCardSize.height + 44)
-            }
-        }
-    }
-
-    private func deckCard(_ item: Item, i: Int, at: Int, items: [Item], width: CGFloat, linked: [String: [TaskItem]]) -> some View {
-        let n = items.count
-        let off = i - at
-        let isFront = off == 0
-        // Spread evenly around the middle: the outer cards further out, tilted and a little lower — the tilt and the drop
-        // growing no more past the third card out, so that many cards stay a fan.
-        let k = CGFloat(i) - CGFloat(n - 1) / 2
-        let out = min(abs(k), 3) * (k < 0 ? -1 : 1)
-        let x = (k * Self.step(n, in: width)).rounded()
-        let y = (18 + abs(out) * 8).rounded()
-        let model = model(item, linked: linked)
-        let washing = washed(model, item)
-        return card(item, model: model, washing: washing, showsBig: isFront, pressable: isFront) {
-            guard dragFrom == nil, Date.now.timeIntervalSince(draggedAt) > 0.3 else { return }
-            if isFront { open(item) } else { bring(i, items) }
-        } onWeeks: {
-            guard dragFrom == nil, Date.now.timeIntervalSince(draggedAt) > 0.3 else { return }
-            if isFront { open(item, toDone: true) } else { bring(i, items) }
-        }
-        .scaleEffect(isFront ? 1 : 0.9, anchor: .top)
-        .rotationEffect(.degrees(isFront ? 0 : Double(out) * 3), anchor: .top)
-        .offset(x: x, y: isFront ? 0 : y - (hovered == item.id ? 8 : 0))
-        .zIndex(isFront ? 50 : 40 - Double(abs(off)) * 2 - (off > 0 ? 1 : 0))
-        .onHover { inside in
-            if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
-        }
-    }
-
-    /// A swipe moves the deck a card at a time (a flick, further).
-    private func drag(_ items: [Item], at: Int) -> some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { v in
-                if dragFrom == nil {
-                    guard abs(v.translation.width) > abs(v.translation.height) else { return }
-                    dragFrom = at
-                }
-                guard let from = dragFrom else { return }
-                bring(from + Int((-v.translation.width / 90).rounded(.towardZero)), items)
-            }
-            .onEnded { v in
-                guard let from = dragFrom else { return }
-                bring(from + Int((-v.predictedEndTranslation.width / 90).rounded(.towardZero)), items)
-                dragFrom = nil
-                draggedAt = .now
-            }
-    }
-
-    private func bring(_ i: Int, _ items: [Item]) {
-        let i = min(items.count - 1, max(0, i))
-        guard items.indices.contains(i), index(of: front, in: items) != i else { return }
-        withAnimation(Motion.choose(Motion.out(Tokens.Motion.fold), reduceMotion: reduceMotion)) { front = items[i].id }
-        ticks += 1
-    }
-
-    // MARK: iPhone: the rail
-
-    private func rail(_ items: [Item], linked: [String: [TaskItem]]) -> some View {
-        let k = width > 0 ? min(1, (width - 56) / GoalCardSize.width) : 1
-        let side = max(16, ((width - GoalCardSize.width * k) / 2).rounded())
-        return ScrollView {
-            VStack(spacing: 0) {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 14) {
-                        ForEach(items) { item in
-                            let model = model(item, linked: linked)
-                            card(item, model: model, washing: washed(model, item), showsBig: true, pressable: true) {
-                                open(item)
-                            } onWeeks: {
-                                open(item, toDone: true)
-                            }
-                            .scaleEffect(k, anchor: .topLeading)
-                            .frame(width: GoalCardSize.width * k, height: GoalCardSize.height * k, alignment: .topLeading)
-                            .id(item.id)
-                        }
-                    }
-                    .scrollTargetLayout()
-                    .padding(.top, 24)
-                    .padding(.bottom, 28)
-                }
-                .contentMargins(.horizontal, side, for: .scrollContent)
-                .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
-                .scrollPosition(id: $front, anchor: .center)
-                .scrollIndicators(.hidden)
-                .scrollClipDisabled()
-                below
+            .contentMargins(.horizontal, GoalGrid.side, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+            .scrollPosition(id: $railAt, anchor: .leading)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("In progress")
+            .accessibilityIdentifier("goals.row")
+            if goals.goals.isEmpty {
+                hint
+                    .frame(width: GoalCardSize.width * k)
+                    .padding(.horizontal, GoalGrid.side)
                     .padding(.bottom, 24)
             }
-        }
-        .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-        .pageTopMargin()
-        .onAppear {
-            // The middle card first.
-            if front == nil || !items.contains(where: { $0.id == front }) { front = items[index(of: front, in: items)].id }
         }
     }
 
     // MARK: A card
 
-    /// A card that opens its goal, with its weeks over its foot opening what was done.
-    private func card(_ item: Item, model: GoalFaceModel, washing: (Bool, GoalFaceModel)?, showsBig: Bool, pressable: Bool,
-                      action: @escaping () -> Void, onWeeks: @escaping () -> Void) -> some View {
-        let won = model.won
+    /// A card at `k` of its full size that opens its goal, with its weeks over its foot opening what was done.
+    private func card(_ item: Item, k: CGFloat, linked: [String: [TaskItem]]) -> some View {
+        let model = faceModel(item.goal, linked: linked)
+        let washing = washed(model, item)
         return ZStack(alignment: .bottom) {
-            Button(action: action) {
-                GoalCard(model: model, showsBig: showsBig, chevron: item.goal != nil, wash: washing?.0, washed: washing?.1)
+            Button { open(item) } label: {
+                GoalCard(model: model, chevron: item.goal != nil, lifted: selected == item.id, wash: washing?.0, washed: washing?.1,
+                         drainAfter: Tokens.Motion.turn)
                     .modifier(GoalZoomSource(id: item.id, namespace: zoom))
             }
-            .buttonStyle(GoalCardPress(enabled: pressable))
+            .buttonStyle(GoalCardPress())
             if item.goal != nil {
-                Button(action: onWeeks) {
+                Button { open(item, toDone: true) } label: {
                     Color.clear
                         .frame(height: 70)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(GoalWeeksPress(won: won))
+                .buttonStyle(GoalWeeksPress(won: model.won))
                 .padding(.leading, 18)
                 .padding(.trailing, 16)
                 .padding(.bottom, 19)
@@ -385,6 +281,13 @@ struct GoalsScreen: View {
             }
         }
         .frame(width: GoalCardSize.width, height: GoalCardSize.height)
+        .scaleEffect(k, anchor: .topLeading)
+        .frame(width: GoalCardSize.width * k, height: GoalCardSize.height * k, alignment: .topLeading)
+        // Coming back from its tile, the card unfolds from the tile's height: it is cut to the box it flies in.
+        .frame(minWidth: 0, idealWidth: GoalCardSize.width * k, maxWidth: GoalCardSize.width * k,
+               minHeight: 0, idealHeight: GoalCardSize.height * k, maxHeight: GoalCardSize.height * k, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: returning(item.id) ? Tokens.Radius.card * k : 0, style: .continuous).inset(by: returning(item.id) ? 0 : -60))
+        .modifier(GoalFlight(id: item.goal?.id, namespace: fly, on: !reduceMotion))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.goal?.title ?? "New goal")
         .accessibilityValue(item.goal == nil ? "" : model.spoken(today: today))
@@ -396,19 +299,175 @@ struct GoalsScreen: View {
             }
         }
         .accessibilityIdentifier(item.goal == nil ? "goals.new" : "goals.card")
-        .transition(item.goal == nil
-            ? .asymmetric(insertion: .opacity.animation(.easeOut(duration: Tokens.Motion.move)), removal: .identity)
-            : .asymmetric(insertion: .opacity.animation(.easeOut(duration: Tokens.Motion.move)),
-                          removal: reduceMotion ? AnyTransition.opacity.animation(Motion.reduced)
-                              : AnyTransition.opacity.combined(with: .offset(y: 16)).combined(with: .scale(scale: 0.95)).animation(Motion.in(0.3))))
+        .id(item.id)
+        .zIndex(wash?.id == item.id ? 1 : 0)
+        .transition(dropping == item.id && !reduceMotion
+            ? .asymmetric(insertion: .opacity, removal: .opacity.combined(with: .offset(y: 16)).combined(with: .scale(scale: 0.95)))
+            // A card coming back from its tile is the tile unfolding; a card that went to the shelf gives way to its tile.
+            : .asymmetric(insertion: returning(item.id) && !reduceMotion ? .identity : .opacity,
+                          removal: .opacity.animation(.easeOut(duration: reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.fast))))
+    }
+
+    // MARK: The shelf
+
+    /// The goals reached, apart from the ones in progress: on the quieter paper, which runs on to the foot of the page.
+    private func shelf(_ reached: [Goal], linked: [String: [TaskItem]]) -> some View {
+        let shown = onShelf
+        let more = reached.count > limit
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                HStack(spacing: 7) {
+                    Text("Reached")
+                        .type(Tokens.Typography.footnote, weight: .semibold)
+                        .foregroundStyle(.ink)
+                    Text(GoalWords.number(reached.count))
+                        .type(Tokens.Typography.footnote)
+                        .monospacedDigit()
+                        .foregroundStyle(.ink3)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if more {
+                    Button {
+                        allReached.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(allReached ? "Show less" : "Show all")
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.ink3)
+                                .rotationEffect(.degrees(allReached ? 180 : 0))
+                        }
+                        .type(Tokens.Typography.footnote, weight: .medium)
+                        .foregroundStyle(.ink)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableStyle())
+                    .accessibilityIdentifier("goals.showAll")
+                }
+            }
+            .frame(minHeight: 28)
+            .padding(.vertical, more ? -8 : 0)
+            tiles(shown, linked: linked)
+                .padding(.top, wide ? 14 : 12)
+        }
+        .padding(EdgeInsets(top: wide ? 14 : 12, leading: GoalGrid.side, bottom: wide ? 32 : 28, trailing: GoalGrid.side))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .top) {
+            // The paper goes on under the page's foot (and under a pull past it).
+            Color.canvas
+                .frame(height: 6000)
+                .hairline(.top)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("goals.shelf")
+    }
+
+    @ViewBuilder
+    private func tiles(_ shown: [Goal], linked: [String: [TaskItem]]) -> some View {
+        if wide {
+            // On the grid's columns, a row at a time; the tiles of a row are as tall as the tallest.
+            let g = grid
+            let rows = stride(from: 0, to: shown.count, by: g.cols).map { Array(shown[$0..<min($0 + g.cols, shown.count)]) }
+            Grid(alignment: .topLeading, horizontalSpacing: GoalGrid.gap, verticalSpacing: GoalGrid.gap) {
+                ForEach(rows, id: \.first?.id) { row in
+                    GridRow {
+                        ForEach(row) { goal in
+                            tile(goal, k: g.k, linked: linked)
+                                .frame(width: g.w)
+                                .frame(minHeight: 124, maxHeight: .infinity)
+                        }
+                    }
+                }
+            }
+        } else {
+            VStack(spacing: 10) {
+                ForEach(shown) { goal in
+                    tile(goal, k: 1, linked: linked)
+                        .frame(minHeight: 100)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func tile(_ goal: Goal, k: CGFloat, linked: [String: [TaskItem]]) -> some View {
+        let model = faceModel(goal, linked: linked)
+        let item = Item(id: goal.id, goal: goal)
+        return Button { open(item) } label: {
+            GoalTile(model: model, k: k, lifted: selected == goal.id)
+                .modifier(GoalZoomSource(id: goal.id, namespace: zoom))
+        }
+        .buttonStyle(GoalCardPress())
+        .modifier(GoalFlight(id: goal.id, namespace: fly, on: !reduceMotion))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(goal.title)
+        .accessibilityValue(model.spoken(today: today))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { open(item) }
+        .accessibilityIdentifier("goals.tile")
+        .id(goal.id)
+        .transition(.asymmetric(insertion: flying == goal.id && !reduceMotion ? .identity : .opacity,
+                                removal: .opacity.animation(.easeOut(duration: reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.fast))))
+    }
+
+    /// The goal whose card is coming back from the shelf.
+    private func returning(_ id: String) -> Bool { wash?.id == id && wash?.on == false }
+
+    // MARK: Keys
+
+    /// A keyboard (`PageKeys`): ← → ↑ ↓ go through the cards and on to the tiles, as they stand in rows (the first press
+    /// finds the first card), ↵ or Space opens the one the keyboard is on, N writes a new goal. Not while a goal is open,
+    /// something else covers the page or a field is being typed in.
+    private func keys(_ items: [Item]) -> some View {
+        PageKeys(keys: wide ? [.left, .right, .up, .down, .enter, .space, .new] : [.new],
+                 active: opened == nil && model.keyboard.onPage && !TypingWatch.shared.active) { key in
+            switch key {
+            case .new: newGoal()
+            case .enter, .space:
+                if let selected, let item = item(selected, in: items) { open(item, keepSelection: true) }
+            default:
+                let arrow: GoalGrid.Arrow = key == .left ? .left : key == .right ? .right : key == .up ? .up : .down
+                go(arrow, items)
+            }
+        }
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+
+    /// The card or the tile with `id`.
+    private func item(_ id: String, in items: [Item]) -> Item? {
+        if let card = items.first(where: { $0.id == id }) { return card }
+        return onShelf.first { $0.id == id }.map { Item(id: $0.id, goal: $0) }
+    }
+
+    private func go(_ arrow: GoalGrid.Arrow, _ items: [Item]) {
+        let all = items.map(\.id) + onShelf.map(\.id)
+        guard !all.isEmpty else { return }
+        let at = selected.flatMap { all.firstIndex(of: $0) }
+        let next = at.map { GoalGrid.step($0, arrow, cards: items.count, tiles: onShelf.count, cols: grid.cols) } ?? 0
+        selected = all[next]
+        reveal = Reveal(id: all[next])
     }
 
     // MARK: Opening and closing
 
-    private func open(_ item: Item, toDone: Bool = false) {
+    private func open(_ item: Item, toDone: Bool = false, keepSelection: Bool = false) {
         guard opened == nil, wash == nil else { return }
-        if !narrow { front = item.id }
-        opened = Opened(id: item.id, goal: item.goal, toDone: toDone && item.goal != nil)
+        if !keepSelection { selected = nil }
+        opened = Opened(id: item.id, goal: item.goal, toDone: toDone && item.goal != nil, zooms: true)
+    }
+
+    /// New goal (the bar's button, N): from the empty card when it stands on the page; otherwise the sheet comes up on its
+    /// own, and the new card is shown once it is kept.
+    private func newGoal() {
+        guard goals.ready, opened == nil, wash == nil else { return }
+        if let empty = items.first(where: { $0.goal == nil }) { return open(empty) }
+        selected = nil
+        opened = Opened(id: Self.newKey, goal: nil, toDone: false, zooms: false)
     }
 
     private func close(then: (() -> Void)? = nil) {
@@ -421,9 +480,7 @@ struct GoalsScreen: View {
         case .closed:
             close()
         case .saved(let goal, let isNew):
-            // A new goal's card is the one in front (on screen).
-            if isNew { front = goal.id }
-            close()
+            close { if isNew { show(goal.id) } }
         case .reach(let goal):
             close { reach(goal) }
         case .delete(let goal):
@@ -436,58 +493,91 @@ struct GoalsScreen: View {
         }
     }
 
-    /// Reached: ink rises through the card; then the deck makes room for an empty one. Opened again: the ink drains.
+    /// Brings a card or a tile into view: on iPhone its card first in the row, the page back at the top.
+    private func show(_ id: String, anchor: UnitPoint? = nil) {
+        if !wide, items.contains(where: { $0.id == id }) {
+            withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { railAt = id }
+        }
+        reveal = Reveal(id: id, anchor: anchor)
+    }
+
+    /// Reached: ink rises through the card; then its tile goes to the first place on the shelf while the others make
+    /// room. Opened again: the card comes back from its tile to its place, inked, and the ink drains. With Reduce Motion
+    /// nothing flies: the card and the tile fade.
     private func reach(_ goal: Goal) {
         guard let now = goals.goal(goal.id) else { return }
         let on = !now.reached
-        wash = Wash(id: now.id, on: on, reachedAt: now.reachedAt ?? TaskItem.timestamp())
-        goals.update(now.id, GoalPatch(reached: on))
-        if on { reachedCount += 1 }
+        let move = Motion.choose(.timingCurve(Tokens.Motion.turnCurve.x1, Tokens.Motion.turnCurve.y1, Tokens.Motion.turnCurve.x2,
+                                              Tokens.Motion.turnCurve.y2, duration: Tokens.Motion.turn), reduceMotion: reduceMotion)
+        if on {
+            wash = Wash(id: now.id, on: true, reachedAt: TaskItem.timestamp())
+            goals.update(now.id, GoalPatch(reached: true))
+            reachedCount += 1
+            Task {
+                try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 1080))
+                guard wash?.id == now.id else { return }
+                // The row (iPhone) keeps a card in its place: the next one, or the one before the last.
+                if railAt == now.id {
+                    let left = items.filter { $0.id != now.id }
+                    let at = items.firstIndex { $0.id == now.id } ?? 0
+                    railAt = left.isEmpty ? nil : left[min(at, left.count - 1)].id
+                }
+                withAnimation(move) {
+                    flying = now.id
+                    wash = nil
+                }
+                try? await Task.sleep(for: .milliseconds(Int(Tokens.Motion.turn * 1000) + 100))
+                if flying == now.id { flying = nil }
+            }
+            return
+        }
+        // Back to the grid: a goal that was under Show all comes back just the same.
+        withAnimation(move) {
+            wash = Wash(id: now.id, on: false, reachedAt: now.reachedAt ?? TaskItem.timestamp())
+            goals.update(now.id, GoalPatch(reached: false))
+        }
         Task {
-            try? await Task.sleep(for: .milliseconds(on ? 1080 : 820))
-            guard wash?.id == now.id else { return }
-            withAnimation(Motion.choose(Motion.out(Tokens.Motion.fold), reduceMotion: reduceMotion)) { wash = nil }
+            try? await Task.sleep(for: .milliseconds(60))
+            show(now.id)
+            try? await Task.sleep(for: .milliseconds(Int((Tokens.Motion.turn + 0.82) * 1000)))
+            if wash?.id == now.id { wash = nil }
         }
     }
 
-    /// Deleted: the card drops out, the deck closes up behind it.
+    /// Deleted: the card (or the tile) drops out, and the rest close up behind it.
     private func drop(_ goal: Goal) {
-        let i = items.firstIndex { $0.id == goal.id } ?? 0
-        withAnimation(Motion.choose(Motion.out(Tokens.Motion.fold), reduceMotion: reduceMotion)) {
-            goals.remove(goal.id)
-            let after = items
-            if !after.isEmpty { front = after[min(i, after.count - 1)].id }
+        dropping = goal.id
+        Task {
+            // The way out is set on the card before it goes.
+            try? await Task.sleep(for: .milliseconds(16))
+            withAnimation(Motion.choose(Motion.out(Tokens.Motion.fold), reduceMotion: reduceMotion)) { goals.remove(goal.id) }
+            if selected == goal.id { selected = nil }
+            try? await Task.sleep(for: .milliseconds(600))
+            if dropping == goal.id { dropping = nil }
         }
     }
 
-    /// An earlier reached goal, back in the deck, in front.
-    private func bringBack(_ goal: Goal) {
-        withAnimation(Motion.choose(Motion.out(Tokens.Motion.fold), reduceMotion: reduceMotion)) {
-            pinned = goal.id
-            front = goal.id
-        }
-    }
-
-    /// Asked for from elsewhere (a goal's name on a task, the Roadmap): that goal in front, an earlier reached one back in
-    /// the deck for it.
+    /// Asked for from elsewhere (a goal's name on a task, the Roadmap): that goal comes into view — one reached and under
+    /// Show all brings every goal reached into view first.
     private func takeFocus() {
-        guard goals.ready, let id = router.goalFocus else { return }
+        guard goals.ready, let id = router.goalFocus, let goal = goals.goal(id) else { return }
         router.goalFocus = nil
-        guard goals.goal(id) != nil else { return }
-        if !items.contains(where: { $0.id == id }) { pinned = id }
-        withAnimation(Motion.choose(Motion.out(Tokens.Motion.fold), reduceMotion: reduceMotion)) { front = id }
+        if isReached(goal), !onShelf.contains(where: { $0.id == id }) { allReached = true }
+        Task {
+            // Once the page (and the shelf, opened) is laid out.
+            try? await Task.sleep(for: .milliseconds(80))
+            show(id, anchor: .center)
+        }
     }
 }
 
 // MARK: - Pressing
 
-/// A card pressed: it gives a little (the card in front; the ones behind come forward instead).
+/// A card or a tile pressed: it gives a little.
 private struct GoalCardPress: ButtonStyle {
-    let enabled: Bool
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(enabled && configuration.isPressed ? 0.985 : 1)
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(.easeOut(duration: Tokens.Motion.fast), value: configuration.isPressed)
     }
 }
@@ -507,9 +597,27 @@ private struct GoalWeeksPress: ButtonStyle {
     }
 }
 
+// MARK: - A goal reached, from its card to its tile
+
+/// The card of a goal and its tile are one thing in two places: as a goal is reached its card folds down into the tile on
+/// the shelf, and as it is opened again the tile unfolds back into its card. Off with Reduce Motion (they fade).
+private struct GoalFlight: ViewModifier {
+    let id: String?
+    let namespace: Namespace.ID
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if let id, on {
+            content.matchedGeometryEffect(id: id, in: namespace)
+        } else {
+            content
+        }
+    }
+}
+
 // MARK: - The sheet's way in
 
-/// The card a goal opens from (iOS 18: the sheet grows out of it).
+/// The card or the tile a goal opens from (iOS 18: the sheet grows out of it).
 private struct GoalZoomSource: ViewModifier {
     let id: String
     let namespace: Namespace.ID
@@ -528,9 +636,11 @@ private struct GoalZoomSource: ViewModifier {
 private struct GoalZoomIn: ViewModifier {
     let id: String
     let namespace: Namespace.ID
+    /// Off for a new goal asked for from the bar: there is no card for it yet, and the sheet comes up as sheets do.
+    let on: Bool
 
     func body(content: Content) -> some View {
-        if #available(iOS 18, *) {
+        if #available(iOS 18, *), on {
             content.navigationTransition(.zoom(sourceID: id, in: namespace))
         } else {
             content

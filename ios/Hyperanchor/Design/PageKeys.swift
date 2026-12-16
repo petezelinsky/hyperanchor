@@ -4,9 +4,9 @@ import UIKit
 /// A page's own keys on a hardware keyboard (iPad), as the web's page has them. While nothing is being typed, a small
 /// UIKit responder holds them, ahead of the app's own key commands (which mean other things elsewhere: → the next day, ↵
 /// edit the selected task, N a new task, ↑ ↓ select a task) and of the system's focus movement, which would take the
-/// arrows. Goals: ← → through the cards, ↵ (or Space) opens the one in front, ↓ what was done with it, N a new goal; on a
-/// goal open, Esc closes it and ⌘↵ saves it (while a field is being typed in, the sheet's Close and Save answer those
-/// themselves). Roadmap: ↑ ↓ earlier and later, + and − closer and further, 0 (or Home) the year.
+/// arrows. Goals: ← → ↑ ↓ through the cards and the tiles, ↵ (or Space) opens the one the keyboard is on, N a new goal;
+/// on a goal open, ↓ what was done, Esc closes it and ⌘↵ saves it (while a field is being typed in, the sheet's Close and
+/// Save answer those themselves). Roadmap: ↑ ↓ earlier and later, + and − closer and further, 0 (or Home) the year.
 struct PageKeys: UIViewRepresentable {
     struct Key: Hashable, Sendable {
         let input: String

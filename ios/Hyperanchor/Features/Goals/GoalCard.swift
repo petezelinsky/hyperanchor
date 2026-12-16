@@ -1,10 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// The size of a goal's card, as on the web: the deck, the rail and the open goal all draw it at this size.
+/// The size of a goal's card, as on the web: the grid, the row and the open goal all draw it at this size (the grid and
+/// the row scale it as a whole).
 enum GoalCardSize {
-    static let width: CGFloat = 300
-    static let height: CGFloat = 424
+    static let width: CGFloat = GoalGrid.cardWidth
+    static let height: CGFloat = GoalGrid.cardHeight
 }
 
 // MARK: - What a face shows
@@ -112,6 +113,9 @@ extension EnvironmentValues {
 struct GoalCardShell<Content: View>: View {
     let won: Bool
     var shadow = true
+    /// Lifted off the page (the open goal's cover, a card the keyboard is on); otherwise it lies flat, a hairline and a
+    /// soft shadow, as a card at rest on the grid.
+    var lifted = true
     @ViewBuilder let content: Content
     @Environment(\.colorScheme) private var scheme
 
@@ -124,36 +128,101 @@ struct GoalCardShell<Content: View>: View {
                 if won { GoalMaterial() } else { Color.elevated }
             }
             .clipShape(shape)
-            .elevation(shadow ? (won ? Tokens.Shadow.material : Tokens.Shadow.float) : GoalMaterial.none, in: shape)
+            .elevation(!shadow ? GoalMaterial.none : won ? Tokens.Shadow.material : lifted ? Tokens.Shadow.float : Tokens.Shadow.sheet, in: shape)
     }
 }
 
-/// A card in the deck or the rail: the face, and while its goal is being reached, the ink rising through it (or draining
-/// from it when it is opened again).
+/// A card on the grid or in the row: the face at the grid's even sizes, and while its goal is being reached, the ink
+/// rising through it (or, as it comes back from the shelf, draining from it).
 struct GoalCard: View {
     let model: GoalFaceModel
-    /// The large number shows (the deck shows it on the card in front only).
-    var showsBig = true
     /// The weeks open what was done.
     var chevron = false
+    /// Lifted off the page (the keyboard is on it); at rest it lies flat.
+    var lifted = false
     /// true while ink rises through the card, false while it drains; nil otherwise.
     var wash: Bool?
     /// The face the ink uncovers: the goal reached.
     var washed: GoalFaceModel?
+    /// How long the ink stays full before it drains (while the card comes back to its place).
+    var drainAfter: Double = 0
 
     var body: some View {
-        GoalCardShell(won: model.won) {
-            GoalFace(model: model, showsBig: showsBig, chevron: chevron)
+        GoalCardShell(won: model.won, lifted: lifted) {
+            GoalFace(model: model, even: true, chevron: chevron)
         }
         .overlay {
             if let wash, let washed {
-                GoalWash(on: wash) {
+                GoalWash(on: wash, delay: drainAfter) {
                     GoalCardShell(won: true, shadow: false) {
-                        GoalFace(model: washed, chevron: chevron)
+                        GoalFace(model: washed, even: true, chevron: chevron)
                     }
                 }
             }
         }
+        .offset(y: lifted ? -3 : 0)
+        .animation(Motion.out(Tokens.Motion.base), value: lifted)
+    }
+}
+
+// MARK: - The tile
+
+/// A goal reached, on the shelf (`Tile` on the web): its card folded down to a tile of the same material, with what the
+/// card says first (✓ Reached, the day), the goal on two lines at most, and the steps done. `k`: the grid's card size,
+/// which the tile's side room and corners follow.
+struct GoalTile: View {
+    let model: GoalFaceModel
+    var k: CGFloat = 1
+    /// Lifted off the shelf (the keyboard is on it).
+    var lifted = false
+    @Environment(TodayClock.self) private var clock
+    @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = 19
+    @ScaledMetric(relativeTo: .caption2) private var small: CGFloat = 11
+
+    var body: some View {
+        let inks = GoalInks.of(won: true, dark: scheme == .dark)
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card * k, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: small * 0.8, weight: .bold))
+                    Text("Reached")
+                }
+                .foregroundStyle(inks.ink)
+                Spacer(minLength: 0)
+                if let reachedAt = model.reachedAt {
+                    Text(GoalWords.reachedOn(reachedAt, today: clock.today))
+                        .monospacedDigit()
+                }
+            }
+            .font(.system(size: small, weight: .medium))
+            .tracking(0.2)
+            .foregroundStyle(inks.ink2)
+            .lineLimit(1)
+            Text(model.title)
+                .font(.system(size: titleSize, weight: .light))
+                .tracking(-0.025 * titleSize)
+                .foregroundStyle(inks.ink)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 10)
+            Spacer(minLength: 8)
+            GoalFace.caption(model, inks: inks)
+                .font(.system(size: small, weight: .medium))
+                .foregroundStyle(inks.ink2)
+                .lineLimit(1)
+        }
+        .padding(EdgeInsets(top: 15, leading: 26 * k, bottom: 14, trailing: 24 * k))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { GoalMaterial() }
+        .clipShape(shape)
+        .elevation(Tokens.Shadow.tile, in: shape)
+        .offset(y: lifted ? -3 : 0)
+        .animation(Motion.out(Tokens.Motion.base), value: lifted)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 }
 
@@ -173,6 +242,9 @@ struct GoalFace: View {
 
     let model: GoalFaceModel
     var mode: Mode = .card
+    /// On the grid: every card's title at 24 and its note at 14, three lines of each at most, so the lines of a row of
+    /// cards meet (the rest is in the open goal). Otherwise the largest sizes that fit.
+    var even = false
     var showsBig = true
     var chevron = false
     /// The title, written in (cover, flow).
@@ -191,7 +263,7 @@ struct GoalFace: View {
             meta
             switch mode {
             case .card:
-                fitted
+                Group { if even { evenWords } else { fitted } }
                     .padding(.top, 20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
@@ -274,6 +346,25 @@ struct GoalFace: View {
         }
     }
 
+    /// The grid's sizes: the title at 24, the note at 14, three lines of each at most, then "…".
+    private var evenWords: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text(model.empty ? "What do you want to reach?" : model.title)
+                .font(.system(size: 24, weight: .light))
+                .tracking(-0.72)
+                .foregroundStyle(model.empty ? inks.ink3 : inks.ink)
+                .lineLimit(3)
+            if !model.notes.isEmpty {
+                Text(model.notes)
+                    .font(.system(size: 14))
+                    .lineSpacing(21 - 14 * 1.2)
+                    .foregroundStyle(inks.ink2)
+                    .lineLimit(3)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     @ViewBuilder
     private var titleField: some View {
         if let title {
@@ -335,7 +426,10 @@ struct GoalFace: View {
         }
     }
 
-    private var caption: Text {
+    private var caption: Text { Self.caption(model, inks: inks) }
+
+    /// "18 done in 12 weeks" (the number in the ink), or "Nothing done yet": under a card's weeks, at a tile's foot.
+    static func caption(_ model: GoalFaceModel, inks: GoalInks) -> Text {
         guard model.inWeeks > 0 else { return Text("Nothing done yet") }
         let count = Text(GoalWords.number(model.inWeeks)).fontWeight(.semibold).foregroundStyle(inks.ink).monospacedDigit()
         let n = model.weeks.count
@@ -483,12 +577,15 @@ enum GoalGrain {
 /// uncovered from the bottom up. Reduce Motion: it fades in or out.
 struct GoalWash<Content: View>: View {
     let on: Bool
+    /// Seconds before the ink starts to move.
+    var delay: Double = 0
     @ViewBuilder let content: Content
     @State private var full: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(on: Bool, @ViewBuilder content: () -> Content) {
+    init(on: Bool, delay: Double = 0, @ViewBuilder content: () -> Content) {
         self.on = on
+        self.delay = delay
         self.content = content()
         _full = State(initialValue: !on)
     }
@@ -505,7 +602,7 @@ struct GoalWash<Content: View>: View {
             .onAppear {
                 let motion: Animation = reduceMotion ? .easeOut(duration: Tokens.Motion.move)
                     : on ? .timingCurve(0.22, 0.7, 0.2, 1, duration: 1.05) : .timingCurve(0.45, 0, 0.2, 1, duration: 0.8)
-                withAnimation(motion) { full = on }
+                withAnimation(motion.delay(reduceMotion ? 0 : delay)) { full = on }
             }
     }
 }

@@ -37,9 +37,9 @@ struct ShortcutsView: View {
             ]),
             // `PageKeys` on the page and on a goal open.
             ("In Goals", [
-                ("← →", "Go through the cards"),
+                ("← → ↑ ↓", "Go through the cards"),
                 ("↵", "Open a goal"),
-                ("↓", "What was done"),
+                ("↓", "What was done, in an open goal"),
                 ("N", "New goal"),
                 ("⌘ ↵", "Save"),
                 ("Esc", "Close"),

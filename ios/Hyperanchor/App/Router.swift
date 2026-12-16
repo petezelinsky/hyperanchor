@@ -155,6 +155,8 @@ final class Router {
     var goalFocus: String?
     /// A goal is open over Goals: the app's plain keys stand aside (its own are Esc and ⌘↵).
     var goalOpen = false
+    /// New goal, asked for from the bar (each request is new).
+    var newGoalRequest: UUID?
 
     /// Opens Goals with `goalId` in front.
     func openGoal(_ goalId: String) {

@@ -70,6 +70,8 @@ struct GoalSheet: View {
     @State private var width: CGFloat = 1000
     /// "Plan with ✦ AI" or "Turn it on" pressed before the person allowed the AI: the question comes first.
     @State private var askingAI: AskedAI?
+    /// ↓ (a keyboard): what was done, brought into view.
+    @State private var toDoneRequest: UUID?
     @FocusState private var focus: GoalSheetField?
     /// The room a toast takes at the bottom of the page: its height and the 20 points under it.
     @ScaledMetric(relativeTo: .footnote) private var toastRoom: CGFloat = 76
@@ -113,6 +115,10 @@ struct GoalSheet: View {
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                     reveal(proxy, after: .milliseconds(80))
                 }
+                .onChange(of: toDoneRequest) { _, request in
+                    guard request != nil else { return }
+                    withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { proxy.scrollTo("done", anchor: .top) }
+                }
                 .onChange(of: progress.open.count) { _, _ in
                     if focus == .step { reveal(proxy, after: .zero) }
                 }
@@ -122,10 +128,12 @@ struct GoalSheet: View {
             }
             // Toasts (a step taken, with Undo) float above the foot, and above the keyboard while it is up.
             .toastHost()
-            // Esc and ⌘↵ while nothing is being typed (while it is, Close and Save answer them themselves).
+            // Esc, ⌘↵ and ↓ (what was done) while nothing is being typed (while it is, Close and Save answer Esc and ⌘↵
+            // themselves).
             .background {
-                PageKeys(keys: [.escape, .save], active: focus == nil && !askDelete && !picking && askingAI == nil) { key in
-                    if key == .escape { onEnd(.closed) } else { saveNow() }
+                PageKeys(keys: goal == nil ? [.escape, .save] : [.escape, .save, .down],
+                         active: focus == nil && !askDelete && !picking && askingAI == nil) { key in
+                    if key == .escape { onEnd(.closed) } else if key == .down { toDoneRequest = UUID() } else { saveNow() }
                 }
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
