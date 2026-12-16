@@ -27,8 +27,8 @@ export default function PrivacyPage() {
             <Strong>Your tasks.</Strong> Task titles, notes, dates, order, size and completion status that you create in Hyperanchor.
           </li>
           <li>
-            <Strong>Your consent to the AI features.</Strong> Size guesses, Speak, “Plan with AI” and the AI summary send your words to the AI
-            providers named in section 5. Before anything is sent to them, Hyperanchor asks you, on the web and in the app, saying what goes
+            <Strong>Your consent to the AI features.</Strong> Size guesses, Speak, “Plan with AI”, the AI summary, the obstacles on the Roadmap
+            and the Agent send your words to the AI providers named in section 5. Before anything is sent to them, Hyperanchor asks you, on the web and in the app, saying what goes
             where and why. Until you allow it, and whenever you turn the AI features off in Settings, nothing is sent to them and the rest of
             Hyperanchor works as before. Your answer is kept on your device (in your browser, or in the app), for your account.
           </li>
@@ -63,6 +63,21 @@ export default function PrivacyPage() {
             summary for that period still waits its turn. Deleting your account deletes them all.
           </li>
           <li>
+            <Strong>Obstacles on the Roadmap.</Strong> Once you allow the AI features, and unless you turn this off in Settings, each goal
+            still open is sent to our AI provider when it is new, when its name, note or deadline change, and about once a month: its name,
+            note and deadline, how many steps were done for it and the titles of the last few, the steps planned from today on, the
+            obstacles you took off your Roadmap before, and the names and deadlines of your other goals. It names the few places on the
+            way where the goal is likely to get hard, with why and one thing to do about it ahead of time. We keep these with the goal
+            until you take one off your Roadmap or delete the goal.
+          </li>
+          <li>
+            <Strong>The Agent.</Strong> Once you allow the AI features, when the Agent goes through your day (once you start it, each
+            morning), the titles and notes of that day’s open tasks are sent to our AI provider, with your name, what you
+            told the Agent about yourself and your answers to its questions; it drafts what it can for each task and asks when it needs
+            to know more. We keep what it made and its questions with the day, until you delete the task or your account. It never sends,
+            buys or books anything.
+          </li>
+          <li>
             <Strong>AI usage.</Strong> We keep a count of how often you use the AI features each day and of what they cost (in tokens), to
             apply a daily limit and to show you what is left. Never what was said or written.
           </li>
@@ -83,8 +98,9 @@ export default function PrivacyPage() {
           <li>To store your tasks and goals and show them on any device you use.</li>
           <li>
             Once you allow the AI features: to turn what you say or type on the Speak screen into tasks, to guess how big your tasks are
-            (unless you turn that off), to suggest steps for the goals you asked the AI to plan, and to write the summary in Analytics when you
-            ask for it.
+            (unless you turn that off), to suggest steps for the goals you asked the AI to plan, to write the summary in Analytics when you
+            ask for it, to mark where your goals may get hard on the Roadmap (unless you turn that off), and to let the Agent start
+            the tasks of your day.
           </li>
           <li>To fix problems and keep the service running.</li>
           <li>To tell you about important changes to Hyperanchor or this policy.</li>
@@ -104,7 +120,7 @@ export default function PrivacyPage() {
         <p>
           We share data only with service providers that help us run Hyperanchor, such as hosting, database and authentication providers;
           OpenAI, whose speech-to-text model turns your recordings on the Speak screen into text; and Anthropic, whose Claude models sort
-          that text into tasks, guess how big your tasks are, suggest steps for your goals and write the summary in Analytics. They may use it only to provide those services to us. We may also disclose
+          that text into tasks, guess how big your tasks are, suggest steps for your goals, write the summary in Analytics, look ahead for obstacles on your Roadmap and run the Agent. They may use it only to provide those services to us. We may also disclose
           information if required by law.
         </p>
         <p>

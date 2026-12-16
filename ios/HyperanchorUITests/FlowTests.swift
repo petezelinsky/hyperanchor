@@ -468,20 +468,22 @@ final class FlowTests: XCTestCase {
         waitFor(button("speak.cancel"))
     }
 
-    /// Settings → AI features: On asks first, and Size guesses shows only while it is on; Off applies at once.
+    /// Settings → AI features: turning it on asks first, and the size guesses and obstacles show only while it is on;
+    /// off applies at once.
     func testAIFeaturesInSettings() {
         app.launchArguments += ["-aiConsent", "no"]
         app.launch()
         openSettings()
-        let sizes = app.descendants(matching: .any)["settings.sizeGuesses"]
+        let sizes = app.switches["settings.sizeGuesses"]
         XCTAssertFalse(sizes.exists)
-        let ai = app.descendants(matching: .any)["settings.ai"]
-        ai.buttons["On"].tap()
+        let ai = app.switches["settings.ai"]
+        ai.tap()
         waitFor(app.staticTexts["Allow AI features?"])
         button("ai.allow").tap()
         waitFor(sizes)
-        XCTAssertTrue(ai.buttons["On"].isSelected)
-        ai.buttons["Off"].tap()
+        waitFor(app.switches["settings.obstacles"])
+        XCTAssertEqual(ai.value as? String, "1")
+        ai.tap()
         XCTAssertTrue(sizes.waitForNonExistence(timeout: 3))
         XCTAssertFalse(app.staticTexts["Allow AI features?"].exists)
     }

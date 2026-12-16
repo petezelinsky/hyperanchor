@@ -81,6 +81,11 @@ actor DemoBackend: Backend {
         steps.removeAll()
     }
 
+    /// Settings → Account → Name: the server keeps nothing else of it here.
+    func rename(to name: String) async throws {
+        try await roundTrip()
+    }
+
     func fetchOpenTasks(before: DayKey) async throws -> [TaskItem] {
         try await roundTrip()
         return tasks.values.filter { !$0.done && $0.date < before }

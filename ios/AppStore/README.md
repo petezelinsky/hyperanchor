@@ -68,10 +68,12 @@ Do you or your third-party partners collect data from this app? — **Yes**. Н�
 
 Всё остальное — Not collected. Это совпадает с `PrivacyInfo.xcprivacy` в приложении и с Privacy Policy на сайте.
 
-**Согласие на AI** (Guideline 5.1.2(i), для ответов выше и для ревьюера). Четыре функции отправляют слова человека
+**Согласие на AI** (Guideline 5.1.2(i), для ответов выше и для ревьюера). Шесть функций отправляют слова человека
 сторонним AI: Size guesses — названия задач в Claude (Anthropic); Speak — запись и несколько последних названий задач в
 OpenAI, текст в Claude; Plan with AI — название, заметка, срок и шаги цели в Claude; AI summary — числа периода и
-названия задач в Claude. До первой отправки приложение спрашивает (лист «Allow AI features?» после входа; то же — при
+названия задач в Claude; Obstacles on the Roadmap — цели (название, заметка, срок, шаги, другие цели) в Claude, который
+отмечает, где на пути может стать трудно (выключается в Settings → Mark obstacles on the Roadmap); Agent — названия и
+заметки задач дня (и что человек сам написал агенту) в Claude, который начинает то, что может, и задаёт вопросы. До первой отправки приложение спрашивает (лист «Allow AI features?» после входа; то же — при
 нажатии Speak, Summarize или Plan with AI, пока AI выключен): что уходит, кому и зачем, ссылка на Privacy Policy, Allow
 и Not now. Без согласия ничего не уходит, даже догадки размеров в фоне; приложение работает без AI. Ответ меняют в
 Settings → AI features. Тот же вопрос теми же словами задаёт сайт.
@@ -105,9 +107,9 @@ Settings → AI features. Тот же вопрос теми же словами 
 
 - Sign-in required: **Yes**. Demo account не нужен — Notes for review:
   > Sign in with Apple works with any Apple ID; there is no separate account to create. Google sign-in is also offered.
-  > Account deletion: Settings → Delete Account (also revokes Sign in with Apple).
-  > AI features (size guesses, Speak, Plan with AI, AI summary) send the user's words to Anthropic's Claude, and Speak's
-  > recording to OpenAI. The app asks for consent before anything is sent — a sheet after sign-in, and again when one of
+  > Account deletion: Settings → Account → Delete account (also revokes Sign in with Apple).
+  > AI features (size guesses, Speak, Plan with AI, AI summary, obstacles on the Roadmap, Agent) send the user's words
+  > to Anthropic's Claude, and Speak's recording to OpenAI. The app asks for consent before anything is sent — a sheet after sign-in, and again when one of
   > these features is used while AI is off — and Settings → AI features turns it on or off. Without consent the app
   > works fully, with these features off.
 - Contact: имя, телефон и email человека, с которым Apple свяжется при вопросах.
