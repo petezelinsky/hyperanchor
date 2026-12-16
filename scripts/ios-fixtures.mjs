@@ -1,27 +1,29 @@
-// Runs the web's date, sorting and analytics code (src/lib/*.ts) on a fixed set of tasks and writes the
-// results to ios/HyperanchorTests/Fixtures/web-fixtures.json. The iOS unit tests check that the Swift ports
-// produce exactly the same numbers and labels. Re-run after changing src/lib/dates.ts, tasks.ts or stats.ts:
+// Runs the web's date, sorting, parts and analytics code (src/lib/*.ts) on a fixed set of tasks and writes the
+// results to ios/HyperanchorTests/Fixtures/web-fixtures.json; the Analytics page's numbers
+// (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json; and the Roadmap
+// (src/components/roadmap/world.ts, geometry.ts, words.ts, panelWords.ts, draw.ts) on the data in ios-fixtures-roadmap.mjs to
+// web-roadmap.json; and the Goals page's grid (src/components/goals/grid.ts) and the order of goals reached to
+// web-goals.json. The iOS unit tests check that the Swift ports produce exactly the same numbers, labels and
+// drawings. Re-run after changing src/lib/dates.ts, tasks.ts, parts.ts, stats.ts, sizes.ts or goals.ts, the page's numbers.ts,
+// the Goals grid or the Roadmap's code:
 //   node scripts/ios-fixtures.mjs
 
-import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import ts from "typescript";
+import { register } from "node:module";
+import { writeFile, mkdir } from "node:fs/promises";
 
 const root = new URL("../", import.meta.url);
 const OUT = new URL("ios/HyperanchorTests/Fixtures/web-fixtures.json", root);
 
-// Transpile the TypeScript modules to plain ES modules in a temp folder.
-const dir = await mkdtemp(join(tmpdir(), "hyperanchor-fixtures-"));
-for (const name of ["dates", "stats", "tasks"]) {
-  const src = await readFile(new URL(`src/lib/${name}.ts`, root), "utf8");
-  const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-  await writeFile(join(dir, `${name}.mjs`), js.replace(/from "\.\/(\w+)"/g, 'from "./$1.mjs"'));
-}
-const dates = await import(join(dir, "dates.mjs"));
-const stats = await import(join(dir, "stats.mjs"));
-const tasksLib = await import(join(dir, "tasks.mjs"));
-await rm(dir, { recursive: true });
+// The web reads dates in the local time zone (a goal reached late in the evening counts for that day where you are):
+// one zone for every run keeps the files the same on any machine.
+process.env.TZ = "Europe/Warsaw";
+// Node can't load the web's TypeScript as it is: web-modules.mjs turns each module into plain JS as it is imported.
+register("./web-modules.mjs", import.meta.url);
+const dates = await import("../src/lib/dates.ts");
+const stats = await import("../src/lib/stats.ts");
+const tasksLib = await import("../src/lib/tasks.ts");
+const partsLib = await import("../src/lib/parts.ts");
+const pageNumbers = await import("../src/components/analytics/numbers.ts");
 
 const { addDays, parseYmd, ymd } = dates;
 
@@ -177,6 +179,214 @@ const numbers = {
   toFixed0: [0.5, 1.5, 2.5, -0.5, 12.4999, -3.5].map((v) => [v, v.toFixed(0)]),
 };
 
+// A big task's parts (src/lib/parts.ts): whether the task is done and its parts go together (`settleParts`), and a change
+// made from a copy that may be behind, worked into the parts the task has now (`mergeParts`).
+const part = (id, title, size, done = false, withTask = false) => ({ id, title, size, done, ...(withTask ? { withTask: true } : {}) });
+const pa = part("a", "Pack the books", 2);
+const pb = part("b", "Book the movers", 1, true);
+const pc = part("c", "Change the address", 1);
+const pd = part("d", "Pack the kitchen", 3);
+const px = part("x", "Water the plants", null);
+const tick = (p, withTask = false) => part(p.id, p.title, p.size, true, withTask);
+const settleCases = [
+  // Ticking a task ticks its open parts along with it; opening it again opens those, not the one done on its own.
+  { was: { done: false, parts: [pa, pb, pc] }, change: { done: true } },
+  { was: { done: true, parts: [tick(pa, true), pb, tick(pc, true)] }, change: { done: false } },
+  // Finished part by part, then opened: every part opens.
+  { was: { done: true, parts: [tick(pa), pb, tick(pc)] }, change: { done: false } },
+  // Opening a task some of whose parts are open (it can't be done then, but the server may say so).
+  { was: { done: true, parts: [pa, pb] }, change: { done: false } },
+  // New parts decide.
+  { was: { done: false, parts: [pa, pb] }, change: { parts: [tick(pa), pb] } },
+  { was: { done: true, parts: [tick(pa), pb] }, change: { parts: [pa, pb] } },
+  { was: { done: true, parts: [tick(pa), pb] }, change: { parts: [tick(pa), pb, pd] } },
+  // No parts: a task in one piece again, as done as it was (or as said with them).
+  { was: { done: false, parts: [pa] }, change: { parts: null } },
+  { was: { done: false, parts: [pa] }, change: { parts: [], done: true } },
+  { was: { done: false, parts: null }, change: { done: true } },
+  { was: { done: false, parts: [pa, pb] }, change: {} },
+].map((c) => ({ ...c, result: partsLib.settleParts(c.was, c.change) }));
+const mergeCases = [
+  // Made from what the task has now: the list it sends.
+  { now: [pa, pb, pc], base: [pa, pb, pc], next: [part("a", "Pack all the books", 2), pb, pc] },
+  // A part added elsewhere stays, after the one before it there.
+  { now: [pa, px, pb, pc], base: [pa, pb, pc], next: [pa, part("b", "Book the movers", 1, false), pc] },
+  // A part taken out elsewhere stays out, though this change renamed it.
+  { now: [pa, pb], base: [pa, pb, pc], next: [pa, pb, part("c", "Change the address at the bank", 1)] },
+  // This change moved parts: its order, with the one added elsewhere woven in.
+  { now: [pa, px, pb, pc], base: [pa, pb, pc], next: [pc, pb, pa] },
+  // Both changed one part, in different fields: each keeps its own.
+  { now: [part("a", "Pack the books", 3), pb], base: [pa, pb], next: [part("a", "Pack the old books", 2), pb, pd] },
+  // Every part taken out: those added elsewhere survive.
+  { now: [pa, px], base: [pa], next: null },
+  { now: [pa], base: [pa], next: null },
+  // A box ticked along with its task, then changed by hand: it is its own again; one not changed keeps the mark.
+  { now: [tick(pa, true), tick(pc, true)], base: [tick(pa, true), tick(pc, true)], next: [pa, tick(pc, true)] },
+  // The offer taken (from no parts at all).
+  { now: null, base: null, next: [pa, pd] },
+  // Taken while another device had split it by hand: both lists, this one's first.
+  { now: [px], base: null, next: [pa, pd] },
+].map((c) => ({ ...c, result: partsLib.mergeParts(c.now, c.base, c.next) }));
+// The same change sent twice comes to the same parts.
+for (const c of mergeCases) {
+  const again = partsLib.mergeParts(c.result, c.base, c.next);
+  if (JSON.stringify(again) !== JSON.stringify(c.result)) throw new Error(`mergeParts twice: ${JSON.stringify(c)}`);
+}
+const parts = { settle: settleCases, merge: mergeCases };
+
 await mkdir(new URL("ios/HyperanchorTests/Fixtures/", root), { recursive: true });
-await writeFile(OUT, JSON.stringify({ tasks, scenarios, dates: dateCases, grids, ranges, sortSample, sorting, matching, numbers }));
+await writeFile(OUT, JSON.stringify({ tasks, scenarios, dates: dateCases, grids, ranges, sortSample, sorting, matching, numbers, parts }));
 console.log(`Wrote ${OUT.pathname}: ${tasks.length} tasks, ${scenarios.length} scenarios`);
+
+// ── The Analytics page (numbers.ts): its numbers for weeks, months and years, on tasks with sizes ──
+{
+  // Deterministic pseudo-random tasks (mulberry32), a seed of their own.
+  let seed = 20261207;
+  const rand = () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  // [date, done, size (-1: none), by (0: nobody, 1: the person, 2: Claude)], Jan 2025 through Jan 2027.
+  const rows = [];
+  for (let d = parseYmd("2025-01-06"); ymd(d) <= "2027-01-31"; d = addDays(d, 1)) {
+    const key = ymd(d);
+    const count = Math.max(0, Math.floor(rand() * 7) - (d.getDay() === 0 ? 2 : 0));
+    for (let i = 0; i < count; i++) {
+      const done = rand() < 0.6;
+      const sized = rand() < 0.8;
+      const size = sized ? Math.floor(rand() * 6) : -1;
+      rows.push([key, done ? 1 : 0, size, sized ? (rand() < 0.55 ? 2 : 1) : 0]);
+    }
+  }
+  // Weeks that say something particular about their sizes (Monday to Sunday).
+  const week = (from, f) => {
+    const days = new Set(Array.from({ length: 7 }, (_, i) => ymd(addDays(parseYmd(from), i))));
+    for (const r of rows) if (days.has(r[0])) f(r);
+  };
+  // Every size Claude's; every size the person's; no sizes at all; nothing done.
+  week("2026-11-16", (r) => {
+    if (r[2] < 0) r[2] = 3;
+    r[3] = 2;
+  });
+  week("2026-11-09", (r) => {
+    if (r[2] < 0) r[2] = 1;
+    r[3] = 1;
+  });
+  week("2026-11-02", (r) => {
+    r[2] = -1;
+    r[3] = 0;
+  });
+  week("2026-10-26", (r) => {
+    r[1] = 0;
+  });
+  // A busy day, for the rhythm's darkest gray and a taller scale.
+  for (let i = 0; i < 14; i++) rows.push(["2026-11-25", 1, i % 6, 2]);
+
+  const byKey = new Map();
+  for (const [date, done, size, by] of rows) {
+    if (!byKey.has(date)) byKey.set(date, []);
+    byKey.get(date).push({ date, done: !!done, size: size < 0 ? null : size, sizeBy: by === 2 ? "ai" : by === 1 ? "me" : null });
+  }
+  const byDate = (key) => byKey.get(key) ?? [];
+
+  const tally = (t) => [t.done, t.open, t.planned, t.effort, t.sized, t.byAi, t.days, t.active, ...t.levels];
+  const pages = [];
+  const run = (weekStart, todays, offsets, firsts) => {
+    dates.setWeekStart(weekStart);
+    for (const today of todays)
+      for (const view of ["week", "month", "year"])
+        for (const offset of offsets)
+          for (const first of firsts) {
+            const p = pageNumbers.analytics(view, offset, today, first, byDate);
+            const cells = p.rhythm.weeks.flatMap((w) => w.cells);
+            pages.push({
+              weekStart,
+              today,
+              view,
+              offset,
+              first,
+              range: pageNumbers.analyticsRange(view, offset, today),
+              start: ymd(p.start),
+              end: ymd(p.end),
+              current: p.current,
+              total: tally(p.total),
+              versus: p.versus.kind === "early" || p.versus.kind === "first" ? [p.versus.kind, 0] : [p.versus.kind, p.versus.diff],
+              pace: p.pace,
+              leftOpen: p.leftOpen,
+              scale: [p.scale.top, p.scale.step],
+              avg: p.avg,
+              units: p.units.map((u) => [ymd(u.start), ymd(u.end), [u.now, u.past, u.future, u.before].map((b) => (b ? "1" : "0")).join(""), ...tally(u.tally)]),
+              rhythm: {
+                from: cells[0].key,
+                months: p.rhythm.weeks.map((w) => w.month),
+                levels: cells.map((c) => (c.level === null ? "x" : String(c.level))).join(""),
+                done: cells.map((c) => c.done),
+              },
+            });
+          }
+  };
+  // Weeks from Monday (the default) and from Sunday (Settings → Week starts on).
+  run(1, ["2026-12-07", "2026-10-22", "2026-03-11", "2026-01-01", "2025-12-31", "2026-11-15", "2025-01-08"], [0, -1, -3], ["2025-01-06"]);
+  // A first day later on, or none yet (today is the first): periods before it, and the first one.
+  run(1, ["2026-12-07", "2025-01-08"], [0, -1, -13], ["2026-10-14", null]);
+  run(0, ["2026-12-07", "2026-11-15"], [0, -1], ["2025-01-06"]);
+  dates.setWeekStart(1);
+
+  const scale = [];
+  for (const most of [...Array.from({ length: 121 }, (_, i) => i), 150, 199, 201, 250, 333, 999, 1000, 1001, 4999, 9999, 20001, 123456]) {
+    const { top, step } = pageNumbers.niceScale(most);
+    scale.push([most, top, step]);
+  }
+
+  const ANALYTICS = new URL("ios/HyperanchorTests/Fixtures/web-analytics.json", root);
+  await writeFile(ANALYTICS, JSON.stringify({ tasks: rows, pages, scale }));
+  console.log(`Wrote ${ANALYTICS.pathname}: ${rows.length} tasks, ${pages.length} pages`);
+}
+
+// ── The Goals page (src/components/goals/grid.ts, latestReached in src/lib/goals.ts): the grid at every width, the
+// row's card size, where the arrows go, and the order of the shelf ──
+{
+  const grid = await import("../src/components/goals/grid.ts");
+  const goalsLib = await import("../src/lib/goals.ts");
+  const grids = [];
+  for (let span = 0; span <= 1600; span += 7) grids.push([span, ...Object.values(grid.gridOf(span))]);
+  for (const span of [32, 286, 287, 561, 562, 836, 837, 1111, 1112, 744.5, 1023.25]) grids.push([span, ...Object.values(grid.gridOf(span))]);
+  const rails = [];
+  for (let w = 0; w <= 600; w += 3) rails.push([w, grid.railScale(w)]);
+  const steps = [];
+  for (const cols of [1, 2, 3, 4])
+    for (const cards of [0, 1, 2, 3, 5, 7])
+      for (const tiles of [0, 1, 2, 4, 6])
+        for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"])
+          for (let i = 0; i < cards + tiles; i++) steps.push([i, key, cards, tiles, cols, grid.step(i, key, cards, tiles, cols)]);
+  // Goals reached at different moments, two at the same one, written down in another order.
+  const at = (n) => `2026-${String(1 + (n % 12)).padStart(2, "0")}-${String(1 + ((n * 7) % 28)).padStart(2, "0")}T${String(n % 24).padStart(2, "0")}:00:00.000Z`;
+  const reached = Array.from({ length: 14 }, (_, n) => ({
+    id: `00000000-0000-4000-9000-${String((n * 5) % 14).padStart(12, "0")}`,
+    title: `Goal ${n}`,
+    description: "",
+    due: null,
+    dueKind: null,
+    ai: false,
+    plannedWeek: null,
+    reachedAt: n % 5 === 0 ? at(3) : at(n * 11),
+    createdAt: n % 4 === 0 ? "2026-01-05T10:00:00.000Z" : at(n * 3 + 1),
+    updatedAt: "2026-01-05T10:00:00.000Z",
+  }));
+  const order = [...reached].sort(goalsLib.latestReached).map((g) => g.id);
+  const GOALS = new URL("ios/HyperanchorTests/Fixtures/web-goals.json", root);
+  await writeFile(GOALS, JSON.stringify({ grids, rails, steps, reached, order }));
+  console.log(`Wrote ${GOALS.pathname}: ${grids.length} grids, ${steps.length} steps, ${order.length} goals reached`);
+}
+
+// ── The Roadmap (src/components/roadmap/*.ts): its data, and what the web says, places and draws, see ios-fixtures-roadmap.mjs ──
+{
+  const { roadmapFixture, pretty } = await import("./ios-fixtures-roadmap.mjs");
+  const fixture = roadmapFixture();
+  const ROADMAP = new URL("ios/HyperanchorTests/Fixtures/web-roadmap.json", root);
+  await writeFile(ROADMAP, pretty(fixture) + "\n");
+  console.log(`Wrote ${ROADMAP.pathname}: ${fixture.roads.length} roads, ${fixture.views.length} views, ${fixture.panels.length} panels, ${fixture.scenes.length} scenes`);
+}

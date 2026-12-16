@@ -15,7 +15,7 @@ import { MapEngine, type Card, type Span } from "./engine";
 import type { Scale, Sel } from "./geometry";
 import { NextStep } from "./NextStep";
 import { Panel } from "./Panel";
-import { goalOrder, panelOf } from "./panel";
+import { goalOrder, panelOf } from "./panelWords";
 import { usePlans } from "./usePlans";
 import { cardOf, foreOf, mapLabel, shortDay, spanLabel, type CardWords } from "./words";
 import { buildWorld, dayKey, weekOf, type Hurdle } from "./world";

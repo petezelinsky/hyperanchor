@@ -3,14 +3,14 @@ import Foundation
 /// The voice screen's words, as the web says them (VoiceScreen.tsx), each failure in the words of the step it happened
 /// in (writing down, or sorting). Where the web points at the address bar, the app points at Settings.
 enum VoiceCopy {
-    /// Today's tokens ran out on the way, and when speaking is back.
+    /// Today's tokens ran out on the way, and when speaking is back (said beside the tasks already sorted).
     static var limit: String {
         let (time, tomorrow) = backAgain()
         return tomorrow
             ? "That’s all of today’s AI tokens. Speaking is back tomorrow at \(time)."
             : "That’s all of today’s AI tokens. Speaking is back at \(time)."
     }
-    /// Speaking is over for today: the title of the resting screen.
+    /// Speaking is over for today: said once, calmly, where the words would be.
     static let usedUp = "Today’s AI tokens are used up"
     /// Under it: when speaking is back, and what can be done meanwhile.
     static var untilThen: String {

@@ -8,10 +8,12 @@ struct MainView: View {
     let user: AppUser
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
+    @Environment(GoalStore.self) private var goals
     @Environment(TodayClock.self) private var clock
     @Environment(Preferences.self) private var prefs
     @Environment(Toaster.self) private var toaster
     @Environment(AppModel.self) private var model
+    @Environment(AgentModel.self) private var agent
     @Environment(\.palette) private var palette
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,7 +21,7 @@ struct MainView: View {
     @State private var sync = SyncState()
     /// iPhone: how far the page has scrolled; the bar's second row goes up with it.
     @State private var scrolled: CGFloat = 0
-    @State private var dateBarHeight: CGFloat = 48
+    @State private var dateBarHeight: CGFloat = 50
     @State private var askUndo = false
 
     var body: some View {
@@ -36,16 +38,22 @@ struct MainView: View {
                 }
                 // iPhone: both rows sit on the page, so it scrolls on under them. The second slides up under the first;
                 // where the first turns to glass (iOS 26), the second fades as it goes, so only the page shows through.
+                // The second row lies over the top of the page, which leaves it room as a margin of what scrolls
+                // (`pageTopMargin`): were that room a safe-area inset, the rows that scroll into it would stop
+                // answering taps (iOS 26 and 27 keep what is under a top inset out of reach).
                 let slide = min(max(scrolled, 0), dateBarHeight)
                 let glass = PhoneTopBar.usesGlass(reduceTransparency: reduceTransparency)
                 PageContent(user: user)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .safeAreaInset(edge: .top, spacing: 0) {
+                    .environment(\.pageTopInset, wide ? 0 : dateBarHeight)
+                    .overlay(alignment: .top) {
                         if !wide {
                             PhoneDateBar()
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dateBarHeight = $0 }
                                 .offset(y: -slide)
                                 .opacity(glass ? 1 - slide / max(dateBarHeight, 1) : 1)
+                                // Tucked away under the first row, it is out of the finger's way too.
+                                .allowsHitTesting(slide < dateBarHeight - 1)
                         }
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
@@ -57,12 +65,23 @@ struct MainView: View {
             }
             // iPhone's Day keeps New task and Speak in a bar at the bottom: toasts float above it.
             .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0)
+            // iPad, on Analytics: the AI summary's sidebar on the right of the work area (and the lens over both).
+            .summaryDock(active: wide && router.tab == .analytics && AIOffer.shared.summary != false)
         }
         .background(.surface)
+        // Narrower than 1024 points, the sidebar keeps its own answer (and starts hidden).
+        .onGeometryChange(for: Bool.self) { $0.size.width < 1024 } action: { prefs.narrowSidebarWindow = $0 }
+        // iPhone: the side panel, over everything (pages, Search, the account).
+        .overlay {
+            if !wide { DrawerLayer(user: user) }
+        }
         .tint(palette.accent)
         .environment(sync)
         .sheet(isPresented: $router.showSettings) {
             SettingsView(user: user)
+        }
+        .sheet(isPresented: $router.showUsage) {
+            UsageView()
         }
         .sheet(isPresented: $router.showSearch) {
             SearchView()
@@ -76,13 +95,21 @@ struct MainView: View {
         .fullScreenCover(isPresented: $router.showSpeak) {
             SpeakView()
         }
+        // The AI question (AIConsent): once, when the server offers the AI and this account hasn't answered on this
+        // device — nothing goes to the AI before that; and before Speak while the AI is off, which opens once allowed.
+        .aiQuestion($router.askAI) { asked in
+            if asked == .speak { router.showSpeak = true }
+        }
+        .onChange(of: firstQuestionDue, initial: true) { _, due in
+            if due { router.askAI = .first }
+        }
         // Shaking the iPhone takes back the last action, after asking (as iOS does everywhere).
         .alert("Undo the last action?", isPresented: $askUndo) {
             Button("Cancel", role: .cancel) {}
             Button("Undo") { model.keyboard.undo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, !router.showSettings, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.focus, !router.showSpeak else { return }
+            guard store.undoCount > 0, router.askAI == nil, !router.showSettings, !router.showUsage, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak, !router.showAgentSettings else { return }
             askUndo = true
         }
         // The keyboard shortcut list now lives in Settings.
@@ -93,17 +120,44 @@ struct MainView: View {
         }
         // A new page starts with its bar in place.
         .onChange(of: router.tab) { _, _ in scrolled = 0 }
+        // A window that changes width (iPad: Split View, Slide Over) keeps nothing open that its new layout has no
+        // way to show, or to close: the side panel is the narrow layout's, the account's panel the wide one's.
+        .onChange(of: sizeClass) { _, now in
+            if now == .regular { router.closeDrawer() } else { router.showAccount = false }
+        }
         // An open Today follows midnight (and a change of time zone).
         .onChange(of: clock.today) { old, new in
             if router.selected == old { router.select(new) }
         }
         // Saving shows only when it takes a moment: quick saves don't flash "Saving…".
-        .task(id: store.pendingCount > 0) {
-            guard store.pendingCount > 0 else { sync.slow = false; return }
+        .task(id: store.pendingCount + goals.pendingCount > 0) {
+            guard store.pendingCount + goals.pendingCount > 0 else { sync.slow = false; return }
             try? await Task.sleep(for: .milliseconds(700))
-            if !Task.isCancelled { sync.slow = store.pendingCount > 0 }
+            if !Task.isCancelled { sync.slow = store.pendingCount + goals.pendingCount > 0 }
         }
         .task { await AIOffer.shared.refresh(model.session.backend) }
+        // Claude's size guesses start once the server says it can make them and the person has allowed the AI, and again
+        // when turned back on in Settings.
+        .onChange(of: prefs.sizeGuesses && AIOffer.shared.voice == true && AIConsent.shared.granted) { _, on in
+            if on { model.guessSizesSoon() }
+        }
+        // The goals, their tasks of the last twelve weeks and this week's steps; asked again on a new day, and once the
+        // AI is allowed (a goal may be due its steps).
+        .task(id: clock.today) {
+            await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: model.plansSteps)
+        }
+        .onChange(of: model.plansSteps) { _, plans in
+            if plans { Task { await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: true) } }
+        }
+        // The agent lives with the app, not its page: where the server offers the AI, today's page comes at the start (and
+        // on a new day), so the first open of the day can start the morning from any page and the sidebar shows its mark.
+        .task(id: AgentStart(day: clock.today, offered: AIOffer.shared.voice == true)) {
+            if AIOffer.shared.voice == true { await agent.load() }
+        }
+        // Where the server has no AI there is no Agent page.
+        .onChange(of: AIOffer.shared.voice, initial: true) { _, voice in
+            if voice == false, router.tab == .agent { router.open(.tasks) }
+        }
         .onDisappear { AIOffer.shared.reset() }
         .task(id: widgetSnapshot) {
             widgetSnapshot.save()
@@ -114,9 +168,17 @@ struct MainView: View {
         }
     }
 
+    /// The first AI question is due: the server offers the AI, this account hasn't answered on this device, and nothing
+    /// else is open over the page (it waits for that to close).
+    private var firstQuestionDue: Bool {
+        AIOffer.shared.voice == true && AIConsent.shared.unanswered && router.askAI == nil
+            && !router.showSettings && !router.showUsage && !router.showSearch && !router.showSpeak && !router.focus
+            && !router.showDayPicker && !router.showAccount && !router.showDrawer && !router.showAgentSettings
+    }
+
     /// What the Today widget shows; rewritten (and the widget reloaded) when it changes.
     private var widgetSnapshot: WidgetSnapshot {
-        let palette = prefs.accent.palette
+        let palette = AccentChoice.default.palette
         let hex = { (c: RGBA) in UInt32((c.red * 255).rounded()) << 16 | UInt32((c.green * 255).rounded()) << 8 | UInt32((c.blue * 255).rounded()) }
         return WidgetSnapshot(
             day: clock.today.description,
@@ -125,6 +187,11 @@ struct MainView: View {
             accent: [hex(palette.accent.light), hex(palette.accent.dark)],
             track: [hex(palette.accentTrack.light), hex(palette.accentTrack.dark)]
         )
+    }
+
+    private struct AgentStart: Hashable {
+        let day: DayKey
+        let offered: Bool
     }
 
     private struct BadgeState: Hashable {
@@ -194,7 +261,7 @@ struct ToastInsetKey: PreferenceKey {
     }
 }
 
-/// The page on screen: Home's day, week or month; Progress; Goals and Agent (coming).
+/// The page on screen: Tasks' day, week or month; Goals; the Roadmap; Analytics.
 struct PageContent: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -204,10 +271,10 @@ struct PageContent: View {
         case .day: DayScreen(user: user)
         case .week: WeekScreen(user: user)
         case .month: MonthScreen(user: user)
+        case .goals: GoalsScreen(user: user)
+        case .roadmap: RoadmapScreen(user: user)
         case .analytics: AnalyticsScreen(user: user)
-        case .goals: ComingSoon(page: .goals)
-        case .timeline: ComingSoon(page: .timeline)
-        case .agent: ComingSoon(page: .agent)
+        case .agent: AgentScreen(user: user)
         }
     }
 }

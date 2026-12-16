@@ -3,9 +3,9 @@ import QuartzCore
 
 /// Listening, with the hearing done on the server (src/components/voice/recorder.ts): the microphone is recorded here,
 /// and once the person is done the recording goes to `POST /api/voice/transcribe`, where a speech model writes it down,
-/// in any language, mixed ones too. The same microphone moves the sphere (the meter) and hears the pauses: listening ends
-/// with Done, after a long silence, or at `longest` (a minute, or less when today's tokens run low); a pause to think
-/// never ends it.
+/// in any language, mixed ones too. The same microphone moves the sphere or the sky (the meter) and hears the pauses:
+/// listening ends with Done, after a long silence, or at `longest` (a minute, or less when today's tokens run low); a
+/// pause to think never ends it.
 @MainActor
 final class Recorder {
     struct Handlers {

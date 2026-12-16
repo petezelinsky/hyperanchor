@@ -2,12 +2,13 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Settings (SettingsSheet.tsx): a sheet on iPhone, a window on iPad. Sections are named, not painted: General
-/// (appearance, accent, the first day of the week, the order of tasks, sounds, the app icon's badge, and the keyboard
-/// shortcuts on iPad), Voice (the spoken language, where the server offers speaking tasks), Your data, Connections
-/// (Claude: how to connect it, one level down) and the account, which opens one level down too (deleting it lives
-/// there, at the very end). Privacy · Terms · Support and Sign out at the foot. Every change applies at once. Opened on
-/// the keyboard shortcuts (`?`), that list is the first page.
+/// Settings (SettingsSheet.tsx): one quiet sheet of plain rows under small names, every change applied at once — a sheet
+/// on iPhone, a window on iPad. General (appearance, the language speech is heard in where the device listens itself,
+/// the first day of the week, sounds, the app icon's badge), Claude (Hyperanchor in Claude, one level down; the AI
+/// features, which ask first when turned on (AIConsent), then the size guesses and the obstacles on the Roadmap) and the
+/// account, one level down too: the name, exporting the tasks, signing out and, last, deleting it. Privacy · Terms ·
+/// Support at the foot, and the keyboard shortcuts on iPad. Opened on the keyboard shortcuts (`?`), that list is the
+/// first page.
 struct SettingsView: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -36,70 +37,42 @@ struct SettingsView: View {
     }
 }
 
-/// The first page: General, Voice, Your data, Connections, Account; the foot.
+/// The first page: General, Claude, Account; the foot.
 private struct GeneralSettings: View {
     let user: AppUser
     @Environment(AppModel.self) private var model
     @Environment(Preferences.self) private var prefs
     @Environment(TaskStore.self) private var store
-    @Environment(TodayClock.self) private var clock
     @Environment(Router.self) private var router
     @Environment(Connections.self) private var connections
     @Environment(\.colorScheme) private var scheme
     @Environment(\.settingsMargin) private var margin
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var legal: URL?
-    @State private var exporting = false
-    @State private var exported: CSVFile?
-    @State private var exportNote: String?
+    /// The AI question, asked when the AI features are turned on.
+    @State private var askingAI = false
     private let offer = AIOffer.shared
+    private let consent = AIConsent.shared
     private let isPad = UIDevice.current.userInterfaceIdiom == .pad
 
     var body: some View {
         @Bindable var prefs = prefs
+        let ai = offer.voice == true
         ScrollView {
             VStack(spacing: 0) {
-                SettingsBand(title: "General")
+                SettingsBand(title: "General", first: true)
                 SettingsRow(title: "Appearance") {
                     // Until one is picked, the device's setting is the one shown.
                     SegmentedSwitch(label: "Appearance", options: [(Preferences.Appearance.light, "Light"), (.dark, "Dark")],
                                     selection: Binding(get: { prefs.appearance ?? (scheme == .dark ? .dark : .light) }, set: { prefs.appearance = $0 }),
-                                    symbols: ["sun.max", "moon"], width: 176)
+                                    width: 168, quiet: true)
                         .accessibilityIdentifier("settings.appearance")
                 }
-                SettingsRow(title: "Accent", hint: "Today, progress and done tasks.") {
-                    AccentSwatches(selection: $prefs.accent)
-                        .accessibilityIdentifier("settings.accent")
-                }
-                SettingsRow(title: "Week starts on", hint: "In Week, Month and Progress.") {
-                    SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 176)
-                        .accessibilityIdentifier("settings.weekStart")
-                }
-                SettingsRow(title: "Task order", hint: prefs.sort == .manual ? "Yours: drag tasks to arrange them." : "Dragging is off while tasks are sorted.") {
-                    SettingsPick(label: "Task order", options: TaskSort.options.map { ($0, $0.label) }, selection: $prefs.sort)
-                        .accessibilityIdentifier("settings.order")
-                }
-                SettingsRow(title: "Sounds", hint: "A soft chime when the focus timer is up.") {
-                    SegmentedSwitch(label: "Sounds", options: [(true, "On"), (false, "Off")], selection: $prefs.sounds, width: 176)
-                        .accessibilityIdentifier("settings.sounds")
-                }
-                SettingsRow(title: "App icon badge", hint: "How many tasks are still open today.", last: !isPad) {
-                    SegmentedSwitch(label: "App icon badge", options: [(true, "On"), (false, "Off")], selection: badge, width: 176)
-                        .accessibilityIdentifier("settings.badge")
-                }
-                if isPad {
-                    NavigationLink(value: Router.SettingsPage.shortcuts) {
-                        SettingsGoRow(title: "Keyboard shortcuts")
-                    }
-                    .buttonStyle(RowPressStyle(radius: 0, pressed: .surface2))
-                    .accessibilityIdentifier("settings.shortcuts")
-                }
-
-                if offer.voice == true {
-                    SettingsBand(title: "Voice")
-                    SettingsRow(title: "Spoken language", hint: languageHint, last: true) {
+                // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
+                if ai, offer.transcribe != true {
+                    SettingsRow(title: "Spoken language") {
                         SettingsPick(label: "Spoken language",
-                                     options: [(String?.none, offer.transcribe == true ? "Automatic" : "Automatic (\(SpokenLanguages.name(guess)))")]
+                                     options: [(String?.none, "Automatic (\(SpokenLanguages.name(guess)))")]
                                         + SpokenLanguages.all().map { (Optional($0.tag), $0.name) },
                                      selection: $prefs.voiceLanguage,
                                      value: prefs.voiceLanguage.map(SpokenLanguages.name) ?? "Automatic",
@@ -107,31 +80,38 @@ private struct GeneralSettings: View {
                             .accessibilityIdentifier("settings.language")
                     }
                 }
-
-                SettingsBand(title: "Your data")
-                SettingsRow(title: "Export tasks", hint: exportNote ?? "Every task, as a CSV file.", last: true) {
-                    Button(action: export) {
-                        Label(exporting ? "Preparing…" : "Download", systemImage: "arrow.down.to.line")
-                    }
-                    .buttonStyle(OutlineButtonStyle())
-                    .disabled(exporting)
-                    .accessibilityIdentifier("settings.export")
+                SettingsRow(title: "Week starts on") {
+                    SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 168, quiet: true)
+                        .accessibilityIdentifier("settings.weekStart")
                 }
+                SettingsSwitchRow(title: "Sounds", isOn: sounds, id: "settings.sounds")
+                SettingsSwitchRow(title: "App icon badge", isOn: badge, id: "settings.badge", last: true)
 
-                SettingsBand(title: "Connections")
+                SettingsBand(title: "Claude")
                 NavigationLink(value: Router.SettingsPage.claude) {
-                    SettingsGoRow(title: "Claude", hint: "Plan your day and add tasks from a chat.", trail: connections.connected ? "Connected" : nil,
-                                  wraps: true, last: true) { ClaudeTile() }
+                    SettingsGoRow(title: "Hyperanchor in Claude", trail: connections.connected ? "Connected" : nil)
                 }
-                .buttonStyle(RowPressStyle(radius: 0, pressed: .surface2))
+                .buttonStyle(SettingsGoStyle(last: !ai))
                 .accessibilityIdentifier("settings.claude")
+                // Only where the server offers the AI (it has the key); turning it on asks first, and the guesses and the
+                // obstacles are listed only once it is allowed.
+                if ai {
+                    SettingsSwitchRow(title: "AI features", isOn: aiFeatures, id: "settings.ai", last: !consent.granted)
+                }
+                if ai, consent.granted {
+                    SettingsSwitchRow(title: "Guess task sizes", isOn: $prefs.sizeGuesses, id: "settings.sizeGuesses")
+                    SettingsSwitchRow(title: "Mark obstacles on the Roadmap", isOn: $prefs.obstacles, id: "settings.obstacles", last: true)
+                }
 
                 SettingsBand(title: "Account")
                 NavigationLink(value: Router.SettingsPage.account) {
-                    SettingsGoRow(title: user.name, hint: user.email, last: true) { Avatar(user: user, size: 36) }
+                    // iPhone: the email under the name; iPad: at the end of the line.
+                    SettingsGoRow(title: user.name, hint: isPad ? nil : user.email, trail: isPad ? user.email : nil) {
+                        Avatar(user: user, size: 28)
+                    }
                 }
-                .buttonStyle(RowPressStyle(radius: 0, pressed: .surface2))
-                .accessibilityLabel("Account: \(user.name), \(user.email)")
+                .buttonStyle(SettingsGoStyle(last: true))
+                .accessibilityLabel("\(user.name): account")
                 .accessibilityIdentifier("settings.account")
 
                 Text(verbatim: "Hyperanchor \(Self.version)")
@@ -145,72 +125,83 @@ private struct GeneralSettings: View {
 
                 if typeSize.isAccessibilitySize { foot }
             }
+            .animation(.easeOut(duration: Tokens.Motion.base), value: consent.granted)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if !typeSize.isAccessibilitySize { foot } }
         .settingsChrome("Settings")
+        .aiQuestion(isPresented: $askingAI)
         .task { await connections.load(model.session.backend) }
         .sheet(item: $legal) { SafariView(url: $0).ignoresSafeArea() }
-        .fileExporter(isPresented: Binding(get: { exported != nil }, set: { if !$0 { exported = nil } }),
-                      document: exported, contentType: .commaSeparatedText,
-                      defaultFilename: "hyperanchor-tasks-\(clock.today.description)") { result in
-            if case .failure = result { exportNote = "Couldn’t save the file. Try again." }
-        }
     }
 
-    /// Privacy · Terms · Support, and Sign out: one row while it fits, then Sign out under the links, then the links
-    /// under each other too. Words are never broken. At accessibility sizes it ends the page instead of staying pinned.
+    /// Privacy · Terms · Support, and on iPad the keyboard shortcuts (a touch screen has no keys to learn): one row while
+    /// it fits, the links under each other where it doesn't. At accessibility sizes it ends the page instead of staying
+    /// pinned. Each link answers in a 44-point square at least.
     private var foot: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 links(stacked: false)
                 Spacer(minLength: 0)
-                signOut
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                links(stacked: false)
-                signOut
+                if isPad { shortcuts }
             }
             VStack(alignment: .leading, spacing: 2) {
                 links(stacked: true)
-                signOut
+                if isPad { shortcuts }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, margin)
-        .padding(.vertical, 6)
+        .padding(.vertical, 12)
         .background(.elevated)
-        .hairline(.top)
     }
 
     private func links(stacked: Bool) -> some View {
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 14))
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
         return layout {
-            link("Privacy", AppConfig.privacyURL)
-            link("Terms", AppConfig.termsURL)
-            link("Support", AppConfig.supportURL)
+            link("Privacy", AppConfig.privacyURL, stacked: stacked)
+            link("Terms", AppConfig.termsURL, stacked: stacked)
+            link("Support", AppConfig.supportURL, stacked: stacked)
         }
         .fixedSize(horizontal: !stacked, vertical: false)
     }
 
-    private var signOut: some View {
-        Button {
-            router.showSettings = false
-            model.signOut()
-        } label: {
-            Label("Sign out", systemImage: Icon.signOut)
+    private func link(_ title: String, _ url: URL, stacked: Bool) -> some View {
+        Button { legal = url } label: {
+            Text(title)
+                .font(.token(Tokens.Typography.footnote))
+                .foregroundStyle(.ink3)
+                .lineLimit(1)
+                // In a row a short word sits in the middle of its square; under each other they line up on the left.
+                .frame(minWidth: 44, minHeight: 44, alignment: stacked ? .leading : .center)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(OutlineButtonStyle())
-        .accessibilityIdentifier("settings.signOut")
+        .buttonStyle(PressableStyle())
+        .accessibilityIdentifier("settings.\(title.lowercased())")
     }
 
-    private func link(_ title: String, _ url: URL) -> some View {
-        Button(title) { legal = url }
-            .font(.token(Tokens.Typography.caption))
-            .foregroundStyle(.ink3)
+    /// The keyboard shortcuts, one level down, with the key that opens them anywhere.
+    private var shortcuts: some View {
+        NavigationLink(value: Router.SettingsPage.shortcuts) {
+            HStack(spacing: 8) {
+                Text("Keyboard shortcuts")
+                    .font(.token(Tokens.Typography.footnote))
+                    .foregroundStyle(.ink3)
+                Kbd(text: "?")
+            }
+            .padding(.horizontal, 12)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
-            .buttonStyle(PressableStyle())
-            .accessibilityIdentifier("settings.\(title.lowercased())")
+        }
+        .buttonStyle(RowPressStyle(radius: Tokens.Radius.sm))
+        .padding(.trailing, -12)
+        .accessibilityIdentifier("settings.shortcuts")
+    }
+
+    /// On asks first, saying what goes where (and stays off unless allowed); Off applies at once.
+    private var aiFeatures: Binding<Bool> {
+        Binding(get: { consent.granted }, set: { on in
+            if on { askingAI = true } else { consent.decline() }
+        })
     }
 
     /// On asks for permission first (and stays off if it isn't given).
@@ -230,25 +221,12 @@ private struct GeneralSettings: View {
         SpokenLanguages.guess(store.tasks.values.sorted { $0.updatedAt > $1.updatedAt }.prefix(40).map(\.title))
     }
 
-    private var languageHint: String {
-        if prefs.voiceLanguage != nil { return "Always listens in this language." }
-        if offer.transcribe == true { return "Worked out from what you say, mixed languages too." }
-        return "Worked out from your tasks and your device: \(SpokenLanguages.name(guess)) right now."
-    }
-
-    private func export() {
-        exporting = true
-        exportNote = nil
-        Task {
-            defer { exporting = false }
-            do {
-                exported = CSVFile(data: try await model.session.backend.exportCSV())
-            } catch APIError.offline {
-                exportNote = "You’re offline. Export works when you’re back."
-            } catch {
-                exportNote = "Couldn’t export just now. Try again in a moment."
-            }
-        }
+    /// Turning sounds on lets you hear what it is like.
+    private var sounds: Binding<Bool> {
+        Binding(get: { prefs.sounds }, set: { on in
+            prefs.sounds = on
+            if on { Chime.shared.play() }
+        })
     }
 
     static var version: String {

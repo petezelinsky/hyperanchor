@@ -1,7 +1,7 @@
 import XCTest
 
 /// The main flows, against the in-memory demo backend (`-uitest`): signing in; the bar (the view switch, the arrows,
-/// the way back, the month to pick a day from); the pages from the account panel (iPhone) or the sidebar (iPad);
+/// the way back, the month to pick a day from); the pages from the side panel (iPhone: the burger) or the sidebar (iPad);
 /// Settings; Search; and the tasks themselves (add, complete, delete, move, focus).
 /// "Today" is pinned to Thursday, October 22, 2026, so the sample data is always the same.
 @MainActor
@@ -29,22 +29,39 @@ final class FlowTests: XCTestCase {
         waitFor(match, file: file, line: line)
     }
 
-    /// A segment of the bar's switch (Day / Week / Month, or Progress's periods).
+    /// A segment of the bar's switch (Day / Week / Month, or Analytics' periods).
     private func segment(_ label: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'viewSwitch', 'periodSwitch'}")).firstMatch.buttons[label]
     }
 
-    /// iPad lists the pages in the sidebar; iPhone in the account panel.
+    private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// Nothing is written in the field. An empty field reads as its prompt up to iOS 27.1 and as "" from iOS 27.2.
+    private func assertEmpty(_ field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let written = field.value as? String
+        XCTAssertTrue(written == "" || written == "New task", "The field still holds “\(written ?? "nothing readable")”", file: file, line: line)
+    }
+
+    /// iPad lists the pages in the sidebar; iPhone in the side panel the burger opens.
     private func page(_ name: String) -> XCUIElement {
         let row = button("page.\(name)")
-        if !row.exists { button("account").tap() }
+        if !row.exists { button("menu").tap() }
         return row
     }
 
+    /// iPhone: the account (top right) opens Settings; iPad: the account's panel has the line.
     private func openSettings() {
         button("account").tap()
-        button("settings").tap()
+        if pad { button("settings").tap() }
         waitFor(app.navigationBars["Settings"])
+    }
+
+    /// Settings' last row, the account, one level down. iPad's window opens with that row partly under the foot
+    /// (Privacy · Terms · Support), where a tap at its middle lands on the foot: the list goes to its end first.
+    private func openAccount() {
+        app.scrollViews.containing(.button, identifier: "settings.account").firstMatch.swipeUp()
+        button("settings.account").tap()
+        waitFor(app.navigationBars["Account"])
     }
 
     // MARK: Signing in
@@ -91,15 +108,45 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(saturday.exists)
     }
 
-    func testPagesFromTheAccountOrTheSidebar() {
+    func testThePhonesSidePanel() throws {
+        try XCTSkipIf(pad, "iPad has the sidebar")
         app.launch()
-        page("progress").tap()
-        waitForTitle("Progress")
+        waitForTitle("Today")
+        // The burger opens it; a tap on the dimmed page closes it.
+        button("menu").tap()
+        waitFor(button("page.analytics"))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(button("page.analytics").waitForNonExistence(timeout: 3))
+        // A swipe in from the left edge opens it too.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        waitFor(button("menu.search"))
+        // Dragging it to the left closes it — started on one of its rows too, and the row is not taken as tapped.
+        let search = button("menu.search")
+        search.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: search.coordinate(withNormalizedOffset: CGVector(dx: -0.02, dy: 0.5)))
+        XCTAssertTrue(button("menu.search").waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.textFields["search.field"].exists)
+        waitForTitle("Today")
+        button("menu").tap()
+        // Search and the account are in it.
+        button("menu.search").tap()
+        waitFor(app.textFields["search.field"])
+        button("search.cancel").tap()
+        button("menu").tap()
+        button("menu.settings").tap()
+        waitFor(app.navigationBars["Settings"])
+    }
+
+    func testPagesFromTheSidePanelOrTheSidebar() {
+        app.launch()
+        page("analytics").tap()
+        waitForTitle("Analytics")
         segment("Month").tap()
-        waitForTitle("Progress, October 2026")
+        waitForTitle("Analytics, October 2026")
         page("goals").tap()
         waitForTitle("Goals")
-        page("home").tap()
+        page("tasks").tap()
         waitForTitle("Today")
     }
 
@@ -112,12 +159,7 @@ final class FlowTests: XCTestCase {
         sunday.tap()
         XCTAssertTrue(sunday.isSelected)
 
-        button("settings.order").tap()
-        button("Name A–Z").tap()
-        waitFor(app.staticTexts["Dragging is off while tasks are sorted."])
-
-        button("settings.account").tap()
-        waitFor(app.navigationBars["Account"])
+        openAccount()
         waitFor(app.staticTexts["alex@example.com"])
         button("settings.delete").tap()
         waitFor(app.staticTexts["Delete your account?"])
@@ -130,6 +172,48 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 3))
     }
 
+    /// A big task in parts (the sample's "Launch the new website", 1 of 4 done): a tap on a part's box ticks it, the last
+    /// part ticks the task itself, and a part's words are edited on the picked task. Claude's offer shows beside another
+    /// big task's words.
+    func testABigTaskInParts() {
+        app.launch()
+        waitForTitle("Today")
+        let photos = button("Mark “Pick the photos” as done")
+        waitFor(photos)
+        photos.tap()
+        waitFor(button("Mark “Pick the photos” as open"))
+        // On the picked task a part's words are a field away; cleared words take the part out ("Part removed").
+        button("task.Launch the new website").tap()
+        let domain = app.descendants(matching: .any)["part.Set up the domain"].firstMatch
+        waitFor(domain)
+        domain.tap()
+        let field = app.textFields["part.field"].firstMatch
+        waitFor(field)
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Set up the domain".count) + "Point the domain")
+        // Leaving the field keeps the words, as Return does (Return can't be sent from here): the keyboard goes to the
+        // task's own title.
+        button("task.Launch the new website").tap()
+        waitFor(button("Mark “Point the domain” as done"))
+        button("Mark “Point the domain” as done").tap()
+        button("Mark “Test on a phone” as done").tap()
+        // The last part done: the task ticked itself.
+        waitFor(button("Mark “Launch the new website” as open"))
+        // Claude's offer, beside the words of a big task in one piece.
+        let about = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Claude suggests splitting “Write the about page” into 4 parts")).firstMatch
+        waitFor(about)
+    }
+
+    /// Deleting the account, all the way: back to the sign-in screen, without a note about a session that ended.
+    func testDeletingTheAccountSignsOut() {
+        app.launch()
+        openSettings()
+        openAccount()
+        button("settings.delete").tap()
+        button("settings.delete.confirm").tap()
+        waitFor(button("signin.apple"), 10)
+        XCTAssertFalse(app.staticTexts["Your session has ended. Please sign in again."].exists)
+    }
+
     func testKeyboardShortcutsOpenOnTheirOwn() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "A hardware keyboard's list: iPad.")
         app.launch()
@@ -138,12 +222,79 @@ final class FlowTests: XCTestCase {
         waitFor(app.staticTexts["Undo the last action"])
     }
 
+    /// The Roadmap's keys, as the web's map has them: = (or +) closer, the zoom letting go of its scale; T back to today, at
+    /// the year. (Esc, which closes the panel, is the app's command: Esc sent from a test never reaches the app as a key
+    /// press.)
+    func testRoadmapKeysOnIPad() throws {
+        try XCTSkipUnless(pad, "A hardware keyboard's keys: iPad.")
+        app.launch()
+        waitForTitle("Today")
+        app.typeKey("r", modifierFlags: [])
+        let zoom = app.descendants(matching: .any)["zoomSwitch"]
+        let year = zoom.buttons["Year"]
+        waitFor(year)
+        XCTAssertTrue(year.isSelected)
+        for _ in 0..<4 where year.isSelected { app.typeKey("=", modifierFlags: []) }
+        XCTAssertFalse(year.isSelected)
+        app.typeKey("t", modifierFlags: [])
+        wait(for: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: year)], timeout: 3)
+    }
+
+    /// The Roadmap: the next step opens its goal; there, Claude's steps for where the plan runs out and the step round an
+    /// obstacle become tasks (one toast each, with Undo), and an obstacle that isn't the person's comes off the map.
+    func testRoadmapGoalStepsAndObstacles() {
+        app.launchArguments += ["-tab", "roadmap"]
+        app.launch()
+        let next = button("roadmap.next")
+        waitFor(next, 10)
+        next.tap()
+        let panel = app.descendants(matching: .any)["roadmap.panel"].firstMatch
+        waitFor(panel)
+        waitFor(app.staticTexts["Half-marathon in April"])
+
+        // Where the plan runs out, Claude suggests a few steps; taken, they are tasks.
+        let plan = button("roadmap.plan")
+        waitFor(plan)
+        plan.tap()
+        let take = app.buttons.matching(NSPredicate(format: "label MATCHES 'Add [0-9]+ steps?'")).firstMatch
+        waitFor(take, 10)
+        take.tap()
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added'")).firstMatch)
+        XCTAssertFalse(take.exists)
+
+        // The first obstacle isn't the person's: it comes off the map (and the panel).
+        let notOne = button("Not an obstacle")
+        for _ in 0..<5 where !(notOne.exists && notOne.isHittable) { panel.swipeUp(velocity: .slow) }
+        let first = app.staticTexts["Shin splints from a jump in distance"]
+        XCTAssertTrue(first.exists)
+        notOne.tap()
+        waitFor(app.staticTexts["Obstacle removed"])
+        wait(for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: first)], timeout: 3)
+
+        // The next one's way round it becomes a task: it says Planned now.
+        let add = button("Add step")
+        for _ in 0..<5 where !(add.exists && add.isHittable) { panel.swipeUp(velocity: .slow) }
+        add.tap()
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added'")).firstMatch)
+        waitFor(app.staticTexts["Planned"])
+    }
+
     // MARK: Search
+
+    /// Search: ⌘K on iPad's keyboard; on iPhone, its line in the side panel (a simulator may have no hardware keyboard).
+    private func openSearch() {
+        if pad {
+            app.typeKey("k", modifierFlags: .command)
+        } else {
+            button("menu").tap()
+            button("menu.search").tap()
+        }
+    }
 
     func testSearchOpensTheFoundTasksDay() {
         app.launch()
         waitForTitle("Today")
-        app.typeKey("k", modifierFlags: .command)
+        openSearch()
         let field = app.textFields["search.field"]
         waitFor(field)
         waitFor(app.staticTexts["Find any task by its title or notes, on any day."])
@@ -157,7 +308,8 @@ final class FlowTests: XCTestCase {
 
     func testSearchWithNothingFound() {
         app.launch()
-        app.typeKey("k", modifierFlags: .command)
+        waitForTitle("Today")
+        openSearch()
         let field = app.textFields["search.field"]
         waitFor(field)
         field.typeText("zebra")
@@ -185,9 +337,93 @@ final class FlowTests: XCTestCase {
         waitFor(button("Mark “Water the plants” as done"))
 
         button("Mark “Buy oat milk” as done").tap()
-        waitFor(button("Mark “Buy oat milk” as open"))
         // The day's count in the bar.
-        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.count' AND label == '3 of 7 done'")).firstMatch)
+        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.count' AND label == '3 of 9 done'")).firstMatch)
+        // Ticked, it joins Done at the foot of the list: on a small phone with the keyboard up, below what's in view.
+        let reopen = button("Mark “Buy oat milk” as open")
+        for _ in 0..<3 where !reopen.waitForExistence(timeout: 1) { app.swipeUp() }
+        waitFor(reopen)
+    }
+
+    /// iPhone's bar at the bottom: Return adds the task wherever the cursor is, tasks typed in one go land one by one,
+    /// and Return with nothing written puts the keyboard away.
+    func testTheBarAddsOnReturn() throws {
+        try XCTSkipIf(pad, "iPad writes new tasks in the row at the top")
+        app.launch()
+        waitForTitle("Today")
+        let field = app.textFields["composer.title"]
+        waitFor(field)
+        field.tap()
+        // While a task is being written, Focus steps aside.
+        XCTAssertTrue(button("focus").waitForNonExistence(timeout: 3))
+        field.typeText("Buy oat milk")
+        // The cursor goes in among the words: Return still adds them whole.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
+        app.typeText("\n")
+        waitFor(button("Mark “Buy oat milk” as done"))
+        assertEmpty(field)
+        // Typed faster than the page keeps up: each Return still ends its own task.
+        app.typeText("Second\nThird\n")
+        waitFor(button("Mark “Second” as done"))
+        waitFor(button("Mark “Third” as done"))
+        assertEmpty(field)
+        // Return with nothing written: the keyboard goes, and Focus is back.
+        app.typeText("\n")
+        waitFor(button("focus"))
+    }
+
+    /// iPhone: what's written in the bar and not added yet stays in it from page to page.
+    func testWhatIsWrittenStaysFromPageToPage() throws {
+        try XCTSkipIf(pad, "iPad writes new tasks in the row at the top")
+        app.launch()
+        waitForTitle("Today")
+        let field = app.textFields["composer.title"]
+        waitFor(field)
+        field.tap()
+        field.typeText("Dentist")
+        segment("Week").tap()
+        waitForTitle("This week")
+        XCTAssertEqual(field.value as? String, "Dentist")
+        segment("Month").tap()
+        waitForTitle("October")
+        XCTAssertEqual(field.value as? String, "Dentist")
+        page("analytics").tap()
+        waitForTitle("Analytics")
+        page("tasks").tap()
+        waitForTitle("October")
+        XCTAssertEqual(field.value as? String, "Dentist")
+        segment("Day").tap()
+        waitForTitle("Today")
+        button("composer.add").tap()
+        waitFor(button("Mark “Dentist” as done"))
+        assertEmpty(field)
+    }
+
+    /// iPad: a new task written at the top of a day in Week — Return adds it once and leaves the field empty for the
+    /// next one (with the on-screen keyboard its words used to stay in the field, to be added again).
+    func testWeekAddsOnReturnOnIPad() throws {
+        try XCTSkipUnless(pad, "iPhone writes new tasks in the bar at the bottom")
+        app.launch()
+        waitForTitle("Today")
+        segment("Week").tap()
+        waitForTitle("This week")
+        // The board (from a thousand points beside the sidebar, as the web's) names the date; the list of days, as an
+        // upright iPad has it, only the day.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New task on Thursday")).firstMatch.tap()
+        let field = app.textFields["composer.title"]
+        waitFor(field)
+        field.typeText("Alpha\n")
+        let alpha = app.buttons.matching(NSPredicate(format: "label == %@", "Mark “Alpha” as done"))
+        waitFor(alpha.firstMatch)
+        assertEmpty(field)
+        app.typeText("Beta\n")
+        waitFor(button("Mark “Beta” as done"))
+        assertEmpty(field)
+        // Return with nothing written closes the field, and nothing was added twice on the way.
+        app.typeText("\n")
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(alpha.count, 1)
+        XCTAssertFalse(button("Mark “AlphaBeta” as done").exists)
     }
 
     func testDeleteFromTheMenuAndUndo() {
@@ -222,5 +458,232 @@ final class FlowTests: XCTestCase {
         waitFor(button("focus.done"))
         button("focus.exit").tap()
         waitForTitle("Today")
+    }
+
+    // MARK: Voice
+
+    /// Speaking, with the simulated voice of `-uitest`: listening ends by itself after the pause, the tasks come up in
+    /// the sheet, one is left out, the others are added (with Undo) and land on their day.
+    func testSpeakReviewAndAdd() {
+        app.launch()
+        waitForTitle("Today")
+        button("speak").tap()
+        // Three seconds of words, ten of quiet, then the thinking: the sheet rises with three tasks.
+        let add = button("speak.add")
+        waitFor(add, 30)
+        XCTAssertEqual(add.label, "Add 3 tasks")
+        button("Leave out “Buy oat milk”").tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'speak.add' AND label == 'Add 2 tasks'")).firstMatch.waitForExistence(timeout: 3))
+        add.tap()
+        // Both are for Friday, October 23 ("tomorrow", and "on Friday"): the toast says so.
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added 2 tasks for'")).firstMatch)
+        waitFor(button("toast.action"))
+        button("Next day").tap()
+        waitForTitle("Tomorrow")
+        waitFor(button("Mark “Call the dentist about the crown” as done"))
+        XCTAssertFalse(button("Mark “Buy oat milk” as done").exists)
+    }
+
+    // MARK: The AI question
+
+    /// `-aiConsent ask`: the question comes up as the app opens, and Not now keeps the AI off: a task being written gets
+    /// no size guess.
+    func testNotNowKeepsTheAIOff() {
+        app.launchArguments += ["-aiConsent", "ask"]
+        app.launch()
+        let question = app.staticTexts["Allow AI features?"]
+        waitFor(question, 10)
+        button("ai.notNow").tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 3))
+        waitForTitle("Today")
+        let newTask = button("newTask")
+        if newTask.waitForExistence(timeout: 2) { newTask.tap() }
+        let title = app.textFields["composer.title"]
+        waitFor(title)
+        if !newTask.exists { title.tap() }
+        title.typeText("Water the plants")
+        XCTAssertFalse(app.buttons["composer.size"].waitForExistence(timeout: 2.5))
+        XCTAssertFalse(question.exists)
+    }
+
+    /// Declined before: the app opens without the question, and Speak asks it; Allow opens Speak.
+    func testSpeakAsksFirst() {
+        app.launchArguments += ["-aiConsent", "no"]
+        app.launch()
+        waitForTitle("Today")
+        XCTAssertFalse(button("ai.allow").exists)
+        button("speak").tap()
+        waitFor(app.staticTexts["Allow AI features?"])
+        button("ai.allow").tap()
+        waitFor(button("speak.cancel"))
+    }
+
+    /// Settings → AI features: turning it on asks first, and the size guesses and obstacles show only while it is on;
+    /// off applies at once.
+    func testAIFeaturesInSettings() {
+        app.launchArguments += ["-aiConsent", "no"]
+        app.launch()
+        openSettings()
+        let sizes = app.switches["settings.sizeGuesses"]
+        XCTAssertFalse(sizes.exists)
+        let ai = app.switches["settings.ai"]
+        ai.tap()
+        waitFor(app.staticTexts["Allow AI features?"])
+        button("ai.allow").tap()
+        waitFor(sizes)
+        waitFor(app.switches["settings.obstacles"])
+        XCTAssertEqual(ai.value as? String, "1")
+        ai.tap()
+        XCTAssertTrue(sizes.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts["Allow AI features?"].exists)
+    }
+
+    // MARK: Agent
+
+    /// A text on screen that starts with `start`.
+    private func text(startingWith start: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+    }
+
+    /// The Agent page from the side panel or the sidebar: the morning goes through the day; the question is answered and
+    /// becomes things to ask, one ticked off; a task given to the agent comes back as a draft; its settings open from the
+    /// bar.
+    func testAgentGoesThroughTheDay() {
+        app.launch()
+        page("agent").tap()
+        waitForTitle("Agent")
+        waitFor(text(startingWith: "Let the agent start your day"))
+        button("agent.go").tap()
+        waitFor(text(startingWith: "This morning the agent started 2 of your 5 tasks"), 15)
+        // The question waits open, with its field.
+        let answer = app.textFields["agent.answer"]
+        waitFor(answer)
+        answer.tap()
+        answer.typeText("The trip in May")
+        button("agent.answer.send").tap()
+        waitFor(app.buttons["Tick off: The trip in May?"], 10)
+        app.buttons["Tick off: The trip in May?"].tap()
+        XCTAssertTrue(app.buttons["Tick off: The trip in May?"].isSelected)
+        // A task given to the agent: added to the day, and its draft opens.
+        let give = app.textFields["agent.give"]
+        waitFor(give)
+        give.tap()
+        give.typeText("Email Priya about the launch\n")
+        waitFor(app.descendants(matching: .any)["agent.text"], 10)
+        waitFor(button("agent.copy"))
+        // Every letter of it, the last one too.
+        XCTAssertTrue(button("Mark “Email Priya about the launch” as done").exists)
+        // Its settings, from the bar (iPhone: back at the top, where the bar's second row is).
+        if !pad { app.scrollViews["agent.page"].swipeDown(velocity: .fast) }
+        button("agent.settings").tap()
+        waitFor(app.switches["agent.settings.auto"])
+        XCTAssertEqual(app.switches["agent.settings.auto"].value as? String, "1")
+        button("agent.settings.close").tap()
+        XCTAssertTrue(app.switches["agent.settings.auto"].waitForNonExistence(timeout: 3))
+        // The parts it suggests become the task's own: Split, then ticked off as in Tasks.
+        app.buttons.matching(NSPredicate(format: "identifier == 'agent.row' AND label BEGINSWITH 'Review the design feedback'")).firstMatch.tap()
+        button("agent.split").tap()
+        waitFor(app.staticTexts["Split into 4 parts"])
+        let part = app.buttons.matching(identifier: "agent.part").firstMatch
+        waitFor(part)
+        part.tap()
+        waitFor(app.staticTexts.matching(NSPredicate(format: "identifier == 'agent.label' AND label == '1 of 4'")).firstMatch)
+    }
+
+    /// The AI not allowed: the morning asks first, and Allow starts it.
+    func testAgentAsksBeforeTheAI() {
+        app.launchArguments += ["-aiConsent", "no", "-tab", "agent"]
+        app.launch()
+        waitForTitle("Agent")
+        button("agent.go").tap()
+        waitFor(app.staticTexts["Allow AI features?"])
+        button("ai.allow").tap()
+        waitFor(text(startingWith: "This morning the agent"), 15)
+    }
+
+    /// Too few of today's tokens for a morning: the button is off, and the page says when the agent is back.
+    func testAgentOutOfTokens() {
+        app.launchArguments += ["-tab", "agent", "-aiLeft", "500"]
+        app.launch()
+        waitForTitle("Agent")
+        waitFor(text(startingWith: "Not enough AI tokens left today."))
+        XCTAssertFalse(button("agent.go").isEnabled)
+        waitFor(app.staticTexts["agent.tokens"].exists ? app.staticTexts["agent.tokens"] : app.descendants(matching: .any)["agent.tokens"])
+    }
+
+    // MARK: Goals
+
+    /// A card of a goal in progress, or a tile of one reached, by its title.
+    private func goal(_ kind: String, _ title: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", kind, title)).firstMatch
+    }
+
+    /// Opens a card or a tile (iPhone: the row swipes along to a card further on; the page up to a tile below).
+    private func openGoal(_ element: XCUIElement) {
+        waitFor(element)
+        // Wholly on screen (a card of the row further on, a tile under the page's foot, are not).
+        let screen = app.windows.firstMatch.frame
+        for _ in 0..<4 where !screen.contains(element.frame) {
+            let row = app.scrollViews["goals.row"].firstMatch
+            if element.identifier == "goals.tile" { app.swipeUp() } else if element.frame.minX < 0 { row.swipeRight() } else { row.swipeLeft() }
+            sleep(1)
+        }
+        element.tap()
+        waitFor(button("goal.close"))
+    }
+
+    /// The bar's More, then Mark as reached or Mark as not reached.
+    private func mark(_ action: String) {
+        button("goal.more").tap()
+        button(action).tap()
+    }
+
+    /// The goals in progress on the grid (or the row), the ones reached on the shelf under it; New goal in the bar; a
+    /// goal reached goes from its card to a tile, a tile opens its goal, and Mark as not reached brings the card back;
+    /// past a row of them, Show all and Show less.
+    func testGoalsInProgressAndReachedOnTheShelf() {
+        app.launchArguments += ["-tab", "goals"]
+        app.launch()
+        waitFor(goal("goals.card", "Half-marathon in April"))
+        XCTAssertEqual(app.buttons.matching(identifier: "goals.card").count, 3)
+        XCTAssertTrue(goal("goals.tile", "Read 12 books this year").exists, "the goal reached is on the shelf")
+        XCTAssertFalse(button("goals.new").exists, "no empty card while goals are in progress")
+
+        // New goal, from the bar.
+        button("goals.newGoal").tap()
+        waitFor(app.navigationBars["New goal"])
+        app.typeText("Learn to swim a kilometre")
+        button("goal.save").tap()
+        waitFor(goal("goals.card", "Learn to swim a kilometre"))
+        XCTAssertEqual(app.buttons.matching(identifier: "goals.card").count, 4)
+
+        // Reached: from the grid to the shelf.
+        openGoal(goal("goals.card", "Portfolio site"))
+        mark("Mark as reached")
+        waitFor(goal("goals.tile", "Portfolio site"), 6)
+        XCTAssertFalse(goal("goals.card", "Portfolio site").exists)
+
+        // A tile opens its goal; not reached brings its card back.
+        openGoal(goal("goals.tile", "Portfolio site"))
+        mark("Mark as not reached")
+        waitFor(goal("goals.card", "Portfolio site"), 6)
+        XCTAssertFalse(goal("goals.tile", "Portfolio site").exists)
+
+        // Four reached: more than a row of the shelf (three on iPhone; a row of the grid's columns on iPad).
+        for title in ["Portfolio site", "Speak Polish at the market", "Learn to swim a kilometre"] {
+            openGoal(goal("goals.card", title))
+            mark("Mark as reached")
+            waitFor(goal("goals.tile", title), 6)
+        }
+        let shown = app.buttons.matching(identifier: "goals.tile").count
+        XCTAssertLessThan(shown, 4)
+        // Once the last tile has landed.
+        sleep(1)
+        button("goals.showAll").tap()
+        XCTAssertTrue(goal("goals.tile", "Read 12 books this year").waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons.matching(identifier: "goals.tile").count, 4)
+        XCTAssertTrue(button("Show less").exists)
+        button("goals.showAll").tap()
+        XCTAssertTrue(goal("goals.tile", "Read 12 books this year").waitForNonExistence(timeout: 3))
     }
 }

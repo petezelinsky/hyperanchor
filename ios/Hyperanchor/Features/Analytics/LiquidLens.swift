@@ -9,6 +9,10 @@ import UIKit
 /// As on the web, the ring plays on a picture of the page (taken when the finger comes down), laid over the page and
 /// gone once the ring has passed: a shader bends one flat image reliably, where the live page is drawn in many layers.
 /// Scrolling under the picture ends it at once. With Reduce Motion nothing plays.
+///
+/// The shader (`LiquidLens.metal`) needs the Metal toolchain to build; a build without it (`EXCLUDED_SOURCE_FILE_NAMES=
+/// "*.metal"`) has no `default.metallib`, and then no picture is taken: a soft gray ring rolls out over the live page
+/// instead, drawn by SwiftUI, with the same timing.
 @MainActor
 @Observable
 final class LensDriver {
@@ -20,8 +24,15 @@ final class LensDriver {
     static let boost: Float = 1.5
     static let chargeTime: Double = 0.8
 
-    /// The page as it was when the finger came down; nil when nothing plays.
+    /// Whether the app carries the lens's shader (a build without the Metal toolchain doesn't).
+    static let shaderAvailable = Bundle.main.url(forResource: "default", withExtension: "metallib") != nil
+
+    /// The page as it was when the finger came down; nil when nothing plays (and always without the shader).
     private(set) var picture: UIImage?
+    /// Without the shader: the drawn ring plays over the live page.
+    private(set) var drawn = false
+    /// How far the ring travels: to the page's farthest corner.
+    private(set) var reach: CGFloat = 0
     /// Where the press is, in the page's coordinates (`LensSpace`).
     private(set) var origin: CGPoint = .zero
     private(set) var pressedAt: Date?
@@ -46,8 +57,13 @@ final class LensDriver {
     /// The finger comes down: the picture is taken and dented under the finger while it's held.
     func press(at point: CGPoint) {
         ending?.cancel()
-        guard let picture = takePicture() else { return }
-        self.picture = picture
+        if Self.shaderAvailable {
+            guard let picture = takePicture() else { return }
+            self.picture = picture
+        } else {
+            guard pageFrame.width >= 8, pageFrame.height >= 8 else { return }
+            drawn = true
+        }
         pictureY = contentY
         origin = point
         pressedAt = .now
@@ -64,6 +80,7 @@ final class LensDriver {
         let ring = Double(Self.ring * (1 + 0.4 * charge))
         let corners = [CGPoint.zero, CGPoint(x: pageFrame.width, y: 0), CGPoint(x: 0, y: pageFrame.height), CGPoint(x: pageFrame.width, y: pageFrame.height)]
         let far = corners.map { hypot($0.x - origin.x, $0.y - origin.y) }.max() ?? 0
+        reach = far
         end(after: min(2.4, (Double(far) + ring * 2.5) / Double(Self.speed) + 0.15), ringless: false)
     }
 
@@ -83,7 +100,7 @@ final class LensDriver {
     /// The page's content moved (a scroll): a picture of where it was would show the wrong page, so the ring stops.
     func contentMoved(to y: CGFloat) {
         contentY = y
-        if picture != nil, abs(y - pictureY) > 0.5 { stop(fade: false) }
+        if picture != nil || drawn, abs(y - pictureY) > 0.5 { stop(fade: false) }
     }
 
     /// Ends whatever plays (the page went away, or it scrolled).
@@ -91,11 +108,15 @@ final class LensDriver {
         ending?.cancel()
         pressedAt = nil
         releasedAt = nil
-        guard picture != nil else { return }
+        guard picture != nil || drawn else { return }
         if fade {
-            withAnimation(.easeOut(duration: Tokens.Motion.fast)) { picture = nil }
+            withAnimation(.easeOut(duration: Tokens.Motion.fast)) {
+                picture = nil
+                drawn = false
+            }
         } else {
             picture = nil
+            drawn = false
         }
     }
 
@@ -149,13 +170,18 @@ enum LensSpace {
 }
 
 extension View {
-    /// The page the lens plays over (put on its scroll view): its coordinate space, its picture's place, and the ring.
-    func lensSurface(_ driver: LensDriver) -> some View {
+    /// The area the lens plays over: its coordinate space, its picture's place, and the ring. `enabled` false: it
+    /// keeps its place in the hierarchy but leaves the lens to another area (the iPhone's summary sheet).
+    func lensSurface(_ driver: LensDriver, enabled: Bool = true) -> some View {
         coordinateSpace(.named(LensSpace.name))
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { driver.pageFrame = $0 }
+            .onGeometryChange(for: CGRect?.self) { enabled ? $0.frame(in: .global) : nil } action: { frame in
+                if let frame { driver.pageFrame = frame }
+            }
             .background(WindowReader { driver.window = $0 })
-            .overlay(alignment: .topLeading) { LensOverlay(driver: driver) }
-            .onDisappear { driver.stop(fade: false) }
+            .overlay(alignment: .topLeading) {
+                if enabled { LensOverlay(driver: driver) }
+            }
+            .onDisappear { if enabled { driver.stop(fade: false) } }
     }
 
     /// What scrolls on that page: when it moves, the ring stops.
@@ -193,6 +219,45 @@ private struct LensOverlay: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .transition(.opacity)
+        } else if driver.drawn, !reduceMotion {
+            DrawnRing(driver: driver)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .transition(.opacity)
+        }
+    }
+}
+
+/// The ring without the shader: a soft band of gray rolling out from the press, as wide as the lens's ring, fading as it
+/// reaches the page's far corner, with a thin, sharper edge at its front; held, a soft dent under the finger.
+private struct DrawnRing: View {
+    let driver: LensDriver
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let u = driver.uniforms(at: context.date)
+            Canvas { g, size in
+                let o = driver.origin
+                if u.press > 0.01 {
+                    let r = CGFloat(18 + 14 * u.press)
+                    var dent = g
+                    dent.addFilter(.blur(radius: 10))
+                    dent.fill(Path(ellipseIn: CGRect(x: o.x - r, y: o.y - r, width: r * 2, height: r * 2)),
+                              with: .color(.ink.opacity(Double(0.07 * u.press))))
+                }
+                guard u.t >= 0 else { return }
+                let r = CGFloat(u.t) * CGFloat(LensDriver.speed)
+                let reach = max(driver.reach, 1)
+                let fade = Double(max(0, 1 - r / (reach + CGFloat(u.ring))))
+                let strength = Double(min(1, u.amp / LensDriver.strength / 2.5)) * 0.6 + 0.4
+                let width = CGFloat(u.ring) * 0.55
+                let circle = Path(ellipseIn: CGRect(x: o.x - r, y: o.y - r, width: r * 2, height: r * 2))
+                var band = g
+                band.addFilter(.blur(radius: width * 0.35))
+                band.stroke(circle, with: .color(.ink.opacity(0.07 * fade * strength)), lineWidth: width)
+                let front = Path(ellipseIn: CGRect(x: o.x - r - width / 2, y: o.y - r - width / 2, width: r * 2 + width, height: r * 2 + width))
+                g.stroke(front, with: .color(.ink.opacity(0.12 * fade * strength)), lineWidth: 1)
+            }
         }
     }
 }

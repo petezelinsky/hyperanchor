@@ -98,8 +98,8 @@ final class Toaster {
     }
 }
 
-/// Settings remembered on this device (as the web keeps them in localStorage): appearance, accent, the first day of
-/// the week, the task order, the focus timer, sounds, the spoken language, the sidebar on iPad.
+/// Settings remembered on this device (as the web keeps them in localStorage): appearance, the first day of the week,
+/// the task order, size guesses, the focus timer, sounds, the spoken language, the sidebar on iPad.
 @MainActor
 @Observable
 final class Preferences {
@@ -112,10 +112,6 @@ final class Preferences {
     /// Light or Dark, once picked; until then (nil) the device's setting, as on the web.
     var appearance: Appearance? {
         didSet { defaults.set(appearance?.rawValue, forKey: "appearance") }
-    }
-
-    var accent: AccentChoice {
-        didSet { defaults.set(accent.rawValue, forKey: "accent") }
     }
 
     /// Whether the Day view's Done fold is open.
@@ -131,11 +127,6 @@ final class Preferences {
         }
     }
 
-    /// How a day's tasks are ordered (Settings → Task order): the person's own order by default.
-    var sort: TaskSort {
-        didSet { defaults.set(try? JSONEncoder().encode(sort), forKey: "sort") }
-    }
-
     /// The focus timer's length in minutes (5…60, 25 by default), remembered once chosen.
     var focusMinutes: Int {
         didSet { defaults.set(focusMinutes, forKey: "focusMinutes") }
@@ -146,14 +137,42 @@ final class Preferences {
         didSet { defaults.set(sounds, forKey: "sounds") }
     }
 
+    /// Whether Claude guesses how big tasks are from their titles (Settings → Size guesses; on until turned off).
+    var sizeGuesses: Bool {
+        didSet { defaults.set(sizeGuesses, forKey: "sizeGuesses") }
+    }
+
+    /// Whether Claude looks ahead at the goals for obstacles on the Roadmap (Settings → Mark obstacles on the Roadmap; on
+    /// until turned off), the web's `readObstacles`.
+    var obstacles: Bool {
+        didSet { defaults.set(obstacles, forKey: "obstacles") }
+    }
+
     /// The language speech is heard in ("ru"); nil: worked out from the person's tasks and the device.
     var voiceLanguage: String? {
         didSet { defaults.set(voiceLanguage, forKey: "voiceLanguage") }
     }
 
-    /// iPad: the sidebar is hidden (its button or `[` brings it back).
+    /// iPad, a wide window (1024 points and more): the sidebar is hidden (its button or `[` brings it back).
+    var sidebarHiddenWide: Bool {
+        didSet { defaults.set(sidebarHiddenWide, forKey: "sidebarHidden") }
+    }
+
+    /// iPad, a narrower window (portrait, a split): the sidebar was asked for. There it starts out of the way, as on the
+    /// web, and this answer is kept apart from the wide window's.
+    var sidebarShownNarrow: Bool {
+        didSet { defaults.set(sidebarShownNarrow, forKey: "sidebarShownNarrow") }
+    }
+
+    /// The window is narrower than 1024 points (MainView says): the sidebar goes by its narrow answer.
+    var narrowSidebarWindow = false
+
+    /// iPad: whether the sidebar is hidden in the window as wide as it is now; changing it changes that width's answer.
     var sidebarHidden: Bool {
-        didSet { defaults.set(sidebarHidden, forKey: "sidebarHidden") }
+        get { narrowSidebarWindow ? !sidebarShownNarrow : sidebarHiddenWide }
+        set {
+            if narrowSidebarWindow { sidebarShownNarrow = !newValue } else { sidebarHiddenWide = newValue }
+        }
     }
 
     /// The first-run note with examples has been seen (or dismissed).
@@ -166,21 +185,28 @@ final class Preferences {
         didSet { defaults.set(showBadge, forKey: "showBadge") }
     }
 
+    /// iPad: the AI summary's sidebar on Analytics was left open (the web remembers it on a computer).
+    var summaryOpen: Bool {
+        didSet { defaults.set(summaryOpen, forKey: "summaryOpen") }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "")
-        accent = AccentChoice(rawValue: defaults.string(forKey: "accent") ?? "") ?? .default
         completedExpanded = defaults.object(forKey: "completedExpanded") as? Bool ?? true
         showBadge = defaults.bool(forKey: "showBadge")
         weekStart = defaults.object(forKey: "weekStart") as? Int == 0 ? 0 : 1
-        sort = defaults.data(forKey: "sort").flatMap { try? JSONDecoder().decode(TaskSort.self, from: $0) } ?? .manual
         focusMinutes = min(60, max(5, defaults.object(forKey: "focusMinutes") as? Int ?? 25))
         sounds = defaults.object(forKey: "sounds") as? Bool ?? true
+        sizeGuesses = defaults.object(forKey: "sizeGuesses") as? Bool ?? true
+        obstacles = defaults.object(forKey: "obstacles") as? Bool ?? true
         voiceLanguage = defaults.string(forKey: "voiceLanguage")
-        sidebarHidden = defaults.bool(forKey: "sidebarHidden")
+        sidebarHiddenWide = defaults.bool(forKey: "sidebarHidden")
+        sidebarShownNarrow = defaults.bool(forKey: "sidebarShownNarrow")
         welcomed = defaults.bool(forKey: "welcomed")
+        summaryOpen = defaults.bool(forKey: "summaryOpen")
         DayKey.weekStart = weekStart
     }
 }

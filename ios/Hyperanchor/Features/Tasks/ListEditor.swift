@@ -55,6 +55,17 @@ final class ListEditor {
         }
     }
 
+    /// A task about to tick itself (its last part done): it stays where it is a moment, as a ticked task does, then
+    /// travels down to what's done.
+    func hold(_ id: String) {
+        let reduce = UIAccessibility.isReduceMotionEnabled
+        settling.insert(id)
+        Task {
+            try? await Task.sleep(for: .seconds(reduce ? Tokens.Motion.reduced : Tokens.Motion.base))
+            withAnimation(Motion.choose(Motion.travel, reduceMotion: reduce)) { _ = settling.remove(id) }
+        }
+    }
+
     // MARK: Moving to another day
 
     /// Moves a task to another day: it stays in the list a moment longer, sliding 24 pt toward that day as it fades
@@ -123,19 +134,22 @@ final class ListEditor {
         Task { focus.wrappedValue = .newTitle }
     }
 
-    /// Return: adds the task at the top of its day's open tasks (after the one added just before it) and keeps the
-    /// row open for the next one.
+    /// Return: adds the task at the top of its day's open tasks (after the one added just before it), with the size
+    /// picked or Claude's guess for its very words, and keeps the row open for the next one.
     func submitComposer(store: TaskStore, keepOpen: Bool, focus: FocusState<TaskField?>.Binding?) {
         guard let day = composerDay else { return }
         let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let guesser = SizeGuesser.shared
         if !title.isEmpty {
             let notes = newNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+            let size = guesser.taken
             let added = withAnimation(TaskActions.motion(Motion.out(Tokens.Motion.base))) {
                 store.createAtTop(title: String(title.prefix(TaskItem.titleMax)), notes: String(notes.prefix(TaskItem.notesMax)),
-                                  date: day, after: lastAdded)
+                                  date: day, after: lastAdded, size: size?.size, sizeBy: size?.by ?? .me, split: guesser.takenSplit)
             }
             lastAdded = added.id
         }
+        guesser.clear()
         newTitle = ""
         newNotes = ""
         if keepOpen, !title.isEmpty, let focus {
@@ -157,6 +171,7 @@ final class ListEditor {
     /// Esc in the new-task row: what was typed is let go.
     func cancelComposer(focus: FocusState<TaskField?>.Binding) {
         pendingClose?.cancel()
+        SizeGuesser.shared.clear()
         newTitle = ""
         newNotes = ""
         composerDay = nil
@@ -207,7 +222,6 @@ struct ListKeyboard: ViewModifier {
 
     @Environment(Router.self) private var router
     @Environment(AppModel.self) private var model
-    @Environment(Preferences.self) private var prefs
     /// The list itself takes keyboard focus whenever no text field has it, so arrows reach us before the
     /// system's focus navigation.
     @FocusState private var listFocused: Bool
@@ -260,9 +274,9 @@ struct ListKeyboard: ViewModifier {
             }
     }
 
-    /// ⌥↑ / ⌥↓: the picked task one place up or down its day (only in the person's own order, as on the web).
+    /// ⌥↑ / ⌥↓: the picked task one place up or down its day.
     private func nudge(_ id: String, _ direction: Int) {
-        guard prefs.sort.allowsReordering, let task = actions.store.task(id), !task.done else { return }
+        guard let task = actions.store.task(id), !task.done else { return }
         actions.nudge(task, by: direction)
     }
 
@@ -271,17 +285,5 @@ struct ListKeyboard: ViewModifier {
         router.visibleTaskIDs = ids
         // A selection that left the list (collapsed into Done, another day) is dropped, so keys never act unseen.
         if let selected = router.selectedTask, !ids.contains(selected) { router.selectedTask = nil }
-    }
-}
-
-extension View {
-    /// A "Done" button above the on-screen keyboard while a task's words are being written.
-    func keyboardDoneButton(focus: FocusState<TaskField?>.Binding) -> some View {
-        toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focus.wrappedValue = nil }.fontWeight(.semibold)
-            }
-        }
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
-// The pieces Settings is made of (SettingsSheet.tsx): sections named, not painted — a small capital heading, then rows
-// split by hairlines, the setting's name (and a hint) on the left and its control on the right.
+// The pieces Settings and Usage are made of (sheet.tsx): plain rows of one height under small names, one margin all
+// round — the chevrons and every control end on the line the text keeps to — and hairlines between the rows of a group.
 
 /// The page's side margin: 16 pt on iPhone, 24 in the iPad window.
 struct SettingsMargin: EnvironmentKey {
@@ -15,37 +15,56 @@ extension EnvironmentValues {
     }
 }
 
-/// A section's name: small capitals, no color.
+extension EnvironmentValues {
+    /// A row's height: 52 points under a finger (iPhone), the web's 48 in the iPad window.
+    var settingsRowHeight: CGFloat { settingsMargin > 16 ? 48 : 52 }
+}
+
+/// A group's small name (the web's `Group` label): quiet, never painted. The first group of a page sits closer to the
+/// title.
 struct SettingsBand: View {
     let title: String
+    var first = false
     @Environment(\.settingsMargin) private var margin
 
     var body: some View {
-        Text(title.uppercased())
-            .font(.token(Tokens.Typography.caption2, weight: .semibold))
-            .tracking(0.06 * 11)
+        Text(title)
+            .font(.token(Tokens.Typography.caption, weight: .semibold))
             .foregroundStyle(.ink3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, margin)
-            .padding(.top, 20)
-            .padding(.bottom, 6)
+            .padding(.top, first ? 4 : 28)
+            .padding(.bottom, 4)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// One setting: its name (and a hint, wrapping beside the control) on the left, the control on the right; at the
-/// largest text sizes the control goes under the name. A hairline under it unless it's the last of its section.
+/// The hairline between two rows of a group, on the margins.
+private struct RowLine: View {
+    @Environment(\.settingsMargin) private var margin
+
+    var body: some View {
+        Rectangle().fill(.line).frame(height: 1).padding(.horizontal, margin)
+    }
+}
+
+/// One setting (the web's `Row`): its name on the left (and a line under it, where a row has one), its control or value
+/// on the right; at the largest text sizes the control goes under the name (a switch stays at the end, as in iOS's own
+/// Settings). A hairline under it unless it's the last of its group.
 struct SettingsRow<Control: View>: View {
     let title: String
     var hint: String?
     var last = false
+    /// Whether the control may go under the name at the largest text sizes.
+    var stacks = true
     @ViewBuilder let control: Control
     @Environment(\.settingsMargin) private var margin
+    @Environment(\.settingsRowHeight) private var height
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
-            if typeSize.isAccessibilitySize {
+            if typeSize.isAccessibilitySize, stacks {
                 VStack(alignment: .leading, spacing: 10) {
                     words
                     control
@@ -59,11 +78,9 @@ struct SettingsRow<Control: View>: View {
             }
         }
         .padding(.horizontal, margin)
-        .padding(.vertical, 8)
-        .frame(minHeight: hint == nil ? 52 : 64)
-        .overlay(alignment: .bottom) {
-            if !last { Rectangle().fill(.line).frame(height: 1) }
-        }
+        .padding(.vertical, 6)
+        .frame(minHeight: hint == nil ? height : 62)
+        .overlay(alignment: .bottom) { if !last { RowLine() } }
         .accessibilityElement(children: .contain)
     }
 
@@ -74,90 +91,153 @@ struct SettingsRow<Control: View>: View {
                 .foregroundStyle(.ink)
             if let hint {
                 Text(hint)
-                    .font(.token(Tokens.Typography.caption))
+                    .font(.token(Tokens.Typography.footnote))
                     .foregroundStyle(.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
             }
         }
     }
 }
 
-/// A line that opens a page one level down: its name (a hint under it, something before it), a word of state before
-/// the framed chevron ("Connected"), if any. A hint that is an address stays on one line; one that is a sentence
-/// (`wraps`) may take two.
+/// A setting that is on or off: its name and the web's switch.
+struct SettingsSwitchRow: View {
+    let title: String
+    @Binding var isOn: Bool
+    let id: String
+    var last = false
+
+    var body: some View {
+        SettingsRow(title: title, last: last, stacks: false) {
+            Toggle(isOn: $isOn) { Text(title) }
+                .toggleStyle(InkSwitchStyle(id: id))
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The web's Switch: a 40 × 24 track, ink when on and a pale gray when off, with a knob that slides across and carries
+/// the knob's shadow from the tokens. A finger gets 44 points around it. VoiceOver meets it as iOS's own switch.
+struct InkSwitchStyle: ToggleStyle {
+    let id: String
+
+    func makeBody(configuration: Configuration) -> some View {
+        InkSwitch(isOn: configuration.$isOn, label: configuration.label, id: id)
+    }
+}
+
+private struct InkSwitch<Label: View>: View {
+    @Binding var isOn: Bool
+    let label: Label
+    let id: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            withAnimation(Motion.choose(.spring(duration: Tokens.Motion.base, bounce: 0.25), reduceMotion: reduceMotion)) { isOn.toggle() }
+        } label: {
+            Capsule()
+                .fill(isOn ? Color.ink : .ink4)
+                .frame(width: 40, height: 24)
+                .overlay(alignment: isOn ? .trailing : .leading) {
+                    Circle()
+                        .fill(isOn ? Color.elevated : .knob)
+                        .elevation(Tokens.Shadow.knob, in: Circle())
+                        .frame(width: 18, height: 18)
+                        .padding(3)
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: isOn)
+        .accessibilityRepresentation {
+            Toggle(isOn: $isOn) { label }
+                .accessibilityIdentifier(id)
+        }
+    }
+}
+
+/// A line that goes somewhere (the web's `goRow`): a page one level down, a link, an action. Its words, something
+/// before them (an avatar), a word of state ("Connected") and the chevron at its end. Pressed, it lights up whole, a
+/// little wider than the text. A hairline under it unless it's the last of its group.
 struct SettingsGoRow<Lead: View>: View {
     let title: String
     var hint: String?
     var trail: String?
-    var wraps = false
-    var top = false
+    var tone: Color = .ink
+    var weight: Font.Weight = .medium
+    var chevron = true
+    /// What ends the line: the chevron, or the arrow of a link that leaves the app.
+    var symbol = Icon.next
     var last = false
     @ViewBuilder let lead: Lead
     @Environment(\.settingsMargin) private var margin
+    @Environment(\.settingsRowHeight) private var height
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 16) {
-            HStack(spacing: 12) {
-                lead
-                // One line each, cut in the middle. At accessibility sizes the name wraps, and the hint (an address)
-                // shrinks rather than break.
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title)
-                        .font(.token(Tokens.Typography.body, weight: .medium))
-                        .foregroundStyle(.ink)
-                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                    if let hint {
-                        Text(hint)
-                            .font(.token(Tokens.Typography.caption))
-                            .foregroundStyle(.ink3)
-                            .lineLimit(wraps ? 2 : 1)
-                            .fixedSize(horizontal: false, vertical: wraps)
-                            .minimumScaleFactor(typeSize.isAccessibilitySize && !wraps ? 0.5 : 1)
-                    }
-                }
-                .truncationMode(wraps ? .tail : .middle)
-            }
-            Spacer(minLength: 0)
-            HStack(spacing: 10) {
-                if let trail {
-                    Text(trail)
-                        .font(.token(Tokens.Typography.caption))
+        HStack(spacing: 12) {
+            lead
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(.token(Tokens.Typography.body, weight: weight))
+                    .foregroundStyle(tone)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                if let hint {
+                    Text(hint)
+                        .font(.token(Tokens.Typography.footnote))
                         .foregroundStyle(.ink3)
                         .lineLimit(1)
-                        .fixedSize()
-                        .transition(.opacity)
+                        .truncationMode(.middle)
                 }
-                Image(systemName: Icon.next)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.ink2)
-                    .frame(width: 28, height: 28)
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.line2, lineWidth: 1))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let trail {
+                Text(trail)
+                    .font(.token(Tokens.Typography.body))
+                    .foregroundStyle(.ink3)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .transition(.opacity)
+            }
+            if chevron {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.ink3)
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, margin)
-        .padding(.vertical, 8)
-        .frame(minHeight: hint == nil ? 52 : 64)
-        .overlay(alignment: .top) {
-            if top { Rectangle().fill(.line).frame(height: 1) }
-        }
-        .overlay(alignment: .bottom) {
-            if !last { Rectangle().fill(.line).frame(height: 1) }
-        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(minHeight: height)
         .contentShape(Rectangle())
         .animation(.easeOut(duration: Tokens.Motion.base), value: trail)
     }
 }
 
 extension SettingsGoRow where Lead == EmptyView {
-    init(title: String, hint: String? = nil, top: Bool = false, last: Bool = false) {
-        self.init(title: title, hint: hint, top: top, last: last) { EmptyView() }
+    init(title: String, hint: String? = nil, trail: String? = nil, tone: Color = .ink, weight: Font.Weight = .medium, chevron: Bool = true, symbol: String = Icon.next, last: Bool = false) {
+        self.init(title: title, hint: hint, trail: trail, tone: tone, weight: weight, chevron: chevron, symbol: symbol, last: last) { EmptyView() }
     }
 }
 
-/// A choice among several (the web's Pick): a framed button showing the current one; it opens the list, the current one
-/// ticked. Native menu, the web's look.
+/// How a `SettingsGoRow` shows its press: a quiet rounded tile, 12 points wider than the text on each side, and its
+/// hairline steps aside while it's lit.
+struct SettingsGoStyle: ButtonStyle {
+    var last = false
+    @Environment(\.settingsMargin) private var margin
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, margin - 12)
+            .overlay(alignment: .bottom) { if !last, !configuration.isPressed { RowLine() } }
+            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
+    }
+}
+
+/// A choice among several (the web's `Pick`): the current one in plain words and the up-down chevrons; it opens the
+/// list, the current one ticked. A native menu with the web's quiet look; its taps reach 44 points.
 struct SettingsPick<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, label: String)]
@@ -166,7 +246,6 @@ struct SettingsPick<Value: Hashable>: View {
     var value: String?
     /// A divider after the first option (the language list: Automatic, then the languages).
     var dividerAfterFirst = false
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Menu {
@@ -184,60 +263,21 @@ struct SettingsPick<Value: Hashable>: View {
                 }
             }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Text(value ?? options.first { $0.value == selection }?.label ?? "")
+                    .font(.token(Tokens.Typography.body))
+                    .foregroundStyle(.ink2)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-                Image(systemName: "chevron.down")
+                Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.ink3)
             }
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(.ink)
-            .padding(.leading, 12)
-            .padding(.trailing, 10)
-            // 176 points beside the row's title; at accessibility sizes, under it, the row's whole width.
-            .frame(width: typeSize.isAccessibilitySize ? nil : 176)
-            .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
-            .frame(minHeight: 32)
-            .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-            .contentShape(TallerShape(by: 6))
+            .frame(maxWidth: 220, minHeight: 44, alignment: .trailing)
+            .contentShape(Rectangle())
         }
         .menuOrder(.fixed)
         .accessibilityLabel(label)
         .accessibilityValue(value ?? options.first { $0.value == selection }?.label ?? "")
-    }
-}
-
-/// The accent, as four swatches (iOS keeps a choice of accent; the web is graphite only): the picked one ringed.
-struct AccentSwatches: View {
-    @Binding var selection: AccentChoice
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(AccentChoice.allCases) { choice in
-                let on = choice == selection
-                Button {
-                    selection = choice
-                } label: {
-                    Circle()
-                        .fill(choice.palette.accent.color)
-                        .frame(width: 22, height: 22)
-                        .overlay(Circle().strokeBorder(.line2, lineWidth: 1).opacity(choice == .graphite ? 1 : 0))
-                        .padding(3)
-                        .overlay(Circle().strokeBorder(.ink, lineWidth: 1.5).opacity(on ? 1 : 0))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle())
-                .accessibilityLabel(choice.label)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .sensoryFeedback(.selection, trigger: selection)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Accent")
     }
 }
 

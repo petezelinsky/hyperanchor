@@ -86,6 +86,7 @@ struct OutlineButtonStyle: ButtonStyle {
     enum Tone { case normal, danger, destructive }
     var tone: Tone = .normal
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.narrowWindow) private var narrow
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
@@ -95,7 +96,8 @@ struct OutlineButtonStyle: ButtonStyle {
             .foregroundStyle(tone == .destructive ? Color.surface : tone == .danger ? .redInk : .ink)
             .lineLimit(1)
             .padding(.horizontal, 12)
-            .frame(minHeight: 32)
+            // 36 points under a finger (iPhone, beside the 36-point switches), the web's 32 under a pointer.
+            .frame(minHeight: narrow ? 36 : 32)
             .background(tone == .destructive ? Color.redInk : configuration.isPressed ? (tone == .danger ? .redSoft : .surface3) : .surface, in: shape)
             .overlay { if tone != .destructive { shape.strokeBorder(.line2, lineWidth: 1) } }
             .opacity(isEnabled ? (tone == .destructive && configuration.isPressed ? 0.9 : 1) : 0.4)
@@ -133,7 +135,8 @@ extension URL: @retroactive Identifiable {
 
 /// The toast (TaskApp.tsx `ToastView`), one at a time (ink, or Liquid Glass on iOS 26). It rises in; a new one
 /// takes the last one's place at once; one that times out, is acted on or swiped away leaves in 110 ms. Even padding
-/// when it has no button; the words wrap to a second line instead of being cut off. Reduce Motion: fades only.
+/// when it has no button; the words take the phone's width beside the button and wrap to a third line before they are cut
+/// off, so a longer sentence is read whole. Reduce Motion: fades only.
 struct ToastOverlay: View {
     /// From the bottom edge of the area it sits in (inside the safe area): the web's 20 pt on phones, 24 pt on iPad.
     var bottom: CGFloat = 20
@@ -143,10 +146,16 @@ struct ToastOverlay: View {
     @State private var leaving = false
     @State private var width: CGFloat = 390
 
+    /// How wide the words may run: as wide as the screen allows beside the button (the web's `100vw - 9rem`, `- 4rem`
+    /// without one), 420 at most.
+    static func textWidth(in width: CGFloat, button: Bool) -> CGFloat {
+        max(120, min(420, width - (button ? 144 : 64)))
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             if let toast = shown {
-                ToastCard(toast: toast, textWidth: min(420, (width * 0.6).rounded())) { toaster.runAction() }
+                ToastCard(toast: toast, textWidth: Self.textWidth(in: width, button: toast.actionLabel != nil)) { toaster.runAction() }
                     .id(toast.id)
                     .opacity(leaving ? 0 : 1)
                     .offset(y: leaving && !reduceMotion ? 6 : 0)
@@ -201,7 +210,7 @@ private struct ToastCard: View {
     private var message: some View {
         Text(toast.message)
             .font(.token(Tokens.Typography.footnote))
-            .lineLimit(2)
+            .lineLimit(3)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: textWidth, alignment: .leading)
             .fixedSize(horizontal: true, vertical: false)
