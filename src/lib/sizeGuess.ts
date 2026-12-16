@@ -83,11 +83,12 @@ const cut = (s: string, max: number) => {
   return line.length > max ? `${clip(line, max - 1)}…` : line;
 };
 
-// Words too common to say two tasks are alike (English, Russian, Polish).
+// Words too common to say two tasks are alike (English, Russian, Polish, Belarusian).
 const COMMON = new Set(
   "the and for with from about into onto that this then than your you our out off get got set put all any new one two "
     .concat("для что это как при над под без или про его her his him she they them their are was were has have had ")
-    .concat("się dla oraz jak czy nie ale lub bez przez przy pod nad")
+    .concat("się dla oraz jak czy nie ale lub bez przez przy pod nad ")
+    .concat("што гэта або пра яго яна яны іх але каля праз")
     .split(/\s+/)
     .filter(Boolean),
 );

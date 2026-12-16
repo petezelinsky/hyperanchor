@@ -1,4 +1,5 @@
 import { LISTEN_SECONDS } from "@/lib/allowance";
+import { getLang } from "@/lib/i18n";
 
 /**
  * Listening: the browser's own speech recognition (Web Speech API) turns what is said into text. Where the browser has
@@ -235,14 +236,13 @@ const MORE_LANGUAGES = ["en-US", "es-ES", "pt-BR", "fr-FR", "de-DE", "it-IT", "r
  */
 export function spokenLanguages(): { tag: string; name: string; own: boolean }[] {
   if (typeof navigator === "undefined") return [];
-  const names = new Intl.DisplayNames(["en"], { type: "language" });
   const seen = new Set<string>();
   const list: { tag: string; name: string; own: boolean }[] = [];
   const add = (tag: string, own: boolean) => {
     const base = tag.split("-")[0].toLowerCase();
     if (seen.has(base)) return;
     seen.add(base);
-    list.push({ tag, name: names.of(base) ?? tag, own });
+    list.push({ tag, name: languageName(tag), own });
   };
   for (const tag of navigator.languages?.length ? navigator.languages : [navigator.language || "en-US"]) add(tag, true);
   for (const tag of MORE_LANGUAGES) add(tag, false);
@@ -280,9 +280,9 @@ const DEFAULT_FOR: Record<Script, string> = {
 
 /** A region for a bare language ("ru" → "ru-RU"): recognizers are surer with one. */
 const REGION: Record<string, string> = {
-  en: "en-US", es: "es-ES", pt: "pt-BR", fr: "fr-FR", de: "de-DE", it: "it-IT", ru: "ru-RU", uk: "uk-UA", pl: "pl-PL", tr: "tr-TR", nl: "nl-NL", ar: "ar-SA",
-  hi: "hi-IN", zh: "zh-CN", ja: "ja-JP", ko: "ko-KR", he: "he-IL", el: "el-GR", th: "th-TH", sv: "sv-SE", cs: "cs-CZ", da: "da-DK", fi: "fi-FI", nb: "nb-NO",
-  ro: "ro-RO", hu: "hu-HU", bg: "bg-BG", sr: "sr-RS", id: "id-ID", vi: "vi-VN",
+  en: "en-US", es: "es-ES", pt: "pt-BR", fr: "fr-FR", de: "de-DE", it: "it-IT", ru: "ru-RU", uk: "uk-UA", be: "be-BY", pl: "pl-PL", tr: "tr-TR", nl: "nl-NL",
+  ar: "ar-SA", hi: "hi-IN", zh: "zh-CN", ja: "ja-JP", ko: "ko-KR", he: "he-IL", el: "el-GR", th: "th-TH", sv: "sv-SE", cs: "cs-CZ", da: "da-DK", fi: "fi-FI",
+  nb: "nb-NO", ro: "ro-RO", hu: "hu-HU", bg: "bg-BG", sr: "sr-RS", id: "id-ID", vi: "vi-VN",
 };
 const withRegion = (tag: string) => (tag.includes("-") ? tag : (REGION[tag.toLowerCase()] ?? tag));
 const base = (tag: string) => tag.split("-")[0].toLowerCase();
@@ -342,11 +342,28 @@ export function saveLanguageChoice(tag: string | null) {
 /** The language to listen in: the one picked in Settings, else the guess. */
 export const spokenLanguage = (sample: string[]) => readLanguageChoice() ?? guessLanguage(sample);
 
-/** "Russian", "English": a language's name for Settings. */
+/**
+ * Languages' names in Belarusian, for the ones a person is likely to speak: browsers that carry no Belarusian names
+ * (Chrome) would give them in English.
+ */
+const BELARUSIAN_NAMES: Record<string, string> = {
+  be: "беларуская", ru: "руская", uk: "украінская", pl: "польская", en: "англійская", de: "нямецкая", fr: "французская",
+  es: "іспанская", it: "італьянская", pt: "партугальская", tr: "турэцкая", nl: "нідэрландская", ar: "арабская", hi: "хіндзі",
+  zh: "кітайская", ja: "японская", ko: "карэйская", lt: "літоўская", lv: "латышская", et: "эстонская", cs: "чэшская",
+  sk: "славацкая", he: "іўрыт", el: "грэчаская", sv: "шведская", da: "дацкая", fi: "фінская", nb: "нарвежская", ro: "румынская",
+  hu: "венгерская", bg: "балгарская", sr: "сербская", id: "інданезійская", vi: "в’етнамская", kk: "казахская", ka: "грузінская",
+  hy: "армянская", az: "азербайджанская", th: "тайская", fa: "фарсі", mk: "македонская", uz: "узбекская",
+};
+
+/** "Russian", "Русский", "Руская": a language's name for Settings, in the language the app is in. */
 export function languageName(tag: string): string {
-  try {
-    return new Intl.DisplayNames(["en"], { type: "language" }).of(base(tag)) ?? tag;
-  } catch {
-    return tag;
-  }
+  const lang = getLang();
+  const code = base(tag);
+  let name = lang === "be" ? BELARUSIAN_NAMES[code] : undefined;
+  if (!name)
+    try {
+      name = new Intl.DisplayNames([lang === "be" ? "en" : lang], { type: "language" }).of(code);
+    } catch {}
+  // Russian, Polish and Belarusian write languages' names small ("русский"); in a list of them each starts a line.
+  return name ? name.charAt(0).toLocaleUpperCase() + name.slice(1) : tag;
 }

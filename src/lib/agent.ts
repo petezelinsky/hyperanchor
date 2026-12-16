@@ -77,7 +77,7 @@ export function nearToday(day: string, now = new Date()) {
 }
 
 /** The language the app is in: what the agent writes in when a task's own language is unclear. */
-export const langOf = (v: unknown): Lang => (v === "ru" ? "ru" : v === "pl" ? "pl" : "en");
+export const langOf = (v: unknown): Lang => (v === "ru" || v === "pl" || v === "be" ? v : "en");
 
 /** One line of the person's words; "" when there are none, null when there are too many. */
 export function oneLine(v: unknown, max: number) {

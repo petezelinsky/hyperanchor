@@ -1,4 +1,4 @@
-// Checks the Russian and Polish word lists (src/lib/locales/*.ts) against the sentences the code uses:
+// Checks the Russian, Polish and Belarusian word lists (src/lib/locales/*.ts) against the sentences the code uses:
 //   node scripts/i18n-check.mjs            every sentence has a translation, with the same {placeholders}
 //   node scripts/i18n-check.mjs --keys     also prints the sentences (as JSON), for writing a new list
 // A sentence is the first text of tr("…"), trn(n, "…", "…"), rich("…", …) or m("…") / mark("…") in src/.
@@ -63,7 +63,7 @@ for (const file of await walk(SRC)) {
 // The lists, run as plain modules.
 const dir = await mkdtemp(join(tmpdir(), "hyperanchor-i18n-"));
 const lists = {};
-for (const lang of ["ru", "pl"]) {
+for (const lang of ["ru", "pl", "be"]) {
   const src = await readFile(new URL(`src/lib/locales/${lang}.ts`, root), "utf8");
   const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   await writeFile(join(dir, `${lang}.mjs`), js);
@@ -93,4 +93,4 @@ if (problems.length) {
   console.error(`\n${problems.length} problem${problems.length === 1 ? "" : "s"}; ${used.size} sentences in the code.`);
   process.exit(1);
 }
-console.log(`${used.size} sentences, each in Russian and Polish.`);
+console.log(`${used.size} sentences, each in Russian, Polish and Belarusian.`);

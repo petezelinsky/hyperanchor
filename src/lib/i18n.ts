@@ -1,18 +1,19 @@
 import { createElement, Fragment, type ReactNode } from "react";
 import { setDateLocale } from "./dates";
+import { be } from "./locales/be";
 import { pl } from "./locales/pl";
 import { ru } from "./locales/ru";
 
 /**
- * The interface in three languages. The words in the code are the English ones, and they are the key as well: `tr("Add
- * task")` gives "Add task" in English and looks the same sentence up in the Russian or the Polish list (locales/ru.ts,
- * locales/pl.ts) otherwise; a sentence a list doesn't have stays English. So nothing has to be named twice, and the
- * code still reads as what it says. `node scripts/i18n-check.mjs` checks that every sentence in the code is in both
- * lists, with the same {placeholders}.
+ * The interface in four languages. The words in the code are the English ones, and they are the key as well: `tr("Add
+ * task")` gives "Add task" in English and looks the same sentence up in the Russian, the Polish or the Belarusian list
+ * (locales/ru.ts, locales/pl.ts, locales/be.ts) otherwise; a sentence a list doesn't have stays English. So nothing has
+ * to be named twice, and the code still reads as what it says. `node scripts/i18n-check.mjs` checks that every sentence
+ * in the code is in every list, with the same {placeholders}.
  *
  * - `tr("Good morning, {name}", { name })`: a sentence, with values put in.
- * - `trn(n, "{n} task", "{n} tasks")`: a count. English has two forms; Russian and Polish have three (1 задача,
- *   2 задачи, 5 задач), kept as a list of three under the singular sentence.
+ * - `trn(n, "{n} task", "{n} tasks")`: a count. English has two forms; Russian, Polish and Belarusian have three
+ *   (1 задача, 2 задачи, 5 задач), kept as a list of three under the singular sentence.
  * - `rich("Done {n} of {total}", { n: <b>3</b>, total })`: the same with pieces of the page put in.
  * - `m("Rising")`: only marks a sentence for the lists, where it is kept as data and translated when shown.
  * - `tr("Open|action")`: a note after a bar tells two meanings of one English word apart; it is never shown.
@@ -21,28 +22,36 @@ import { ru } from "./locales/ru";
  * itself is drawn in the browser only, so the choice is known before anything is on screen; the pages the server
  * draws (sign-in, the legal pages) stay in English.
  */
-export type Lang = "en" | "ru" | "pl";
+export type Lang = "en" | "ru" | "pl" | "be";
+/** Each language by its own name, as Settings offers them. */
 export const LANGS: { code: Lang; name: string }[] = [
   { code: "en", name: "English" },
   { code: "ru", name: "Русский" },
   { code: "pl", name: "Polski" },
+  { code: "be", name: "Беларуская" },
 ];
-export const isLang = (v: unknown): v is Lang => v === "en" || v === "ru" || v === "pl";
+export const isLang = (v: unknown): v is Lang => v === "en" || v === "ru" || v === "pl" || v === "be";
 
 /** A sentence in another language; for a count, its three forms: one, a few, many (1 задача, 2 задачи, 5 задач). */
 export type Entry = string | readonly [one: string, few: string, many: string];
 export type Dict = Readonly<Record<string, Entry>>;
 export type Vars = Record<string, string | number>;
 
-const DICTS: Record<Lang, Dict | null> = { en: null, ru, pl };
-const TAGS: Record<Lang, string> = { en: "en-US", ru: "ru-RU", pl: "pl-PL" };
+const DICTS: Record<Lang, Dict | null> = { en: null, ru, pl, be };
+/** How each language counts (1 задача, 2 задачы, 5 задач). */
+const TAGS: Record<Lang, string> = { en: "en-US", ru: "ru-RU", pl: "pl-PL", be: "be-BY" };
+/**
+ * How each writes a number. Chrome carries Belarusian plurals but not its number formats (it would write 12,345.5), and
+ * Belarusian writes numbers just as Russian does: 12 345,5.
+ */
+const NUMBER_TAGS: Record<Lang, string> = { ...TAGS, be: "ru-RU" };
 const STORE_KEY = "hyperanchor:lang";
 
 const numbers = new Map<Lang, Intl.NumberFormat>();
 const rules = new Map<Lang, Intl.PluralRules>();
 const format = (lang: Lang, n: number) => {
   let f = numbers.get(lang);
-  if (!f) numbers.set(lang, (f = new Intl.NumberFormat(TAGS[lang])));
+  if (!f) numbers.set(lang, (f = new Intl.NumberFormat(NUMBER_TAGS[lang])));
   return f.format(n);
 };
 const fill = (s: string, vars?: Vars) => (vars ? s.replace(/\{(\w+)\}/g, (whole, k: string) => (k in vars ? String(vars[k]) : whole)) : s);
@@ -61,7 +70,13 @@ function counted(lang: Lang, n: number, one: string, other: string) {
   if (!e) return bare(n === 1 ? one : other);
   if (typeof e === "string") return e;
   let r = rules.get(lang);
-  if (!r) rules.set(lang, (r = new Intl.PluralRules(TAGS[lang])));
+  if (!r) {
+    r = new Intl.PluralRules(TAGS[lang]);
+    // A browser without a language's plurals would count in English (one, other); Belarusian counts whole numbers as
+    // Russian does (1, 2–4, 5 and more), which every browser has.
+    if (lang === "be" && !r.resolvedOptions().locale.startsWith("be")) r = new Intl.PluralRules("ru-RU");
+    rules.set(lang, r);
+  }
   const form = r.select(n);
   // A fraction ("3.5 задачи") takes the form for a few.
   return form === "one" ? e[0] : form === "many" ? e[2] : e[1];
