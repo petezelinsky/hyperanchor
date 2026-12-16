@@ -485,4 +485,80 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(sizes.waitForNonExistence(timeout: 3))
         XCTAssertFalse(app.staticTexts["Allow AI features?"].exists)
     }
+
+    // MARK: Goals
+
+    /// A card of a goal in progress, or a tile of one reached, by its title.
+    private func goal(_ kind: String, _ title: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", kind, title)).firstMatch
+    }
+
+    /// Opens a card or a tile (iPhone: the row swipes along to a card further on; the page up to a tile below).
+    private func openGoal(_ element: XCUIElement) {
+        waitFor(element)
+        // Wholly on screen (a card of the row further on, a tile under the page's foot, are not).
+        let screen = app.windows.firstMatch.frame
+        for _ in 0..<4 where !screen.contains(element.frame) {
+            let row = app.scrollViews["goals.row"].firstMatch
+            if element.identifier == "goals.tile" { app.swipeUp() } else if element.frame.minX < 0 { row.swipeRight() } else { row.swipeLeft() }
+            sleep(1)
+        }
+        element.tap()
+        waitFor(button("goal.close"))
+    }
+
+    /// The bar's More, then Mark as reached or Mark as not reached.
+    private func mark(_ action: String) {
+        button("goal.more").tap()
+        button(action).tap()
+    }
+
+    /// The goals in progress on the grid (or the row), the ones reached on the shelf under it; New goal in the bar; a
+    /// goal reached goes from its card to a tile, a tile opens its goal, and Mark as not reached brings the card back;
+    /// past a row of them, Show all and Show less.
+    func testGoalsInProgressAndReachedOnTheShelf() {
+        app.launchArguments += ["-tab", "goals"]
+        app.launch()
+        waitFor(goal("goals.card", "Half-marathon in April"))
+        XCTAssertEqual(app.buttons.matching(identifier: "goals.card").count, 3)
+        XCTAssertTrue(goal("goals.tile", "Read 12 books this year").exists, "the goal reached is on the shelf")
+        XCTAssertFalse(button("goals.new").exists, "no empty card while goals are in progress")
+
+        // New goal, from the bar.
+        button("goals.newGoal").tap()
+        waitFor(app.navigationBars["New goal"])
+        app.typeText("Learn to swim a kilometre")
+        button("goal.save").tap()
+        waitFor(goal("goals.card", "Learn to swim a kilometre"))
+        XCTAssertEqual(app.buttons.matching(identifier: "goals.card").count, 4)
+
+        // Reached: from the grid to the shelf.
+        openGoal(goal("goals.card", "Portfolio site"))
+        mark("Mark as reached")
+        waitFor(goal("goals.tile", "Portfolio site"), 6)
+        XCTAssertFalse(goal("goals.card", "Portfolio site").exists)
+
+        // A tile opens its goal; not reached brings its card back.
+        openGoal(goal("goals.tile", "Portfolio site"))
+        mark("Mark as not reached")
+        waitFor(goal("goals.card", "Portfolio site"), 6)
+        XCTAssertFalse(goal("goals.tile", "Portfolio site").exists)
+
+        // Four reached: more than a row of the shelf (three on iPhone; a row of the grid's columns on iPad).
+        for title in ["Portfolio site", "Speak Polish at the market", "Learn to swim a kilometre"] {
+            openGoal(goal("goals.card", title))
+            mark("Mark as reached")
+            waitFor(goal("goals.tile", title), 6)
+        }
+        let shown = app.buttons.matching(identifier: "goals.tile").count
+        XCTAssertLessThan(shown, 4)
+        // Once the last tile has landed.
+        sleep(1)
+        button("goals.showAll").tap()
+        XCTAssertTrue(goal("goals.tile", "Read 12 books this year").waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons.matching(identifier: "goals.tile").count, 4)
+        XCTAssertTrue(button("Show less").exists)
+        button("goals.showAll").tap()
+        XCTAssertTrue(goal("goals.tile", "Read 12 books this year").waitForNonExistence(timeout: 3))
+    }
 }

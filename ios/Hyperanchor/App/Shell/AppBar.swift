@@ -329,7 +329,7 @@ struct BarSwitch: View {
     }
 }
 
-/// What the planner offers on the right: how much of the day on screen is done (Day), beside Focus.
+/// What the planner offers on the right: how much of the day on screen is done (Day), beside Focus; on Goals, New goal.
 struct BarActions: View {
     let wide: Bool
     /// The day's count (a narrower iPad bar has it before the switch instead).
@@ -342,6 +342,44 @@ struct BarActions: View {
         if router.tab.isPlanner {
             if count { BarCount() }
             if focus { FocusButton(wide: wide) }
+        } else if router.tab == .goals {
+            NewGoalButton(wide: wide)
+        }
+    }
+}
+
+/// Goals: New goal (as N does), a plain outlined button like Focus; just the + where the bar is narrow. There once the
+/// goals are read.
+struct NewGoalButton: View {
+    let wide: Bool
+    @Environment(Router.self) private var router
+    @Environment(GoalStore.self) private var goals
+
+    var body: some View {
+        if goals.ready {
+            let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+            Button {
+                router.newGoalRequest = UUID()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: Icon.plus)
+                        .font(.system(size: 14, weight: .medium))
+                    if wide {
+                        Text("New goal").font(.token(Tokens.Typography.footnote, weight: .medium))
+                    }
+                }
+                .foregroundStyle(.ink)
+                .padding(.leading, wide ? 10 : 0)
+                .padding(.trailing, wide ? 12 : 0)
+                .frame(width: wide ? nil : 32, height: 32)
+                .background(.surface, in: shape)
+                .overlay(shape.strokeBorder(.line2, lineWidth: 1))
+                .tapArea()
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel("New goal")
+            .accessibilityShowsLargeContentViewer { Label("New goal", systemImage: Icon.plus) }
+            .accessibilityIdentifier("goals.newGoal")
         }
     }
 }
