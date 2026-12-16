@@ -142,6 +142,7 @@ struct OutlinedIconButton: View {
 struct StepperArrows: View {
     let prevLabel: String
     let nextLabel: String
+    var prevDisabled = false
     var nextDisabled = false
     let onPrev: () -> Void
     let onNext: () -> Void
@@ -151,7 +152,7 @@ struct StepperArrows: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            arrow(Icon.previous, prevLabel, disabled: false, action: onPrev)
+            arrow(Icon.previous, prevLabel, disabled: prevDisabled, action: onPrev)
             Rectangle().fill(.line2).frame(width: 1, height: cell.height)
             arrow(Icon.next, nextLabel, disabled: nextDisabled, action: onNext)
         }

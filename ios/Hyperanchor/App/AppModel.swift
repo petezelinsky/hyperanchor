@@ -78,6 +78,8 @@ final class AppModel {
     private(set) var goals: GoalStore?
     /// The signed-in account's agent (the Agent page, and the morning it starts by itself); nil while signed out.
     private(set) var agent: AgentModel?
+    /// What Claude sees coming on the way to the account's goals (the Roadmap marks it); nil while signed out.
+    private(set) var obstacles: ObstacleStore?
 
     @ObservationIgnored private var account: String?
     /// Where this device's settings and answers are kept (fresh ones for UI tests).
@@ -163,6 +165,7 @@ final class AppModel {
             agent.onUnauthorized = { [weak self] in self?.sessionEnded() }
             return agent
         }
+        obstacles = session.accountID.map { _ in ObstacleStore(backend: session.backend) }
         router.reset(today: clock.today)
     }
 

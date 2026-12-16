@@ -403,11 +403,12 @@ final class TaskStore {
         Dates.relative(day, today: today)?.lowercased() ?? Dates.medium(day)
     }
 
-    /// Ticks a task, or opens it again.
-    func toggle(_ id: String) {
-        guard let task = tasks[id] else { return }
+    /// Ticks a task, or opens it again; the step that takes it back.
+    @discardableResult
+    func toggle(_ id: String) -> UndoStep? {
+        guard let task = tasks[id] else { return nil }
         setDone(id, !task.done)
-        remember("“\(task.title)” is \(task.done ? "done" : "open") again") { [weak self] in
+        return remember("“\(task.title)” is \(task.done ? "done" : "open") again") { [weak self] in
             guard let self, let t = self.tasks[id], t.done != task.done else { return false }
             self.setDone(id, task.done)
             return true
@@ -776,6 +777,38 @@ extension TaskStore {
             return true
         }
         return Notice(message: day == today ? "Added to today" : "Added for \(Self.dayLabel(day, today: today))", undo: undo)
+    }
+
+    /// A step put into Tasks from the Roadmap: the way round an obstacle, or one of Claude's for where a goal's plan
+    /// runs out (`MapStep` on the web). Its minutes, when Claude gave them, are its size as Claude's guess.
+    struct MapStep: Sendable {
+        var goalId: String
+        var title: String
+        var date: DayKey
+        var minutes: Int?
+    }
+
+    /// Steps from the Roadmap become tasks (`addFromMap` on the web): each on its day (today, if that day has passed),
+    /// at the top of it, tied to its goal; a day's steps stack in the order given. One Undo takes them all back.
+    func addSteps(_ steps: [MapStep], today: DayKey) -> Notice? {
+        var last: [DayKey: String] = [:]
+        let added = steps.map { s -> TaskItem in
+            let date = max(s.date, today)
+            let task = createAtTop(title: s.title, date: date, after: last[date], goalId: s.goalId, size: s.minutes.map(TaskSize.init(minutes:)),
+                                   sizeBy: s.minutes == nil ? .me : .ai)
+            last[date] = task.id
+            return task
+        }
+        guard let first = added.first else { return nil }
+        let n = added.count
+        let undo = remember(n == 1 ? "Task removed" : "\(n) tasks removed") { [weak self] in
+            guard let self else { return false }
+            let left = added.filter { self.tasks[$0.id] != nil }
+            for t in left { _ = self.remove(t.id) }
+            return !left.isEmpty
+        }
+        let said = n > 1 ? "Added \(n) tasks" : first.date == today ? "Added to today" : "Added for \(Self.dayLabel(first.date, today: today))"
+        return Notice(message: said, undo: undo)
     }
 
     /// Takes back a task made from a suggested step (the server offers the step again).

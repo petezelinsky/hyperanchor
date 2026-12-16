@@ -97,6 +97,16 @@ protocol Backend: Sendable {
     func planSteps(today: DayKey, weekStart: Int) async throws -> StepPlan
     /// `PATCH /api/goals/steps/:id`: a suggested step waved away, or brought back.
     func setStepState(id: String, state: GoalStep.State) async throws
+    /// `GET /api/goals/obstacles`: what Claude saw coming on the way to the open goals (reads only; nothing is asked).
+    func fetchObstacles() async throws -> [Obstacle]
+    /// `POST /api/goals/obstacles`: Claude looks again at the goals that are new or changed, one a call; `more` says
+    /// others still wait. Throws `AIFailure`.
+    func lookForObstacles(today: DayKey) async throws -> (obstacles: [Obstacle], more: Bool)
+    /// `PATCH /api/goals/obstacles/:id`: an obstacle taken off the Roadmap ("Not an obstacle"), or put back.
+    func setObstacleRemoved(id: String, removed: Bool) async throws
+    /// `POST /api/goals/:id/plan`: a few steps for the stretch of a goal with nothing planned, `from` its first day `to`
+    /// its last (the Roadmap's "Plan next steps"). Nothing is kept. Throws `AIFailure`.
+    func planStretch(goalId: String, today: DayKey, from: DayKey, to: DayKey) async throws -> [PlanIdea]
     /// `GET /api/connections`: the apps connected through the connector (Claude, for one).
     func connections() async throws -> [ConnectedApp]
     /// `DELETE /api/connections/:id`: disconnects one; what it was given stops working at once.
@@ -400,6 +410,37 @@ final class HTTPBackend: Backend {
         }
     }
 
+    func fetchObstacles() async throws -> [Obstacle] {
+        struct Answer: Decodable { let obstacles: [Obstacle] }
+        return try JSONDecoder().decode(Answer.self, from: try await send(request("api/goals/obstacles", method: "GET"))).obstacles
+    }
+
+    func lookForObstacles(today: DayKey) async throws -> (obstacles: [Obstacle], more: Bool) {
+        // Nothing goes to the AI before the person allows it (AIConsent).
+        try AIGate.check()
+        struct Body: Encodable { let today: DayKey }
+        struct Answer: Decodable { let obstacles: [Obstacle]; let more: Bool? }
+        var r = try request("api/goals/obstacles", method: "POST", body: Body(today: today))
+        r.timeoutInterval = 60
+        let a = try JSONDecoder().decode(Answer.self, from: try await sendAI(r))
+        return (a.obstacles, a.more ?? false)
+    }
+
+    func setObstacleRemoved(id: String, removed: Bool) async throws {
+        struct Body: Encodable { let removed: Bool }
+        _ = try await send(request("api/goals/obstacles/\(id)", method: "PATCH", body: Body(removed: removed)))
+    }
+
+    func planStretch(goalId: String, today: DayKey, from: DayKey, to: DayKey) async throws -> [PlanIdea] {
+        // Nothing goes to the AI before the person allows it (AIConsent).
+        try AIGate.check()
+        struct Body: Encodable { let today: DayKey; let from: DayKey; let to: DayKey }
+        struct Answer: Decodable { let steps: [PlanIdea]? }
+        var r = try request("api/goals/\(goalId)/plan", method: "POST", body: Body(today: today, from: from, to: to))
+        r.timeoutInterval = 60
+        return try JSONDecoder().decode(Answer.self, from: try await sendAI(r)).steps ?? []
+    }
+
     /// An AI call: the server's error codes become `AIFailure` (offline too); the session ending stays `unauthorized`.
     private func sendAI(_ request: URLRequest) async throws -> Data {
         do {
@@ -473,6 +514,10 @@ extension Backend {
     func deleteGoal(id: String) async throws {}
     func planSteps(today: DayKey, weekStart: Int) async throws -> StepPlan { throw AIFailure.notConfigured }
     func setStepState(id: String, state: GoalStep.State) async throws {}
+    func fetchObstacles() async throws -> [Obstacle] { [] }
+    func lookForObstacles(today: DayKey) async throws -> (obstacles: [Obstacle], more: Bool) { throw AIFailure.notConfigured }
+    func setObstacleRemoved(id: String, removed: Bool) async throws {}
+    func planStretch(goalId: String, today: DayKey, from: DayKey, to: DayKey) async throws -> [PlanIdea] { throw AIFailure.notConfigured }
     func fetchOpenTasks(before: DayKey) async throws -> [TaskItem] { [] }
     func searchTasks(_ query: String, today: DayKey) async throws -> [TaskItem] { [] }
     func exportCSV() async throws -> Data { Data() }

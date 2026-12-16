@@ -26,47 +26,59 @@ final class RoadmapTour: XCTestCase {
         launch()
         snap("01 Year")
 
-        // A goal, tapped where its ring is: its panel opens (a sheet on iPhone, the map's side on iPad).
+        // A goal, tapped where its name is: its panel opens (a sheet on iPhone, the map's side on iPad).
         let goal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Half-marathon")).firstMatch
         if goal.waitForExistence(timeout: 3) {
             goal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            snap("02 Goal picked")
-            if !pad, app.staticTexts["Goal"].waitForExistence(timeout: 2) {
-                // pulled up: the whole of it
-                let head = app.staticTexts["Goal"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                head.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)), withVelocity: .slow,
-                           thenHoldForDuration: 0.3)
-                snap("03 Goal panel, pulled up")
+            snap("02 Goal open")
+            let panel = app.descendants(matching: .any)["roadmap.panel"].firstMatch
+            if panel.waitForExistence(timeout: 2) {
+                if !pad {
+                    // pulled up: the whole of it
+                    panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05))
+                        .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)),
+                               withVelocity: .slow, thenHoldForDuration: 0.3)
+                    snap("03 Goal panel, pulled up")
+                }
+                let obstacle = app.buttons["Not an obstacle"].firstMatch
+                if obstacle.waitForExistence(timeout: 2) {
+                    for _ in 0..<4 where !obstacle.isHittable { panel.swipeUp(velocity: .slow) }
+                    snap("04 Obstacles in the panel")
+                }
             }
         }
 
-        // The week, from the bar's switch; then today, tapped on the road just under where you stand.
+        // The next step, tapped: its goal opens at it.
         launch()
-        app.buttons["Week"].firstMatch.tap()
-        snap("04 Week")
-        if map.waitForExistence(timeout: 3) {
-            let width = map.frame.width
-            let x = (width * 0.485).rounded() / width
-            map.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.66)).withOffset(CGVector(dx: 0, dy: 30)).tap()
-            snap("05 Today picked")
+        let next = app.buttons["roadmap.next"].firstMatch
+        if next.waitForExistence(timeout: 3) {
+            next.tap()
+            snap("05 The next step's goal")
         }
 
-        // The month; then two steps earlier with the bar's arrow, and the way back to today in the bar.
+        // The week, from the zoom; then the month, and two steps earlier with the bar's arrow.
+        launch()
+        app.buttons["Week"].firstMatch.tap()
+        snap("06 Week")
+        app.buttons["Month"].firstMatch.tap()
+        snap("07 Month")
+        app.buttons["Earlier"].firstMatch.tap()
+        app.buttons["Earlier"].firstMatch.tap()
+        snap("08 Month, two steps earlier")
+
+        // A week behind you, tapped below today's line: what got done that week.
         launch()
         app.buttons["Month"].firstMatch.tap()
-        sleep(1)
-        snap("06 Month")
-        app.buttons["Earlier"].firstMatch.tap()
-        app.buttons["Earlier"].firstMatch.tap()
-        sleep(1)
-        snap("07 Month, two steps earlier")
+        if map.waitForExistence(timeout: 3) {
+            map.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: pad ? 0.8 : 0.68)).tap()
+            snap("09 A week behind you")
+        }
 
-        // Pinched closer from the year: the switch follows the zoom.
+        // Pinched closer from the year: the zoom lets go of its scale.
         launch()
         if map.waitForExistence(timeout: 3) {
-            map.pinch(withScale: 6, velocity: 3)
-            sleep(1)
-            snap("08 Pinched closer")
+            map.pinch(withScale: 4, velocity: 3)
+            snap("10 Pinched closer")
         }
     }
 
@@ -74,7 +86,7 @@ final class RoadmapTour: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-uitest", "-today", "2026-12-07", "-tab", "roadmap", "-appearance", appearance] + arguments
         app.launch()
-        sleep(3) // the road grows up from you
+        sleep(2)
     }
 
     private func snap(_ name: String) {

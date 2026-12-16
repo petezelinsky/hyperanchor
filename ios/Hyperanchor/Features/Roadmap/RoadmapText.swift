@@ -11,9 +11,6 @@ final class RoadmapText {
 
     struct Line {
         let width: Double
-        /// From the middle of the line down to its baseline (the canvas's `textBaseline = "middle"`: half of the
-        /// font's ascent less its descent).
-        let drop: Double
         /// The letters' outlines, the line starting at x = 0 on a baseline at y = 0; nil when a letter has none (an
         /// emoji): then the line is set as text.
         let path: Path?
@@ -52,7 +49,6 @@ final class RoadmapText {
         ]
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
         let width = CTLineGetTypographicBounds(line, nil, nil, nil)
-        let drop = (CTFontGetAscent(ct) - CTFontGetDescent(ct)) / 2
 
         let outline = CGMutablePath()
         var whole = true
@@ -77,46 +73,25 @@ final class RoadmapText {
                 }
             }
         }
-        return Line(width: width, drop: drop, path: whole ? Path(outline) : nil, line: line)
+        return Line(width: width, path: whole ? Path(outline) : nil, line: line)
     }
 }
 
-/// The map's colors (the web's `PAL_TOKENS`): the app's ground and inks, and the map's own grays, read for one
-/// appearance once rather than for every shape of every frame.
+/// The map's colors (the web's `Palette`): the app's ground and inks, and the map's own grays, read for one appearance
+/// once rather than for every shape of every frame.
 struct RoadmapInks {
-    private let land, ink, ink2, ink3, past, pastHov, pastOn, dim, dimHov, tick, halo, sel: Color
+    private let colors: [RoadmapScene.Ink: Color]
 
     init(dark: Bool) {
         let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
         func read(_ token: ThemeColor) -> Color { Color(uiColor: token.uiColor.resolvedColor(with: traits)) }
-        land = read(Tokens.surface)
-        ink = read(Tokens.ink)
-        ink2 = read(Tokens.ink2)
-        ink3 = read(Tokens.ink3)
-        past = read(Tokens.mapPast)
-        pastHov = read(Tokens.mapPastHover)
-        pastOn = read(Tokens.mapPastOn)
-        dim = read(Tokens.mapDim)
-        dimHov = read(Tokens.mapDimHover)
-        tick = read(Tokens.mapTick)
-        halo = read(Tokens.mapHalo)
-        sel = read(Tokens.mapSelect)
+        colors = [
+            .bg: read(Tokens.surface), .ink: read(Tokens.ink), .ink2: read(Tokens.ink2), .ink3: read(Tokens.ink3),
+            .faint: read(Tokens.mapFaint), .rail: read(Tokens.mapRail), .railDots: read(Tokens.mapRailDots),
+            .past: read(Tokens.mapPast), .dot: read(Tokens.mapDot), .ring: read(Tokens.mapRing), .tick: read(Tokens.mapTick),
+            .band: read(Tokens.mapBand), .bandOn: read(Tokens.mapBandOn),
+        ]
     }
 
-    func callAsFunction(_ which: RoadmapScene.Ink) -> Color {
-        switch which {
-        case .land: land
-        case .ink: ink
-        case .ink2: ink2
-        case .ink3: ink3
-        case .past: past
-        case .pastHov: pastHov
-        case .pastOn: pastOn
-        case .dim: dim
-        case .dimHov: dimHov
-        case .tick: tick
-        case .halo: halo
-        case .sel: sel
-        }
-    }
+    func callAsFunction(_ which: RoadmapScene.Ink) -> Color { colors[which] ?? .clear }
 }

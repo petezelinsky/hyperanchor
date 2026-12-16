@@ -1,7 +1,7 @@
 // Runs the web's date, sorting, parts and analytics code (src/lib/*.ts) on a fixed set of tasks and writes the
 // results to ios/HyperanchorTests/Fixtures/web-fixtures.json; the Analytics page's numbers
 // (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json; and the Roadmap
-// (src/components/roadmap/world.ts, words.ts, draw.ts, engine.ts) on the tasks and goals in ios-fixtures-roadmap.mjs to
+// (src/components/roadmap/world.ts, geometry.ts, words.ts, panelWords.ts, draw.ts) on the data in ios-fixtures-roadmap.mjs to
 // web-roadmap.json; and the Goals page's grid (src/components/goals/grid.ts) and the order of goals reached to
 // web-goals.json. The iOS unit tests check that the Swift ports produce exactly the same numbers, labels and
 // drawings. Re-run after changing src/lib/dates.ts, tasks.ts, parts.ts, stats.ts, sizes.ts or goals.ts, the page's numbers.ts,
@@ -388,5 +388,5 @@ console.log(`Wrote ${OUT.pathname}: ${tasks.length} tasks, ${scenarios.length} s
   const fixture = roadmapFixture();
   const ROADMAP = new URL("ios/HyperanchorTests/Fixtures/web-roadmap.json", root);
   await writeFile(ROADMAP, pretty(fixture) + "\n");
-  console.log(`Wrote ${ROADMAP.pathname}: ${fixture.roads.length} roads, ${fixture.panels.length} panels, ${fixture.scenes.length} frames`);
+  console.log(`Wrote ${ROADMAP.pathname}: ${fixture.roads.length} roads, ${fixture.views.length} views, ${fixture.panels.length} panels, ${fixture.scenes.length} scenes`);
 }
