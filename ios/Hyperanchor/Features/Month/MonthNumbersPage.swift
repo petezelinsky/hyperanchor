@@ -162,6 +162,7 @@ private struct MonthNumbers: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .contentShape(Rectangle())
+        .drawerSwipeYields()
         .simultaneousGesture(
             DragGesture(minimumDistance: 30)
                 .onEnded { g in

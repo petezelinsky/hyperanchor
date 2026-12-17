@@ -176,12 +176,12 @@ struct PartsList: View {
                 NewPartRow(task: task, card: card, field: $field, work: work)
             }
             if offer != nil, task.parts == nil {
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
                     Button("Split") { work.split(task) }
-                        .buttonStyle(SmallButtonStyle(primary: true))
+                        .buttonStyle(PrimaryButtonStyle(fill: false, compact: true))
                         .accessibilityIdentifier("parts.split")
                     Button("Not now") { work.keepWhole(task) }
-                        .buttonStyle(SmallButtonStyle(primary: false))
+                        .buttonStyle(SecondaryButtonStyle(compact: true))
                         .accessibilityIdentifier("parts.notNow")
                 }
                 .padding(.leading, card ? 0 : -6)
@@ -425,23 +425,5 @@ private struct NewPartRow: View {
     private func close() {
         field.wrappedValue = nil
         router.writingPart = nil
-    }
-}
-
-/// The web's small buttons under an offer: Split in black (white in dark mode), Not now plain.
-private struct SmallButtonStyle: ButtonStyle {
-    let primary: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
-        configuration.label
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(primary ? Color.onPrimary : .ink2)
-            .padding(.horizontal, primary ? 13 : 10)
-            .frame(minHeight: 30)
-            .background { if primary { shape.fill(.primaryFill) } else if configuration.isPressed { shape.fill(.surface3) } }
-            .opacity(configuration.isPressed && primary ? 0.85 : 1)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
     }
 }

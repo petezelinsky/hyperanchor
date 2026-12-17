@@ -226,90 +226,27 @@ private struct PanelRow: View {
     }
 }
 
-/// The month to pick a day from, opened from the title (the web's MiniMonth): plain numbers, no dots. Today is the filled
-/// tile, the picked day is outlined; days with something still to do are dark, the rest quiet. iPhone (`large`): bigger
-/// days, in a sheet; iPad: a popover. Picking a day closes it.
+/// The month to pick a day from, opened from the title (the web's MiniMonth): `CalendarMonth`, with the days that still
+/// hold something to do dark and the rest quiet. iPhone (`large`): bigger days, in a sheet; iPad: a popover. Picking a
+/// day closes it.
 struct DayPicker: View {
     var large = false
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
     @Environment(TaskStore.self) private var store
-    @Environment(\.palette) private var palette
-    @State private var month: DayKey?
+    @State private var range: ClosedRange<DayKey>?
 
     var body: some View {
-        let shown = month ?? router.selected.startOfMonth
-        let grid = Dates.monthGrid(year: shown.year, month: shown.month)
-        let letters = Dates.weekdayNames(.letter)
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                (Text(Dates.months[shown.month - 1]).fontWeight(.semibold) + Text(" \(String(shown.year))").foregroundStyle(.ink3))
-                    .font(.token(large ? Tokens.Typography.body : Tokens.Typography.footnote))
-                    .foregroundStyle(.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                StepperArrows(prevLabel: "Previous month", nextLabel: "Next month",
-                              onPrev: { month = shown.addingMonths(-1) }, onNext: { month = shown.addingMonths(1) })
-            }
-            .padding(.leading, 10)
-            .frame(minHeight: 32)
-
-            HStack(spacing: 0) {
-                ForEach(letters.indices, id: \.self) { i in
-                    Text(letters[i])
-                        .font(.token(Tokens.Typography.caption2, weight: .medium))
-                        .tracking(0.22)
-                        .foregroundStyle(.ink3)
-                        .frame(maxWidth: .infinity, minHeight: 24)
-                }
-            }
-            .padding(.top, 6)
-            .accessibilityHidden(true)
-
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
-                ForEach(0..<(grid.rows * 7), id: \.self) { i in
-                    day(grid.start.adding(days: i), inMonth: grid.start.adding(days: i).month == shown.month)
-                }
-            }
+        CalendarMonth(picked: router.selected, today: clock.today, around: router.selected, large: large,
+                      busy: { day in store.tasks(on: day).contains { !$0.done } },
+                      onMonth: { first, last in range = first...last }) { day in
+            router.select(day)
+            router.showDayPicker = false
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .task(id: shown) { await store.load(grid.start...grid.end) }
+        .task(id: range) { if let range { await store.load(range) } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Pick a day")
         .accessibilityIdentifier("dayPicker")
-    }
-
-    private func day(_ day: DayKey, inMonth: Bool) -> some View {
-        let isToday = day == clock.today
-        let picked = day == router.selected
-        let busy = store.tasks(on: day).contains { !$0.done }
-        let tile: CGFloat = large ? 40 : 32
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
-        return Button {
-            router.select(day)
-            router.showDayPicker = false
-        } label: {
-            Text(verbatim: "\(day.day)")
-                .font(.token(large ? Tokens.Typography.callout : Tokens.Typography.footnote,
-                             weight: isToday || picked ? .semibold : busy && inMonth ? .medium : .regular))
-                .monospacedDigit()
-                .foregroundStyle(isToday ? palette.onAccent : picked ? Color.ink : !inMonth ? .ink4 : busy ? .ink : .ink3)
-                .frame(width: tile, height: tile)
-                .background {
-                    if isToday {
-                        shape.fill(palette.accentSolid)
-                    } else if picked {
-                        shape.fill(.surface).overlay(shape.strokeBorder(.ink, lineWidth: 1.5))
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: large ? 44 : 36)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel(isToday ? "Today, \(Dates.long(day))" : Dates.long(day))
-        .accessibilityValue(busy ? "Tasks left" : "")
-        .accessibilityAddTraits(picked ? .isSelected : [])
-        .accessibilityIdentifier("day.\(day.description)")
     }
 }
 

@@ -109,8 +109,7 @@ struct SettingsSwitchRow: View {
     var body: some View {
         SettingsRow(title: title, last: last, stacks: false) {
             Toggle(isOn: $isOn) { Text(title) }
-                .labelsHidden()
-                .appSwitch()
+                .appSwitch(label: false)
                 .accessibilityIdentifier(id)
         }
         .accessibilityElement(children: .contain)
@@ -118,10 +117,10 @@ struct SettingsSwitchRow: View {
 }
 
 extension View {
-    /// iOS's own switch, everywhere the app has one (Settings, a goal's "Plan with AI"): the system's green when on, as
-    /// in Settings on the iPhone — the one place the app keeps a system color, so the switch reads as the iPhone's own.
-    func appSwitch() -> some View {
-        toggleStyle(.switch).tint(Color(uiColor: .systemGreen))
+    /// The app's switch, everywhere it has one (Settings, a goal's "Plan with AI"): iOS's own shape and motion in the
+    /// app's ink (`InkSwitchStyle`).
+    func appSwitch(label: Bool = true) -> some View {
+        toggleStyle(InkSwitchStyle(showsLabel: label))
     }
 }
 

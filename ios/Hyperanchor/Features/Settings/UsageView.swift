@@ -26,18 +26,15 @@ struct UsageView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
+                    CloseToolbarButton {
                         router.showUsage = false
-                    } label: {
-                        Image(systemName: Icon.close)
                     }
                     .keyboardShortcut(.cancelAction)
-                    .accessibilityLabel("Close")
                     .accessibilityIdentifier("usage.close")
                 }
             }
         }
-        .presentationBackground(.elevated)
+        .sheetSurface(.elevated)
         .tint(.ink)
         .task { await load() }
     }

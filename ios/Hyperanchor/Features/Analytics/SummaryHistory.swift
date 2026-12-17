@@ -52,17 +52,14 @@ struct SummaryHistory: View {
                     .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
+                    CloseToolbarButton {
                         dismiss()
-                    } label: {
-                        Image(systemName: Icon.close)
                     }
                     .keyboardShortcut(.cancelAction)
-                    .accessibilityLabel("Close")
                 }
             }
         }
-        .presentationBackground(.elevated)
+        .sheetSurface(.elevated)
         .tint(.ink)
         .task { await load() }
         // The question goes away by itself after a few seconds.

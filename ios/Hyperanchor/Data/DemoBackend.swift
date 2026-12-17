@@ -16,16 +16,25 @@ actor DemoBackend: Backend {
     /// Simulates losing the connection (`-offline`).
     private var offline: Bool
 
-    init(today: DayKey, seed: Bool = true, latency: Duration = .milliseconds(120), offline: Bool = false) {
+    /// `rich`: the demo someone looks around in (`-demo`, not the UI tests): a whole year behind, more goals, and
+    /// summaries already written.
+    init(today: DayKey, seed: Bool = true, rich: Bool = false, latency: Duration = .milliseconds(120), offline: Bool = false) {
         self.latency = latency
         self.offline = offline
         if seed {
-            for t in Self.sample(today: today) + Self.history(today: today) { tasks[t.id] = t }
+            for t in Self.sample(today: today) + Self.history(today: today, from: rich ? -730 : -182) { tasks[t.id] = t }
             let (goals, steps, linked) = Self.sampleGoals(today: today)
             for g in goals { self.goals[g.id] = g }
             for s in steps { self.steps[s.id] = s }
             for t in linked { tasks[t.id] = t }
             for o in Self.sampleObstacles(today: today) { obstacles[o.id] = o }
+        }
+        if seed && rich {
+            let (goals, linked) = Self.moreGoals(today: today)
+            for g in goals { self.goals[g.id] = g }
+            for t in linked { tasks[t.id] = t }
+            summaries = Self.writtenSummaries(today: today, tasks: Array(tasks.values)).map { ($0, false) }
+            tokensUsed = 6240
         }
     }
 
@@ -531,9 +540,9 @@ actor DemoBackend: Backend {
         return out
     }
 
-    /// Five months before the sample's four weeks, every task done: the road behind you on the Roadmap, the rhythm in
+    /// Five months (a year in the rich demo) before the sample's four weeks, every task done: the road behind you on the Roadmap, the rhythm in
     /// Analytics. Deterministic, so every launch draws the same.
-    static func history(today: DayKey) -> [TaskItem] {
+    static func history(today: DayKey, from start: Int = -182) -> [TaskItem] {
         let pool: [String] = [
             "Plan the week", "Reply to Sam", "Gym", "Grocery run", "Write the project update", "Call the bank", "Review the pull request",
             "Water the plants", "Prepare slides for the sync", "Pay the rent", "Back up the laptop", "Read 20 pages", "Draft the newsletter",
@@ -545,7 +554,7 @@ actor DemoBackend: Backend {
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
             return Int((seed >> 33) % 1000)
         }
-        for offset in stride(from: -182, through: -28, by: 1) {
+        for offset in stride(from: start, through: -28, by: 1) {
             let day = today.adding(days: offset)
             // Quieter weekends, a lighter stretch in the summer and a busy one before it, a week off in between.
             let base = day.isWeekend ? 1 : 3
@@ -634,5 +643,87 @@ actor DemoBackend: Backend {
             Obstacle(id: "30000000-0000-4000-8000-000000000004", goalId: polish, day: today.adding(days: 16), title: "The holidays",
                      why: "Lessons stop over the holidays.", step: ""),
         ]
+    }
+
+    // MARK: The rich demo
+
+    /// Two more goals under way and one reached long ago, with their steps done over the past months.
+    static func moreGoals(today: DayKey) -> (goals: [Goal], tasks: [TaskItem]) {
+        func iso(_ day: DayKey) -> String { TaskItem.timestamp(day.date().addingTimeInterval(9 * 3600)) }
+        func monthEnd(_ ahead: Int) -> DayKey {
+            let first = DayKey(year: today.year, month: today.month, day: 1).addingMonths(ahead)
+            return DayKey(year: first.year, month: first.month, day: DayKey.daysIn(year: first.year, month: first.month))
+        }
+        let save = Goal(id: "10000000-0000-4000-8000-000000000005", title: "Save $5,000 for Japan",
+                        notes: "Two weeks in October: Tokyo, Kyoto and the Alps. $500 a month.",
+                        due: monthEnd(8), dueKind: .month, ai: true, plannedWeek: today.startOfWeek, createdAt: iso(today.adding(days: -120)))
+        let draw = Goal(id: "10000000-0000-4000-8000-000000000006", title: "Draw a portrait a week",
+                        notes: "Pencil first, then ink. Faces of friends from photos.",
+                        due: monthEnd(3), dueKind: .month, createdAt: iso(today.adding(days: -60)))
+        let tenK = Goal(id: "10000000-0000-4000-8000-000000000007", title: "Run 10 km without stopping", notes: "The first step to the half.",
+                        reachedAt: iso(today.adding(days: -60)), createdAt: iso(today.adding(days: -150)))
+        var tasks: [TaskItem] = []
+        var n = 500
+        func step(_ goal: Goal, _ offset: Int, _ title: String, _ size: TaskSize, done: Bool) {
+            n += 1
+            let day = today.adding(days: offset)
+            let stamp = TaskItem.timestamp(day.date().addingTimeInterval(Double(7 * 3600 + n * 60)))
+            tasks.append(TaskItem(id: String(format: "00000000-0000-4000-a000-%012d", n), date: day, title: title, notes: "", done: done,
+                                  goalId: goal.id, size: size, createdAt: stamp, updatedAt: stamp))
+        }
+        for (i, offset) in [-118, -88, -58, -28].enumerated() {
+            step(save, offset, "Move $500 to the trip account", .s, done: true)
+            step(save, offset + 3, ["Compare flights to Tokyo", "Cancel the unused subscriptions", "Sell the old camera", "Price the rail pass"][i], .m, done: true)
+        }
+        step(save, 2, "Move $500 to the trip account", .s, done: false)
+        step(save, 9, "Book the Kyoto ryokan", .m, done: false)
+        for (i, offset) in [-56, -49, -42, -35, -28, -21, -14, -7].enumerated() {
+            step(draw, offset, "Portrait \(i + 1): " + ["Dana", "Sam", "Mom", "Alex", "Lena", "Tom", "Grandpa", "Mia"][i], i % 3 == 0 ? .l : .m, done: i != 5)
+        }
+        step(draw, 1, "Portrait 9: Ola", .m, done: false)
+        for (i, offset) in [-140, -125, -112, -100, -90, -80, -70, -62].enumerated() {
+            step(tenK, offset, ["Run 3 km", "Run 4 km", "Run 5 km", "Run 6 km", "Run 7 km", "Run 8 km", "Run 9 km", "Run 10 km"][i], i < 3 ? .m : .l, done: true)
+        }
+        return ([save, draw, tenK], tasks)
+    }
+
+    /// The summaries a person would have written: last week, last month and the year so far.
+    static func writtenSummaries(today: DayKey, tasks: [TaskItem]) -> [SavedSummary] {
+        func done(_ from: DayKey, _ to: DayKey) -> Int { tasks.count { $0.done && $0.date >= from && $0.date <= to } }
+        func short(_ d: DayKey) -> String { String(Dates.months[d.month - 1].prefix(3)) + " \(d.day)" }
+        func at(_ d: DayKey) -> String { TaskItem.timestamp(d.date().addingTimeInterval(19 * 3600)) }
+        let weekStart = today.startOfWeek.adding(days: -7), weekEnd = weekStart.adding(days: 6)
+        let monthStart = today.startOfMonth.addingMonths(-1)
+        let monthEnd = today.startOfMonth.adding(days: -1)
+        let yearStart = DayKey(year: today.year, month: 1, day: 1)
+        let week = SavedSummary(
+            id: "40000000-0000-4000-8000-000000000001", period: "week", start: weekStart, end: weekEnd,
+            label: weekEnd.month == weekStart.month ? "\(short(weekStart)) – \(weekEnd.day)" : "\(short(weekStart)) – \(short(weekEnd))",
+            done: done(weekStart, weekEnd),
+            summary: AISummary(headline: "A steady week: most of what you planned got done, and the long run happened.",
+                               points: ["Tuesday carried the most, with four tasks done before noon.",
+                                        "“Write the about page” moved twice — it may be too big for one sitting.",
+                                        "Three of the half-marathon steps are done; the plan is on track for April."],
+                               next: "Split the about page into parts and put the first one on Monday morning."),
+            tokens: 2800, createdAt: at(weekEnd.adding(days: 1)))
+        let month = SavedSummary(
+            id: "40000000-0000-4000-8000-000000000002", period: "month", start: monthStart, end: monthEnd,
+            label: "\(Dates.months[monthStart.month - 1]) \(monthStart.year)", done: done(monthStart, monthEnd),
+            summary: AISummary(headline: "Your busiest month since summer, and almost nothing left open.",
+                               points: ["Weekdays did the work; weekends stayed light, as you planned.",
+                                        "The portfolio moved from a domain to a template and two case studies.",
+                                        "Savings for Japan are on schedule: four transfers out of ten."],
+                               next: "Keep Mondays for planning — the weeks that started with it finished best."),
+            tokens: 3100, createdAt: at(monthEnd.adding(days: 1)))
+        let year = SavedSummary(
+            id: "40000000-0000-4000-8000-000000000003", period: "year", start: yearStart, end: DayKey(year: today.year, month: 12, day: 31),
+            label: "\(today.year)", done: done(yearStart, today.adding(days: -14)),
+            summary: AISummary(headline: "A year of small, steady days: a goal reached every few months.",
+                               points: ["You ran your first 10 km in October and kept going.",
+                                        "Twelve books read — the reading goal is done.",
+                                        "July was quiet: a week off, then a strong August."],
+                               next: "Pick the one goal for January and give it the first hour of each Monday."),
+            tokens: 3600, createdAt: at(today.adding(days: -14)))
+        return [year, month, week]
     }
 }

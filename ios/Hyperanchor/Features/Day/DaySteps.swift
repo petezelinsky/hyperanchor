@@ -131,7 +131,8 @@ struct DayStepRow: View {
                 Text("Add")
             }
         }
-        .buttonStyle(StepAddStyle())
+        .buttonStyle(SecondaryButtonStyle(compact: true))
+        .fixedSize()
         .accessibilityLabel("Add “\(step.title)” to Tasks")
         .accessibilityIdentifier("step.add")
         Button(action: dismiss) {
@@ -147,27 +148,6 @@ struct DayStepRow: View {
         .padding(.trailing, -6)
         .accessibilityLabel("Not now")
         .accessibilityIdentifier("step.dismiss")
-    }
-}
-
-/// "Add" on a step: the web's small button (the page's color, a hairline ring, 28 points high), answering in 44.
-private struct StepAddStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
-        configuration.label
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(.ink)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.leading, 8)
-            .padding(.trailing, 10)
-            .frame(minHeight: 28)
-            .background(configuration.isPressed ? Color.surface3 : .surface, in: shape)
-            .overlay { shape.strokeBorder(.line2, lineWidth: 1) }
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
     }
 }
 

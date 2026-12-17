@@ -145,7 +145,7 @@ struct GoalSheet: View {
             .toolbar { tools }
         }
         .tint(.ink)
-        .presentationBackground(.surface)
+        .sheetSurface(.surface)
         .interactiveDismissDisabled(draft.isDirty(for: goal))
         // Allowed: what asked carries on.
         .aiQuestion($askingAI) { asked in
@@ -291,13 +291,10 @@ struct GoalSheet: View {
                     Text("Its tasks stay.")
                 }
             }
-            Button {
+            CloseToolbarButton {
                 onEnd(.closed)
-            } label: {
-                Image(systemName: Icon.close)
             }
             .keyboardShortcut(.cancelAction)
-            .accessibilityLabel("Close")
             .accessibilityIdentifier("goal.close")
         }
     }

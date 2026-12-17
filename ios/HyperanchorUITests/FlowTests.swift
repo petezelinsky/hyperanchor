@@ -49,10 +49,15 @@ final class FlowTests: XCTestCase {
         return row
     }
 
-    /// iPhone: the account (top right) opens Settings; iPad: the account's panel has the line.
+    /// iPhone: the account at the foot of the side panel opens Settings; iPad: the account's panel has the line.
     private func openSettings() {
-        button("account").tap()
-        if pad { button("settings").tap() }
+        if pad {
+            button("account").tap()
+            button("settings").tap()
+        } else {
+            button("menu").tap()
+            button("menu.settings").tap()
+        }
         waitFor(app.navigationBars["Settings"])
     }
 

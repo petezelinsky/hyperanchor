@@ -105,6 +105,8 @@ final class Router {
     var showAgentSettings = false
     /// iPhone: the side panel (pages, the account) is out.
     var showDrawer = false
+    /// iPhone: while a finger drags the side panel, how far out it is, 0…1 (nil at rest). The page moves aside with it.
+    var drawerDrag: CGFloat?
     /// Set to open the new-task row on the Day view (the value changes each time).
     var composeRequest: UUID?
     /// iPhone: what's written in the bar at the bottom and not added yet. Kept here so it stays in the field from

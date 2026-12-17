@@ -87,11 +87,10 @@ struct AppBar: View {
     }
 }
 
-/// iPhone, the first row: the burger that opens the side panel, the switch in the middle, and the account (a plain circle
-/// with the photo or initials; it opens Settings). It stays on top while the page scrolls and draws its edge only once
+/// iPhone, the first row: the round glass menu that opens the side panel (where the pages, the account and Settings
+/// are) and the glass switch in the middle. It stays on top while the page scrolls and draws its edge only once
 /// something is under it. It keeps its size at every text size, like iOS's own bars (a long press enlarges a control).
 struct PhoneTopBar: View {
-    let user: AppUser
     /// Something has scrolled under the row.
     let scrolled: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -104,16 +103,15 @@ struct PhoneTopBar: View {
                 BarSwitch(compact: false)
                 BarSwitch(compact: true)
             }
-            .padding(.horizontal, 52)
+            .padding(.horizontal, 56)
             HStack(spacing: 0) {
-                // The burger's lines start at the page's edge; the 44-point target reaches past it.
-                MenuButton().padding(.leading, -12)
+                MenuButton()
                 Spacer(minLength: 0)
-                AccountButton(user: user).padding(.trailing, -6)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 52)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .frame(minHeight: 56)
         .background { TopRowBackdrop(glass: glass) }
         .overlay(alignment: .bottom) {
             Rectangle().fill(.line).frame(height: 1).opacity(scrolled && !glass ? 1 : 0)
@@ -248,9 +246,9 @@ struct BarTitle: View {
             .accessibilityIdentifier("bar.title")
             .popover(isPresented: Binding(get: { wide && router.showDayPicker }, set: { router.showDayPicker = $0 }), arrowEdge: .top) {
                 DayPicker(large: false)
-                    .padding(12)
-                    .frame(width: 284)
-                    .presentationBackground(.elevated)
+                    .padding(16)
+                    .frame(width: 320)
+                    .modifier(PopoverSurface())
                     .presentationCompactAdaptation(.popover)
             }
         } else {
@@ -352,8 +350,8 @@ struct BarActions: View {
     }
 }
 
-/// Goals: New goal (as N does), a plain outlined button like Focus; just the + where the bar is narrow. There once the
-/// goals are read.
+/// Goals: New goal (as N does): a glass capsule with its words where there's room, a round glass + where the bar is
+/// narrow. There once the goals are read.
 struct NewGoalButton: View {
     let wide: Bool
     @Environment(Router.self) private var router
@@ -361,29 +359,41 @@ struct NewGoalButton: View {
 
     var body: some View {
         if goals.ready {
-            let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
-            Button {
+            BarGlassButton(title: "New goal", wide: wide) {
                 router.newGoalRequest = UUID()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: Icon.plus)
-                        .font(.system(size: 14, weight: .medium))
-                    if wide {
-                        Text("New goal").font(.token(Tokens.Typography.footnote, weight: .medium))
-                    }
-                }
-                .foregroundStyle(.ink)
-                .padding(.leading, wide ? 10 : 0)
-                .padding(.trailing, wide ? 12 : 0)
-                .frame(width: wide ? nil : 32, height: 32)
-                .background(.surface, in: shape)
-                .overlay(shape.strokeBorder(.line2, lineWidth: 1))
-                .tapArea()
+            } glyph: {
+                Image(systemName: Icon.plus).font(.system(size: 15, weight: .semibold))
             }
-            .buttonStyle(PressableStyle())
-            .accessibilityLabel("New goal")
             .accessibilityShowsLargeContentViewer { Label("New goal", systemImage: Icon.plus) }
             .accessibilityIdentifier("goals.newGoal")
+        }
+    }
+}
+
+/// A button of the bar: a glass capsule with a sign and words (`wide`), or just the sign in a glass circle.
+struct BarGlassButton<Glyph: View>: View {
+    let title: String
+    let wide: Bool
+    let action: () -> Void
+    @ViewBuilder let glyph: () -> Glyph
+
+    var body: some View {
+        if wide {
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    glyph()
+                    Text(title).font(.token(Tokens.Typography.footnote, weight: .semibold))
+                }
+                .foregroundStyle(.ink)
+                .padding(.horizontal, 14)
+                .frame(height: 40)
+                .contentShape(Capsule())
+                .glassSurface(Capsule())
+            }
+            .buttonStyle(GlassPressStyle())
+            .accessibilityLabel(title)
+        } else {
+            GlassIconButton(label: title, size: 40, action: action, glyph: glyph)
         }
     }
 }
@@ -402,8 +412,8 @@ struct BarCount: View {
     }
 }
 
-/// Focus: one task at a time, on the day picked (a plain outlined button; just the sign on iPhone). Off when the day has
-/// nothing left to do.
+/// Focus: one task at a time, on the day picked (a glass button; just the sign where the bar is narrow). Off when the
+/// day has nothing left to do.
 struct FocusButton: View {
     let wide: Bool
     @Environment(Router.self) private var router
@@ -411,52 +421,16 @@ struct FocusButton: View {
 
     var body: some View {
         let hasOpen = store.tasks(on: router.selected).contains { !$0.done }
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
-        Button {
+        BarGlassButton(title: "Focus", wide: wide) {
             router.startFocus(hasOpen: hasOpen)
-        } label: {
-            HStack(spacing: 6) {
-                FocusGlyph(size: 15)
-                if wide {
-                    Text("Focus").font(.token(Tokens.Typography.footnote, weight: .medium))
-                }
-            }
-            .foregroundStyle(.ink)
-            .padding(.leading, wide ? 10 : 0)
-            .padding(.trailing, wide ? 12 : 0)
-            .frame(width: wide ? nil : 32, height: 32)
-            .background(.surface, in: shape)
-            .overlay(shape.strokeBorder(.line2, lineWidth: 1))
-            .opacity(hasOpen ? 1 : 0.4)
-            .tapArea()
+        } glyph: {
+            FocusGlyph(size: 16)
         }
-        .buttonStyle(PressableStyle())
+        .opacity(hasOpen ? 1 : 0.4)
         .disabled(!hasOpen)
-        .accessibilityLabel("Focus")
         .accessibilityHint("One task at a time")
         .accessibilityShowsLargeContentViewer { Label("Focus", systemImage: Icon.focus) }
         .accessibilityIdentifier("focus")
-    }
-}
-
-/// The account (iPhone, top right): a plain circle with the photo or the initials. It opens Settings, where the account
-/// is.
-struct AccountButton: View {
-    let user: AppUser
-    @Environment(Router.self) private var router
-
-    var body: some View {
-        Button {
-            router.openSettings()
-        } label: {
-            Avatar(user: user, size: 32)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel("\(user.name): account and settings")
-        .accessibilityShowsLargeContentViewer { Label(user.name, systemImage: "person.crop.circle") }
-        .accessibilityIdentifier("account")
     }
 }
 
@@ -530,5 +504,12 @@ private struct PageTopMargin: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contentMargins(.top, extra + inset, for: .scrollContent)
+    }
+}
+
+/// A popover's surface: the system's glass on iOS 26, the raised surface before.
+struct PopoverSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) { content } else { content.presentationBackground(.elevated) }
     }
 }

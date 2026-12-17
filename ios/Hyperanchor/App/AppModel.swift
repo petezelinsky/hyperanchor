@@ -96,7 +96,7 @@ final class AppModel {
         clock = TodayClock(fixed: launch.today)
         if launch.quickFocus { FocusClock.minute = 1 }
         let backend: Backend = launch.demo
-            ? DemoBackend(today: clock.today, latency: launch.uiTest ? .milliseconds(30) : .milliseconds(150), offline: launch.offline)
+            ? DemoBackend(today: clock.today, rich: !launch.uiTest, latency: launch.uiTest ? .milliseconds(30) : .milliseconds(150), offline: launch.offline)
             : HTTPBackend(baseURL: AppConfig.apiBaseURL)
         session = Session(backend: backend, keychain: launch.demo ? nil : Keychain(), signedIn: launch.demo && !launch.signedOut ? DemoBackend.user : nil)
         if let left = launch.aiLeft, let demo = backend as? DemoBackend {

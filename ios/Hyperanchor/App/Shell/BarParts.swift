@@ -3,9 +3,8 @@ import SwiftUI
 // The pieces of the bar on top and the sidebar, drawn like the web's (Sidebar.tsx, Toolbar.tsx, ui.tsx): quiet outlined
 // buttons, a segmented switch, the arrows in one frame.
 
-/// A choice among a few, side by side: iOS's own segmented control (Day / Week / Month, Analytics' periods, the Roadmap's
-/// zoom, Appearance and the week's first day in Settings). Its segments share the width, as wide as the widest label (or
-/// `width` when set); VoiceOver, the large content viewer and the selection feel are the system's.
+/// A choice among a few, side by side (Day / Week / Month, Analytics' periods, the Roadmap's zoom, Appearance and the
+/// week's first day in Settings): the glass capsule of `GlassSegments`, the same everywhere.
 struct SegmentedSwitch<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, label: String)]
@@ -16,19 +15,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
     var width: CGFloat?
 
     var body: some View {
-        Picker(label, selection: $selection) {
-            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                Text(option.label).tag(option.value)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(compact ? .small : .regular)
-        .frame(width: width)
-        .fixedSize(horizontal: width == nil, vertical: true)
-        // Like iOS's own it stops growing at the first accessibility size (a long press shows a segment enlarged).
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .sensoryFeedback(.selection, trigger: selection)
+        GlassSegments(label: label, options: options, selection: $selection, compact: compact, width: width)
     }
 }
 
@@ -92,8 +79,8 @@ struct OutlinedIconButton: View {
     }
 }
 
-/// The arrows ‹ › in one frame (the web's Stepper): two cells split by a hairline, 32 points square under a pointer
-/// (iPad) and 44 by 36 under a finger (iPhone). Each answers taps 44 points tall.
+/// The arrows ‹ › (the web's Stepper): one glass capsule split in two, 44 by 40 points a side, each answering a tap
+/// 44 points tall.
 struct StepperArrows: View {
     let prevLabel: String
     let nextLabel: String
@@ -101,59 +88,41 @@ struct StepperArrows: View {
     var nextDisabled = false
     let onPrev: () -> Void
     let onNext: () -> Void
-    @Environment(\.narrowWindow) private var narrow
-
-    private var cell: CGSize { narrow ? CGSize(width: 44, height: 36) : CGSize(width: 32, height: 32) }
 
     var body: some View {
         HStack(spacing: 0) {
             arrow(Icon.previous, prevLabel, disabled: prevDisabled, action: onPrev)
-            Rectangle().fill(.line2).frame(width: 1, height: cell.height)
             arrow(Icon.next, nextLabel, disabled: nextDisabled, action: onNext)
         }
-        .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
+        .glassSurface(Capsule())
         .fixedSize()
     }
 
     private func arrow(_ symbol: String, _ label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(disabled ? .ink4 : .ink2)
-                .frame(width: cell.width, height: cell.height)
-                .contentShape(TallerShape(by: (44 - cell.height) / 2))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(disabled ? .ink4 : .ink)
+                .frame(width: 44, height: 40)
+                .contentShape(TallerShape(by: 2))
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(GlassPressStyle())
         .disabled(disabled)
         .accessibilityLabel(label)
         .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
     }
 }
 
-/// The way back to the present (today, this week, this month, this period), shown only away from it: an outlined
-/// square with an arrow that turns round. It pops in.
+/// The way back to the present (today, this week, this month, this period), shown only away from it: a round glass
+/// button with an arrow that turns round. It pops in.
 struct ReturnButton: View {
     let label: String
     let action: () -> Void
-    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
-        // 36 points under a finger (iPhone), the web's 32 under a pointer.
-        let side: CGFloat = narrow ? 36 : 32
-        Button(action: action) {
-            Image(systemName: Icon.back)
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(.ink2)
-                .frame(width: side, height: side)
-                .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-                .tapArea()
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel(label)
-        .accessibilityShowsLargeContentViewer { Label(label, systemImage: Icon.back) }
-        .accessibilityIdentifier("bar.back")
+        GlassIconButton(symbol: Icon.back, label: label, size: 40, weight: .semibold, action: action)
+            .accessibilityShowsLargeContentViewer { Label(label, systemImage: Icon.back) }
+            .accessibilityIdentifier("bar.back")
     }
 }
 

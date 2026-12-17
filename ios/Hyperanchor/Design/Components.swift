@@ -40,71 +40,81 @@ struct Avatar: View {
     }
 }
 
-// The app's buttons are iOS's own (bordered prominent and bordered), in the app's colors: the system draws their shape,
-// their press and their disabled state, and on iOS 26 their glass. These three styles only pick which, how large and
-// in what tint, so every screen asks for the same few.
+// The app's buttons, one family everywhere: capsules of Liquid Glass on iOS 26 — the prominent glass in ink (black, white
+// in the dark) for the action that finishes a step, the clear glass for the others — and iOS's bordered prominent and
+// bordered capsules before that. The system draws their press, their disabled state and the glass; these styles only
+// pick which, how large, and in what tint, so every screen asks for the same few.
 
-/// The primary action: iOS's filled button, black (white in dark mode), large; full width unless `fill` is off.
+/// The action that finishes a step (Save, Allow, Connect): the prominent capsule in ink. As wide as its words, or the
+/// sheet's whole width with `fill`.
 struct PrimaryButtonStyle: PrimitiveButtonStyle {
-    var height: CGFloat = 50
+    /// Kept for the call sites; the capsule's height is the system's.
+    var height: CGFloat = 44
     /// Full width (otherwise as wide as its label).
     var fill = true
+    /// Smaller, in a row of small ones.
+    var compact = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.onPrimary)
-                .frame(maxWidth: fill ? .infinity : nil, minHeight: height - 14)
-        }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.roundedRectangle(radius: Tokens.Radius.lg))
-        .controlSize(.large)
-        .tint(.primaryFill)
+        AppButton(configuration: configuration, prominent: true, fill: fill, large: fill, small: compact)
     }
 }
 
-/// A secondary action: iOS's tinted button, the ink's gray behind ink words.
+/// Another action beside it: the clear capsule, ink words.
 struct SecondaryButtonStyle: PrimitiveButtonStyle {
     var compact = false
     var height: CGFloat = 44
+    /// Full width, as large as the primary one above or beside it.
+    var fill = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label
-                .font(compact ? .footnote.weight(.semibold) : .body.weight(.medium))
-                .foregroundStyle(.ink)
-                .frame(minHeight: compact ? 0 : height - 14)
-        }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.roundedRectangle(radius: compact ? Tokens.Radius.sm : Tokens.Radius.lg))
-        .controlSize(compact ? .small : .large)
-        .tint(.ink)
+        AppButton(configuration: configuration, prominent: false, fill: fill, large: fill, small: compact)
     }
 }
 
-/// A small action beside others (the web's plain button): iOS's tinted button, small. `.danger` is the quiet red one
-/// ("Delete account…"), `.destructive` the filled red one ("Delete for good"). The tap area reaches 44 points.
+/// A small action in a row (Download CSV, Disconnect, Delete account…): the clear capsule; `.danger` with red words,
+/// `.destructive` the prominent one in red ("Delete for good"). The tap area reaches 44 points.
 struct OutlineButtonStyle: PrimitiveButtonStyle {
     enum Tone { case normal, danger, destructive }
     var tone: Tone = .normal
 
     func makeBody(configuration: Configuration) -> some View {
+        AppButton(configuration: configuration, prominent: tone == .destructive, fill: false, large: false, small: true,
+                  tint: tone == .normal ? nil : .redInk, words: tone == .danger ? .redInk : nil)
+            .frame(minHeight: 44)
+    }
+}
+
+/// One capsule of the family.
+private struct AppButton: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+    let prominent: Bool
+    let fill: Bool
+    let large: Bool
+    var small = false
+    /// The prominent capsule's color (ink unless given).
+    var tint: Color?
+    /// The words' color (ink, or white on the prominent one, unless given).
+    var words: Color?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
         let button = Button(role: configuration.role, action: configuration.trigger) {
             configuration.label
-                .font(.token(Tokens.Typography.footnote, weight: .medium))
+                .font(small ? .token(Tokens.Typography.footnote, weight: .semibold) : .body.weight(.semibold))
                 .labelStyle(OutlineLabelStyle())
-                .foregroundStyle(tone == .destructive ? Color.white : tone == .danger ? .redInk : .ink)
+                .foregroundStyle(words ?? (prominent ? (tint == nil ? Color.onPrimary : .white) : .ink))
                 .lineLimit(1)
+                .frame(maxWidth: fill ? .infinity : nil)
+                .padding(.horizontal, small ? 2 : 6)
         }
-        .buttonBorderShape(.roundedRectangle(radius: Tokens.Radius.sm))
-        .controlSize(.regular)
-        .tint(tone == .normal ? Color.ink : .redInk)
-        return Group {
-            if tone == .destructive { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
+        .buttonBorderShape(.capsule)
+        .controlSize(large ? .large : small ? .small : .regular)
+        if #available(iOS 26, *), !reduceTransparency {
+            if prominent { button.buttonStyle(.glassProminent).tint(tint ?? .primaryFill) } else { button.buttonStyle(.glass) }
+        } else {
+            if prominent { button.buttonStyle(.borderedProminent).tint(tint ?? .primaryFill) } else { button.buttonStyle(.bordered).tint(.ink) }
         }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
     }
 }
 

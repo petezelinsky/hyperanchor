@@ -58,7 +58,7 @@ struct MainView: View {
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if !wide {
-                            PhoneTopBar(user: user, scrolled: scrolled > 4)
+                            PhoneTopBar(scrolled: scrolled > 4)
                         }
                     }
                     .modifier(ScrollTracker(offset: $scrolled, enabled: !wide))
@@ -69,6 +69,8 @@ struct MainView: View {
             .summaryDock(active: wide && router.tab == .analytics && AIOffer.shared.summary != false)
         }
         .background(.surface)
+        // iPhone: the page moves aside while the side panel is out.
+        .movesAsideForDrawer(enabled: !wide)
         // Narrower than 1024 points, the sidebar keeps its own answer (and starts hidden).
         .onGeometryChange(for: Bool.self) { $0.size.width < 1024 } action: { prefs.narrowSidebarWindow = $0 }
         // iPhone: the side panel, over everything (pages, the account).
@@ -222,20 +224,18 @@ private struct ScrollTracker: ViewModifier {
     }
 }
 
-/// iPhone: the month to pick a day from, in a sheet as tall as it is.
+/// iPhone: the month to pick a day from, in a glass sheet as tall as it is.
 private struct DayPickerSheet: View {
     @State private var height: CGFloat = 360
 
     var body: some View {
         DayPicker(large: true)
-            .padding(.horizontal, 12)
-            .padding(.top, 14)
-            .padding(.bottom, 8)
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 14)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .frame(maxHeight: .infinity, alignment: .top)
-            .presentationDetents([.height(height)])
-            .presentationBackground(.elevated)
-            .presentationCornerRadius(Tokens.Radius.card + 8)
+            .fittedSheet(height: height)
     }
 }
 

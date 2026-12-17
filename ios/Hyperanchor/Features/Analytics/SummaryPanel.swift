@@ -165,9 +165,8 @@ struct SummaryToggle: View {
 
     var body: some View {
         let mark = dock.mark
-        // 36 points under a finger (iPhone), the web's 32 under a pointer, as the way back beside the title.
-        let side: CGFloat = narrow ? 36 : 32
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+        // A round glass button, as the bar's others (40 points, answering in 44).
+        let side: CGFloat = 40
         Button {
             if sizeClass == .regular {
                 withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.summaryOpen = true }
@@ -177,17 +176,15 @@ struct SummaryToggle: View {
         } label: {
             SparkMark(filled: mark == .written, breathing: mark == .writing && !reduceMotion, turned: hovering && !reduceMotion)
                 .frame(width: 15, height: 15)
-                .foregroundStyle(hovering ? Color.ink : .ink2)
+                .foregroundStyle(.ink)
                 .frame(width: side, height: side)
-                .background(hovering ? Color.surface3 : .surface, in: shape)
-                .overlay(shape.strokeBorder(.line2, lineWidth: 1))
+                .glassSurface(Circle())
                 .overlay {
-                    if mark == .writing && !reduceMotion { RunningArc(radius: Tokens.Radius.sm) }
+                    if mark == .writing && !reduceMotion { RunningArc(radius: side / 2) }
                 }
-                .animation(.easeOut(duration: Tokens.Motion.fast), value: hovering)
-                .tapArea()
+                .tapArea(2)
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(GlassPressStyle())
         .onHover { hovering = $0 }
         .keyboardShortcut("]", modifiers: [])
         .help("Show AI summary")
@@ -341,8 +338,7 @@ struct SummarySheet: View {
         .lensSurface(dock.lens)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(.canvas)
-        .presentationCornerRadius(Tokens.Radius.card + 8)
+            .sheetSurface(.canvas)
     }
 }
 
@@ -480,11 +476,16 @@ struct SummaryPanel: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 2) {
                 if (state?.total ?? 0) >= 2 {
-                    HeadButton(label: "History", symbol: "clock.arrow.circlepath") { history = true }
-                        .help("Every summary written")
+                    if sheet {
+                        GlassIconButton(symbol: "clock.arrow.circlepath", label: "History", size: 40) { history = true }
+                    } else {
+                        HeadButton(label: "History", symbol: "clock.arrow.circlepath") { history = true }
+                            .help("Every summary written")
+                    }
                 }
                 if sheet {
-                    HeadButton(label: "Close", symbol: "xmark", action: onClose)
+                    SheetCloseButton(action: onClose)
+                        .padding(.leading, 6)
                 } else {
                     HeadButton(label: "Hide AI summary", symbol: "sidebar.right", action: onClose)
                         .keyboardShortcut("]", modifiers: [])
@@ -492,10 +493,10 @@ struct SummaryPanel: View {
                 }
             }
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 12)
-        .frame(height: sheet ? 52 : 56)
-        .padding(.top, sheet ? 8 : 0)
+        .padding(.leading, 20)
+        .padding(.trailing, sheet ? 14 : 12)
+        .frame(height: 56)
+        .padding(.top, sheet ? 10 : 0)
         .hairline(.bottom)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
@@ -906,17 +907,22 @@ private struct SummaryButtonStyle: ButtonStyle {
     let quiet: Bool
     let off: Bool
 
+    /// The app's capsules (`PrimaryButtonStyle`, `SecondaryButtonStyle`) drawn by hand, so the lens can follow the press:
+    /// the ink one across the panel, or the small glass one.
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: quiet ? 9 : 12, style: .continuous)
         configuration.label
-            .type(quiet ? Tokens.Typography.footnote : Tokens.Typography.body, weight: .medium)
+            .font(quiet ? .token(Tokens.Typography.footnote, weight: .semibold) : .body.weight(.semibold))
             .foregroundStyle(quiet ? Color.ink : .onPrimary)
-            .padding(.leading, quiet ? 10 : 16)
-            .padding(.trailing, quiet ? 12 : 16)
+            .padding(.horizontal, quiet ? 14 : 20)
             .frame(maxWidth: quiet ? nil : .infinity)
-            .frame(height: quiet ? 32 : 40)
-            .background(quiet ? (configuration.isPressed ? Color.surface3 : .surface) : Color.primaryFill, in: shape)
-            .overlay { if quiet { shape.strokeBorder(.line2, lineWidth: 1) } }
+            .frame(height: quiet ? 34 : 50)
+            .background {
+                if quiet {
+                    Color.clear.glassSurface(Capsule())
+                } else {
+                    Capsule().fill(Color.primaryFill)
+                }
+            }
             .opacity(off ? 0.4 : configuration.isPressed && !quiet ? 0.86 : 1)
             .scaleEffect(configuration.isPressed && !off ? 0.98 : 1)
             .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)

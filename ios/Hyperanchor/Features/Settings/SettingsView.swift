@@ -22,7 +22,7 @@ struct SettingsView: View {
         }
         .environment(connections)
         .environment(\.settingsMargin, sizeClass == .regular ? 24 : 16)
-        .presentationBackground(.elevated)
+        .sheetSurface(.elevated)
         .tint(.ink)
     }
 
@@ -273,13 +273,10 @@ private struct SettingsChrome: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
+                    CloseToolbarButton {
                         router.showSettings = false
-                    } label: {
-                        Image(systemName: Icon.close)
                     }
                     .keyboardShortcut(.cancelAction)
-                    .accessibilityLabel("Close")
                     .accessibilityIdentifier("settings.close")
                 }
             }

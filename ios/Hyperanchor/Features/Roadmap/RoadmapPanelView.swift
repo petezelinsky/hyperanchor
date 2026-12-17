@@ -68,19 +68,9 @@ struct RoadmapPanelView: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if sheet {
-                    Button(action: onClose) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.ink2)
-                            .frame(width: 30, height: 30)
-                            .background(Tokens.mapButton.color, in: Circle())
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
-                    .padding(.trailing, -13)
-                    .padding(.vertical, -7)
+                    SheetCloseButton(action: onClose)
+                        .padding(.trailing, -6)
+                        .padding(.vertical, -6)
                 } else {
                     HStack(spacing: 2) {
                         icon("chevron.left", label: panel.prev, off: prevOff, action: onPrev)
@@ -356,39 +346,29 @@ struct RoadmapPanelView: View {
     }
 }
 
-/// The panel's buttons: ink with the page's words (Plan next steps, Add 3 steps), or outlined (Not now, Add step).
+/// The panel's buttons, the app's capsules: the prominent one in ink (Plan next steps, Add 3 steps), or the clear glass
+/// one (Not now, Add step).
 struct RoadmapPlanButton: View {
     let title: String
     var symbol: String?
     var ghost = false
     let action: () -> Void
-    @Environment(\.narrowWindow) private var narrow
-    @TextScale(relativeTo: .footnote) private var scale: CGFloat
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
+        let button = Button(action: action) {
+            HStack(spacing: 6) {
                 if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .semibold)) }
-                Text(title).lineLimit(1)
+                Text(title)
             }
-            .font(.system(size: 13 * scale, weight: .semibold))
-            .foregroundStyle(ghost ? Color.ink : .surface)
-            .padding(.horizontal, 14)
-            .frame(minHeight: narrow ? 40 : 34)
-            .background(ghost ? Color.surface : .ink, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .overlay {
-                if ghost { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.line2, lineWidth: 1) }
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle())
+        Group {
+            if ghost {
+                button.buttonStyle(SecondaryButtonStyle(compact: true))
+            } else {
+                button.buttonStyle(PrimaryButtonStyle(fill: false, compact: true))
+            }
+        }
         .fixedSize()
-    }
-
-    private struct PressStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label.scaleEffect(configuration.isPressed ? 0.97 : 1)
-        }
     }
 }
 
