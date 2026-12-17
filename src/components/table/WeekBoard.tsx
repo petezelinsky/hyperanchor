@@ -151,7 +151,7 @@ export function WeekBoard({ sections, state, actions }: { sections: Section[]; s
                       aria-label={tr("New task on {day}", { day: `${dayShort(d)} ${d.getDate()}` })}
                       data-tip={tr("New task")}
                       onClick={() => actions.openComposer(s.date)}
-                      className="tap relative flex size-6 flex-none items-center justify-center rounded-[7px] text-ink-3 opacity-0 transition-[opacity,color,background-color] duration-(--duration-fast) group-hover/col:opacity-100 hover:bg-surface hover:text-ink hover:shadow-[inset_0_0_0_1px_var(--line-2)] focus-visible:opacity-100 pointer-coarse:opacity-100"
+                      className="tap relative flex size-6 flex-none items-center justify-center rounded-full text-ink-3 opacity-0 transition-[opacity,color,background-color] duration-(--duration-fast) group-hover/col:opacity-100 hover:bg-surface hover:text-ink hover:shadow-[inset_0_0_0_1px_var(--line-2)] focus-visible:opacity-100 pointer-coarse:opacity-100"
                     >
                       <PlusIcon size={13} />
                     </button>

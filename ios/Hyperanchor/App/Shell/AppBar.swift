@@ -238,7 +238,7 @@ struct BarTitle: View {
                 router.showDayPicker.toggle()
             } label: {
                 words
-                    .background(router.showDayPicker ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
+                    .background(router.showDayPicker ? Color.surface3 : .clear, in: Capsule())
                     .contentShape(TallerShape(by: 6))
             }
             .buttonStyle(PressableStyle())
@@ -361,7 +361,7 @@ struct NewGoalButton: View {
 
     var body: some View {
         if goals.ready {
-            let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+            let shape = Capsule()
             Button {
                 router.newGoalRequest = UUID()
             } label: {
@@ -373,8 +373,8 @@ struct NewGoalButton: View {
                     }
                 }
                 .foregroundStyle(.ink)
-                .padding(.leading, wide ? 10 : 0)
-                .padding(.trailing, wide ? 12 : 0)
+                .padding(.leading, wide ? 12 : 0)
+                .padding(.trailing, wide ? 14 : 0)
                 .frame(width: wide ? nil : 32, height: 32)
                 .background(.surface, in: shape)
                 .overlay(shape.strokeBorder(.line2, lineWidth: 1))
@@ -411,7 +411,7 @@ struct FocusButton: View {
 
     var body: some View {
         let hasOpen = store.tasks(on: router.selected).contains { !$0.done }
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+        let shape = Capsule()
         Button {
             router.startFocus(hasOpen: hasOpen)
         } label: {
@@ -422,8 +422,8 @@ struct FocusButton: View {
                 }
             }
             .foregroundStyle(.ink)
-            .padding(.leading, wide ? 10 : 0)
-            .padding(.trailing, wide ? 12 : 0)
+            .padding(.leading, wide ? 12 : 0)
+            .padding(.trailing, wide ? 14 : 0)
             .frame(width: wide ? nil : 32, height: 32)
             .background(.surface, in: shape)
             .overlay(shape.strokeBorder(.line2, lineWidth: 1))

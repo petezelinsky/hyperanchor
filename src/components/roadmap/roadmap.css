@@ -466,7 +466,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 50%;
   background: none;
   color: var(--ink-2);
   cursor: pointer;
@@ -878,9 +878,9 @@
   gap: 7px;
   height: 34px;
   margin: 10px 0 0;
-  padding: 0 14px;
+  padding: 0 16px;
   border: 0;
-  border-radius: 11px;
+  border-radius: 999px;
   background: var(--ink);
   color: var(--surface);
   font: inherit;

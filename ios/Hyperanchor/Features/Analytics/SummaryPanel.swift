@@ -151,9 +151,9 @@ final class SummaryDock {
 
 // MARK: - The button in the bar
 
-/// The button in the bar that opens the summary (`SummaryToggle`): a small square framed like the arrows, in their
+/// The button in the bar that opens the summary (`SummaryToggle`): a small circle framed like the arrows, in their
 /// colors, with Claude's spark — an outline until the period on screen has a summary, filled once it does. Under the
-/// iPad's pointer the spark turns a quarter; while Claude writes it breathes and a short arc of ink runs round the frame
+/// iPad's pointer the spark turns a quarter; while Claude writes it breathes and a short arc of ink runs round the ring
 /// (still, with Reduce Motion). On iPad, ] opens it too.
 struct SummaryToggle: View {
     @Environment(Preferences.self) private var prefs
@@ -167,7 +167,7 @@ struct SummaryToggle: View {
         let mark = dock.mark
         // 36 points under a finger (iPhone), the web's 32 under a pointer, as the way back beside the title.
         let side: CGFloat = narrow ? 36 : 32
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+        let shape = Circle()
         Button {
             if sizeClass == .regular {
                 withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.summaryOpen = true }
@@ -182,7 +182,7 @@ struct SummaryToggle: View {
                 .background(hovering ? Color.surface3 : .surface, in: shape)
                 .overlay(shape.strokeBorder(.line2, lineWidth: 1))
                 .overlay {
-                    if mark == .writing && !reduceMotion { RunningArc(radius: Tokens.Radius.sm) }
+                    if mark == .writing && !reduceMotion { RunningArc() }
                 }
                 .animation(.easeOut(duration: Tokens.Motion.fast), value: hovering)
                 .tapArea()
@@ -232,14 +232,12 @@ struct SparkMark: View {
     }
 }
 
-/// While Claude writes: a short arc of ink running round the button's frame (pale at its tail, ink at its head).
+/// While Claude writes: a short arc of ink running round the button's ring (pale at its tail, ink at its head).
 private struct RunningArc: View {
-    let radius: CGFloat
-
     var body: some View {
         TimelineView(.animation) { timeline in
             let turn = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8 * 360
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
+            Circle()
                 .strokeBorder(
                     AngularGradient(stops: [
                         .init(color: .clear, location: 0),
@@ -862,8 +860,8 @@ private struct InFocus: ViewModifier, Animatable {
     }
 }
 
-/// The small buttons in the summary's head (History, and the way to put it away): gray, a soft gray under the finger or
-/// the pointer; 32 points, with taps that reach 44.
+/// The small buttons in the summary's head (History, and the way to put it away): gray, a soft gray disc under the
+/// finger or the pointer; 32 points, with taps that reach 44.
 private struct HeadButton: View {
     let label: String
     let symbol: String
@@ -894,7 +892,7 @@ private struct HeadStyle: ButtonStyle {
         let lit = hovering || configuration.isPressed
         configuration.label
             .foregroundStyle(lit ? Color.ink : .ink3)
-            .background(lit ? Color.line : .clear, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
+            .background(lit ? Color.line : .clear, in: Capsule())
             .animation(.easeOut(duration: Tokens.Motion.fast), value: lit)
     }
 }
@@ -907,12 +905,12 @@ private struct SummaryButtonStyle: ButtonStyle {
     let off: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: quiet ? 9 : 12, style: .continuous)
+        let shape = Capsule()
         configuration.label
             .type(quiet ? Tokens.Typography.footnote : Tokens.Typography.body, weight: .medium)
             .foregroundStyle(quiet ? Color.ink : .onPrimary)
-            .padding(.leading, quiet ? 10 : 16)
-            .padding(.trailing, quiet ? 12 : 16)
+            .padding(.leading, quiet ? 12 : 18)
+            .padding(.trailing, quiet ? 14 : 18)
             .frame(maxWidth: quiet ? nil : .infinity)
             .frame(height: quiet ? 32 : 40)
             .background(quiet ? (configuration.isPressed ? Color.surface3 : .surface) : Color.primaryFill, in: shape)

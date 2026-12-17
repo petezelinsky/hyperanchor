@@ -149,7 +149,7 @@ struct SignInView: View {
             }
             .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
             .frame(height: ProviderButtonStyle.height)
-            .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
+            .clipShape(Capsule())
             .accessibilityIdentifier("signin.apple")
         }
     }
@@ -224,7 +224,7 @@ struct SignInView: View {
 }
 
 /// "Continue with Google" (and the demo's Apple stand-in), matching the system Sign in with Apple button next to it:
-/// full width, black (white in dark mode), 48 points, the mark centered next to the label.
+/// a full-width pill, black (white in dark mode), 48 points, the mark centered next to the label.
 struct ProviderButtonStyle: ButtonStyle {
     static let height: CGFloat = 48
     @Environment(\.colorScheme) private var scheme
@@ -235,7 +235,7 @@ struct ProviderButtonStyle: ButtonStyle {
             .foregroundStyle(scheme == .dark ? Color.black : Color.white)
             .frame(height: Self.height)
             .frame(maxWidth: .infinity)
-            .background(scheme == .dark ? Color.white : Color.black, in: RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
+            .background(scheme == .dark ? Color.white : Color.black, in: Capsule())
             .opacity(configuration.isPressed ? 0.8 : 1)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)

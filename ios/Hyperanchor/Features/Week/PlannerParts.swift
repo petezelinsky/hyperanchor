@@ -260,7 +260,7 @@ struct DayPlusButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let tile = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let tile = Circle()
         Button(action: action) {
             Image(systemName: Icon.plus)
                 .font(.system(size: 12, weight: chosen ? .semibold : .regular))

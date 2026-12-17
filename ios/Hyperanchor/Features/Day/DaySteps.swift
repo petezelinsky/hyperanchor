@@ -150,17 +150,18 @@ struct DayStepRow: View {
     }
 }
 
-/// "Add" on a step: the web's small button (the page's color, a hairline ring, 28 points high), answering in 44.
+/// "Add" on a step: the web's small button (a pill in the page's color with a hairline ring, 28 points high),
+/// answering in 44.
 private struct StepAddStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+        let shape = Capsule()
         configuration.label
             .font(.token(Tokens.Typography.footnote, weight: .medium))
             .foregroundStyle(.ink)
             .lineLimit(1)
             .fixedSize()
-            .padding(.leading, 8)
-            .padding(.trailing, 10)
+            .padding(.leading, 10)
+            .padding(.trailing, 12)
             .frame(minHeight: 28)
             .background(configuration.isPressed ? Color.surface3 : .surface, in: shape)
             .overlay { shape.strokeBorder(.line2, lineWidth: 1) }

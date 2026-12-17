@@ -80,7 +80,7 @@ private struct LeaveButton: View {
     @Environment(\.showsKeyHints) private var keyHints
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+        let shape = Capsule()
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: Icon.close)
@@ -92,8 +92,8 @@ private struct LeaveButton: View {
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(.ink)
-            .padding(.leading, 10)
-            .padding(.trailing, keyHints ? 6 : 12)
+            .padding(.leading, 12)
+            .padding(.trailing, keyHints ? 8 : 14)
             .frame(minHeight: regular ? 32 : 36)
             .background(.surface, in: shape)
             .overlay(shape.strokeBorder(.line2, lineWidth: 1))

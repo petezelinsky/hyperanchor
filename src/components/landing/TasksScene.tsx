@@ -47,7 +47,7 @@ export function TasksScene({ t }: { t: number }) {
           )}
         </span>
         {!s.typing && (
-          <span className="flex h-7 flex-none items-center gap-1.5 rounded-sm bg-surface pr-2.5 pl-2 text-footnote font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)]">
+          <span className="flex h-7 flex-none items-center gap-1.5 rounded-full bg-surface pr-3 pl-2.5 text-footnote font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)]">
             <SkyMark />
             Speak
           </span>

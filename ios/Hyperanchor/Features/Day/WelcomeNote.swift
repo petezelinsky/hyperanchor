@@ -77,7 +77,7 @@ struct WelcomeNote: View {
     }
 }
 
-/// The welcome's two buttons (the web's medium buttons): black, or plain; 32 points tall, answering in 44.
+/// The welcome's two buttons (the web's medium buttons): black pills, or plain; 32 points tall, answering in 44.
 private struct NoteButtonStyle: ButtonStyle {
     let primary: Bool
 
@@ -86,10 +86,9 @@ private struct NoteButtonStyle: ButtonStyle {
             .font(.token(Tokens.Typography.footnote, weight: .medium))
             .foregroundStyle(primary ? Color.onPrimary : .ink2)
             .lineLimit(1)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14)
             .frame(minHeight: 32)
-            .background(primary ? Color.primaryFill : configuration.isPressed ? .surface3 : .clear,
-                        in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
+            .background(primary ? Color.primaryFill : configuration.isPressed ? .surface3 : .clear, in: Capsule())
             .scaleEffect(primary && configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
             .padding(.vertical, 6)

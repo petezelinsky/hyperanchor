@@ -4,9 +4,9 @@ import SwiftUI
 // buttons, a segmented switch, the arrows in one frame.
 
 /// The web's SegmentedControl: a recessed track (a little darker than the page, with a hairline ring) and a raised
-/// thumb that slides to the picked segment in 240 ms. Segments are all as wide as the widest (or share `width` when that
-/// is wider); a label is never cut. VoiceOver reads each segment as a button, the picked one selected; at the largest text
-/// sizes a long press shows it enlarged (the bar stops growing).
+/// thumb that slides to the picked segment in 240 ms, both round like the buttons. Segments are all as wide as the
+/// widest (or share `width` when that is wider); a label is never cut. VoiceOver reads each segment as a button, the
+/// picked one selected; at the largest text sizes a long press shows it enlarged (the bar stops growing).
 struct SegmentedSwitch<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, label: String)]
@@ -35,8 +35,8 @@ struct SegmentedSwitch<Value: Hashable>: View {
             }
         }
         .padding(2)
-        .background(quiet ? Color.groove : .surface2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(quiet ? .clear : Color.line, lineWidth: 1))
+        .background(quiet ? Color.groove : .surface2, in: Capsule())
+        .overlay(Capsule().strokeBorder(quiet ? .clear : Color.line, lineWidth: 1))
         .fixedSize()
         // Like iOS's own segmented control it stops growing (here at the first accessibility size); a long press on a
         // segment shows it enlarged.
@@ -62,9 +62,9 @@ struct SegmentedSwitch<Value: Hashable>: View {
             .frame(maxWidth: .infinity, minHeight: segmentHeight)
             .background {
                 if on {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    Capsule()
                         .fill(quiet ? Color.thumb : .surface)
-                        .elevation(Tokens.Shadow.lift, cornerRadius: 7)
+                        .elevation(Tokens.Shadow.lift, in: Capsule())
                         .matchedGeometryEffect(id: "thumb", in: thumb)
                 }
             }
@@ -113,7 +113,7 @@ struct TallerShape: Shape {
     }
 }
 
-/// A square button with a hairline frame (the web's outlined `IconButton`).
+/// A round button with a hairline ring (the web's outlined `IconButton`).
 struct OutlinedIconButton: View {
     let symbol: String
     let label: String
@@ -127,8 +127,8 @@ struct OutlinedIconButton: View {
                 .font(.system(size: 13, weight: .regular))
                 .foregroundStyle(disabled ? .ink4 : .ink2)
                 .frame(width: size, height: size)
-                .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
+                .background(.surface, in: Circle())
+                .overlay(Circle().strokeBorder(.line2, lineWidth: 1))
                 .tapTarget()
         }
         .buttonStyle(PressableStyle())
@@ -137,7 +137,7 @@ struct OutlinedIconButton: View {
     }
 }
 
-/// The arrows ‹ › in one frame (the web's Stepper): two cells split by a hairline, 32 points square under a pointer
+/// The arrows ‹ › in one capsule (the web's Stepper): two cells split by a hairline, 32 points square under a pointer
 /// (iPad) and 44 by 36 under a finger (iPhone). Each answers taps 44 points tall.
 struct StepperArrows: View {
     let prevLabel: String
@@ -156,8 +156,8 @@ struct StepperArrows: View {
             Rectangle().fill(.line2).frame(width: 1, height: cell.height)
             arrow(Icon.next, nextLabel, disabled: nextDisabled, action: onNext)
         }
-        .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
+        .background(.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(.line2, lineWidth: 1))
         .fixedSize()
     }
 
@@ -177,7 +177,7 @@ struct StepperArrows: View {
 }
 
 /// The way back to the present (today, this week, this month, this period), shown only away from it: an outlined
-/// square with an arrow that turns round. It pops in.
+/// circle with an arrow that turns round. It pops in.
 struct ReturnButton: View {
     let label: String
     let action: () -> Void
@@ -191,8 +191,8 @@ struct ReturnButton: View {
                 .font(.system(size: 13, weight: .regular))
                 .foregroundStyle(.ink2)
                 .frame(width: side, height: side)
-                .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
+                .background(.surface, in: Circle())
+                .overlay(Circle().strokeBorder(.line2, lineWidth: 1))
                 .tapArea()
         }
         .buttonStyle(PressableStyle())

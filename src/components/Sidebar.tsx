@@ -450,7 +450,7 @@ export function AppBar({
       aria-haspopup="dialog"
       aria-expanded={!!head.titleOpen}
       data-tip={tr("Pick a day")}
-      className={`tap relative flex h-8 min-w-0 items-center rounded-sm px-2 text-left transition-colors duration-(--duration-fast) ${
+      className={`tap relative flex h-8 min-w-0 items-center rounded-full px-2 text-left transition-colors duration-(--duration-fast) ${
         head.titleOpen ? "bg-surface-3" : "hover:bg-surface-3"
       }`}
     >

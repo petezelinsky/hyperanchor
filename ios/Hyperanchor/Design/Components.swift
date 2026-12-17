@@ -40,7 +40,7 @@ struct Avatar: View {
     }
 }
 
-/// Black (white in dark mode) — the primary action, as on the web.
+/// Black (white in dark mode) — the primary action, as on the web: a pill, as every button is.
 struct PrimaryButtonStyle: ButtonStyle {
     var height: CGFloat = 50
     /// Full width (otherwise as wide as its label).
@@ -53,14 +53,14 @@ struct PrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(.onPrimary)
             .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
             .padding(.horizontal, fill ? 16 : 20)
-            .background(.primaryFill, in: RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
+            .background(.primaryFill, in: Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.spring(duration: 0.2), value: configuration.isPressed)
     }
 }
 
-/// White surface with a hairline ring — the secondary action.
+/// White surface with a hairline ring — the secondary action, a pill.
 struct SecondaryButtonStyle: ButtonStyle {
     var compact = false
     var height: CGFloat = 44
@@ -70,16 +70,17 @@ struct SecondaryButtonStyle: ButtonStyle {
         configuration.label
             .font(compact ? .footnote.weight(.semibold) : .body.weight(.medium))
             .foregroundStyle(.ink)
-            .padding(.horizontal, compact ? 11 : 16)
+            .padding(.horizontal, compact ? 13 : 18)
             .frame(minHeight: compact ? 30 : height)
-            .background(configuration.isPressed ? .surface3 : .surface, in: RoundedRectangle(cornerRadius: compact ? Tokens.Radius.sm : Tokens.Radius.lg, style: .continuous))
-            .elevation(Tokens.Shadow.lift, cornerRadius: compact ? Tokens.Radius.sm : Tokens.Radius.lg)
+            .background(configuration.isPressed ? .surface3 : .surface, in: Capsule())
+            .elevation(Tokens.Shadow.lift, in: Capsule())
             .opacity(isEnabled ? 1 : 0.4)
             .contentShape(Rectangle())
     }
 }
 
-/// The web's plain button (`Button`, secondary, md): the page's color with a hairline ring, 32 pt tall, a 13 pt label.
+/// The web's plain button (`Button`, secondary, md): a pill in the page's color with a hairline ring, 32 pt tall, a
+/// 13 pt label.
 /// `.danger` is the quiet red one ("Delete account…"), `.destructive` the filled red one ("Delete for good"). The tap
 /// area is at least 44 pt tall, as on the web's touch screens.
 struct OutlineButtonStyle: ButtonStyle {
@@ -89,13 +90,13 @@ struct OutlineButtonStyle: ButtonStyle {
     @Environment(\.narrowWindow) private var narrow
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+        let shape = Capsule()
         configuration.label
             .font(.token(Tokens.Typography.footnote, weight: .medium))
             .labelStyle(OutlineLabelStyle())
             .foregroundStyle(tone == .destructive ? Color.surface : tone == .danger ? .redInk : .ink)
             .lineLimit(1)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14)
             // 36 points under a finger (iPhone, beside the 36-point switches), the web's 32 under a pointer.
             .frame(minHeight: narrow ? 36 : 32)
             .background(tone == .destructive ? Color.redInk : configuration.isPressed ? (tone == .danger ? .redSoft : .surface3) : .surface, in: shape)
@@ -249,9 +250,9 @@ private struct ToastCard: View {
                 Button(label, action: act)
                     .font(.token(Tokens.Typography.footnote, weight: .semibold))
                     .foregroundStyle(.surface)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                     .frame(minHeight: 28)
-                    .background(Color.surface.opacity(0.12), in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
+                    .background(Color.surface.opacity(0.12), in: Capsule())
                     .contentShape(Rectangle().inset(by: -8))
                     .buttonStyle(PressableStyle())
                     .accessibilityIdentifier("toast.action")

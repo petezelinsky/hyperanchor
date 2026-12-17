@@ -130,7 +130,7 @@ export function SummaryHistory({ onClose, onDeleted }: { onClose: () => void; on
                       <button
                         type="button"
                         onClick={() => void remove(s)}
-                        className="h-8 flex-none animate-[fade_var(--duration-fast)_var(--ease-out)_both] rounded-sm bg-red-soft px-2.5 text-footnote font-medium text-red-ink"
+                        className="h-8 flex-none animate-[fade_var(--duration-fast)_var(--ease-out)_both] rounded-full bg-red-soft px-3.5 text-footnote font-medium text-red-ink"
                       >
                         {tr("Delete")}
                       </button>

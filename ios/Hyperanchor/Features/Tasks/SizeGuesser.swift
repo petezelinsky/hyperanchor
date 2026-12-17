@@ -259,9 +259,9 @@ struct SizeGuessChip: View {
             }
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, look == .tag ? 7 : 11)
+            .padding(.horizontal, look == .tag ? 9 : 13)
             .frame(minHeight: 34)
-            .overlay { RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1) }
+            .overlay { Capsule().strokeBorder(.line2, lineWidth: 1) }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         case .compact:

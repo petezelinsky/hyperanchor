@@ -356,7 +356,8 @@ struct RoadmapPanelView: View {
     }
 }
 
-/// The panel's buttons: ink with the page's words (Plan next steps, Add 3 steps), or outlined (Not now, Add step).
+/// The panel's buttons, pills: ink with the page's words (Plan next steps, Add 3 steps), or outlined (Not now,
+/// Add step).
 struct RoadmapPlanButton: View {
     let title: String
     var symbol: String?
@@ -373,11 +374,11 @@ struct RoadmapPlanButton: View {
             }
             .font(.system(size: 13 * scale, weight: .semibold))
             .foregroundStyle(ghost ? Color.ink : .surface)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .frame(minHeight: narrow ? 40 : 34)
-            .background(ghost ? Color.surface : .ink, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(ghost ? Color.surface : .ink, in: Capsule())
             .overlay {
-                if ghost { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.line2, lineWidth: 1) }
+                if ghost { Capsule().strokeBorder(.line2, lineWidth: 1) }
             }
             .contentShape(Rectangle())
         }
@@ -392,7 +393,7 @@ struct RoadmapPlanButton: View {
     }
 }
 
-/// The panel's arrows and its close: quiet, a gray square under the pointer, faint when there's nowhere to go.
+/// The panel's arrows and its close: quiet, a gray disc under the pointer, faint when there's nowhere to go.
 private struct RoadmapIconStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
@@ -400,7 +401,7 @@ private struct RoadmapIconStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(enabled && (hovered || configuration.isPressed) ? Color.ink : .ink2)
-            .background((hovered || configuration.isPressed) && enabled ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background((hovered || configuration.isPressed) && enabled ? Color.surface3 : .clear, in: Capsule())
             .opacity(enabled ? 1 : 0.3)
             .onHover { hovered = $0 }
     }

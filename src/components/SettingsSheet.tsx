@@ -336,7 +336,7 @@ export function SettingsSheet({
             type="button"
             data-to="shortcuts"
             onClick={() => go("shortcuts")}
-            className="-mr-3 inline-flex h-8 flex-none items-center gap-2 rounded-sm px-3 text-footnote text-ink-3 transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink pointer-coarse:hidden"
+            className="-mr-3 inline-flex h-8 flex-none items-center gap-2 rounded-full px-3.5 text-footnote text-ink-3 transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink pointer-coarse:hidden"
           >
             {tr("Keyboard shortcuts")}
             <Kbd>?</Kbd>
@@ -370,7 +370,7 @@ function Pick({ label, value, entries }: { label: string; value: string; entries
           const trigger = e.currentTarget;
           setMenu((m) => (m ? null : { anchor: trigger.getBoundingClientRect(), trigger }));
         }}
-        className={`tap relative -mr-3 inline-flex h-8 max-w-[60%] flex-none items-center gap-1.5 rounded-sm pr-2 pl-3 text-body transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink ${
+        className={`tap relative -mr-3 inline-flex h-8 max-w-[60%] flex-none items-center gap-1.5 rounded-full pr-2.5 pl-3.5 text-body transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink ${
           menu ? "bg-surface-3 text-ink" : "text-ink-2"
         }`}
       >

@@ -9,7 +9,7 @@ import { getLang, m, num, tr, trn } from "@/lib/i18n";
 import { useAiGate } from "../AiConsent";
 import { HistoryIcon, SidebarIcon, SparkIcon, XIcon } from "../icons";
 import { LiquidLens } from "../lens";
-import { barSquare } from "../Toolbar";
+import { barCircle } from "../Toolbar";
 import { IconButton, Modal } from "../ui";
 import { SummaryBody, writtenAt } from "./SummaryBody";
 import { SummaryHistory } from "./SummaryHistory";
@@ -83,7 +83,7 @@ export type Dock = {
 export type SummaryMark = "none" | "written" | "writing";
 
 /**
- * The button in the bar that opens the summary: a small square framed like the arrows beside the title, in their
+ * The button in the bar that opens the summary: a small circle framed like the arrows beside the title, in their
  * colors, with Claude's spark. The spark is an outline until the period on screen has a summary, and filled once it
  * does; it turns under the pointer, and while Claude writes it breathes and a short arc runs round the frame.
  */
@@ -98,7 +98,7 @@ export function SummaryToggle({ open, mark, onOpen }: { open: boolean; mark: Sum
       aria-controls="ai-summary-panel"
       aria-label={mark === "written" ? tr("AI summary: one is written for this period") : mark === "writing" ? tr("AI summary: Claude is writing it") : tr("AI summary")}
       data-tip={tr("Show AI summary (])")}
-      className={barSquare}
+      className={barCircle}
     >
       <SparkIcon size={15} />
     </button>

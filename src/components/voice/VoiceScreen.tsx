@@ -79,7 +79,7 @@ const PATIENCE = 4000;
 /** A voice acted out for the sky, while words come and there's no microphone to read. */
 const acted = new Float32Array(SKY_BANDS);
 /** The computer's buttons at the foot: round, and one size. */
-const PILL = "min-w-[112px] gap-2 rounded-full! px-5";
+const PILL = "min-w-[112px] gap-2 px-5";
 const QUIET = `${PILL} bg-surface-3! shadow-none! hover:bg-line-2!`;
 
 /** Whether the keyboard can reach `el` now: it is in the page and on the screen, not switched off, nothing covers it. */
