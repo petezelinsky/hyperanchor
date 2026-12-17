@@ -1,11 +1,12 @@
 import AuthenticationServices
 import SwiftUI
 
-/// The signed-out screen: the name, the headline and one line about the app, Sign in with Apple and Google, the legal
-/// line — the web's words. One calm screen with nothing to scroll, on purpose unlike the web's landing page.
+/// The signed-out screen, the web's sign-in page on one screen with nothing to scroll: the name, the web's showcase
+/// (scenes from the app playing one after another, SignInShowcase.swift), the headline and one line about the app,
+/// Continue with Apple and with Google, the legal line. iPhone: the showcase on top, taking the room that is left, the rest
+/// under it within the thumb's reach. iPad: the web's two columns, signing in on the left, the showcase on the right.
 /// It takes over from the launch screen: while `splash` is on, the launch screen's sign covers it (RootView); as the sign
-/// fades, the screen rises in. iPhone: the name on top, the headline in the middle, the buttons at the bottom. iPad: all
-/// of it together, centered.
+/// fades, the screen rises in and the showcase starts.
 struct SignInView: View {
     var splash = false
     @Environment(AppModel.self) private var model
@@ -20,42 +21,14 @@ struct SignInView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let regular = widthClass == .regular && heightClass == .regular
-            ScrollView {
-                Group {
-                    if regular {
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 40)
-                            Wordmark(size: 24)
-                                .rise(hidden: splash, delay: 0.06)
-                            hero(headline: 44)
-                                .padding(.top, 36)
-                            actions.padding(.top, 44)
-                            Spacer(minLength: 40)
-                        }
-                    } else {
-                        VStack(spacing: 0) {
-                            Wordmark(size: 24)
-                                .frame(minHeight: 44)
-                                .padding(.top, 8)
-                                .rise(hidden: splash, delay: 0.06)
-                            Spacer(minLength: 40)
-                            hero(headline: 38)
-                            Spacer(minLength: 40)
-                            actions
-                        }
-                        .padding(.bottom, 12)
-                    }
-                }
-                .padding(.horizontal, 24)
-                .frame(maxWidth: regular ? 400 : 440)
-                .frame(maxWidth: .infinity, minHeight: geo.size.height)
+            if widthClass == .regular && heightClass == .regular && geo.size.width >= 700 {
+                columns(geo.size)
+            } else {
+                phone(geo.size)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicators(.hidden)
         }
         .background(Color("LaunchBackground").ignoresSafeArea())
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .environment(\.openURL, OpenURLAction { url in
             legal = url
             return .handled
@@ -63,30 +36,79 @@ struct SignInView: View {
         .sheet(item: $legal) { SafariView(url: $0).ignoresSafeArea() }
     }
 
+    /// iPhone: the name, the showcase in the room that is left, then the words and the ways in.
+    private func phone(_ size: CGSize) -> some View {
+        // (an iPhone SE: a little less room round the words)
+        let short = size.height < 700
+        return VStack(spacing: 0) {
+            Wordmark(size: 22)
+                .frame(height: 40)
+                .rise(hidden: splash, delay: 0.06)
+            SignInShowcase(playing: !splash)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .rise(hidden: splash, delay: 0.1)
+            VStack(spacing: 0) {
+                hero(headline: short ? 30 : 34, alignment: .center)
+                actions(alignment: .center)
+                    .padding(.top, short ? 18 : 24)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, short ? 18 : 26)
+            .frame(maxWidth: 440)
+        }
+        .padding(.bottom, 8)
+        .frame(width: size.width, height: size.height)
+    }
+
+    /// iPad: the web's two columns: signing in on the left, the showcase as tall as the screen on the right.
+    private func columns(_ size: CGSize) -> some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Wordmark(size: 24)
+                    .frame(height: 44)
+                    .padding(.top, 12)
+                    .rise(hidden: splash, delay: 0.06)
+                Spacer(minLength: 32)
+                hero(headline: 40, alignment: .leading)
+                actions(alignment: .leading)
+                    .padding(.top, 32)
+                Spacer(minLength: 32)
+            }
+            .frame(maxWidth: 380, alignment: .leading)
+            .padding(.horizontal, 32)
+            .frame(maxWidth: .infinity)
+            SignInShowcase(playing: !splash, grow: true)
+                .frame(width: (size.width * 0.535).rounded())
+                .padding(16)
+                .rise(hidden: splash, delay: 0.1)
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
     /// The headline and the lines under it.
-    private func hero(headline size: CGFloat) -> some View {
-        VStack(spacing: 0) {
+    private func hero(headline size: CGFloat, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
             Headline(size: size, moving: !splash)
                 .rise(hidden: splash, delay: 0.12)
             Text("Hyperanchor is a calm, fast planner.\nSign in to get started.")
                 .font(.callout)
                 .lineSpacing(3)
                 .foregroundStyle(.ink2)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(alignment == .leading ? .leading : .center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 12)
+                .padding(.top, 10)
                 .rise(hidden: splash, delay: 0.18)
         }
+        .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .center)
     }
 
     /// The two ways in, a failure if there was one, and the legal line.
-    private var actions: some View {
-        VStack(spacing: 0) {
+    private func actions(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
             VStack(spacing: 10) {
                 appleButton
-                // Google only once the build has its iOS client ID (App.xcconfig): without one the button could only
-                // fail, which App Review counts as a broken feature. Demo and UI tests sign in without it.
-                if offersGoogle { googleButton }
+                googleButton
             }
             .disabled(working != nil)
 
@@ -99,21 +121,21 @@ struct SignInView: View {
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
                     .background(.redSoft, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-                    .padding(.top, 16)
+                    .padding(.top, 14)
                     .accessibilityIdentifier("signin.error")
             }
 
             // Two set lines: the documents always together on the second, neither name ever broken.
-            VStack(spacing: 3) {
+            VStack(alignment: alignment, spacing: 3) {
                 Text("By continuing, you agree to the")
                 Text(legalLinks)
             }
             .font(.caption)
             .foregroundStyle(.ink2)
             .tint(.ink2)
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(alignment == .leading ? .leading : .center)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 20)
+            .padding(.top, 16)
         }
         .rise(hidden: splash, delay: 0.26)
     }
@@ -149,12 +171,10 @@ struct SignInView: View {
             }
             .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
             .frame(height: ProviderButtonStyle.height)
-            .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
+            .clipShape(Capsule())
             .accessibilityIdentifier("signin.apple")
         }
     }
-
-    private var offersGoogle: Bool { model.launch.demo || !AppConfig.googleClientID.isEmpty }
 
     private var googleButton: some View {
         Button { Task { await signInWithGoogle() } } label: {
@@ -224,7 +244,7 @@ struct SignInView: View {
 }
 
 /// "Continue with Google" (and the demo's Apple stand-in), matching the system Sign in with Apple button next to it:
-/// full width, black (white in dark mode), 48 points, the mark centered next to the label.
+/// a full-width pill, black (white in dark mode), 48 points, the mark centered next to the label.
 struct ProviderButtonStyle: ButtonStyle {
     static let height: CGFloat = 48
     @Environment(\.colorScheme) private var scheme
@@ -235,7 +255,7 @@ struct ProviderButtonStyle: ButtonStyle {
             .foregroundStyle(scheme == .dark ? Color.black : Color.white)
             .frame(height: Self.height)
             .frame(maxWidth: .infinity)
-            .background(scheme == .dark ? Color.white : Color.black, in: RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
+            .background(scheme == .dark ? Color.white : Color.black, in: Capsule())
             .opacity(configuration.isPressed ? 0.8 : 1)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)

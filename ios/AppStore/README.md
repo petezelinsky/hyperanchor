@@ -142,9 +142,8 @@ Settings → AI features. Тот же вопрос задаёт сайт, где
 5. **App Store Connect** → Apps → «+» → New App: iOS, имя и SKU из таблицы, Bundle ID `app.hyperanchor`.
 6. **Сборка**. Перед первой: Xcode → Settings → Components → **Metal Toolchain** → Get (без него не соберётся
    шейдер кольца у Summarize, и архив упадёт). Сайт и сервер с этой веткой должны быть уже выкачены на hyperanchor.app
-   (согласие на AI для Agent на сайте, тексты согласия, Privacy Policy). Если вход через Google к этому времени не
-   настроен (шаг 3), кнопки Google в приложении не будет — тогда в описании заменить последнюю строку на «Sign in with
-   Apple.».
+   (согласие на AI для Agent на сайте, тексты согласия, Privacy Policy). Кнопка Google на экране входа есть всегда,
+   поэтому шаг 3 обязателен до отправки: без `GOOGLE_IOS_CLIENT_ID` она показывает ошибку, и ревьюер это увидит.
    В Xcode схема Hyperanchor, устройство «Any iOS Device (arm64)» → Product → Archive →
    Distribute App → App Store Connect → Upload. Номер сборки (`CURRENT_PROJECT_VERSION`) для каждой следующей
    загрузки увеличивать на 1.

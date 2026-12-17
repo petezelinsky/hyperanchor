@@ -43,7 +43,7 @@ const STAND_IN: Clock = { slide: 0, t: finished(0), run: 0, prev: -1, prevAt: 0,
 
 /**
  * The sign-in page's showcase: four scenes from the app's pages (Speak, task sizes, the Roadmap, Analytics), one at a
- * time on the app's canvas, each with a caption. It moves on by itself and holds a scene (it plays again) while
+ * time on the app's canvas, the pictures alone (each one's caption is for screen readers). It moves on by itself and holds a scene (it plays again) while
  * keyboard focus is in it; the dots pick a scene, the button beside them pauses all motion on the page and plays it
  * again. With reduced motion every scene is shown finished and only changes when asked. It plays only while it can be
  * seen.
@@ -187,9 +187,9 @@ export function Showcase() {
               ) : (
                 <div inert className={BOX} dangerouslySetInnerHTML={{ __html: "" }} suppressHydrationWarning />
               )}
-              <h2 className="mt-9 font-display text-title-2 font-semibold">{title}</h2>
-              {/* Room for the longest caption, so the scenes stand still from one to the next. */}
-              <p className="mt-2 min-h-11 max-w-[340px] text-callout text-balance text-ink-2 @max-md:min-h-[66px]">{text}</p>
+              {/* The pictures alone: the caption is for screen readers. */}
+              <h2 className="sr-only">{title}</h2>
+              <p className="sr-only">{text}</p>
             </div>
           );
         })}
