@@ -9,9 +9,13 @@ import { getFontEmbedCSS, toCanvas } from "html-to-image";
  * press gives a light ring; holding presses a dent under the finger and lets a deeper ring go on release. About a
  * second for the ring itself.
  *
- * A shader can't bend live DOM, so it plays on a picture of the page taken ahead of time (`prepare`, on hover and once
- * the page has settled), over the page, and is gone when the ring has passed. No WebGL2, reduced motion, or a picture
- * that no longer matches the page (scrolled, resized, changed): nothing plays, and nothing breaks.
+ * A shader can't bend live DOM, so it plays on a picture of the page taken ahead of time (`prepare`: when a press is
+ * near, never at the press itself), over the page, and is gone when the ring has passed. No WebGL2, reduced motion, or a
+ * picture that no longer matches the page (scrolled, resized, changed): nothing plays, and nothing breaks.
+ *
+ * A picture copies every element of the page with all its styles, and the browser does that in one go: on a large page
+ * it holds everything up for a moment. A computer or browser slow at it (a picture over SLOW_MS) takes no more until the
+ * page is loaded again, so the page is never held up twice; the button works the same without the ring.
  */
 
 const VERT = `#version 300 es
@@ -67,13 +71,17 @@ const SPEED = 520;
 const CHROMA = 0.6;
 const BOOST = 1.5;
 const CHARGE = 0.8;
+/** A picture that takes longer than this (ms) is the last one taken until the page is loaded again. */
+const SLOW_MS = 400;
+let slow = false;
+/** The page's fonts, written into each picture: read once. */
+let fontCss: Promise<string> | null = null;
 
 type Picture = { canvas: HTMLCanvasElement; key: string; x: number; y: number; w: number; h: number };
 
 export class LiquidLens {
   private picture: Picture | null = null;
   private taking: Promise<void> | null = null;
-  private fonts: string | null = null;
   private view: HTMLCanvasElement | null = null;
   private gl: WebGL2RenderingContext | null = null;
   private u: Record<string, WebGLUniformLocation | null> = {};
@@ -131,26 +139,30 @@ export class LiquidLens {
     return { content, x, y, w, h, top: c.top - y, left: c.left - x, key };
   }
 
-  /** Takes the picture now (on hover, once the page has settled): never at the press itself, which would stall it. */
+  /** Takes the picture now (when a press is near): never at the press itself, which would stall it. */
   prepare(): Promise<void> {
     if (this.taking) return this.taking;
+    if (slow) return Promise.resolve();
     const at = this.now();
     if (!at || this.picture?.key === at.key) return Promise.resolve();
     this.taking = (async () => {
       try {
         await document.fonts?.ready;
-        this.fonts ??= await getFontEmbedCSS(at.content);
+        fontCss ??= getFontEmbedCSS(at.content).catch(() => "");
+        const fonts = await fontCss;
         const ratio = Math.min(window.devicePixelRatio || 1, 2);
         const bg = getComputedStyle(at.content).backgroundColor;
+        const began = performance.now();
         const canvas = await toCanvas(at.content, {
           pixelRatio: ratio,
           width: at.w,
           height: at.h,
           backgroundColor: bg && bg !== "rgba(0, 0, 0, 0)" ? bg : getComputedStyle(document.body).backgroundColor,
-          fontEmbedCSS: this.fonts,
+          fontEmbedCSS: fonts,
           // The picture is the window onto the page: the content moved up by however far it is scrolled.
           style: { transform: `translate(${at.left}px, ${at.top}px)`, transformOrigin: "0 0", margin: "0" },
         });
+        if (performance.now() - began > SLOW_MS) slow = true;
         // The page may have moved while the picture was taken: such a picture is thrown away.
         const after = this.now();
         if (after && after.key === at.key) this.picture = { canvas, key: at.key, x: at.x, y: at.y, w: at.w, h: at.h };

@@ -28,8 +28,11 @@
  * It paints only while something changes, and not while the page is hidden or the canvas is out of view. At rest, when
  * only the twinkle moves, it paints 30 times a second (a slow twinkle needs no more) and sleeps in between; after a while
  * at rest with nothing new the twinkle slows down to a stop, and it paints nothing until something changes.
+ * Each frame's dots go to the graphics card in one draw (gl.ts); without WebGL they are filled on a 2D canvas, in
+ * batches.
  */
 import { HEAT_STEPS, TAKE_STEPS, oklab, palette, parseColor, type Rgb } from "./color";
+import { SkyGl } from "./gl";
 import { TAU, bezier, clamp, gnoise, hash3, smooth, smoother } from "./noise";
 
 export type SkyMode = "rest" | "voice" | "think" | "found" | "off";
@@ -168,7 +171,9 @@ export class SkyEngine {
   listen: SkyListen | null = null;
 
   private readonly canvas: HTMLCanvasElement;
-  private readonly ctx: CanvasRenderingContext2D;
+  /** Where the dots are drawn: WebGL, or else a 2D canvas (neither: nothing is drawn). */
+  private readonly gl: SkyGl | null;
+  private readonly ctx: CanvasRenderingContext2D | null;
   private mode: SkyMode;
   private shown: boolean;
   private paused: boolean;
@@ -244,8 +249,9 @@ export class SkyEngine {
   private dpr = 1;
   private kz = 1;
   private dirty = true;
-  // the colors
+  // the colors, as CSS (2D) and as numbers (WebGL)
   private styles: string[] = [];
+  private rgb: Float32Array = new Float32Array(0);
   private inkA = 0.3;
   private litA = 1.25;
 
@@ -267,9 +273,13 @@ export class SkyEngine {
 
   constructor(canvas: HTMLCanvasElement, state: Partial<SkyState> = {}) {
     this.canvas = canvas;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("The sky needs a 2D canvas.");
-    this.ctx = ctx;
+    // a context the browser took away and gave back paints the sky again
+    this.gl = SkyGl.attach(canvas, () => {
+      this.dirty = true;
+      this.cleared = false;
+      this.wake();
+    });
+    this.ctx = this.gl ? null : canvas.getContext("2d");
     this.mode = state.mode ?? "rest";
     this.shown = state.shown ?? true;
     this.paused = state.paused ?? false;
@@ -373,6 +383,7 @@ export class SkyEngine {
     for (const f of this.off) f();
     this.off.length = 0;
     this.listen = null;
+    this.gl?.release();
   }
 
   // ── the loop
@@ -502,14 +513,9 @@ export class SkyEngine {
 
   private readColors() {
     const cs = getComputedStyle(this.canvas);
-    const ctx = this.ctx;
-    // the canvas reads any CSS color back as "#rrggbb" or "rgba(…)"
     const read = (name: string, fallback: Rgb): Rgb => {
       const v = cs.getPropertyValue(name).trim();
-      if (!v) return fallback;
-      ctx.fillStyle = "#000";
-      ctx.fillStyle = v;
-      return parseColor(String(ctx.fillStyle)) ?? fallback;
+      return (v && cssColor(v)) || fallback;
     };
     const star = read("--sky-star", parseColor(cs.color) ?? [0, 0, 0]);
     const cloud = read("--sky-cloud", star);
@@ -519,6 +525,9 @@ export class SkyEngine {
     this.inkA = night ? 0.24 : 0.3;
     this.litA = night ? 1.6 : 1.25;
     this.styles = palette(star, cloud, hot);
+    this.rgb = new Float32Array(this.styles.length * 3);
+    this.styles.forEach((css, i) => this.rgb.set(parseColor(css) ?? star, i * 3));
+    this.gl?.colors(this.rgb);
   }
 
   /** Fits the canvas to the size it is seen at, so the dots stay sharp and keep their size. */
@@ -564,6 +573,7 @@ export class SkyEngine {
     this.rb = new Float32Array(N * 3);
     this.rq = new Uint8Array(N);
     this.ord = new Int32Array(N);
+    this.gl?.room(N);
     for (let i = -I; i <= I; i++)
       for (let j = -I; j <= I; j++) {
         const k = (i + I) * D + (j + I);
@@ -597,15 +607,25 @@ export class SkyEngine {
   }
 
   private draw() {
-    this.layout();
+    const gl = this.gl;
     const ctx = this.ctx;
+    if (!gl && !ctx) {
+      // nowhere to draw: it stays still
+      this.settled = true;
+      this.twinkling = false;
+      return;
+    }
+    this.layout();
     const w = this.w;
     const h = this.hgt;
     const ap = this.appear;
     if (w < 4 || h < 4 || ap <= 0) {
       if (!this.cleared) {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        if (gl) gl.clear();
+        else if (ctx) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        }
         this.cleared = true;
         this.reset();
       }
@@ -614,8 +634,11 @@ export class SkyEngine {
       this.twinkling = false;
       return;
     }
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+    if (gl) gl.begin();
+    else if (ctx) {
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+    }
     this.cleared = false;
 
     const p = O.pitch;
@@ -913,6 +936,10 @@ export class SkyEngine {
         }
         if (a < 0.004 || r < 0.05) continue;
         if (e < 0.004) {
+          if (gl) {
+            gl.dot(x, y0, r, 0, a > 1 ? 1 : a);
+            continue;
+          }
           // quiet dots: finer steps where they are faint, so a slow twinkle never steps
           const qq = Math.round(Math.sqrt(a > 1 ? 1 : a) * qmax);
           if (qq < 1) continue;
@@ -925,12 +952,18 @@ export class SkyEngine {
           nr++;
           continue;
         }
-        ctx.globalAlpha = a > 1 ? 1 : a;
         // a bright star stays the brightest light in a lit cloud: it turns hot sooner than the faint ones, and most of
         // all in a glint
         const ce = e + O.starHot * stars * mg * (0.6 + 0.6 * tq) * smooth(0.03, 0.25, e) + O.glint * hh;
         const row = Math.round((al / (aq * O.take + al)) * (TAKE_STEPS - 1));
-        ctx.fillStyle = styles[row * HEAT_STEPS + Math.round(smooth(0.05, O.heat, ce) * (HEAT_STEPS - 1))];
+        const color = row * HEAT_STEPS + Math.round(smooth(0.05, O.heat, ce) * (HEAT_STEPS - 1));
+        if (gl) {
+          gl.dot(x, y0, r, color, a > 1 ? 1 : a);
+          continue;
+        }
+        if (!ctx) continue;
+        ctx.globalAlpha = a > 1 ? 1 : a;
+        ctx.fillStyle = styles[color];
         ctx.beginPath();
         ctx.arc(x, y0, r, 0, TAU);
         ctx.fill();
@@ -948,7 +981,26 @@ export class SkyEngine {
       this.km += (mean - this.km) * ck;
       this.kd += (Math.sqrt(Math.max(0, ks1 / ksn - mean * mean)) - this.kd) * ck;
     }
-    // the quiet dots, a batch per strength
+    // the quiet dots, a batch per strength (WebGL draws every dot of the frame at once)
+    if (gl) gl.end(this.dpr);
+    else if (ctx) this.batches(ctx, nr);
+    // At rest: it has opened and has its size, nothing is heard, nothing is on its way, and no dot is moving any more but
+    // for the twinkle. Still: at rest with nothing twinkling (any more), or paused once it has opened, has its size and
+    // no dot is moving any more.
+    const opened = this.openQ === (this.shown ? 1 : 0) && this.sizeQ >= 1;
+    const rest = opened && this.mode !== "voice" && Math.abs(ws[WEIGHT[this.mode]] - 1) < 1e-3 && !gOn && moving < 1e-3;
+    const twinkles = !slow && still < 0.999 && this.pace > 0;
+    this.restFor = rest ? this.restFor + dt : 0;
+    this.twinkling = rest && twinkles && !this.paused;
+    this.settled = opened && ((this.paused && moving < 1e-3) || (rest && !twinkles));
+  }
+
+  /** The quiet dots on a 2D canvas: one path for each step of strength. */
+  private batches(ctx: CanvasRenderingContext2D, nr: number) {
+    const rb = this.rb;
+    const rq = this.rq;
+    const bn = this.bn;
+    const qmax = BATCHES - 1;
     const off = this.boff;
     const pos = this.bpos;
     const ord = this.ord;
@@ -959,7 +1011,7 @@ export class SkyEngine {
       acc += bn[q];
     }
     for (let z = 0; z < nr; z++) ord[pos[rq[z]]++] = z;
-    ctx.fillStyle = styles[0];
+    ctx.fillStyle = this.styles[0];
     for (let q = 1; q < BATCHES; q++) {
       if (!bn[q]) continue;
       const qa = q / qmax;
@@ -976,14 +1028,15 @@ export class SkyEngine {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-    // At rest: it has opened and has its size, nothing is heard, nothing is on its way, and no dot is moving any more but
-    // for the twinkle. Still: at rest with nothing twinkling (any more), or paused once it has opened, has its size and
-    // no dot is moving any more.
-    const opened = this.openQ === (this.shown ? 1 : 0) && this.sizeQ >= 1;
-    const rest = opened && this.mode !== "voice" && Math.abs(ws[WEIGHT[this.mode]] - 1) < 1e-3 && !gOn && moving < 1e-3;
-    const twinkles = !slow && still < 0.999 && this.pace > 0;
-    this.restFor = rest ? this.restFor + dt : 0;
-    this.twinkling = rest && twinkles && !this.paused;
-    this.settled = opened && ((this.paused && moving < 1e-3) || (rest && !twinkles));
   }
+}
+
+/** A CSS color as sRGB (any color CSS knows: a canvas reads it back as "#rrggbb" or "rgba(…)"); null if it isn't one. */
+let probe: CanvasRenderingContext2D | null | undefined;
+function cssColor(v: string): Rgb | null {
+  probe ??= document.createElement("canvas").getContext("2d");
+  if (!probe) return null;
+  probe.fillStyle = "#000";
+  probe.fillStyle = v;
+  return parseColor(String(probe.fillStyle));
 }

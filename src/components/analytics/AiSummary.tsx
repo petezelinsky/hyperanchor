@@ -225,8 +225,9 @@ export function AiSummary({
   };
 
   // The lens rolls over the work area and the sidebar together (the element marked data-lens; on a phone, the sheet).
-  // Its picture is taken once the page has settled, and again when it changes or the pointer comes near the button;
-  // never at the press itself.
+  // Its picture is taken when the pointer or the keyboard comes to the button; never at the press itself. A phone has no
+  // pointer to come near, and its sheet is small enough to take quickly: there the picture is taken once the sheet has
+  // settled, and again when it changes (a computer's whole page would hold everything up each time).
   useEffect(() => {
     if (!LiquidLens.supported()) return;
     const scene = () => {
@@ -252,7 +253,7 @@ export function AiSummary({
   }, []);
   useEffect(() => {
     const l = lens.current;
-    if (!l || !dock.open) return;
+    if (!l || !dock.open || !dock.phone) return;
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
     const later = (ms: number) =>
       setTimeout(() => {
@@ -271,7 +272,7 @@ export function AiSummary({
       window.removeEventListener("scroll", moved, { capture: true });
       window.removeEventListener("resize", moved);
     };
-  }, [state, writing, problem, dock.open]);
+  }, [state, writing, problem, dock.open, dock.phone]);
 
   const current = state?.current ?? null;
   const since = state?.since ?? null;
