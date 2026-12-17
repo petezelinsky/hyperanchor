@@ -40,7 +40,7 @@ export function ConsentButtons({ ticket }: { ticket: string }) {
           type="button"
           disabled={busy !== null}
           onClick={() => answer(true)}
-          className="flex h-12 w-full items-center justify-center rounded-sm bg-primary text-callout font-medium text-on-primary transition-[background-color,transform] duration-(--duration-fast) ease-out hover:bg-primary-hover active:scale-[0.985] disabled:cursor-wait disabled:opacity-80"
+          className="flex h-12 w-full items-center justify-center rounded-full bg-primary text-callout font-medium text-on-primary transition-[background-color,transform] duration-(--duration-fast) ease-out hover:bg-primary-hover active:scale-[0.985] disabled:cursor-wait disabled:opacity-80"
         >
           {busy === "allow" ? "Connecting…" : "Allow"}
         </button>
@@ -48,7 +48,7 @@ export function ConsentButtons({ ticket }: { ticket: string }) {
           type="button"
           disabled={busy !== null}
           onClick={() => answer(false)}
-          className="flex h-12 w-full items-center justify-center rounded-sm bg-surface text-callout font-medium text-ink shadow-[inset_0_0_0_1px_var(--line-2)] transition-[background-color,transform] duration-(--duration-fast) ease-out hover:bg-surface-3 active:scale-[0.985] disabled:cursor-wait disabled:opacity-80"
+          className="flex h-12 w-full items-center justify-center rounded-full bg-surface text-callout font-medium text-ink shadow-[inset_0_0_0_1px_var(--line-2)] transition-[background-color,transform] duration-(--duration-fast) ease-out hover:bg-surface-3 active:scale-[0.985] disabled:cursor-wait disabled:opacity-80"
         >
           Cancel
         </button>

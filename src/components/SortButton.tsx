@@ -27,7 +27,7 @@ export function SortButton({ sort, onSort }: { sort: Sort; onSort: (s: Sort) => 
           const el = e.currentTarget;
           setMenu((m) => (m ? null : el));
         }}
-        className={`tap relative flex h-7 flex-none items-center gap-1.5 rounded-sm text-footnote transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink ${
+        className={`tap relative flex h-7 flex-none items-center gap-1.5 rounded-full text-footnote transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink ${
           mine ? "w-7 justify-center" : "pr-2.5 pl-2"
         } ${menu ? "bg-surface-3 text-ink" : mine ? "text-ink-3" : "text-ink-2"}`}
       >

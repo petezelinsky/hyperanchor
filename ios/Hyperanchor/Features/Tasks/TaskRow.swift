@@ -7,7 +7,7 @@ private struct MoreTile: Shape {
     func path(in rect: CGRect) -> Path {
         let side: CGFloat = 28
         let tile = CGRect(x: rect.maxX - trailing - side, y: rect.midY - side / 2, width: side, height: side)
-        return Path(roundedRect: tile, cornerRadius: 6, style: .continuous)
+        return Path(ellipseIn: tile)
     }
 }
 
@@ -181,8 +181,8 @@ struct EditableTaskRow: View {
     /// The goal the task is a step towards, if the app knows it.
     private var goal: Goal? { goals.goal(task.goalId) }
 
-    /// iPad's "…": the same menu as the long press, for the pointer. Its pointer tile (28 points) keeps the same 12 points
-    /// from the row's edge as the box keeps from the other edge, as on the web.
+    /// iPad's "…": the same menu as the long press, for the pointer. Its pointer disc (28 points) keeps the same 12
+    /// points from the row's edge as the box keeps from the other edge, as on the web.
     private var more: some View {
         Menu {
             menuItems

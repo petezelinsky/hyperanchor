@@ -292,9 +292,9 @@
 }
 
 @theme {
-  /* Radii. Four steps and a circle (rounded-full). A box inside a rounded box takes the outer radius minus the padding between them. */
+  /* Radii. Four steps and a circle (rounded-full). Every button is round: a pill with words in it, a circle with only an icon. A box inside a rounded box takes the outer radius minus the padding between them. */
   --radius-xs: 4px; /* chart bars, key caps, small marks */
-  --radius-sm: 8px; /* buttons, fields, rows */
+  --radius-sm: 8px; /* fields, rows, menu items */
   --radius-lg: 12px; /* menus, popovers, toasts */
   --radius-card: 16px; /* the sheet, dialogs, the focus card */
 

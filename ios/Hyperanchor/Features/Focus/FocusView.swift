@@ -411,10 +411,10 @@ private struct QuietButtonStyle: ButtonStyle {
             .font(.footnote.weight(.medium))
             .foregroundStyle(configuration.isPressed ? Color.ink : Color.ink2)
             .lineLimit(1)
-            .padding(.leading, 10)
-            .padding(.trailing, 8)
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
             .frame(minHeight: 32)
-            .background(configuration.isPressed ? Color.line : .clear, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
+            .background(configuration.isPressed ? Color.line : .clear, in: Capsule())
             .tapTarget()
             .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
     }
@@ -583,14 +583,14 @@ private struct AllDone: View {
     }
 }
 
-/// The web's secondary button: white with a hairline frame.
+/// The web's secondary button: a white pill with a hairline ring.
 private struct OutlinedButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+        let shape = Capsule()
         configuration.label
             .font(.footnote.weight(.medium))
             .foregroundStyle(.ink)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14)
             .frame(minHeight: 32)
             .background(configuration.isPressed ? Color.surface3 : .surface, in: shape)
             .overlay(shape.strokeBorder(.line2, lineWidth: 1))

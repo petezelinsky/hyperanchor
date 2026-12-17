@@ -114,7 +114,7 @@ struct PartsChip: View {
             .accessibilityLabel(of == 1 ? "\(got) of \(of) part done" : "\(got) of \(of) parts done")
             .accessibilityIdentifier("task.partsCount")
         } else if let offer = Parts.offer(task), !card {
-            let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+            let shape = Capsule()
             HStack(spacing: 5) {
                 Image(systemName: Icon.agent)
                     .font(.system(size: 11, weight: .medium))
@@ -123,8 +123,8 @@ struct PartsChip: View {
             }
             .font(.token(Tokens.Typography.footnote, weight: .medium))
             .foregroundStyle(open ? .ink : .ink2)
-            .padding(.leading, 6)
-            .padding(.trailing, 9)
+            .padding(.leading, 8)
+            .padding(.trailing, 10)
             .frame(height: 24)
             .background { if open { shape.fill(.surface3) } }
             .overlay { if !open { shape.strokeBorder(.ink4, style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5])) } }
@@ -433,11 +433,11 @@ private struct SmallButtonStyle: ButtonStyle {
     let primary: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+        let shape = Capsule()
         configuration.label
             .font(.token(Tokens.Typography.footnote, weight: .medium))
             .foregroundStyle(primary ? Color.onPrimary : .ink2)
-            .padding(.horizontal, primary ? 13 : 10)
+            .padding(.horizontal, primary ? 14 : 12)
             .frame(minHeight: 30)
             .background { if primary { shape.fill(.primaryFill) } else if configuration.isPressed { shape.fill(.surface3) } }
             .opacity(configuration.isPressed && primary ? 0.85 : 1)

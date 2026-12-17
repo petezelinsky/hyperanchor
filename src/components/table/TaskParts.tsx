@@ -65,7 +65,7 @@ export function PartsChip({
         aria-label={trn(of, "{done} of {n} part done", "{done} of {n} parts done", { done: num(got) })}
         data-tip={open ? tr("Hide the parts") : tr("Show the parts")}
         onClick={click}
-        className={`tap relative inline-flex flex-none items-center gap-[5px] rounded-[7px] whitespace-nowrap text-ink-3 tabular transition-colors duration-(--duration-fast) hover:text-ink ${
+        className={`tap relative inline-flex flex-none items-center gap-[5px] rounded-full whitespace-nowrap text-ink-3 tabular transition-colors duration-(--duration-fast) hover:text-ink ${
           card ? "-ml-1 h-[22px] px-1 text-caption" : "-my-px -ml-1.5 h-6 px-1.5 text-footnote"
         } ${open ? "hover:bg-surface-3" : "hover:bg-line"}`}
       >
@@ -81,7 +81,7 @@ export function PartsChip({
       aria-expanded={open}
       aria-label={trn(offer.length, "Claude suggests splitting “{title}” into {n} part", "Claude suggests splitting “{title}” into {n} parts", { title: task.title })}
       onClick={click}
-      className="tap relative -my-px inline-flex h-6 flex-none items-center gap-[5px] rounded-[7px] pr-[9px] pl-1.5 text-footnote font-medium whitespace-nowrap text-ink-2 outline-1 -outline-offset-1 outline-ink-4 outline-dashed transition-[background-color,color,outline-color] duration-(--duration-fast) hover:bg-surface hover:text-ink hover:outline-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:outline-solid aria-expanded:bg-surface-3 aria-expanded:text-ink aria-expanded:outline-transparent"
+      className="tap relative -my-px inline-flex h-6 flex-none items-center gap-[5px] rounded-full pr-2.5 pl-2 text-footnote font-medium whitespace-nowrap text-ink-2 outline-1 -outline-offset-1 outline-ink-4 outline-dashed transition-[background-color,color,outline-color] duration-(--duration-fast) hover:bg-surface hover:text-ink hover:outline-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:outline-solid aria-expanded:bg-surface-3 aria-expanded:text-ink aria-expanded:outline-transparent"
     >
       <SparkIcon size={14} className="flex-none text-ink" />
       {tr("Split into {n}", { n: num(offer.length) })}

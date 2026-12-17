@@ -140,7 +140,7 @@ export function ComposerSize({
         className={
           compact
             ? "group/size tap relative grid h-[26px] flex-none place-items-center rounded-[7px] px-1"
-            : `flex h-[34px] min-w-0 flex-none items-center gap-[9px] rounded-sm px-[11px] text-footnote shadow-[inset_0_0_0_1px_var(--line-2)] transition-[background-color,opacity] duration-(--duration-fast) hover:bg-surface-3 max-[380px]:px-[7px] ${
+            : `flex h-[34px] min-w-0 flex-none items-center gap-[9px] rounded-full px-[13px] text-footnote shadow-[inset_0_0_0_1px_var(--line-2)] transition-[background-color,opacity] duration-(--duration-fast) hover:bg-surface-3 max-[380px]:px-[9px] ${
                 open ? "bg-surface-3" : ""
               }`
         }

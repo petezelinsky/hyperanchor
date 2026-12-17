@@ -382,11 +382,11 @@ struct DraftRow: View {
             .font(.token(Tokens.Typography.footnote, weight: .medium))
             .foregroundStyle(Color.ink)
             .lineLimit(1)
-            .padding(.leading, 10)
-            .padding(.trailing, 8)
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
             .frame(minHeight: 28)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(Color.line2, lineWidth: 1) }
+            .background(Color.surface, in: Capsule())
+            .overlay { Capsule().strokeBorder(Color.line2, lineWidth: 1) }
             .tapTarget()
         }
         .menuOrder(.fixed)

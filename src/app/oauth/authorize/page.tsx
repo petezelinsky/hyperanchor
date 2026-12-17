@@ -173,7 +173,7 @@ function Problem() {
         It is incomplete or no longer valid. Go back to the app you were connecting and start again. If it keeps happening, write to{" "}
         <a href="mailto:support@hyperanchor.app">support@hyperanchor.app</a>.
       </p>
-      <Link href="/" className="mt-7 flex h-12 items-center justify-center rounded-sm bg-primary text-callout font-medium text-on-primary no-underline hover:bg-primary-hover">
+      <Link href="/" className="mt-7 flex h-12 items-center justify-center rounded-full bg-primary text-callout font-medium text-on-primary no-underline hover:bg-primary-hover">
         Open Hyperanchor
       </Link>
     </Frame>

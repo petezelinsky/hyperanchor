@@ -349,7 +349,7 @@ private struct LaneCard: View {
     }
 
     /// ⋯ over the corner (on the picked task, and under the pointer); the title fades out before it rather than running
-    /// under it. Its tile mirrors the box: the same inset from the other edge, as on the web.
+    /// under it. Its disc mirrors the box: the same inset from the other edge, as on the web.
     private func moreButton(selected: Bool) -> some View {
         let shade: Color = selected ? .surface3 : task.done ? .canvas : .surface
         return Menu {
@@ -359,7 +359,7 @@ private struct LaneCard: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.ink2)
                 .frame(width: 24, height: 24)
-                .background(shade, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(shade, in: Circle())
                 .padding(10)
                 .contentShape(Rectangle())
         }

@@ -107,13 +107,13 @@ struct SpeakButton: View {
 
     private struct ChipStyle: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
-            let shape = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+            let shape = Capsule()
             configuration.label
                 .font(.token(Tokens.Typography.footnote, weight: .medium))
                 .foregroundStyle(configuration.isPressed ? Color.ink : .ink2)
                 .lineLimit(1)
-                .padding(.leading, 8)
-                .padding(.trailing, 10)
+                .padding(.leading, 10)
+                .padding(.trailing, 12)
                 .frame(minHeight: 28)
                 .background(configuration.isPressed ? Color.surface3 : .surface, in: shape)
                 .overlay { shape.strokeBorder(Color.line2, lineWidth: 1) }

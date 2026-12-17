@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The web's buttons on the voice screen (`Button` in src/components/ui.tsx): secondary, white with a hairline ring;
-/// primary, black (white in dark mode); plain, gray words; danger-quiet, red words on white. Sizes: sm 28 pt and md 32 pt
-/// (footnote), lg 44 pt on phones and 40 on iPad (callout). Pressed, they take the web's hover and active looks.
+/// The web's buttons on the voice screen (`Button` in src/components/ui.tsx), pills: secondary, white with a hairline
+/// ring; primary, black (white in dark mode); plain, gray words; danger-quiet, red words on white. Sizes: sm 28 pt and
+/// md 32 pt (footnote), lg 44 pt on phones and 40 on iPad (callout). Pressed, they take the web's hover and active
+/// looks.
 struct VoiceButtonStyle: ButtonStyle {
     enum Variant { case primary, secondary, plain, dangerQuiet }
     enum Size { case sm, md, lg }
@@ -11,19 +12,19 @@ struct VoiceButtonStyle: ButtonStyle {
     var size: Size = .md
     /// Shares the row with the buttons beside it (phones).
     var fill = false
-    /// iPad's proportions for lg: 40 pt high, a little rounder, and the primary at least 140 wide.
+    /// iPad's proportions for lg: 40 pt high, and the primary at least 140 wide.
     var wide = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
-        let shape = RoundedRectangle(cornerRadius: size == .lg && wide ? 10 : Tokens.Radius.sm, style: .continuous)
+        let shape = Capsule()
         configuration.label
             .font(size == .lg ? .token(Tokens.Typography.callout, weight: .medium) : .token(Tokens.Typography.footnote, weight: .medium))
             .foregroundStyle(foreground(pressed))
             .multilineTextAlignment(.center)
             // Stretched buttons share the row, so their padding is only a minimum (two fit side by side on an SE).
-            .padding(.horizontal, size == .lg ? (fill ? 12 : 20) : size == .md ? 12 : 10)
+            .padding(.horizontal, size == .lg ? (fill ? 14 : 20) : size == .md ? 14 : 12)
             .padding(.vertical, 4)
             .frame(minWidth: size == .lg && wide && variant == .primary ? 140 : nil)
             .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
@@ -126,8 +127,8 @@ extension VoiceButton where Label == Text {
     }
 }
 
-/// The web's small square icon button (`IconButton`): an icon in 28 or 32 points, plain or with a hairline ring, in a
-/// 44-point tap target.
+/// The web's small round icon button (`IconButton`): an icon in a 28 or 32 point circle, plain or with a hairline ring,
+/// in a 44-point tap target.
 struct VoiceIconButton: View {
     let symbol: String
     let label: String
@@ -143,7 +144,7 @@ struct VoiceIconButton: View {
                 .frame(width: size, height: size)
                 .overlay {
                     if ringed {
-                        RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(Color.line2, lineWidth: 1)
+                        Circle().strokeBorder(Color.line2, lineWidth: 1)
                     }
                 }
                 .tapTarget()
@@ -158,7 +159,7 @@ struct VoiceIconButton: View {
                 .foregroundStyle(configuration.isPressed ? Color.ink : .ink2)
                 .background {
                     if configuration.isPressed {
-                        RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).fill(Color.surface3).padding(6)
+                        Circle().fill(Color.surface3).padding(6)
                     }
                 }
         }
