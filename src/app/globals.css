@@ -38,6 +38,7 @@
   --groove: #f2f2f2; /* the track of a two-way choice */
   --thumb: #ffffff; /* what slides in it */
   --knob: #ffffff; /* a switch that's off (on, it's elevated) */
+  --switch-on: #171717; /* iOS's own switch when on: ink in the light; in the dark a light gray, since its knob is always white */
 
   --accent: #2563eb; /* today, completion, progress, data */
   --accent-solid: #2563eb; /* accent behind white text: dark enough for 4.5:1 */
@@ -68,7 +69,7 @@
   --material-soft: rgba(255, 255, 255, 0.08); /* hover on the material */
 
   --sky-star: #1b1b1b; /* Speak's starry sky: the stars (night ink on paper, starlight in the dark) */
-  --sky-cloud: #989898; /* the voice's light as it reaches the stars: a soft gray on paper (no new color there yet), blue in the dark */
+  --sky-cloud: #989898; /* the voice's light as it reaches the stars: a soft gray in both themes (black and white only, owner 2026-12-17: no blue) */
   --sky-hot: #141414; /* the same light at its brightest: the deepest ink on paper, white in the dark */
 
   --chart-open: #cdcdcd; /* a chart's bar: the part left open (what got done is ink) */
@@ -185,6 +186,7 @@
   --groove: #131313; /* the track of a two-way choice */
   --thumb: #2e2e2e; /* what slides in it */
   --knob: #e5e5e5; /* a switch that's off (on, it's elevated) */
+  --switch-on: #8e8e8e; /* iOS's own switch when on: ink in the light; in the dark a light gray, since its knob is always white */
 
   --accent: #3b82f6; /* today, completion, progress, data */
   --accent-solid: #2563eb; /* accent behind white text: dark enough for 4.5:1 */
@@ -214,9 +216,9 @@
   --material-well: rgba(0, 0, 0, 0.16); /* an empty week, a baseline on the material */
   --material-soft: rgba(0, 0, 0, 0.06); /* hover on the material */
 
-  --sky-star: #e9efff; /* Speak's starry sky: the stars (night ink on paper, starlight in the dark) */
-  --sky-cloud: #4f86ff; /* the voice's light as it reaches the stars: a soft gray on paper (no new color there yet), blue in the dark */
-  --sky-hot: #f2f7ff; /* the same light at its brightest: the deepest ink on paper, white in the dark */
+  --sky-star: #e6e6e6; /* Speak's starry sky: the stars (night ink on paper, starlight in the dark) */
+  --sky-cloud: #7a7a7a; /* the voice's light as it reaches the stars: a soft gray in both themes (black and white only, owner 2026-12-17: no blue) */
+  --sky-hot: #ffffff; /* the same light at its brightest: the deepest ink on paper, white in the dark */
 
   --chart-open: #4b4b4b; /* a chart's bar: the part left open (what got done is ink) */
   --chart-planned: #2a2a2a; /* a chart's bar: the part still planned */

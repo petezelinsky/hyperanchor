@@ -117,10 +117,10 @@ struct SettingsSwitchRow: View {
 }
 
 extension View {
-    /// The app's switch, everywhere it has one (Settings, a goal's "Plan with AI"): iOS's own shape and motion in the
-    /// app's ink (`InkSwitchStyle`).
+    /// The app's switch, everywhere it has one (Settings, a goal's "Plan with AI"): iOS's own, in the app's ink
+    /// (`AppSwitchStyle`).
     func appSwitch(label: Bool = true) -> some View {
-        toggleStyle(InkSwitchStyle(showsLabel: label))
+        toggleStyle(AppSwitchStyle(showsLabel: label))
     }
 }
 

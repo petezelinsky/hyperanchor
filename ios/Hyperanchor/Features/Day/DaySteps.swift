@@ -91,7 +91,7 @@ struct DayStepRow: View {
                     // The goal's mark and name: they lead to the goal.
                     HStack(spacing: 4) {
                         Image(systemName: Icon.goals)
-                            .font(.system(size: 9, weight: .regular))
+                            .font(.system(size: 10, weight: .medium))
                             .accessibilityHidden(true)
                         Text(goal.title)
                             .lineLimit(1)
@@ -137,7 +137,7 @@ struct DayStepRow: View {
         .accessibilityIdentifier("step.add")
         Button(action: dismiss) {
             Image(systemName: Icon.close)
-                .font(.system(size: 12, weight: .regular))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.ink2)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

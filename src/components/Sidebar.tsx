@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { signOutAction } from "@/app/actions";
 import { addDays, formatLong, monthGrid, MONTHS, weekdayNames, ymd } from "@/lib/dates";
-import type { AppUser, Task, Usage } from "@/lib/types";
+import type { AppUser, Task } from "@/lib/types";
 import { m, num, tr, trn } from "@/lib/i18n";
 import { Avatar } from "./Avatar";
 import { Wordmark } from "./Brand";
@@ -496,10 +496,10 @@ export function AppBar({
       </header>
 
       {/* Phones: the menu (top left) and the switch (right), as in the iPhone app, stay on top; the arrows, the date and the */}
-      {/* actions follow. The menu holds who is signed in, the pages, Usage, Settings and Sign out. */}
+      {/* actions follow. The menu holds who is signed in, the pages, Settings and Sign out. */}
       <header
         className={`@container/appbar sticky top-0 z-30 flex h-[52px] flex-none items-center gap-3 bg-surface px-3 transition-shadow duration-(--duration-fast) max-[340px]:gap-2 md:hidden ${
-          oneRow ? "border-b border-line" : scrolled ? "shadow-[0_1px_0_var(--line)]" : ""
+          scrolled ? "shadow-[0_1px_0_var(--line)]" : ""
         }`}
       >
         <span className={oneRow ? "flex flex-1 basis-0" : "contents"}>
@@ -531,7 +531,8 @@ export function AppBar({
           <div className="flex min-w-0 flex-auto justify-end">{center}</div>
         )}
       </header>
-      <div className={`@container/appbar flex-none border-b border-line md:hidden ${oneRow ? "hidden" : ""}`}>
+      {/* No line under the second row, as in the iPhone app: the page begins right below. */}
+      <div className={`@container/appbar flex-none md:hidden ${oneRow ? "hidden" : ""}`}>
         <div className="flex h-12 items-center justify-between gap-3 px-4">
           <div className="min-w-0">{left}</div>
           <div className="flex flex-none items-center gap-2.5">
@@ -562,8 +563,8 @@ export function DayCount({ done, total }: { done: number; total: number }) {
 }
 
 /**
- * The account's menu, lying over the page: Usage (how much of the day's AI allowance is left), Settings (the keyboard
- * shortcuts are in there) and Sign out, last and set apart. On computers it opens from the three dots by the name and
+ * The account's menu, lying over the page: Settings (the keyboard shortcuts and Usage are in there) and Sign out,
+ * last and set apart. On computers it opens from the three dots by the name and
  * sits above them, so the dots stay in view (a second click closes it) and nothing lands under the pointer. Phones open
  * it from the menu at the top left, and as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in,
  * the pages (with the agent's mark, as in the sidebar) and Search. Who is signed in sits above the menu itself (and
@@ -575,11 +576,9 @@ export function AccountPanel({
   phone,
   view,
   agent,
-  usage,
   onPage,
   onSearch,
   onSettings,
-  onUsage,
   onClose,
 }: {
   user: AppUser;
@@ -588,13 +587,9 @@ export function AccountPanel({
   view: View;
   /** The agent's mark on its line; undefined where there is no agent. */
   agent?: AgentMark;
-  /** undefined: not offered here (no AI on this server); null: still loading. */
-  usage: Usage | null | undefined;
   onPage: (p: Page) => void;
   onSearch: () => void;
   onSettings: () => void;
-  /** Opens the Usage window. */
-  onUsage: () => void;
   onClose: () => void;
 }) {
   const [, startSignOut] = useTransition();
@@ -613,7 +608,7 @@ export function AccountPanel({
 
   // Opened from the keyboard, the first item takes focus, so the arrow keys and Enter work right away; opened with
   // the pointer, the menu itself does, with nothing lit. Closing hands focus back to the dots (or the menu button) unless
-  // what the menu opened (Settings, Usage) has taken it.
+  // what the menu opened (Settings) has taken it.
   useEffect(() => {
     if (!ready) return;
     if (anchor.matches(":focus-visible:not(:hover)")) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
@@ -686,12 +681,6 @@ export function AccountPanel({
             </Item>
             <Rule />
           </>
-        )}
-        {usage !== undefined && (
-          // What the AI has used, in a window of its own; the item itself says how much of today is left.
-          <Item phone={phone} note={usage ? tr("{n} left today", { n: num(usage.today.left) }) : undefined} onClick={go(onUsage)}>
-            {tr("Usage")}
-          </Item>
         )}
         <Item phone={phone} onClick={go(onSettings)}>
           {tr("Settings")}

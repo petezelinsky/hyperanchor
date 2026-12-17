@@ -66,7 +66,7 @@ final class Router {
     }
 
     /// Settings' own pages.
-    enum SettingsPage: Hashable { case settings, account, shortcuts, claude }
+    enum SettingsPage: Hashable { case settings, account, shortcuts, claude, usage }
 
     /// Why the AI question (AIConsent) is up over the page: once at the start, or before Speak while the AI is off.
     enum AIQuestion: Hashable, Identifiable {
@@ -104,7 +104,6 @@ final class Router {
     var showDayPicker = false
     var showAccount = false
     /// Usage: what the AI has used, today and over the last two weeks.
-    var showUsage = false
     /// The Agent's settings (from its page's bar).
     var showAgentSettings = false
     /// iPhone: the side panel (pages, the account) is out.

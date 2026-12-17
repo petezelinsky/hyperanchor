@@ -99,7 +99,7 @@ struct PartsChip: View {
             HStack(spacing: 5) {
                 Text(verbatim: "\(got) of \(of)")
                 Image(systemName: "chevron.down")
-                    .font(.system(size: card ? 8 : 9, weight: .semibold))
+                    .font(.system(size: card ? 8 : 10, weight: .semibold))
                     .rotationEffect(.degrees(open ? 0 : -90))
             }
             .font(.token(card ? Tokens.Typography.caption : Tokens.Typography.footnote))
@@ -314,8 +314,8 @@ private struct PartRow: View {
                 }
                 if selected {
                     Button { work.remove(task, part) } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .semibold))
+                        Image(systemName: Icon.close)
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.ink3)
                             .frame(width: 36, height: 44)
                             .contentShape(Rectangle())

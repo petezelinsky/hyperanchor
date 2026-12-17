@@ -166,6 +166,8 @@ enum Tokens {
     static let thumb = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x2E2E2E))
     /// A switch that's off (on, it's elevated).
     static let knob = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0xE5E5E5))
+    /// IOS's own switch when on: ink in the light; in the dark a light gray, since its knob is always white.
+    static let switchOn = ThemeColor(light: RGBA(hex: 0x171717), dark: RGBA(hex: 0x8E8E8E))
 
     // MARK: Accent
 
@@ -202,11 +204,11 @@ enum Tokens {
     // MARK: Speak's starry sky: the stars and the voice's light
 
     /// Speak's starry sky: the stars (night ink on paper, starlight in the dark).
-    static let skyStar = ThemeColor(light: RGBA(hex: 0x1B1B1B), dark: RGBA(hex: 0xE9EFFF))
-    /// The voice's light as it reaches the stars: a soft gray on paper (no new color there yet), blue in the dark.
-    static let skyCloud = ThemeColor(light: RGBA(hex: 0x989898), dark: RGBA(hex: 0x4F86FF))
+    static let skyStar = ThemeColor(light: RGBA(hex: 0x1B1B1B), dark: RGBA(hex: 0xE6E6E6))
+    /// The voice's light as it reaches the stars: a soft gray in both themes (black and white only, owner 2026-12-17: no blue).
+    static let skyCloud = ThemeColor(light: RGBA(hex: 0x989898), dark: RGBA(hex: 0x7A7A7A))
     /// The same light at its brightest: the deepest ink on paper, white in the dark.
-    static let skyHot = ThemeColor(light: RGBA(hex: 0x141414), dark: RGBA(hex: 0xF2F7FF))
+    static let skyHot = ThemeColor(light: RGBA(hex: 0x141414), dark: RGBA(hex: 0xFFFFFF))
 
     // MARK: Analytics: the chart's bars and the rhythm's five steps of gray
 

@@ -125,12 +125,13 @@ struct ReviewSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            VoiceIconButton(symbol: Icon.close, label: "Close", ringed: true) { model.discard() }
+            // The same round glass cross as every other sheet's.
+            SheetCloseButton { model.discard() }
                 .keyboardShortcut(model.confirming ? nil : .cancelAction)
                 .accessibilityIdentifier("speak.close")
         }
         .padding(.leading, 20)
-        .padding(.trailing, 6)
+        .padding(.trailing, 12)
         .frame(minHeight: 56)
         .contentShape(Rectangle())
         .gesture(pulling)
@@ -376,7 +377,7 @@ struct DraftRow: View {
             HStack(spacing: 4) {
                 Text(label)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.ink3)
             }
             .font(.token(Tokens.Typography.footnote, weight: .medium))

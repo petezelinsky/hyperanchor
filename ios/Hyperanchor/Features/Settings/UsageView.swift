@@ -1,41 +1,27 @@
 import SwiftUI
 
-/// Usage (the web's `UsageSheet`): a window of its own, from the account (the iPad's account panel, the iPhone's side
-/// panel), on what the AI has used. Today against the day's allowance and when it starts over, the last two weeks day by
+/// Usage (the web's `UsageSheet`): a page of Settings (owner, 2026-12-17: out of the side panel), on what the AI has
+/// used. Today against the day's allowance and when it starts over, the last two weeks day by
 /// day, a few figures drawn from them, and what things cost. (The web's teaser of a plan without the daily limit stays
 /// out of the app: the App Store wants nothing announced that can't be had.)
-struct UsageView: View {
+struct UsagePage: View {
     static let days = 14
 
     @Environment(AppModel.self) private var model
-    @Environment(Router.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var usage: Usage?
     @State private var failed = false
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                content
-                    .padding(.horizontal, sizeClass == .regular ? 24 : 20)
-                    .padding(.top, 20)
-                    .padding(.bottom, 24)
-            }
-            .background(.elevated)
-            .navigationTitle("Usage")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    CloseToolbarButton {
-                        router.showUsage = false
-                    }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("usage.close")
-                }
-            }
+        ScrollView {
+            content
+                .padding(.horizontal, sizeClass == .regular ? 24 : 20)
+                .padding(.top, 20)
+                .padding(.bottom, 24)
         }
-        .sheetSurface(.elevated)
-        .tint(.ink)
+        .background(.elevated)
+        .navigationTitle("Usage")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
 
@@ -210,7 +196,7 @@ private struct UsageChart: View {
             .accessibilityHidden(true)
 
             GeometryReader { geo in
-                let count = loading ? UsageView.days : days.count
+                let count = loading ? UsagePage.days : days.count
                 let gap: CGFloat = 6
                 let slot = count > 0 ? (geo.size.width - gap * CGFloat(count - 1)) / CGFloat(count) : 0
                 ZStack(alignment: .bottomLeading) {
@@ -372,41 +358,3 @@ private struct Line: Shape {
     }
 }
 
-/// The row that opens Usage: its sign, "Usage", and at its end how many of today's tokens are left ("4,480 left
-/// today"; nothing while the figure loads). In the iPad's account panel and the iPhone's side panel.
-struct UsageRow: View {
-    /// nil while it loads.
-    let usage: Usage?
-    var height: CGFloat = 44
-    var font: TypeStep = Tokens.Typography.footnote
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: "gauge.with.dots.needle.33percent")
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(.ink2)
-                    .frame(width: 16)
-                Text("Usage")
-                    .font(.token(font, weight: .medium))
-                    .foregroundStyle(.ink)
-                Spacer(minLength: 8)
-                if let usage {
-                    Text("\(UsageSummary.count(usage.today.left)) left today")
-                        .font(.token(Tokens.Typography.caption))
-                        .monospacedDigit()
-                        .foregroundStyle(.ink3)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(minHeight: height)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(RowPressStyle())
-        .accessibilityLabel("Usage")
-        .accessibilityValue(usage.map { "\(UsageSummary.count($0.today.left)) tokens left today" } ?? "")
-        .accessibilityIdentifier("account.usage")
-    }
-}

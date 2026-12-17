@@ -87,7 +87,8 @@ struct DrawerLayer: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { router.closeDrawer() }
             }
-            .opacity(shown > 0 ? 1 : 0)
+            // No fading in or out of its own: under the page it is simply covered (with Reduce Motion the panel's own
+            // opacity follows `shown` above). Everything here moves with `shown`, so it keeps step with the page.
             .allowsHitTesting(router.showDrawer)
             // To VoiceOver the open panel, with the way to close it, is all there is (the page waits beside it);
             // closed, it isn't there.
@@ -149,6 +150,8 @@ private struct MovesAside: ViewModifier {
     /// The screen's own corner radius, near enough on the iPhones with Face ID.
     private static let corner: CGFloat = 54
 
+    // Every layer is always there and only its values follow `shown`: a layer put in or taken out while the page moves
+    // would be drawn where the page ends up, not where it is (a second edge and a gray band over the moving page).
     func body(content: Content) -> some View {
         let shown = enabled && !reduceMotion ? router.drawerShown : 0
         let shape = RoundedRectangle(cornerRadius: Self.corner * min(1, shown * 6), style: .continuous)
@@ -156,30 +159,32 @@ private struct MovesAside: ViewModifier {
         content
             // The shade, and a tap anywhere on the page that's left closes the panel.
             .overlay {
-                if shown > 0 {
-                    Color.black
-                        .opacity(Double(shown) * (dark ? 0.4 : 0.1))
-                        .ignoresSafeArea()
-                        .contentShape(Rectangle())
-                        .onTapGesture { router.closeDrawer() }
-                        .allowsHitTesting(router.showDrawer)
-                        .accessibilityHidden(true)
-                }
+                Color.black
+                    .opacity(Double(shown) * (dark ? 0.4 : 0.08))
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { router.closeDrawer() }
+                    .allowsHitTesting(router.showDrawer)
+                    .accessibilityHidden(true)
             }
             .mask { shape.ignoresSafeArea() }
+            // The hairline edge.
             .overlay {
-                if shown > 0 {
-                    shape
-                        .strokeBorder(dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08), lineWidth: 1)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                }
-            }
-            .background {
                 shape
-                    .fill(Color.surface)
-                    .shadow(color: .black.opacity(shown > 0 ? (dark ? 0.5 : 0.12) : 0), radius: 24, x: -6)
+                    .strokeBorder(dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08), lineWidth: 1)
+                    .opacity(Double(min(1, shown * 4)))
                     .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+            // A soft shade on the panel along the page's left edge (a gradient, cheaper to move than a shadow).
+            .background(alignment: .leading) {
+                LinearGradient(colors: [.black.opacity(0), .black.opacity(dark ? 0.35 : 0.07)],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 28)
+                    .offset(x: -28)
+                    .opacity(Double(min(1, shown * 3)))
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
             }
             .offset(x: shown * DrawerLayer.width(in: total))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { total = $0 }
@@ -187,8 +192,8 @@ private struct MovesAside: ViewModifier {
 }
 
 /// What the side panel holds: the name; the pages, the one on screen raised (Agent, where the server offers the AI, with
-/// its mark); and at the foot Usage with what's left of today's AI tokens (where the server offers the
-/// AI) and who is signed in — a tap there opens Settings.
+/// its mark); and at the foot who is signed in, with Settings' gear — a tap there opens Settings (Usage is there too
+/// since 2026-12-17).
 struct PhoneDrawer: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -223,13 +228,6 @@ struct PhoneDrawer: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
 
-            if offer.voice != false {
-                UsageRow(usage: offer.usage, height: 48, font: Tokens.Typography.callout) {
-                    router.closeDrawer()
-                    router.showUsage = true
-                }
-                .padding(.horizontal, 12)
-            }
             Rectangle().fill(.line).frame(height: 1)
                 .padding(.horizontal, 22)
                 .padding(.top, 6)
@@ -269,7 +267,7 @@ struct PhoneDrawer: View {
                 .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: Icon.settings)
-                    .font(.system(size: 16, weight: .regular))
+                    .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.ink2)
             }
             .padding(.horizontal, 14)
@@ -326,7 +324,7 @@ private struct DrawerRow<Icon: View>: View {
 
 extension Router {
     /// Something is open over the page (a sheet, Focus, Speak): the side panel stays out of the way.
-    var covered: Bool { showSettings || showUsage || showDayPicker || showSpeak || showAccount || showAgentSettings || focus }
+    var covered: Bool { showSettings || showDayPicker || showSpeak || showAccount || showAgentSettings || focus }
 
     func openDrawer() {
         // The keyboard steps aside for the panel.

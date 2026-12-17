@@ -84,7 +84,7 @@ private struct LeaveButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: Icon.close)
-                    .font(.system(size: 12, weight: .regular))
+                    .font(.system(size: 12, weight: .medium))
                     .accessibilityHidden(true)
                 Text(regular ? "Leave focus" : "Leave")
                     .lineLimit(1)

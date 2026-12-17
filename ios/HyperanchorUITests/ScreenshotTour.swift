@@ -101,11 +101,13 @@ final class ScreenshotTour: XCTestCase {
         sleep(1)
         snap("23 Focus")
 
-        // The usage of the day's AI allowance: from the side panel (iPhone) or the account's panel (iPad).
+        // The usage of the day's AI allowance: a page of Settings.
         launch()
         app.buttons[pad ? "account" : "menu"].firstMatch.tap()
         sleep(1)
-        app.buttons["account.usage"].firstMatch.tap()
+        app.buttons[pad ? "settings" : "menu.settings"].firstMatch.tap()
+        sleep(1)
+        app.buttons["settings.usage"].firstMatch.tap()
         sleep(1)
         snap("24 Usage")
 

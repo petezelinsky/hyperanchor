@@ -31,7 +31,6 @@ import { SearchPalette } from "./SearchPalette";
 import { SettingsSheet, type SettingsTab } from "./SettingsSheet";
 import { useSizeGuesses } from "./sizing";
 import { SortButton } from "./SortButton";
-import { UsageSheet } from "./UsageSheet";
 import { AccountPanel, AppBar, DayCount, isPlanner, MiniMonth, Sidebar, type Head, type Nav, type Page, type View } from "./Sidebar";
 import type { Composer, Editing, Section, TableActions } from "./table/types";
 import { Button, Modal, Popover, SegmentedControl } from "./ui";
@@ -195,7 +194,6 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     }
   });
   const [sheet, setSheet] = useState<SettingsTab | null>(null);
-  const [usageOpen, setUsageOpen] = useState(false);
   // The first day of the week lives in lib/dates (every date helper reads it); this state re-renders on a change.
   const [weekStart, setWeekStartState] = useState<WeekStart>(() => {
     const w = readWeekStart();
@@ -297,9 +295,10 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   useEffect(() => {
     if (voice) askUsage();
   }, [voice, askUsage]);
+  // Settings shows what's left of today on its Usage line: fresh each time it opens.
   useEffect(() => {
-    if (accountMenu && voice) askUsage();
-  }, [accountMenu, voice, askUsage]);
+    if (sheet && voice) askUsage();
+  }, [sheet, voice, askUsage]);
   // The month to pick a day from, opened from the title in the bar.
   const [picking, setPicking] = useState<HTMLElement | null>(null);
   // The voice screen: say (or type) everything at once, and it comes back as tasks on their days.
@@ -1709,10 +1708,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
           phone={phone}
           view={view}
           agent={agentMark}
-          usage={voice ? usage : undefined}
           onPage={goPage}
           onSettings={() => setSheet("general")}
-          onUsage={() => setUsageOpen(true)}
           onSearch={() => setSearching(true)}
           onClose={() => setAccountMenu(null)}
         />
@@ -1725,6 +1722,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
           onWeekStart={changeWeekStart}
           onRename={(name) => setUser((u) => ({ ...u, name }))}
           voice={voice}
+          usage={usage}
           ai={ai}
           onAi={(on) => (on ? aiGate.ask() : aiGate.decline())}
           transcribe={transcribe}
@@ -1732,7 +1730,6 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
           onClose={() => setSheet(null)}
         />
       )}
-      {usageOpen && <UsageSheet onClose={() => setUsageOpen(false)} />}
       {agentSheet && <AgentSheet agent={agent} opener={agentSheet} onClose={() => setAgentSheet(null)} />}
       {searching && <SearchPalette todayKey={todayKey} onOpen={openFound} onClose={() => setSearching(false)} />}
       {speaking && (

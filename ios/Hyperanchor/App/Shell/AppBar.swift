@@ -192,8 +192,8 @@ struct PhoneDateBar: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
+        // No line under it (owner, 2026-12-17): the page begins right below.
         .background(.surface)
-        .hairline(.bottom)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
@@ -378,7 +378,7 @@ struct NewGoalButton: View {
             BarGlassButton(title: "New goal", wide: wide) {
                 router.newGoalRequest = UUID()
             } glyph: {
-                Image(systemName: Icon.plus).font(.system(size: 15, weight: .semibold))
+                Image(systemName: Icon.plus).font(.system(size: 16, weight: .semibold))
             }
             .accessibilityShowsLargeContentViewer { Label("New goal", systemImage: Icon.plus) }
             .accessibilityIdentifier("goals.newGoal")

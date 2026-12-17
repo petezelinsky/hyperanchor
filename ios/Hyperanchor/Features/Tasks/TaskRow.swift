@@ -188,7 +188,7 @@ struct EditableTaskRow: View {
             menuItems
         } label: {
             Image(systemName: Icon.more)
-                .font(.system(size: 14, weight: .light))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.ink2)
                 .frame(width: 28, height: 28)
                 .padding(.trailing, 12)

@@ -195,7 +195,6 @@ final class AppModel {
     /// sign-in screen with a note. What's on the device stays, so unsent changes go out if the same account signs back in.
     func sessionEnded() {
         router.showSettings = false
-        router.showUsage = false
         session.expired()
         accountChanged()
     }

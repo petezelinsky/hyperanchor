@@ -92,7 +92,7 @@ extension View {
 
 // MARK: - Glyphs
 
-/// The four-pointed spark of the AI summary (16-unit drawing, 1.1 line).
+/// The four-pointed spark of the AI summary (16-unit drawing, 1.5 line).
 struct SparkGlyph: Shape {
     func path(in rect: CGRect) -> Path {
         let s = min(rect.width, rect.height) / 16

@@ -55,30 +55,6 @@ struct TallerShape: Shape {
     }
 }
 
-/// A square button with a hairline frame (the web's outlined `IconButton`).
-struct OutlinedIconButton: View {
-    let symbol: String
-    let label: String
-    var size: CGFloat = 32
-    var disabled = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(disabled ? .ink4 : .ink2)
-                .frame(width: size, height: size)
-                .background(.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-                .tapTarget()
-        }
-        .buttonStyle(PressableStyle())
-        .disabled(disabled)
-        .accessibilityLabel(label)
-    }
-}
-
 /// The arrows ‹ › (the web's Stepper): one glass capsule split in two, 48 by 44 points a side, as tall as every other
 /// control of the bar.
 struct StepperArrows: View {
@@ -101,7 +77,7 @@ struct StepperArrows: View {
     private func arrow(_ symbol: String, _ label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(disabled ? .ink4 : .ink)
                 .frame(width: 48, height: 44)
                 .contentShape(Rectangle())
@@ -126,14 +102,14 @@ struct ReturnButton: View {
     }
 }
 
-/// Focus's sign (the web's FocusIcon): a viewfinder's four corners around a single line, one task in frame. Drawn with
-/// the icons' hairline, 1.25 pt at any size.
+/// Focus's sign (the web's FocusIcon): a viewfinder's four corners around a single line, one task in frame. Its line
+/// grows with it (1.6 points at 16), to sit with the semibold symbols beside it.
 struct FocusGlyph: View {
     var size: CGFloat = 15
 
     var body: some View {
         Self.Corners()
-            .stroke(style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
+            .stroke(style: StrokeStyle(lineWidth: size * 0.1, lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

@@ -81,9 +81,6 @@ struct MainView: View {
         .sheet(isPresented: $router.showSettings) {
             SettingsView(user: user)
         }
-        .sheet(isPresented: $router.showUsage) {
-            UsageView()
-        }
         .sheet(isPresented: Binding(get: { !wide && router.showDayPicker }, set: { router.showDayPicker = $0 })) {
             DayPickerSheet()
         }
@@ -107,7 +104,7 @@ struct MainView: View {
             Button("Undo") { model.keyboard.undo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, router.askAI == nil, !router.showSettings, !router.showUsage, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak, !router.showAgentSettings else { return }
+            guard store.undoCount > 0, router.askAI == nil, !router.showSettings, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak, !router.showAgentSettings else { return }
             askUndo = true
         }
         // The keyboard shortcut list now lives in Settings.
@@ -177,7 +174,7 @@ struct MainView: View {
     /// else is open over the page (it waits for that to close).
     private var firstQuestionDue: Bool {
         AIOffer.shared.voice == true && AIConsent.shared.unanswered && router.askAI == nil
-            && !router.showSettings && !router.showUsage && !router.showSpeak && !router.focus
+            && !router.showSettings && !router.showSpeak && !router.focus
             && !router.showDayPicker && !router.showAccount && !router.showDrawer && !router.showAgentSettings
     }
 

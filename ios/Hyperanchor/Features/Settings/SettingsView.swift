@@ -31,6 +31,7 @@ struct SettingsView: View {
         switch page {
         case .settings: GeneralSettings(user: user)
         case .account: AccountSettings(user: user)
+        case .usage: UsagePage()
         case .shortcuts: ShortcutsView()
         case .claude: ClaudeSettings()
         }
@@ -88,6 +89,14 @@ private struct GeneralSettings: View {
                 SettingsSwitchRow(title: "App icon badge", isOn: badge, id: "settings.badge", last: true)
 
                 SettingsBand(title: "Claude")
+                // What the AI has used today, where the server offers it (moved here from the side panel).
+                if ai {
+                    NavigationLink(value: Router.SettingsPage.usage) {
+                        SettingsGoRow(title: "Usage", trail: offer.usage.map { "\(UsageSummary.count($0.today.left)) left today" })
+                    }
+                    .buttonStyle(SettingsGoStyle())
+                    .accessibilityIdentifier("settings.usage")
+                }
                 NavigationLink(value: Router.SettingsPage.claude) {
                     SettingsGoRow(title: "Hyperanchor in Claude", trail: connections.connected ? "Connected" : nil)
                 }
@@ -134,6 +143,7 @@ private struct GeneralSettings: View {
         .settingsChrome("Settings")
         .aiQuestion(isPresented: $askingAI)
         .task { await connections.load(model.session.backend) }
+        .task { await offer.refresh(model.session.backend) }
         .sheet(item: $legal) { SafariView(url: $0).ignoresSafeArea() }
     }
 

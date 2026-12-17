@@ -45,6 +45,8 @@ extension ShapeStyle where Self == Color {
     static var primaryFill: Color { Tokens.primary.color }
     static var onPrimary: Color { Tokens.onPrimary.color }
     static var onAccent: Color { Tokens.onAccent.color }
+    /// A switch that is on: ink in the light, a light gray in the dark (iOS's knob is always white), never iOS's green.
+    static var switchOn: Color { Tokens.switchOn.color }
     static var greenInk: Color { Tokens.greenInk.color }
     static var greenSoft: Color { Tokens.greenSoft.color }
     static var redInk: Color { Tokens.redInk.color }

@@ -224,7 +224,7 @@ struct SparkMark: View {
     private var glyph: some View {
         ZStack {
             SparkGlyph().fill(.foreground).opacity(filled ? 1 : 0)
-            SparkGlyph().stroke(.foreground, style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
+            SparkGlyph().stroke(.foreground, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
         }
     }
 }
@@ -800,7 +800,7 @@ struct SummaryBody: View {
             if !s.next.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.ink)
                         .frame(width: 22, alignment: .leading)
                         .accessibilityHidden(true)

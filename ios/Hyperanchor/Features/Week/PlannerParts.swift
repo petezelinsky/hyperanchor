@@ -115,11 +115,11 @@ struct PlannerTaskMenu: View {
         }
         SizeMenu(task: task, pick: setSize)
         Divider()
-        Button("Move to today", systemImage: "arrow.down.to.line") { move(today) }
+        Button("Move to today", systemImage: "sun.max") { move(today) }
             .disabled(task.date == today)
         Button("Move to tomorrow", systemImage: "arrow.right") { move(tomorrow) }
             .disabled(task.date == tomorrow)
-        Button("Move to next week", systemImage: "arrow.right.to.line") { move(nextWeek) }
+        Button("Move to next week", systemImage: "calendar") { move(nextWeek) }
             .disabled(task.date == nextWeek)
         GoalChoices(task: task, goals: goals, link: link, open: openGoal)
         Divider()
@@ -240,7 +240,7 @@ struct TaskDragPreview: View {
 struct PlusTile: View {
     var body: some View {
         Image(systemName: Icon.plus)
-            .font(.system(size: 10, weight: .semibold))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.ink2)
             .frame(width: 18, height: 18)
             .background(.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))

@@ -454,7 +454,7 @@ private struct ThoughtLine: View {
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)).combined(with: .offset(y: -3)))
                 } else {
                     Image(systemName: Icon.plus)
-                        .font(.system(size: 13, weight: .light))
+                        .font(.system(size: 13, weight: .medium))
                 }
             }
             .frame(width: 16, height: 16)

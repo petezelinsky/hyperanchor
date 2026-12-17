@@ -180,7 +180,7 @@ struct SummaryHistory: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(.ink3)
                                 .rotationEffect(.degrees(expanded ? 180 : 0))
                         }
@@ -235,7 +235,7 @@ struct SummaryHistory: View {
             } label: {
                 Image(systemName: "trash")
                     .font(.system(size: 13))
-                    .foregroundStyle(.ink3)
+                    .foregroundStyle(.ink2)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle().inset(by: -6))
             }

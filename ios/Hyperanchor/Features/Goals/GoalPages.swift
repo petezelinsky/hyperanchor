@@ -358,7 +358,7 @@ struct GoalNextPage: View {
                 take(step)
             } label: {
                 ZStack {
-                    Image(systemName: "plus")
+                    Image(systemName: Icon.plus)
                         .font(.system(size: 12, weight: .medium))
                         .opacity(added ? 0 : 1)
                         .rotationEffect(.degrees(added ? 90 : 0))
@@ -461,8 +461,8 @@ struct GoalNextPage: View {
     private var foot: some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .medium))
+                Image(systemName: Icon.plus)
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.ink2)
                     .frame(width: 18, height: 18)
                     .background(.elevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))

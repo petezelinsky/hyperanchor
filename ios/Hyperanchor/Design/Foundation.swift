@@ -113,26 +113,25 @@ struct DayCount: View {
     }
 }
 
-/// The icons, one family (SF Symbols at a light weight, like the web's 1.25 px line).
+/// The icons, one family. SF Symbols, and the few drawn by hand (the burger, Focus, the AI's spark, the pages' signs)
+/// with a line to match them. One weight per place:
+/// - in the bars' round glass buttons: 16 points, semibold (the drawn ones about a 1.6–1.75 point line);
+/// - in rows and small tiles (+, ×, …, chevrons, arrows beside words): medium or semibold, 10–14 points, never light;
+/// - in menus: the system's own.
 enum Icon {
-    static let progress = "chart.bar"
-    /// A milestone diamond (the web's new Goals mark).
-    static let goals = "diamond"
+    /// A goal: a ring with its centre, as on the web and in the side panel (a diamond would be an obstacle's mark).
+    static let goals = "smallcircle.filled.circle"
     /// One slender four-pointed spark: Agent, and anything the AI does.
     static let agent = "sparkle"
     static let focus = "viewfinder"
     static let sidebar = "sidebar.left"
     static let back = "arrow.uturn.backward"
-    static let settings = "slider.horizontal.3"
-    static let keyboard = "keyboard"
+    static let settings = "gearshape"
     static let signOut = "rectangle.portrait.and.arrow.right"
     static let more = "ellipsis"
-    static let moreVertical = "ellipsis"
-    static let search = "magnifyingglass"
     static let plus = "plus"
     static let previous = "chevron.left"
     static let next = "chevron.right"
     static let close = "xmark"
-    static let summary = "sparkle"
 
 }

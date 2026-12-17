@@ -105,7 +105,7 @@ private struct AccountRow: View {
                 .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: Icon.more)
-                    .font(.system(size: 13, weight: .regular))
+                    .font(.system(size: 13, weight: .medium))
                     .rotationEffect(.degrees(90))
                     .foregroundStyle(open ? .ink : .ink3)
                     .frame(width: 16)
@@ -169,9 +169,6 @@ struct AccountPanel: View {
             .accessibilityElement(children: .combine)
 
             rule
-            if offer.voice != false {
-                UsageRow(usage: offer.usage) { go { router.showUsage = true } }
-            }
             PanelRow(title: "Settings", symbol: Icon.settings) { go { router.openSettings() } }
                 .accessibilityIdentifier("settings")
             rule
@@ -209,7 +206,7 @@ private struct PanelRow: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .regular))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(.ink2)
                     .frame(width: 16)
                 Text(title)

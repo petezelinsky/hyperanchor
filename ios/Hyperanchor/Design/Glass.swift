@@ -53,7 +53,7 @@ struct GlassIconButton<Glyph: View>: View {
 }
 
 extension GlassIconButton where Glyph == AnyView {
-    init(symbol: String, label: String, size: CGFloat = 44, weight: Font.Weight = .medium, action: @escaping () -> Void) {
+    init(symbol: String, label: String, size: CGFloat = 44, weight: Font.Weight = .semibold, action: @escaping () -> Void) {
         self.init(label: label, size: size, action: action) {
             AnyView(Image(systemName: symbol).font(.system(size: 16, weight: weight)))
         }
@@ -66,16 +66,7 @@ struct SheetCloseButton: View {
     let action: () -> Void
 
     var body: some View {
-        GlassIconButton(symbol: "xmark", label: label, size: 40, weight: .semibold, action: action)
-    }
-}
-
-/// A sheet's way back one page: the round glass chevron.
-struct SheetBackButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        GlassIconButton(symbol: "chevron.left", label: "Back", size: 40, weight: .semibold, action: action)
+        GlassIconButton(symbol: Icon.close, label: label, size: 40, weight: .semibold, action: action)
     }
 }
 
@@ -151,116 +142,35 @@ struct GlassSegments<Value: Hashable>: View {
     }
 }
 
-/// The app's switch: iOS's own shape, size and motion (51 × 31, a 27-point knob that slides with a spring), in the
-/// app's ink — black with a white knob in the light, white with a black knob in the dark; off, the system's gray.
-/// VoiceOver meets it as iOS's own switch.
-struct InkSwitchStyle: ToggleStyle {
+/// The app's switch: iOS's own (on iOS 26 its knob turns to Liquid Glass under the finger, as the guidelines draw it),
+/// when on in the app's ink instead of iOS's green — black, a light gray in the dark so the white knob still shows. With its words, 12 points of room between
+/// them and a tap on the words flips it too.
+struct AppSwitchStyle: ToggleStyle {
     /// The words beside it (off in a settings row, whose words are the row's).
     var showsLabel = true
 
     func makeBody(configuration: Configuration) -> some View {
-        InkSwitch(isOn: configuration.$isOn, label: configuration.label, showsLabel: showsLabel)
-    }
-}
-
-/// The switch, drawn as iOS 26 draws its own (a wide track and a pill of a knob that turns into a lens of glass under
-/// the finger; iOS's earlier round one before), in the app's ink: black when on, white in the dark with a black knob.
-/// A tap flips it; the knob can be dragged across too.
-private struct InkSwitch<Label: View>: View {
-    @Binding var isOn: Bool
-    let label: Label
-    let showsLabel: Bool
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var pressed = false
-    /// While the knob is dragged: where it is, from 0 (off) to 1 (on).
-    @State private var dragged: CGFloat?
-
-    private struct Metrics {
-        let width: CGFloat, height: CGFloat, knobWidth: CGFloat, knobHeight: CGFloat
-        var inset: CGFloat { (height - knobHeight) / 2 }
-        var travel: CGFloat { width - knobWidth - inset * 2 }
-    }
-
-    private var metrics: Metrics {
-        if #available(iOS 26, *) { return Metrics(width: 64, height: 28, knobWidth: 38, knobHeight: 24) }
-        return Metrics(width: 51, height: 31, knobWidth: 27, knobHeight: 27)
-    }
-
-    private var lens: Bool {
-        if #available(iOS 26, *) { return !reduceMotion }
-        return false
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            if showsLabel {
-                label
+        if showsLabel {
+            HStack(spacing: 0) {
+                configuration.label
+                    .contentShape(Rectangle())
+                    .onTapGesture { configuration.isOn.toggle() }
                 Spacer(minLength: 12)
+                native(configuration)
             }
-            track
-        }
-        .accessibilityRepresentation {
-            Toggle(isOn: $isOn) { label }
-        }
-    }
-
-    private var track: some View {
-        let m = metrics
-        let at = dragged ?? (isOn ? 1 : 0)
-        let ink: Color = scheme == .dark ? .white : .black
-        let lifted = pressed && lens
-        return ZStack(alignment: .leading) {
-            Capsule().fill(Color(uiColor: .systemFill))
-            Capsule().fill(ink).opacity(Double(at))
-            knob(lifted: lifted, on: at > 0.5)
-                .frame(width: m.knobWidth, height: m.knobHeight)
-                .scaleEffect(lifted ? CGSize(width: 1.5, height: 1.45) : CGSize(width: 1, height: 1))
-                .offset(x: m.inset + m.travel * at)
-        }
-        .frame(width: m.width, height: m.height)
-        .opacity(isEnabled ? 1 : 0.5)
-        .frame(minWidth: 44, minHeight: 44)
-        .contentShape(Rectangle())
-        .gesture(flip(m))
-        .animation(Motion.choose(.spring(duration: 0.3, bounce: 0.25), reduceMotion: reduceMotion), value: lifted)
-        .sensoryFeedback(.selection, trigger: isOn)
-    }
-
-    @ViewBuilder
-    private func knob(lifted: Bool, on: Bool) -> some View {
-        let fill: Color = on && scheme == .dark ? .black : .white
-        if #available(iOS 26, *), lifted {
-            // Under the finger: a clear lens of glass, the track's color showing through.
-            Capsule()
-                .fill(fill.opacity(0.12))
-                .glassEffect(.clear, in: Capsule())
+            .accessibilityRepresentation {
+                Toggle(isOn: configuration.$isOn) { configuration.label }
+            }
         } else {
-            Capsule()
-                .fill(fill)
-                .shadow(color: .black.opacity(0.14), radius: 3, y: 1.5)
+            native(configuration)
         }
     }
 
-    /// A tap flips it; a drag carries the knob and lets it settle on the nearer side.
-    private func flip(_ m: Metrics) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .updating($pressed) { _, state, _ in state = true }
-            .onChanged { value in
-                guard abs(value.translation.width) > 4 else { return }
-                dragged = max(0, min(1, (isOn ? 1 : 0) + value.translation.width / m.travel))
-            }
-            .onEnded { value in
-                let moved = abs(value.translation.width) > 4
-                // A finger that went off up or down (a scroll that began here) changes nothing.
-                if !moved, abs(value.translation.height) > 12 { return }
-                let next = moved ? (dragged ?? 0) > 0.5 : !isOn
-                withAnimation(Motion.choose(.spring(duration: 0.32, bounce: 0.2), reduceMotion: reduceMotion)) {
-                    dragged = nil
-                    isOn = next
-                }
-            }
+    private func native(_ configuration: Configuration) -> some View {
+        Toggle(isOn: configuration.$isOn) { configuration.label }
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .tint(.switchOn)
     }
 }
 

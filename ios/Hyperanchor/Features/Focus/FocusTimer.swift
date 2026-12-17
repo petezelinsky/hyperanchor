@@ -87,7 +87,7 @@ struct FocusTimer: View {
             }
         } label: {
             Image(systemName: "chevron.down")
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.ink2)
                 .frame(width: 32)
                 .frame(minHeight: 44)
