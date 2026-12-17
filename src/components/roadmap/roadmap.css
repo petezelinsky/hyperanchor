@@ -934,8 +934,10 @@
   text-align: center;
 }
 
-/* ── On a phone: the same panel, in a sheet from below; the map stays over it. */
+/* ── On a phone: the same panel, in a sheet from below; the map stays over it. Raised as every sheet (the same white in
+   light, a step above the map in dark), and so is all in it that stands on the panel's own color. */
 .rm-sheet {
+  --surface: var(--elevated);
   position: absolute;
   right: 0;
   bottom: 0;

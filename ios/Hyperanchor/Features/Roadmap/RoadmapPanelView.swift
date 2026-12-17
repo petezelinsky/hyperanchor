@@ -41,7 +41,7 @@ struct RoadmapPanelView: View {
                 .onChange(of: row) { _, r in show(r, reader) }
             }
         }
-        .background(.surface)
+        .background(sheet ? Color.elevated : .surface)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(panel.title)
         .accessibilityIdentifier("roadmap.panel")
@@ -183,7 +183,7 @@ struct RoadmapPanelView: View {
                         }
                         .font(.system(size: 12.5 * scale))
                         .padding(EdgeInsets(top: 14, leading: 8, bottom: 8, trailing: 8))
-                        .background(.surface)
+                        .background(sheet ? Color.elevated : .surface)
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(.isHeader)
                     }

@@ -169,7 +169,7 @@ struct GoalDayPicker: View {
             CalendarMonth(picked: day, today: today, around: around, large: phone, earliest: today, onPick: onPick)
             HStack(spacing: 12) {
                 Text(day.map { GoalWords.dueLong(GoalMath.Due($0, .day), today: today) } ?? "Pick a day, or keep it rough")
-                    .type(Tokens.Typography.footnote)
+                    .type(phone ? Tokens.Typography.callout : Tokens.Typography.footnote)
                     .foregroundStyle(.ink2)
                 Spacer(minLength: 0)
                 if day != nil {
@@ -185,6 +185,8 @@ struct GoalDayPicker: View {
         .padding(.top, phone ? 20 : 16)
         .padding(.bottom, phone ? 20 : 16)
         .frame(width: phone ? nil : 340)
+        // Its own height, whatever the sheet offers, for the sheet to be that tall.
+        .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .frame(maxHeight: phone ? .infinity : nil, alignment: .top)
         .fittedSheet(height: height)

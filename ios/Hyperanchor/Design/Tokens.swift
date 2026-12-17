@@ -133,8 +133,12 @@ enum Tokens {
     static let surface2 = ThemeColor(light: RGBA(hex: 0xFAFAFA), dark: RGBA(hex: 0x191919))
     /// Hover.
     static let surface3 = ThemeColor(light: RGBA(hex: 0xF2F2F2), dark: RGBA(hex: 0x212121))
-    /// Menus, popovers.
+    /// Menus, popovers, and every sheet from below: in dark a step above the dimmed page, as iOS's own sheets.
     static let elevated = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x1C1C1C))
+    /// A sheet in the sidebar's gray (the AI summary on phones): canvas in light, raised as every sheet in dark.
+    static let sheetGray = ThemeColor(light: RGBA(hex: 0xF5F5F5), dark: RGBA(hex: 0x1C1C1C))
+    /// A recessed band inside a sheet (a goal's Done and Next): canvas under white in light, a step under the sheet in dark.
+    static let sheetBand = ThemeColor(light: RGBA(hex: 0xF5F5F5), dark: RGBA(hex: 0x141414))
     static let glass = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.8), dark: RGBA(hex: 0x1C1C1C, opacity: 0.76))
     /// Behind dialogs.
     static let scrim = ThemeColor(light: RGBA(hex: 0x000000, opacity: 0.3), dark: RGBA(hex: 0x000000, opacity: 0.55))

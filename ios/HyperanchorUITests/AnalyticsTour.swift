@@ -160,9 +160,12 @@ final class AnalyticsTour: XCTestCase {
         tap(element("Week, Nov 30"))
         sleep(1)
         snap("\(appearance) 12 history, one open")
-        tap(element("Delete the summary of Nov 23"))
+        tap(app.buttons["summary.delete"].firstMatch)
         sleep(1)
         snap("\(appearance) 13 history, delete asks")
+        // The question stands beside the button with no Cancel: a tap away from it lets it go.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).tap()
+        sleep(1)
         tap(app.buttons["Close"].firstMatch)
         sleep(1)
         closeSummary()

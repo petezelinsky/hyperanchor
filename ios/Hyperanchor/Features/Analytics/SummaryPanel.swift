@@ -345,7 +345,7 @@ struct SummarySheet: View {
         .lensSurface(dock.lens)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-            .sheetSurface(.canvas)
+        .sheetSurface(.sheetGray)
     }
 }
 
@@ -445,7 +445,7 @@ struct SummaryPanel: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(.canvas)
+        .background(sheet ? Color.sheetGray : .canvas)
         .animation(change, value: shown)
         .animation(change, value: problem)
         .accessibilityElement(children: .contain)

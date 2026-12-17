@@ -228,6 +228,8 @@ private struct DayPickerSheet: View {
     var body: some View {
         DayPicker(large: true)
             .padding(20)
+            // Its own height, whatever the sheet offers, for the sheet to be that tall.
+            .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .frame(maxHeight: .infinity, alignment: .top)
             .fittedSheet(height: height)

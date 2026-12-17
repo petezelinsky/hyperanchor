@@ -250,9 +250,13 @@ private struct FittedSheet: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
-            // The floating sheet has no room of its own at its foot, yet iOS adds the screen's (the home indicator's)
-            // to the height asked for: taken back, what it holds sits as far from its foot as from its sides.
+            // The floating sheet comes out taller than the height asked for, by the screen's foot (the home indicator's
+            // room), and iOS 27 keeps that room inside the glass as a safe area. Asked for that much less, the glass is
+            // as tall as what it holds; and what it holds reaches into that room, so it starts at the glass's very top
+            // and sits as far from its foot as from its sides. (Kept out of it, it was centered in the room above,
+            // its top under the glass's edge.)
             content
+                .ignoresSafeArea(.container, edges: .bottom)
                 .presentationDetents([.height(max(100, height - Self.screenFoot))])
                 .presentationDragIndicator(.hidden)
         } else {

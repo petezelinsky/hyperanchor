@@ -138,14 +138,14 @@ struct GoalSheet: View {
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
             }
-            .background(.surface)
+            .background(.elevated)
             .safeAreaInset(edge: .bottom, spacing: 0) { foot }
             .navigationTitle(goal == nil ? "New goal" : "Goal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { tools }
         }
         .tint(.ink)
-        .sheetSurface(.surface)
+        .sheetSurface(.elevated)
         .interactiveDismissDisabled(draft.isDirty(for: goal))
         // Allowed: what asked carries on.
         .aiQuestion($askingAI) { asked in
@@ -215,7 +215,7 @@ struct GoalSheet: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
-                .background(.canvas)
+                .background(.sheetBand)
                 .hairline(.top)
             }
         }
@@ -225,7 +225,7 @@ struct GoalSheet: View {
         content()
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(.canvas)
+            .background(.sheetBand)
             .hairline(.top)
     }
 
@@ -315,7 +315,7 @@ struct GoalSheet: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
-        .background(.surface)
+        .background(.elevated)
         .hairline(.top)
     }
 

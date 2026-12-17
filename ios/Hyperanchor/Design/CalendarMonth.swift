@@ -8,7 +8,8 @@ struct CalendarMonth: View {
     let today: DayKey
     /// The month shown first.
     let around: DayKey
-    /// iPhone: bigger days, for a finger.
+    /// iPhone: bigger days, for a finger and for reading in a sheet — the sizes of iOS's own calendar (the month 20 pt
+    /// semibold, the weekdays 13, the days 20 in 44-point circles).
     var large = false
     var earliest: DayKey?
     var busy: ((DayKey) -> Bool)?
@@ -27,7 +28,7 @@ struct CalendarMonth: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 (Text(Dates.months[shown.month - 1]).fontWeight(.semibold) + Text(" \(String(shown.year))").foregroundStyle(.ink3))
-                    .font(.token(large ? Tokens.Typography.callout : Tokens.Typography.body))
+                    .font(.token(large ? Tokens.Typography.title2 : Tokens.Typography.body))
                     .foregroundStyle(.ink)
                     .contentTransition(.numericText())
                     .accessibilityAddTraits(.isHeader)
@@ -41,13 +42,13 @@ struct CalendarMonth: View {
             HStack(spacing: 0) {
                 ForEach(letters.indices, id: \.self) { i in
                     Text(letters[i])
-                        .font(.token(Tokens.Typography.caption2, weight: .semibold))
-                        .tracking(0.22)
+                        .font(.token(large ? Tokens.Typography.footnote : Tokens.Typography.caption2, weight: .semibold))
+                        .tracking(large ? 0 : 0.22)
                         .foregroundStyle(.ink3)
-                        .frame(maxWidth: .infinity, minHeight: 24)
+                        .frame(maxWidth: .infinity, minHeight: large ? 28 : 24)
                 }
             }
-            .padding(.top, 8)
+            .padding(.top, large ? 12 : 8)
             .accessibilityHidden(true)
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
@@ -70,7 +71,7 @@ struct CalendarMonth: View {
         let isPicked = day == picked
         let gone = earliest.map { day < $0 } ?? false
         let hasWork = busy?(day) ?? true
-        let tile: CGFloat = large ? 40 : 34
+        let tile: CGFloat = large ? 44 : 34
         let ink: Color = isToday ? Color.onPrimary
             : gone || !inMonth ? .ink4
             : isPicked || hasWork ? .ink : .ink3
@@ -78,7 +79,7 @@ struct CalendarMonth: View {
             onPick(day)
         } label: {
             Text(verbatim: "\(day.day)")
-                .font(.token(large ? Tokens.Typography.callout : Tokens.Typography.footnote,
+                .font(.token(large ? Tokens.Typography.title2 : Tokens.Typography.footnote,
                              weight: isToday || isPicked ? .semibold : hasWork && inMonth && busy != nil ? .medium : .regular))
                 .monospacedDigit()
                 .foregroundStyle(ink)
@@ -91,7 +92,7 @@ struct CalendarMonth: View {
                         Circle().strokeBorder(.ink, lineWidth: 1.5)
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: large ? 46 : 40)
+                .frame(maxWidth: .infinity, minHeight: large ? 50 : 40)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())

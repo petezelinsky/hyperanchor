@@ -3,9 +3,9 @@ import UIKit
 
 // iPhone: the side panel. The round glass menu at the top left opens it, and so does a swipe to the right started
 // anywhere on the page (except on a task, whose own swipe marks it done, and on something that scrolls sideways and
-// can still go back) or in from the screen's left edge, which always opens it. The page moves aside with soft corners
-// and the panel takes most of the screen. Everything there is to switch to lives in it: the pages, and at its foot the
-// account, which opens Settings.
+// can still go back) or in from the screen's left edge, which always opens it. The page moves aside with soft corners,
+// dimmed and edged with a thin line, and the panel takes most of the screen. Everything there is to switch to lives in
+// it: the pages, and at its foot the account's round glass button, which opens Settings.
 
 /// The burger: two equal lines with round ends, in the bars' line (`Icon.barLine`). They stand 10 pixels either side of
 /// the middle on a 3x screen, so each lies on whole pixels there.
@@ -152,6 +152,9 @@ private struct MovesAside: ViewModifier {
     /// How dark the page gets once it's aside: as iOS dims what one of its sheets covers (measured on its own Settings
     /// sheet: white goes to 204 in light). In dark the page sinks into the panel's black, as under a sheet.
     private static let dim = (light: 0.2, dark: 0.5)
+    /// Its edge, drawn over the dim: a line a little darker than the dimmed page in light, a little lighter in dark
+    /// (where the dimmed page and the panel's black are nearly one color), so the page always stands apart.
+    private static let edge = (light: Color.black.opacity(0.12), dark: Color.white.opacity(0.16))
 
     // Every layer is always there and only its values follow `shown`: a layer put in or taken out while the page moves
     // would be drawn where the page ends up, not where it is (a second edge and a gray band over the moving page).
@@ -159,8 +162,7 @@ private struct MovesAside: ViewModifier {
         let shown = enabled && !reduceMotion ? router.drawerShown : 0
         let shape = RoundedRectangle(cornerRadius: corner * min(1, shown * 6), style: .continuous)
         content
-            // Dimmed, and a tap anywhere on the page that's left closes the panel. Nothing else marks its edge: no
-            // shadow, no line.
+            // Dimmed, and a tap anywhere on the page that's left closes the panel. No shadow.
             .overlay {
                 Color.black
                     .opacity(Double(shown) * (scheme == .dark ? Self.dim.dark : Self.dim.light))
@@ -168,6 +170,15 @@ private struct MovesAside: ViewModifier {
                     .contentShape(Rectangle())
                     .onTapGesture { router.closeDrawer() }
                     .allowsHitTesting(router.showDrawer)
+                    .accessibilityHidden(true)
+            }
+            // Its edge: one point, all round the page, in with the first of the move.
+            .overlay {
+                shape
+                    .strokeBorder(scheme == .dark ? Self.edge.dark : Self.edge.light, lineWidth: 1)
+                    .opacity(Double(min(1, shown * 4)))
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
             .mask { shape.ignoresSafeArea() }
@@ -186,9 +197,11 @@ private struct MovesAside: ViewModifier {
 }
 
 /// What the side panel holds: the name; the pages, the one on screen on a quiet gray (Agent, where the server offers the
-/// AI, with its mark); and at the foot who is signed in, with a chevron as in Settings' own account row — a tap there
-/// opens Settings (Usage is there too).
+/// AI, with its mark); and at the foot who is signed in — their initials on a round glass button that opens Settings
+/// (Usage is there too).
 struct PhoneDrawer: View {
+    /// The account's glass button: the composer's round buttons' size (`ComposerBar`), growing with the text as they do.
+    @ScaledMetric(relativeTo: .callout) private var accountSize: CGFloat = 50
     let user: AppUser
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
@@ -207,17 +220,16 @@ struct PhoneDrawer: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollIndicators(.hidden)
 
-            Rectangle().fill(.line).frame(height: 1)
-                .padding(.horizontal, 22)
-                .padding(.top, 6)
+            // Under the pages' signs (its middle on theirs: 12 + 14 + 26 / 2 = 39), and as large and as low as the round
+            // buttons at the page's foot (the composer's), in line with them.
             account
-                .padding(.horizontal, 10)
+                .padding(.leading, max(0, 39 - accountSize / 2))
                 .padding(.top, 8)
                 .padding(.bottom, 8)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background {
-            // The sidebar's gray from edge to edge; the page beside it casts its own soft shadow.
+            // The sidebar's gray from edge to edge; the page beside it has its own edge.
             Color.canvas.ignoresSafeArea()
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -256,39 +268,16 @@ struct PhoneDrawer: View {
         }
     }
 
-    /// Who is signed in, as a plain circle with a photo or initials beside the name: it opens Settings.
+    /// Who is signed in, and nothing more: their initials (or photo) on a round glass button, as the page's own round
+    /// buttons. It opens Settings, where the name, the email and Sign out are.
     private var account: some View {
-        Button {
+        GlassIconButton(label: "\(user.name), \(user.email)", size: accountSize) {
             router.closeDrawer()
             router.openSettings()
-        } label: {
-            HStack(spacing: 12) {
-                Avatar(user: user, size: 42)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(user.name)
-                        .font(.token(Tokens.Typography.headline, weight: .semibold))
-                        .foregroundStyle(.ink)
-                    Text(user.email)
-                        .font(.token(Tokens.Typography.footnote))
-                        .foregroundStyle(.ink3)
-                        .truncationMode(.middle)
-                }
-                .lineLimit(1)
-                Spacer(minLength: 4)
-                Image(systemName: Icon.next)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.ink3)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 64)
-            .contentShape(Rectangle())
+        } glyph: {
+            AccountGlyph(user: user, size: accountSize)
         }
-        .buttonStyle(RowPressStyle(radius: 18, pressed: .line))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(user.name), \(user.email)")
         .accessibilityHint("Opens Settings")
-        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("menu.settings")
     }
 }
@@ -525,5 +514,34 @@ private struct DrawerSwipeYields: ViewModifier {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { DrawerSwipeZones.shared.set(id, $0) }
             .onDisappear { DrawerSwipeZones.shared.set(id, nil) }
+    }
+}
+
+/// What the account's glass button holds: the initials in ink, as large as the round buttons' signs; a photo, where there
+/// is one, inside the glass's rim.
+private struct AccountGlyph: View {
+    let user: AppUser
+    /// The glass button's.
+    let size: CGFloat
+
+    var body: some View {
+        if let image = user.image, let url = URL(string: image) {
+            AsyncImage(url: url) { phase in
+                if let img = phase.image { img.resizable().scaledToFill() } else { initials }
+            }
+            .frame(width: size - 8, height: size - 8)
+            .clipShape(Circle())
+        } else {
+            initials
+        }
+    }
+
+    private var initials: some View {
+        Text(verbatim: Avatar.initials(user.name))
+            .font(.system(size: (size * 0.34).rounded(), weight: .semibold))
+            .tracking(0.3)
+            .foregroundStyle(.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
     }
 }

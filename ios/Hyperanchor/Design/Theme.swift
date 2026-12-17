@@ -32,6 +32,10 @@ extension ShapeStyle where Self == Color {
     static var surface2: Color { Tokens.surface2.color }
     static var surface3: Color { Tokens.surface3.color }
     static var elevated: Color { Tokens.elevated.color }
+    /// A sheet in the sidebar's gray (the AI summary on iPhone), and a recessed band inside a white sheet (a goal's Done
+    /// and Next): the canvas in light; in dark a sheet is raised above the dimmed page, and its band a step under it.
+    static var sheetGray: Color { Tokens.sheetGray.color }
+    static var sheetBand: Color { Tokens.sheetBand.color }
     static var glassFill: Color { Tokens.glass.color }
     static var scrim: Color { Tokens.scrim.color }
     static var ink: Color { Tokens.ink.color }

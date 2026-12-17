@@ -458,8 +458,6 @@ final class AnalyticsPageTests: XCTestCase {
 
         XCTAssertEqual(AnalyticsWords.writtenAt(at, today: today.adding(days: 1)), "Dec 7, 9:05\u{202F}PM")
         XCTAssertEqual(AnalyticsWords.writtenAt(at, today: DayKey("2027-01-02")!), "Dec 7, 2026, 9:05\u{202F}PM")
-        XCTAssertEqual(AnalyticsWords.historyCount(1), "1 summary, newest first")
-        XCTAssertEqual(AnalyticsWords.historyCount(12), "12 summaries, newest first")
         XCTAssertEqual(AnalyticsWords.periodName("month"), "Month")
     }
 
