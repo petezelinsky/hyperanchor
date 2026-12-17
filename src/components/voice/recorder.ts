@@ -4,7 +4,7 @@ import { Meter } from "./meter";
 /**
  * Listening, with the hearing done on the server: the microphone is recorded here, and once the person is done the
  * recording goes to /api/voice/transcribe, where a speech model writes it down — far better than a browser's own
- * recognition, in any language, mixed ones too. The same microphone moves the sphere or the sky (the meter) and hears
+ * recognition, in any language, mixed ones too. The same microphone moves the sky (the meter) and hears
  * the pauses. Listening ends with Done, after a long silence, or at a minute (`longest`); a pause to think never ends it.
  */
 
@@ -29,7 +29,7 @@ export type RecordStop = "stopped" | "silence" | "limit" | "denied" | "no-microp
 export type Recorded = { blob: Blob; seconds: number };
 
 type Handlers = {
-  /** A voice is heard (true) or there's a pause (false): what the sphere (or the sky) moves to. */
+  /** A voice is heard (true) or there's a pause (false): what the sky moves to. */
   onSpeaking: (speaking: boolean) => void;
   /** Listening is over: the recording, or null when there's nothing worth sending (no microphone, nothing said). */
   onStop: (reason: RecordStop, audio: Recorded | null) => void;
@@ -125,7 +125,7 @@ export class Recorder {
     const now = performance.now();
     if (now - this.started >= this.longest * 1000) return this.stop("limit");
     const m = this.meter;
-    // The sphere or the sky reads the meter every frame; when it doesn't (a hidden tab), this does.
+    // The sky reads the meter every frame; when it doesn't (a hidden tab), this does.
     if (now - m.at > 90) m.read();
     // While the browser keeps its audio asleep there's no telling a pause from a voice: listening waits for Done.
     if (!m.live) return;

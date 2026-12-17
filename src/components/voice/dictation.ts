@@ -38,7 +38,7 @@ export type StopReason = "stopped" | "silence" | "limit" | "denied" | "no-microp
 type Handlers = {
   /** What has been heard in this stretch of listening: confirmed words, and the ones still being worked out. */
   onText: (said: string, saying: string) => void;
-  /** Words are arriving (true) or there's a pause (false): what the sphere (or the sky) moves to. */
+  /** Words are arriving (true) or there's a pause (false): what the sky moves to. */
   onSpeaking: (speaking: boolean) => void;
   /** Listening is over, with everything that was heard. */
   onStop: (reason: StopReason, text: string) => void;

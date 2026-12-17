@@ -19,7 +19,6 @@ import { Button, IconButton, Kbd, Menu, Popover, type MenuEntry } from "../ui";
 import { canListen, Dictation, spokenLanguage, type StopReason } from "./dictation";
 import { land, type Arrival } from "./landing";
 import { canMeter, keepAudio, Meter, restAudio } from "./meter";
-import { ParticleRing, type RingMode } from "./ParticleRing";
 import { canRecord, Recorder, type Recorded, type RecordStop } from "./recorder";
 import { SpokenWords } from "./SpokenWords";
 
@@ -63,14 +62,14 @@ function limitMessage(todayKey: string) {
     : tr("That’s all of today’s AI tokens. Speaking is back at {time}.", { time });
 }
 /**
- * The least time the sphere (or the sky) spends thinking: about one turn of its wave, so the pause reads as thought,
+ * The least time the sky spends thinking: long enough for its clouds to drift a little, so the pause reads as thought,
  * not as a stall.
  */
 const THINK_MS = 1900;
 
 /**
- * Computers and tablets see the starry sky; phones keep the sphere, on their side too (and so does a window too short to
- * hold the sky, the words under it and the buttons).
+ * A computer's or a tablet's screen: the sky at the top, the words under it, the tasks rising beside it. Phones (and a
+ * window too short for that) keep the phone's layout: the sky in the middle and the tasks in a sheet under it.
  */
 const DESK = "(min-width: 768px) and (min-height: 500px)";
 /** Beside its tasks the sky is this much smaller (the dots keep their size). */
@@ -114,11 +113,11 @@ function useDesk() {
  * into focus under it. Once the person stops, clouds drift through the stars while the words are written down and the
  * tasks found; when they are, the stars flare, the sky steps up and gets smaller, and the words said become the tasks,
  * in rows right under it.
- * On a phone the sphere listens in the middle and moves to every sound. Once the person stops, it thinks (one smooth
- * wave goes round it, clockwise, and the dots it passes swell) while the words are written down and sorted; then a
- * sheet with the tasks comes up from under the screen and lifts the stage with it: the sphere stays in sight above,
- * smaller, and the sheet takes no more than half the screen (a long list scrolls inside it), or on a phone on its side
- * what two tasks need. The sheet can be pulled down and brought back.
+ * On a phone the same sky listens in the middle, and the words come under it. Once the person stops, clouds drift
+ * through its stars while the words are written down and sorted; then the stars flare and a sheet with the tasks comes
+ * up from under the screen and lifts the stage with it: the sky stays in sight above, smaller, and the sheet takes no
+ * more than half the screen (a long list scrolls inside it), or on a phone on its side what two tasks need. The sheet
+ * can be pulled down and brought back.
  * Each task can be reworded, moved to another day (any day, from a calendar) or left out. From there it's one step to
  * add them, to speak some more, or to leave.
  * Listening ends with Done, after a long silence, or at a minute, counted down over its last seconds; then what was
@@ -178,9 +177,9 @@ export function VoiceScreen({
   const [pull, setPull] = useState(0);
 
   const dialog = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  // The phone's sky (its box), there while the person can speak rather than type.
+  const stage = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const ring = useRef<ParticleRing | null>(null);
   const dictation = useRef<Dictation | null>(null);
   const recorder = useRef<Recorder | null>(null);
   const meter = useRef<Meter | null>(null);
@@ -211,9 +210,9 @@ export function VoiceScreen({
   }, []);
 
   /**
-   * Sends `words` to be sorted; the tasks that come back join the ones already there. Spoken, the sphere (or the sky)
-   * thinks for at least a moment, breathes out (or flares), and the tasks come up; typed, on a phone, the sheet comes up
-   * at once with lines filling in, and on a computer the tasks come when they're found. A question on the screen stays:
+   * Sends `words` to be sorted; the tasks that come back join the ones already there. Spoken, the sky thinks for at
+   * least a moment, flares, and the tasks come up; typed, on a phone, the sheet comes up at once with lines filling in,
+   * and on a computer the tasks come when they're found. A question on the screen stays:
    * what comes back never answers it.
    */
   const sort = useCallback(async (words: string) => {
@@ -229,18 +228,17 @@ export function VoiceScreen({
     work.current = run;
     const { signal } = run;
     const { typing, desk } = latest.current;
-    const spoken = !typing && (desk || !!canvas.current);
+    const spoken = !typing && (desk || !!stage.current);
     const began = performance.now();
     setPhase("sorting");
     setProblem(null);
     setReview(!spoken && !desk);
-    // Spoken: the tasks wait for it to have thought for a moment, then come up as the sphere breathes out (the sky flares).
+    // Spoken: the tasks wait for it to have thought for a moment, then come up as the sky flares.
     const settle = async () => {
       if (!spoken) return;
       const wait = THINK_MS - (performance.now() - began);
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       if (signal.aborted) return;
-      ring.current?.pulse();
       setReview(true);
     };
     try {
@@ -559,42 +557,8 @@ export function VoiceScreen({
     };
   }, []);
 
-  // The sphere (phones): built for the size it is shown at, so the dots keep their size on any screen.
-  const showRing = !typing && !desk;
-  useLayoutEffect(() => {
-    const el = canvas.current;
-    if (!el || !showRing) return;
-    const size = el.clientWidth || 280;
-    const r = new ParticleRing(el, { count: Math.round((5200 * size) / 280), dotSize: 706 / size, reduced: reducedMotion(), color: getComputedStyle(el).color });
-    // What the microphone hears, when there is a meter: the sphere moves to that.
-    r.listen = () => {
-      const m = meter.current;
-      return m && m.read() ? m : null;
-    };
-    ring.current = r;
-    r.start();
-    const resized = new ResizeObserver(() => r.resize());
-    resized.observe(el);
-    const visible = () => (document.hidden ? r.stop() : r.start());
-    document.addEventListener("visibilitychange", visible);
-    return () => {
-      document.removeEventListener("visibilitychange", visible);
-      resized.disconnect();
-      r.stop();
-      ring.current = null;
-    };
-  }, [showRing]);
-  const mode: RingMode = phase === "listening" ? "speech" : phase === "sorting" || phase === "hearing" ? "think" : "silent";
-  // Today's tokens are used up: the sphere rests, in gray, until they start over.
+  // Today's tokens are used up: the sky rests, gray and still, until they start over.
   const resting = out && phase === "idle" && !typing;
-  useEffect(() => {
-    const r = ring.current;
-    if (!r) return;
-    r.o.mode = mode;
-    r.o.intensity = mode === "think" ? 0.8 : 1;
-    r.gate = mode === "speech" ? (speaking ? 1 : 0) : null;
-    r.o.color = getComputedStyle(r.canvas).color;
-  }, [mode, speaking, showRing, resting]);
 
   // Esc steps back (the day menu, the question, the window, the screen); Enter is the next step: done speaking, or add.
   useEffect(() => {
@@ -724,12 +688,14 @@ export function VoiceScreen({
   const busy = phase === "sorting";
   const hearing = phase === "hearing";
 
-  // ── On a computer: the sky, the words said, and the tasks they become
+  // ── The sky (computers and phones), the words said, and the tasks they become
 
-  // The tasks are up, under a smaller sky (it flares as new ones come in, not when the same ones come back up).
-  const lifted = desk && review && drafts.length > 0 && !typing;
+  // The tasks are up: on a computer under a smaller sky, on a phone in the sheet under it. The sky flares as new ones come
+  // in (not when the same ones come back up).
+  const up = review && drafts.length > 0 && !typing;
+  const lifted = desk && up;
   const fresh = drafts.some((d) => d.fresh);
-  const skyMode: SkyMode = resting ? "off" : phase === "listening" ? "voice" : busy || hearing ? "think" : lifted && fresh ? "found" : "rest";
+  const skyMode: SkyMode = resting ? "off" : phase === "listening" ? "voice" : busy || hearing ? "think" : up && fresh ? "found" : "rest";
   // What the sky hears: the microphone when there is one to read, else (words coming, no microphone) a voice acted out.
   const hearSky = useCallback(() => {
     const m = meter.current;
@@ -819,8 +785,8 @@ export function VoiceScreen({
         ? trn(remaining, "Listening · {n} second left", "Listening · {n} seconds left")
         : `${tr("Listening")} · ${clock(elapsed)}`
       : doing;
-  // What to say: a quiet line under the sphere, and an example under it, smaller still (or, with few tokens left, how
-  // long there is to speak).
+  // What to say: a quiet line under the sky, and an example under it, smaller still (or, with few tokens left, how long
+  // there is to speak).
   const hint: [string, string] | null =
     phase === "listening"
       ? [
@@ -1119,16 +1085,18 @@ export function VoiceScreen({
             )}
           </header>
 
-          {/* The stage: the sphere and the words, or a box to type into, in the middle of the room it has. When the sheet
-              comes up the room gets smaller, and the sphere with it (it is sized by the stage's own height, and leaves
-              room under it for four lines of words). */}
+          {/* The stage: the sky and the words, or a box to type into, in the middle of the room it has. When the sheet
+              comes up the room gets smaller, and the sky with it (it is sized by the stage's own height, and leaves room
+              under it for four lines of words). */}
           <div className={`flex min-h-0 flex-1 flex-col overscroll-contain [container-type:size] ${typing ? "overflow-y-auto" : "overflow-hidden"}`}>
             <div className={`my-auto flex w-full flex-col items-center px-4 ${review && !typing ? "py-2" : "pt-2 pb-4"}`}>
               {typing ? (
                 <div className="w-full max-w-[600px] pt-4">{typeBox}</div>
               ) : (
                 <>
-                  <canvas ref={canvas} aria-hidden="true" className={`flex-none ${resting ? "text-ink-4" : "text-ink"} ${review ? "size-[min(240px,84cqh)]" : "size-[min(240px,56cqh,100cqh_-_150px)]"}`} />
+                  <div ref={stage} aria-hidden="true" className={`flex-none ${review ? "size-[min(240px,84cqh)]" : "size-[min(320px,60cqh,100cqh_-_150px)]"}`}>
+                    <Sky mode={skyMode} listen={hearSky} className="size-full" />
+                  </div>
                   <p className={`tabular mt-1 min-h-[18px] text-caption text-ink-3 ${review ? "hidden" : ""}`}>{caption}</p>
                   <p
                     aria-live="off"
@@ -1203,7 +1171,7 @@ export function VoiceScreen({
 
           {/* The sheet: it comes up from under the screen and lifts the stage with it, never past half the screen (a long
               list scrolls inside) unless half is too little for two tasks (a phone on its side): then up to 280px, the
-              sphere still in sight. Its handle pulls it back down (the tasks stay, a button on the stage brings them back). */}
+              sky still in sight. Its handle pulls it back down (the tasks stay, a button on the stage brings them back). */}
           <Rise open={review}>
             <section
               role="dialog"

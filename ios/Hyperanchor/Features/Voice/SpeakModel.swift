@@ -6,16 +6,16 @@ import UIKit
 /// What the voice screen is doing (VoiceScreen.tsx): listening; writing down what was said (on the server); waiting for
 /// the tasks to come back; or at rest. Where the server hears speech itself, the voice is recorded and sent once the
 /// person stops, in any language, worked out without asking; elsewhere the device's recognizer writes the words under
-/// the sphere as they come. Once the person stops, the sphere thinks while the words are written down and sorted, for
-/// two seconds at least, breathes out, and a sheet with the tasks comes up from under the screen: each can be reworded,
-/// moved to another day or left out. The sheet can be pulled down and brought back. From there it's one step to add
-/// them, to speak some more, or to leave. Typing (or pasting) works the same way, the sheet coming up at once with lines
-/// filling in. On an iPad (`desk`) the starry sky listens instead of the sphere and the tasks come up right under it
-/// (SpeakDesk.swift).
-/// Listening ends with Done, after a long silence, or at a minute, counted down over its last seconds; then what was
-/// said is written down and sorted by itself. Near the end of the day's AI tokens it runs only as long as what's left
-/// can hear and sort, and once they're used up the screen says when speaking is back and offers a task written by hand.
-/// Cancel while the words are written down or sorted drops that work: its answer, whenever it comes, changes nothing.
+/// the sky as they come. Once the person stops, clouds drift through the sky's stars while the words are written down
+/// and sorted, for two seconds at least; then the stars flare and a sheet with the tasks comes up from under the
+/// screen: each can be reworded, moved to another day or left out. The sheet can be pulled down and brought back. From
+/// there it's one step to add them, to speak some more, or to leave. Typing (or pasting) works the same way, the sheet
+/// coming up at once with lines filling in. On an iPad (`desk`) the tasks come up right under the sky instead
+/// (SpeakDesk.swift). Listening ends with Done, after a long silence, or at a minute, counted down over its last
+/// seconds; then what was said is written down and sorted by itself. Near the end of the day's AI tokens it runs only
+/// as long as what's left can hear and sort, and once they're used up the screen says when speaking is back and offers
+/// a task written by hand. Cancel while the words are written down or sorted drops that work: its answer, whenever it
+/// comes, changes nothing.
 @MainActor
 @Observable
 final class SpeakModel {
@@ -52,13 +52,11 @@ final class SpeakModel {
 
     /// The most that is sorted at once (the server's limit).
     static let textMax = 6000
-    /// The least time the sphere spends thinking over spoken words: about one turn of its wave, so the pause reads as
-    /// thought, not as a stall (the web's `THINK_MS`).
+    /// The least time the sky spends thinking over spoken words: long enough for its clouds to drift a little, so the
+    /// pause reads as thought, not as a stall (the web's `THINK_MS`).
     static let thinking: Duration = .milliseconds(1900)
 
-    private(set) var phase = Phase.idle {
-        didSet { updateRings() }
-    }
+    private(set) var phase = Phase.idle
     /// Typing instead of speaking.
     private(set) var typing = false
     /// Whether this screen can listen at all; otherwise it's typing only.
@@ -68,9 +66,7 @@ final class SpeakModel {
     /// Words heard (or written down), and the ones still being worked out.
     private(set) var said = ""
     private(set) var saying = ""
-    private(set) var speaking = false {
-        didSet { updateRings() }
-    }
+    private(set) var speaking = false
     var text = ""
     var drafts = DraftList()
     private(set) var problem: Problem?
@@ -100,7 +96,6 @@ final class SpeakModel {
     @ObservationIgnored private var dictation: Dictation?
     /// The language the device listens in, for this opening of the screen.
     @ObservationIgnored private var language = "en-US"
-    @ObservationIgnored private var rings: [CGFloat: ParticleRing] = [:]
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var alive = false
     /// The person switched between typing and speaking themselves.
@@ -117,7 +112,7 @@ final class SpeakModel {
     var count: Int { drafts.count }
     /// Today's tokens are used up (or too few are left for even a short note): nothing more can be heard or sorted today.
     var out: Bool { spent || AIOffer.shared.left.map { Speaking.seconds(left: $0) < Speaking.least } ?? false }
-    /// Speaking is over for today: the sphere rests, in gray (the sky dims), and the screen says when it's back.
+    /// Speaking is over for today: the sky rests, dim and still, and the screen says when it's back.
     var resting: Bool { out && phase == .idle && !typing }
     /// The last seconds of listening are being counted down.
     var countingDown: Bool { phase == .listening && Speaking.countingDown(cap: cap, elapsed: elapsed) }
@@ -131,7 +126,7 @@ final class SpeakModel {
         }
     }
 
-    /// Under the sphere: what's happening, and while listening the time spoken so far; over its last seconds, the time
+    /// Under the sky: what's happening, and while listening the time spoken so far; over its last seconds, the time
     /// left before it ends by itself.
     var caption: String {
         guard phase == .listening else { return doing }
@@ -139,7 +134,7 @@ final class SpeakModel {
         return countingDown ? "Listening · \(left) \(left == 1 ? "second" : "seconds") left" : "Listening · \(listeningClock(elapsed))"
     }
 
-    /// Under the sphere when there are no words to show: a quiet line, and an example under it, smaller still (or, with
+    /// Under the sky when there are no words to show: a quiet line, and an example under it, smaller still (or, with
     /// few tokens left, how long there is to speak).
     var hint: (line: String, example: String?)? {
         if phase == .listening {
@@ -429,9 +424,9 @@ final class SpeakModel {
         }
     }
 
-    /// Sends `words` to be sorted; the tasks that come back join the ones already there. Spoken, the sphere (or the sky)
-    /// thinks for at least a moment, breathes out (or flares), and the tasks come up; typed, on an iPhone the sheet comes
-    /// up at once with lines filling in, and on an iPad the tasks come when they're found. Whatever goes wrong comes up
+    /// Sends `words` to be sorted; the tasks that come back join the ones already there. Spoken, the sky thinks for at
+    /// least a moment, flares, and the tasks come up; typed, on an iPhone the sheet comes up at once with lines filling
+    /// in, and on an iPad the tasks come when they're found. Whatever goes wrong comes up
     /// with the tasks at once. A question on the screen stays: what comes back never answers it.
     func sort(_ words: String) async {
         guard let context else { return }
@@ -457,11 +452,9 @@ final class SpeakModel {
             guard counts(run) else { return }
             AIOffer.shared.left(answer.left)
             if spoken {
-                // The tasks wait for it to have thought for a moment, then come up as the sphere breathes out (the sky
-                // flares).
+                // The tasks wait for it to have thought for a moment, then come up as the sky flares.
                 try? await Task.sleep(until: began + Self.thinking, clock: .continuous)
                 guard counts(run) else { return }
-                for ring in rings.values { ring.pulse() }
             }
             // (On an iPad the words stay where they were said, to become the tasks.)
             if !desk { said = "" }
@@ -526,26 +519,24 @@ final class SpeakModel {
         }
     }
 
-    // MARK: The sphere
-
-    /// The sphere at `diameter` points: one for each size the screen is shown at, moving to what this screen hears.
-    func ring(diameter: CGFloat, reduced: Bool) -> ParticleRing {
-        if let ring = rings[diameter] {
-            ring.reduced = reduced
-            return ring
-        }
-        let ring = ParticleRing(diameter: diameter, reduced: reduced)
-        ring.listen = { [weak self] in self?.source?.heard(at: CACurrentMediaTime()) }
-        rings[diameter] = ring
-        configure(ring)
-        return ring
-    }
+    // MARK: The sky
 
     private var source: HeardSource? { recorder?.source ?? dictation?.source }
 
-    // MARK: The sky (iPad)
+    /// The tasks are up: on an iPad under a smaller sky, on an iPhone in the sheet under it.
+    var tasksUp: Bool { review && !drafts.isEmpty && !typing }
 
-    /// The starry sky this screen listens with on an iPad: made once, hearing what the microphone hears.
+    /// What the sky does: it listens, thinks while the words are written down and sorted, flares as new tasks come in
+    /// (not when the same ones come back up), and with today's tokens used up it rests, dim and still.
+    var skyMode: SkyMode {
+        if resting { return .off }
+        if phase == .listening { return .voice }
+        if busy || hearing { return .think }
+        return tasksUp && !fresh.isEmpty ? .found : .rest
+    }
+
+    /// The starry sky this screen listens with (an iPhone's and an iPad's): made once, hearing what the microphone
+    /// hears.
     @ObservationIgnored private(set) lazy var sky: SkyEngine = {
         let sky = SkyEngine()
         sky.listen = { [weak self] in self?.skyHears() }
@@ -557,17 +548,6 @@ final class SpeakModel {
     private func skyHears() -> SIMD16<Float>? {
         if let heard = source?.heard(at: CACurrentMediaTime()), heard.level > 0 || heard.bands.max() > 0 { return heard.bands }
         return speaking ? SkyMath.murmur(CACurrentMediaTime()) : nil
-    }
-
-    private func updateRings() {
-        for ring in rings.values { configure(ring) }
-    }
-
-    private func configure(_ ring: ParticleRing) {
-        let mode: RingMode = phase == .listening ? .speech : phase == .sorting || phase == .hearing ? .think : .silent
-        ring.mode = mode
-        ring.intensity = mode == .think ? 0.8 : 1
-        ring.gate = mode == .speech ? (speaking ? 1 : 0) : nil
     }
 
     // MARK: Helpers
