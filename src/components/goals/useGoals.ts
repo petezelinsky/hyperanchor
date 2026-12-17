@@ -26,7 +26,7 @@ export type Planning = "idle" | "busy" | "limit";
 export type LoadError = "offline" | "error" | null;
 
 type Options = {
-  /** Whether this server can plan steps (it has an Anthropic key). */
+  /** Whether steps may be planned: this server can (it has an Anthropic key) and the person allowed the AI. */
   ai: boolean;
   todayKey: string;
   weekStart: WeekStart;
@@ -475,6 +475,13 @@ export function useGoals(account: string, notify: Notify, options: Options) {
     seen.current = days;
     void engine.load();
   }, [engine, days]);
+
+  // The AI allowed just now: a goal may be due its plan (the goals are read again, then planned).
+  const aiWas = useRef(options.ai);
+  useEffect(() => {
+    if (options.ai && !aiWas.current) void engine.load();
+    aiWas.current = options.ai;
+  }, [engine, options.ai]);
 
   const { load, create, update, remove, dismiss, offer, take, giveBack } = engine;
   return { goals, steps, ready, loadError, planning, reload: load, create, update, remove, dismiss, offer, take, giveBack, saving: inFlight > 0, waiting, trouble };

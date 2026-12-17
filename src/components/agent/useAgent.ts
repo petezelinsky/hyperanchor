@@ -7,6 +7,7 @@ import { formatTime, ymd } from "@/lib/dates";
 import { getLang, tr } from "@/lib/i18n";
 import type { AgentDay, AgentItem, AgentRun, Task } from "@/lib/types";
 import { prepareFlip } from "../motion";
+import type { AiGate } from "../AiConsent";
 import type { Notify } from "../useTasks";
 
 /** The Agent page for one day, as the server last sent it. */
@@ -136,9 +137,12 @@ export function useAgent({
   notify,
   onTask,
   onSpent,
+  gate,
 }: {
   /** The server can reach Claude: without it there is no agent, and nothing is asked. */
   on: boolean;
+  /** Whether the person allowed the AI (AiConsent): until they do, nothing goes to Claude, and each action asks first. */
+  gate: AiGate;
   /** Whose changes wait in this browser. */
   account: string;
   todayKey: string;
@@ -453,11 +457,11 @@ export function useAgent({
   useEffect(() => {
     if (!page || page.day !== todayKey || !chance.current || document.visibilityState !== "visible") return;
     chance.current = false;
-    if (tried.current === todayKey || !page.ready || !page.auto || page.run || !page.need.morning || page.left < page.need.morning) return;
+    if (tried.current === todayKey || !gate.allowed || !page.ready || !page.auto || page.run || !page.need.morning || page.left < page.need.morning) return;
     void run(true).then((started) => {
       if (started) tried.current = todayKey;
     });
-  }, [page, todayKey, run]);
+  }, [page, todayKey, run, gate.allowed]);
 
   // Answers on their way, or through, by task: each is sent once.
   const sent = useRef(new Map<string, string>());
@@ -508,10 +512,10 @@ export function useAgent({
   // Answers that waited for tokens go to the agent once today's tokens cover what each needs, one at a time, whatever
   // day their task is on.
   useEffect(() => {
-    if (!page || page.day !== todayKey || !page.ready || pass || Object.keys(busy).length) return;
+    if (!gate.allowed || !page || page.day !== todayKey || !page.ready || pass || Object.keys(busy).length) return;
     const next = page.waiting.find((w) => w.need <= page.left && sent.current.get(w.taskId) !== w.answer);
     if (next) void answer(next.taskId, next.answer, true);
-  }, [page, todayKey, pass, busy, answer]);
+  }, [page, todayKey, pass, busy, answer, gate.allowed]);
   // The tokens start over at midnight UTC: an open page short of them looks again then, for what waited.
   const short = !!page && (page.left < page.need.task || page.waiting.some((w) => w.need > page.left));
   useEffect(() => {
@@ -650,6 +654,17 @@ export function useAgent({
     [sendSettings, unsent],
   );
 
+  // Nothing goes to Claude before the person allows the AI: the morning, an answer, a change, a task given and "every
+  // morning" ask first (the AI question), then carry on with what was asked; not allowed, they do nothing.
+  const asking = <A extends unknown[], R>(send: (...args: A) => Promise<R>, no: R) =>
+    (...args: A): Promise<R> => {
+      if (gate.allowed) return send(...args);
+      gate.ask(() => void send(...args));
+      return Promise.resolve(no);
+    };
+  const settingsAsking = (next: Settings) =>
+    next.auto && !gate.allowed ? (gate.ask(() => void settings(next)), Promise.resolve()) : settings(next);
+
   const today = page?.day === todayKey ? page : null;
   return {
     /** Today's page; null until it has come. */
@@ -669,12 +684,12 @@ export function useAgent({
     /** Too few tokens left today to give the agent a task. */
     spent: !!today && today.left < today.need.task,
     load,
-    run,
-    answer,
-    change,
-    give,
+    run: asking(run, null),
+    answer: asking(answer, null),
+    change: asking(change, false),
+    give: asking(give, "ask"),
     edit,
-    settings,
+    settings: settingsAsking,
   };
 }
 

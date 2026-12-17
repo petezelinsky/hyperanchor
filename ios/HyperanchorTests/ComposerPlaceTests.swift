@@ -1,0 +1,98 @@
+import XCTest
+@testable import Hyperanchor
+
+/// iPhone's bar at the bottom of Week and Month: what its empty field says about the day a task will go to, where a
+/// task written there lands, and which row the week's list brings into view while writing.
+@MainActor
+final class ComposerPlaceTests: XCTestCase {
+    private let today = DayKey("2026-11-13")!
+    private var week: ClosedRange<DayKey> { today.startOfWeek...today.startOfWeek.adding(days: 6) }
+
+    func testTheFieldNamesTheDayTheTaskGoesTo() {
+        // Today, tomorrow and yesterday by those words, wherever they are shown.
+        XCTAssertEqual(ComposerPlace.placeholder(for: today, today: today, week: week), "New task · Today")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 1), today: today, week: week), "New task · Tomorrow")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: -1), today: today), "New task · Yesterday")
+        // Another day of the week on screen: its name is enough.
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 2), today: today, week: week), "New task · Sunday")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: -4), today: today, week: week), "New task · Monday")
+        // The same weekday a week on, with that week on screen.
+        let next = week.lowerBound.adding(days: 7)...week.upperBound.adding(days: 7)
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today, week: next), "New task · Friday")
+        // Without a week to go by (Month), or outside it: the date; the year too when it isn't this one.
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today), "New task · Nov 20")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 2), today: today), "New task · Nov 15")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today, week: week), "New task · Nov 20")
+        XCTAssertEqual(ComposerPlace.placeholder(for: DayKey("2027-01-04")!, today: today), "New task · Jan 4, 2027")
+    }
+
+    func testTheDayIsNeverTheWordCutOff() {
+        let sunday = today.adding(days: 2)
+        // A narrow phone: the weekday is short; the words that have no short form stay.
+        XCTAssertEqual(ComposerPlace.Room(width: 375, typeSize: .large), .tight)
+        XCTAssertEqual(ComposerPlace.placeholder(for: sunday, today: today, week: week, room: .tight), "New task · Sun")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 1), today: today, week: week, room: .tight), "New task · Tomorrow")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today, room: .tight), "New task · Nov 20")
+        // Larger text: the day alone, in full.
+        XCTAssertEqual(ComposerPlace.Room(width: 440, typeSize: .xLarge), .least)
+        XCTAssertEqual(ComposerPlace.Room(width: 375, typeSize: .accessibility2), .least)
+        XCTAssertEqual(ComposerPlace.placeholder(for: sunday, today: today, week: week, room: .least), "Sunday")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today, today: today, week: week, room: .least), "Today")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today, room: .least), "Nov 20")
+        // Room enough: everything, as it reads best.
+        XCTAssertEqual(ComposerPlace.Room(width: 402, typeSize: .large), .full)
+        XCTAssertEqual(ComposerPlace.Room(width: 440, typeSize: .small), .full)
+    }
+
+    func testATaskFromTheBarLandsAfterTheLastOpenOneInTheOrderWritten() {
+        let store = TaskStore(backend: DemoBackend(today: today, seed: false, latency: .zero), cache: nil)
+        let actions = PlannerActions(store: store, toaster: Toaster(), today: today)
+        store.create(title: "Old one", date: today)
+        store.create(title: "Old two", date: today)
+        let done = store.create(title: "Done already", date: today, done: true)
+        XCTAssertNotNil(actions.createAtEnd("  A  ", on: today))
+        XCTAssertNotNil(actions.createAtEnd("B", on: today))
+        XCTAssertEqual(store.openInOrder(on: today).map(\.title), ["Old one", "Old two", "A", "B"])
+        XCTAssertTrue(store.task(done.id)?.done == true)
+        // Nothing but spaces adds nothing; a long title is cut to what the server takes.
+        XCTAssertNil(actions.createAtEnd("   ", on: today))
+        let long = actions.createAtEnd(String(repeating: "x", count: TaskItem.titleMax + 20), on: today)
+        XCTAssertEqual(long?.title.count, TaskItem.titleMax)
+        // An empty day takes it too, and other days are left alone.
+        let tomorrow = today.adding(days: 1)
+        XCTAssertEqual(actions.createAtEnd("First", on: tomorrow)?.date, tomorrow)
+        XCTAssertEqual(store.openInOrder(on: tomorrow).map(\.title), ["First"])
+        XCTAssertEqual(store.openInOrder(on: today).count, 5)
+    }
+
+    func testTheWeekShowsWhereTheNextTaskWillLand() {
+        func task(_ id: String, on day: DayKey, done: Bool = false) -> TaskItem {
+            TaskItem(id: id, date: day, title: id, notes: "", done: done, createdAt: "2026-11-01T08:00:00.000Z", updatedAt: "2026-11-01T08:00:00.000Z")
+        }
+        let monday = week.lowerBound
+        let tuesday = monday.adding(days: 1)
+        let wednesday = monday.adding(days: 2)
+        let days = [
+            WeekDay(day: monday, open: [task("a", on: monday), task("b", on: monday)], done: [task("c", on: monday, done: true)]),
+            WeekDay(day: tuesday, open: [], done: [task("d", on: tuesday, done: true)]),
+            WeekDay(day: wednesday, open: [], done: []),
+        ]
+        // After the day's last open task; under its band when nothing is open there (or the day isn't on screen).
+        XCTAssertEqual(WeekListRow.landingID(for: monday, in: days), "b")
+        XCTAssertEqual(WeekListRow.landingID(for: tuesday, in: days), WeekListRow.bandID(tuesday))
+        XCTAssertEqual(WeekListRow.landingID(for: wednesday, in: days), WeekListRow.bandID(wednesday))
+        XCTAssertEqual(WeekListRow.landingID(for: monday.adding(days: 9), in: days), WeekListRow.bandID(monday.adding(days: 9)))
+        // The bands are rows of the list under those ids.
+        let ids = WeekListRow.rows(days, composerDay: nil).map(\.id)
+        XCTAssertEqual(ids, [WeekListRow.bandID(monday), "a", "b", "c", WeekListRow.bandID(tuesday), "d", WeekListRow.bandID(wednesday)])
+    }
+
+    func testATaskJustWrittenIsRememberedForAMoment() {
+        let written = JustWritten()
+        XCTAssertNil(written.task)
+        written.note("t1")
+        XCTAssertEqual(written.task, "t1")
+        written.note("t2")
+        XCTAssertEqual(written.task, "t2")
+    }
+}

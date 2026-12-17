@@ -13,6 +13,8 @@ struct FocusDeck: View {
     let finishing: String?
     /// A card put off for later that leaves the deck, sinking behind it as it goes.
     let sinking: TaskItem?
+    /// The timer, whose running round draws a line round the top card.
+    let clock: FocusClock
     /// "Task 3 of 5", for VoiceOver.
     let position: String
     var spoken: AccessibilityFocusState<String?>.Binding
@@ -46,6 +48,10 @@ struct FocusDeck: View {
                     .id(sinking.id)
                     .transition(.identity)
             }
+        }
+        // The timer's line goes round the top card; it belongs to the deck, so it carries on as cards come and go.
+        .overlay(alignment: .top) {
+            if let topHeight { FocusFuse(clock: clock).frame(height: topHeight) }
         }
         .frame(maxWidth: 560)
         .animation(reduceMotion ? nil : Motion.travel, value: cards.map(\.id))
@@ -164,7 +170,7 @@ private struct SinkingCard: View {
 /// Ticking it fills the box and draws the tick, and the words are crossed out. The same face, drawn already ticked, is
 /// the picture that turns to dust.
 struct FocusCardFace: View {
-    static let radius: CGFloat = 18
+    nonisolated static let radius: CGFloat = 18
 
     let task: TaskItem
     /// Ticked just now in focus: the box fills, the tick draws itself and the words are crossed out.

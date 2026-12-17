@@ -27,11 +27,18 @@ export default function PrivacyPage() {
             <Strong>Your tasks.</Strong> Task titles, notes, dates, order, size and completion status that you create in Hyperanchor.
           </li>
           <li>
+            <Strong>Your consent to the AI features.</Strong> Size guesses, Speak, “Plan with AI”, the AI summary, the obstacles on the Roadmap
+            and the Agent send your words to the AI providers named in section 5. Before anything is sent to them, Hyperanchor asks you, on the web and in the app, saying what goes
+            where and why. Until you allow it, and whenever you turn the AI features off in Settings, nothing is sent to them and the rest of
+            Hyperanchor works as before. Your answer is kept on your device (in your browser, or in the app), for your account.
+          </li>
+          <li>
             <Strong>Your goals.</Strong> The goals you write in Hyperanchor: their names, notes and deadlines, and which of your tasks are
-            steps towards them. If you turn on “Plan with AI” for a goal, once a week its name, note and deadline and the titles of a few
-            of its steps (done lately, planned, or suggested before) are sent to our AI provider, which suggests a few next steps. We keep
-            those suggestions with the goal: older ones are cleared as new weeks are planned, and all of them when you delete the goal. One
-            becomes a task only when you add it. With “Plan with AI” off, nothing about a goal is sent to the AI provider.
+            steps towards them. If you have allowed the AI features and turn on “Plan with AI” for a goal, once a week its name, note and
+            deadline and the titles of a few of its steps (done lately, planned, or suggested before) are sent to our AI provider, which
+            suggests a few next steps. We keep those suggestions with the goal: older ones are cleared as new weeks are planned, and all of
+            them when you delete the goal. One becomes a task only when you add it. With “Plan with AI” off, nothing about a goal is sent to
+            the AI provider.
           </li>
           <li>
             <Strong>What you say or type on the Speak screen.</Strong> While you speak, your browser records your voice; when you are done,
@@ -43,10 +50,10 @@ export default function PrivacyPage() {
             microphone is, to move the sphere or the stars to your voice; that is worked out in your browser and is never sent or kept.
           </li>
           <li>
-            <Strong>Size guesses.</Strong> Unless you turn them off in Settings, the title of a task you are writing, and the titles of
-            your tasks that have no size yet, are sent to our AI provider, which guesses how big each task is; a few of your tasks that you
-            sized yourself go along as examples. We keep only the size it guesses, with the task, marked as a guess; a size you pick
-            yourself is never replaced.
+            <Strong>Size guesses.</Strong> Once you allow the AI features, and unless you turn size guesses off in Settings, the title of a
+            task you are writing, and the titles of your tasks that have no size yet, are sent to our AI provider, which guesses how big
+            each task is; a few of your tasks that you sized yourself go along as examples. We keep only the size it guesses, with the task,
+            marked as a guess; a size you pick yourself is never replaced.
           </li>
           <li>
             <Strong>The AI summary in Analytics.</Strong> When you ask for a summary, the numbers on that page and the titles of the tasks
@@ -54,6 +61,21 @@ export default function PrivacyPage() {
             your task titles), the period it is about and the number of tasks done when it was written, so you can read it again on any
             device and in its history. You can delete any summary there: its text is erased at once; the count of tasks stays, so the next
             summary for that period still waits its turn. Deleting your account deletes them all.
+          </li>
+          <li>
+            <Strong>Obstacles on the Roadmap.</Strong> Once you allow the AI features, and unless you turn this off in Settings, each goal
+            still open is sent to our AI provider when it is new, when its name, note or deadline change, and about once a month: its name,
+            note and deadline, how many steps were done for it and the titles of the last few, the steps planned from today on, the
+            obstacles you took off your Roadmap before, and the names and deadlines of your other goals. It names the few places on the
+            way where the goal is likely to get hard, with why and one thing to do about it ahead of time. We keep these with the goal
+            until you take one off your Roadmap or delete the goal.
+          </li>
+          <li>
+            <Strong>The Agent.</Strong> Once you allow the AI features, when the Agent goes through your day (once you start it, each
+            morning), the titles and notes of that day’s open tasks are sent to our AI provider, with your name, what you
+            told the Agent about yourself and your answers to its questions; it drafts what it can for each task and asks when it needs
+            to know more. We keep what it made and its questions with the day, until you delete the task or your account. It never sends,
+            buys or books anything.
           </li>
           <li>
             <Strong>AI usage.</Strong> We keep a count of how often you use the AI features each day and of what they cost (in tokens), to
@@ -75,8 +97,10 @@ export default function PrivacyPage() {
           <li>To sign you in and keep your account secure.</li>
           <li>To store your tasks and goals and show them on any device you use.</li>
           <li>
-            To turn what you say or type on the Speak screen into tasks, to guess how big your tasks are (unless you turn that off), to
-            suggest steps for the goals you asked the AI to plan, and to write the summary in Analytics when you ask for it.
+            Once you allow the AI features: to turn what you say or type on the Speak screen into tasks, to guess how big your tasks are
+            (unless you turn that off), to suggest steps for the goals you asked the AI to plan, to write the summary in Analytics when you
+            ask for it, to mark where your goals may get hard on the Roadmap (unless you turn that off), and to let the Agent start
+            the tasks of your day.
           </li>
           <li>To fix problems and keep the service running.</li>
           <li>To tell you about important changes to Hyperanchor or this policy.</li>
@@ -96,7 +120,7 @@ export default function PrivacyPage() {
         <p>
           We share data only with service providers that help us run Hyperanchor, such as hosting, database and authentication providers;
           OpenAI, whose speech-to-text model turns your recordings on the Speak screen into text; and Anthropic, whose Claude models sort
-          that text into tasks, guess how big your tasks are, suggest steps for your goals and write the summary in Analytics. They may use it only to provide those services to us. We may also disclose
+          that text into tasks, guess how big your tasks are, suggest steps for your goals, write the summary in Analytics, look ahead for obstacles on your Roadmap and run the Agent. They may use it only to provide those services to us. We may also disclose
           information if required by law.
         </p>
         <p>

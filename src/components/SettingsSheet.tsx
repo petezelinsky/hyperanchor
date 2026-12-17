@@ -92,7 +92,8 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
 /**
  * Settings: one quiet sheet of plain rows under small names, every change applied at once. General (appearance, the
  * app's language and the one it listens in, the first day of the week, sounds), Claude (Hyperanchor in Claude, one level
- * down; the size guesses and the obstacles on the Roadmap) and the account, one level down too: the name, exporting the
+ * down; the AI features, which ask first when turned on (AiConsent.tsx), then the size guesses and the obstacles on the
+ * Roadmap) and the account, one level down too: the name, exporting the
  * tasks, signing out and, last, deleting it. The keyboard shortcuts open from the foot. One margin all round: the
  * cross, the arrows and every control end on the line the text keeps to. Phones get the whole screen.
  */
@@ -103,6 +104,8 @@ export function SettingsSheet({
   onWeekStart,
   onRename,
   voice,
+  ai,
+  onAi,
   transcribe,
   sample,
   onClose,
@@ -115,6 +118,10 @@ export function SettingsSheet({
   onRename: (name: string) => void;
   /** Whether the AI is offered (the size guesses, the obstacles and the Speak shortcut are listed only then). */
   voice: boolean;
+  /** Whether the person allowed the AI features (AiConsent.tsx). */
+  ai: boolean;
+  /** On asks first (the question says what goes where); Off applies at once. */
+  onAi: (on: boolean) => void;
   /** Whether speech is written down on the server (any language, worked out from the voice itself). */
   transcribe: boolean;
   /** The person's latest task titles: what the spoken language is guessed from. */
@@ -254,8 +261,14 @@ export function SettingsSheet({
                 {!!connections?.length && <span className="flex-none animate-[fade_var(--duration-base)_var(--ease-out)_both] text-body text-ink-3">{tr("Connected")}</span>}
                 <Chevron />
               </Go>
-              {/* Only where Claude can guess: the server has a key. */}
+              {/* Only where the server offers the AI (it has the key); turning it on asks first (AiConsent.tsx), and the
+                  guesses and the obstacles are listed only once it is allowed. */}
               {voice && (
+                <Row title={tr("AI features")} id={`${ids}ai`} sep>
+                  <Switch on={ai} labelledBy={`${ids}ai`} onChange={onAi} />
+                </Row>
+              )}
+              {voice && ai && (
                 <>
                   <Row title={tr("Guess task sizes")} id={`${ids}sizes`} sep>
                     <Switch

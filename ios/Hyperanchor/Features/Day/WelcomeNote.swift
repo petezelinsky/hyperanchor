@@ -63,6 +63,7 @@ struct WelcomeNote: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .pageTopMargin()
     }
 
     @ViewBuilder

@@ -19,24 +19,10 @@ final class Connections {
     }
 }
 
-/// Claude, as the row before its page shows it: the spark that marks anything the AI does, in a small tile.
-struct ClaudeTile: View {
-    var body: some View {
-        Image(systemName: Icon.agent)
-            .font(.system(size: 16, weight: .light))
-            .foregroundStyle(.ink)
-            .frame(width: 36, height: 36)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-            .accessibilityHidden(true)
-    }
-}
-
-/// Claude, one level down from Settings (`ClaudePage` in SettingsSheet.tsx): what connecting it gives (Hyperanchor and
-/// Claude side by side, a dashed line between them until they're connected), Add to Claude (Claude's own dialog, with
-/// Hyperanchor filled in), the three steps, things to ask, the apps connected now (each with Disconnect, which stops it
-/// at once), the address to paste by hand, and the same connector in other apps (Claude Code's command; any app that
-/// takes a remote MCP server).
+/// Claude, one level down from Settings (`ClaudePage` in SettingsSheet.tsx), in words only: whether Hyperanchor is
+/// connected, with Open Claude (or Add to Claude, Claude's own dialog with Hyperanchor filled in, and the three steps),
+/// things to ask (each opens a new chat with it), the apps connected now (each with Disconnect, which stops it at once),
+/// and the address and Claude Code's command to connect by hand.
 struct ClaudeSettings: View {
     @Environment(AppModel.self) private var model
     @Environment(Connections.self) private var connections
@@ -49,49 +35,57 @@ struct ClaudeSettings: View {
 
     private static let address = AppConfig.apiBaseURL.appending(path: "mcp").absoluteString
     private static let command = "claude mcp add --transport http hyperanchor \(address)"
+    private static let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+    private static func encoded(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: unreserved) ?? s }
     private static let newChat = URL(string: "https://claude.ai/new")!
     /// Claude's dialog for adding a connector, with Hyperanchor and its address filled in: one press of Add there.
     private static var addToClaude: URL {
-        let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
-        let encoded = address.addingPercentEncoding(withAllowedCharacters: unreserved) ?? address
-        return URL(string: "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Hyperanchor&connectorUrl=\(encoded)")!
+        URL(string: "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Hyperanchor&connectorUrl=\(encoded(address))")!
     }
     private static let examples = ["What’s on my plate today?", "Move everything unfinished to tomorrow.", "Plan next week around my goals."]
 
     var body: some View {
+        let connected = connections.connected
         ScrollView {
             VStack(spacing: 0) {
-                hero
-                if connections.list?.isEmpty == true { steps }
+                hero(connected)
+
+                if connections.list?.isEmpty == true {
+                    VStack(spacing: 0) {
+                        SettingsBand(title: "How to connect")
+                        StepRow(n: 1, title: "Press Add to Claude", hint: "Claude opens with Hyperanchor filled in. Press Add there.")
+                        StepRow(n: 2, title: "Allow access", hint: "Sign in to Hyperanchor if asked, then press Allow.")
+                        StepRow(n: 3, title: "Ask Claude", hint: "In any chat, in your own words.", last: true)
+                    }
+                    .transition(.opacity)
+                }
 
                 SettingsBand(title: "Try asking")
-                examples
-
-                if connections.connected { connectedApps }
-
-                SettingsBand(title: "Add it by hand")
-                VStack(alignment: .leading, spacing: 0) {
-                    note("In Claude, open Customize → Connectors, choose Add → Add custom connector, and paste this address.")
-                    CopyLine(text: Self.address, label: "Connector address", id: "settings.copyConnector")
+                ForEach(Self.examples, id: \.self) { words in
+                    let last = words == Self.examples.last
+                    Button {
+                        openURL(URL(string: "https://claude.ai/new?q=\(Self.encoded(words))")!)
+                    } label: {
+                        SettingsGoRow(title: "“\(words)”", tone: .ink2, weight: .regular, symbol: "arrow.up.right", last: last)
+                    }
+                    .buttonStyle(SettingsGoStyle(last: last))
+                    .accessibilityLabel("Ask Claude: \(words)")
+                    .accessibilityHint("Opens Claude")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, margin)
-                .padding(.top, 2)
-                .padding(.bottom, 12)
 
-                SettingsBand(title: "Other apps")
-                VStack(alignment: .leading, spacing: 0) {
-                    heading("Claude Code")
-                    note("Run this in a terminal, then sign in when the browser opens.")
-                    CopyLine(text: Self.command, label: "Command for Claude Code", mono: true, id: "settings.copyCommand")
-                    heading("Cursor, VS Code and others")
-                        .padding(.top, 18)
-                    note("Add a remote MCP server with the address above. Sign-in opens in the browser.")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, margin)
-                .padding(.top, 2)
-                .padding(.bottom, 28)
+                if connected { connectedApps.transition(.opacity) }
+
+                SettingsBand(title: "Connect by hand")
+                CopyRow(title: "Address", text: Self.address, label: "Copy the address", id: "settings.copyConnector")
+                CopyRow(title: "Claude Code", text: Self.command, label: "Copy the command for Claude Code", id: "settings.copyCommand", last: true)
+                Text("In Claude: Customize → Connectors → Add custom connector. In Cursor, VS Code and others, add it as a remote MCP server.")
+                    .font(.token(Tokens.Typography.footnote))
+                    .foregroundStyle(.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, margin)
+                    .padding(.top, 6)
+                    .padding(.bottom, 28)
             }
             .animation(Motion.choose(Motion.settle, reduceMotion: reduceMotion), value: connections.list)
         }
@@ -103,126 +97,70 @@ struct ClaudeSettings: View {
         }
     }
 
-    private var hero: some View {
-        let on = connections.connected
-        return VStack(alignment: .leading, spacing: 0) {
-            Bridge(connected: on)
-            Text(on ? "Hyperanchor is connected to Claude" : "Use Hyperanchor in Claude")
-                .font(.token(Tokens.Typography.title2, weight: .semibold))
+    /// Whether it's connected, in two lines, and the one thing to do next beside them (under them where they don't fit).
+    private func hero(_ connected: Bool) -> some View {
+        let words = VStack(alignment: .leading, spacing: 2) {
+            Text(connected ? "Hyperanchor is connected" : "Use Hyperanchor in Claude")
+                .font(.token(Tokens.Typography.callout, weight: .semibold))
                 .foregroundStyle(.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
-                .padding(.top, 20)
-            Text("Ask Claude to plan your day, add tasks or say what’s left. It works with your real tasks and goals.")
-                .font(.token(Tokens.Typography.body))
-                .foregroundStyle(.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
-            Group {
-                if on {
-                    Button { openURL(Self.newChat) } label: { outward("Open Claude") }
-                        .buttonStyle(SecondaryButtonStyle())
-                } else {
-                    Button { openURL(Self.addToClaude) } label: { outward("Add to Claude") }
-                        .buttonStyle(PrimaryButtonStyle(fill: false))
-                }
-            }
-            .padding(.top, 20)
-            .accessibilityHint("Opens Claude")
-            .accessibilityIdentifier("settings.addToClaude")
+            Text(connected ? "Ask Claude to plan your day, add tasks or say what’s left." : "Plan your day and add tasks from any chat.")
+                .font(.token(Tokens.Typography.footnote))
+                .foregroundStyle(.ink3)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, margin)
-        .padding(.top, 24)
-        .padding(.bottom, 24)
-    }
-
-    /// A button's words and the arrow that says it leaves the app.
-    private func outward(_ title: String) -> some View {
-        HStack(spacing: 6) {
-            Text(title)
-            Image(systemName: "arrow.up.right")
-                .font(.system(size: 13, weight: .medium))
-                .accessibilityHidden(true)
-        }
-    }
-
-    private var steps: some View {
-        VStack(spacing: 0) {
-            SettingsBand(title: "How to connect")
-            StepRow(n: 1, title: "Press Add to Claude", hint: "Claude opens with Hyperanchor filled in. Press Add there.")
-            StepRow(n: 2, title: "Allow access", hint: "Sign in to Hyperanchor if asked, then press Allow.")
-            StepRow(n: 3, title: "Ask Claude", hint: "In any chat, in your own words.", last: true)
-        }
-        .transition(.opacity)
-    }
-
-    /// Things to ask, as a chat shows them; a long press copies one.
-    private var examples: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Self.examples, id: \.self) { words in
-                let bubble = UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 6, bottomTrailingRadius: 16, topTrailingRadius: 16, style: .continuous)
-                Text(verbatim: "“\(words)”")
-                    .font(.token(Tokens.Typography.footnote))
-                    .foregroundStyle(.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Color.surface2, in: bubble)
-                    .overlay(bubble.stroke(Color.line, lineWidth: 1))
-                    .contentShape(.contextMenuPreview, bubble)
-                    .contextMenu {
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = words }
-                    }
+        .fixedSize(horizontal: false, vertical: true)
+        .contentTransition(.opacity)
+        let button = Button { openURL(connected ? Self.newChat : Self.addToClaude) } label: {
+            HStack(spacing: 6) {
+                Text(connected ? "Open Claude" : "Add to Claude")
+                Image(systemName: "arrow.up.right")
+                    .imageScale(.small)
+                    .accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(PrimaryButtonStyle(height: 44, fill: false))
+        .fixedSize()
+        .accessibilityHint("Opens Claude")
+        .accessibilityIdentifier("settings.addToClaude")
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 20) {
+                words.frame(maxWidth: .infinity, alignment: .leading)
+                button
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                words
+                button
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
         .padding(.horizontal, margin)
-        .padding(.top, 2)
-        .padding(.bottom, 12)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
     }
 
     @ViewBuilder
     private var connectedApps: some View {
         let apps = connections.list ?? []
-        SettingsBand(title: "Connected apps")
-        ForEach(apps) { app in
-            SettingsRow(title: app.name, hint: Self.hint(app), last: app.id == apps.last?.id && !failed) {
-                Button(busy == app.id ? "Disconnecting…" : "Disconnect") { disconnect(app) }
-                    .buttonStyle(OutlineButtonStyle())
-                    .disabled(busy == app.id)
-                    .accessibilityLabel("Disconnect \(app.name)")
-                    .accessibilityIdentifier("settings.disconnect")
+        VStack(spacing: 0) {
+            SettingsBand(title: "Connected apps")
+            ForEach(apps) { app in
+                SettingsRow(title: app.name, hint: Self.hint(app), last: app.id == apps.last?.id) {
+                    Button(busy == app.id ? "Disconnecting…" : "Disconnect") { disconnect(app) }
+                        .buttonStyle(OutlineButtonStyle())
+                        .disabled(busy == app.id)
+                        .accessibilityLabel("Disconnect \(app.name)")
+                        .accessibilityIdentifier("settings.disconnect")
+                }
+            }
+            if failed {
+                Text("Couldn’t disconnect. Check your connection and try again.")
+                    .font(.token(Tokens.Typography.footnote, weight: .medium))
+                    .foregroundStyle(.redInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, margin)
+                    .padding(.vertical, 6)
             }
         }
-        if failed {
-            Text("Couldn’t disconnect. Check your connection and try again.")
-                .font(.token(Tokens.Typography.footnote, weight: .medium))
-                .foregroundStyle(.redInk)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, margin)
-                .padding(.vertical, 10)
-        }
-        note("Disconnect any time: the app loses access at once.")
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, margin)
-            .padding(.top, 4)
-            .padding(.bottom, 8)
-    }
-
-    private func heading(_ words: String) -> some View {
-        Text(words)
-            .font(.token(Tokens.Typography.body, weight: .medium))
-            .foregroundStyle(.ink)
-    }
-
-    private func note(_ words: String) -> some View {
-        Text(words)
-            .font(.token(Tokens.Typography.caption))
-            .foregroundStyle(.ink3)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 2)
     }
 
     private func disconnect(_ app: ConnectedApp) {
@@ -233,17 +171,20 @@ struct ClaudeSettings: View {
             do {
                 try await model.session.backend.disconnect(id: app.id)
                 withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { connections.remove(app.id) }
+            } catch APIError.server(status: 404, _) {
+                // Already gone (disconnected elsewhere) counts as done.
+                withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { connections.remove(app.id) }
             } catch {
                 failed = true
             }
         }
     }
 
-    /// "Last used 9:41 AM" today, "Last used Dec 10" before; "Connected …" until it has been used.
+    /// "Last used today at 9:41 AM", "Last used Dec 10" before; "Connected …" until it has been used.
     private static func hint(_ app: ConnectedApp) -> String {
         let used = app.usedAt.flatMap(date)
         guard let when = used ?? date(app.connectedAt) else { return "" }
-        let stamp = Calendar.current.isDateInToday(when) ? when.formatted(date: .omitted, time: .shortened) : when.formatted(.dateTime.month(.abbreviated).day())
+        let stamp = Calendar.current.isDateInToday(when) ? "today at \(when.formatted(date: .omitted, time: .shortened))" : when.formatted(.dateTime.month(.abbreviated).day())
         return used == nil ? "Connected \(stamp)" : "Last used \(stamp)"
     }
 
@@ -254,82 +195,7 @@ struct ClaudeSettings: View {
     }
 }
 
-/// Hyperanchor and Claude side by side (`Bridge` in SettingsSheet.tsx): the app's icon, Claude's spark, and between them
-/// a dashed line while they aren't connected, a solid one with a tick once they are; the line draws itself across, then
-/// the tick lands. Under Reduce Motion both simply fade in.
-private struct Bridge: View {
-    let connected: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drawn = false
-    @State private var ticked = false
-
-    var body: some View {
-        HStack(spacing: 8) {
-            // The app's own icon, as on a home screen: white in dark mode too.
-            Image("LaunchMark")
-                .resizable()
-                .scaledToFit()
-                .frame(height: 22)
-                .environment(\.colorScheme, .light)
-                .frame(width: 48, height: 48)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-            ZStack {
-                if connected {
-                    Rectangle()
-                        .fill(.ink)
-                        .frame(height: 1)
-                        .scaleEffect(x: drawn ? 1 : 0.001, anchor: .leading)
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.onPrimary)
-                        .frame(width: 20, height: 20)
-                        .background(.primaryFill, in: Circle())
-                        .scaleEffect(ticked ? 1 : 0.6)
-                        .opacity(ticked ? 1 : 0)
-                } else {
-                    Path { p in
-                        p.move(to: CGPoint(x: 0, y: 0.5))
-                        p.addLine(to: CGPoint(x: 72, y: 0.5))
-                    }
-                    .stroke(Color.ink4, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .frame(width: 72, height: 1)
-                }
-            }
-            .frame(width: 72, height: 20)
-            Image(systemName: Icon.agent)
-                .font(.system(size: 21, weight: .light))
-                .foregroundStyle(.ink)
-                .frame(width: 48, height: 48)
-                .background(Color.surface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.line2, lineWidth: 1))
-        }
-        .accessibilityHidden(true)
-        .onAppear(perform: draw)
-        .onChange(of: connected) { draw() }
-    }
-
-    private func draw() {
-        guard connected else {
-            drawn = false
-            ticked = false
-            return
-        }
-        guard !drawn else { return }
-        if reduceMotion {
-            withAnimation(Motion.reduced) {
-                drawn = true
-                ticked = true
-            }
-            return
-        }
-        withAnimation(Motion.out(Tokens.Motion.data)) { drawn = true } completion: {
-            withAnimation(.spring(duration: Tokens.Motion.base, bounce: 0.2)) { ticked = true }
-        }
-    }
-}
-
-/// One step of connecting: its number in a ring, what to do, and a line on it.
+/// One step of connecting (the web's numbered list): its number, quiet, what to do, and a line on it.
 private struct StepRow: View {
     let n: Int
     let title: String
@@ -338,70 +204,80 @@ private struct StepRow: View {
     @Environment(\.settingsMargin) private var margin
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(verbatim: "\(n)")
-                .font(.token(Tokens.Typography.caption, weight: .semibold))
+                .font(.token(Tokens.Typography.body, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(.ink)
-                .frame(width: 24, height: 24)
-                .overlay(Circle().strokeBorder(.line2, lineWidth: 1))
-                .padding(.top, 1)
+                .foregroundStyle(.ink3)
+                .frame(width: 16, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.token(Tokens.Typography.body, weight: .medium))
                     .foregroundStyle(.ink)
                 Text(hint)
-                    .font(.token(Tokens.Typography.caption))
+                    .font(.token(Tokens.Typography.footnote))
                     .foregroundStyle(.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.vertical, 10)
+        .frame(minHeight: 62)
         .padding(.horizontal, margin)
-        .padding(.vertical, 12)
         .overlay(alignment: .bottom) {
-            if !last { Rectangle().fill(.line).frame(height: 1) }
+            if !last { Rectangle().fill(.line).frame(height: 1).padding(.horizontal, margin) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Step \(n): \(title). \(hint)")
     }
 }
 
-/// A line of text to copy (an address, a command): on one line, selectable, with Copy beside it.
-private struct CopyLine: View {
+/// Something to paste elsewhere (an address, a command), on one line with Copy at its end (the web's `CopyRow`).
+private struct CopyRow: View {
+    let title: String
     let text: String
     let label: String
-    var mono = false
     let id: String
+    var last = false
+    @Environment(\.settingsMargin) private var margin
+    @Environment(\.settingsRowHeight) private var height
     @State private var copied = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(verbatim: text)
-                .font(mono ? .system(size: 12, design: .monospaced) : .token(Tokens.Typography.footnote))
+        HStack(spacing: 16) {
+            Text(title)
+                .font(.token(Tokens.Typography.body, weight: .medium))
                 .foregroundStyle(.ink)
+                .fixedSize()
+                .frame(minWidth: margin > 16 ? 104 : nil, alignment: .leading)
+            Text(verbatim: text)
+                .font(.system(size: 12.5, design: .monospaced))
+                .foregroundStyle(.ink2)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .textSelection(.enabled)
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                .background(Color.surface2, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(.line, lineWidth: 1))
-                .accessibilityLabel("\(label): \(text)")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("\(title): \(text)")
             Button(action: copy) {
-                Text(copied ? "Copied" : "Copy").frame(minWidth: 56)
+                Text(copied ? "Copied" : "Copy").frame(minWidth: 44)
             }
             .buttonStyle(OutlineButtonStyle())
             .sensoryFeedback(.success, trigger: copied) { _, now in now }
-            .accessibilityLabel(copied ? "Copied" : "Copy \(label.lowercased())")
+            .accessibilityLabel(copied ? "Copied" : label)
             .accessibilityIdentifier(id)
         }
-        .padding(.top, 10)
+        .padding(.vertical, 6)
+        .frame(minHeight: height)
+        .padding(.horizontal, margin)
+        .overlay(alignment: .bottom) {
+            if !last { Rectangle().fill(.line).frame(height: 1).padding(.horizontal, margin) }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func copy() {
         UIPasteboard.general.string = text
         copied = true
+        UIAccessibility.post(notification: .announcement, argument: "Copied")
         Task {
             try? await Task.sleep(for: .seconds(1.6))
             copied = false

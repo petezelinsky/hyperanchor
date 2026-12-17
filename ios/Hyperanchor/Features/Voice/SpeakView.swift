@@ -1,12 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// Speak your tasks: the whole screen, plain (white, or near-black in dark mode). The sphere listens in the middle and
-/// moves to every sound; listening ends with Done, after a long silence, or at a minute (counted down over its last
-/// seconds), and what was said comes back as tasks on their days in a window over the screen, to look over and add.
-/// Typing (or pasting) works the same way. With today's AI tokens used up, the sphere rests in gray, the screen says
-/// when speaking is back, and New task writes one by hand. The screen makes no sounds of its own; the start and end of
-/// listening are felt.
+/// Speak your tasks: the whole screen, plain (white, or near-black in dark mode). On an iPhone the sphere listens in the
+/// middle and moves to every sound; while what was said is written down and sorted it thinks; then the tasks come up on
+/// their days in a sheet from under the screen, to look over and add, the sphere staying in sight above it. On an iPad
+/// (and any window that holds it) the starry sky listens instead, and the words said become the tasks right under it
+/// (SpeakDesk.swift). Listening ends with Done, after a long silence, or at a minute (counted down over its last
+/// seconds). Typing (or pasting) works the same way. With today's AI tokens used up, the sphere rests in gray (the sky
+/// dims), the screen says when speaking is back, and New task writes one by hand. The screen makes no sounds of its
+/// own; the start and end of listening are felt.
 struct SpeakView: View {
     var body: some View {
         SpeakScreen()
@@ -30,6 +32,7 @@ private struct SpeakScreen: View {
     @Environment(\.openURL) private var openURL
 
     @State private var model = SpeakModel()
+    @State private var headerHeight: CGFloat = 52
     @State private var started = 0
     @State private var stopped = 0
     @FocusState private var typingFocused: Bool
@@ -38,20 +41,15 @@ private struct SpeakScreen: View {
 
     var body: some View {
         GeometryReader { root in
-            ZStack {
-                VStack(spacing: 0) {
-                    header
-                    stage
-                    foot(bottomInset: root.safeAreaInsets.bottom)
-                }
-                .accessibilityHidden(model.review)
-                if model.review {
-                    ReviewWindow(model: model, wide: wide, today: clock.today, bottomInset: root.safeAreaInsets.bottom, add: add)
-                        .transition(.opacity)
-                        .zIndex(1)
+            let desk = SpeakLayout.holdsSky(regular: wide, height: root.size.height + root.safeAreaInsets.top + root.safeAreaInsets.bottom)
+            Group {
+                if desk {
+                    SpeakDesk(model: model, today: clock.today, typingBox: AnyView(typingBox), add: add, newTask: writeInstead)
+                } else {
+                    phone(root)
                 }
             }
-            .animation(reduceMotion ? Motion.reduced : .easeOut(duration: Tokens.Motion.fast), value: model.review)
+            .onChange(of: desk, initial: true) { _, desk in model.desk = desk }
         }
         .background(Color.surface.ignoresSafeArea())
         .task { model.open(context) }
@@ -77,6 +75,38 @@ private struct SpeakScreen: View {
         }
     }
 
+    /// An iPhone (or a window too short for the sky): the sphere, and the sheet with the tasks.
+    private func phone(_ root: GeometryProxy) -> some View {
+            // The sheet takes its place under the stage and pushes it up (the sphere gets smaller with it); the foot's
+            // buttons give way to it.
+            VStack(spacing: 0) {
+                header
+                stage
+                if model.review {
+                    // As tall as it needs, up to half the screen (all the room under the header with the keyboard up);
+                    // the stage takes what's left.
+                    ReviewSheet(model: model, wide: wide, today: clock.today,
+                                maxHeight: min(sheetHeight(root), root.size.height - headerHeight), add: add)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                } else {
+                    foot(bottomInset: root.safeAreaInsets.bottom)
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? Motion.reduced : Self.rise, value: model.review)
+    }
+
+    /// How the sheet comes up and goes down (520 ms, the web's `cubic-bezier(0.16, 1, 0.3, 1)`).
+    private static let rise = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.52)
+
+    /// Half the screen, less the home bar the sheet reaches down over; unless half is too little for two tasks (an
+    /// iPhone on its side): then up to 280 points, the sphere still in sight above.
+    private func sheetHeight(_ root: GeometryProxy) -> CGFloat {
+        let insets = root.safeAreaInsets
+        let screen = root.size.height + insets.top + insets.bottom
+        return SpeakLayout.sheetLimit(screen: screen) - (insets.bottom > 100 ? 0 : insets.bottom)
+    }
+
     private var context: SpeakModel.Context {
         SpeakModel.Context(
             backend: app.session.backend,
@@ -95,7 +125,9 @@ private struct SpeakScreen: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            VoiceButton(variant: .secondary, size: .md, action: model.leave) {
+            // One step back: listening, writing down or sorting stops (to the tasks, if there are any); with the sheet up
+            // it asks first, as its Close does.
+            VoiceButton(variant: .secondary, size: .md, action: model.back) {
                 HStack(spacing: 8) {
                     Image(systemName: Icon.close).font(.system(size: 12, weight: .medium))
                     Text("Cancel")
@@ -116,63 +148,95 @@ private struct SpeakScreen: View {
         }
         .padding(.horizontal, wide ? 16 : 12)
         .frame(minHeight: wide ? 56 : 52)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
     }
 
     // MARK: The stage
 
-    /// The sphere and the words, or a box to type into, in the middle of the screen.
+    /// The sphere and the words, or a box to type into, in the middle of the room it has. When the sheet comes up the
+    /// room gets smaller, and the sphere with it.
     private var stage: some View {
         GeometryReader { geo in
             ScrollView {
                 Group {
-                    if model.typing { typingBox } else { voice }
+                    if model.typing { typingBox } else { voice(room: geo.size.height) }
                 }
                 .padding(.horizontal, wide ? 24 : 16)
                 .padding(.top, 8)
-                .padding(.bottom, wide ? 24 : 16)
+                .padding(.bottom, model.review && !model.typing ? 8 : wide ? 24 : 16)
                 .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                // A tap on the page beside the box puts the keyboard away (what's typed stays).
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { if typingFocused { typingFocused = false } }
+                }
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
         }
     }
 
-    private var voice: some View {
-        let diameter: CGFloat = wide ? 300 : 240
+    /// The sphere, as big as the room allows (240 points, 300 on iPad, at most), and under it what's happening and what
+    /// was said; with the sheet up, the sphere alone.
+    private func voice(room: CGFloat) -> some View {
+        let largest: CGFloat = wide ? 300 : 240
+        let diameter = model.review
+            ? max(0, min(largest, room * 0.84, room - 16))
+            : max(0, min(largest, room * (wide ? 0.6 : 0.56)))
         return VStack(spacing: 0) {
-            Sphere(ring: model.ring(diameter: diameter, reduced: reduceMotion), lively: model.phase != .idle)
+            Sphere(ring: model.ring(diameter: largest, reduced: reduceMotion), lively: model.phase != .idle)
                 .frame(width: diameter, height: diameter)
                 // Today's tokens are used up: the sphere rests, in gray, until they start over.
                 .foregroundStyle(model.resting ? Color.ink4 : Color.ink)
                 .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.base), value: model.resting)
-            Caption(model: model)
-                .padding(.top, 4)
-            words
-                .padding(.top, 8)
+            if !model.review {
+                Caption(model: model)
+                    .padding(.top, 4)
+                words
+                    .padding(.top, 8)
+            }
         }
     }
 
-    /// What was heard, or what went wrong, or what to do (or, with today's tokens used up, when speaking is back).
+    /// What was heard (quieter while it is sorted), or what went wrong, or what to say: a quiet line, and an example
+    /// under it, smaller still (or, with today's tokens used up, when speaking is back).
     private var words: some View {
         Group {
-            if model.resting, !model.review {
+            if model.resting {
                 VStack(spacing: 6) {
-                    Text(VoiceCopy.usedUp).foregroundStyle(Color.ink)
+                    Text(VoiceCopy.usedUp)
+                        .font(.token(wide ? Tokens.Typography.headline : Tokens.Typography.callout))
+                        .foregroundStyle(Color.ink)
                     Text(VoiceCopy.untilThen)
                         .font(.token(Tokens.Typography.footnote))
                         .foregroundStyle(Color.ink3)
                 }
-                .transition(.opacity)
-            } else if let problem = model.problem, model.phase != .listening, !model.review {
-                Text(problem.message).fontWeight(.regular).foregroundStyle(Color.ink2)
+                .transition(.opacity.animation(.easeOut(duration: Tokens.Motion.base)))
+            } else if let problem = model.problem, model.phase != .listening {
+                Text(problem.message)
+                    .font(.token(wide ? Tokens.Typography.headline : Tokens.Typography.callout))
+                    .foregroundStyle(Color.ink2)
             } else if !model.said.isEmpty || !model.saying.isEmpty {
-                Text(model.said).foregroundStyle(model.busy ? Color.ink2 : .ink)
-                    + Text(model.saying.isEmpty ? "" : (model.said.isEmpty ? "" : " ") + model.saying).foregroundStyle(Color.ink3)
-            } else {
-                Text(model.hint).fontWeight(.regular).foregroundStyle(Color.ink3)
+                (Text(model.said).foregroundStyle(model.busy ? Color.ink3 : .ink)
+                    + Text(model.saying.isEmpty ? "" : (model.said.isEmpty ? "" : " ") + model.saying).foregroundStyle(Color.ink3))
+                    .font(wide ? .title3.weight(.medium) : .token(Tokens.Typography.headline, weight: .medium))
+                    .animation(.easeOut(duration: Tokens.Motion.base), value: model.busy)
+            } else if let hint = model.hint {
+                VStack(spacing: 6) {
+                    Text(hint.line)
+                        .font(.token(Tokens.Typography.callout))
+                        .foregroundStyle(Color.ink2)
+                    if let example = hint.example {
+                        Text(example)
+                            .font(.token(Tokens.Typography.footnote))
+                            .foregroundStyle(Color.ink3)
+                    }
+                }
+                .id(hint.line)
+                .transition(.opacity.animation(.easeOut(duration: Tokens.Motion.base)))
             }
         }
-        .font(wide ? .title3.weight(.medium) : .token(Tokens.Typography.headline, weight: .medium))
         .multilineTextAlignment(.center)
         .lineLimit(typeSize.isAccessibilitySize ? 8 : 4)
         .frame(maxWidth: 560)
@@ -198,10 +262,16 @@ private struct SpeakScreen: View {
                 .font(.callout)
                 .lineLimit(4...12)
                 .padding(14)
-                .background(Color.surface2, in: RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
+                // The whole box takes the tap, its edges too, not just the lines of text.
+                .background {
+                    RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous)
+                        .fill(Color.surface2)
+                        .onTapGesture { typingFocused = true }
+                }
                 .overlay {
                     RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous)
                         .strokeBorder(typingFocused ? Color.line2 : .line, lineWidth: 1)
+                        .allowsHitTesting(false)
                 }
                 .focused($typingFocused)
                 // Under the window it can't take the keyboard back ("Type more" gives it back).
@@ -253,6 +323,7 @@ private struct SpeakScreen: View {
                 .accessibilityIdentifier("speak.settings")
             } else if model.problem?.audio != nil, model.phase == .idle {
                 VoiceButton(variant: .secondary, fill: !wide, wide: wide, action: model.listen) { speakAgain }
+                    .wakesSkyMark()
                 VoiceButton("Try again", variant: .primary, fill: !wide, wide: wide, action: model.retry)
                     .accessibilityIdentifier("speak.retry")
             } else if model.phase == .listening {
@@ -268,6 +339,7 @@ private struct SpeakScreen: View {
             } else {
                 VoiceButton(variant: .primary, fill: !wide, wide: wide, action: model.listen) { speakAgain }
                     .disabled(model.busy || model.hearing || model.out || model.starting)
+                    .wakesSkyMark()
                     .accessibilityIdentifier("speak.again")
             }
         }
@@ -278,10 +350,7 @@ private struct SpeakScreen: View {
     }
 
     private var speakAgain: some View {
-        HStack(spacing: 8) {
-            Orb(size: 20)
-            Text("Speak again")
-        }
+        SkyLabel(text: "Speak again")
     }
 
     // MARK: Adding

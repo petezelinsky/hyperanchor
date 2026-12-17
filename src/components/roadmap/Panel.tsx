@@ -9,7 +9,7 @@ import { tr, trn } from "@/lib/i18n";
 import type { Obstacle } from "@/lib/types";
 import { CheckIcon, ChevronLeft, ChevronRight, SparkIcon, XIcon } from "../icons";
 import { SizeTag } from "../SizeTag";
-import type { Bar, PanelWords, Row } from "./panel";
+import type { Bar, PanelWords, Row } from "./panelWords";
 import type { Plan } from "./usePlans";
 import type { Hurdle } from "./world";
 

@@ -12,6 +12,7 @@ import { AgentSheet } from "./agent/AgentSheet";
 import { AgentBarActions, AgentView } from "./agent/AgentView";
 import { asksYou, useAgent } from "./agent/useAgent";
 import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
+import { AiConsentProvider, useAiGate } from "./AiConsent";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
 import { DayView, type Focus, type Welcome } from "./DayView";
@@ -148,7 +149,16 @@ const PERIOD_WORDS = {
 // The language kept on this device, read before anything is drawn (the app is drawn in the browser only).
 initLang();
 
-export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
+/** The app, inside the person's consent to the AI (AiConsent.tsx): nothing goes to Claude or OpenAI until they allow it. */
+export function TaskApp(props: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
+  return (
+    <AiConsentProvider account={props.account} offered={props.voice}>
+      <TaskAppBody {...props} />
+    </AiConsentProvider>
+  );
+}
+
+function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
   // Everything below is drawn again when the language changes.
   const lang = useLang();
   // Who is signed in; the name changes in Settings → Account.
@@ -311,8 +321,11 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
 
   const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving, waiting, trouble, loads, covers } =
     useTasks(account, notify);
-  // Claude guesses how big tasks are (where the server can, unless the person turned it off in Settings): a new one as
-  // it is written, and the ones on the page that have no size yet, in the background.
+  // The AI features work only once the person has allowed them (AiConsent.tsx); the server has to offer them too (`voice`).
+  const aiGate = useAiGate();
+  const ai = aiGate.allowed;
+  // Claude guesses how big tasks are (where the AI is allowed, unless the person turned guesses off in Settings): a new
+  // one as it is written, and the ones on the page that have no size yet, in the background.
   const [guessesOn, setGuessesOn] = useState(true);
   useEffect(() => {
     const read = () => setGuessesOn(readSizeGuesses());
@@ -320,11 +333,11 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
     window.addEventListener("hyperanchor:size-guesses", read);
     return () => window.removeEventListener("hyperanchor:size-guesses", read);
   }, []);
-  const sizing = voice && guessesOn;
+  const sizing = ai && guessesOn;
   useSizeGuesses({ on: sizing, tasks, todayKey, waitingIds, sized });
   // Goals, and the steps the AI suggests for them. Read once the app opens: tasks name their goal, and Today offers the
-  // week's steps. (Planning needs the server's AI, like speaking tasks.)
-  const goalStore = useGoals(account, notify, { ai: voice, todayKey, weekStart, onLinked: linked, tasksMark: mark, stepsTaken, onGone: untie });
+  // week's steps. (Planning needs the AI, allowed, like speaking tasks.)
+  const goalStore = useGoals(account, notify, { ai, todayKey, weekStart, onLinked: linked, tasksMark: mark, stepsTaken, onGone: untie });
   // The obstacles Claude sees on the way to the goals (the Roadmap shows them), where the server can and unless the
   // person turned it off in Settings: read once there are goals to read them for (the Roadmap opens with them in
   // place), and looked for again while the Roadmap is open, once the goals are saved.
@@ -340,7 +353,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
     remove: takeOff,
     restore: putBack,
   } = useObstacles({
-    read: voice && obstaclesOn && goalStore.ready && goalStore.goals.some((g) => !g.reachedAt),
+    read: ai && obstaclesOn && goalStore.ready && goalStore.goals.some((g) => !g.reachedAt),
     look: view === "roadmap" && goalStore.waiting === 0,
     goals: goalStore.goals,
     todayKey,
@@ -350,7 +363,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
   const [goalFocus, setGoalFocus] = useState<string | null>(null);
   // The agent (where the server has the AI): it lives with the app, so the first open of the day can start the morning
   // from any page, and the sidebar shows it at work. Its settings open from its page's bar.
-  const agent = useAgent({ on: voice, account, todayKey, notify, onTask: (t) => merge([t]), onSpent: askUsage });
+  const agent = useAgent({ on: voice, account, todayKey, notify, onTask: (t) => merge([t]), onSpent: askUsage, gate: aiGate });
   const [agentSheet, setAgentSheet] = useState<HTMLElement | null>(null);
   // Its questions still waiting for the person, as their rows say (a task done or moved to another day since no longer
   // asks; an answer kept for later waits for tokens, not for the person, until they start over).
@@ -989,8 +1002,9 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
     primeAudio();
     setSpeaking(true);
   }, [actions]);
-  // Offered only where the server can do the sorting (it has an Anthropic key).
-  const speak = voice ? openVoice : undefined;
+  // Offered only where the server can do the sorting (it has an Anthropic key); until the AI is allowed, it asks first.
+  const speakNow = useCallback(() => (ai ? openVoice() : aiGate.ask(openVoice)), [ai, aiGate, openVoice]);
+  const speak = voice ? speakNow : undefined;
   const closeVoice = useCallback(() => {
     setSpeaking(false);
     askUsage();
@@ -1711,6 +1725,8 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: { user: 
           onWeekStart={changeWeekStart}
           onRename={(name) => setUser((u) => ({ ...u, name }))}
           voice={voice}
+          ai={ai}
+          onAi={(on) => (on ? aiGate.ask() : aiGate.decline())}
           transcribe={transcribe}
           sample={sample}
           onClose={() => setSheet(null)}
