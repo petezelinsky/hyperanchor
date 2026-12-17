@@ -492,33 +492,30 @@ export function AppBar({
         </div>
       </header>
 
-      {/* Phones: the app's name, the switch and the account stay on top; the arrows, the date and the actions follow. */}
-      {/* When the three don't fit (a small phone, four periods, longer words), the name gives way, whole. */}
+      {/* Phones: the menu (top left, as in the iPhone app) and the switch stay on top; the arrows, the date and the */}
+      {/* actions follow. The menu holds who is signed in, the pages, Usage, Settings and Sign out. */}
       <header
-        className={`sticky top-0 z-30 flex h-[52px] flex-none items-center gap-3 bg-surface px-4 transition-shadow duration-(--duration-fast) max-[340px]:gap-2 md:hidden ${
+        className={`sticky top-0 z-30 flex h-[52px] flex-none items-center gap-3 bg-surface px-3 transition-shadow duration-(--duration-fast) max-[340px]:gap-2 md:hidden ${
           scrolled ? "shadow-[0_1px_0_var(--line)]" : ""
         }`}
       >
-        <div className="flex h-full min-w-0 shrink-[1000] flex-wrap overflow-hidden">
-          <span aria-hidden="true" className="h-full w-px flex-none" />
-          <span className="flex h-full flex-none items-center">
-            <Wordmark size={17} />
-          </span>
-        </div>
-        {/* The switch takes the room there is, up to its full size; pressed for room, it tightens before the name goes. */}
-        <div className="flex min-w-0 flex-auto justify-end">{center}</div>
         <button
           type="button"
           aria-haspopup="menu"
           aria-expanded={accountOpen}
-          aria-label={tr("{name}: account", { name: user.name })}
+          aria-label={tr("Menu")}
           onClick={(e) => onAccount(e.currentTarget)}
-          className={`relative flex-none rounded-full transition-shadow duration-(--duration-fast) before:absolute before:-inset-[6px] ${
-            accountOpen ? "shadow-[0_0_0_2px_var(--surface),0_0_0_3.5px_var(--ink)]" : ""
+          className={`relative flex size-9 flex-none items-center justify-center rounded-full border border-line-2 bg-surface text-ink transition-colors duration-(--duration-fast) before:absolute before:-inset-1 ${
+            accountOpen ? "bg-surface-3" : "active:bg-surface-3"
           }`}
         >
-          <Avatar name={user.name} image={user.image} size={30} />
+          <svg aria-hidden="true" width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+            <path d="M1 3h16M1 11h10" />
+          </svg>
         </button>
+        {/* The switch sits in the middle; pressed for room, it tightens. */}
+        <div className="flex min-w-0 flex-auto justify-center">{center}</div>
+        <span aria-hidden="true" className="w-9 flex-none max-[340px]:hidden" />
       </header>
       <div className="@container/appbar flex-none border-b border-line md:hidden">
         <div className="flex h-12 items-center justify-between gap-3 px-4">
@@ -554,7 +551,7 @@ export function DayCount({ done, total }: { done: number; total: number }) {
  * The account's menu, lying over the page: Usage (how much of the day's AI allowance is left), Settings (the keyboard
  * shortcuts are in there) and Sign out, last and set apart. On computers it opens from the three dots by the name and
  * sits above them, so the dots stay in view (a second click closes it) and nothing lands under the pointer. Phones open
- * it from the avatar, and as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in,
+ * it from the menu at the top left, and as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in,
  * the pages (with the agent's mark, as in the sidebar) and Search. Who is signed in sits above the menu itself (and
  * describes it), so the menu holds only its items. The arrow keys move through it; Escape closes it and hands focus back.
  */
@@ -593,7 +590,7 @@ export function AccountPanel({
     const dots = phone ? undefined : anchor.querySelector("[data-dots]")?.getBoundingClientRect();
     return dots ? new DOMRect(dots.left - 8, row.top, row.right - dots.left + 8, row.height) : row;
   });
-  const { ref, style, ready } = useFloating(rect, phone ? "end" : "start");
+  const { ref, style, ready } = useFloating(rect, "start");
   useDismiss(ref, onClose, true, anchor);
   useLeaveGently(ref);
   const menu = useRef<HTMLDivElement>(null);
@@ -601,7 +598,7 @@ export function AccountPanel({
   const who = useId();
 
   // Opened from the keyboard, the first item takes focus, so the arrow keys and Enter work right away; opened with
-  // the pointer, the menu itself does, with nothing lit. Closing hands focus back to the dots (or the avatar) unless
+  // the pointer, the menu itself does, with nothing lit. Closing hands focus back to the dots (or the menu button) unless
   // what the menu opened (Settings, Usage) has taken it.
   useEffect(() => {
     if (!ready) return;
