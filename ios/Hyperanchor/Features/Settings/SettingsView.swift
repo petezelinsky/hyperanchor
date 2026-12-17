@@ -99,8 +99,11 @@ private struct GeneralSettings: View {
                     SettingsSwitchRow(title: "AI features", isOn: aiFeatures, id: "settings.ai", last: !consent.granted)
                 }
                 if ai, consent.granted {
-                    SettingsSwitchRow(title: "Guess task sizes", isOn: $prefs.sizeGuesses, id: "settings.sizeGuesses")
-                    SettingsSwitchRow(title: "Mark obstacles on the Roadmap", isOn: $prefs.obstacles, id: "settings.obstacles", last: true)
+                    SettingsSwitchRow(title: "Guess task sizes", isOn: $prefs.sizeGuesses, id: "settings.sizeGuesses",
+                                      last: !Features.roadmap)
+                    if Features.roadmap {
+                        SettingsSwitchRow(title: "Mark obstacles on the Roadmap", isOn: $prefs.obstacles, id: "settings.obstacles", last: true)
+                    }
                 }
 
                 SettingsBand(title: "Account")

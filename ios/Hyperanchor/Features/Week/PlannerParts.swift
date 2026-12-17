@@ -123,7 +123,7 @@ struct PlannerTaskMenu: View {
             .disabled(task.date == nextWeek)
         GoalChoices(task: task, goals: goals, link: link, open: openGoal)
         Divider()
-        Button("Delete", systemImage: "trash", role: .destructive, action: delete)
+        Button(role: .destructive, action: delete) { DestructiveMenuLabel("Delete", systemImage: "trash") }
     }
 }
 

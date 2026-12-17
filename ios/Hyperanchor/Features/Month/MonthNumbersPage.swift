@@ -122,7 +122,7 @@ private final class PickedDay {
     var at = Date.distantPast
 }
 
-/// The month's days as numbers under the weekdays' letters: today on a filled tile, the chosen day outlined, days with
+/// The month's days as numbers under the weekdays' letters: today in a filled circle, the chosen day ringed, days with
 /// something left to do dark, the rest gray, the months around quieter still (`MiniMonth` on the web, large).
 private struct MonthNumbers: View {
     let month: DayKey
@@ -195,11 +195,12 @@ private struct MonthNumbers: View {
                 .foregroundStyle(color)
                 .frame(width: 40, height: 40)
                 .background {
-                    let tile = RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
+                    // Round days, as every calendar of the app (`CalendarMonth`).
                     if isToday {
-                        tile.fill(.primaryFill)
+                        Circle().fill(.primaryFill)
+                            .overlay { if chosen { Circle().strokeBorder(.ink, lineWidth: 2).padding(-3) } }
                     } else if chosen {
-                        tile.fill(.surface).overlay(tile.strokeBorder(.ink, lineWidth: 1.5))
+                        Circle().strokeBorder(.ink, lineWidth: 1.5)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)

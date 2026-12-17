@@ -5,6 +5,10 @@ import Observation
 /// until it is switched on here (everything for it is built and tested, so the switch is all it takes).
 enum Features {
     static let agent = false
+    /// The Roadmap stays out of the iPhone and iPad app for now (owner's decision, 2026-12-17: too heavy for a phone);
+    /// the web keeps it. Off: no page, no keys, no obstacles asked of Claude, nothing about it in Settings or the AI
+    /// consent.
+    static let roadmap = false
 }
 
 /// Where the person is in the app, as the web's address keeps it: the screen (Day · Week · Month are Tasks; then Goals,
@@ -158,7 +162,7 @@ final class Router {
         switch page {
         case .tasks: tab = lastPlanner
         case .goals: tab = .goals
-        case .roadmap: tab = .roadmap
+        case .roadmap: tab = Features.roadmap ? .roadmap : lastPlanner
         case .analytics: tab = .analytics
         case .agent: tab = .agent
         }

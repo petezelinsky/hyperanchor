@@ -277,7 +277,7 @@ struct GoalSheet: View {
                     Button(role: .destructive) {
                         askDelete = true
                     } label: {
-                        Label("Delete goal", systemImage: "trash")
+                        DestructiveMenuLabel("Delete goal", systemImage: "trash")
                     }
                 } label: {
                     Image(systemName: Icon.more)
@@ -348,7 +348,7 @@ struct GoalSheet: View {
 
     private var save: some View {
         Button("Save", action: saveNow)
-            .buttonStyle(PrimaryButtonStyle(height: 44, fill: false))
+            .buttonStyle(PrimaryButtonStyle(fill: false))
             .disabled(draft.cleanTitle.isEmpty)
             .keyboardShortcut(.return, modifiers: .command)
             .accessibilityIdentifier("goal.save")

@@ -10,11 +10,20 @@ struct AIConsentSheet: View {
     let notNow: () -> Void
 
     @State private var height: CGFloat = 640
-    @State private var bottomInset: CGFloat = 0
     @State private var policy: URL?
 
-    /// The features: what each sends, to whom, and why (the Agent only where it is on, `Features.agent`).
-    static var features: [(title: String, what: String)] { all.filter { $0.title != "Agent" || Features.agent } }
+    /// iOS 26: the sheet floats in glass above the screen's foot.
+    private static var floats: Bool {
+        if #available(iOS 26, *) { return true }
+        return false
+    }
+
+    /// The features: what each sends, to whom, and why (the Agent and the Roadmap only where they are on, `Features`).
+    static var features: [(title: String, what: String)] {
+        all.filter {
+            ($0.title != "Agent" || Features.agent) && ($0.title != "Obstacles on the Roadmap" || Features.roadmap)
+        }
+    }
     private static let all: [(title: String, what: String)] = [
         ("Size guesses", "Task titles go to Claude, which guesses how big each task is."),
         ("Speak", "Your voice and a few recent task titles go to OpenAI to be written down; the text goes to Claude to become tasks."),
@@ -24,6 +33,15 @@ struct AIConsentSheet: View {
         ("Agent", "To plan your day, its task titles and notes go to Claude, which starts what it can and asks what it needs to know."),
     ]
 
+    /// The first line, counting the features listed.
+    private static var lead: LocalizedStringKey {
+        switch features.count {
+        case 4: "These four send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it."
+        case 5: "These five send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it."
+        default: "These six send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it."
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -31,9 +49,7 @@ struct AIConsentSheet: View {
                     .type(Tokens.Typography.title2, weight: .semibold)
                     .foregroundStyle(.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text(Features.agent
-                     ? "These six send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it."
-                     : "These five send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it.")
+                Text(Self.lead)
                     .type(Tokens.Typography.body)
                     .foregroundStyle(.ink2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -76,14 +92,13 @@ struct AIConsentSheet: View {
             .frame(maxWidth: 520, alignment: .leading)
             .padding(.horizontal, 24)
             .padding(.top, 28)
-            .padding(.bottom, 16)
+            .padding(.bottom, Self.floats ? 24 : 16)
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
-        // iPhone: as tall as it is, the home indicator's room below it (iPad's form sheet keeps its own size).
-        .fittedSheet(height: height + bottomInset)
+        // iPhone: as tall as it is (iPad's form sheet keeps its own size).
+        .fittedSheet(height: height)
         // The policy opens here, in Safari's sheet, not in another app.
         .environment(\.openURL, OpenURLAction { url in
             policy = url

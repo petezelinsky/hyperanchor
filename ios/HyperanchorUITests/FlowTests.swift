@@ -228,6 +228,7 @@ final class FlowTests: XCTestCase {
     /// the year. (Esc, which closes the panel, is the app's command: Esc sent from a test never reaches the app as a key
     /// press.)
     func testRoadmapKeysOnIPad() throws {
+        try XCTSkipIf(true, "No Roadmap in the app for now (Features.roadmap, 2026-12-17).")
         try XCTSkipUnless(pad, "A hardware keyboard's keys: iPad.")
         app.launch()
         waitForTitle("Today")
@@ -244,7 +245,8 @@ final class FlowTests: XCTestCase {
 
     /// The Roadmap: the next step opens its goal; there, Claude's steps for where the plan runs out and the step round an
     /// obstacle become tasks (one toast each, with Undo), and an obstacle that isn't the person's comes off the map.
-    func testRoadmapGoalStepsAndObstacles() {
+    func testRoadmapGoalStepsAndObstacles() throws {
+        try XCTSkipIf(true, "No Roadmap in the app for now (Features.roadmap, 2026-12-17).")
         app.launchArguments += ["-tab", "roadmap"]
         app.launch()
         let next = button("roadmap.next")
@@ -494,7 +496,8 @@ final class FlowTests: XCTestCase {
         waitFor(app.staticTexts["Allow AI features?"])
         button("ai.allow").tap()
         waitFor(sizes)
-        waitFor(app.switches["settings.obstacles"])
+        // No Roadmap in the app for now, so no obstacles to mark (Features.roadmap).
+        XCTAssertFalse(app.switches["settings.obstacles"].exists)
         XCTAssertEqual(ai.value as? String, "1")
         ai.tap()
         XCTAssertTrue(sizes.waitForNonExistence(timeout: 3))

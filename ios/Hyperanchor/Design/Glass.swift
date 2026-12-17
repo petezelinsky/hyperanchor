@@ -105,7 +105,8 @@ struct GlassSegments<Value: Hashable>: View {
     @Environment(\.colorScheme) private var scheme
     @Namespace private var pill
 
-    private var height: CGFloat { compact ? 36 : 40 }
+    /// 44 points, as tall as the bar's round buttons (38 where room is short).
+    private var height: CGFloat { compact ? 38 : 44 }
 
     var body: some View {
         EqualWidthHStack(minWidth: width.map { $0 - 8 } ?? 0) {
@@ -162,6 +163,9 @@ struct InkSwitchStyle: ToggleStyle {
     }
 }
 
+/// The switch, drawn as iOS 26 draws its own (a wide track and a pill of a knob that turns into a lens of glass under
+/// the finger; iOS's earlier round one before), in the app's ink: black when on, white in the dark with a black knob.
+/// A tap flips it; the knob can be dragged across too.
 private struct InkSwitch<Label: View>: View {
     @Binding var isOn: Bool
     let label: Label
@@ -169,54 +173,139 @@ private struct InkSwitch<Label: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var pressed = false
+    /// While the knob is dragged: where it is, from 0 (off) to 1 (on).
+    @State private var dragged: CGFloat?
+
+    private struct Metrics {
+        let width: CGFloat, height: CGFloat, knobWidth: CGFloat, knobHeight: CGFloat
+        var inset: CGFloat { (height - knobHeight) / 2 }
+        var travel: CGFloat { width - knobWidth - inset * 2 }
+    }
+
+    private var metrics: Metrics {
+        if #available(iOS 26, *) { return Metrics(width: 64, height: 28, knobWidth: 38, knobHeight: 24) }
+        return Metrics(width: 51, height: 31, knobWidth: 27, knobHeight: 27)
+    }
+
+    private var lens: Bool {
+        if #available(iOS 26, *) { return !reduceMotion }
+        return false
+    }
 
     var body: some View {
-        HStack {
+        HStack(spacing: 0) {
             if showsLabel {
                 label
-                Spacer(minLength: 0)
+                Spacer(minLength: 12)
             }
-            Button {
-                withAnimation(Motion.choose(.spring(duration: 0.3, bounce: 0.2), reduceMotion: reduceMotion)) { isOn.toggle() }
-            } label: {
-                Capsule()
-                    .fill(isOn ? (scheme == .dark ? Color.white : Color.black) : Color(uiColor: .systemFill))
-                    .frame(width: 51, height: 31)
-                    .overlay(alignment: isOn ? .trailing : .leading) {
-                        Circle()
-                            .fill(isOn && scheme == .dark ? Color.black : Color.white)
-                            .shadow(color: .black.opacity(0.16), radius: 3, y: 2)
-                            .frame(width: 27, height: 27)
-                            .padding(2)
-                    }
-                    .opacity(isEnabled ? 1 : 0.5)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .sensoryFeedback(.selection, trigger: isOn)
+            track
         }
         .accessibilityRepresentation {
             Toggle(isOn: $isOn) { label }
         }
+    }
+
+    private var track: some View {
+        let m = metrics
+        let at = dragged ?? (isOn ? 1 : 0)
+        let ink: Color = scheme == .dark ? .white : .black
+        let lifted = pressed && lens
+        return ZStack(alignment: .leading) {
+            Capsule().fill(Color(uiColor: .systemFill))
+            Capsule().fill(ink).opacity(Double(at))
+            knob(lifted: lifted, on: at > 0.5)
+                .frame(width: m.knobWidth, height: m.knobHeight)
+                .scaleEffect(lifted ? CGSize(width: 1.5, height: 1.45) : CGSize(width: 1, height: 1))
+                .offset(x: m.inset + m.travel * at)
+        }
+        .frame(width: m.width, height: m.height)
+        .opacity(isEnabled ? 1 : 0.5)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+        .gesture(flip(m))
+        .animation(Motion.choose(.spring(duration: 0.3, bounce: 0.25), reduceMotion: reduceMotion), value: lifted)
+        .sensoryFeedback(.selection, trigger: isOn)
+    }
+
+    @ViewBuilder
+    private func knob(lifted: Bool, on: Bool) -> some View {
+        let fill: Color = on && scheme == .dark ? .black : .white
+        if #available(iOS 26, *), lifted {
+            // Under the finger: a clear lens of glass, the track's color showing through.
+            Capsule()
+                .fill(fill.opacity(0.12))
+                .glassEffect(.clear, in: Capsule())
+        } else {
+            Capsule()
+                .fill(fill)
+                .shadow(color: .black.opacity(0.14), radius: 3, y: 1.5)
+        }
+    }
+
+    /// A tap flips it; a drag carries the knob and lets it settle on the nearer side.
+    private func flip(_ m: Metrics) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($pressed) { _, state, _ in state = true }
+            .onChanged { value in
+                guard abs(value.translation.width) > 4 else { return }
+                dragged = max(0, min(1, (isOn ? 1 : 0) + value.translation.width / m.travel))
+            }
+            .onEnded { value in
+                let moved = abs(value.translation.width) > 4
+                // A finger that went off up or down (a scroll that began here) changes nothing.
+                if !moved, abs(value.translation.height) > 12 { return }
+                let next = moved ? (dragged ?? 0) > 0.5 : !isOn
+                withAnimation(Motion.choose(.spring(duration: 0.32, bounce: 0.2), reduceMotion: reduceMotion)) {
+                    dragged = nil
+                    isOn = next
+                }
+            }
     }
 }
 
 // MARK: - Sheets
 
 extension View {
-    /// A sheet as tall as what it holds (a calendar, a question): on iOS 26 the system's floating glass, inset from the
-    /// screen's edges with corners that follow the device's; before, the raised surface with the app's soft corners.
+    /// A sheet as tall as what it holds (`height`, its padding included): on iOS 26 the system's floating glass, inset
+    /// from the screen's edges with corners that follow the device's, what it holds as far from its foot as from its
+    /// sides; before, the raised surface with the app's soft corners, the home indicator's room below.
     func fittedSheet(height: CGFloat) -> some View {
-        presentationDetents([.height(height)])
-            .presentationDragIndicator(.hidden)
-            .modifier(SheetSurface(glass: true))
+        modifier(FittedSheet(height: height))
     }
 
     /// A taller sheet (Settings, a goal, Usage, the summary): the page's own `color` behind what it holds, and the
     /// system's corners, the same on every sheet.
     func sheetSurface(_ color: Color = .elevated) -> some View {
         modifier(SheetSurface(glass: false, color: color))
+    }
+}
+
+private struct FittedSheet: ViewModifier {
+    let height: CGFloat
+    /// The home indicator's room the sheet keeps at its foot (before iOS 26).
+    @State private var inset: CGFloat = 0
+
+    /// The screen's room at its foot (the home indicator's), 0 on iPhones with a Home button.
+    @MainActor private static var screenFoot: CGFloat {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        return (windows.first(where: \.isKeyWindow) ?? windows.first)?.safeAreaInsets.bottom ?? 0
+    }
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            // The floating sheet has no room of its own at its foot, yet iOS adds the screen's (the home indicator's)
+            // to the height asked for: taken back, what it holds sits as far from its foot as from its sides.
+            content
+                .presentationDetents([.height(max(100, height - Self.screenFoot))])
+                .presentationDragIndicator(.hidden)
+        } else {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset = $0 }
+                .presentationDetents([.height(height + inset)])
+                .presentationDragIndicator(.hidden)
+                .modifier(SheetSurface(glass: true))
+        }
     }
 }
 

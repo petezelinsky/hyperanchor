@@ -165,8 +165,8 @@ struct SummaryToggle: View {
 
     var body: some View {
         let mark = dock.mark
-        // A round glass button, as the bar's others (40 points, answering in 44).
-        let side: CGFloat = 40
+        // A round glass button, as the bar's others (44 points).
+        let side: CGFloat = 44
         Button {
             if sizeClass == .regular {
                 withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.summaryOpen = true }

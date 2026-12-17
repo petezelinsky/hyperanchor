@@ -184,7 +184,7 @@ struct GoalDayPicker: View {
         }
         .padding(.horizontal, phone ? 20 : 16)
         .padding(.top, phone ? 20 : 16)
-        .padding(.bottom, phone ? 14 : 12)
+        .padding(.bottom, phone ? 20 : 16)
         .frame(width: phone ? nil : 340)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .frame(maxHeight: phone ? .infinity : nil, alignment: .top)

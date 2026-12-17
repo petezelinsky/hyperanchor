@@ -79,8 +79,8 @@ struct OutlinedIconButton: View {
     }
 }
 
-/// The arrows ‹ › (the web's Stepper): one glass capsule split in two, 44 by 40 points a side, each answering a tap
-/// 44 points tall.
+/// The arrows ‹ › (the web's Stepper): one glass capsule split in two, 48 by 44 points a side, as tall as every other
+/// control of the bar.
 struct StepperArrows: View {
     let prevLabel: String
     let nextLabel: String
@@ -103,8 +103,8 @@ struct StepperArrows: View {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(disabled ? .ink4 : .ink)
-                .frame(width: 44, height: 40)
-                .contentShape(TallerShape(by: 2))
+                .frame(width: 48, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(GlassPressStyle())
         .disabled(disabled)
@@ -120,7 +120,7 @@ struct ReturnButton: View {
     let action: () -> Void
 
     var body: some View {
-        GlassIconButton(symbol: Icon.back, label: label, size: 40, weight: .semibold, action: action)
+        GlassIconButton(symbol: Icon.back, label: label, size: 44, weight: .semibold, action: action)
             .accessibilityShowsLargeContentViewer { Label(label, systemImage: Icon.back) }
             .accessibilityIdentifier("bar.back")
     }

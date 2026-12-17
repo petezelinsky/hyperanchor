@@ -88,30 +88,46 @@ struct AppBar: View {
 }
 
 /// iPhone, the first row: the round glass menu that opens the side panel (where the pages, the account and Settings
-/// are) and the glass switch in the middle. It stays on top while the page scrolls and draws its edge only once
-/// something is under it. It keeps its size at every text size, like iOS's own bars (a long press enlarges a control).
+/// are) at the left edge and the glass switch at the right one, both 44 points tall and 16 from the screen's sides, as
+/// the second row's arrows. Goals has no second row: its name sits in the middle of this one, New goal at the right.
+/// It stays on top while the page scrolls and draws its edge only once something is under it. It keeps its size at
+/// every text size, like iOS's own bars (a long press enlarges a control).
 struct PhoneTopBar: View {
     /// Something has scrolled under the row.
     let scrolled: Bool
+    @Environment(Router.self) private var router
+    @Environment(GoalStore.self) private var goals
+    @Environment(TodayClock.self) private var clock
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         let glass = scrolled && Self.usesGlass(reduceTransparency: reduceTransparency)
-        ZStack {
-            // The switch sits in the middle of the row, whatever is at its ends.
-            ViewThatFits(in: .horizontal) {
-                BarSwitch(compact: false)
-                BarSwitch(compact: true)
-            }
-            .padding(.horizontal, 56)
-            HStack(spacing: 0) {
-                MenuButton()
-                Spacer(minLength: 0)
+        Group {
+            if router.tab == .goals {
+                let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
+                ZStack {
+                    BarTitle(head: bar.head, wide: false, narrow: true)
+                        .padding(.horizontal, 60)
+                    HStack(spacing: 0) {
+                        MenuButton()
+                        Spacer(minLength: 0)
+                        NewGoalButton(wide: false)
+                            .frame(width: 44, height: 44)
+                    }
+                }
+            } else {
+                HStack(spacing: 12) {
+                    MenuButton()
+                    Spacer(minLength: 0)
+                    ViewThatFits(in: .horizontal) {
+                        BarSwitch(compact: false)
+                        BarSwitch(compact: true)
+                    }
+                }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .frame(minHeight: 56)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
         .background { TopRowBackdrop(glass: glass) }
         .overlay(alignment: .bottom) {
             Rectangle().fill(.line).frame(height: 1).opacity(scrolled && !glass ? 1 : 0)
@@ -175,7 +191,7 @@ struct PhoneDateBar: View {
             .fixedSize()
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 50)
+        .padding(.vertical, 6)
         .background(.surface)
         .hairline(.bottom)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -385,15 +401,15 @@ struct BarGlassButton<Glyph: View>: View {
                     Text(title).font(.token(Tokens.Typography.footnote, weight: .semibold))
                 }
                 .foregroundStyle(.ink)
-                .padding(.horizontal, 14)
-                .frame(height: 40)
+                .padding(.horizontal, 16)
+                .frame(height: 44)
                 .contentShape(Capsule())
                 .glassSurface(Capsule())
             }
             .buttonStyle(GlassPressStyle())
             .accessibilityLabel(title)
         } else {
-            GlassIconButton(label: title, size: 40, action: action, glyph: glyph)
+            GlassIconButton(label: title, size: 44, action: action, glyph: glyph)
         }
     }
 }

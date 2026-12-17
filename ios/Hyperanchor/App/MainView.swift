@@ -41,13 +41,15 @@ struct MainView: View {
                 // The second row lies over the top of the page, which leaves it room as a margin of what scrolls
                 // (`pageTopMargin`): were that room a safe-area inset, the rows that scroll into it would stop
                 // answering taps (iOS 26 and 27 keep what is under a top inset out of reach).
+                // Goals has no second row (its name and New goal are in the first).
+                let dateBar = !wide && router.tab != .goals
                 let slide = min(max(scrolled, 0), dateBarHeight)
                 let glass = PhoneTopBar.usesGlass(reduceTransparency: reduceTransparency)
                 PageContent(user: user)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .environment(\.pageTopInset, wide ? 0 : dateBarHeight)
+                    .environment(\.pageTopInset, dateBar ? dateBarHeight : 0)
                     .overlay(alignment: .top) {
-                        if !wide {
+                        if dateBar {
                             PhoneDateBar()
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dateBarHeight = $0 }
                                 .offset(y: -slide)
@@ -73,10 +75,7 @@ struct MainView: View {
         .movesAsideForDrawer(enabled: !wide)
         // Narrower than 1024 points, the sidebar keeps its own answer (and starts hidden).
         .onGeometryChange(for: Bool.self) { $0.size.width < 1024 } action: { prefs.narrowSidebarWindow = $0 }
-        // iPhone: the side panel, over everything (pages, the account).
-        .overlay {
-            if !wide { DrawerLayer(user: user) }
-        }
+        .sidePanel(user: user, enabled: !wide)
         .tint(palette.accent)
         .environment(sync)
         .sheet(isPresented: $router.showSettings) {
@@ -157,6 +156,7 @@ struct MainView: View {
         .onChange(of: AIOffer.shared.voice, initial: true) { _, voice in
             if voice == false || !Features.agent, router.tab == .agent { router.open(.tasks) }
         }
+        .modifier(NoRoadmap())
         .onDisappear { AIOffer.shared.reset() }
         // `-speak` (screenshots): Speak opens once the page is up.
         .task {
@@ -230,9 +230,7 @@ private struct DayPickerSheet: View {
 
     var body: some View {
         DayPicker(large: true)
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
-            .padding(.bottom, 14)
+            .padding(20)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .frame(maxHeight: .infinity, alignment: .top)
             .fittedSheet(height: height)
@@ -278,6 +276,17 @@ struct PageContent: View {
         case .roadmap: RoadmapScreen(user: user)
         case .analytics: AnalyticsScreen(user: user)
         case .agent: AgentScreen(user: user)
+        }
+    }
+}
+
+/// No Roadmap in the app for now (`Features.roadmap`): `-tab roadmap` and old links land on Tasks.
+private struct NoRoadmap: ViewModifier {
+    @Environment(Router.self) private var router
+
+    func body(content: Content) -> some View {
+        content.onChange(of: router.tab, initial: true) { _, tab in
+            if tab == .roadmap, !Features.roadmap { router.open(.tasks) }
         }
     }
 }

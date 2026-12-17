@@ -39,44 +39,57 @@ struct MenuButton: View {
     }
 }
 
-/// The side panel beside the page: it comes in from the left as the page moves aside (MainView moves the page by
-/// `pageOffset`), follows the finger when dragged, and goes with a tap on the page, a drag to the left, or once
-/// something in it is chosen. Reduce Motion: it fades.
+/// The side panel, as in the Claude app: it lies under the page, and the page slides off it to the right — full height,
+/// with the screen's round corners, a hairline edge and a shade — while the panel's rows come in from a
+/// little to the left. It follows the finger when dragged and goes with a tap on the page, a drag to the left, or once
+/// something in it is chosen. MainView puts it under the page and moves the page (`movesAsideForDrawer`). Reduce Motion:
+/// the page stays and the panel fades in over it.
 struct DrawerLayer: View {
     let user: AppUser
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Most of the screen, leaving a strip of the page to tap back to.
-    static func width(in total: CGFloat) -> CGFloat { min(400, (total * 0.86).rounded()) }
+    /// Four fifths of the screen (400 points at most), leaving a strip of the page to tap back to.
+    static func width(in total: CGFloat) -> CGFloat { min(400, (total * 0.8).rounded()) }
+
+    /// Opening and closing: a soft spring without a bounce, as iOS moves its own sheets.
+    static let spring = Animation.spring(duration: 0.42, bounce: 0)
 
     var body: some View {
         GeometryReader { g in
             let width = Self.width(in: g.size.width)
             let shown = router.drawerShown
             ZStack(alignment: .leading) {
-                // The page that moved aside: dimmed a little, a tap on it brings it back.
-                Color.black
-                    .opacity(Double(shown) * 0.12)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { router.closeDrawer() }
-                    .allowsHitTesting(router.showDrawer)
+                if reduceMotion {
+                    // The page stays where it is: a shade over it, a tap on it closes the panel.
+                    Color.scrim
+                        .opacity(Double(shown))
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { router.closeDrawer() }
+                        .allowsHitTesting(router.showDrawer)
+                        .accessibilityHidden(true)
+                } else {
+                    Color.canvas.ignoresSafeArea()
+                }
+                PhoneDrawer(user: user)
+                    .frame(width: width)
+                    .background { if reduceMotion { Color.canvas.ignoresSafeArea() } }
+                    .offset(x: reduceMotion ? 0 : -(1 - shown) * width * 0.22)
+                    .opacity(reduceMotion ? Double(shown) : 1)
+                    // VoiceOver reads the panel first, then the way out of it.
+                    .accessibilityElement(children: .contain)
+                    .accessibilitySortPriority(1)
+                Color.clear
+                    .frame(width: 1, height: 1)
                     .accessibilityElement()
                     .accessibilityLabel("Close menu")
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { router.closeDrawer() }
-                    .accessibilityHidden(!router.showDrawer)
-                PhoneDrawer(user: user)
-                    .frame(width: width)
-                    .offset(x: reduceMotion ? 0 : -(1 - shown) * width * 0.35)
-                    .opacity(reduceMotion ? Double(shown) : Double(min(1, shown * 1.6)))
-                    .allowsHitTesting(router.showDrawer)
-                    // VoiceOver reads the panel first, then the way out of it.
-                    .accessibilityElement(children: .contain)
-                    .accessibilitySortPriority(1)
             }
-            // To VoiceOver the open panel, with the way to close it, is all there is (the page waits behind it);
+            .opacity(shown > 0 ? 1 : 0)
+            .allowsHitTesting(router.showDrawer)
+            // To VoiceOver the open panel, with the way to close it, is all there is (the page waits beside it);
             // closed, it isn't there.
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(router.showDrawer ? .isModal : [])
@@ -86,29 +99,43 @@ struct DrawerLayer: View {
                 PanelDrags(open: router.showDrawer, free: !router.covered, width: width) { shown in
                     router.drawerDrag = shown
                 } settled: { open in
-                    settle(open: open)
+                    withAnimation(Motion.choose(.spring(duration: 0.34, bounce: 0), reduceMotion: reduceMotion)) {
+                        router.drawerDrag = nil
+                        if open { router.showDrawer = true } else { router.showDrawer = false }
+                    }
                 }
             }
-            .animation(router.drawerDrag == nil ? Motion.choose(Self.spring, reduceMotion: reduceMotion) : nil, value: router.showDrawer)
         }
         .ignoresSafeArea(.keyboard)
-    }
-
-    static let spring = Animation.spring(duration: 0.38, bounce: 0.08)
-
-    private func settle(open: Bool) {
-        withAnimation(Motion.choose(.spring(duration: 0.32, bounce: 0.06), reduceMotion: reduceMotion)) {
-            router.drawerDrag = nil
-            if open { router.openDrawer() } else { router.closeDrawer() }
-        }
     }
 }
 
 extension View {
-    /// iPhone: the page moves aside while the side panel is out, with the screen's soft corners and a shadow onto the
-    /// panel (it only fades with Reduce Motion).
+    /// iPhone: the side panel, under the page (the page slides off it); with Reduce Motion over it.
+    func sidePanel(user: AppUser, enabled: Bool) -> some View {
+        modifier(SidePanelPlace(user: user, enabled: enabled))
+    }
+
+    /// iPhone: the page slides off the side panel while it is out, with the screen's round corners, a hairline edge and a
+    /// shade (it stays put with Reduce Motion).
     func movesAsideForDrawer(enabled: Bool) -> some View {
         modifier(MovesAside(enabled: enabled))
+    }
+}
+
+private struct SidePanelPlace: ViewModifier {
+    let user: AppUser
+    let enabled: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if enabled && !reduceMotion { DrawerLayer(user: user) }
+            }
+            .overlay {
+                if enabled && reduceMotion { DrawerLayer(user: user) }
+            }
     }
 }
 
@@ -119,15 +146,39 @@ private struct MovesAside: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @State private var total: CGFloat = 400
 
+    /// The screen's own corner radius, near enough on the iPhones with Face ID.
+    private static let corner: CGFloat = 54
+
     func body(content: Content) -> some View {
         let shown = enabled && !reduceMotion ? router.drawerShown : 0
-        let shape = RoundedRectangle(cornerRadius: 44 * min(1, shown * 3), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Self.corner * min(1, shown * 6), style: .continuous)
+        let dark = scheme == .dark
         content
+            // The shade, and a tap anywhere on the page that's left closes the panel.
+            .overlay {
+                if shown > 0 {
+                    Color.black
+                        .opacity(Double(shown) * (dark ? 0.4 : 0.1))
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { router.closeDrawer() }
+                        .allowsHitTesting(router.showDrawer)
+                        .accessibilityHidden(true)
+                }
+            }
             .mask { shape.ignoresSafeArea() }
+            .overlay {
+                if shown > 0 {
+                    shape
+                        .strokeBorder(dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08), lineWidth: 1)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                }
+            }
             .background {
                 shape
                     .fill(Color.surface)
-                    .shadow(color: .black.opacity(shown > 0 ? (scheme == .dark ? 0.6 : 0.16) : 0), radius: 30, x: -4)
+                    .shadow(color: .black.opacity(shown > 0 ? (dark ? 0.5 : 0.12) : 0), radius: 24, x: -6)
                     .ignoresSafeArea()
             }
             .offset(x: shown * DrawerLayer.width(in: total))
@@ -280,11 +331,17 @@ extension Router {
     func openDrawer() {
         // The keyboard steps aside for the panel.
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        showDrawer = true
+        withAnimation(Self.drawerMotion) { showDrawer = true }
     }
 
+    /// Only the panel and the page's place move with it: what the page shows next (a page picked in the panel) comes
+    /// without animation.
     func closeDrawer() {
-        showDrawer = false
+        withAnimation(Self.drawerMotion) { showDrawer = false }
+    }
+
+    private static var drawerMotion: Animation? {
+        UIAccessibility.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : DrawerLayer.spring
     }
 
     /// How far out the side panel is, 0…1: where the finger has it, else where it rests.

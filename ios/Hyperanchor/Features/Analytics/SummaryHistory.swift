@@ -206,7 +206,7 @@ struct SummaryHistory: View {
         }
         .hairline()
         .contextMenu {
-            Button("Delete", systemImage: "trash", role: .destructive) { remove(s) }
+            Button(role: .destructive) { remove(s) } label: { DestructiveMenuLabel("Delete", systemImage: "trash") }
         }
     }
 

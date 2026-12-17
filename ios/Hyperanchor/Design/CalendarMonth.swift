@@ -71,7 +71,7 @@ struct CalendarMonth: View {
         let gone = earliest.map { day < $0 } ?? false
         let hasWork = busy?(day) ?? true
         let tile: CGFloat = large ? 40 : 34
-        let ink: Color = isToday ? palette.onAccent
+        let ink: Color = isToday ? Color.onPrimary
             : gone || !inMonth ? .ink4
             : isPicked || hasWork ? .ink : .ink3
         return Button {
@@ -85,7 +85,7 @@ struct CalendarMonth: View {
                 .frame(width: tile, height: tile)
                 .background {
                     if isToday {
-                        Circle().fill(palette.accentSolid)
+                        Circle().fill(Color.primaryFill)
                             .overlay { if isPicked { Circle().strokeBorder(.ink, lineWidth: 2).padding(-3) } }
                     } else if isPicked {
                         Circle().strokeBorder(.ink, lineWidth: 1.5)

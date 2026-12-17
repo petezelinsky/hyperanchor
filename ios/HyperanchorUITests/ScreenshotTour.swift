@@ -67,8 +67,6 @@ final class ScreenshotTour: XCTestCase {
 
         launch("-tab", "goals")
         snap("14 Goals")
-        launch("-tab", "roadmap")
-        snap("15 Roadmap")
 
         launch()
         if pad {

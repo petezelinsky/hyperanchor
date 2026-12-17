@@ -254,7 +254,9 @@ extension Router.Page {
     /// The pages the sidebar and the side panel list: Agent only where it is on (`Features.agent`) and the server offers
     /// the AI (as the web lists it).
     @MainActor static var shown: [Router.Page] {
-        allCases.filter { $0 != .agent || (Features.agent && AIOffer.shared.voice == true) }
+        allCases.filter {
+            ($0 != .agent || (Features.agent && AIOffer.shared.voice == true)) && ($0 != .roadmap || Features.roadmap)
+        }
     }
 }
 

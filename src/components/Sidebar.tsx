@@ -322,7 +322,7 @@ export function MiniMonth({
               )}
               <span
                 data-day-dot={key}
-                className={`tabular relative flex items-center justify-center rounded-sm transition-colors duration-(--duration-fast) ${large ? "size-10 text-callout" : "size-8 text-footnote"} ${
+                className={`tabular relative flex items-center justify-center rounded-full transition-colors duration-(--duration-fast) ${large ? "size-10 text-callout" : "size-8 text-footnote"} ${
                   today
                     ? "bg-primary font-semibold text-on-primary"
                     : sel
@@ -459,6 +459,9 @@ export function AppBar({
   ) : (
     <div className="flex h-8 min-w-0 items-center px-2">{words}</div>
   );
+  // Phones, on a page with neither a switch nor arrows (Goals): one row, as in the iPhone app — the menu, the page's
+  // name in the middle, its actions at the right.
+  const oneRow = !center && !nav;
   const left = (
     <div className={`flex min-w-0 items-center gap-1 ${nav ? "" : "-ml-2"}`}>
       {nav && <Stepper prevLabel={nav.prev} nextLabel={nav.next} onPrev={nav.onPrev} onNext={nav.onNext} prevDisabled={nav.prevDisabled} nextDisabled={nav.nextDisabled} />}
@@ -492,32 +495,43 @@ export function AppBar({
         </div>
       </header>
 
-      {/* Phones: the menu (top left, as in the iPhone app) and the switch stay on top; the arrows, the date and the */}
+      {/* Phones: the menu (top left) and the switch (right), as in the iPhone app, stay on top; the arrows, the date and the */}
       {/* actions follow. The menu holds who is signed in, the pages, Usage, Settings and Sign out. */}
       <header
-        className={`sticky top-0 z-30 flex h-[52px] flex-none items-center gap-3 bg-surface px-3 transition-shadow duration-(--duration-fast) max-[340px]:gap-2 md:hidden ${
-          scrolled ? "shadow-[0_1px_0_var(--line)]" : ""
+        className={`@container/appbar sticky top-0 z-30 flex h-[52px] flex-none items-center gap-3 bg-surface px-3 transition-shadow duration-(--duration-fast) max-[340px]:gap-2 md:hidden ${
+          oneRow ? "border-b border-line" : scrolled ? "shadow-[0_1px_0_var(--line)]" : ""
         }`}
       >
-        <button
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={accountOpen}
-          aria-label={tr("Menu")}
-          onClick={(e) => onAccount(e.currentTarget)}
-          className={`relative flex size-9 flex-none items-center justify-center rounded-full border border-line-2 bg-surface text-ink transition-colors duration-(--duration-fast) before:absolute before:-inset-1 ${
-            accountOpen ? "bg-surface-3" : "active:bg-surface-3"
-          }`}
-        >
-          <svg aria-hidden="true" width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
-            <path d="M1 3h16M1 11h10" />
-          </svg>
-        </button>
-        {/* The switch sits in the middle; pressed for room, it tightens. */}
-        <div className="flex min-w-0 flex-auto justify-center">{center}</div>
-        <span aria-hidden="true" className="w-9 flex-none max-[340px]:hidden" />
+        <span className={oneRow ? "flex flex-1 basis-0" : "contents"}>
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={accountOpen}
+            aria-label={tr("Menu")}
+            onClick={(e) => onAccount(e.currentTarget)}
+            className={`relative flex size-9 flex-none items-center justify-center rounded-full border border-line-2 bg-surface text-ink transition-colors duration-(--duration-fast) before:absolute before:-inset-1 ${
+              accountOpen ? "bg-surface-3" : "active:bg-surface-3"
+            }`}
+          >
+            <svg aria-hidden="true" width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+              <path d="M1 3h16M1 11h10" />
+            </svg>
+          </button>
+        </span>
+        {oneRow ? (
+          <>
+            <div className="flex min-w-0 flex-none justify-center">{title}</div>
+            <div className="flex flex-1 basis-0 items-center justify-end gap-2.5">
+              <SyncStatus sync={sync} className="empty:hidden" />
+              {actions}
+            </div>
+          </>
+        ) : (
+          // The switch stands at the right edge, as in the iPhone app; pressed for room, it tightens.
+          <div className="flex min-w-0 flex-auto justify-end">{center}</div>
+        )}
       </header>
-      <div className="@container/appbar flex-none border-b border-line md:hidden">
+      <div className={`@container/appbar flex-none border-b border-line md:hidden ${oneRow ? "hidden" : ""}`}>
         <div className="flex h-12 items-center justify-between gap-3 px-4">
           <div className="min-w-0">{left}</div>
           <div className="flex flex-none items-center gap-2.5">

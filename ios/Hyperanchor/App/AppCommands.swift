@@ -35,7 +35,8 @@ struct AppCommands: Commands {
                 .disabled(!TypingWatch.shared.active)
         }
         CommandMenu("Go") {
-            ForEach([Router.Tab.day, .week, .month, .goals, .roadmap, .analytics], id: \.self) { tab in
+            ForEach([Router.Tab.day, .week, .month, .goals, .roadmap, .analytics].filter { $0 != .roadmap || Features.roadmap },
+                    id: \.self) { tab in
                 Button(tab.label) { keys.show(tab) }
                     .keyboardShortcut(KeyEquivalent(Character(String(tab.rawValue.prefix(1)))), modifiers: [])
                     .disabled(!plain || keys.covered)

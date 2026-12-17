@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The checkbox: a square with soft corners, as on the web (ui.tsx `Checkbox`): an outlined box when open, filled with
+/// The checkbox: a circle, as on the web (ui.tsx `Checkbox`): an outlined ring when open, filled with
 /// the accent (black and white by default) with the tick when done. Completing a task: the box pops, the tick draws
 /// itself and a ripple goes out — only for a change made just now, never for tasks that were already done.
 /// Reduce Motion: a plain fade. A task in parts draws how far along it is round the open box, from the top.
@@ -22,8 +22,8 @@ struct CheckCircle: View {
         _drawn = State(initialValue: checked ? 1 : 0)
     }
 
-    /// The web's corner radii: 5 for small boxes, 6 for the usual 20, 8 for large ones.
-    private var radius: CGFloat { size <= 16 ? 5 : size <= 20 ? 6 : size * 0.3 }
+    /// Round at every size (the web's `Checkbox` too).
+    private var radius: CGFloat { size / 2 }
     private var box: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 
     var body: some View {
