@@ -2,8 +2,8 @@
 
 /**
  * A finished card turns to dust: it holds for a beat with its box ticked, then comes apart from its left edge to its
- * right, and every piece of it floats up and away as a dot, the same round dots, in the same mix of sizes and strengths,
- * as the voice's sphere. What hasn't come apart yet stays whole, so the card dissolves rather than flickering out. It is
+ * right, and every piece of it floats up and away as a dot: round dots in a mix of sizes and strengths. What hasn't come
+ * apart yet stays whole, so the card dissolves rather than flickering out. It is
  * drawn once into a picture (its face, its box, its words), and that picture is what dissolves: a few thousand dots on
  * one canvas over the screen, gone in about a second. With reduced motion the card simply fades.
  */
