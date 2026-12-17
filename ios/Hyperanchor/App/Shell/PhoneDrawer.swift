@@ -4,21 +4,22 @@ import UIKit
 // iPhone: the side panel. The round glass menu at the top left opens it, and so does a swipe to the right started
 // anywhere on the page (except on a task, whose own swipe marks it done, and on something that scrolls sideways and
 // can still go back) or in from the screen's left edge, which always opens it. The page moves aside with soft corners
-// and the panel takes most of the screen. Everything there is to switch to lives in it: the pages, and at its foot
-// today's tokens and the account, which opens Settings.
+// and the panel takes most of the screen. Everything there is to switch to lives in it: the pages, and at its foot the
+// account, which opens Settings.
 
-/// The burger: two lines, the lower one shorter. Drawn with the icons' line, rounded ends.
+/// The burger: two equal lines with round ends, in the bars' line (`Icon.barLine`). They stand 10 pixels either side of
+/// the middle on a 3x screen, so each lies on whole pixels there.
 struct MenuGlyph: View {
     var body: some View {
         Canvas { context, size in
             var path = Path()
-            path.move(to: CGPoint(x: 1, y: 3))
-            path.addLine(to: CGPoint(x: size.width - 1, y: 3))
-            path.move(to: CGPoint(x: 1, y: size.height - 3))
-            path.addLine(to: CGPoint(x: size.width * 0.62, y: size.height - 3))
-            context.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
+            for dy in [-10.0 / 3, 10.0 / 3] {
+                path.move(to: CGPoint(x: 1, y: size.height / 2 + dy))
+                path.addLine(to: CGPoint(x: size.width - 1, y: size.height / 2 + dy))
+            }
+            context.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: Icon.barLine, lineCap: .round))
         }
-        .frame(width: 20, height: 14)
+        .frame(width: 18, height: 10)
         .accessibilityHidden(true)
     }
 }
@@ -34,13 +35,13 @@ struct MenuButton: View {
             MenuGlyph()
         }
         .accessibilityHint("Pages and settings")
-        .accessibilityShowsLargeContentViewer { Label("Menu", systemImage: "line.3.horizontal") }
+        .accessibilityShowsLargeContentViewer { Label("Menu", systemImage: "line.2.horizontal") }
         .accessibilityIdentifier("menu")
     }
 }
 
 /// The side panel, as in the Claude app: it lies under the page, and the page slides off it to the right — full height,
-/// with the screen's round corners, a hairline edge and a shade — while the panel's rows come in from a
+/// with the screen's round corners, dimming as it goes (no shadow, no edge) — while the panel's rows come in from a
 /// little to the left. It follows the finger when dragged and goes with a tap on the page, a drag to the left, or once
 /// something in it is chosen. MainView puts it under the page and moves the page (`movesAsideForDrawer`). Reduce Motion:
 /// the page stays and the panel fades in over it.
@@ -117,8 +118,8 @@ extension View {
         modifier(SidePanelPlace(user: user, enabled: enabled))
     }
 
-    /// iPhone: the page slides off the side panel while it is out, with the screen's round corners, a hairline edge and a
-    /// shade (it stays put with Reduce Motion).
+    /// iPhone: the page slides off the side panel while it is out, with the screen's round corners, dimming as it goes
+    /// (it stays put with Reduce Motion).
     func movesAsideForDrawer(enabled: Bool) -> some View {
         modifier(MovesAside(enabled: enabled))
     }
@@ -146,21 +147,23 @@ private struct MovesAside: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @State private var total: CGFloat = 400
-
-    /// The screen's own corner radius, near enough on the iPhones with Face ID.
-    private static let corner: CGFloat = 54
+    /// The page's corners: the screen's own (`screenCorner`).
+    @State private var corner: CGFloat = 54
+    /// How dark the page gets once it's aside: as iOS dims what one of its sheets covers (measured on its own Settings
+    /// sheet: white goes to 204 in light). In dark the page sinks into the panel's black, as under a sheet.
+    private static let dim = (light: 0.2, dark: 0.5)
 
     // Every layer is always there and only its values follow `shown`: a layer put in or taken out while the page moves
     // would be drawn where the page ends up, not where it is (a second edge and a gray band over the moving page).
     func body(content: Content) -> some View {
         let shown = enabled && !reduceMotion ? router.drawerShown : 0
-        let shape = RoundedRectangle(cornerRadius: Self.corner * min(1, shown * 6), style: .continuous)
-        let dark = scheme == .dark
+        let shape = RoundedRectangle(cornerRadius: corner * min(1, shown * 6), style: .continuous)
         content
-            // The shade, and a tap anywhere on the page that's left closes the panel.
+            // Dimmed, and a tap anywhere on the page that's left closes the panel. Nothing else marks its edge: no
+            // shadow, no line.
             .overlay {
                 Color.black
-                    .opacity(Double(shown) * (dark ? 0.4 : 0.08))
+                    .opacity(Double(shown) * (scheme == .dark ? Self.dim.dark : Self.dim.light))
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { router.closeDrawer() }
@@ -168,32 +171,23 @@ private struct MovesAside: ViewModifier {
                     .accessibilityHidden(true)
             }
             .mask { shape.ignoresSafeArea() }
-            // The hairline edge.
-            .overlay {
-                shape
-                    .strokeBorder(dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08), lineWidth: 1)
-                    .opacity(Double(min(1, shown * 4)))
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
-            // A soft shade on the panel along the page's left edge (a gradient, cheaper to move than a shadow).
-            .background(alignment: .leading) {
-                LinearGradient(colors: [.black.opacity(0), .black.opacity(dark ? 0.35 : 0.07)],
-                               startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 28)
-                    .offset(x: -28)
-                    .opacity(Double(min(1, shown * 3)))
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
             .offset(x: shown * DrawerLayer.width(in: total))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { total = $0 }
+            .onAppear { corner = Self.screenCorner() }
+    }
+
+    /// The screen's own corner radius: near enough on the iPhones with Face ID (they keep room at the bottom for the
+    /// Home indicator); none on those with a Home button, whose screen is square (an iPhone SE). Read from the window,
+    /// whose insets don't count the keyboard.
+    private static func screenCorner() -> CGFloat {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return (window?.safeAreaInsets.bottom ?? 1) > 0 ? 54 : 0
     }
 }
 
-/// What the side panel holds: the name; the pages, the one on screen raised (Agent, where the server offers the AI, with
-/// its mark); and at the foot who is signed in, with Settings' gear — a tap there opens Settings (Usage is there too
-/// since 2026-12-17).
+/// What the side panel holds: the name; the pages, the one on screen on a quiet gray (Agent, where the server offers the
+/// AI, with its mark); and at the foot who is signed in, with a chevron as in Settings' own account row — a tap there
+/// opens Settings (Usage is there too).
 struct PhoneDrawer: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -209,24 +203,9 @@ struct PhoneDrawer: View {
                 .frame(height: 60)
 
             // The pages scroll only where they don't fit (a small phone at the largest text sizes).
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(Router.Page.shown) { page in
-                        DrawerRow(title: page.label, current: router.page == page, agent: page == .agent) {
-                            router.closeDrawer()
-                            router.go(to: page, today: clock.today)
-                        } icon: {
-                            PageGlyph(page: page, size: 22)
-                        }
-                        .accessibilityIdentifier("page.\(page.rawValue)")
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicators(.hidden)
+            ScrollView { pages }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.hidden)
 
             Rectangle().fill(.line).frame(height: 1)
                 .padding(.horizontal, 22)
@@ -244,6 +223,36 @@ struct PhoneDrawer: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .task(id: router.showDrawer) {
             if router.showDrawer { await offer.refresh(model.session.backend) }
+        }
+    }
+
+    private var pages: some View {
+        VStack(spacing: 2) {
+            ForEach(Router.Page.shown) { page in
+                DrawerRow(title: page.label, current: router.page == page, agent: page == .agent) {
+                    choose(page)
+                } icon: {
+                    PageGlyph(page: page, size: 22)
+                }
+                .accessibilityIdentifier("page.\(page.rawValue)")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+    }
+
+    /// A page picked in the panel, as the apps with a side panel do it (Claude, Mail, Gmail): the row lights up and the
+    /// page underneath turns into the new one at once, with nothing of its own moving; a moment later, once the new page
+    /// is drawn in place, the panel closes and the page slides back whole. (Changed while the page moves, the new page's
+    /// scrolling rows were drawn where the page would end up and slid inside it.) The same page: the panel just closes.
+    private func choose(_ page: Router.Page) {
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { router.go(to: page, today: clock.today) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(70))
+            router.closeDrawer()
         }
     }
 
@@ -266,9 +275,10 @@ struct PhoneDrawer: View {
                 }
                 .lineLimit(1)
                 Spacer(minLength: 4)
-                Image(systemName: Icon.settings)
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.ink2)
+                Image(systemName: Icon.next)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.ink3)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 64)
@@ -307,12 +317,9 @@ private struct DrawerRow<Icon: View>: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 54)
+            // The page on screen: a flat gray, the color a row takes while pressed (no shadow).
             .background {
-                if current {
-                    Capsule()
-                        .fill(.surface)
-                        .elevation(Tokens.Shadow.lift, cornerRadius: 27)
-                }
+                if current { Capsule().fill(.line) }
             }
             .contentShape(Rectangle())
         }

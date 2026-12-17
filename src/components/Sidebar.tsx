@@ -9,7 +9,7 @@ import { Avatar } from "./Avatar";
 import { Wordmark } from "./Brand";
 import { useDrag } from "./drag";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, EllipsisVerticalIcon, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SidebarIcon } from "./icons";
+import { ChevronLeft, ChevronRight, EllipsisVerticalIcon, ICON_STROKE, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SidebarIcon } from "./icons";
 import { SyncStatus, type Sync } from "./SyncStatus";
 import { ReturnButton, Stepper } from "./Toolbar";
 import { Burst, IconButton, ProgressRing, useDismiss, useFloating, useLeaveGently } from "./ui";
@@ -164,8 +164,8 @@ export function Sidebar({
           aria-expanded={accountOpen}
           aria-label={tr("{name}: account", { name: user.name })}
           onClick={(e) => onAccount(e.currentTarget)}
-          className={`group flex h-12 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left transition-[background-color,box-shadow] duration-(--duration-fast) ${
-            accountOpen ? "bg-surface shadow-lift" : "hover:bg-line"
+          className={`group flex h-12 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left transition-colors duration-(--duration-fast) ${
+            accountOpen ? "bg-line" : "hover:bg-line"
           }`}
         >
           <Avatar name={user.name} image={user.image} size={32} />
@@ -221,8 +221,9 @@ function SideRow({
       type="button"
       onClick={onClick}
       aria-current={on ? "page" : undefined}
-      className={`flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-footnote text-ink transition-[background-color,box-shadow] duration-(--duration-fast) ${
-        on ? "bg-surface font-semibold shadow-lift" : "font-medium hover:bg-line"
+      // The page you're on: a flat gray tile, no shadow (as on the iPad and in the iPhone's side panel).
+      className={`flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-footnote text-ink transition-colors duration-(--duration-fast) ${
+        on ? "bg-line font-semibold" : "font-medium hover:bg-line"
       }`}
     >
       <span className={`flex size-[18px] flex-none items-center justify-center ${on ? "text-ink" : "text-ink-2"}`}>{icon}</span>
@@ -513,8 +514,9 @@ export function AppBar({
               accountOpen ? "bg-surface-3" : "active:bg-surface-3"
             }`}
           >
-            <svg aria-hidden="true" width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
-              <path d="M1 3h16M1 11h10" />
+            {/* Two equal lines, as in the iPhone app's menu button, in the icons' own line (the arrows beside it). */}
+            <svg aria-hidden="true" width="16" height="8" viewBox="0 0 16 8" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round">
+              <path d="M1 1.25h14M1 6.75h14" />
             </svg>
           </button>
         </span>

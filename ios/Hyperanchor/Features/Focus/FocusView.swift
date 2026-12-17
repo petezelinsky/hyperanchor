@@ -379,7 +379,7 @@ private struct FocusActions: View {
         Button(action: done) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10, weight: .medium))
                     .accessibilityHidden(true)
                 Text("Done")
                 if keyHints { KeyHint(key: "Space") }
@@ -449,12 +449,12 @@ private struct ThoughtLine: View {
             ZStack {
                 if kept {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 11, weight: .regular))
                         .foregroundStyle(.ink)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)).combined(with: .offset(y: -3)))
                 } else {
                     Image(systemName: Icon.plus)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 13, weight: .regular))
                 }
             }
             .frame(width: 16, height: 16)

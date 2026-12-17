@@ -60,8 +60,7 @@ struct GoalDetails: View {
                 Button {
                     calendar = true
                 } label: {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 16))
+                    LineGlyph(.calendar)
                         .foregroundStyle(calendar ? .ink : .ink2)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())

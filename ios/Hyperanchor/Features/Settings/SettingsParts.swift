@@ -236,7 +236,7 @@ struct SettingsPick<Value: Hashable>: View {
                     .foregroundStyle(.ink2)
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.ink3)
             }
             .frame(maxWidth: 220, minHeight: 44, alignment: .trailing)

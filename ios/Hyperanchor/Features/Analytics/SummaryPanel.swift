@@ -174,8 +174,9 @@ struct SummaryToggle: View {
                 dock.sheet = true
             }
         } label: {
-            SparkMark(filled: mark == .written, breathing: mark == .writing && !reduceMotion, turned: hovering && !reduceMotion)
-                .frame(width: 15, height: 15)
+            SparkMark(filled: mark == .written, breathing: mark == .writing && !reduceMotion, turned: hovering && !reduceMotion,
+                      line: Icon.barLine)
+                .frame(width: 16, height: 16)
                 .foregroundStyle(.ink)
                 .frame(width: side, height: side)
                 .glassSurface(Circle())
@@ -201,6 +202,9 @@ struct SparkMark: View {
     var filled = false
     var breathing = false
     var turned = false
+    /// Its line: by default about a ninth of its size, as a medium-to-semibold symbol's (1.76 at 16); in a
+    /// glass button the bars' line.
+    var line: CGFloat?
 
     var body: some View {
         Group {
@@ -222,9 +226,12 @@ struct SparkMark: View {
     }
 
     private var glyph: some View {
-        ZStack {
-            SparkGlyph().fill(.foreground).opacity(filled ? 1 : 0)
-            SparkGlyph().stroke(.foreground, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        GeometryReader { g in
+            ZStack {
+                SparkGlyph().fill(.foreground).opacity(filled ? 1 : 0)
+                SparkGlyph().stroke(.foreground, style: StrokeStyle(lineWidth: line ?? g.size.width * 0.11, lineCap: .round,
+                                                                    lineJoin: .round))
+            }
         }
     }
 }
@@ -477,9 +484,9 @@ struct SummaryPanel: View {
             HStack(spacing: 2) {
                 if (state?.total ?? 0) >= 2 {
                     if sheet {
-                        GlassIconButton(symbol: "clock.arrow.circlepath", label: "History", size: 40) { history = true }
+                        GlassIconButton(symbol: Icon.history, label: "History", size: 40) { history = true }
                     } else {
-                        HeadButton(label: "History", symbol: "clock.arrow.circlepath") { history = true }
+                        HeadButton(label: "History", symbol: Icon.history) { history = true }
                             .help("Every summary written")
                     }
                 }
@@ -487,7 +494,7 @@ struct SummaryPanel: View {
                     SheetCloseButton(action: onClose)
                         .padding(.leading, 6)
                 } else {
-                    HeadButton(label: "Hide AI summary", symbol: "sidebar.right", action: onClose)
+                    HeadButton(label: "Hide AI summary", symbol: "sidebar.right", drawn: .sidebarTrailing, action: onClose)
                         .keyboardShortcut("]", modifiers: [])
                         .help("Hide AI summary")
                 }
@@ -800,7 +807,7 @@ struct SummaryBody: View {
             if !s.next.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.ink)
                         .frame(width: 22, alignment: .leading)
                         .accessibilityHidden(true)
@@ -868,15 +875,19 @@ private struct InFocus: ViewModifier, Animatable {
 private struct HeadButton: View {
     let label: String
     let symbol: String
+    /// Drawn instead of the symbol where the system's is busier (the sidebar's sign); the symbol still names it to the
+    /// Large Content Viewer.
+    var drawn: LineGlyph.Kind?
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .regular))
-                .frame(width: 32, height: 32)
-                .contentShape(Rectangle())
+            Group {
+                if let drawn { LineGlyph(drawn) } else { Image(systemName: symbol).font(.system(size: 15, weight: .medium)) }
+            }
+            .frame(width: 32, height: 32)
+            .contentShape(Rectangle())
         }
         .buttonStyle(HeadStyle(hovering: hovering))
         .onHover { hovering = $0 }

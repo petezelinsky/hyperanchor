@@ -234,17 +234,14 @@
   align-items: center;
   gap: 8px;
   height: 40px;
-  padding: 0 18px 0 23px;
+  /* No sign before "Then": it stands under the step's title (8 + 48 + 4). */
+  padding: 0 18px 0 60px;
   border-top: 1px solid color-mix(in srgb, var(--surface) 14%, transparent);
   background: color-mix(in srgb, var(--surface) 7%, transparent);
   font-size: 12.5px;
   line-height: 17px;
   white-space: nowrap;
   color: var(--nx-2);
-}
-.rm-then svg {
-  flex: none;
-  color: var(--nx-3);
 }
 .rm-then b {
   flex: none;

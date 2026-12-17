@@ -112,7 +112,7 @@ struct GoalDonePage: View {
                 case .step(let task):
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: 10, weight: .regular))
                             .foregroundStyle(.ink3)
                             .frame(width: 14, height: 16)
                         Text(task.title)
@@ -350,7 +350,7 @@ struct GoalNextPage: View {
         let added = adding.contains(step.id)
         return HStack(spacing: 10) {
             Image(systemName: Icon.agent)
-                .font(.system(size: 12))
+                .font(.system(size: 11))
                 .foregroundStyle(.ink3)
                 .frame(width: 18, height: 18)
             rowWords(step.title, "\(GoalWords.stepDay(max(step.day, today), today: today)) · \(GoalWords.minutes(step.minutes))")
@@ -359,7 +359,7 @@ struct GoalNextPage: View {
             } label: {
                 ZStack {
                     Image(systemName: Icon.plus)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 12, weight: .semibold))
                         .opacity(added ? 0 : 1)
                         .rotationEffect(.degrees(added ? 90 : 0))
                         .scaleEffect(added ? 0.6 : 1)
@@ -422,7 +422,7 @@ struct GoalNextPage: View {
                     .foregroundStyle(.ink2)
                 Button(action: onTurnOn) {
                     HStack(spacing: 4) {
-                        Image(systemName: Icon.agent).font(.system(size: 11))
+                        Image(systemName: Icon.agent).font(.system(size: 10, weight: .medium))
                         Text("Turn it on").underline(color: .ink4)
                     }
                     .type(Tokens.Typography.caption, weight: .medium)
@@ -437,7 +437,7 @@ struct GoalNextPage: View {
         case .busy:
             HStack(spacing: 6) {
                 Image(systemName: Icon.agent)
-                    .font(.system(size: 11))
+                    .font(.system(size: 10))
                     .modifier(Breathing(active: !reduceMotion))
                 Text("Planning this week’s steps…")
             }
@@ -482,7 +482,7 @@ struct GoalNextPage: View {
             Button(action: onOpenTasks) {
                 HStack(spacing: 4) {
                     Text("Open Tasks")
-                    Image(systemName: "arrow.right").font(.system(size: 11, weight: .medium))
+                    Image(systemName: "arrow.right").font(.system(size: 10, weight: .medium))
                 }
                 .type(Tokens.Typography.caption, weight: .medium)
                 .foregroundStyle(.ink2)

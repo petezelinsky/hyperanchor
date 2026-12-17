@@ -80,7 +80,6 @@ struct AppBar: View {
         HStack(spacing: 8) {
             if prefs.sidebarHidden {
                 SidebarButton(hide: false)
-                    .padding(.leading, -4)
             }
             BarLeading(bar: bar, wide: true, narrow: width < 640)
         }
@@ -378,7 +377,8 @@ struct NewGoalButton: View {
             BarGlassButton(title: "New goal", wide: wide) {
                 router.newGoalRequest = UUID()
             } glyph: {
-                Image(systemName: Icon.plus).font(.system(size: 16, weight: .semibold))
+                // Round, the bars' 16 points; beside the word, the word's own size, as a Label draws it.
+                Image(systemName: Icon.plus).font(.system(size: wide ? 13 : 16, weight: .semibold))
             }
             .accessibilityShowsLargeContentViewer { Label("New goal", systemImage: Icon.plus) }
             .accessibilityIdentifier("goals.newGoal")
@@ -440,7 +440,7 @@ struct FocusButton: View {
         BarGlassButton(title: "Focus", wide: wide) {
             router.startFocus(hasOpen: hasOpen)
         } glyph: {
-            FocusGlyph(size: 16)
+            FocusGlyph(size: wide ? 13 : 16)
         }
         .opacity(hasOpen ? 1 : 0.4)
         .disabled(!hasOpen)
@@ -450,7 +450,8 @@ struct FocusButton: View {
     }
 }
 
-/// Shows or hides the sidebar (iPad); `[` does the same.
+/// Shows or hides the sidebar (iPad); `[` does the same. In the sidebar's head it's a plain gray sign, as the other
+/// panels' heads; in the bar it's round glass like everything beside it, the sign drawn in the bars' line.
 struct SidebarButton: View {
     /// In the sidebar's head (it hides it); otherwise in the bar (it brings it back).
     let hide: Bool
@@ -458,19 +459,28 @@ struct SidebarButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button {
-            withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.sidebarHidden.toggle() }
-        } label: {
-            Image(systemName: Icon.sidebar)
-                .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(hide ? .ink3 : .ink2)
-                .frame(width: hide ? 28 : 32, height: hide ? 28 : 32)
-                .tapArea(hide ? 8 : 6)
+        Group {
+            if hide {
+                Button(action: toggle) {
+                    LineGlyph(.sidebarLeading)
+                        .foregroundStyle(.ink3)
+                        .frame(width: 28, height: 28)
+                        .tapArea(8)
+                }
+                .buttonStyle(PressableStyle())
+            } else {
+                GlassIconButton(label: "Show sidebar", action: toggle) {
+                    LineGlyph(.sidebarLeading, size: 20, line: Icon.barLine)
+                }
+            }
         }
-        .buttonStyle(PressableStyle())
         .accessibilityLabel(hide ? "Hide sidebar" : "Show sidebar")
         .accessibilityShowsLargeContentViewer { Label(hide ? "Hide sidebar" : "Show sidebar", systemImage: Icon.sidebar) }
         .accessibilityIdentifier(hide ? "sidebar.hide" : "sidebar.show")
+    }
+
+    private func toggle() {
+        withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.sidebarHidden.toggle() }
     }
 }
 

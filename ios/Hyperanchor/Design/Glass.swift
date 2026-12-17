@@ -142,9 +142,10 @@ struct GlassSegments<Value: Hashable>: View {
     }
 }
 
-/// The app's switch: iOS's own (on iOS 26 its knob turns to Liquid Glass under the finger, as the guidelines draw it),
-/// when on in the app's ink instead of iOS's green — black, a light gray in the dark so the white knob still shows. With its words, 12 points of room between
-/// them and a tap on the words flips it too.
+/// The app's switch: iOS's own `UISwitch` (on iOS 26 its knob turns to Liquid Glass under the finger, as the guidelines
+/// draw it), in the app's ink instead of iOS's green — as on the web: on, a black track with a white knob, in the dark a
+/// white track with a dark knob; off, iOS's own gray track and white knob. With its words, 12 points of room between them
+/// and a tap on the words flips it too.
 struct AppSwitchStyle: ToggleStyle {
     /// The words beside it (off in a settings row, whose words are the row's).
     var showsLabel = true
@@ -167,10 +168,55 @@ struct AppSwitchStyle: ToggleStyle {
     }
 
     private func native(_ configuration: Configuration) -> some View {
-        Toggle(isOn: configuration.$isOn) { configuration.label }
-            .toggleStyle(.switch)
-            .labelsHidden()
-            .tint(.switchOn)
+        InkSwitch(isOn: configuration.$isOn)
+            .fixedSize()
+            .accessibilityRepresentation {
+                Toggle(isOn: configuration.$isOn) { configuration.label }
+            }
+    }
+}
+
+/// iOS's switch with the app's colors: the track `primary` when on, the knob `elevated` when on (white in the light, near
+/// black in the dark) and iOS's own white when off.
+private struct InkSwitch: UIViewRepresentable {
+    @Binding var isOn: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeCoordinator() -> Coordinator { Coordinator(isOn: $isOn) }
+
+    func makeUIView(context: Context) -> UISwitch {
+        let control = UISwitch()
+        control.isOn = isOn
+        control.onTintColor = Tokens.primary.uiColor
+        Self.paint(control)
+        control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        control.setContentHuggingPriority(.required, for: .horizontal)
+        control.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return control
+    }
+
+    func updateUIView(_ control: UISwitch, context: Context) {
+        context.coordinator.isOn = $isOn
+        control.isEnabled = isEnabled
+        if control.isOn != isOn {
+            control.setOn(isOn, animated: !context.transaction.disablesAnimations)
+        }
+        Self.paint(control)
+    }
+
+    /// The knob: the app's `elevated` while on, iOS's own while off.
+    static func paint(_ control: UISwitch) {
+        control.thumbTintColor = control.isOn ? Tokens.elevated.uiColor : nil
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var isOn: Binding<Bool>
+        init(isOn: Binding<Bool>) { self.isOn = isOn }
+
+        @objc func changed(_ control: UISwitch) {
+            UIView.transition(with: control, duration: 0.2, options: .transitionCrossDissolve) { InkSwitch.paint(control) }
+            isOn.wrappedValue = control.isOn
+        }
     }
 }
 

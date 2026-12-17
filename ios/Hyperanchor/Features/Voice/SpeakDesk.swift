@@ -406,7 +406,7 @@ struct SpeakDesk: View {
     private var cancel: some View {
         VoiceButton(variant: .secondary, wide: regular, action: model.back) {
             if narrow {
-                Image(systemName: Icon.close).font(.system(size: 15, weight: .semibold))
+                Image(systemName: Icon.close).font(.system(size: 16, weight: .semibold))
             } else {
                 HStack(spacing: 8) {
                     Text("Cancel")

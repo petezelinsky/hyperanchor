@@ -68,12 +68,9 @@ struct PageRow: View {
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 36)
+            // The page on screen: a flat gray, the color a row takes while pressed (no shadow), as in the iPhone's panel.
             .background {
-                if current {
-                    RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous)
-                        .fill(.surface)
-                        .elevation(Tokens.Shadow.lift, cornerRadius: Tokens.Radius.sm)
-                }
+                if current { RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).fill(.line) }
             }
             .contentShape(TallerShape(by: 4))
         }
@@ -84,8 +81,8 @@ struct PageRow: View {
     }
 }
 
-/// The account at the sidebar's foot: avatar, name and email, and three dots, one above the other. Raised while its
-/// panel is open.
+/// The account at the sidebar's foot: avatar, name and email, and three dots, one above the other. On a flat gray while
+/// its panel is open (no shadow, as the page on screen above it).
 private struct AccountRow: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -113,11 +110,7 @@ private struct AccountRow: View {
             .padding(.horizontal, 10)
             .frame(minHeight: 48)
             .background {
-                if open {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(.surface)
-                        .elevation(Tokens.Shadow.lift, cornerRadius: 10)
-                }
+                if open { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.line) }
             }
             .contentShape(Rectangle())
         }
@@ -142,9 +135,8 @@ struct RowPressStyle: ButtonStyle {
     }
 }
 
-/// iPad's account panel (`AccountPanel` in Sidebar.tsx): who is signed in; Usage, with how many of today's AI tokens are
-/// left (only where the server offers the AI); Settings; signing out as the last line. (iPhone has the side panel
-/// instead: `PhoneDrawer`.)
+/// iPad's account panel (`AccountPanel` in Sidebar.tsx): who is signed in; Settings (Usage is in it); signing out as the
+/// last line. Words only, as on the web. (iPhone has the side panel instead: `PhoneDrawer`.)
 struct AccountPanel: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -169,10 +161,10 @@ struct AccountPanel: View {
             .accessibilityElement(children: .combine)
 
             rule
-            PanelRow(title: "Settings", symbol: Icon.settings) { go { router.openSettings() } }
+            PanelRow(title: "Settings") { go { router.openSettings() } }
                 .accessibilityIdentifier("settings")
             rule
-            PanelRow(title: "Sign out", symbol: Icon.signOut) { go { model.signOut() } }
+            PanelRow(title: "Sign out") { go { model.signOut() } }
                 .accessibilityIdentifier("account.signOut")
         }
         .padding(6)
@@ -196,19 +188,14 @@ struct AccountPanel: View {
     }
 }
 
-/// A line in the account panel: its icon and its name. 44 pt tall to tap.
+/// A line in the account panel: its name, as the web's menu has it. 44 pt tall to tap.
 private struct PanelRow: View {
     let title: String
-    let symbol: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.ink2)
-                    .frame(width: 16)
                 Text(title)
                     .font(.token(Tokens.Typography.footnote, weight: .medium))
                     .foregroundStyle(.ink)

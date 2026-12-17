@@ -111,10 +111,10 @@ export const EllipsisIcon = ({ size = 16, className }: IconProps) => (
 );
 
 /** History: a clock whose hand turns back. */
+/** Every summary written: a plain clock (as the iPhone app's, and Safari's History). */
 export const HistoryIcon = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M2.2 8a5.8 5.8 0 1 0 5.8-5.8 6.3 6.3 0 0 0-4.35 1.77L2.2 5.4" />
-    <path d="M2.2 2.4v3h3" />
+    <circle cx="8" cy="8" r="5.8" />
     <path d="M8 5v3l2.2 1.2" />
   </Svg>
 );
@@ -143,14 +143,6 @@ export const ReturnIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M3 6.2h6.7a3.4 3.4 0 0 1 0 6.8H6.5" />
     <path d="M5.6 3.6 3 6.2l2.6 2.6" />
-  </Svg>
-);
-
-/** What comes after the next: an arrow that goes down, then turns on, as a navigator shows the turn after this one. */
-export const TurnIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M3.5 2.75V7.5a2.75 2.75 0 0 0 2.75 2.75h6.25" />
-    <path d="m9.5 7.25 3 3-3 3" />
   </Svg>
 );
 
@@ -362,12 +354,6 @@ export function StopIcon({ size = 12, className }: IconProps) {
 }
 
 /** Offline: a cloud with a slash. */
-export const CloudOffIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M5.2 5.2A3.6 3.6 0 0 0 4.4 12h7.1M8.4 4.5a3.6 3.6 0 0 1 3.4 3.1A2.4 2.4 0 0 1 13.6 11M2.5 2.5l11 11" />
-  </Svg>
-);
-
 /** A stopwatch, for the focus timer. */
 export const TimerIcon = (p: IconProps) => (
   <Svg {...p}>

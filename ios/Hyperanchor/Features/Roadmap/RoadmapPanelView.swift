@@ -73,9 +73,9 @@ struct RoadmapPanelView: View {
                         .padding(.vertical, -6)
                 } else {
                     HStack(spacing: 2) {
-                        icon("chevron.left", label: panel.prev, off: prevOff, action: onPrev)
-                        icon("chevron.right", label: panel.next, off: nextOff, action: onNext)
-                        icon("xmark", label: "Close", off: false, action: onClose)
+                        icon(Icon.previous, label: panel.prev, off: prevOff, action: onPrev)
+                        icon(Icon.next, label: panel.next, off: nextOff, action: onNext)
+                        icon(Icon.close, label: "Close", off: false, action: onClose)
                             .keyboardShortcut(.cancelAction)
                     }
                     .padding(.trailing, -8)
@@ -120,7 +120,7 @@ struct RoadmapPanelView: View {
     private func icon(_ symbol: String, label: String, off: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 15, weight: .medium))
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
         }
@@ -207,7 +207,7 @@ struct RoadmapPanelView: View {
                 if r.done {
                     Circle().fill(.ink)
                         .frame(width: 16, height: 16)
-                        .overlay { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.surface) }
+                        .overlay { Image(systemName: "checkmark").font(.system(size: 8, weight: .semibold)).foregroundStyle(.surface) }
                 } else if idea {
                     Circle().strokeBorder(.ink2, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 2]))
                         .frame(width: 14, height: 14)
@@ -326,7 +326,7 @@ struct RoadmapPanelView: View {
                     .padding(.top, 1)
                 if case .think? = plan {
                     HStack(spacing: 8) {
-                        Image(systemName: "sparkle").font(.system(size: 12))
+                        Image(systemName: Icon.agent).font(.system(size: 11))
                         Text("Looking at your weeks…")
                     }
                     .font(.system(size: 13 * scale))
@@ -357,7 +357,7 @@ struct RoadmapPlanButton: View {
     var body: some View {
         let button = Button(action: action) {
             HStack(spacing: 6) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .semibold)) }
+                if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)) }
                 Text(title)
             }
         }

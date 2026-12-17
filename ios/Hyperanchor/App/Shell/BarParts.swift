@@ -102,14 +102,15 @@ struct ReturnButton: View {
     }
 }
 
-/// Focus's sign (the web's FocusIcon): a viewfinder's four corners around a single line, one task in frame. Its line
-/// grows with it (1.6 points at 16), to sit with the semibold symbols beside it.
+/// Focus's sign (the web's FocusIcon): a viewfinder's four corners around a single line, one task in frame. It lives in
+/// glass buttons, so it's drawn with their line (`Icon.barLine`), the same as the semibold symbols beside it; smaller
+/// than their 16 points (beside the word "Focus"), its line shrinks with it.
 struct FocusGlyph: View {
     var size: CGFloat = 15
 
     var body: some View {
         Self.Corners()
-            .stroke(style: StrokeStyle(lineWidth: size * 0.1, lineCap: .round, lineJoin: .round))
+            .stroke(style: StrokeStyle(lineWidth: min(Icon.barLine, size / 8), lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
@@ -156,10 +157,7 @@ struct SyncStatus: View {
         let trouble = store.trouble ?? goals?.trouble
         let waiting = short ? "\(n) waiting" : "\(Dates.plural(n, "change")) waiting"
         if trouble == .offline {
-            line {
-                Image(systemName: "icloud.slash").imageScale(.small)
-                Text(n > 0 ? "Offline · \(waiting)" : "Offline")
-            }
+            line { Text(n > 0 ? "Offline · \(waiting)" : "Offline") }
         } else if trouble == .error, n > 0 {
             line { Text(waiting) }
         } else if sync?.slow == true {

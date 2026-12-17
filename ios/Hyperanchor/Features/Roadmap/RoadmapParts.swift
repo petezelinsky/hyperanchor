@@ -94,10 +94,8 @@ struct RoadmapNextChip: View {
             .padding(.trailing, 6)
             .frame(height: 68 * min(scale, 1.3))
             if !phone && hovered, let then {
+                // No sign before it: "Then" says it, and stands under the step's title (8 + 48 + 4).
                 HStack(spacing: 8) {
-                    Image(systemName: "arrow.turn.up.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.surface.opacity(0.44))
                     Text("Then").fontWeight(.semibold).foregroundStyle(.surface)
                     Text(then.step.title.isEmpty ? "Untitled" : then.step.title)
                         .foregroundStyle(Color.surface.opacity(0.88))
@@ -107,7 +105,7 @@ struct RoadmapNextChip: View {
                 }
                 .font(.system(size: 12.5))
                 .lineLimit(1)
-                .padding(.leading, 23)
+                .padding(.leading, 60)
                 .padding(.trailing, 18)
                 .frame(height: 40)
                 .background(Color.surface.opacity(0.07))
@@ -128,7 +126,7 @@ struct RoadmapNextChip: View {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(.surface)
                             .frame(width: 24, height: 24)
-                            .overlay { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.ink) }
+                            .overlay { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.ink) }
                             .scaleEffect(0.92)
                     }
                 }

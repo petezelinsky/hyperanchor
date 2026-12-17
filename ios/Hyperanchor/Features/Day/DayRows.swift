@@ -253,7 +253,7 @@ struct DayEarlierRow: View {
             .accessibilityLabel("Move “\(task.title)” to today")
         Button(action: delete) {
             Image(systemName: "trash")
-                .font(.system(size: 13, weight: .regular))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.ink2)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

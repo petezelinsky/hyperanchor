@@ -113,12 +113,23 @@ struct DayCount: View {
     }
 }
 
-/// The icons, one family. SF Symbols, and the few drawn by hand (the burger, Focus, the AI's spark, the pages' signs)
-/// with a line to match them. One weight per place:
-/// - in the bars' round glass buttons: 16 points, semibold (the drawn ones about a 1.6–1.75 point line);
-/// - in rows and small tiles (+, ×, …, chevrons, arrows beside words): medium or semibold, 10–14 points, never light;
+/// The icons, one family: SF Symbols, and the few drawn by hand (the burger, Focus, the AI's spark, the pages' signs)
+/// with a line to match them. Plain shapes only: no gears, no little pictures. One weight per place:
+/// - in the bars' round glass buttons: 16 points, semibold — a line of about 2 points, the line of the system's own glass
+///   buttons (its close cross measures 2.07 on a 3x screen); the drawn ones there use `barLine`;
+/// - beside words (+, ×, …, arrows, the spark, a goal's mark): the words' own weight (regular beside a placeholder,
+///   medium beside a label), at about their size;
+/// - small marks inside a shape (a tick in a circle, a 10-point disclosure chevron): semibold, so they don't fade;
+/// - at the end of a row that opens a page: the chevron, 13 points, medium, `ink3` (Settings' rows, the side panel's
+///   account);
 /// - in menus: the system's own.
 enum Icon {
+    /// The line of the glyphs drawn by hand for the bars' glass buttons (the burger, Focus): the system's own there.
+    static let barLine: CGFloat = 2
+    /// The line of the glyphs drawn by hand in plain tiles and rows (`LineGlyph`): a 15-point medium symbol's.
+    static let tileLine: CGFloat = 1.5
+    /// Every summary written: a plain clock, as Safari's History.
+    static let history = "clock"
     /// A goal: a ring with its centre, as on the web and in the side panel (a diamond would be an obstacle's mark).
     static let goals = "smallcircle.filled.circle"
     /// One slender four-pointed spark: Agent, and anything the AI does.
@@ -126,8 +137,6 @@ enum Icon {
     static let focus = "viewfinder"
     static let sidebar = "sidebar.left"
     static let back = "arrow.uturn.backward"
-    static let settings = "gearshape"
-    static let signOut = "rectangle.portrait.and.arrow.right"
     static let more = "ellipsis"
     static let plus = "plus"
     static let previous = "chevron.left"

@@ -166,8 +166,6 @@ enum Tokens {
     static let thumb = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x2E2E2E))
     /// A switch that's off (on, it's elevated).
     static let knob = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0xE5E5E5))
-    /// IOS's own switch when on: ink in the light; in the dark a light gray, since its knob is always white.
-    static let switchOn = ThemeColor(light: RGBA(hex: 0x171717), dark: RGBA(hex: 0x8E8E8E))
 
     // MARK: Accent
 

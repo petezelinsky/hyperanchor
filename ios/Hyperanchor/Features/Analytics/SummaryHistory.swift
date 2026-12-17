@@ -234,7 +234,7 @@ struct SummaryHistory: View {
                 withAnimation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion)) { asking = s.id }
             } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 13))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.ink2)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle().inset(by: -6))

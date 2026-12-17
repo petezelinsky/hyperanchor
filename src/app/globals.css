@@ -38,7 +38,6 @@
   --groove: #f2f2f2; /* the track of a two-way choice */
   --thumb: #ffffff; /* what slides in it */
   --knob: #ffffff; /* a switch that's off (on, it's elevated) */
-  --switch-on: #171717; /* iOS's own switch when on: ink in the light; in the dark a light gray, since its knob is always white */
 
   --accent: #2563eb; /* today, completion, progress, data */
   --accent-solid: #2563eb; /* accent behind white text: dark enough for 4.5:1 */
@@ -186,7 +185,6 @@
   --groove: #131313; /* the track of a two-way choice */
   --thumb: #2e2e2e; /* what slides in it */
   --knob: #e5e5e5; /* a switch that's off (on, it's elevated) */
-  --switch-on: #8e8e8e; /* iOS's own switch when on: ink in the light; in the dark a light gray, since its knob is always white */
 
   --accent: #3b82f6; /* today, completion, progress, data */
   --accent-solid: #2563eb; /* accent behind white text: dark enough for 4.5:1 */
