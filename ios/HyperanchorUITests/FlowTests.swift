@@ -74,8 +74,6 @@ final class FlowTests: XCTestCase {
     func testSignInWithTheStubAccount() {
         app.launchArguments.append("-signedOut")
         app.launch()
-        waitFor(app.descendants(matching: .any)["Own your day, week and month."])
-        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Hyperanchor is a calm, fast planner.'")).firstMatch)
         waitFor(button("signin.apple"))
         button("signin.google").tap()
         waitForTitle("Today")

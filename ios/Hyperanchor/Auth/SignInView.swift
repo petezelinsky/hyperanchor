@@ -1,12 +1,11 @@
 import AuthenticationServices
 import SwiftUI
 
-/// The signed-out screen, the web's sign-in page on one screen with nothing to scroll: the name, the web's showcase
-/// (scenes from the app playing one after another, SignInShowcase.swift), the headline and one line about the app,
-/// Continue with Apple and with Google, the legal line. iPhone: the showcase on top, taking the room that is left, the rest
-/// under it within the thumb's reach. iPad: the web's two columns, signing in on the left, the showcase on the right.
-/// It takes over from the launch screen: while `splash` is on, the launch screen's sign covers it (RootView); as the sign
-/// fades, the screen rises in and the showcase starts.
+/// The signed-out screen: one plain screen in the page's color, with nothing to scroll: the name, then the app itself
+/// (its screens playing out what it does, SignInShowcase.swift), then Continue with Apple and with Google and the legal
+/// line, within the thumb's reach. No headline, no panel behind the scenes: the app shows what it is. On iPad the same,
+/// the scenes larger, the buttons a column's width. It takes over from the launch screen: while `splash` is on, the
+/// launch screen's sign covers it (RootView); as the sign fades, the screen rises in and the scenes start.
 struct SignInView: View {
     var splash = false
     @Environment(AppModel.self) private var model
@@ -21,11 +20,7 @@ struct SignInView: View {
 
     var body: some View {
         GeometryReader { geo in
-            if widthClass == .regular && heightClass == .regular && geo.size.width >= 700 {
-                columns(geo.size)
-            } else {
-                phone(geo.size)
-            }
+            screen(geo.size, wide: widthClass == .regular && heightClass == .regular && geo.size.width >= 700)
         }
         .background(Color("LaunchBackground").ignoresSafeArea())
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -36,71 +31,23 @@ struct SignInView: View {
         .sheet(item: $legal) { SafariView(url: $0).ignoresSafeArea() }
     }
 
-    /// iPhone: the name, the showcase in the room that is left, then the words and the ways in.
-    private func phone(_ size: CGSize) -> some View {
-        // (an iPhone SE: a little less room round the words)
-        let short = size.height < 700
-        return VStack(spacing: 0) {
-            Wordmark(size: 22)
-                .frame(height: 40)
+    private func screen(_ size: CGSize, wide: Bool) -> some View {
+        VStack(spacing: 0) {
+            Wordmark(size: wide ? 24 : 22)
+                .frame(height: wide ? 60 : 40)
                 .rise(hidden: splash, delay: 0.06)
-            SignInShowcase(playing: !splash)
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
+            SignInShowcase(playing: !splash, grow: wide)
+                .frame(maxWidth: wide ? 680 : .infinity)
+                .padding(.horizontal, wide ? 32 : 12)
+                .padding(.top, wide ? 12 : 4)
                 .rise(hidden: splash, delay: 0.1)
-            VStack(spacing: 0) {
-                hero(headline: short ? 30 : 34, alignment: .center)
-                actions(alignment: .center)
-                    .padding(.top, short ? 18 : 24)
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, short ? 18 : 26)
-            .frame(maxWidth: 440)
+            actions(alignment: .center)
+                .padding(.horizontal, 24)
+                .frame(maxWidth: wide ? 420 : 440)
+                .padding(.top, wide ? 16 : 8)
         }
-        .padding(.bottom, 8)
+        .padding(.bottom, wide ? 32 : 8)
         .frame(width: size.width, height: size.height)
-    }
-
-    /// iPad: the web's two columns: signing in on the left, the showcase as tall as the screen on the right.
-    private func columns(_ size: CGSize) -> some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                Wordmark(size: 24)
-                    .frame(height: 44)
-                    .padding(.top, 12)
-                    .rise(hidden: splash, delay: 0.06)
-                Spacer(minLength: 32)
-                hero(headline: 40, alignment: .leading)
-                actions(alignment: .leading)
-                    .padding(.top, 32)
-                Spacer(minLength: 32)
-            }
-            .frame(maxWidth: 380, alignment: .leading)
-            .padding(.horizontal, 32)
-            .frame(maxWidth: .infinity)
-            SignInShowcase(playing: !splash, grow: true)
-                .frame(width: (size.width * 0.535).rounded())
-                .padding(16)
-                .rise(hidden: splash, delay: 0.1)
-        }
-        .frame(width: size.width, height: size.height)
-    }
-
-    /// The headline and the lines under it.
-    private func hero(headline size: CGFloat, alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: 0) {
-            Headline(size: size, moving: !splash)
-                .rise(hidden: splash, delay: 0.12)
-            Text("Hyperanchor is a calm, fast planner.\nSign in to get started.")
-                .font(.callout)
-                .lineSpacing(3)
-                .foregroundStyle(.ink2)
-                .multilineTextAlignment(alignment == .leading ? .leading : .center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 10)
-                .rise(hidden: splash, delay: 0.18)
-        }
-        .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .center)
     }
 
     /// The two ways in, a failure if there was one, and the legal line.
@@ -259,47 +206,6 @@ struct ProviderButtonStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.8 : 1)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
-    }
-}
-
-/// "Own your day." — the last word goes once around day / week / month, each sliding up into place, and comes
-/// to rest on "day.". Starts when `moving` turns on; with Reduce Motion it stays on "day.".
-private struct Headline: View {
-    let size: CGFloat
-    let moving: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var index = 0
-    private static let words = ["day.", "week.", "month."]
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text("Own your ")
-            ZStack(alignment: .leading) {
-                Text(Self.words[index])
-                    .id(index)
-                    .transition(.push(from: .bottom))
-            }
-        }
-        .font(.system(size: size, weight: .semibold))
-        .tracking(-0.032 * size)
-        .foregroundStyle(.ink)
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .clipped()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Own your day, week and month.")
-        .accessibilityAddTraits(.isHeader)
-        .task(id: moving && !reduceMotion) {
-            guard moving, !reduceMotion else {
-                if reduceMotion { index = 0 }
-                return
-            }
-            for _ in Self.words.indices {
-                try? await Task.sleep(for: .seconds(2.2))
-                guard !Task.isCancelled else { return }
-                withAnimation(.timingCurve(0.7, 0, 0.2, 1, duration: 0.45)) { index = (index + 1) % Self.words.count }
-            }
-        }
     }
 }
 

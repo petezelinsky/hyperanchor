@@ -16,23 +16,28 @@ private enum Curve {
     static let sheet = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.5)
 }
 
-/// A piece of the phone's screen: the app's page, its edge a hairline on the showcase's canvas.
+/// A piece of the phone's screen: the app's page, standing on the sign-in screen's own color.
 enum SceneScreen {
     /// A phone's: on iPad the screen may be taller (as tall as the panel allows, up to `tallest`).
     static let height: CGFloat = 420
     static let tallest: CGFloat = 640
     /// A small iPhone's: the scenes keep to it.
     static let shortest: CGFloat = 340
-    static let radius: CGFloat = 28
 }
 
 private extension View {
+    /// The scene on the sign-in screen's own color, no frame: its top and bottom edges melt into the page, so what is
+    /// cut off there (a sheet's foot, the sky moving up) fades rather than stops at a line.
     func screen(width: CGFloat, height: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: SceneScreen.radius, style: .continuous)
-        return frame(width: width, height: height, alignment: .top)
+        frame(width: width, height: height, alignment: .top)
             .background(.surface)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(.line, lineWidth: 1))
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 10)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                }
+            }
             .allowsHitTesting(false)
     }
 
@@ -165,14 +170,16 @@ struct SpeakScene: View {
 
     /// A short screen (a small iPhone): a smaller sky, a tighter sheet.
     private var short: Bool { height < 400 }
-    private var skyRoom: CGFloat { short ? 150 : 196 }
+    private var skyRoom: CGFloat { short ? 150 : height > 520 ? 240 : 196 }
+    /// The sky and the words under it stand in the middle of the room above Done, as on Speak's screen.
+    private var topPad: CGFloat { max(18, (height - 84 - (skyRoom + 82)) / 2) }
     private var rowHeight: CGFloat { short ? 46 : 52 }
     private var footHeight: CGFloat { short ? 56 : 64 }
     /// With the sheet up the sky takes the room above it, smaller, as on Speak's screen.
     private var sheetHeight: CGFloat { 24 + 56 + rowHeight * 3 + footHeight + 8 }
     private var skyUp: (offset: CGFloat, size: Double) {
         let room = max(0, height - sheetHeight)
-        return (room / 2 - (18 + skyRoom / 2), min(0.55, Double(room * 0.84 / skyRoom)))
+        return (room / 2 - (topPad + skyRoom / 2), min(0.55, Double(room * 0.84 / skyRoom)))
     }
 
     var body: some View {
@@ -189,7 +196,7 @@ struct SpeakScene: View {
                 .opacity(sheetUp ? 0 : 1)
                 .animation(.easeOut(duration: 0.25), value: sheetUp)
             }
-            .padding(.top, 18)
+            .padding(.top, topPad)
             .padding(.horizontal, 20)
 
             foot
@@ -248,7 +255,6 @@ struct SpeakScene: View {
             } else {
                 heardText
                     .font(.token(Tokens.Typography.headline, weight: .medium))
-                    .animation(.easeOut(duration: 0.2), value: heard)
                     .transition(.opacity.animation(.easeOut(duration: 0.2)))
             }
         }
@@ -394,6 +400,9 @@ private let todayList: [(title: String, goal: String?, size: TaskSize)] = [
     ("Call the bank", nil, .xs),
     ("Pick up flowers for Sam", nil, .xs),
     ("Reply to Marta", nil, .s),
+    ("Book the flights for March", "Lisbon in spring", .m),
+    ("Water the plants", nil, .xs),
+    ("Read the lease before Friday", nil, .l),
 ]
 
 /// The day's page: a new task is typed in the bar at the bottom, Claude's guess of its size comes in at the field's
@@ -437,7 +446,7 @@ struct SizesScene: View {
     /// The day's title and how far along it is.
     private var header: some View {
         let done = ticked ? 3 : 2
-        let total = added ? 8 : 7
+        let total = added ? 11 : 10
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(verbatim: "Today")
                 .font(.token(Tokens.Typography.headline, weight: .semibold))
@@ -550,7 +559,7 @@ struct SizesScene: View {
         .animation(.snappy(duration: 0.25), value: typing)
         .padding(.horizontal, 16)
         .padding(.top, 8)
-        .padding(.bottom, 14)
+        .padding(.bottom, 20)
         .background {
             VStack(spacing: 0) {
                 LinearGradient(colors: [Color.surface.opacity(0), .surface], startPoint: .top, endPoint: .bottom)
@@ -612,11 +621,6 @@ struct WeekScene: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 12)
-            .overlay {
-                // the page dims under the sheet
-                Color.black.opacity(summary == .closed ? 0 : 0.12)
-                    .animation(.easeOut(duration: 0.3), value: summary == .closed)
-            }
 
             summarySheet
                 .offset(y: summary == .closed ? 220 : 0)

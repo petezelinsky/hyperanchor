@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The sign-in screen's showcase, the web's (src/components/landing/Showcase.tsx): scenes from the app's pages, one at a
-/// time on the app's canvas, moving on by itself: the pictures alone, no words under them (the caption is
+/// time on the screen's own color (no panel behind them), moving on by itself: the pictures alone, no words under them (the caption is
 /// VoiceOver's). Here: Speak, a size on every task and the week in
 /// Analytics (the web's fourth, the Roadmap, isn't in the app). Each scene is drawn from its own clock `t` (ms since it
 /// began, SignInScenes.swift), so it can start over, or stand finished with Reduce Motion, where it only changes when a
@@ -35,14 +35,10 @@ struct SignInShowcase: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             dots
-                .padding(.top, 14)
-                .padding(.bottom, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
         }
-        .padding(.top, 16)
-        .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.canvas, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("What Hyperanchor does")
         .onChange(of: reduceMotion, initial: true) { _, reduced in
@@ -162,9 +158,8 @@ private struct SlideView: View {
                     ? min(1.4, room.height / Self.box.height, room.width / 320)
                     : min(1, room.width / 360, room.height / SceneScreen.shortest)
                 let width = min(grow ? Self.box.width : 400, room.width / max(k, 0.01))
-                let height = grow
-                    ? min(SceneScreen.tallest, max(Self.box.height, room.height / max(k, 0.01)))
-                    : min(Self.box.height, room.height / max(k, 0.01))
+                // the screen as tall as the room (up to `tallest`), so the scene fills it as the app fills the phone
+                let height = min(SceneScreen.tallest, room.height / max(k, 0.01))
                 scene(width: width, height: height)
                     .frame(width: width, height: height)
                     .scaleEffect(k)
