@@ -8,13 +8,13 @@
 HA_BUNDLE_ID = app.hyperanchor
 
 // Apple Developer Team ID; needed to run on a device and for Sign in with Apple. Simulator builds work without it.
-HA_DEVELOPMENT_TEAM =
+HA_DEVELOPMENT_TEAM = 68NMPH3BZ4
 
 // The server the app talks to (the web app's API).
 API_BASE_URL = https:/$()/hyperanchor.app
 
 // Google Cloud Console → Credentials → OAuth client ID of type iOS, bundle ID app.hyperanchor.
 // The server must list the same ID in GOOGLE_IOS_CLIENT_ID.
-GOOGLE_IOS_CLIENT_ID =
+GOOGLE_IOS_CLIENT_ID = 531124428771-oeoqd6ge6mvt8u58vbr2fu76iek7khdi.apps.googleusercontent.com
 
 #include? "Local.xcconfig"
