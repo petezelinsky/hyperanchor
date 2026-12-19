@@ -1,22 +1,22 @@
 import SwiftUI
 
-/// The sign-in screen's showcase, the web's (src/components/landing/Showcase.tsx): scenes from the app's pages, one at a
-/// time on the screen's own color (no panel behind them), moving on by itself: the pictures alone, no words under them (the caption is
-/// VoiceOver's). Here: Speak, a size on every task and the week in
-/// Analytics (the web's fourth, the Roadmap, isn't in the app). Each scene is drawn from its own clock `t` (ms since it
-/// began, SignInScenes.swift), so it can start over, or stand finished with Reduce Motion, where it only changes when a
-/// dot is tapped. It plays only while the screen is in front.
+/// The sign-in screen's illustration: three small stories the web's showcase also tells (src/components/landing/Showcase.tsx)
+/// — Speak, a size on every task, the week in Analytics; the web's fourth, the Roadmap, isn't in the app — told with
+/// the app's own pieces (SignInScenes.swift) on the screen's own color. It is a picture: nothing in it can be tapped or
+/// looks as if it could (no buttons, no dots to pick a story), and it moves on by itself, a story after another, while
+/// the screen is in front. VoiceOver reads it as one image, the three stories in words. With Reduce Motion each story
+/// stands finished and gives way to the next by fading.
 struct SignInShowcase: View {
-    /// Off while the launch screen hands over: the first scene waits at its start.
+    /// Off while the launch screen hands over: the first story waits at its start.
     var playing: Bool
-    /// iPad: the scenes may grow with the panel, up to 1.4 times, and stand taller, as the web's do on a big screen.
+    /// iPad: the stories may grow with the room, up to 1.4 times, and stand taller.
     var grow = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var clock = Clock()
 
-    /// The slide on show, the moment in it, and which showing of it this is (a scene starts afresh each time).
+    /// The story on show, the moment in it, and which showing of it this is (a story starts afresh each time).
     struct Clock: Equatable {
         var slide = 0
         var t = 0
@@ -24,37 +24,50 @@ struct SignInShowcase: View {
     }
 
     private static let slides = ShowcaseSlide.allCases
+    /// With Reduce Motion a finished story stays this long (s).
+    private static let still = 6.0
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                let slide = Self.slides[clock.slide]
-                SlideView(slide: slide, t: clock.t, grow: grow)
-                    .id(clock.run)
-                    .transition(.slideLeave)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            dots
-                .padding(.top, 10)
-                .padding(.bottom, 6)
+        ZStack {
+            SlideView(slide: Self.slides[clock.slide], t: clock.t, grow: grow)
+                .id(clock.run)
+                .transition(reduceMotion ? .opacity : .slideLeave)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("What Hyperanchor does")
-        .onChange(of: reduceMotion, initial: true) { _, reduced in
-            clock.t = reduced ? Self.slides[clock.slide].still : 0
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isImage)
+        .accessibilityLabel(Self.slides.map { "\($0.title). \($0.text)" }.joined(separator: " "))
+        .onChange(of: reduceMotion, initial: true) { was, reduced in
+            guard was != reduced || reduced else { return }
+            let slide = Self.slides[clock.slide]
+            clock = Clock(slide: clock.slide, t: reduced ? slide.finished : 0, run: clock.run + (was != reduced ? 1 : 0))
         }
         .task(id: running) {
-            guard running else { return }
+            guard running > 0 else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(ShowcaseSlide.step))
-                guard !Task.isCancelled else { return }
-                tick()
+                if running == 2 {
+                    try? await Task.sleep(for: .seconds(Self.still))
+                    guard !Task.isCancelled else { return }
+                    let next = (clock.slide + 1) % Self.slides.count
+                    withAnimation(.easeInOut(duration: 0.6)) {
+                        clock = Clock(slide: next, t: Self.slides[next].finished, run: clock.run + 1)
+                    }
+                } else {
+                    try? await Task.sleep(for: .milliseconds(ShowcaseSlide.step))
+                    guard !Task.isCancelled else { return }
+                    tick()
+                }
             }
         }
     }
 
-    private var running: Bool { playing && !reduceMotion && scenePhase == .active }
+    /// 0: standing still (not shown yet, or the app is behind another); 1: playing; 2: Reduce Motion, a finished
+    /// story at a time.
+    private var running: Int {
+        guard playing, scenePhase == .active else { return 0 }
+        return reduceMotion ? 2 : 1
+    }
 
     private func tick() {
         let t = clock.t + ShowcaseSlide.step
@@ -66,59 +79,16 @@ struct SignInShowcase: View {
             }
         }
     }
-
-    /// Without autoplay (Reduce Motion) a picked scene is shown finished.
-    private func pick(_ i: Int) {
-        guard i != clock.slide else { return }
-        withAnimation(.timingCurve(0.4, 0, 1, 1, duration: 0.26)) {
-            clock = Clock(slide: i, t: reduceMotion ? Self.slides[i].still : 0, run: clock.run + 1)
-        }
-    }
-
-    /// A dot a scene; the one on show is longer and fills as its scene plays.
-    private var dots: some View {
-        HStack(spacing: 0) {
-            ForEach(Self.slides.indices, id: \.self) { i in
-                let on = i == clock.slide
-                Button { pick(i) } label: {
-                    Capsule()
-                        .fill(.ink3)
-                        .frame(width: on ? 28 : 6, height: 6)
-                        .overlay(alignment: .leading) {
-                            if on {
-                                GeometryReader { geo in
-                                    Capsule()
-                                        .fill(.ink)
-                                        .frame(width: geo.size.width * (reduceMotion ? 1 : min(1, Double(clock.t) / Double(Self.slides[i].finished))))
-                                        .animation(.linear(duration: 0.05), value: clock.t)
-                                }
-                            }
-                        }
-                        .clipShape(Capsule())
-                        .frame(height: 24)
-                        .padding(.horizontal, 9)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Show slide \(i + 1) of \(Self.slides.count): \(Self.slides[i].name)")
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .animation(.easeOut(duration: 0.25), value: clock.slide)
-    }
 }
 
-/// The showcase's slides, the web's `SLIDES` without the Roadmap: the scene, its name for the dots, its caption (for VoiceOver), and
+/// The illustration's stories, the web's `SLIDES` without the Roadmap: what each shows, in words (for VoiceOver), and
 /// how long it plays (ms).
 enum ShowcaseSlide: Int, CaseIterable {
     case speak, sizes, week
 
     /// The clock ticks in steps this long (ms).
     static let step = 50
-    /// A button in a scene stays pressed this long (ms).
-    static let press = 250
 
-    var name: String { ["Speak", "Task sizes", "Analytics"][rawValue] }
     var title: String { ["Say your day out loud", "A size on every task", "See how the week went"][rawValue] }
     var text: String {
         [
@@ -129,46 +99,39 @@ enum ShowcaseSlide: Int, CaseIterable {
     }
 
     var end: Int { [SpeakTimes.end, SizesTimes.end, WeekTimes.end][rawValue] }
-    /// The scene's last moment: how it stands finished.
+    /// The story's last moment: how it stands finished.
     var finished: Int { end - Self.step }
-    /// The moment it stands at with Reduce Motion: its last, or for Speak the sheet with the tasks found (its last
-    /// moment is an almost empty screen).
-    var still: Int { self == .speak ? SpeakTimes.add - Self.step : finished }
 }
 
-/// A slide: its scene, as large as the room allows (the scenes are laid out at the web's size and scaled to fit, never
-/// past it on a phone). It comes in as the app's summary does, rising a little into focus; it leaves upward. Its
-/// caption is VoiceOver's alone.
+/// A story, as large as the room allows: laid out in a room `SceneRoom.width` wide at most and as tall as the room it
+/// has, then scaled to fit (never past `phone` on a phone; on iPad up to 1.4 times). It comes in rising a little into focus,
+/// as the app's summary does; it leaves upward.
 private struct SlideView: View {
     let slide: ShowcaseSlide
     let t: Int
     let grow: Bool
 
-    /// A scene's screen: 440 wide at most, as tall as the app's screen piece it shows.
-    static let box = CGSize(width: 440, height: SceneScreen.height)
+    /// The picture's scale on a phone, at most.
+    static let phone: CGFloat = 0.9
 
     var body: some View {
-        VStack(spacing: 0) {
-            GeometryReader { geo in
-                let room = geo.size
-                // iPad: up to 1.4 times, the screen as tall as the panel allows, so the scene fills it as the app fills
-                // the screen. A phone: as wide as the room (never past 1), the screen shorter where the room is (down to
-                // `SceneScreen.shortest`), so a small iPhone keeps the scene large rather than shrinking it whole.
-                let k = grow
-                    ? min(1.4, room.height / Self.box.height, room.width / 320)
-                    : min(1, room.width / 360, room.height / SceneScreen.shortest)
-                let width = min(grow ? Self.box.width : 400, room.width / max(k, 0.01))
-                // the screen as tall as the room (up to `tallest`), so the scene fills it as the app fills the phone
-                let height = min(SceneScreen.tallest, room.height / max(k, 0.01))
-                scene(width: width, height: height)
-                    .frame(width: width, height: height)
-                    .scaleEffect(k)
-                    .frame(width: geo.size.width, height: geo.size.height)
-            }
-            .slideIn(delay: 0.1)
+        GeometryReader { geo in
+            let room = geo.size
+            // A phone: a little smaller than the app itself (0.9), so it reads as a picture of it, not as the screen
+            // to use; narrower than the buttons under it on every iPhone. Shorter where the room is (down to
+            // `SceneRoom.shortest`), so a small iPhone keeps the story as large rather than shrinking it whole.
+            // iPad: up to 1.4 times.
+            let k = grow
+                ? min(1.4, room.height / SceneRoom.height, room.width / 320)
+                : min(Self.phone, room.width / 360, room.height / SceneRoom.shortest)
+            let width = min(grow ? SceneRoom.wide : SceneRoom.width, room.width / max(k, 0.01))
+            let height = min(SceneRoom.tallest, room.height / max(k, 0.01))
+            scene(width: width, height: height)
+                .frame(width: width, height: height)
+                .scaleEffect(k)
+                .frame(width: room.width, height: room.height)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(slide.title). \(slide.text)")
+        .slideIn(delay: 0.1)
     }
 
     @ViewBuilder
@@ -190,15 +153,12 @@ private struct SlideIn: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(shown ? 1 : 0)
+            .opacity(shown || reduceMotion ? 1 : 0)
             .offset(y: shown || reduceMotion ? 0 : 10)
             .blur(radius: shown || reduceMotion ? 0 : 8)
             .onAppear {
-                if reduceMotion {
-                    shown = true
-                } else {
-                    withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.62).delay(delay)) { shown = true }
-                }
+                guard !reduceMotion else { return }
+                withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.62).delay(delay)) { shown = true }
             }
     }
 }
@@ -219,7 +179,7 @@ private extension View {
 }
 
 private extension AnyTransition {
-    /// A slide's parts come in by themselves (`slideIn`); the slide leaves upward, out of focus.
+    /// A story comes in by itself (`slideIn`); it leaves upward, out of focus.
     static var slideLeave: AnyTransition {
         .asymmetric(insertion: .identity, removal: .modifier(active: Leave(gone: true), identity: Leave(gone: false)))
     }

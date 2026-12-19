@@ -1,11 +1,12 @@
 import AuthenticationServices
 import SwiftUI
 
-/// The signed-out screen: one plain screen in the page's color, with nothing to scroll: the name, then the app itself
-/// (its screens playing out what it does, SignInShowcase.swift), then Continue with Apple and with Google and the legal
-/// line, within the thumb's reach. No headline, no panel behind the scenes: the app shows what it is. On iPad the same,
-/// the scenes larger, the buttons a column's width. It takes over from the launch screen: while `splash` is on, the
-/// launch screen's sign covers it (RootView); as the sign fades, the screen rises in and the scenes start.
+/// The signed-out screen: one plain screen in the page's color, with nothing to scroll: the name, then an illustration
+/// of what the app does, drawn with its own cards (SignInShowcase.swift; a picture with nothing in it to tap), then
+/// Continue with Apple and with Google and the legal line, within the thumb's reach. No headline, no panel behind the
+/// picture. On iPad the same, the picture larger, the buttons a column's width. It takes over from the launch screen:
+/// while `splash` is on, the launch screen's sign covers it (RootView); as the sign fades, the screen rises in and the
+/// picture starts.
 struct SignInView: View {
     var splash = false
     @Environment(AppModel.self) private var model
