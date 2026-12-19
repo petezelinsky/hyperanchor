@@ -151,9 +151,9 @@ final class SummaryDock {
 
 // MARK: - The button in the bar
 
-/// The button in the bar that opens the summary (`SummaryToggle`): a small circle framed like the arrows, in their
+/// The button in the bar that opens the summary (`SummaryToggle`): a small square framed like the arrows, in their
 /// colors, with Claude's spark — an outline until the period on screen has a summary, filled once it does. Under the
-/// iPad's pointer the spark turns a quarter; while Claude writes it breathes and a short arc of ink runs round the ring
+/// iPad's pointer the spark turns a quarter; while Claude writes it breathes and a short arc of ink runs round the frame
 /// (still, with Reduce Motion). On iPad, ] opens it too.
 struct SummaryToggle: View {
     @Environment(Preferences.self) private var prefs
@@ -165,9 +165,8 @@ struct SummaryToggle: View {
 
     var body: some View {
         let mark = dock.mark
-        // 36 points under a finger (iPhone), the web's 32 under a pointer, as the way back beside the title.
-        let side: CGFloat = narrow ? 36 : 32
-        let shape = Circle()
+        // A round glass button, as the bar's others (44 points).
+        let side: CGFloat = 44
         Button {
             if sizeClass == .regular {
                 withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.summaryOpen = true }
@@ -175,19 +174,18 @@ struct SummaryToggle: View {
                 dock.sheet = true
             }
         } label: {
-            SparkMark(filled: mark == .written, breathing: mark == .writing && !reduceMotion, turned: hovering && !reduceMotion)
-                .frame(width: 15, height: 15)
-                .foregroundStyle(hovering ? Color.ink : .ink2)
+            SparkMark(filled: mark == .written, breathing: mark == .writing && !reduceMotion, turned: hovering && !reduceMotion,
+                      line: Icon.barLine)
+                .frame(width: 16, height: 16)
+                .foregroundStyle(.ink)
                 .frame(width: side, height: side)
-                .background(hovering ? Color.surface3 : .surface, in: shape)
-                .overlay(shape.strokeBorder(.line2, lineWidth: 1))
+                .glassSurface(Circle())
                 .overlay {
-                    if mark == .writing && !reduceMotion { RunningArc() }
+                    if mark == .writing && !reduceMotion { RunningArc(radius: side / 2) }
                 }
-                .animation(.easeOut(duration: Tokens.Motion.fast), value: hovering)
-                .tapArea()
+                .tapArea(2)
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(GlassPressStyle())
         .onHover { hovering = $0 }
         .keyboardShortcut("]", modifiers: [])
         .help("Show AI summary")
@@ -204,6 +202,9 @@ struct SparkMark: View {
     var filled = false
     var breathing = false
     var turned = false
+    /// Its line: by default about a ninth of its size, as a medium-to-semibold symbol's (1.76 at 16); in a
+    /// glass button the bars' line.
+    var line: CGFloat?
 
     var body: some View {
         Group {
@@ -225,19 +226,24 @@ struct SparkMark: View {
     }
 
     private var glyph: some View {
-        ZStack {
-            SparkGlyph().fill(.foreground).opacity(filled ? 1 : 0)
-            SparkGlyph().stroke(.foreground, style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
+        GeometryReader { g in
+            ZStack {
+                SparkGlyph().fill(.foreground).opacity(filled ? 1 : 0)
+                SparkGlyph().stroke(.foreground, style: StrokeStyle(lineWidth: line ?? g.size.width * 0.11, lineCap: .round,
+                                                                    lineJoin: .round))
+            }
         }
     }
 }
 
-/// While Claude writes: a short arc of ink running round the button's ring (pale at its tail, ink at its head).
+/// While Claude writes: a short arc of ink running round the button's frame (pale at its tail, ink at its head).
 private struct RunningArc: View {
+    let radius: CGFloat
+
     var body: some View {
         TimelineView(.animation) { timeline in
             let turn = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8 * 360
-            Circle()
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .strokeBorder(
                     AngularGradient(stops: [
                         .init(color: .clear, location: 0),
@@ -339,8 +345,7 @@ struct SummarySheet: View {
         .lensSurface(dock.lens)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(.canvas)
-        .presentationCornerRadius(Tokens.Radius.card + 8)
+        .sheetSurface(.sheetGray)
     }
 }
 
@@ -440,7 +445,7 @@ struct SummaryPanel: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(.canvas)
+        .background(sheet ? Color.sheetGray : .canvas)
         .animation(change, value: shown)
         .animation(change, value: problem)
         .accessibilityElement(children: .contain)
@@ -478,22 +483,27 @@ struct SummaryPanel: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 2) {
                 if (state?.total ?? 0) >= 2 {
-                    HeadButton(label: "History", symbol: "clock.arrow.circlepath") { history = true }
-                        .help("Every summary written")
+                    if sheet {
+                        GlassIconButton(symbol: Icon.history, label: "History", size: 40) { history = true }
+                    } else {
+                        HeadButton(label: "History", symbol: Icon.history) { history = true }
+                            .help("Every summary written")
+                    }
                 }
                 if sheet {
-                    HeadButton(label: "Close", symbol: "xmark", action: onClose)
+                    SheetCloseButton(action: onClose)
+                        .padding(.leading, 6)
                 } else {
-                    HeadButton(label: "Hide AI summary", symbol: "sidebar.right", action: onClose)
+                    HeadButton(label: "Hide AI summary", symbol: "sidebar.right", drawn: .sidebarTrailing, action: onClose)
                         .keyboardShortcut("]", modifiers: [])
                         .help("Hide AI summary")
                 }
             }
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 12)
-        .frame(height: sheet ? 52 : 56)
-        .padding(.top, sheet ? 8 : 0)
+        .padding(.leading, 20)
+        .padding(.trailing, sheet ? 14 : 12)
+        .frame(height: 56)
+        .padding(.top, sheet ? 10 : 0)
         .hairline(.bottom)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
@@ -797,7 +807,7 @@ struct SummaryBody: View {
             if !s.next.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.ink)
                         .frame(width: 22, alignment: .leading)
                         .accessibilityHidden(true)
@@ -860,20 +870,24 @@ private struct InFocus: ViewModifier, Animatable {
     }
 }
 
-/// The small buttons in the summary's head (History, and the way to put it away): gray, a soft gray disc under the
-/// finger or the pointer; 32 points, with taps that reach 44.
+/// The small buttons in the summary's head (History, and the way to put it away): gray, a soft gray under the finger or
+/// the pointer; 32 points, with taps that reach 44.
 private struct HeadButton: View {
     let label: String
     let symbol: String
+    /// Drawn instead of the symbol where the system's is busier (the sidebar's sign); the symbol still names it to the
+    /// Large Content Viewer.
+    var drawn: LineGlyph.Kind?
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .regular))
-                .frame(width: 32, height: 32)
-                .contentShape(Rectangle())
+            Group {
+                if let drawn { LineGlyph(drawn) } else { Image(systemName: symbol).font(.system(size: 15, weight: .medium)) }
+            }
+            .frame(width: 32, height: 32)
+            .contentShape(Rectangle())
         }
         .buttonStyle(HeadStyle(hovering: hovering))
         .onHover { hovering = $0 }
@@ -892,7 +906,7 @@ private struct HeadStyle: ButtonStyle {
         let lit = hovering || configuration.isPressed
         configuration.label
             .foregroundStyle(lit ? Color.ink : .ink3)
-            .background(lit ? Color.line : .clear, in: Capsule())
+            .background(lit ? Color.line : .clear, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
             .animation(.easeOut(duration: Tokens.Motion.fast), value: lit)
     }
 }
@@ -904,17 +918,22 @@ private struct SummaryButtonStyle: ButtonStyle {
     let quiet: Bool
     let off: Bool
 
+    /// The app's capsules (`PrimaryButtonStyle`, `SecondaryButtonStyle`) drawn by hand, so the lens can follow the press:
+    /// the ink one across the panel, or the small glass one.
     func makeBody(configuration: Configuration) -> some View {
-        let shape = Capsule()
         configuration.label
-            .type(quiet ? Tokens.Typography.footnote : Tokens.Typography.body, weight: .medium)
+            .font(quiet ? .token(Tokens.Typography.footnote, weight: .semibold) : .body.weight(.semibold))
             .foregroundStyle(quiet ? Color.ink : .onPrimary)
-            .padding(.leading, quiet ? 12 : 18)
-            .padding(.trailing, quiet ? 14 : 18)
+            .padding(.horizontal, quiet ? 14 : 20)
             .frame(maxWidth: quiet ? nil : .infinity)
-            .frame(height: quiet ? 32 : 40)
-            .background(quiet ? (configuration.isPressed ? Color.surface3 : .surface) : Color.primaryFill, in: shape)
-            .overlay { if quiet { shape.strokeBorder(.line2, lineWidth: 1) } }
+            .frame(height: quiet ? 34 : 50)
+            .background {
+                if quiet {
+                    Color.clear.glassSurface(Capsule())
+                } else {
+                    Capsule().fill(Color.primaryFill)
+                }
+            }
             .opacity(off ? 0.4 : configuration.isPressed && !quiet ? 0.86 : 1)
             .scaleEffect(configuration.isPressed && !off ? 0.98 : 1)
             .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)

@@ -460,7 +460,8 @@
   flex-direction: column;
   max-height: min(88dvh, 760px);
   overflow: hidden;
-  background: var(--canvas);
+  /* The sidebar's gray in light; in dark a step above the dimmed page, as every sheet. */
+  background: var(--sheet-gray);
 }
 .an-sheet .an-sum-body {
   padding-bottom: 20px;

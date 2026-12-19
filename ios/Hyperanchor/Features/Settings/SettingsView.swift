@@ -22,7 +22,7 @@ struct SettingsView: View {
         }
         .environment(connections)
         .environment(\.settingsMargin, sizeClass == .regular ? 24 : 16)
-        .presentationBackground(.elevated)
+        .sheetSurface(.elevated)
         .tint(.ink)
     }
 
@@ -31,6 +31,7 @@ struct SettingsView: View {
         switch page {
         case .settings: GeneralSettings(user: user)
         case .account: AccountSettings(user: user)
+        case .usage: UsagePage()
         case .shortcuts: ShortcutsView()
         case .claude: ClaudeSettings()
         }
@@ -65,7 +66,7 @@ private struct GeneralSettings: View {
                     // Until one is picked, the device's setting is the one shown.
                     SegmentedSwitch(label: "Appearance", options: [(Preferences.Appearance.light, "Light"), (.dark, "Dark")],
                                     selection: Binding(get: { prefs.appearance ?? (scheme == .dark ? .dark : .light) }, set: { prefs.appearance = $0 }),
-                                    width: 168, quiet: true)
+                                    width: 168)
                         .accessibilityIdentifier("settings.appearance")
                 }
                 // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
@@ -81,13 +82,21 @@ private struct GeneralSettings: View {
                     }
                 }
                 SettingsRow(title: "Week starts on") {
-                    SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 168, quiet: true)
+                    SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 168)
                         .accessibilityIdentifier("settings.weekStart")
                 }
                 SettingsSwitchRow(title: "Sounds", isOn: sounds, id: "settings.sounds")
                 SettingsSwitchRow(title: "App icon badge", isOn: badge, id: "settings.badge", last: true)
 
                 SettingsBand(title: "Claude")
+                // What the AI has used today, where the server offers it (moved here from the side panel).
+                if ai {
+                    NavigationLink(value: Router.SettingsPage.usage) {
+                        SettingsGoRow(title: "Usage", trail: offer.usage.map { "\(UsageSummary.count($0.today.left)) left today" })
+                    }
+                    .buttonStyle(SettingsGoStyle())
+                    .accessibilityIdentifier("settings.usage")
+                }
                 NavigationLink(value: Router.SettingsPage.claude) {
                     SettingsGoRow(title: "Hyperanchor in Claude", trail: connections.connected ? "Connected" : nil)
                 }
@@ -99,8 +108,11 @@ private struct GeneralSettings: View {
                     SettingsSwitchRow(title: "AI features", isOn: aiFeatures, id: "settings.ai", last: !consent.granted)
                 }
                 if ai, consent.granted {
-                    SettingsSwitchRow(title: "Guess task sizes", isOn: $prefs.sizeGuesses, id: "settings.sizeGuesses")
-                    SettingsSwitchRow(title: "Mark obstacles on the Roadmap", isOn: $prefs.obstacles, id: "settings.obstacles", last: true)
+                    SettingsSwitchRow(title: "Guess task sizes", isOn: $prefs.sizeGuesses, id: "settings.sizeGuesses",
+                                      last: !Features.roadmap)
+                    if Features.roadmap {
+                        SettingsSwitchRow(title: "Mark obstacles on the Roadmap", isOn: $prefs.obstacles, id: "settings.obstacles", last: true)
+                    }
                 }
 
                 SettingsBand(title: "Account")
@@ -131,6 +143,7 @@ private struct GeneralSettings: View {
         .settingsChrome("Settings")
         .aiQuestion(isPresented: $askingAI)
         .task { await connections.load(model.session.backend) }
+        .task { await offer.refresh(model.session.backend) }
         .sheet(item: $legal) { SafariView(url: $0).ignoresSafeArea() }
     }
 
@@ -273,13 +286,10 @@ private struct SettingsChrome: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
+                    CloseToolbarButton {
                         router.showSettings = false
-                    } label: {
-                        Image(systemName: Icon.close)
                     }
                     .keyboardShortcut(.cancelAction)
-                    .accessibilityLabel("Close")
                     .accessibilityIdentifier("settings.close")
                 }
             }

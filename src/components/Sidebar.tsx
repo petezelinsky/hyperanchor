@@ -3,13 +3,13 @@
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { signOutAction } from "@/app/actions";
 import { addDays, formatLong, monthGrid, MONTHS, weekdayNames, ymd } from "@/lib/dates";
-import type { AppUser, Task, Usage } from "@/lib/types";
+import type { AppUser, Task } from "@/lib/types";
 import { m, num, tr, trn } from "@/lib/i18n";
 import { Avatar } from "./Avatar";
 import { Wordmark } from "./Brand";
 import { useDrag } from "./drag";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, EllipsisVerticalIcon, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SidebarIcon } from "./icons";
+import { ChevronLeft, ChevronRight, EllipsisVerticalIcon, ICON_STROKE, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SidebarIcon } from "./icons";
 import { SyncStatus, type Sync } from "./SyncStatus";
 import { ReturnButton, Stepper } from "./Toolbar";
 import { Burst, IconButton, ProgressRing, useDismiss, useFloating, useLeaveGently } from "./ui";
@@ -164,8 +164,8 @@ export function Sidebar({
           aria-expanded={accountOpen}
           aria-label={tr("{name}: account", { name: user.name })}
           onClick={(e) => onAccount(e.currentTarget)}
-          className={`group flex h-12 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left transition-[background-color,box-shadow] duration-(--duration-fast) ${
-            accountOpen ? "bg-surface shadow-lift" : "hover:bg-line"
+          className={`group flex h-12 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left transition-colors duration-(--duration-fast) ${
+            accountOpen ? "bg-line" : "hover:bg-line"
           }`}
         >
           <Avatar name={user.name} image={user.image} size={32} />
@@ -221,8 +221,9 @@ function SideRow({
       type="button"
       onClick={onClick}
       aria-current={on ? "page" : undefined}
-      className={`flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-footnote text-ink transition-[background-color,box-shadow] duration-(--duration-fast) ${
-        on ? "bg-surface font-semibold shadow-lift" : "font-medium hover:bg-line"
+      // The page you're on: a flat gray tile, no shadow (as on the iPad and in the iPhone's side panel).
+      className={`flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-footnote text-ink transition-colors duration-(--duration-fast) ${
+        on ? "bg-line font-semibold" : "font-medium hover:bg-line"
       }`}
     >
       <span className={`flex size-[18px] flex-none items-center justify-center ${on ? "text-ink" : "text-ink-2"}`}>{icon}</span>
@@ -322,7 +323,7 @@ export function MiniMonth({
               )}
               <span
                 data-day-dot={key}
-                className={`tabular relative flex items-center justify-center rounded-sm transition-colors duration-(--duration-fast) ${large ? "size-10 text-callout" : "size-8 text-footnote"} ${
+                className={`tabular relative flex items-center justify-center rounded-full transition-colors duration-(--duration-fast) ${large ? "size-10 text-callout" : "size-8 text-footnote"} ${
                   today
                     ? "bg-primary font-semibold text-on-primary"
                     : sel
@@ -459,6 +460,9 @@ export function AppBar({
   ) : (
     <div className="flex h-8 min-w-0 items-center px-2">{words}</div>
   );
+  // Phones, on a page with neither a switch nor arrows (Goals): one row, as in the iPhone app — the menu, the page's
+  // name in the middle, its actions at the right.
+  const oneRow = !center && !nav;
   const left = (
     <div className={`flex min-w-0 items-center gap-1 ${nav ? "" : "-ml-2"}`}>
       {nav && <Stepper prevLabel={nav.prev} nextLabel={nav.next} onPrev={nav.onPrev} onNext={nav.onNext} prevDisabled={nav.prevDisabled} nextDisabled={nav.nextDisabled} />}
@@ -492,35 +496,45 @@ export function AppBar({
         </div>
       </header>
 
-      {/* Phones: the app's name, the switch and the account stay on top; the arrows, the date and the actions follow. */}
-      {/* When the three don't fit (a small phone, four periods, longer words), the name gives way, whole. */}
+      {/* Phones: the menu (top left) and the switch (right), as in the iPhone app, stay on top; the arrows, the date and the */}
+      {/* actions follow. The menu holds who is signed in, the pages, Settings and Sign out. */}
       <header
-        className={`sticky top-0 z-30 flex h-[52px] flex-none items-center gap-3 bg-surface px-4 transition-shadow duration-(--duration-fast) max-[340px]:gap-2 md:hidden ${
+        className={`@container/appbar sticky top-0 z-30 flex h-[52px] flex-none items-center gap-3 bg-surface px-3 transition-shadow duration-(--duration-fast) max-[340px]:gap-2 md:hidden ${
           scrolled ? "shadow-[0_1px_0_var(--line)]" : ""
         }`}
       >
-        <div className="flex h-full min-w-0 shrink-[1000] flex-wrap overflow-hidden">
-          <span aria-hidden="true" className="h-full w-px flex-none" />
-          <span className="flex h-full flex-none items-center">
-            <Wordmark size={17} />
-          </span>
-        </div>
-        {/* The switch takes the room there is, up to its full size; pressed for room, it tightens before the name goes. */}
-        <div className="flex min-w-0 flex-auto justify-end">{center}</div>
-        <button
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={accountOpen}
-          aria-label={tr("{name}: account", { name: user.name })}
-          onClick={(e) => onAccount(e.currentTarget)}
-          className={`relative flex-none rounded-full transition-shadow duration-(--duration-fast) before:absolute before:-inset-[6px] ${
-            accountOpen ? "shadow-[0_0_0_2px_var(--surface),0_0_0_3.5px_var(--ink)]" : ""
-          }`}
-        >
-          <Avatar name={user.name} image={user.image} size={30} />
-        </button>
+        <span className={oneRow ? "flex flex-1 basis-0" : "contents"}>
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={accountOpen}
+            aria-label={tr("Menu")}
+            onClick={(e) => onAccount(e.currentTarget)}
+            className={`relative flex size-9 flex-none items-center justify-center rounded-full border border-line-2 bg-surface text-ink transition-colors duration-(--duration-fast) before:absolute before:-inset-1 ${
+              accountOpen ? "bg-surface-3" : "active:bg-surface-3"
+            }`}
+          >
+            {/* Two equal lines, as in the iPhone app's menu button, in the icons' own line (the arrows beside it). */}
+            <svg aria-hidden="true" width="16" height="8" viewBox="0 0 16 8" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round">
+              <path d="M1 1.25h14M1 6.75h14" />
+            </svg>
+          </button>
+        </span>
+        {oneRow ? (
+          <>
+            <div className="flex min-w-0 flex-none justify-center">{title}</div>
+            <div className="flex flex-1 basis-0 items-center justify-end gap-2.5">
+              <SyncStatus sync={sync} className="empty:hidden" />
+              {actions}
+            </div>
+          </>
+        ) : (
+          // The switch stands at the right edge, as in the iPhone app; pressed for room, it tightens.
+          <div className="flex min-w-0 flex-auto justify-end">{center}</div>
+        )}
       </header>
-      <div className="@container/appbar flex-none border-b border-line md:hidden">
+      {/* No line under the second row, as in the iPhone app: the page begins right below. */}
+      <div className={`@container/appbar flex-none md:hidden ${oneRow ? "hidden" : ""}`}>
         <div className="flex h-12 items-center justify-between gap-3 px-4">
           <div className="min-w-0">{left}</div>
           <div className="flex flex-none items-center gap-2.5">
@@ -551,10 +565,10 @@ export function DayCount({ done, total }: { done: number; total: number }) {
 }
 
 /**
- * The account's menu, lying over the page: Usage (how much of the day's AI allowance is left), Settings (the keyboard
- * shortcuts are in there) and Sign out, last and set apart. On computers it opens from the three dots by the name and
+ * The account's menu, lying over the page: Settings (the keyboard shortcuts and Usage are in there) and Sign out,
+ * last and set apart. On computers it opens from the three dots by the name and
  * sits above them, so the dots stay in view (a second click closes it) and nothing lands under the pointer. Phones open
- * it from the avatar, and as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in,
+ * it from the menu at the top left, and as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in,
  * the pages (with the agent's mark, as in the sidebar) and Search. Who is signed in sits above the menu itself (and
  * describes it), so the menu holds only its items. The arrow keys move through it; Escape closes it and hands focus back.
  */
@@ -564,11 +578,9 @@ export function AccountPanel({
   phone,
   view,
   agent,
-  usage,
   onPage,
   onSearch,
   onSettings,
-  onUsage,
   onClose,
 }: {
   user: AppUser;
@@ -577,13 +589,9 @@ export function AccountPanel({
   view: View;
   /** The agent's mark on its line; undefined where there is no agent. */
   agent?: AgentMark;
-  /** undefined: not offered here (no AI on this server); null: still loading. */
-  usage: Usage | null | undefined;
   onPage: (p: Page) => void;
   onSearch: () => void;
   onSettings: () => void;
-  /** Opens the Usage window. */
-  onUsage: () => void;
   onClose: () => void;
 }) {
   const [, startSignOut] = useTransition();
@@ -593,7 +601,7 @@ export function AccountPanel({
     const dots = phone ? undefined : anchor.querySelector("[data-dots]")?.getBoundingClientRect();
     return dots ? new DOMRect(dots.left - 8, row.top, row.right - dots.left + 8, row.height) : row;
   });
-  const { ref, style, ready } = useFloating(rect, phone ? "end" : "start");
+  const { ref, style, ready } = useFloating(rect, "start");
   useDismiss(ref, onClose, true, anchor);
   useLeaveGently(ref);
   const menu = useRef<HTMLDivElement>(null);
@@ -601,8 +609,8 @@ export function AccountPanel({
   const who = useId();
 
   // Opened from the keyboard, the first item takes focus, so the arrow keys and Enter work right away; opened with
-  // the pointer, the menu itself does, with nothing lit. Closing hands focus back to the dots (or the avatar) unless
-  // what the menu opened (Settings, Usage) has taken it.
+  // the pointer, the menu itself does, with nothing lit. Closing hands focus back to the dots (or the menu button) unless
+  // what the menu opened (Settings) has taken it.
   useEffect(() => {
     if (!ready) return;
     if (anchor.matches(":focus-visible:not(:hover)")) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
@@ -675,12 +683,6 @@ export function AccountPanel({
             </Item>
             <Rule />
           </>
-        )}
-        {usage !== undefined && (
-          // What the AI has used, in a window of its own; the item itself says how much of today is left.
-          <Item phone={phone} note={usage ? tr("{n} left today", { n: num(usage.today.left) }) : undefined} onClick={go(onUsage)}>
-            {tr("Usage")}
-          </Item>
         )}
         <Item phone={phone} onClick={go(onSettings)}>
           {tr("Settings")}

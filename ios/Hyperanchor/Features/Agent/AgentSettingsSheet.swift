@@ -28,10 +28,8 @@ struct AgentSettingsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
+                    CloseToolbarButton {
                         router.showAgentSettings = false
-                    } label: {
-                        Image(systemName: Icon.close)
                     }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("Close")
@@ -182,7 +180,7 @@ struct AgentBarActions: View {
                         Label("Settings", systemImage: "slider.horizontal.3")
                     } else {
                         Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 14, weight: .regular))
+                            .font(.system(size: 14, weight: .semibold))
                             .frame(width: 32, height: 32)
                     }
                 }

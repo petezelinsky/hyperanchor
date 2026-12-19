@@ -6,9 +6,8 @@ import { allowanceResets, DAILY_TOKENS } from "@/lib/allowance";
 import { formatShort, formatTime, parseYmd } from "@/lib/dates";
 import type { Usage } from "@/lib/types";
 import { num, tr, trn } from "@/lib/i18n";
-import { Group, Row, SheetHead } from "./sheet";
+import { Group, Row } from "./sheet";
 import { SoonTag } from "./Soon";
-import { Modal } from "./ui";
 import { chartScale, PLOT, usageFigures, type UsageDay } from "./usage";
 
 const DAYS = 14;
@@ -20,11 +19,11 @@ const dayLabel = (key: string) => formatShort(parseYmd(key));
 const resetsAt = () => formatTime(allowanceResets());
 
 /**
- * Usage: a window of its own (from the account's menu), on what the AI has used. Today against the day's allowance,
+ * Usage: a page of Settings (since 2026-12-17; it was in the account's menu), on what the AI has used. Today against the day's allowance,
  * the last two weeks day by day with a few figures drawn from them, what things cost, and the plan without a limit
- * that is on its way. Phones get the whole screen.
+ * that is on its way. Settings' page gives it its margins and scrolls it.
  */
-export function UsageSheet({ onClose }: { onClose: () => void }) {
+export function UsagePage() {
   const [usage, setUsage] = useState<Usage | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -41,9 +40,7 @@ export function UsageSheet({ onClose }: { onClose: () => void }) {
   const t = usage?.today;
   const limit = t?.limit ?? DAILY_TOKENS;
   return (
-    <Modal label={tr("Usage")} onClose={onClose} fill className="flex flex-col overflow-hidden md:max-w-[560px]">
-      <SheetHead title={tr("Usage")} onClose={onClose} />
-      <div className="min-h-0 flex-initial overflow-y-auto overscroll-contain px-4 pb-6 md:px-6" aria-busy={!usage && !failed}>
+    <div aria-busy={!usage && !failed}>
         {failed ? (
           <p className="py-10 text-center text-footnote text-ink-2">{tr("Usage didn’t load. Check your connection and try again.")}</p>
         ) : (
@@ -78,8 +75,7 @@ export function UsageSheet({ onClose }: { onClose: () => void }) {
             </section>
           </>
         )}
-      </div>
-    </Modal>
+    </div>
   );
 }
 

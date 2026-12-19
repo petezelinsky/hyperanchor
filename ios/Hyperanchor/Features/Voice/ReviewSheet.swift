@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The sheet with the tasks (VoiceScreen.tsx, on a phone): it comes up from under the screen and lifts the stage with it,
-/// the sphere staying in sight above, smaller; it never takes more than half the screen (a long list scrolls inside),
+/// the sky staying in sight above, smaller; it never takes more than half the screen (a long list scrolls inside),
 /// unless half is too little for two tasks (an iPhone on its side): then up to 280 points. Lines fill in
 /// while it sorts, then the tasks come in one by one, each editable in place (its title, and its note when it has one),
 /// movable to another day (any day) or left out; no checkboxes. Its handle and its header pull it back down, and the
@@ -125,12 +125,13 @@ struct ReviewSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            VoiceIconButton(symbol: Icon.close, label: "Close", ringed: true) { model.discard() }
+            // The same round glass cross as every other sheet's.
+            SheetCloseButton { model.discard() }
                 .keyboardShortcut(model.confirming ? nil : .cancelAction)
                 .accessibilityIdentifier("speak.close")
         }
         .padding(.leading, 20)
-        .padding(.trailing, 6)
+        .padding(.trailing, 12)
         .frame(minHeight: 56)
         .contentShape(Rectangle())
         .gesture(pulling)
@@ -376,7 +377,7 @@ struct DraftRow: View {
             HStack(spacing: 4) {
                 Text(label)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.ink3)
             }
             .font(.token(Tokens.Typography.footnote, weight: .medium))

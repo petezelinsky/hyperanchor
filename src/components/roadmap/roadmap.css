@@ -234,17 +234,14 @@
   align-items: center;
   gap: 8px;
   height: 40px;
-  padding: 0 18px 0 23px;
+  /* No sign before "Then": it stands under the step's title (8 + 48 + 4). */
+  padding: 0 18px 0 60px;
   border-top: 1px solid color-mix(in srgb, var(--surface) 14%, transparent);
   background: color-mix(in srgb, var(--surface) 7%, transparent);
   font-size: 12.5px;
   line-height: 17px;
   white-space: nowrap;
   color: var(--nx-2);
-}
-.rm-then svg {
-  flex: none;
-  color: var(--nx-3);
 }
 .rm-then b {
   flex: none;
@@ -937,8 +934,10 @@
   text-align: center;
 }
 
-/* ── On a phone: the same panel, in a sheet from below; the map stays over it. */
+/* ── On a phone: the same panel, in a sheet from below; the map stays over it. Raised as every sheet (the same white in
+   light, a step above the map in dark), and so is all in it that stands on the panel's own color. */
 .rm-sheet {
+  --surface: var(--elevated);
   position: absolute;
   right: 0;
   bottom: 0;

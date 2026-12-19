@@ -3,7 +3,7 @@ import WidgetKit
 
 /// Edge to edge, as on the web: on iPad the sidebar on the left (it can be hidden) and the work area beside it with one
 /// bar on top; on iPhone the bar's two rows on top — the first stays put, the second scrolls away with the page — and the
-/// page under them. Focus, Speak, Search, Settings and the month to pick a day from open over it.
+/// page under them. Focus, Speak, Settings and the month to pick a day from open over it.
 struct MainView: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -41,13 +41,15 @@ struct MainView: View {
                 // The second row lies over the top of the page, which leaves it room as a margin of what scrolls
                 // (`pageTopMargin`): were that room a safe-area inset, the rows that scroll into it would stop
                 // answering taps (iOS 26 and 27 keep what is under a top inset out of reach).
+                // Goals has no second row (its name and New goal are in the first).
+                let dateBar = !wide && router.tab != .goals
                 let slide = min(max(scrolled, 0), dateBarHeight)
                 let glass = PhoneTopBar.usesGlass(reduceTransparency: reduceTransparency)
                 PageContent(user: user)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .environment(\.pageTopInset, wide ? 0 : dateBarHeight)
+                    .environment(\.pageTopInset, dateBar ? dateBarHeight : 0)
                     .overlay(alignment: .top) {
-                        if !wide {
+                        if dateBar {
                             PhoneDateBar()
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dateBarHeight = $0 }
                                 .offset(y: -slide)
@@ -58,7 +60,7 @@ struct MainView: View {
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if !wide {
-                            PhoneTopBar(user: user, scrolled: scrolled > 4)
+                            PhoneTopBar(scrolled: scrolled > 4)
                         }
                     }
                     .modifier(ScrollTracker(offset: $scrolled, enabled: !wide))
@@ -69,22 +71,15 @@ struct MainView: View {
             .summaryDock(active: wide && router.tab == .analytics && AIOffer.shared.summary != false)
         }
         .background(.surface)
+        // iPhone: the page moves aside while the side panel is out.
+        .movesAsideForDrawer(enabled: !wide)
         // Narrower than 1024 points, the sidebar keeps its own answer (and starts hidden).
         .onGeometryChange(for: Bool.self) { $0.size.width < 1024 } action: { prefs.narrowSidebarWindow = $0 }
-        // iPhone: the side panel, over everything (pages, Search, the account).
-        .overlay {
-            if !wide { DrawerLayer(user: user) }
-        }
+        .sidePanel(user: user, enabled: !wide)
         .tint(palette.accent)
         .environment(sync)
         .sheet(isPresented: $router.showSettings) {
             SettingsView(user: user)
-        }
-        .sheet(isPresented: $router.showUsage) {
-            UsageView()
-        }
-        .sheet(isPresented: $router.showSearch) {
-            SearchView()
         }
         .sheet(isPresented: Binding(get: { !wide && router.showDayPicker }, set: { router.showDayPicker = $0 })) {
             DayPickerSheet()
@@ -109,7 +104,7 @@ struct MainView: View {
             Button("Undo") { model.keyboard.undo() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, router.askAI == nil, !router.showSettings, !router.showUsage, !router.showSearch, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak, !router.showAgentSettings else { return }
+            guard store.undoCount > 0, router.askAI == nil, !router.showSettings, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak, !router.showAgentSettings else { return }
             askUndo = true
         }
         // The keyboard shortcut list now lives in Settings.
@@ -152,13 +147,20 @@ struct MainView: View {
         // The agent lives with the app, not its page: where the server offers the AI, today's page comes at the start (and
         // on a new day), so the first open of the day can start the morning from any page and the sidebar shows its mark.
         .task(id: AgentStart(day: clock.today, offered: AIOffer.shared.voice == true)) {
-            if AIOffer.shared.voice == true { await agent.load() }
+            if Features.agent, AIOffer.shared.voice == true { await agent.load() }
         }
-        // Where the server has no AI there is no Agent page.
+        // Where the Agent is off, or the server has no AI, there is no Agent page.
         .onChange(of: AIOffer.shared.voice, initial: true) { _, voice in
-            if voice == false, router.tab == .agent { router.open(.tasks) }
+            if voice == false || !Features.agent, router.tab == .agent { router.open(.tasks) }
         }
+        .modifier(NoRoadmap())
         .onDisappear { AIOffer.shared.reset() }
+        // `-speak` (screenshots): Speak opens once the page is up.
+        .task {
+            guard model.launch.speak else { return }
+            try? await Task.sleep(for: .milliseconds(800))
+            router.showSpeak = true
+        }
         .task(id: widgetSnapshot) {
             widgetSnapshot.save()
             WidgetCenter.shared.reloadAllTimelines()
@@ -172,7 +174,7 @@ struct MainView: View {
     /// else is open over the page (it waits for that to close).
     private var firstQuestionDue: Bool {
         AIOffer.shared.voice == true && AIConsent.shared.unanswered && router.askAI == nil
-            && !router.showSettings && !router.showUsage && !router.showSearch && !router.showSpeak && !router.focus
+            && !router.showSettings && !router.showSpeak && !router.focus
             && !router.showDayPicker && !router.showAccount && !router.showDrawer && !router.showAgentSettings
     }
 
@@ -219,20 +221,18 @@ private struct ScrollTracker: ViewModifier {
     }
 }
 
-/// iPhone: the month to pick a day from, in a sheet as tall as it is.
+/// iPhone: the month to pick a day from, in a glass sheet as tall as it is.
 private struct DayPickerSheet: View {
     @State private var height: CGFloat = 360
 
     var body: some View {
         DayPicker(large: true)
-            .padding(.horizontal, 12)
-            .padding(.top, 14)
-            .padding(.bottom, 8)
+            .padding(20)
+            // Its own height, whatever the sheet offers, for the sheet to be that tall.
+            .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .frame(maxHeight: .infinity, alignment: .top)
-            .presentationDetents([.height(height)])
-            .presentationBackground(.elevated)
-            .presentationCornerRadius(Tokens.Radius.card + 8)
+            .fittedSheet(height: height)
     }
 }
 
@@ -275,6 +275,17 @@ struct PageContent: View {
         case .roadmap: RoadmapScreen(user: user)
         case .analytics: AnalyticsScreen(user: user)
         case .agent: AgentScreen(user: user)
+        }
+    }
+}
+
+/// No Roadmap in the app for now (`Features.roadmap`): `-tab roadmap` and old links land on Tasks.
+private struct NoRoadmap: ViewModifier {
+    @Environment(Router.self) private var router
+
+    func body(content: Content) -> some View {
+        content.onChange(of: router.tab, initial: true) { _, tab in
+            if tab == .roadmap, !Features.roadmap { router.open(.tasks) }
         }
     }
 }

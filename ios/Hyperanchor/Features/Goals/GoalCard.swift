@@ -187,7 +187,7 @@ struct GoalTile: View {
             HStack(spacing: 12) {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark")
-                        .font(.system(size: small * 0.8, weight: .bold))
+                        .font(.system(size: small * 0.8, weight: .medium))
                     Text("Reached")
                 }
                 .foregroundStyle(inks.ink)
@@ -305,7 +305,7 @@ struct GoalFace: View {
             HStack(spacing: 5) {
                 if model.won {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 9, weight: .medium))
                 }
                 Text(model.won ? "Reached" : "Goal")
             }
@@ -410,7 +410,7 @@ struct GoalFace: View {
                 if model.ai {
                     HStack(spacing: 3) {
                         Image(systemName: Icon.agent)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 10, weight: .medium))
                         Text("AI")
                     }
                     .foregroundStyle(inks.ink)

@@ -135,7 +135,6 @@ struct RoadmapSheet<Panel: View>: View {
             .presentationDetents([low, .large], selection: Binding(get: { detent ?? low }, set: { detent = $0 }))
             .presentationDragIndicator(.visible)
             .presentationBackgroundInteraction(.enabled(upThrough: low))
-            .presentationBackground(.surface)
-            .presentationCornerRadius(26)
+            .sheetSurface(.elevated)
     }
 }

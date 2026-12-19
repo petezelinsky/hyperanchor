@@ -1,11 +1,12 @@
 import AuthenticationServices
 import SwiftUI
 
-/// The signed-out screen: the name, the headline and one line about the app, Sign in with Apple and Google, the legal
-/// line — the web's words. One calm screen with nothing to scroll, on purpose unlike the web's landing page.
-/// It takes over from the launch screen: while `splash` is on, the launch screen's sign covers it (RootView); as the sign
-/// fades, the screen rises in. iPhone: the name on top, the headline in the middle, the buttons at the bottom. iPad: all
-/// of it together, centered.
+/// The signed-out screen: one plain screen in the page's color, with nothing to scroll: the name, then an illustration
+/// of what the app does, drawn with its own cards (SignInShowcase.swift; a picture with nothing in it to tap), then
+/// Continue with Apple and with Google and the legal line, within the thumb's reach. No headline, no panel behind the
+/// picture. On iPad the same, the picture larger, the buttons a column's width. It takes over from the launch screen:
+/// while `splash` is on, the launch screen's sign covers it (RootView); as the sign fades, the screen rises in and the
+/// picture starts.
 struct SignInView: View {
     var splash = false
     @Environment(AppModel.self) private var model
@@ -20,42 +21,10 @@ struct SignInView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let regular = widthClass == .regular && heightClass == .regular
-            ScrollView {
-                Group {
-                    if regular {
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 40)
-                            Wordmark(size: 24)
-                                .rise(hidden: splash, delay: 0.06)
-                            hero(headline: 44)
-                                .padding(.top, 36)
-                            actions.padding(.top, 44)
-                            Spacer(minLength: 40)
-                        }
-                    } else {
-                        VStack(spacing: 0) {
-                            Wordmark(size: 24)
-                                .frame(minHeight: 44)
-                                .padding(.top, 8)
-                                .rise(hidden: splash, delay: 0.06)
-                            Spacer(minLength: 40)
-                            hero(headline: 38)
-                            Spacer(minLength: 40)
-                            actions
-                        }
-                        .padding(.bottom, 12)
-                    }
-                }
-                .padding(.horizontal, 24)
-                .frame(maxWidth: regular ? 400 : 440)
-                .frame(maxWidth: .infinity, minHeight: geo.size.height)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicators(.hidden)
+            screen(geo.size, wide: widthClass == .regular && heightClass == .regular && geo.size.width >= 700)
         }
         .background(Color("LaunchBackground").ignoresSafeArea())
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .environment(\.openURL, OpenURLAction { url in
             legal = url
             return .handled
@@ -63,30 +32,31 @@ struct SignInView: View {
         .sheet(item: $legal) { SafariView(url: $0).ignoresSafeArea() }
     }
 
-    /// The headline and the lines under it.
-    private func hero(headline size: CGFloat) -> some View {
+    private func screen(_ size: CGSize, wide: Bool) -> some View {
         VStack(spacing: 0) {
-            Headline(size: size, moving: !splash)
-                .rise(hidden: splash, delay: 0.12)
-            Text("Hyperanchor is a calm, fast planner.\nSign in to get started.")
-                .font(.callout)
-                .lineSpacing(3)
-                .foregroundStyle(.ink2)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 12)
-                .rise(hidden: splash, delay: 0.18)
+            Wordmark(size: wide ? 24 : 22)
+                .frame(height: wide ? 60 : 40)
+                .rise(hidden: splash, delay: 0.06)
+            SignInShowcase(playing: !splash, grow: wide)
+                .frame(maxWidth: wide ? 680 : .infinity)
+                .padding(.horizontal, wide ? 32 : 12)
+                .padding(.top, wide ? 12 : 4)
+                .rise(hidden: splash, delay: 0.1)
+            actions(alignment: .center)
+                .padding(.horizontal, 24)
+                .frame(maxWidth: wide ? 420 : 440)
+                .padding(.top, wide ? 16 : 8)
         }
+        .padding(.bottom, wide ? 32 : 8)
+        .frame(width: size.width, height: size.height)
     }
 
     /// The two ways in, a failure if there was one, and the legal line.
-    private var actions: some View {
-        VStack(spacing: 0) {
+    private func actions(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
             VStack(spacing: 10) {
                 appleButton
-                // Google only once the build has its iOS client ID (App.xcconfig): without one the button could only
-                // fail, which App Review counts as a broken feature. Demo and UI tests sign in without it.
-                if offersGoogle { googleButton }
+                googleButton
             }
             .disabled(working != nil)
 
@@ -99,21 +69,21 @@ struct SignInView: View {
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
                     .background(.redSoft, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-                    .padding(.top, 16)
+                    .padding(.top, 14)
                     .accessibilityIdentifier("signin.error")
             }
 
             // Two set lines: the documents always together on the second, neither name ever broken.
-            VStack(spacing: 3) {
+            VStack(alignment: alignment, spacing: 3) {
                 Text("By continuing, you agree to the")
                 Text(legalLinks)
             }
             .font(.caption)
             .foregroundStyle(.ink2)
             .tint(.ink2)
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(alignment == .leading ? .leading : .center)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 20)
+            .padding(.top, 16)
         }
         .rise(hidden: splash, delay: 0.26)
     }
@@ -153,8 +123,6 @@ struct SignInView: View {
             .accessibilityIdentifier("signin.apple")
         }
     }
-
-    private var offersGoogle: Bool { model.launch.demo || !AppConfig.googleClientID.isEmpty }
 
     private var googleButton: some View {
         Button { Task { await signInWithGoogle() } } label: {
@@ -239,47 +207,6 @@ struct ProviderButtonStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.8 : 1)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
-    }
-}
-
-/// "Own your day." — the last word goes once around day / week / month, each sliding up into place, and comes
-/// to rest on "day.". Starts when `moving` turns on; with Reduce Motion it stays on "day.".
-private struct Headline: View {
-    let size: CGFloat
-    let moving: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var index = 0
-    private static let words = ["day.", "week.", "month."]
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text("Own your ")
-            ZStack(alignment: .leading) {
-                Text(Self.words[index])
-                    .id(index)
-                    .transition(.push(from: .bottom))
-            }
-        }
-        .font(.system(size: size, weight: .semibold))
-        .tracking(-0.032 * size)
-        .foregroundStyle(.ink)
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .clipped()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Own your day, week and month.")
-        .accessibilityAddTraits(.isHeader)
-        .task(id: moving && !reduceMotion) {
-            guard moving, !reduceMotion else {
-                if reduceMotion { index = 0 }
-                return
-            }
-            for _ in Self.words.indices {
-                try? await Task.sleep(for: .seconds(2.2))
-                guard !Task.isCancelled else { return }
-                withAnimation(.timingCurve(0.7, 0, 0.2, 1, duration: 0.45)) { index = (index + 1) % Self.words.count }
-            }
-        }
     }
 }
 

@@ -2,9 +2,10 @@
 
 Всё, что нужно для первой версии: тексты карточки (их вставляют в App Store Connect как есть), ответы на анкеты,
 скриншоты и порядок шагов. Скриншоты в `Screenshots/` — приложение на образцовых данных (`-uitest`) на симуляторах
-нужных размеров (iPhone 17 Pro Max 6.9″ — 1320×2868, iPad Pro 13″ — 2064×2752, время 9:41): Today, Goals, Roadmap,
-Agent, Week, Analytics и Today в тёмной теме. Переснять: запустить приложение с `-uitest -aiConsent yes -appearance
-light -tab <страница>` и `xcrun simctl io <udid> screenshot`, строка состояния — `xcrun simctl status_bar … override
+нужных размеров (iPhone 17 Pro Max 6.9″ — 1320×2868, iPad Pro 13″ — 2064×2752, время 9:41): Today, Goals, Speak,
+Week, Analytics и Today в тёмной теме. Roadmap и Agent в приложении пока выключены (`Features` в `App/Router.swift`) —
+ни в текстах, ни на снимках их нет. Переснять: запустить приложение с `-uitest -aiConsent yes -appearance
+light -tab <страница>` (Speak — ещё `-speak`, снимок через 14 секунд, когда задачи найдены) и `xcrun simctl io <udid> screenshot`, строка состояния — `xcrun simctl status_bar … override
 --time 9:41`.
 
 ## Карточка (App Store Connect → App Information / Version)
@@ -22,13 +23,13 @@ light -tab <страница>` и `xcrun simctl io <udid> screenshot`, стро�
 | Marketing URL | https://hyperanchor.app |
 | Privacy Policy URL | https://hyperanchor.app/privacy |
 | Copyright | 2026 Hyperanchor |
-| Age rating | 4+ (во всех вопросах анкеты — None / No) |
+| Age rating | 4+ (во всех вопросах анкеты — None / No: нет чата с людьми, нет открытого веба, нет рекламы, нет контента от других людей; AI только раскладывает слова самого человека) |
 
 **Promotional text (≤170):**
-Plan the day, set goals and see the road to them, and let an AI agent start your morning. Free, no ads, the same tasks on iPhone, iPad and the web.
+Plan the day, set goals and take the steps toward them, and just say your tasks out loud. Free, no ads, the same tasks on iPhone, iPad and the web.
 
 **Keywords (≤100):**
-planner,to do,todo,tasks,daily,weekly,goals,focus,productivity,habit,calendar,roadmap,agent
+planner,to do,todo,tasks,daily,weekly,goals,focus,productivity,habit,calendar,schedule,voice
 
 **Description:**
 
@@ -43,12 +44,6 @@ Say what you need to do, and when, in your own words and in your own language. I
 GOALS
 Write down what you want to reach and by when. Each goal shows the days left and what you did for it week by week; reached goals go on a shelf of their own. Tasks can be steps towards a goal, and Plan with AI suggests the next ones.
 
-ROADMAP
-All your goals on one line through the months ahead: where you are today, what comes next, and the obstacles to watch for on the way.
-
-AGENT
-Every morning the agent goes through your day and starts what it can: drafts the letter, splits a big task into parts, lists what to ask on a call. When it needs to know more, it asks one question. It never sends, buys or books anything.
-
 FOCUS
 One task at a time. Done lifts it away and the next one rises; Not now sends it to the back. Jot down a stray thought without leaving.
 
@@ -62,7 +57,7 @@ EVERYWHERE YOU ARE
 The same tasks on iPhone, iPad and hyperanchor.app. Changes you make offline are kept and sent when you're back online. A Today widget shows what's left at a glance. Connect Hyperanchor to Claude to ask about your tasks and goals there.
 
 YOUR CHOICE ON AI
-The AI features (Speak, size guesses, Plan with AI, the summary, obstacles and the agent) ask before anything is sent, and the app works fully without them.
+The AI features (Speak, size guesses, Plan with AI and the summary) ask before anything is sent, and the app works fully without them.
 
 MADE TO FEEL RIGHT
 Light and dark, Dynamic Type and VoiceOver, keyboard shortcuts on iPad, and a count of today's open tasks on the app icon if you want it.
@@ -83,15 +78,14 @@ Do you or your third-party partners collect data from this app? — **Yes**. Н�
 
 Всё остальное — Not collected. Это совпадает с `PrivacyInfo.xcprivacy` в приложении и с Privacy Policy на сайте.
 
-**Согласие на AI** (Guideline 5.1.2(i), для ответов выше и для ревьюера). Шесть функций отправляют слова человека
+**Согласие на AI** (Guideline 5.1.2(i), для ответов выше и для ревьюера). В приложении четыре функции отправляют слова человека
 сторонним AI: Size guesses — названия задач в Claude (Anthropic); Speak — запись и несколько последних названий задач в
 OpenAI, текст в Claude; Plan with AI — название, заметка, срок и шаги цели в Claude; AI summary — числа периода и
-названия задач в Claude; Obstacles on the Roadmap — цели (название, заметка, срок, шаги, другие цели) в Claude, который
-отмечает, где на пути может стать трудно (выключается в Settings → Mark obstacles on the Roadmap); Agent — названия и
-заметки задач дня (и что человек сам написал агенту) в Claude, который начинает то, что может, и задаёт вопросы. До первой отправки приложение спрашивает (лист «Allow AI features?» после входа; то же — при
+названия задач в Claude. Ещё две — Obstacles on the Roadmap и Agent — пока только на сайте (`Features.roadmap` и
+`Features.agent` в приложении выключены, их строк в вопросе нет). До первой отправки приложение спрашивает (лист «Allow AI features?» после входа; то же — при
 нажатии Speak, Summarize или Plan with AI, пока AI выключен): что уходит, кому и зачем, ссылка на Privacy Policy, Allow
 и Not now. Без согласия ничего не уходит, даже догадки размеров в фоне; приложение работает без AI. Ответ меняют в
-Settings → AI features. Тот же вопрос теми же словами задаёт сайт.
+Settings → AI features. Тот же вопрос задаёт сайт, где к ним добавляются Obstacles и Agent.
 
 **Экран Speak — что куда уходит** (для ответов выше и для вопросов ревьюера):
 
@@ -123,7 +117,7 @@ Settings → AI features. Тот же вопрос теми же словами 
 - Sign-in required: **Yes**. Demo account не нужен — Notes for review:
   > Sign in with Apple works with any Apple ID; there is no separate account to create. Google sign-in is also offered.
   > Account deletion: Settings → Account → Delete account (also revokes Sign in with Apple).
-  > AI features (size guesses, Speak, Plan with AI, AI summary, obstacles on the Roadmap, Agent) send the user's words
+  > AI features (size guesses, Speak, Plan with AI, AI summary) send the user's words
   > to Anthropic's Claude, and Speak's recording to OpenAI. The app asks for consent before anything is sent — a sheet after sign-in, and again when one of
   > these features is used while AI is off — and Settings → AI features turns it on or off. Without consent the app
   > works fully, with these features off.
@@ -139,15 +133,19 @@ Settings → AI features. Тот же вопрос теми же словами 
    `APPLE_KEY_ID` = Key ID ключа, `APPLE_PRIVATE_KEY` = содержимое `.p8`. Затем Redeploy.
 3. **Вход через Google** (iOS-клиент): Google Cloud Console → проект с веб-клиентом сайта (номер 531124428771) →
    APIs & Services → Credentials → Create Credentials → OAuth client ID → iOS, Bundle ID `app.hyperanchor`,
-   Team ID `68NMPH3BZ4`. Его Client ID — в `GOOGLE_IOS_CLIENT_ID` в `ios/Config/App.xcconfig` и в Vercel (Production),
-   затем Redeploy. Экран OAuth consent должен быть «In production».
-4. **Почта поддержки**: убедиться, что `support@hyperanchor.app` и `privacy@hyperanchor.app` принимают письма.
+   Team ID `68NMPH3BZ4`. Его Client ID — в `GOOGLE_IOS_CLIENT_ID` в `ios/Config/App.xcconfig` (он не секрет: лежит
+   внутри приложения) и в Vercel (Production), затем Redeploy. Экран OAuth consent должен быть «In production».
+4. **Почта поддержки**: `support@hyperanchor.app` (Support URL, Terms) и `privacy@hyperanchor.app` (Privacy Policy)
+   должны принимать письма. 19 декабря у домена не было MX-записей — письма отскакивали. Пересылка: например,
+   ImprovMX — две MX-записи и SPF (TXT) в DNS домена в Vercel (Domains → hyperanchor.app), пересылка на свою почту;
+   проверить, что письмо доходит.
 5. **App Store Connect** → Apps → «+» → New App: iOS, имя и SKU из таблицы, Bundle ID `app.hyperanchor`.
-6. **Сборка**. Перед первой: Xcode → Settings → Components → **Metal Toolchain** → Get (без него не соберётся
-   шейдер кольца у Summarize, и архив упадёт). Сайт и сервер с этой веткой должны быть уже выкачены на hyperanchor.app
-   (согласие на AI для Agent на сайте, тексты согласия, Privacy Policy). Если вход через Google к этому времени не
-   настроен (шаг 3), кнопки Google в приложении не будет — тогда в описании заменить последнюю строку на «Sign in with
-   Apple.».
+6. **Сборка**. Нужен Metal Toolchain (без него не соберётся шейдер кольца у Summarize, и архив упадёт): Xcode →
+   Settings → Components → Metal Toolchain → Get или `xcodebuild -downloadComponent MetalToolchain` (на этом Mac
+   стоит с 19 декабря). Team ID (`HA_DEVELOPMENT_TEAM`) уже в `ios/Config/App.xcconfig`; в Xcode → Settings → Accounts
+   должен быть Apple ID этой команды. Сайт и сервер с этой веткой должны быть уже выкачены на hyperanchor.app
+   (согласие на AI для Agent на сайте, тексты согласия, Privacy Policy). Кнопка Google на экране входа есть всегда,
+   поэтому шаг 3 обязателен до отправки: без `GOOGLE_IOS_CLIENT_ID` она показывает ошибку, и ревьюер это увидит.
    В Xcode схема Hyperanchor, устройство «Any iOS Device (arm64)» → Product → Archive →
    Distribute App → App Store Connect → Upload. Номер сборки (`CURRENT_PROJECT_VERSION`) для каждой следующей
    загрузки увеличивать на 1.

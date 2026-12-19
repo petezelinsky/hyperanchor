@@ -3,7 +3,7 @@ import UIKit
 
 /// A finished card turns to dust (dust.ts on the web): it holds a beat with its box ticked, then comes apart from its left
 /// edge to its right, and every piece of it floats up and away as a dot — round dots in the same mix of sizes and
-/// strengths as the voice's sphere. What hasn't come apart yet stays whole, so the card dissolves rather than flickering
+/// strengths as the voice's sky. What hasn't come apart yet stays whole, so the card dissolves rather than flickering
 /// out. The card is drawn once into a picture (its face, its box, its words) and that picture is what dissolves: a few
 /// thousand dots in one Canvas over the screen, gone in about a second. With Reduce Motion the picture simply fades.
 struct Dust: Identifiable {

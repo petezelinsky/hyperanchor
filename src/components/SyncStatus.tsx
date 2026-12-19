@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { num, tr, trn } from "@/lib/i18n";
-import { CloudOffIcon } from "./icons";
 import type { Trouble } from "./useTasks";
 
 /** Saving, as the sidebar and the phone header show it. */
@@ -45,10 +44,8 @@ export function SyncStatus({ sync, className = "" }: { sync: Sync; className?: s
   return (
     <span role="status" className={`flex items-center gap-1.5 text-caption whitespace-nowrap text-ink-3 ${className}`}>
       {!online || sync.trouble === "offline" ? (
-        <>
-          <CloudOffIcon size={13} className="flex-none" />
-          {waiting ? <span>{tr("Offline")} · {waiting}</span> : tr("Offline")}
-        </>
+        // The words say it; the other states have no sign either.
+        <>{waiting ? <span>{tr("Offline")} · {waiting}</span> : tr("Offline")}</>
       ) : sync.trouble === "error" && waiting ? (
         <span>{waiting}</span>
       ) : slow ? (

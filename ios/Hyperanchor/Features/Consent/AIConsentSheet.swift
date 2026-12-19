@@ -2,18 +2,29 @@ import SwiftUI
 
 /// The question before anything goes to an AI (the web's `AiConsentDialog`, in the same words): what each of the six
 /// features sends, to whom and why, then Allow or Not now. The welcome's look — a title, a line, the features under each
-/// other between hairlines — in a sheet as tall as it is on iPhone (it scrolls where the text is large), a form sheet on
-/// iPad. Allow is the black button at the foot, under the thumb; swiping the sheet away is Not now.
+/// other between hairlines — in a glass sheet as tall as it is on iPhone (it scrolls where the text is large), a form
+/// sheet on iPad. Allow and Not now are the app's two capsules, one under the other at the foot, under the thumb;
+/// swiping the sheet away is Not now.
 struct AIConsentSheet: View {
     let allow: () -> Void
     let notNow: () -> Void
 
     @State private var height: CGFloat = 640
-    @State private var bottomInset: CGFloat = 0
     @State private var policy: URL?
 
-    /// The six features: what each sends, to whom, and why.
-    static let features: [(title: String, what: String)] = [
+    /// iOS 26: the sheet floats in glass above the screen's foot.
+    private static var floats: Bool {
+        if #available(iOS 26, *) { return true }
+        return false
+    }
+
+    /// The features: what each sends, to whom, and why (the Agent and the Roadmap only where they are on, `Features`).
+    static var features: [(title: String, what: String)] {
+        all.filter {
+            ($0.title != "Agent" || Features.agent) && ($0.title != "Obstacles on the Roadmap" || Features.roadmap)
+        }
+    }
+    private static let all: [(title: String, what: String)] = [
         ("Size guesses", "Task titles go to Claude, which guesses how big each task is."),
         ("Speak", "Your voice and a few recent task titles go to OpenAI to be written down; the text goes to Claude to become tasks."),
         ("Plan with AI", "A goal’s name, note, deadline and steps go to Claude, which suggests next steps each week."),
@@ -22,6 +33,15 @@ struct AIConsentSheet: View {
         ("Agent", "To plan your day, its task titles and notes go to Claude, which starts what it can and asks what it needs to know."),
     ]
 
+    /// The first line, counting the features listed.
+    private static var lead: LocalizedStringKey {
+        switch features.count {
+        case 4: "These four send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it."
+        case 5: "These five send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it."
+        default: "These six send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it."
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -29,7 +49,7 @@ struct AIConsentSheet: View {
                     .type(Tokens.Typography.title2, weight: .semibold)
                     .foregroundStyle(.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text("These six send your words to Claude, by Anthropic, or to OpenAI. Nothing is sent until you allow it.")
+                Text(Self.lead)
                     .type(Tokens.Typography.body)
                     .foregroundStyle(.ink2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -59,29 +79,26 @@ struct AIConsentSheet: View {
                     .tint(.ink2)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
-                VStack(spacing: 2) {
+                VStack(spacing: 10) {
                     Button("Allow", action: allow)
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("ai.allow")
                     Button("Not now", action: notNow)
-                        .buttonStyle(NotNowStyle())
+                        .buttonStyle(SecondaryButtonStyle(fill: true))
                         .accessibilityIdentifier("ai.notNow")
                 }
-                .padding(.top, 20)
+                .padding(.top, 22)
             }
             .frame(maxWidth: 520, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.top, 26)
-            .padding(.bottom, 8)
+            .padding(.horizontal, 24)
+            .padding(.top, 28)
+            .padding(.bottom, Self.floats ? 24 : 16)
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
-        // iPhone: as tall as it is, the home indicator's room below it (iPad's form sheet keeps its own size).
-        .presentationDetents([.height(height + bottomInset)])
-        .presentationBackground(.elevated)
-        .presentationCornerRadius(Tokens.Radius.card + 8)
+        // iPhone: as tall as it is (iPad's form sheet keeps its own size).
+        .fittedSheet(height: height)
         // The policy opens here, in Safari's sheet, not in another app.
         .environment(\.openURL, OpenURLAction { url in
             policy = url
@@ -97,17 +114,6 @@ struct AIConsentSheet: View {
         link.link = AppConfig.privacyURL
         link.underlineStyle = .single
         return AttributedString(localized: "They use it only to do this for you. Change your mind anytime in Settings.") + AttributedString(" ") + link
-    }
-
-    /// Not now: the words alone, quieter than Allow, as tall as a finger needs.
-    private struct NotNowStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .font(.body.weight(.medium))
-                .foregroundStyle(configuration.isPressed ? Color.ink : .ink2)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .contentShape(Rectangle())
-        }
     }
 }
 

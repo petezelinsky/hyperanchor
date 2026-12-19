@@ -3,77 +3,19 @@ import SwiftUI
 // The pieces of the bar on top and the sidebar, drawn like the web's (Sidebar.tsx, Toolbar.tsx, ui.tsx): quiet outlined
 // buttons, a segmented switch, the arrows in one frame.
 
-/// The web's SegmentedControl: a recessed track (a little darker than the page, with a hairline ring) and a raised
-/// thumb that slides to the picked segment in 240 ms, both round like the buttons. Segments are all as wide as the
-/// widest (or share `width` when that is wider); a label is never cut. VoiceOver reads each segment as a button, the
-/// picked one selected; at the largest text sizes a long press shows it enlarged (the bar stops growing).
+/// A choice among a few, side by side (Day / Week / Month, Analytics' periods, the Roadmap's zoom, Appearance and the
+/// week's first day in Settings): the glass capsule of `GlassSegments`, the same everywhere.
 struct SegmentedSwitch<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
-    /// Narrower segments, where room is short.
+    /// Smaller, where room is short.
     var compact = false
-    /// SF Symbols before the labels, in the options' order (Appearance: a sun and a moon).
-    var symbols: [String] = []
-    /// A set width, shared equally (Settings: 176 pt).
+    /// A set width, shared equally (Settings).
     var width: CGFloat?
-    /// The segment already picked, tapped again (the Roadmap's scale: back to where that scale starts).
-    var reselect: (() -> Void)?
-    /// The web's `quiet` control (Settings): the groove's gray with no ring, and the thumb's own color.
-    var quiet = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.narrowWindow) private var narrow
-    @Namespace private var thumb
-
-    /// A segment's height: the web's 28 points under a pointer (iPad), 32 under a finger (iPhone, as iOS's own).
-    private var segmentHeight: CGFloat { narrow ? 32 : 28 }
 
     var body: some View {
-        EqualWidthHStack(minWidth: width.map { $0 - 4 } ?? 0) {
-            ForEach(Array(options.enumerated()), id: \.offset) { i, option in
-                segment(option.value, option.label, symbol: i < symbols.count ? symbols[i] : nil)
-            }
-        }
-        .padding(2)
-        .background(quiet ? Color.groove : .surface2, in: Capsule())
-        .overlay(Capsule().strokeBorder(quiet ? .clear : Color.line, lineWidth: 1))
-        .fixedSize()
-        // Like iOS's own segmented control it stops growing (here at the first accessibility size); a long press on a
-        // segment shows it enlarged.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(label)
-        .sensoryFeedback(.selection, trigger: selection)
-    }
-
-    private func segment(_ value: Value, _ text: String, symbol: String?) -> some View {
-        let on = value == selection
-        return Button {
-            guard !on else { reselect?(); return }
-            withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { selection = value }
-        } label: {
-            HStack(spacing: 6) {
-                if let symbol { Image(systemName: symbol).imageScale(.small) }
-                Text(text).lineLimit(1)
-            }
-            .font(.token(Tokens.Typography.footnote, weight: on && !quiet ? .semibold : .medium))
-            .foregroundStyle(on ? .ink : .ink3)
-            .padding(.horizontal, compact ? 8 : 12)
-            .frame(maxWidth: .infinity, minHeight: segmentHeight)
-            .background {
-                if on {
-                    Capsule()
-                        .fill(quiet ? Color.thumb : .surface)
-                        .elevation(Tokens.Shadow.lift, in: Capsule())
-                        .matchedGeometryEffect(id: "thumb", in: thumb)
-                }
-            }
-            .contentShape(TallerShape(by: (44 - segmentHeight) / 2))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(text)
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityShowsLargeContentViewer()
+        GlassSegments(label: label, options: options, selection: $selection, compact: compact, width: width)
     }
 }
 
@@ -113,32 +55,8 @@ struct TallerShape: Shape {
     }
 }
 
-/// A round button with a hairline ring (the web's outlined `IconButton`).
-struct OutlinedIconButton: View {
-    let symbol: String
-    let label: String
-    var size: CGFloat = 32
-    var disabled = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(disabled ? .ink4 : .ink2)
-                .frame(width: size, height: size)
-                .background(.surface, in: Circle())
-                .overlay(Circle().strokeBorder(.line2, lineWidth: 1))
-                .tapTarget()
-        }
-        .buttonStyle(PressableStyle())
-        .disabled(disabled)
-        .accessibilityLabel(label)
-    }
-}
-
-/// The arrows ‹ › in one capsule (the web's Stepper): two cells split by a hairline, 32 points square under a pointer
-/// (iPad) and 44 by 36 under a finger (iPhone). Each answers taps 44 points tall.
+/// The arrows ‹ › (the web's Stepper): one glass capsule split in two, 48 by 44 points a side, as tall as every other
+/// control of the bar.
 struct StepperArrows: View {
     let prevLabel: String
     let nextLabel: String
@@ -146,70 +64,53 @@ struct StepperArrows: View {
     var nextDisabled = false
     let onPrev: () -> Void
     let onNext: () -> Void
-    @Environment(\.narrowWindow) private var narrow
-
-    private var cell: CGSize { narrow ? CGSize(width: 44, height: 36) : CGSize(width: 32, height: 32) }
 
     var body: some View {
         HStack(spacing: 0) {
             arrow(Icon.previous, prevLabel, disabled: prevDisabled, action: onPrev)
-            Rectangle().fill(.line2).frame(width: 1, height: cell.height)
             arrow(Icon.next, nextLabel, disabled: nextDisabled, action: onNext)
         }
-        .background(.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(.line2, lineWidth: 1))
+        .glassSurface(Capsule())
         .fixedSize()
     }
 
     private func arrow(_ symbol: String, _ label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(disabled ? .ink4 : .ink2)
-                .frame(width: cell.width, height: cell.height)
-                .contentShape(TallerShape(by: (44 - cell.height) / 2))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(disabled ? .ink4 : .ink)
+                .frame(width: 48, height: 44)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(GlassPressStyle())
         .disabled(disabled)
         .accessibilityLabel(label)
         .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
     }
 }
 
-/// The way back to the present (today, this week, this month, this period), shown only away from it: an outlined
-/// circle with an arrow that turns round. It pops in.
+/// The way back to the present (today, this week, this month, this period), shown only away from it: a round glass
+/// button with an arrow that turns round. It pops in.
 struct ReturnButton: View {
     let label: String
     let action: () -> Void
-    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
-        // 36 points under a finger (iPhone), the web's 32 under a pointer.
-        let side: CGFloat = narrow ? 36 : 32
-        Button(action: action) {
-            Image(systemName: Icon.back)
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(.ink2)
-                .frame(width: side, height: side)
-                .background(.surface, in: Circle())
-                .overlay(Circle().strokeBorder(.line2, lineWidth: 1))
-                .tapArea()
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel(label)
-        .accessibilityShowsLargeContentViewer { Label(label, systemImage: Icon.back) }
-        .accessibilityIdentifier("bar.back")
+        GlassIconButton(symbol: Icon.back, label: label, size: 44, weight: .semibold, action: action)
+            .accessibilityShowsLargeContentViewer { Label(label, systemImage: Icon.back) }
+            .accessibilityIdentifier("bar.back")
     }
 }
 
-/// Focus's sign (the web's FocusIcon): a viewfinder's four corners around a single line, one task in frame. Drawn with
-/// the icons' hairline, 1.25 pt at any size.
+/// Focus's sign (the web's FocusIcon): a viewfinder's four corners around a single line, one task in frame. It lives in
+/// glass buttons, so it's drawn with their line (`Icon.barLine`), the same as the semibold symbols beside it; smaller
+/// than their 16 points (beside the word "Focus"), its line shrinks with it.
 struct FocusGlyph: View {
     var size: CGFloat = 15
 
     var body: some View {
         Self.Corners()
-            .stroke(style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
+            .stroke(style: StrokeStyle(lineWidth: min(Icon.barLine, size / 8), lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
@@ -256,10 +157,7 @@ struct SyncStatus: View {
         let trouble = store.trouble ?? goals?.trouble
         let waiting = short ? "\(n) waiting" : "\(Dates.plural(n, "change")) waiting"
         if trouble == .offline {
-            line {
-                Image(systemName: "icloud.slash").imageScale(.small)
-                Text(n > 0 ? "Offline · \(waiting)" : "Offline")
-            }
+            line { Text(n > 0 ? "Offline · \(waiting)" : "Offline") }
         } else if trouble == .error, n > 0 {
             line { Text(waiting) }
         } else if sync?.slow == true {

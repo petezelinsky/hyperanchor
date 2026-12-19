@@ -1,6 +1,16 @@
 import Foundation
 import Observation
 
+/// What the app offers for now. The Agent is on the web only: its page, its mark and its morning stay out of the app
+/// until it is switched on here (everything for it is built and tested, so the switch is all it takes).
+enum Features {
+    static let agent = false
+    /// The Roadmap stays out of the iPhone and iPad app for now (owner's decision, 2026-12-17: too heavy for a phone);
+    /// the web keeps it. Off: no page, no keys, no obstacles asked of Claude, nothing about it in Settings or the AI
+    /// consent.
+    static let roadmap = false
+}
+
 /// Where the person is in the app, as the web's address keeps it: the screen (Day · Week · Month are Tasks; then Goals,
 /// Roadmap and Analytics), the day on screen, the month and Analytics' period, and what is open over the page.
 /// The keyboard shortcuts drive the same state.
@@ -56,7 +66,7 @@ final class Router {
     }
 
     /// Settings' own pages.
-    enum SettingsPage: Hashable { case settings, account, shortcuts, claude }
+    enum SettingsPage: Hashable { case settings, account, shortcuts, claude, usage }
 
     /// Why the AI question (AIConsent) is up over the page: once at the start, or before Speak while the AI is off.
     enum AIQuestion: Hashable, Identifiable {
@@ -79,7 +89,7 @@ final class Router {
     /// 0 = the current period; never positive.
     var periodOffset = 0
 
-    /// The old in-list filter (the web has none: Search finds tasks everywhere). Kept until Day and Week drop it.
+    /// The old in-list filter (the web has none). Kept until Day and Week drop it.
     var query = ""
 
     var focus = false
@@ -87,7 +97,6 @@ final class Router {
     var showShortcuts = false
     /// The page Settings opens on.
     var settingsPage: SettingsPage = .settings
-    var showSearch = false
     var showSpeak = false
     /// The AI question, over the page (Settings, Summarize and "Plan with AI" ask in their own sheets).
     var askAI: AIQuestion?
@@ -95,11 +104,12 @@ final class Router {
     var showDayPicker = false
     var showAccount = false
     /// Usage: what the AI has used, today and over the last two weeks.
-    var showUsage = false
     /// The Agent's settings (from its page's bar).
     var showAgentSettings = false
-    /// iPhone: the side panel (pages, Search, the account) is out.
+    /// iPhone: the side panel (pages, the account) is out.
     var showDrawer = false
+    /// iPhone: while a finger drags the side panel, how far out it is, 0…1 (nil at rest). The page moves aside with it.
+    var drawerDrag: CGFloat?
     /// Set to open the new-task row on the Day view (the value changes each time).
     var composeRequest: UUID?
     /// iPhone: what's written in the bar at the bottom and not added yet. Kept here so it stays in the field from
@@ -137,7 +147,6 @@ final class Router {
         periodOffset = 0
         roadmapScale = .year
         focus = false
-        showSearch = false
         showSpeak = false
         askAI = nil
         showDayPicker = false
@@ -152,7 +161,7 @@ final class Router {
         switch page {
         case .tasks: tab = lastPlanner
         case .goals: tab = .goals
-        case .roadmap: tab = .roadmap
+        case .roadmap: tab = Features.roadmap ? .roadmap : lastPlanner
         case .analytics: tab = .analytics
         case .agent: tab = .agent
         }

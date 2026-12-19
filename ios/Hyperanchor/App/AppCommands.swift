@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Keyboard shortcuts, as on the web (TaskApp.tsx): N new task, V speak, F focus, / and ⌘K search, T today, ← → the day
+/// Keyboard shortcuts, as on the web (TaskApp.tsx): N new task, V speak, F focus, T today, ← → the day
 /// (week, month, period) before and after, D W M the planner's views, G Goals, R Roadmap, A Analytics, [ the sidebar, ⌘Z undo, ↑ ↓ pick a
 /// task, ⌥↑ ⌥↓ move it, Space done, Return edit, ⌫ delete, Esc deselect, "," Settings, "?" the shortcut list.
 /// Declared as menu commands, so iPadOS lists them while ⌘ is held (and in the menu bar). Plain keys stand aside while a
@@ -35,14 +35,8 @@ struct AppCommands: Commands {
                 .disabled(!TypingWatch.shared.active)
         }
         CommandMenu("Go") {
-            Button("Search all tasks") { keys.search() }
-                .keyboardShortcut("k", modifiers: .command)
-                .disabled(!keys.signedIn || !keys.onPage)
-            Button("Search") { keys.search() }
-                .keyboardShortcut("/", modifiers: [])
-                .disabled(!plain || !keys.onPage)
-            Divider()
-            ForEach([Router.Tab.day, .week, .month, .goals, .roadmap, .analytics], id: \.self) { tab in
+            ForEach([Router.Tab.day, .week, .month, .goals, .roadmap, .analytics].filter { $0 != .roadmap || Features.roadmap },
+                    id: \.self) { tab in
                 Button(tab.label) { keys.show(tab) }
                     .keyboardShortcut(KeyEquivalent(Character(String(tab.rawValue.prefix(1)))), modifiers: [])
                     .disabled(!plain || keys.covered)
@@ -108,9 +102,9 @@ struct KeyboardActions {
     var signedIn: Bool { model.store != nil }
     private var router: Router { model.router }
 
-    /// Something covers the page: a sheet (Settings, Search, the month to pick a day from, a goal) or the voice screen.
+    /// Something covers the page: a sheet (Settings, the month to pick a day from, a goal) or the voice screen.
     /// Focus is not counted: it takes its own keys (Space, N, F, Esc).
-    var covered: Bool { router.showSettings || router.showSearch || router.showDayPicker || router.showSpeak || router.showAccount || router.showDrawer || router.goalOpen }
+    var covered: Bool { router.showSettings || router.showDayPicker || router.showSpeak || router.showAccount || router.showDrawer || router.goalOpen }
     /// The page itself has the keyboard: nothing over it, not even focus.
     var onPage: Bool { !covered && !router.focus }
     var speakOffered: Bool { AIOffer.shared.voice == true }
@@ -141,10 +135,6 @@ struct KeyboardActions {
 
     func speak() {
         router.speak()
-    }
-
-    func search() {
-        router.showSearch = true
     }
 
     func focus() {

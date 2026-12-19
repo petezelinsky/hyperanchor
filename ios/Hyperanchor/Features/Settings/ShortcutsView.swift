@@ -9,12 +9,11 @@ struct ShortcutsView: View {
         [
             ("Anywhere", [("N", "New task")] + (offer.voice == true ? [("V", "Speak your tasks")] : []) + [
                 ("F", "Focus: one task at a time"),
-                ("/", "Search all tasks"),
                 ("T", "Go to today"),
                 ("← →", "Previous / next"),
                 ("D W M", "Day, week, month"),
                 ("G", "Goals"),
-                ("R", "Roadmap"),
+            ] + (Features.roadmap ? [("R", "Roadmap")] : []) + [
                 ("A", "Analytics"),
                 ("[", "Show or hide the sidebar"),
                 ("⌘ Z", "Undo the last action"),

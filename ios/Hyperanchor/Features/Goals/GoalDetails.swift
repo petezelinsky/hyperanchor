@@ -60,8 +60,7 @@ struct GoalDetails: View {
                 Button {
                     calendar = true
                 } label: {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 16))
+                    LineGlyph(.calendar)
                         .foregroundStyle(calendar ? .ink : .ink2)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -153,9 +152,9 @@ struct GoalDueSlider: View {
     }
 }
 
-/// The month to pick a goal's exact day from: the system's calendar, with days gone by out of reach. Under it the day
-/// picked in words and Clear date, or a word that a rough deadline is fine. iPhone: a sheet as tall as it is; iPad: a
-/// popover beside the button.
+/// The month to pick a goal's exact day from: the same calendar as Tasks' (`CalendarMonth`), with days gone by out of
+/// reach. Under it the day picked in words and Clear date, or a word that a rough deadline is fine. iPhone: a glass
+/// sheet as tall as it is; iPad: a popover beside the button.
 struct GoalDayPicker: View {
     let day: DayKey?
     let around: DayKey
@@ -166,93 +165,31 @@ struct GoalDayPicker: View {
     @State private var height: CGFloat = 460
 
     var body: some View {
-        VStack(spacing: 0) {
-            GoalCalendar(day: day, around: around, today: today, onPick: onPick)
-                .padding(.horizontal, 8)
+        VStack(spacing: 12) {
+            CalendarMonth(picked: day, today: today, around: around, large: phone, earliest: today, onPick: onPick)
             HStack(spacing: 12) {
                 Text(day.map { GoalWords.dueLong(GoalMath.Due($0, .day), today: today) } ?? "Pick a day, or keep it rough")
+                    .type(phone ? Tokens.Typography.callout : Tokens.Typography.footnote)
                     .foregroundStyle(.ink2)
                 Spacer(minLength: 0)
                 if day != nil {
                     Button("Clear date", action: onClear)
-                        .fontWeight(.medium)
-                        .foregroundStyle(.ink)
-                        .underline(color: .ink4)
-                        .frame(minHeight: 44)
+                        .buttonStyle(SecondaryButtonStyle(compact: true))
                         .accessibilityIdentifier("goal.clearDate")
                 }
             }
-            .type(Tokens.Typography.caption)
-            .padding(.horizontal, 16)
+            .padding(.leading, 8)
             .frame(minHeight: 44)
-            .hairline(.top)
-            .padding(.bottom, phone ? 8 : 0)
         }
+        .padding(.horizontal, phone ? 20 : 16)
+        .padding(.top, phone ? 20 : 16)
+        .padding(.bottom, phone ? 20 : 16)
         .frame(width: phone ? nil : 340)
+        // Its own height, whatever the sheet offers, for the sheet to be that tall.
+        .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .presentationDetents([.height(height)])
-        .presentationBackground(.elevated)
+        .frame(maxHeight: phone ? .infinity : nil, alignment: .top)
+        .fittedSheet(height: height)
         .presentationCompactAdaptation(.sheet)
-    }
-}
-
-/// `UICalendarView`: one day picked or none, nothing before today, weeks from the person's first day.
-private struct GoalCalendar: UIViewRepresentable {
-    let day: DayKey?
-    let around: DayKey
-    let today: DayKey
-    let onPick: (DayKey) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
-
-    func makeUIView(context: Context) -> UICalendarView {
-        let view = UICalendarView()
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.firstWeekday = DayKey.weekStart + 1
-        calendar.timeZone = .current
-        view.calendar = calendar
-        view.locale = Locale(identifier: "en_US")
-        view.tintColor = Tokens.ink.uiColor
-        view.availableDateRange = DateInterval(start: today.date(calendar: calendar), end: .distantFuture)
-        let selection = UICalendarSelectionSingleDate(delegate: context.coordinator)
-        selection.selectedDate = day.map { Self.components($0) }
-        view.selectionBehavior = selection
-        view.visibleDateComponents = Self.components(day ?? around)
-        view.setContentHuggingPriority(.required, for: .vertical)
-        return view
-    }
-
-    func updateUIView(_ view: UICalendarView, context: Context) {
-        context.coordinator.onPick = onPick
-        guard let selection = view.selectionBehavior as? UICalendarSelectionSingleDate else { return }
-        let now = day.map { Self.components($0) }
-        if selection.selectedDate?.year != now?.year || selection.selectedDate?.month != now?.month || selection.selectedDate?.day != now?.day {
-            selection.setSelected(now, animated: true)
-        }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UICalendarView, context: Context) -> CGSize? {
-        let width = proposal.width ?? 340
-        let fitted = uiView.systemLayoutSizeFitting(CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
-                                                    withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        return CGSize(width: width, height: fitted.height)
-    }
-
-    static func components(_ day: DayKey) -> DateComponents {
-        DateComponents(calendar: Calendar(identifier: .gregorian), year: day.year, month: day.month, day: day.day)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, UICalendarSelectionSingleDateDelegate {
-        var onPick: (DayKey) -> Void
-
-        init(onPick: @escaping (DayKey) -> Void) {
-            self.onPick = onPick
-        }
-
-        func dateSelection(_ selection: UICalendarSelectionSingleDate, didSelectDate dateComponents: DateComponents?) {
-            guard let c = dateComponents, let year = c.year, let month = c.month, let day = c.day else { return }
-            onPick(DayKey(year: year, month: month, day: day))
-        }
     }
 }

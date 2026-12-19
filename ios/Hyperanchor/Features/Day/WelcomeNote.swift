@@ -69,30 +69,10 @@ struct WelcomeNote: View {
     @ViewBuilder
     private var buttons: some View {
         Button("Try it with three examples", action: examples)
-            .buttonStyle(NoteButtonStyle(primary: true))
+            .buttonStyle(PrimaryButtonStyle(fill: false))
             .accessibilityIdentifier("welcome.examples")
         Button("Start with my own", action: own)
-            .buttonStyle(NoteButtonStyle(primary: false))
+            .buttonStyle(SecondaryButtonStyle())
             .accessibilityIdentifier("welcome.own")
-    }
-}
-
-/// The welcome's two buttons (the web's medium buttons): black pills, or plain; 32 points tall, answering in 44.
-private struct NoteButtonStyle: ButtonStyle {
-    let primary: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(primary ? Color.onPrimary : .ink2)
-            .lineLimit(1)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 32)
-            .background(primary ? Color.primaryFill : configuration.isPressed ? .surface3 : .clear, in: Capsule())
-            .scaleEffect(primary && configuration.isPressed ? 0.98 : 1)
-            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-            .padding(.vertical, -6)
     }
 }

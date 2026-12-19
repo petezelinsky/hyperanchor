@@ -68,10 +68,11 @@ function limitMessage(todayKey: string) {
 const THINK_MS = 1900;
 
 /**
- * A computer's or a tablet's screen: the sky at the top, the words under it, the tasks rising beside it. Phones (and a
- * window too short for that) keep the phone's layout: the sky in the middle and the tasks in a sheet under it.
+ * Every screen tall enough, phones too: the sky at the top, the words under it, the tasks rising beside it. A phone on
+ * its side (and any window too short for that) keeps the phone's layout: the sky in the middle and the tasks in a sheet
+ * under it.
  */
-const DESK = "(min-width: 768px) and (min-height: 500px)";
+const DESK = "(min-height: 500px)";
 /** Beside its tasks the sky is this much smaller (the dots keep their size). */
 const SMALL = 0.54;
 /** While it writes down or finds the tasks, a way out shows after this long (ms). */
@@ -951,7 +952,7 @@ export function VoiceScreen({
     return (
       // The sky is as large as leaves room under it for three lines of words above the foot (whose top is 110px up from
       // the bottom, and 16px more to spare): 126 + 96 = 222px.
-      <div className="relative min-h-0 flex-1 [--sky:min(400px,44.5dvh,(100dvh_-_var(--top)_-_222px)/1.07)] [--top:13.8dvh]">
+      <div className="relative min-h-0 flex-1 [--sky:min(400px,44.5dvh,(100dvh_-_var(--top)_-_222px)/1.07,100vw_-_40px)] [--top:13.8dvh]">
         {hears && !(out && !typing) && (
           <Button variant="plain" onClick={() => type(!typing)} disabled={working} className="absolute! top-4 right-4">
             {typing ? tr("Speak instead") : tr("Type instead")}

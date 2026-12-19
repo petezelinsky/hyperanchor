@@ -99,7 +99,7 @@ struct PartsChip: View {
             HStack(spacing: 5) {
                 Text(verbatim: "\(got) of \(of)")
                 Image(systemName: "chevron.down")
-                    .font(.system(size: card ? 8 : 9, weight: .semibold))
+                    .font(.system(size: card ? 8 : 10, weight: .semibold))
                     .rotationEffect(.degrees(open ? 0 : -90))
             }
             .font(.token(card ? Tokens.Typography.caption : Tokens.Typography.footnote))
@@ -114,7 +114,7 @@ struct PartsChip: View {
             .accessibilityLabel(of == 1 ? "\(got) of \(of) part done" : "\(got) of \(of) parts done")
             .accessibilityIdentifier("task.partsCount")
         } else if let offer = Parts.offer(task), !card {
-            let shape = Capsule()
+            let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
             HStack(spacing: 5) {
                 Image(systemName: Icon.agent)
                     .font(.system(size: 11, weight: .medium))
@@ -123,8 +123,8 @@ struct PartsChip: View {
             }
             .font(.token(Tokens.Typography.footnote, weight: .medium))
             .foregroundStyle(open ? .ink : .ink2)
-            .padding(.leading, 8)
-            .padding(.trailing, 10)
+            .padding(.leading, 6)
+            .padding(.trailing, 9)
             .frame(height: 24)
             .background { if open { shape.fill(.surface3) } }
             .overlay { if !open { shape.strokeBorder(.ink4, style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5])) } }
@@ -176,12 +176,12 @@ struct PartsList: View {
                 NewPartRow(task: task, card: card, field: $field, work: work)
             }
             if offer != nil, task.parts == nil {
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
                     Button("Split") { work.split(task) }
-                        .buttonStyle(SmallButtonStyle(primary: true))
+                        .buttonStyle(PrimaryButtonStyle(fill: false, compact: true))
                         .accessibilityIdentifier("parts.split")
                     Button("Not now") { work.keepWhole(task) }
-                        .buttonStyle(SmallButtonStyle(primary: false))
+                        .buttonStyle(SecondaryButtonStyle(compact: true))
                         .accessibilityIdentifier("parts.notNow")
                 }
                 .padding(.leading, card ? 0 : -6)
@@ -314,8 +314,8 @@ private struct PartRow: View {
                 }
                 if selected {
                     Button { work.remove(task, part) } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .semibold))
+                        Image(systemName: Icon.close)
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.ink3)
                             .frame(width: 36, height: 44)
                             .contentShape(Rectangle())
@@ -425,23 +425,5 @@ private struct NewPartRow: View {
     private func close() {
         field.wrappedValue = nil
         router.writingPart = nil
-    }
-}
-
-/// The web's small buttons under an offer: Split in black (white in dark mode), Not now plain.
-private struct SmallButtonStyle: ButtonStyle {
-    let primary: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        let shape = Capsule()
-        configuration.label
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(primary ? Color.onPrimary : .ink2)
-            .padding(.horizontal, primary ? 14 : 12)
-            .frame(minHeight: 30)
-            .background { if primary { shape.fill(.primaryFill) } else if configuration.isPressed { shape.fill(.surface3) } }
-            .opacity(configuration.isPressed && primary ? 0.85 : 1)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
     }
 }

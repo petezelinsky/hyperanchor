@@ -2,7 +2,7 @@ import XCTest
 
 /// The main flows, against the in-memory demo backend (`-uitest`): signing in; the bar (the view switch, the arrows,
 /// the way back, the month to pick a day from); the pages from the side panel (iPhone: the burger) or the sidebar (iPad);
-/// Settings; Search; and the tasks themselves (add, complete, delete, move, focus).
+/// Settings; and the tasks themselves (add, complete, delete, move, focus).
 /// "Today" is pinned to Thursday, October 22, 2026, so the sample data is always the same.
 @MainActor
 final class FlowTests: XCTestCase {
@@ -49,10 +49,15 @@ final class FlowTests: XCTestCase {
         return row
     }
 
-    /// iPhone: the account (top right) opens Settings; iPad: the account's panel has the line.
+    /// iPhone: the account at the foot of the side panel opens Settings; iPad: the account's panel has the line.
     private func openSettings() {
-        button("account").tap()
-        if pad { button("settings").tap() }
+        if pad {
+            button("account").tap()
+            button("settings").tap()
+        } else {
+            button("menu").tap()
+            button("menu.settings").tap()
+        }
         waitFor(app.navigationBars["Settings"])
     }
 
@@ -69,8 +74,6 @@ final class FlowTests: XCTestCase {
     func testSignInWithTheStubAccount() {
         app.launchArguments.append("-signedOut")
         app.launch()
-        waitFor(app.descendants(matching: .any)["Own your day, week and month."])
-        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Hyperanchor is a calm, fast planner.'")).firstMatch)
         waitFor(button("signin.apple"))
         button("signin.google").tap()
         waitForTitle("Today")
@@ -120,19 +123,14 @@ final class FlowTests: XCTestCase {
         // A swipe in from the left edge opens it too.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
-        waitFor(button("menu.search"))
+        waitFor(button("page.goals"))
         // Dragging it to the left closes it — started on one of its rows too, and the row is not taken as tapped.
-        let search = button("menu.search")
-        search.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: search.coordinate(withNormalizedOffset: CGVector(dx: -0.02, dy: 0.5)))
-        XCTAssertTrue(button("menu.search").waitForNonExistence(timeout: 3))
-        XCTAssertFalse(app.textFields["search.field"].exists)
+        let goals = button("page.goals")
+        goals.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: goals.coordinate(withNormalizedOffset: CGVector(dx: -0.02, dy: 0.5)))
+        XCTAssertTrue(button("page.goals").waitForNonExistence(timeout: 3))
         waitForTitle("Today")
-        button("menu").tap()
-        // Search and the account are in it.
-        button("menu.search").tap()
-        waitFor(app.textFields["search.field"])
-        button("search.cancel").tap()
+        // The account is in it.
         button("menu").tap()
         button("menu.settings").tap()
         waitFor(app.navigationBars["Settings"])
@@ -182,8 +180,10 @@ final class FlowTests: XCTestCase {
         waitFor(photos)
         photos.tap()
         waitFor(button("Mark “Pick the photos” as open"))
-        // On the picked task a part's words are a field away; cleared words take the part out ("Part removed").
-        button("task.Launch the new website").tap()
+        // On the picked task a part's words are a field away; cleared words take the part out ("Part removed"). (The
+        // row is tapped on its words' start: in its middle, on a wide iPhone, sits the "2 of 4" chip that folds the parts.)
+        let website = button("task.Launch the new website").coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+        website.tap()
         let domain = app.descendants(matching: .any)["part.Set up the domain"].firstMatch
         waitFor(domain)
         domain.tap()
@@ -192,7 +192,7 @@ final class FlowTests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Set up the domain".count) + "Point the domain")
         // Leaving the field keeps the words, as Return does (Return can't be sent from here): the keyboard goes to the
         // task's own title.
-        button("task.Launch the new website").tap()
+        website.tap()
         waitFor(button("Mark “Point the domain” as done"))
         button("Mark “Point the domain” as done").tap()
         button("Mark “Test on a phone” as done").tap()
@@ -226,6 +226,7 @@ final class FlowTests: XCTestCase {
     /// the year. (Esc, which closes the panel, is the app's command: Esc sent from a test never reaches the app as a key
     /// press.)
     func testRoadmapKeysOnIPad() throws {
+        try XCTSkipIf(true, "No Roadmap in the app for now (Features.roadmap, 2026-12-17).")
         try XCTSkipUnless(pad, "A hardware keyboard's keys: iPad.")
         app.launch()
         waitForTitle("Today")
@@ -242,7 +243,8 @@ final class FlowTests: XCTestCase {
 
     /// The Roadmap: the next step opens its goal; there, Claude's steps for where the plan runs out and the step round an
     /// obstacle become tasks (one toast each, with Undo), and an obstacle that isn't the person's comes off the map.
-    func testRoadmapGoalStepsAndObstacles() {
+    func testRoadmapGoalStepsAndObstacles() throws {
+        try XCTSkipIf(true, "No Roadmap in the app for now (Features.roadmap, 2026-12-17).")
         app.launchArguments += ["-tab", "roadmap"]
         app.launch()
         let next = button("roadmap.next")
@@ -277,45 +279,6 @@ final class FlowTests: XCTestCase {
         add.tap()
         waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added'")).firstMatch)
         waitFor(app.staticTexts["Planned"])
-    }
-
-    // MARK: Search
-
-    /// Search: ⌘K on iPad's keyboard; on iPhone, its line in the side panel (a simulator may have no hardware keyboard).
-    private func openSearch() {
-        if pad {
-            app.typeKey("k", modifierFlags: .command)
-        } else {
-            button("menu").tap()
-            button("menu.search").tap()
-        }
-    }
-
-    func testSearchOpensTheFoundTasksDay() {
-        app.launch()
-        waitForTitle("Today")
-        openSearch()
-        let field = app.textFields["search.field"]
-        waitFor(field)
-        waitFor(app.staticTexts["Find any task by its title or notes, on any day."])
-        field.typeText("quarterly")
-        let result = button("search.result")
-        waitFor(result)
-        XCTAssertTrue(app.staticTexts["Fri, Oct 30"].exists)
-        result.tap()
-        waitForTitle("Friday")
-    }
-
-    func testSearchWithNothingFound() {
-        app.launch()
-        waitForTitle("Today")
-        openSearch()
-        let field = app.textFields["search.field"]
-        waitFor(field)
-        field.typeText("zebra")
-        waitFor(app.staticTexts["No tasks match “zebra”."])
-        button("search.cancel").tap()
-        XCTAssertTrue(field.waitForNonExistence(timeout: 3))
     }
 
     // MARK: Tasks
@@ -531,7 +494,8 @@ final class FlowTests: XCTestCase {
         waitFor(app.staticTexts["Allow AI features?"])
         button("ai.allow").tap()
         waitFor(sizes)
-        waitFor(app.switches["settings.obstacles"])
+        // No Roadmap in the app for now, so no obstacles to mark (Features.roadmap).
+        XCTAssertFalse(app.switches["settings.obstacles"].exists)
         XCTAssertEqual(ai.value as? String, "1")
         ai.tap()
         XCTAssertTrue(sizes.waitForNonExistence(timeout: 3))
@@ -539,6 +503,12 @@ final class FlowTests: XCTestCase {
     }
 
     // MARK: Agent
+
+    /// Whether the app shows the Agent (`Features.agent` in the app): off for now, so its checks wait for it.
+    private static let agentInApp = false
+    private func skipUnlessAgent() throws {
+        try XCTSkipUnless(Self.agentInApp, "The Agent is off in the app for now (Features.agent).")
+    }
 
     /// A text on screen that starts with `start`.
     private func text(startingWith start: String) -> XCUIElement {
@@ -548,7 +518,8 @@ final class FlowTests: XCTestCase {
     /// The Agent page from the side panel or the sidebar: the morning goes through the day; the question is answered and
     /// becomes things to ask, one ticked off; a task given to the agent comes back as a draft; its settings open from the
     /// bar.
-    func testAgentGoesThroughTheDay() {
+    func testAgentGoesThroughTheDay() throws {
+        try skipUnlessAgent()
         app.launch()
         page("agent").tap()
         waitForTitle("Agent")
@@ -591,7 +562,8 @@ final class FlowTests: XCTestCase {
     }
 
     /// The AI not allowed: the morning asks first, and Allow starts it.
-    func testAgentAsksBeforeTheAI() {
+    func testAgentAsksBeforeTheAI() throws {
+        try skipUnlessAgent()
         app.launchArguments += ["-aiConsent", "no", "-tab", "agent"]
         app.launch()
         waitForTitle("Agent")
@@ -602,7 +574,8 @@ final class FlowTests: XCTestCase {
     }
 
     /// Too few of today's tokens for a morning: the button is off, and the page says when the agent is back.
-    func testAgentOutOfTokens() {
+    func testAgentOutOfTokens() throws {
+        try skipUnlessAgent()
         app.launchArguments += ["-tab", "agent", "-aiLeft", "500"]
         app.launch()
         waitForTitle("Agent")

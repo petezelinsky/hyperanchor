@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { signOutAction } from "@/app/actions";
 import { formatShort, formatTime, ymd, type WeekStart } from "@/lib/dates";
-import type { AppUser } from "@/lib/types";
-import { LANGS, setLang, tr } from "@/lib/i18n";
+import type { AppUser, Usage } from "@/lib/types";
+import { LANGS, num, setLang, tr } from "@/lib/i18n";
 import { NAME_MAX } from "@/lib/validate";
 import { Avatar } from "./Avatar";
 import { CheckIcon, ChevronUpDownIcon, DownloadIcon, OpenIcon } from "./icons";
@@ -13,12 +13,13 @@ import { useLang } from "./lang";
 import { applyTheme, readObstacles, readSizeGuesses, readSounds, readTheme, saveObstacles, saveSizeGuesses, saveSounds, type Theme } from "./prefs";
 import { Chevron, goRow, Group, Row, SEP, SheetHead } from "./sheet";
 import { THEMES } from "./ThemeSwitch";
+import { UsagePage } from "./UsageSheet";
 import { Button, buttonClass, Kbd, Menu, Modal, SegmentedControl, Switch, type MenuEntry } from "./ui";
 import { canListen, guessLanguage, languageName, readLanguageChoice, saveLanguageChoice, spokenLanguages } from "./voice/dictation";
 import { canRecord } from "./voice/recorder";
 import { primeSound, soundTimer } from "./voice/sound";
 
-type Page = "settings" | "shortcuts" | "account" | "claude";
+type Page = "settings" | "shortcuts" | "account" | "claude" | "usage";
 
 export type SettingsTab = "general" | "shortcuts";
 
@@ -104,6 +105,7 @@ export function SettingsSheet({
   onWeekStart,
   onRename,
   voice,
+  usage,
   ai,
   onAi,
   transcribe,
@@ -118,6 +120,8 @@ export function SettingsSheet({
   onRename: (name: string) => void;
   /** Whether the AI is offered (the size guesses, the obstacles and the Speak shortcut are listed only then). */
   voice: boolean;
+  /** What's left of today's AI tokens, on the Usage line (null while it loads). */
+  usage: Usage | null;
   /** Whether the person allowed the AI features (AiConsent.tsx). */
   ai: boolean;
   /** On asks first (the question says what goes where); Off applies at once. */
@@ -159,11 +163,11 @@ export function SettingsSheet({
   }, [page]);
   // Opened straight on the shortcuts (?), the cross is the way out; from Settings, Back goes back to Settings.
   const back = page === "settings" || (tab === "shortcuts" && page === "shortcuts") ? null : () => go("settings");
-  const title = page === "shortcuts" ? tr("Keyboard shortcuts") : page === "account" ? tr("Account") : page === "claude" ? "Claude" : tr("Settings");
+  const title = page === "shortcuts" ? tr("Keyboard shortcuts") : page === "account" ? tr("Account") : page === "claude" ? "Claude" : page === "usage" ? tr("Usage") : tr("Settings");
   // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
   const spoken = voice && !(transcribe && canRecord()) && canListen();
   // The margin under a page: rows bring half their height of air, the Claude page ends in words and takes it whole.
-  const bottom = page === "claude" ? "pb-6" : page === "shortcuts" ? "pb-[17px]" : "pb-3";
+  const bottom = page === "claude" || page === "usage" ? "pb-6" : page === "shortcuts" ? "pb-[17px]" : "pb-3";
 
   return (
     <Modal label={title} onClose={onClose} fill className="flex flex-col overflow-hidden md:max-w-[560px]">
@@ -256,7 +260,15 @@ export function SettingsSheet({
             </Group>
 
             <Group label="Claude">
-              <Go to="claude" onClick={() => go("claude")}>
+              {/* What the AI has used, where the server offers it: a page of its own, with what's left of today. */}
+              {voice && (
+                <Go to="usage" onClick={() => go("usage")}>
+                  <span className="min-w-0 flex-1 truncate text-body font-medium text-ink">{tr("Usage")}</span>
+                  {usage && <span className="flex-none tabular text-body text-ink-3">{tr("{n} left today", { n: num(usage.today.left) })}</span>}
+                  <Chevron />
+                </Go>
+              )}
+              <Go to="claude" sep={voice} onClick={() => go("claude")}>
                 <span className="min-w-0 flex-1 truncate text-body font-medium text-ink">{tr("Hyperanchor in Claude")}</span>
                 {!!connections?.length && <span className="flex-none animate-[fade_var(--duration-base)_var(--ease-out)_both] text-body text-ink-3">{tr("Connected")}</span>}
                 <Chevron />
@@ -311,6 +323,8 @@ export function SettingsSheet({
           </>
         ) : page === "claude" ? (
           <ClaudePage connections={connections} onDisconnected={(id) => setConnections((l) => l?.filter((c) => c.id !== id) ?? null)} />
+        ) : page === "usage" ? (
+          <UsagePage />
         ) : page === "account" ? (
           <AccountPage user={user} onRename={onRename} />
         ) : (

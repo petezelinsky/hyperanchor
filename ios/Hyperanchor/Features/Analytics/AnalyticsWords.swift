@@ -284,11 +284,6 @@ enum AnalyticsWords {
     /// A period's name in the history: "Week".
     static func periodName(_ period: String) -> String { period.prefix(1).uppercased() + period.dropFirst() }
 
-    /// Under "Summary history": "3 summaries, newest first".
-    static func historyCount(_ n: Int) -> String {
-        "\(Stats.num(n)) \(n == 1 ? "summary" : "summaries"), newest first"
-    }
-
     // MARK: Rhythm
 
     /// A day of Rhythm, pointed at: "Fri, Dec 4 · 1 done", "Today · nothing done", "Tue, Dec 8" (ahead),

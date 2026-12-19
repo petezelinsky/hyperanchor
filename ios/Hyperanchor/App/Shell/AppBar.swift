@@ -80,40 +80,53 @@ struct AppBar: View {
         HStack(spacing: 8) {
             if prefs.sidebarHidden {
                 SidebarButton(hide: false)
-                    .padding(.leading, -4)
             }
             BarLeading(bar: bar, wide: true, narrow: width < 640)
         }
     }
 }
 
-/// iPhone, the first row: the burger that opens the side panel, the switch in the middle, and the account (a plain circle
-/// with the photo or initials; it opens Settings). It stays on top while the page scrolls and draws its edge only once
-/// something is under it. It keeps its size at every text size, like iOS's own bars (a long press enlarges a control).
+/// iPhone, the first row: the round glass menu that opens the side panel (where the pages, the account and Settings
+/// are) at the left edge and the glass switch at the right one, both 44 points tall and 16 from the screen's sides, as
+/// the second row's arrows. Goals has no second row: its name sits in the middle of this one, New goal at the right.
+/// It stays on top while the page scrolls and draws its edge only once something is under it. It keeps its size at
+/// every text size, like iOS's own bars (a long press enlarges a control).
 struct PhoneTopBar: View {
-    let user: AppUser
     /// Something has scrolled under the row.
     let scrolled: Bool
+    @Environment(Router.self) private var router
+    @Environment(GoalStore.self) private var goals
+    @Environment(TodayClock.self) private var clock
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         let glass = scrolled && Self.usesGlass(reduceTransparency: reduceTransparency)
-        ZStack {
-            // The switch sits in the middle of the row, whatever is at its ends.
-            ViewThatFits(in: .horizontal) {
-                BarSwitch(compact: false)
-                BarSwitch(compact: true)
-            }
-            .padding(.horizontal, 52)
-            HStack(spacing: 0) {
-                // The burger's lines start at the page's edge; the 44-point target reaches past it.
-                MenuButton().padding(.leading, -12)
-                Spacer(minLength: 0)
-                AccountButton(user: user).padding(.trailing, -6)
+        Group {
+            if router.tab == .goals {
+                let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
+                ZStack {
+                    BarTitle(head: bar.head, wide: false, narrow: true)
+                        .padding(.horizontal, 60)
+                    HStack(spacing: 0) {
+                        MenuButton()
+                        Spacer(minLength: 0)
+                        NewGoalButton(wide: false)
+                            .frame(width: 44, height: 44)
+                    }
+                }
+            } else {
+                HStack(spacing: 12) {
+                    MenuButton()
+                    Spacer(minLength: 0)
+                    ViewThatFits(in: .horizontal) {
+                        BarSwitch(compact: false)
+                        BarSwitch(compact: true)
+                    }
+                }
             }
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 52)
+        .padding(.vertical, 6)
         .background { TopRowBackdrop(glass: glass) }
         .overlay(alignment: .bottom) {
             Rectangle().fill(.line).frame(height: 1).opacity(scrolled && !glass ? 1 : 0)
@@ -177,9 +190,9 @@ struct PhoneDateBar: View {
             .fixedSize()
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 50)
+        .padding(.vertical, 6)
+        // No line under it (owner, 2026-12-17): the page begins right below.
         .background(.surface)
-        .hairline(.bottom)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
@@ -238,7 +251,7 @@ struct BarTitle: View {
                 router.showDayPicker.toggle()
             } label: {
                 words
-                    .background(router.showDayPicker ? Color.surface3 : .clear, in: Capsule())
+                    .background(router.showDayPicker ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
                     .contentShape(TallerShape(by: 6))
             }
             .buttonStyle(PressableStyle())
@@ -248,9 +261,9 @@ struct BarTitle: View {
             .accessibilityIdentifier("bar.title")
             .popover(isPresented: Binding(get: { wide && router.showDayPicker }, set: { router.showDayPicker = $0 }), arrowEdge: .top) {
                 DayPicker(large: false)
-                    .padding(12)
-                    .frame(width: 284)
-                    .presentationBackground(.elevated)
+                    .padding(16)
+                    .frame(width: 320)
+                    .modifier(PopoverSurface())
                     .presentationCompactAdaptation(.popover)
             }
         } else {
@@ -352,8 +365,8 @@ struct BarActions: View {
     }
 }
 
-/// Goals: New goal (as N does), a plain outlined button like Focus; just the + where the bar is narrow. There once the
-/// goals are read.
+/// Goals: New goal (as N does): a glass capsule with its words where there's room, a round glass + where the bar is
+/// narrow. There once the goals are read.
 struct NewGoalButton: View {
     let wide: Bool
     @Environment(Router.self) private var router
@@ -361,29 +374,42 @@ struct NewGoalButton: View {
 
     var body: some View {
         if goals.ready {
-            let shape = Capsule()
-            Button {
+            BarGlassButton(title: "New goal", wide: wide) {
                 router.newGoalRequest = UUID()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: Icon.plus)
-                        .font(.system(size: 14, weight: .medium))
-                    if wide {
-                        Text("New goal").font(.token(Tokens.Typography.footnote, weight: .medium))
-                    }
-                }
-                .foregroundStyle(.ink)
-                .padding(.leading, wide ? 12 : 0)
-                .padding(.trailing, wide ? 14 : 0)
-                .frame(width: wide ? nil : 32, height: 32)
-                .background(.surface, in: shape)
-                .overlay(shape.strokeBorder(.line2, lineWidth: 1))
-                .tapArea()
+            } glyph: {
+                // Round, the bars' 16 points; beside the word, the word's own size, as a Label draws it.
+                Image(systemName: Icon.plus).font(.system(size: wide ? 13 : 16, weight: .semibold))
             }
-            .buttonStyle(PressableStyle())
-            .accessibilityLabel("New goal")
             .accessibilityShowsLargeContentViewer { Label("New goal", systemImage: Icon.plus) }
             .accessibilityIdentifier("goals.newGoal")
+        }
+    }
+}
+
+/// A button of the bar: a glass capsule with a sign and words (`wide`), or just the sign in a glass circle.
+struct BarGlassButton<Glyph: View>: View {
+    let title: String
+    let wide: Bool
+    let action: () -> Void
+    @ViewBuilder let glyph: () -> Glyph
+
+    var body: some View {
+        if wide {
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    glyph()
+                    Text(title).font(.token(Tokens.Typography.footnote, weight: .semibold))
+                }
+                .foregroundStyle(.ink)
+                .padding(.horizontal, 16)
+                .frame(height: 44)
+                .contentShape(Capsule())
+                .glassSurface(Capsule())
+            }
+            .buttonStyle(GlassPressStyle())
+            .accessibilityLabel(title)
+        } else {
+            GlassIconButton(label: title, size: 44, action: action, glyph: glyph)
         }
     }
 }
@@ -402,8 +428,8 @@ struct BarCount: View {
     }
 }
 
-/// Focus: one task at a time, on the day picked (a plain outlined button; just the sign on iPhone). Off when the day has
-/// nothing left to do.
+/// Focus: one task at a time, on the day picked (a glass button; just the sign where the bar is narrow). Off when the
+/// day has nothing left to do.
 struct FocusButton: View {
     let wide: Bool
     @Environment(Router.self) private var router
@@ -411,56 +437,21 @@ struct FocusButton: View {
 
     var body: some View {
         let hasOpen = store.tasks(on: router.selected).contains { !$0.done }
-        let shape = Capsule()
-        Button {
+        BarGlassButton(title: "Focus", wide: wide) {
             router.startFocus(hasOpen: hasOpen)
-        } label: {
-            HStack(spacing: 6) {
-                FocusGlyph(size: 15)
-                if wide {
-                    Text("Focus").font(.token(Tokens.Typography.footnote, weight: .medium))
-                }
-            }
-            .foregroundStyle(.ink)
-            .padding(.leading, wide ? 12 : 0)
-            .padding(.trailing, wide ? 14 : 0)
-            .frame(width: wide ? nil : 32, height: 32)
-            .background(.surface, in: shape)
-            .overlay(shape.strokeBorder(.line2, lineWidth: 1))
-            .opacity(hasOpen ? 1 : 0.4)
-            .tapArea()
+        } glyph: {
+            FocusGlyph(size: wide ? 13 : 16)
         }
-        .buttonStyle(PressableStyle())
+        .opacity(hasOpen ? 1 : 0.4)
         .disabled(!hasOpen)
-        .accessibilityLabel("Focus")
         .accessibilityHint("One task at a time")
         .accessibilityShowsLargeContentViewer { Label("Focus", systemImage: Icon.focus) }
         .accessibilityIdentifier("focus")
     }
 }
 
-/// The account (iPhone, top right): a plain circle with the photo or the initials. It opens Settings, where the account
-/// is.
-struct AccountButton: View {
-    let user: AppUser
-    @Environment(Router.self) private var router
-
-    var body: some View {
-        Button {
-            router.openSettings()
-        } label: {
-            Avatar(user: user, size: 32)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel("\(user.name): account and settings")
-        .accessibilityShowsLargeContentViewer { Label(user.name, systemImage: "person.crop.circle") }
-        .accessibilityIdentifier("account")
-    }
-}
-
-/// Shows or hides the sidebar (iPad); `[` does the same.
+/// Shows or hides the sidebar (iPad); `[` does the same. In the sidebar's head it's a plain gray sign, as the other
+/// panels' heads; in the bar it's round glass like everything beside it, the sign drawn in the bars' line.
 struct SidebarButton: View {
     /// In the sidebar's head (it hides it); otherwise in the bar (it brings it back).
     let hide: Bool
@@ -468,19 +459,28 @@ struct SidebarButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button {
-            withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.sidebarHidden.toggle() }
-        } label: {
-            Image(systemName: Icon.sidebar)
-                .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(hide ? .ink3 : .ink2)
-                .frame(width: hide ? 28 : 32, height: hide ? 28 : 32)
-                .tapArea(hide ? 8 : 6)
+        Group {
+            if hide {
+                Button(action: toggle) {
+                    LineGlyph(.sidebarLeading)
+                        .foregroundStyle(.ink3)
+                        .frame(width: 28, height: 28)
+                        .tapArea(8)
+                }
+                .buttonStyle(PressableStyle())
+            } else {
+                GlassIconButton(label: "Show sidebar", action: toggle) {
+                    LineGlyph(.sidebarLeading, size: 20, line: Icon.barLine)
+                }
+            }
         }
-        .buttonStyle(PressableStyle())
         .accessibilityLabel(hide ? "Hide sidebar" : "Show sidebar")
         .accessibilityShowsLargeContentViewer { Label(hide ? "Hide sidebar" : "Show sidebar", systemImage: Icon.sidebar) }
         .accessibilityIdentifier(hide ? "sidebar.hide" : "sidebar.show")
+    }
+
+    private func toggle() {
+        withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.sidebarHidden.toggle() }
     }
 }
 
@@ -530,5 +530,12 @@ private struct PageTopMargin: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contentMargins(.top, extra + inset, for: .scrollContent)
+    }
+}
+
+/// A popover's surface: the system's glass on iOS 26, the raised surface before.
+struct PopoverSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) { content } else { content.presentationBackground(.elevated) }
     }
 }

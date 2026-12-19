@@ -41,7 +41,7 @@ struct RoadmapPanelView: View {
                 .onChange(of: row) { _, r in show(r, reader) }
             }
         }
-        .background(.surface)
+        .background(sheet ? Color.elevated : .surface)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(panel.title)
         .accessibilityIdentifier("roadmap.panel")
@@ -68,24 +68,14 @@ struct RoadmapPanelView: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if sheet {
-                    Button(action: onClose) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.ink2)
-                            .frame(width: 30, height: 30)
-                            .background(Tokens.mapButton.color, in: Circle())
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
-                    .padding(.trailing, -13)
-                    .padding(.vertical, -7)
+                    SheetCloseButton(action: onClose)
+                        .padding(.trailing, -6)
+                        .padding(.vertical, -6)
                 } else {
                     HStack(spacing: 2) {
-                        icon("chevron.left", label: panel.prev, off: prevOff, action: onPrev)
-                        icon("chevron.right", label: panel.next, off: nextOff, action: onNext)
-                        icon("xmark", label: "Close", off: false, action: onClose)
+                        icon(Icon.previous, label: panel.prev, off: prevOff, action: onPrev)
+                        icon(Icon.next, label: panel.next, off: nextOff, action: onNext)
+                        icon(Icon.close, label: "Close", off: false, action: onClose)
                             .keyboardShortcut(.cancelAction)
                     }
                     .padding(.trailing, -8)
@@ -130,7 +120,7 @@ struct RoadmapPanelView: View {
     private func icon(_ symbol: String, label: String, off: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 15, weight: .medium))
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
         }
@@ -193,7 +183,7 @@ struct RoadmapPanelView: View {
                         }
                         .font(.system(size: 12.5 * scale))
                         .padding(EdgeInsets(top: 14, leading: 8, bottom: 8, trailing: 8))
-                        .background(.surface)
+                        .background(sheet ? Color.elevated : .surface)
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(.isHeader)
                     }
@@ -217,7 +207,7 @@ struct RoadmapPanelView: View {
                 if r.done {
                     Circle().fill(.ink)
                         .frame(width: 16, height: 16)
-                        .overlay { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.surface) }
+                        .overlay { Image(systemName: "checkmark").font(.system(size: 8, weight: .semibold)).foregroundStyle(.surface) }
                 } else if idea {
                     Circle().strokeBorder(.ink2, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 2]))
                         .frame(width: 14, height: 14)
@@ -336,7 +326,7 @@ struct RoadmapPanelView: View {
                     .padding(.top, 1)
                 if case .think? = plan {
                     HStack(spacing: 8) {
-                        Image(systemName: "sparkle").font(.system(size: 12))
+                        Image(systemName: Icon.agent).font(.system(size: 11))
                         Text("Looking at your weeks…")
                     }
                     .font(.system(size: 13 * scale))
@@ -356,44 +346,33 @@ struct RoadmapPanelView: View {
     }
 }
 
-/// The panel's buttons, pills: ink with the page's words (Plan next steps, Add 3 steps), or outlined (Not now,
-/// Add step).
+/// The panel's buttons, the app's capsules: the prominent one in ink (Plan next steps, Add 3 steps), or the clear glass
+/// one (Not now, Add step).
 struct RoadmapPlanButton: View {
     let title: String
     var symbol: String?
     var ghost = false
     let action: () -> Void
-    @Environment(\.narrowWindow) private var narrow
-    @TextScale(relativeTo: .footnote) private var scale: CGFloat
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .semibold)) }
-                Text(title).lineLimit(1)
+        let button = Button(action: action) {
+            HStack(spacing: 6) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)) }
+                Text(title)
             }
-            .font(.system(size: 13 * scale, weight: .semibold))
-            .foregroundStyle(ghost ? Color.ink : .surface)
-            .padding(.horizontal, 16)
-            .frame(minHeight: narrow ? 40 : 34)
-            .background(ghost ? Color.surface : .ink, in: Capsule())
-            .overlay {
-                if ghost { Capsule().strokeBorder(.line2, lineWidth: 1) }
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle())
+        Group {
+            if ghost {
+                button.buttonStyle(SecondaryButtonStyle(compact: true))
+            } else {
+                button.buttonStyle(PrimaryButtonStyle(fill: false, compact: true))
+            }
+        }
         .fixedSize()
-    }
-
-    private struct PressStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label.scaleEffect(configuration.isPressed ? 0.97 : 1)
-        }
     }
 }
 
-/// The panel's arrows and its close: quiet, a gray disc under the pointer, faint when there's nowhere to go.
+/// The panel's arrows and its close: quiet, a gray square under the pointer, faint when there's nowhere to go.
 private struct RoadmapIconStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
@@ -401,7 +380,7 @@ private struct RoadmapIconStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(enabled && (hovered || configuration.isPressed) ? Color.ink : .ink2)
-            .background((hovered || configuration.isPressed) && enabled ? Color.surface3 : .clear, in: Capsule())
+            .background((hovered || configuration.isPressed) && enabled ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .opacity(enabled ? 1 : 0.3)
             .onHover { hovered = $0 }
     }

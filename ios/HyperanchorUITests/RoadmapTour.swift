@@ -9,6 +9,7 @@ final class RoadmapTour: XCTestCase {
     private var appearance = "light"
 
     override func setUpWithError() throws {
+        try XCTSkipIf(true, "No Roadmap in the app for now (Features.roadmap, 2026-12-17).")
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SCREENSHOTS"] != nil, "Set TEST_RUNNER_SCREENSHOTS=1 to take screenshots.")
         continueAfterFailure = true
     }

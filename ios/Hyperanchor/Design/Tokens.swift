@@ -133,8 +133,12 @@ enum Tokens {
     static let surface2 = ThemeColor(light: RGBA(hex: 0xFAFAFA), dark: RGBA(hex: 0x191919))
     /// Hover.
     static let surface3 = ThemeColor(light: RGBA(hex: 0xF2F2F2), dark: RGBA(hex: 0x212121))
-    /// Menus, popovers.
+    /// Menus, popovers, and every sheet from below: in dark a step above the dimmed page, as iOS's own sheets.
     static let elevated = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x1C1C1C))
+    /// A sheet in the sidebar's gray (the AI summary on phones): canvas in light, raised as every sheet in dark.
+    static let sheetGray = ThemeColor(light: RGBA(hex: 0xF5F5F5), dark: RGBA(hex: 0x1C1C1C))
+    /// A recessed band inside a sheet (a goal's Done and Next): canvas under white in light, a step under the sheet in dark.
+    static let sheetBand = ThemeColor(light: RGBA(hex: 0xF5F5F5), dark: RGBA(hex: 0x141414))
     static let glass = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.8), dark: RGBA(hex: 0x1C1C1C, opacity: 0.76))
     /// Behind dialogs.
     static let scrim = ThemeColor(light: RGBA(hex: 0x000000, opacity: 0.3), dark: RGBA(hex: 0x000000, opacity: 0.55))
@@ -202,11 +206,11 @@ enum Tokens {
     // MARK: Speak's starry sky: the stars and the voice's light
 
     /// Speak's starry sky: the stars (night ink on paper, starlight in the dark).
-    static let skyStar = ThemeColor(light: RGBA(hex: 0x1B1B1B), dark: RGBA(hex: 0xE9EFFF))
-    /// The voice's light as it reaches the stars: a soft gray on paper (no new color there yet), blue in the dark.
-    static let skyCloud = ThemeColor(light: RGBA(hex: 0x989898), dark: RGBA(hex: 0x4F86FF))
+    static let skyStar = ThemeColor(light: RGBA(hex: 0x1B1B1B), dark: RGBA(hex: 0xE6E6E6))
+    /// The voice's light as it reaches the stars: a soft gray in both themes (black and white only, owner 2026-12-17: no blue).
+    static let skyCloud = ThemeColor(light: RGBA(hex: 0x989898), dark: RGBA(hex: 0x7A7A7A))
     /// The same light at its brightest: the deepest ink on paper, white in the dark.
-    static let skyHot = ThemeColor(light: RGBA(hex: 0x141414), dark: RGBA(hex: 0xF2F7FF))
+    static let skyHot = ThemeColor(light: RGBA(hex: 0x141414), dark: RGBA(hex: 0xFFFFFF))
 
     // MARK: Analytics: the chart's bars and the rhythm's five steps of gray
 

@@ -40,72 +40,145 @@ struct Avatar: View {
     }
 }
 
-/// Black (white in dark mode) — the primary action, as on the web: a pill, as every button is.
-struct PrimaryButtonStyle: ButtonStyle {
-    var height: CGFloat = 50
+// The app's buttons, one family everywhere: capsules of Liquid Glass on iOS 26 — the prominent glass in ink (black, white
+// in the dark) for the action that finishes a step, the clear glass for the others — and plain capsules before that (or
+// with Reduce Transparency). Three heights only: 50 for a sheet's full-width actions, 44 for a button on its own (as
+// tall as the bars' round buttons), 34 for a small one in a row (its tap still 44).
+
+/// The action that finishes a step (Save, Allow, Connect): the prominent capsule in ink. As wide as its words (44 high),
+/// or the sheet's whole width with `fill` (50 high).
+struct PrimaryButtonStyle: PrimitiveButtonStyle {
+    /// Kept for the call sites; the heights are the family's.
+    var height: CGFloat = 44
     /// Full width (otherwise as wide as its label).
     var fill = true
-    @Environment(\.isEnabled) private var isEnabled
+    /// Smaller, in a row of small ones.
+    var compact = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold))
-            .foregroundStyle(.onPrimary)
-            .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
-            .padding(.horizontal, fill ? 16 : 20)
-            .background(.primaryFill, in: Capsule())
-            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.spring(duration: 0.2), value: configuration.isPressed)
+        AppButton(configuration: configuration, prominent: true, fill: fill, size: compact ? .small : fill ? .large : .regular)
     }
 }
 
-/// White surface with a hairline ring — the secondary action, a pill.
-struct SecondaryButtonStyle: ButtonStyle {
+/// Another action beside it: the clear capsule, ink words.
+struct SecondaryButtonStyle: PrimitiveButtonStyle {
     var compact = false
     var height: CGFloat = 44
-    @Environment(\.isEnabled) private var isEnabled
+    /// Full width, as large as the primary one above or beside it.
+    var fill = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(compact ? .footnote.weight(.semibold) : .body.weight(.medium))
-            .foregroundStyle(.ink)
-            .padding(.horizontal, compact ? 13 : 18)
-            .frame(minHeight: compact ? 30 : height)
-            .background(configuration.isPressed ? .surface3 : .surface, in: Capsule())
-            .elevation(Tokens.Shadow.lift, in: Capsule())
-            .opacity(isEnabled ? 1 : 0.4)
-            .contentShape(Rectangle())
+        AppButton(configuration: configuration, prominent: false, fill: fill, size: compact ? .small : fill ? .large : .regular)
     }
 }
 
-/// The web's plain button (`Button`, secondary, md): a pill in the page's color with a hairline ring, 32 pt tall, a
-/// 13 pt label.
-/// `.danger` is the quiet red one ("Delete account…"), `.destructive` the filled red one ("Delete for good"). The tap
-/// area is at least 44 pt tall, as on the web's touch screens.
-struct OutlineButtonStyle: ButtonStyle {
+/// A small action in a row (Download CSV, Disconnect, Delete account…): the clear capsule; `.danger` with red words,
+/// `.destructive` the prominent one in red ("Delete for good"). The tap area reaches 44 points.
+struct OutlineButtonStyle: PrimitiveButtonStyle {
     enum Tone { case normal, danger, destructive }
     var tone: Tone = .normal
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.narrowWindow) private var narrow
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = Capsule()
+        AppButton(configuration: configuration, prominent: tone == .destructive, fill: false, size: .small,
+                  tint: tone == .normal ? nil : .redInk, words: tone == .danger ? .redInk : nil)
+    }
+}
+
+/// One capsule of the family.
+private struct AppButton: View {
+    enum Size {
+        case small, regular, large
+        var height: CGFloat { switch self { case .small: 34; case .regular: 44; case .large: 50 } }
+        var inset: CGFloat { switch self { case .small: 14; case .regular: 20; case .large: 24 } }
+    }
+
+    let configuration: PrimitiveButtonStyleConfiguration
+    let prominent: Bool
+    let fill: Bool
+    let size: Size
+    /// The prominent capsule's color (ink unless given).
+    var tint: Color?
+    /// The words' color (ink, or white on the prominent one, unless given).
+    var words: Color?
+
+    var body: some View {
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label
+                .font(size == .small ? .token(Tokens.Typography.footnote, weight: .semibold) : .body.weight(.semibold))
+                .labelStyle(OutlineLabelStyle())
+                .foregroundStyle(words ?? (prominent ? (tint == nil ? Color.onPrimary : .white) : .ink))
+                .lineLimit(1)
+                .padding(.horizontal, size.inset)
+                .frame(maxWidth: fill ? .infinity : nil)
+                // Grows with the words at the largest text sizes rather than cutting them.
+                .frame(minHeight: size.height)
+                .padding(.vertical, size == .small ? 5 : 0)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(CapsuleSurfaceStyle(prominent: prominent, tint: tint ?? .primaryFill, inset: size == .small ? 5 : 0))
+    }
+}
+
+/// The capsule behind a button of the family: glass on iOS 26 (it answers the finger itself), a plain fill before, and
+/// half strength while the button can't be used.
+private struct CapsuleSurfaceStyle: ButtonStyle {
+    let prominent: Bool
+    let tint: Color
+    /// Room above and below a small capsule that still answers a tap.
+    let inset: CGFloat
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
         configuration.label
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .labelStyle(OutlineLabelStyle())
-            .foregroundStyle(tone == .destructive ? Color.surface : tone == .danger ? .redInk : .ink)
-            .lineLimit(1)
-            .padding(.horizontal, 14)
-            // 36 points under a finger (iPhone, beside the 36-point switches), the web's 32 under a pointer.
-            .frame(minHeight: narrow ? 36 : 32)
-            .background(tone == .destructive ? Color.redInk : configuration.isPressed ? (tone == .danger ? .redSoft : .surface3) : .surface, in: shape)
-            .overlay { if tone != .destructive { shape.strokeBorder(.line2, lineWidth: 1) } }
-            .opacity(isEnabled ? (tone == .destructive && configuration.isPressed ? 0.9 : 1) : 0.4)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .background {
+                surface(pressed: pressed).padding(.vertical, inset)
+            }
+            .opacity(isEnabled ? 1 : 0.4)
+            .scaleEffect(pressed && !glass ? 0.97 : 1)
+            .animation(.easeOut(duration: Tokens.Motion.fast), value: pressed)
+    }
+
+    private var glass: Bool {
+        if #available(iOS 26, *) { return !reduceTransparency }
+        return false
+    }
+
+    @ViewBuilder
+    private func surface(pressed: Bool) -> some View {
+        if #available(iOS 26, *), !reduceTransparency {
+            // The prominent one solid in its color, as iOS's own prominent glass.
+            Capsule()
+                .fill(prominent ? tint : .clear)
+                .glassEffect(prominent ? .regular.tint(tint).interactive() : .regular.interactive(), in: Capsule())
+        } else if prominent {
+            Capsule().fill(tint).opacity(pressed ? 0.8 : 1)
+        } else {
+            Capsule().fill(Color.ink.opacity(pressed ? 0.12 : 0.07))
+        }
+    }
+}
+
+/// A menu's destructive line (Delete): iOS draws its words red, and under the app's ink tint its icon would stay black;
+/// this icon is the same system red.
+struct DestructiveMenuLabel: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+
+    init(_ title: LocalizedStringKey, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            if let red = UIImage(systemName: systemImage)?.withTintColor(.systemRed, renderingMode: .alwaysOriginal) {
+                Image(uiImage: red)
+            }
+        }
     }
 }
 
@@ -250,9 +323,9 @@ private struct ToastCard: View {
                 Button(label, action: act)
                     .font(.token(Tokens.Typography.footnote, weight: .semibold))
                     .foregroundStyle(.surface)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .frame(minHeight: 28)
-                    .background(Color.surface.opacity(0.12), in: Capsule())
+                    .background(Color.surface.opacity(0.12), in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
                     .contentShape(Rectangle().inset(by: -8))
                     .buttonStyle(PressableStyle())
                     .accessibilityIdentifier("toast.action")

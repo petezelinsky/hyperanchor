@@ -7,7 +7,7 @@
  */
 import { tr } from "@/lib/i18n";
 import type { Task } from "@/lib/types";
-import { ArrowRightIcon, CheckIcon, TurnIcon } from "../icons";
+import { ArrowRightIcon, CheckIcon } from "../icons";
 import { relDay } from "./words";
 import type { World } from "./world";
 
@@ -59,7 +59,6 @@ export function NextStep({
       </div>
       {then && (
         <div className="rm-then">
-          <TurnIcon size={14} />
           <b>{tr("Then")}</b>
           <span>{then.step.title || tr("Untitled")}</span>
           <em>{relDay(then.step.n, W.NOW)}</em>

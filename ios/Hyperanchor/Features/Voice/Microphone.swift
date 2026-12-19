@@ -11,11 +11,11 @@ struct Recording: Sendable {
     static let mimeType = "audio/x-m4a"
 }
 
-/// What the screen reads while listening: what was heard a moment ago (for the sphere) and the newest level (for telling
+/// What the screen reads while listening: what was heard a moment ago (for the sky) and the newest level (for telling
 /// a voice from a pause).
 protocol HeardSource: AnyObject, Sendable {
     /// What to show at `now` (seconds on the media clock): readings are played back a buffer behind the microphone, so
-    /// the sphere moves smoothly although the audio arrives in tenths of a second.
+    /// the sky moves smoothly although the audio arrives in tenths of a second.
     func heard(at now: Double) -> Heard?
     /// The newest level, and whether any sound has come through yet.
     var meter: (level: Float, live: Bool) { get }
@@ -43,7 +43,7 @@ final class TapSink: HeardSource, @unchecked Sendable {
     private var live = false
     private var latency = 0.13
 
-    /// `url`: where to record (nil: listen only, for the recognizer and the sphere).
+    /// `url`: where to record (nil: listen only, for the recognizer and the sky).
     init(recordingTo url: URL?) {
         self.url = url
     }

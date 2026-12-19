@@ -20,20 +20,12 @@ struct DayWindow: View {
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                Button(action: close) {
-                    Image(systemName: Icon.close)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.ink2)
-                        .frame(width: 32, height: 32)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle())
-                .accessibilityLabel("Close")
+                SheetCloseButton(action: close)
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 2)
-            .frame(minHeight: 48)
+            .padding(.leading, 20)
+            .padding(.trailing, 12)
+            .padding(.top, 8)
+            .frame(minHeight: 56)
 
             MonthNewTaskLine(day: day, autofocus: tasks.isEmpty)
                 .hairline(.top)
@@ -72,7 +64,7 @@ struct DayWindow: View {
                     HStack(spacing: 6) {
                         Text("Open day")
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.ink3)
                     }
                 }
@@ -86,7 +78,7 @@ struct DayWindow: View {
             .hairline(.top)
         }
         .frame(width: 340)
-        .presentationBackground(.elevated)
+        .sheetSurface(.elevated)
         .presentationDetents([.medium, .large])
     }
 }

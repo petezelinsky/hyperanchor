@@ -179,7 +179,8 @@ export function Checkbox({
 }) {
   // The tick keeps the same weight on screen (about 1.6px) in a box of any size.
   const tick = (1.6 * 12) / (size * 0.72);
-  const radius = size <= 14 ? 4 : size <= 16 ? 5 : size <= 20 ? 6 : 8;
+  // Round, as on iOS (2026-12-17): the box is a circle at every size.
+  const radius = size / 2;
   // Animate only a change the user just made, not tasks that were already done when they rendered.
   const [celebrate, setCelebrate] = useState(false);
   const prev = useRef(checked);

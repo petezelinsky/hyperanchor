@@ -91,7 +91,7 @@ struct DayStepRow: View {
                     // The goal's mark and name: they lead to the goal.
                     HStack(spacing: 4) {
                         Image(systemName: Icon.goals)
-                            .font(.system(size: 9, weight: .regular))
+                            .font(.system(size: 10, weight: .regular))
                             .accessibilityHidden(true)
                         Text(goal.title)
                             .lineLimit(1)
@@ -126,17 +126,18 @@ struct DayStepRow: View {
         Button(action: add) {
             HStack(spacing: 4) {
                 Image(systemName: Icon.plus)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 10, weight: .semibold))
                     .accessibilityHidden(true)
                 Text("Add")
             }
         }
-        .buttonStyle(StepAddStyle())
+        .buttonStyle(SecondaryButtonStyle(compact: true))
+        .fixedSize()
         .accessibilityLabel("Add “\(step.title)” to Tasks")
         .accessibilityIdentifier("step.add")
         Button(action: dismiss) {
             Image(systemName: Icon.close)
-                .font(.system(size: 12, weight: .regular))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.ink2)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -147,28 +148,6 @@ struct DayStepRow: View {
         .padding(.trailing, -6)
         .accessibilityLabel("Not now")
         .accessibilityIdentifier("step.dismiss")
-    }
-}
-
-/// "Add" on a step: the web's small button (a pill in the page's color with a hairline ring, 28 points high),
-/// answering in 44.
-private struct StepAddStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        let shape = Capsule()
-        configuration.label
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(.ink)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.leading, 10)
-            .padding(.trailing, 12)
-            .frame(minHeight: 28)
-            .background(configuration.isPressed ? Color.surface3 : .surface, in: shape)
-            .overlay { shape.strokeBorder(.line2, lineWidth: 1) }
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
     }
 }
 

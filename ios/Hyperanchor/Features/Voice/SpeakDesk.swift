@@ -2,13 +2,12 @@ import SwiftUI
 import UIKit
 
 /// Where Speak's pieces go (VoiceScreen.tsx): which screens hold the sky, how much the phone's sheet may take, and where
-/// the sky sits on an iPad.
+/// the sky sits.
 enum SpeakLayout {
-    /// The sky at the top with the tasks rising beside it needs a tablet's width and 500 points of height (the web's
-    /// 768 × 500): an iPhone, on its side too, or a short window, keeps the phone's layout (the sky in the middle, the
-    /// tasks in a sheet under it).
-    static func holdsSky(regular: Bool, height: CGFloat) -> Bool {
-        regular && height >= 500
+    /// The sky at the top with the tasks rising under it needs 500 points of height (the web's 500 px), on an iPhone too:
+    /// an iPhone on its side, or a short window, keeps the phone's layout (the sky in the middle, the tasks in a sheet).
+    static func holdsSky(height: CGFloat) -> Bool {
+        height >= 500
     }
 
     /// The most the phone's sheet takes of a screen `screen` points tall (the web's `max(50dvh, min(100dvh - 140px,
@@ -19,10 +18,10 @@ enum SpeakLayout {
 
     /// How far down the sky starts on a screen `screen` points tall (13.8 % of it), and how large it is: 400 points at
     /// most, and as large as leaves room under it for three lines of words above the buttons (whose top is 110 points up
-    /// from the bottom, and 16 more to spare: 126 + 96 = 222).
-    static func sky(screen: CGFloat) -> (top: CGFloat, side: CGFloat) {
+    /// from the bottom, and 16 more to spare: 126 + 96 = 222), and 20 points clear of each side of a `width` wide screen.
+    static func sky(screen: CGFloat, width: CGFloat = .infinity) -> (top: CGFloat, side: CGFloat) {
         let top = screen * 0.138
-        return (top, max(0, min(400, screen * 0.445, (screen - top - 222) / 1.07)))
+        return (top, max(0, min(400, screen * 0.445, (screen - top - 222) / 1.07, width - 40)))
     }
 
     /// Beside its tasks the sky is this much smaller (the dots keep their size), and this much of its side higher.
@@ -30,7 +29,7 @@ enum SpeakLayout {
     static let lift: CGFloat = 0.29
 }
 
-/// Speak on an iPad (VoiceScreen.tsx on a computer): the starry sky listens, the voice spreading over its stars as clouds
+/// Speak (VoiceScreen.tsx's sky): the starry sky listens, the voice spreading over its stars as clouds
 /// of light, and what was said comes in under it. Once the person stops, clouds drift through the stars while the words
 /// are written down and the tasks found; when they are, the stars flare, the sky steps up and gets smaller, and the tasks
 /// come in right under it, each a card to reword, move to another day or leave out. At the foot, one step at a time, in
@@ -44,10 +43,15 @@ struct SpeakDesk: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.showsKeyHints) private var keyHints
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// An iPad's proportions for the buttons; an iPhone's are a little tighter, so three share its width.
+    private var regular: Bool { sizeClass == .regular }
     @Environment(\.openURL) private var openURL
     @FocusState private var field: DraftField?
     /// Writing down or finding the tasks has taken long: a way out shows.
     @State private var waited = false
+    /// A narrow iPhone (an SE, under 400 points): Cancel is a cross, so the step's two buttons keep their words whole.
+    @State private var narrow = false
 
     /// The step the screen is at: what its buttons are for.
     private enum Step: Hashable { case ask, listen, work, act, type, rest, idle }
@@ -70,7 +74,7 @@ struct SpeakDesk: View {
         GeometryReader { geo in
             let insets = geo.safeAreaInsets
             let screen = geo.size.height + insets.top + insets.bottom
-            let (skyTop, side) = SpeakLayout.sky(screen: screen)
+            let (skyTop, side) = SpeakLayout.sky(screen: screen, width: geo.size.width + insets.leading + insets.trailing)
             // (measured from the top of the safe area, and the foot from its bottom: with the keyboard up, just clear of it)
             let top = max(16, skyTop - insets.top)
             let foot = max(12, 66 - insets.bottom)
@@ -113,6 +117,7 @@ struct SpeakDesk: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topTrailing) { typeInstead }
+            .onChange(of: geo.size.width, initial: true) { _, width in narrow = width < 400 }
         }
         .task(id: working) {
             waited = false
@@ -295,14 +300,14 @@ struct SpeakDesk: View {
                 .font(.token(Tokens.Typography.callout))
                 .foregroundStyle(Color.ink)
                 .padding(.trailing, 6)
-            VoiceButton("Keep", variant: .secondary, wide: true) { model.confirming = false }
+            VoiceButton("Keep", variant: .secondary, wide: regular) { model.confirming = false }
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("speak.keep")
-            VoiceButton("Leave", variant: .dangerQuiet, wide: true, action: model.close)
+            VoiceButton("Leave", variant: .dangerQuiet, wide: regular, action: model.close)
                 .accessibilityIdentifier("speak.leave")
         case .listen:
             cancel
-            VoiceButton(variant: .primary, wide: true, action: model.stop) {
+            VoiceButton(variant: .primary, wide: regular, action: model.stop) {
                 HStack(spacing: 8) {
                     Text("Done")
                     if keyHints { KeyHint(key: "↵", tone: .onPrimary) }
@@ -319,24 +324,26 @@ struct SpeakDesk: View {
         case .act:
             cancel
             if model.problem?.again != nil {
-                VoiceButton("Try again", variant: .secondary, wide: true, action: model.retry)
+                VoiceButton("Try again", variant: .secondary, wide: regular, action: model.retry)
                     .accessibilityIdentifier("speak.retry")
             } else {
-                VoiceButton(variant: .secondary, wide: true, action: model.more) {
+                VoiceButton(variant: .secondary, wide: regular, action: model.more) {
                     HStack(spacing: 8) {
-                        if !model.typing { SkyMark() }
+                        if !model.typing, !narrow { SkyMark() }
                         Text(model.typing ? "Type more" : n > 0 ? "Speak more" : "Speak again")
                     }
+                    .fixedSize()
                 }
                 .disabled(model.out)
                 .wakesSkyMark()
                 .accessibilityIdentifier("speak.more")
             }
-            VoiceButton(variant: .primary, wide: true, action: add) {
+            VoiceButton(variant: .primary, wide: regular, action: add) {
                 HStack(spacing: 8) {
                     Text(n > 0 ? "Add \(VoiceCopy.tasks(n))" : "Add tasks")
                     if n > 0, keyHints { KeyHint(key: "↵", tone: .onPrimary) }
                 }
+                .fixedSize()
             }
             .disabled(n == 0)
             .keyboardShortcut(.return, modifiers: [])
@@ -344,7 +351,7 @@ struct SpeakDesk: View {
         case .type:
             cancel
             review(primary: false)
-            VoiceButton("Sort into tasks", variant: .primary, wide: true) { Task { await model.sort(model.text) } }
+            VoiceButton("Sort into tasks", variant: .primary, wide: regular) { Task { await model.sort(model.text) } }
                 .disabled(model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityIdentifier("speak.sort")
@@ -354,7 +361,7 @@ struct SpeakDesk: View {
             if n > 0 {
                 review(primary: true)
             } else {
-                VoiceButton(variant: .primary, wide: true, action: newTask) {
+                VoiceButton(variant: .primary, wide: regular, action: newTask) {
                     HStack(spacing: 8) {
                         Image(systemName: Icon.plus).font(.system(size: 13, weight: .medium))
                         Text("New task")
@@ -366,13 +373,13 @@ struct SpeakDesk: View {
             cancel
             review(primary: false)
             if let problem = model.problem, problem.settings {
-                VoiceButton("Open Settings", variant: .primary, wide: true) {
+                VoiceButton("Open Settings", variant: .primary, wide: regular) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 .accessibilityIdentifier("speak.settings")
             } else {
                 let retry = model.problem?.audio != nil || model.problem?.again != nil
-                VoiceButton(variant: retry ? .secondary : .primary, wide: true, action: model.listen) {
+                VoiceButton(variant: retry ? .secondary : .primary, wide: regular, action: model.listen) {
                     HStack(spacing: 8) {
                         SkyMark()
                         Text("Speak again")
@@ -382,7 +389,7 @@ struct SpeakDesk: View {
                 .wakesSkyMark()
                 .accessibilityIdentifier("speak.again")
                 if retry {
-                    VoiceButton("Try again", variant: .primary, wide: true, action: model.retry)
+                    VoiceButton("Try again", variant: .primary, wide: regular, action: model.retry)
                         .accessibilityIdentifier("speak.retry")
                 }
             }
@@ -391,13 +398,18 @@ struct SpeakDesk: View {
 
     /// One step back: listening, writing down or finding the tasks stops; at the tasks, it asks before leaving.
     private var cancel: some View {
-        VoiceButton(variant: .secondary, wide: true, action: model.back) {
-            HStack(spacing: 8) {
-                Text("Cancel")
-                if keyHints { KeyHint(key: "Esc", tone: .onSecondary) }
+        VoiceButton(variant: .secondary, wide: regular, action: model.back) {
+            if narrow {
+                Image(systemName: Icon.close).font(.system(size: 16, weight: .semibold))
+            } else {
+                HStack(spacing: 8) {
+                    Text("Cancel")
+                    if keyHints { KeyHint(key: "Esc", tone: .onSecondary) }
+                }
             }
         }
         .keyboardShortcut(.cancelAction)
+        .accessibilityLabel("Cancel")
         .accessibilityIdentifier("speak.cancel")
     }
 
@@ -405,7 +417,7 @@ struct SpeakDesk: View {
     private func review(primary: Bool) -> some View {
         let n = model.count
         if n > 0 {
-            VoiceButton("Review \(VoiceCopy.tasks(n))", variant: primary ? .primary : .secondary, wide: true) { model.review = true }
+            VoiceButton("Review \(VoiceCopy.tasks(n))", variant: primary ? .primary : .secondary, wide: regular) { model.review = true }
                 .accessibilityIdentifier("speak.review")
         }
     }

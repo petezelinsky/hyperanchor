@@ -2,26 +2,27 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { SavedSummary, SummaryPeriod } from "@/lib/summaries";
-import { m, tr, trn } from "@/lib/i18n";
-import { ChevronDown, TrashIcon, XIcon } from "../icons";
+import { m, tr } from "@/lib/i18n";
+import { ChevronLeft, TrashIcon, XIcon } from "../icons";
 import { motion, reducedMotion } from "../motion";
-import { IconButton, Modal } from "../ui";
+import { IconButton, Modal, SegmentedControl } from "../ui";
 import { SummaryBody, writtenAt } from "./SummaryBody";
 
 const NAMES: Record<SummaryPeriod, string> = { day: m("Day"), week: m("Week"), month: m("Month"), year: m("Year") };
 const FILTERS: ("all" | SummaryPeriod)[] = ["all", "day", "week", "month", "year"];
 
 /**
- * Every summary written, newest first, in a window: which period it's about, when it was written, its headline. A
- * summary opens in place to be read whole, and can be deleted (a first press asks, a second one deletes). Deleting
- * erases its words; the count of tasks it was written at stays, so the period's next summary still waits for its turn.
+ * Every summary written, newest first, in a window — each as little as it takes to find it again: the period it's
+ * about and its headline. A click opens one to be read whole, with when it was written and the way to delete it (a
+ * first press asks, a second one deletes). Deleting erases its words; the count of tasks it was written at stays, so
+ * the period's next summary still waits for its turn. The iPhone app shows the same list and the same reading.
  */
 export function SummaryHistory({ onClose, onDeleted }: { onClose: () => void; onDeleted: (id: string) => void }) {
   const [items, setItems] = useState<SavedSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<"all" | SummaryPeriod>("all");
-  const [open, setOpen] = useState<string | null>(null);
-  const [asking, setAsking] = useState<string | null>(null);
+  const [open, setOpen] = useState<SavedSummary | null>(null);
+  const [asking, setAsking] = useState(false);
   const list = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
@@ -38,18 +39,24 @@ export function SummaryHistory({ onClose, onDeleted }: { onClose: () => void; on
   // A first press asks; the question goes away by itself after a few seconds.
   useEffect(() => {
     if (!asking) return;
-    const t = setTimeout(() => setAsking(null), 3500);
+    const t = setTimeout(() => setAsking(false), 3500);
     return () => clearTimeout(t);
   }, [asking]);
 
+  const read = (s: SavedSummary | null) => {
+    setAsking(false);
+    setOpen(s);
+  };
+
+  // Back to the list first; there the summary folds away, then leaves it.
   const remove = async (s: SavedSummary) => {
-    setAsking(null);
+    read(null);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const el = list.current?.querySelector<HTMLElement>(`[data-summary="${s.id}"]`);
-    // It folds away first, then leaves the list.
     if (el && !reducedMotion()) {
       const h = el.offsetHeight;
       await el
-        .animate([{ height: `${h}px`, opacity: 1 }, { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px" }], { duration: motion().base, easing: motion().in, fill: "forwards" })
+        .animate([{ height: `${h}px`, opacity: 1 }, { height: "0px", opacity: 0 }], { duration: motion().base, easing: motion().in, fill: "forwards" })
         .finished.catch(() => {});
     }
     setItems((all) => all?.filter((x) => x.id !== s.id) ?? null);
@@ -59,98 +66,99 @@ export function SummaryHistory({ onClose, onDeleted }: { onClose: () => void; on
   };
 
   const present = new Set(items?.map((s) => s.period));
-  const shown = (items ?? []).filter((s) => filter === "all" || s.period === filter);
+  // The period picked has no summaries left: all of them again.
+  const active = filter !== "all" && !present.has(filter) ? "all" : filter;
+  const shown = (items ?? []).filter((s) => active === "all" || s.period === active);
+  const close = (
+    <IconButton label={tr("Close")} onClick={onClose}>
+      <XIcon size={15} />
+    </IconButton>
+  );
 
   return (
     <Modal label={tr("Summary history")} onClose={onClose} sheet top className="flex max-h-[min(720px,88dvh)] max-w-[640px] flex-col overflow-hidden">
-      <div className="flex flex-none items-center justify-between gap-3 border-b border-line py-3 pr-3 pl-5">
-        <div className="min-w-0">
-          <h2 className="text-body font-semibold text-ink">{tr("Summary history")}</h2>
-          <p className="text-caption text-ink-3">{items ? trn(items.length, "{n} summary, newest first", "{n} summaries, newest first") : " "}</p>
-        </div>
-        <IconButton label={tr("Close")} onClick={onClose}>
-          <XIcon size={15} />
-        </IconButton>
-      </div>
-
-      {items && items.length > 1 && present.size > 1 && (
-        <div role="radiogroup" aria-label={tr("Show")} className="flex flex-none gap-1 border-b border-line px-4 py-2.5">
-          {FILTERS.filter((f) => f === "all" || present.has(f)).map((f) => (
-            <button
-              key={f}
-              type="button"
-              role="radio"
-              aria-checked={filter === f}
-              onClick={() => setFilter(f)}
-              className={`h-7 rounded-full px-3 text-footnote transition-colors duration-(--duration-fast) ${
-                filter === f ? "bg-primary text-on-primary" : "text-ink-2 hover:bg-surface-2 hover:text-ink"
-              }`}
-            >
-              {f === "all" ? tr("All") : tr(NAMES[f])}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {failed ? (
-          <p className="px-5 py-10 text-center text-footnote text-ink-2">{tr("The history didn’t load. Check your connection and try again.")}</p>
-        ) : !items ? (
-          <div aria-hidden="true" className="space-y-5 px-5 py-5">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="space-y-2">
-                <div className="skeleton h-3 w-40 rounded-full" />
-                <div className="skeleton h-4 w-[80%] rounded-full" />
-              </div>
-            ))}
+      {open ? (
+        <>
+          <div className="flex h-14 flex-none items-center justify-between gap-2 border-b border-line px-3">
+            <IconButton label={tr("Back")} onClick={() => read(null)}>
+              <ChevronLeft size={15} />
+            </IconButton>
+            <div className="flex items-center gap-1">
+              {asking ? (
+                <button
+                  type="button"
+                  onClick={() => void remove(open)}
+                  className="h-8 flex-none animate-[fade_var(--duration-fast)_var(--ease-out)_both] rounded-full bg-red-soft px-3.5 text-footnote font-medium text-red-ink"
+                >
+                  {tr("Delete")}
+                </button>
+              ) : (
+                <IconButton label={tr("Delete the summary of {label}", { label: open.label })} tip={tr("Delete")} onClick={() => setAsking(true)} className="hover:text-red-ink!">
+                  <TrashIcon size={15} />
+                </IconButton>
+              )}
+              {close}
+            </div>
           </div>
-        ) : !shown.length ? (
-          <p className="px-5 py-10 text-center text-footnote text-ink-2">{tr("No summaries yet.")}</p>
-        ) : (
-          <ul ref={list}>
-            {shown.map((s) => {
-              const expanded = open === s.id;
-              const ask = asking === s.id;
-              return (
-                <li key={s.id} data-summary={s.id} className="overflow-hidden border-b border-line last:border-0">
-                  <div className="flex items-start gap-3 px-5 pt-4 pb-3.5">
-                    <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : s.id)} className="group min-w-0 flex-1 text-left">
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-3">
-                        <span className="rounded-[5px] px-1.5 leading-[18px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)]">{NAMES[s.period]}</span>
-                        <span className="text-ink-2">{s.label}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{tr("Written {when}", { when: writtenAt(s.createdAt) })}</span>
-                      </span>
-                      <span className="mt-1.5 flex items-start gap-2">
-                        <span className={`min-w-0 flex-1 text-callout font-medium text-pretty text-ink ${expanded ? "" : "line-clamp-2"}`}>{s.summary.headline}</span>
-                        <ChevronDown size={14} className={`mt-1 flex-none text-ink-3 transition-transform duration-(--duration-base) group-hover:text-ink ${expanded ? "rotate-180" : ""}`} />
+          <div className="min-h-0 flex-1 animate-[fade_var(--duration-base)_var(--ease-out)_both] overflow-y-auto overscroll-contain px-5 pt-4 pb-6">
+            <p className="mb-2 text-footnote text-ink-3">
+              {tr(NAMES[open.period])} · {open.label}
+            </p>
+            <SummaryBody s={open} noun={open.period} />
+            <p className="mt-6 text-caption text-ink-3">{tr("Written {when}", { when: writtenAt(open.createdAt) })}</p>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="flex h-14 flex-none items-center justify-between gap-3 border-b border-line pr-3 pl-5">
+            <h2 className="text-body font-semibold text-ink">{tr("Summary history")}</h2>
+            {close}
+          </div>
+
+          {items && items.length > 1 && present.size > 1 && (
+            <div className="flex flex-none justify-center px-5 pt-3 pb-1">
+              <SegmentedControl
+                value={active}
+                onChange={setFilter}
+                label={tr("Show")}
+                options={FILTERS.filter((f) => f === "all" || present.has(f)).map((f) => ({ value: f, label: f === "all" ? tr("All") : tr(NAMES[f]) }))}
+              />
+            </div>
+          )}
+
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
+            {failed ? (
+              <p className="px-5 py-10 text-center text-callout text-ink-2">{tr("The history didn’t load. Check your connection and try again.")}</p>
+            ) : !items ? (
+              <div aria-hidden="true" className="space-y-7 px-5 py-5">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="space-y-2.5">
+                    <div className="skeleton h-3 w-32 rounded-full" />
+                    <div className="skeleton h-4 w-[80%] rounded-full" />
+                  </div>
+                ))}
+              </div>
+            ) : !shown.length ? (
+              <p className="px-5 py-10 text-center text-callout text-ink-2">{tr("No summaries yet.")}</p>
+            ) : (
+              <ul ref={list}>
+                {shown.map((s) => (
+                  <li key={s.id} data-summary={s.id} className="group/row overflow-hidden">
+                    <button type="button" onClick={() => read(s)} className="block w-full px-5 text-left transition-colors duration-(--duration-fast) hover:bg-surface-2">
+                      <span className="block border-b border-line py-3.5 group-last/row:border-0">
+                        <span className="block text-footnote text-ink-3">
+                          {tr(NAMES[s.period])} · {s.label}
+                        </span>
+                        <span className="mt-1 line-clamp-2 block text-callout font-medium text-pretty text-ink">{s.summary.headline}</span>
                       </span>
                     </button>
-                    {ask ? (
-                      <button
-                        type="button"
-                        onClick={() => void remove(s)}
-                        className="h-8 flex-none animate-[fade_var(--duration-fast)_var(--ease-out)_both] rounded-full bg-red-soft px-3.5 text-footnote font-medium text-red-ink"
-                      >
-                        {tr("Delete")}
-                      </button>
-                    ) : (
-                      <IconButton label={tr("Delete the summary of {label}", { label: s.label })} tip={tr("Delete")} size="sm" onClick={() => setAsking(s.id)} className="flex-none hover:text-red-ink!">
-                        <TrashIcon size={14} />
-                      </IconButton>
-                    )}
-                  </div>
-                  {expanded && (
-                    <div className="animate-[fade_var(--duration-base)_var(--ease-out)_both] px-5 pb-5">
-                      <SummaryBody s={s} noun={s.period} headline={false} />
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
     </Modal>
   );
 }

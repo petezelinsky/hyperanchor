@@ -153,7 +153,7 @@ struct TaskMenuItems: View {
         }
         GoalChoices(task: task, goals: goals, link: { actions.link(task, to: $0) }, open: openGoal)
         Divider()
-        Button("Delete", systemImage: "trash", role: .destructive) { actions.delete(task) }
+        Button(role: .destructive) { actions.delete(task) } label: { DestructiveMenuLabel("Delete", systemImage: "trash") }
     }
 
     private func go(_ date: DayKey) {

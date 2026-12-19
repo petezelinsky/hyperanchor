@@ -3,11 +3,11 @@ import UIKit
 
 /// Speak your tasks: the whole screen, plain (white, or near-black in dark mode). The starry sky listens, the voice
 /// spreading over its stars as clouds of light; while what was said is written down and sorted, clouds drift through
-/// it; then the stars flare and the tasks come up. On an iPhone they come on their days in a sheet from under the
-/// screen, to look over and add, the sky staying in sight above it; on an iPad (and any window tall and wide enough)
-/// the sky steps up and the words said become the tasks right under it (SpeakDesk.swift). Listening ends with Done,
-/// after a long silence, or at a minute (counted down over its last seconds). Typing (or pasting) works the same way.
-/// With today's AI tokens used up the sky dims, the screen says when speaking is back, and New task writes one by
+/// it; then the stars flare and the tasks come up. On any screen 500 points tall, iPhones too, the sky steps up and the
+/// words said become the tasks right under it (SpeakDesk.swift); on an iPhone on its side (or a shorter window) the
+/// tasks come on their days in a sheet from under the screen, the sky staying in sight above it. Listening ends with
+/// Done, after a long silence, or at a minute (counted down over its last seconds). Typing (or pasting) works the same
+/// way. With today's AI tokens used up the sky dims, the screen says when speaking is back, and New task writes one by
 /// hand. The screen makes no sounds of its own; the start and end of listening are felt.
 struct SpeakView: View {
     var body: some View {
@@ -41,7 +41,7 @@ private struct SpeakScreen: View {
 
     var body: some View {
         GeometryReader { root in
-            let desk = SpeakLayout.holdsSky(regular: wide, height: root.size.height + root.safeAreaInsets.top + root.safeAreaInsets.bottom)
+            let desk = SpeakLayout.holdsSky(height: root.size.height + root.safeAreaInsets.top + root.safeAreaInsets.bottom)
             Group {
                 if desk {
                     SpeakDesk(model: model, today: clock.today, typingBox: AnyView(typingBox), add: add, newTask: writeInstead)
@@ -75,7 +75,7 @@ private struct SpeakScreen: View {
         }
     }
 
-    /// An iPhone (or a window too small for the iPad's layout): the sky, and the sheet with the tasks.
+    /// An iPhone on its side (or a window too short for the desk): the sky, and the sheet with the tasks.
     private func phone(_ root: GeometryProxy) -> some View {
             // The sheet takes its place under the stage and pushes it up (the sky gets smaller with it); the foot's
             // buttons give way to it.
