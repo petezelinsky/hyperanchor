@@ -1,13 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// Speak your tasks: the whole screen, plain (white, or near-black in dark mode). The starry sky listens, and the words
-/// said become the tasks right under it (SpeakDesk.swift). On an iPhone on its side (any screen under 500 points tall)
-/// the sphere listens in the middle instead and moves to every sound; while what was said is written down and sorted it
-/// thinks; then the tasks come up on their days in a sheet from under the screen, the sphere staying in sight above it. Listening ends with Done, after a long silence, or at a minute (counted down over its last
-/// seconds). Typing (or pasting) works the same way. With today's AI tokens used up, the sphere rests in gray (the sky
-/// dims), the screen says when speaking is back, and New task writes one by hand. The screen makes no sounds of its
-/// own; the start and end of listening are felt.
+/// Speak your tasks: the whole screen, plain (white, or near-black in dark mode). The starry sky listens, the voice
+/// spreading over its stars as clouds of light; while what was said is written down and sorted, clouds drift through
+/// it; then the stars flare and the tasks come up. On any screen 500 points tall, iPhones too, the sky steps up and the
+/// words said become the tasks right under it (SpeakDesk.swift); on an iPhone on its side (or a shorter window) the
+/// tasks come on their days in a sheet from under the screen, the sky staying in sight above it. Listening ends with
+/// Done, after a long silence, or at a minute (counted down over its last seconds). Typing (or pasting) works the same
+/// way. With today's AI tokens used up the sky dims, the screen says when speaking is back, and New task writes one by
+/// hand. The screen makes no sounds of its own; the start and end of listening are felt.
 struct SpeakView: View {
     var body: some View {
         SpeakScreen()
@@ -74,9 +75,9 @@ private struct SpeakScreen: View {
         }
     }
 
-    /// An iPhone on its side (or a window too short for the sky): the sphere, and the sheet with the tasks.
+    /// An iPhone on its side (or a window too short for the desk): the sky, and the sheet with the tasks.
     private func phone(_ root: GeometryProxy) -> some View {
-            // The sheet takes its place under the stage and pushes it up (the sphere gets smaller with it); the foot's
+            // The sheet takes its place under the stage and pushes it up (the sky gets smaller with it); the foot's
             // buttons give way to it.
             VStack(spacing: 0) {
                 header
@@ -99,7 +100,7 @@ private struct SpeakScreen: View {
     private static let rise = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.52)
 
     /// Half the screen, less the home bar the sheet reaches down over; unless half is too little for two tasks (an
-    /// iPhone on its side): then up to 280 points, the sphere still in sight above.
+    /// iPhone on its side): then up to 280 points, the sky still in sight above.
     private func sheetHeight(_ root: GeometryProxy) -> CGFloat {
         let insets = root.safeAreaInsets
         let screen = root.size.height + insets.top + insets.bottom
@@ -152,8 +153,8 @@ private struct SpeakScreen: View {
 
     // MARK: The stage
 
-    /// The sphere and the words, or a box to type into, in the middle of the room it has. When the sheet comes up the
-    /// room gets smaller, and the sphere with it.
+    /// The sky and the words, or a box to type into, in the middle of the room it has. When the sheet comes up the room
+    /// gets smaller, and the sky with it.
     private var stage: some View {
         GeometryReader { geo in
             ScrollView {
@@ -176,19 +177,17 @@ private struct SpeakScreen: View {
         }
     }
 
-    /// The sphere, as big as the room allows (240 points, 300 on iPad, at most), and under it what's happening and what
-    /// was said; with the sheet up, the sphere alone.
+    /// The sky, as big as the room allows (320 points at most, leaving 150 under it for what's happening and what was
+    /// said: the web's `min(320px, 60cqh, 100cqh - 150px)`), and those words under it; with the sheet up, the sky alone
+    /// (240 points at most). Today's tokens used up, it rests, dim and still, until they start over.
     private func voice(room: CGFloat) -> some View {
-        let largest: CGFloat = wide ? 300 : 240
         let diameter = model.review
-            ? max(0, min(largest, room * 0.84, room - 16))
-            : max(0, min(largest, room * (wide ? 0.6 : 0.56)))
+            ? max(0, min(240, room * 0.84, room - 16))
+            : max(0, min(320, room * 0.6, room - 150))
         return VStack(spacing: 0) {
-            Sphere(ring: model.ring(diameter: largest, reduced: reduceMotion), lively: model.phase != .idle)
+            SkyView(engine: model.sky, mode: model.skyMode)
                 .frame(width: diameter, height: diameter)
-                // Today's tokens are used up: the sphere rests, in gray, until they start over.
-                .foregroundStyle(model.resting ? Color.ink4 : Color.ink)
-                .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.base), value: model.resting)
+                .accessibilityHidden(true)
             if !model.review {
                 Caption(model: model)
                     .padding(.top, 4)

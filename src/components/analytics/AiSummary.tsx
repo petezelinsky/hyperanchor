@@ -9,7 +9,7 @@ import { getLang, m, num, tr, trn } from "@/lib/i18n";
 import { useAiGate } from "../AiConsent";
 import { HistoryIcon, SidebarIcon, SparkIcon, XIcon } from "../icons";
 import { LiquidLens } from "../lens";
-import { barSquare } from "../Toolbar";
+import { barCircle } from "../Toolbar";
 import { IconButton, Modal } from "../ui";
 import { SummaryBody, writtenAt } from "./SummaryBody";
 import { SummaryHistory } from "./SummaryHistory";
@@ -83,7 +83,7 @@ export type Dock = {
 export type SummaryMark = "none" | "written" | "writing";
 
 /**
- * The button in the bar that opens the summary: a small square framed like the arrows beside the title, in their
+ * The button in the bar that opens the summary: a small circle framed like the arrows beside the title, in their
  * colors, with Claude's spark. The spark is an outline until the period on screen has a summary, and filled once it
  * does; it turns under the pointer, and while Claude writes it breathes and a short arc runs round the frame.
  */
@@ -98,7 +98,7 @@ export function SummaryToggle({ open, mark, onOpen }: { open: boolean; mark: Sum
       aria-controls="ai-summary-panel"
       aria-label={mark === "written" ? tr("AI summary: one is written for this period") : mark === "writing" ? tr("AI summary: Claude is writing it") : tr("AI summary")}
       data-tip={tr("Show AI summary (])")}
-      className={barSquare}
+      className={barCircle}
     >
       <SparkIcon size={15} />
     </button>
@@ -225,8 +225,9 @@ export function AiSummary({
   };
 
   // The lens rolls over the work area and the sidebar together (the element marked data-lens; on a phone, the sheet).
-  // Its picture is taken once the page has settled, and again when it changes or the pointer comes near the button;
-  // never at the press itself.
+  // Its picture is taken when the pointer or the keyboard comes to the button; never at the press itself. A phone has no
+  // pointer to come near, and its sheet is small enough to take quickly: there the picture is taken once the sheet has
+  // settled, and again when it changes (a computer's whole page would hold everything up each time).
   useEffect(() => {
     if (!LiquidLens.supported()) return;
     const scene = () => {
@@ -252,7 +253,7 @@ export function AiSummary({
   }, []);
   useEffect(() => {
     const l = lens.current;
-    if (!l || !dock.open) return;
+    if (!l || !dock.open || !dock.phone) return;
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
     const later = (ms: number) =>
       setTimeout(() => {
@@ -271,7 +272,7 @@ export function AiSummary({
       window.removeEventListener("scroll", moved, { capture: true });
       window.removeEventListener("resize", moved);
     };
-  }, [state, writing, problem, dock.open]);
+  }, [state, writing, problem, dock.open, dock.phone]);
 
   const current = state?.current ?? null;
   const since = state?.since ?? null;

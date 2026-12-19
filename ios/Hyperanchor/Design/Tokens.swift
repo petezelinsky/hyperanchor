@@ -258,11 +258,11 @@ enum Tokens {
 
     // MARK: Radii (points)
 
-    /// Four steps and a circle (rounded-full). A box inside a rounded box takes the outer radius minus the padding between them.
+    /// Four steps and a circle (rounded-full). Every button is round: a pill with words in it, a circle with only an icon. A box inside a rounded box takes the outer radius minus the padding between them.
     enum Radius {
         /// Chart bars, key caps, small marks.
         static let xs: CGFloat = 4
-        /// Buttons, fields, rows.
+        /// Fields, rows, menu items.
         static let sm: CGFloat = 8
         /// Menus, popovers, toasts.
         static let lg: CGFloat = 12

@@ -430,14 +430,14 @@ struct AgentButtonStyle: ButtonStyle {
     @Environment(\.narrowWindow) private var narrow
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: kind == .go ? 10 : Tokens.Radius.sm, style: .continuous)
+        let shape = Capsule()
         let height: CGFloat = kind == .go ? (narrow ? 40 : 34) : (narrow ? 34 : 30)
         configuration.label
             .font(.token(kind == .go ? Tokens.Typography.body : Tokens.Typography.footnote, weight: kind == .plain ? .medium : .semibold))
             .labelStyle(AgentLabelStyle())
             .foregroundStyle(kind == .plain ? Color.ink : .onPrimary)
             .lineLimit(1)
-            .padding(.horizontal, kind == .go ? 15 : kind == .primary ? 13 : 10)
+            .padding(.horizontal, kind == .go ? 16 : kind == .primary ? 14 : 12)
             .frame(minHeight: height)
             .background(kind == .plain ? (configuration.isPressed ? Color.surface3 : .clear) : .primaryFill, in: shape)
             .opacity(isEnabled ? (configuration.isPressed && kind != .plain ? 0.85 : 1) : 0.4)

@@ -13,7 +13,7 @@ import { buttonClass, Checkbox } from "../ui";
 import { FOUND, SAID, SKY_SMALL, speakAt } from "./scenes";
 
 /** Speak's round buttons (VoiceScreen): the black one, and the quiet one beside it. */
-const PILL = "min-w-[112px] gap-2 rounded-full! px-5";
+const PILL = "min-w-[112px] gap-2 px-5";
 const QUIET = `${buttonClass("secondary", "lg")} ${PILL}`;
 const LOUD = `${buttonClass("primary", "lg")} ${PILL} wl-press`;
 const PARTS = ["task", "by", "day"] as const;

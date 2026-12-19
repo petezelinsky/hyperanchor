@@ -1784,7 +1784,7 @@ function ToastView({ toast, replaced, onDone }: { toast: Toast; replaced: React.
             toast.action?.run();
             onDone();
           }}
-          className="tap relative flex h-7 items-center rounded-sm bg-surface/12 px-2.5 font-semibold transition-colors hover:bg-surface/20"
+          className="tap relative flex h-7 items-center rounded-full bg-surface/12 px-3 font-semibold transition-colors hover:bg-surface/20"
         >
           {toast.action.label}
         </button>

@@ -18,12 +18,13 @@ const variants: Record<Variant, string> = {
   danger: "bg-red-ink text-surface hover:opacity-90 active:scale-[0.98]",
   "danger-quiet": "bg-surface text-red-ink shadow-[inset_0_0_0_1px_var(--line-2)] hover:bg-red-soft active:scale-[0.98]",
 };
+// Every button is round: a pill with words in it, a circle with only an icon. Rows, fields, menus and cards keep corners.
 const sizes: Record<Size, string> = {
-  sm: "h-7 rounded-sm px-2.5 text-footnote",
-  md: "h-8 rounded-sm px-3 text-footnote",
-  lg: "h-11 rounded-sm px-5 text-callout",
+  sm: "h-7 rounded-full px-3 text-footnote",
+  md: "h-8 rounded-full px-3.5 text-footnote",
+  lg: "h-11 rounded-full px-5 text-callout",
 };
-const iconSizes: Record<Size, string> = { sm: "size-7 rounded-sm", md: "size-8 rounded-sm", lg: "size-11 rounded-sm" };
+const iconSizes: Record<Size, string> = { sm: "size-7 rounded-full", md: "size-8 rounded-full", lg: "size-11 rounded-full" };
 const base = "tap relative transition-[background-color,color,box-shadow,transform] duration-(--duration-fast) ease-out select-none disabled:pointer-events-none";
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size };
@@ -55,7 +56,7 @@ export const IconButton = forwardRef<HTMLButtonElement, ButtonProps & { label: s
   );
 });
 
-// ── Segmented control: a raised thumb slides over a recessed track ──────────
+// ── Segmented control: a raised thumb slides over a recessed track, both round like the buttons ──
 
 /** Arrow keys move through a radio group and select (WAI-ARIA radio pattern); only the checked radio is tabbable. */
 export function radioKeys<T>(e: React.KeyboardEvent<HTMLElement>, values: T[], value: T, onChange: (v: T) => void) {
@@ -101,12 +102,12 @@ export function SegmentedControl<T extends string>({
           onChange,
         )
       }
-      className={`relative grid rounded-[9px] p-0.5 ${quiet ? "bg-groove" : "bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)]"} ${className}`}
+      className={`relative grid rounded-full p-0.5 ${quiet ? "bg-groove" : "bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)]"} ${className}`}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       <span
         aria-hidden="true"
-        className={`absolute inset-y-0.5 left-0.5 rounded-[7px] shadow-lift transition-[transform,opacity] duration-(--duration-base) ease-out ${quiet ? "bg-thumb" : "bg-surface"} ${found < 0 ? "opacity-0" : ""}`}
+        className={`absolute inset-y-0.5 left-0.5 rounded-full shadow-lift transition-[transform,opacity] duration-(--duration-base) ease-out ${quiet ? "bg-thumb" : "bg-surface"} ${found < 0 ? "opacity-0" : ""}`}
         style={{ width: `calc((100% - 4px) / ${options.length})`, transform: `translateX(${index * 100}%)` }}
       />
       {options.map((o, i) => {
@@ -121,7 +122,7 @@ export function SegmentedControl<T extends string>({
             data-tip={o.iconOnly ? o.label : o.tip}
             tabIndex={on || (found < 0 && i === 0) ? 0 : -1}
             onClick={() => onChange(o.value)}
-            className={`tap relative flex items-center justify-center gap-1.5 rounded-[7px] whitespace-nowrap transition-colors duration-(--duration-fast) ${
+            className={`tap relative flex items-center justify-center gap-1.5 rounded-full whitespace-nowrap transition-colors duration-(--duration-fast) ${
               size === "lg" ? "h-8 px-3 text-footnote" : "h-7 px-3 text-footnote"
             } ${on ? `${quiet ? "font-medium" : "font-semibold"} text-ink` : "font-medium text-ink-3 hover:text-ink"}`}
           >

@@ -280,7 +280,7 @@ export function TaskTable({
                         aria-label={tr("New task on {day}", { day: dayName(d) })}
                         data-tip={tr("New task")}
                         onClick={() => actions.openComposer(s.date)}
-                        className="tap relative flex size-6 items-center justify-center rounded-[7px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+                        className="tap relative flex size-6 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
                       >
                         <PlusIcon size={13} />
                       </button>

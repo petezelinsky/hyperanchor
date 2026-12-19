@@ -2,7 +2,7 @@ import Accelerate
 import Foundation
 
 /// What the microphone hears at one moment: how loud (0…1), and the same over sixteen bands from the low end of a
-/// voice to the high. What the sphere moves to, and how listening tells a voice from a pause.
+/// voice to the high. What the sky moves to, and how listening tells a voice from a pause.
 struct Heard: Sendable, Equatable {
     var level: Float
     var bands: SIMD16<Float>

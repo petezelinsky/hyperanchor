@@ -22,7 +22,7 @@ import { spentText, troubleText, type Agent } from "./useAgent";
  */
 
 /** The page's one big button: the first morning, and a morning that stopped half way. */
-const GO = "h-[34px]! rounded-[10px]! px-[15px]!";
+const GO = "h-[34px]! px-4!";
 
 /** Where a result goes in the morning's list: a question for the person first, a job for Claude on the web last. */
 const rank = (i: AgentItem) => (i.question ? 0 : i.kind === "web" ? 2 : 1);

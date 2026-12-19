@@ -4,8 +4,8 @@ import UIKit
 /// Where Speak's pieces go (VoiceScreen.tsx): which screens hold the sky, how much the phone's sheet may take, and where
 /// the sky sits.
 enum SpeakLayout {
-    /// The sky needs 500 points of height (the web's 500 px), on an iPhone too: an iPhone on its side, or a short window,
-    /// keeps the sphere.
+    /// The sky at the top with the tasks rising under it needs 500 points of height (the web's 500 px), on an iPhone too:
+    /// an iPhone on its side, or a short window, keeps the phone's layout (the sky in the middle, the tasks in a sheet).
     static func holdsSky(height: CGFloat) -> Bool {
         height >= 500
     }
@@ -67,14 +67,8 @@ struct SpeakDesk: View {
     }
 
     /// The tasks are up, under a smaller sky.
-    private var lifted: Bool { model.review && !model.drafts.isEmpty && !model.typing }
-    private var skyMode: SkyMode {
-        if model.resting { return .off }
-        if model.phase == .listening { return .voice }
-        if working { return .think }
-        // (it flares as new tasks come in, not when the same ones come back up)
-        return lifted && !model.fresh.isEmpty ? .found : .rest
-    }
+    private var lifted: Bool { model.tasksUp }
+    private var skyMode: SkyMode { model.skyMode }
 
     var body: some View {
         GeometryReader { geo in

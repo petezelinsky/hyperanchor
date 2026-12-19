@@ -176,7 +176,7 @@ export function RoadScene({ t }: { t: number }) {
           </span>
           <span className="wl-tip-found">Suggested by Claude</span>
         </span>
-        <span className={`${buttonClass("primary", "sm")} wl-add rounded-full!`} data-press={s.press}>
+        <span className={`${buttonClass("primary", "sm")} wl-add`} data-press={s.press}>
           Add 3 steps
         </span>
       </div>

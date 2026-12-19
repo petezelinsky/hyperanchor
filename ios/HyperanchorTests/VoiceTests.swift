@@ -125,7 +125,7 @@ final class VoiceTests: XCTestCase {
     func testWhereSpeaksPiecesGo() {
         XCTAssertTrue(SpeakLayout.holdsSky(height: 1024))
         XCTAssertTrue(SpeakLayout.holdsSky(height: 852), "an iPhone upright has the sky")
-        XCTAssertFalse(SpeakLayout.holdsSky(height: 430), "an iPhone on its side keeps the sphere")
+        XCTAssertFalse(SpeakLayout.holdsSky(height: 430), "an iPhone on its side keeps the sheet")
         XCTAssertEqual(SpeakLayout.sheetLimit(screen: 852), 426)
         XCTAssertEqual(SpeakLayout.sheetLimit(screen: 393), 253)
         XCTAssertEqual(SpeakLayout.sheetLimit(screen: 440), 280)

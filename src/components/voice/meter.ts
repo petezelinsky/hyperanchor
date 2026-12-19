@@ -1,11 +1,11 @@
 /**
- * The microphone's loudness and how it spreads over the voice's range, read many times a second, so the sphere (or the
- * sky) can move to every sound (and the recording knows when the person has stopped talking). The numbers are worked
+ * The microphone's loudness and how it spreads over the voice's range, read many times a second, so the sky can move
+ * to every sound (and the recording knows when the person has stopped talking). The numbers are worked
  * out here and thrown away.
  *
  * With the recording (speech heard on the server) it listens to the recording's own microphone, in every browser. With
  * the browser's speech recognition, only Chrome and Edge on computers: elsewhere the recognition needs the microphone to
- * itself (a second listener makes it go deaf), and the sphere moves to the words as they are recognized instead.
+ * itself (a second listener makes it go deaf), and the sky moves to the words as they are recognized instead.
  */
 
 export const METER_BANDS = 16;
@@ -19,7 +19,7 @@ export function primeAudio() {
     shared ??= new AudioContext();
     void shared.resume();
   } catch {
-    // No audio here: the sphere (or the sky) moves by itself, and listening still works.
+    // No audio here: the sky moves by itself, and listening still works.
   }
 }
 

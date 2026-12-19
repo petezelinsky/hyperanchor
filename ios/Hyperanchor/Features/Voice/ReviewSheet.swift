@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The sheet with the tasks (VoiceScreen.tsx, on a phone): it comes up from under the screen and lifts the stage with it,
-/// the sphere staying in sight above, smaller; it never takes more than half the screen (a long list scrolls inside),
+/// the sky staying in sight above, smaller; it never takes more than half the screen (a long list scrolls inside),
 /// unless half is too little for two tasks (an iPhone on its side): then up to 280 points. Lines fill in
 /// while it sorts, then the tasks come in one by one, each editable in place (its title, and its note when it has one),
 /// movable to another day (any day) or left out; no checkboxes. Its handle and its header pull it back down, and the
@@ -383,11 +383,11 @@ struct DraftRow: View {
             .font(.token(Tokens.Typography.footnote, weight: .medium))
             .foregroundStyle(Color.ink)
             .lineLimit(1)
-            .padding(.leading, 10)
-            .padding(.trailing, 8)
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
             .frame(minHeight: 28)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).strokeBorder(Color.line2, lineWidth: 1) }
+            .background(Color.surface, in: Capsule())
+            .overlay { Capsule().strokeBorder(Color.line2, lineWidth: 1) }
             .tapTarget()
         }
         .menuOrder(.fixed)

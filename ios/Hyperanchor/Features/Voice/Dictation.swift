@@ -4,7 +4,7 @@ import Speech
 
 /// Listening on the device (src/components/voice/dictation.ts), for a server that doesn't write speech down itself:
 /// Apple's speech recognizer, on the device wherever it can be, turns what is said into words as they come, and they
-/// show under the sphere. A recognizer ends a stretch by itself now and then; listening goes on in a new one, keeping
+/// show under the sky. A recognizer ends a stretch by itself now and then; listening goes on in a new one, keeping
 /// the words of the last. Words still being worked out when listening stops are kept too. Listening ends with Done,
 /// after a long silence, or at `longest` (a minute, or less when today's tokens run low).
 @MainActor
@@ -63,7 +63,7 @@ final class Dictation {
         watch.longest = seconds
     }
 
-    /// What the sphere moves to: the same microphone, read alongside the recognizer.
+    /// What the sky moves to: the same microphone, read alongside the recognizer.
     var source: HeardSource? { sink ?? voice }
 
     /// A recognizer for `language`: as named, then with the language's usual region, then the device's own.
