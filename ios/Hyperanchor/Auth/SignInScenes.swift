@@ -1,8 +1,9 @@
 import SwiftUI
 
 // The sign-in screen's illustration (SignInShowcase.swift): three small stories told with the app's own pieces — task
-// cards, the check, size tags, Speak's sky and words, Analytics' cards and the AI summary — the stories and timings of
-// the web's showcase (src/components/landing/scenes.ts). It is a picture, not a screen: no buttons, no fields, no
+// cards, the check, size tags, Speak's sky and words, Analytics' cards and the AI summary — the stories of the web's
+// showcase (src/components/landing/scenes.ts), with its timings, except Speak's: here it says three whole sentences, a
+// line each, so that each line can become its own card. It is a picture, not a screen: no buttons, no fields, no
 // sheets, nothing that looks as if it could be tapped; what happens is told by movement alone. Each scene is a few of
 // the app's cards in the middle of the room it is given (`width` × `height`, which the showcase scales to fit), at
 // most `SceneRoom.column` wide, on the page's own color, its top and bottom fading into the page. Each is drawn from
@@ -103,31 +104,6 @@ private struct Focusing: ViewModifier {
     }
 }
 
-/// Words said turning into a card's words: the words said (`line`, `from` points) shrink to the card's size (`to`)
-/// and give way to the card's (`card`), which grow from the line's size; quickly, so the two are seldom seen together.
-private struct Morph<Line: View, Card: View>: View {
-    let on: Bool
-    let from: CGFloat
-    let to: CGFloat
-    @ViewBuilder let line: Line
-    @ViewBuilder let card: Card
-
-    var body: some View {
-        ZStack {
-            line
-                .fixedSize()
-                .opacity(on ? 0 : 1)
-                .animation(.easeOut(duration: 0.22), value: on)
-                .scaleEffect(on ? to / from : 1)
-            card
-                .fixedSize()
-                .opacity(on ? 1 : 0)
-                .animation(.easeOut(duration: 0.22), value: on)
-                .scaleEffect(on ? 1 : from / to)
-        }
-    }
-}
-
 /// A word heard comes into focus as it arrives.
 private struct WordIn: ViewModifier {
     let on: Bool
@@ -142,50 +118,68 @@ private struct WordIn: ViewModifier {
 
 // MARK: - 1 · Speak
 
-/// When the voice is heard and what follows (the web's `SPEAK`, ms): it listens; it stops and finds the tasks; they are
-/// found (the words fly into them); they are added.
+/// When the voice is heard and what follows (ms): it listens (what to say shows until the first word); three sentences
+/// are said, a word at a time; it stops and sorts them, a line after another (the words that make each task stand out,
+/// its day a little quieter, the rest fading back); the tasks are found: each line becomes its task's card; they are
+/// added.
 enum SpeakTimes {
-    static let listen = 400
-    static let phrases = [(910, 2110), (2410, 3110), (3470, 4410)]
-    static let words = [1265, 1527, 1654, 1927, 2204, 2783, 2910, 3204, 3699, 3881, 4074, 4219, 4507]
-    static let think = 5250, found = 6550, added = 8750, end = 10300
+    static let listen = 300
+    static let phrases = [(1500, 2900), (3150, 4300), (4500, 5700)]
+    static let words = [1650, 1830, 1960, 2180, 2450, 2650, 3300, 3480, 3620, 3920, 4120, 4650, 4830, 5000, 5300, 5520]
+    static let think = 6100, found = 7300, added = 8900, end = 11000
+    /// While it sorts: the next line this much later (ms).
+    static let sort = 280
 }
 
-/// What is said, a line a phrase: the words that become a task, the little words between, and the task's day.
-private let said: [(task: [String], by: [String], day: [String])] = [
-    (["Email", "Dana", "the", "slides"], [], ["today,"]),
-    (["dentist"], ["on"], ["Tuesday,"]),
-    (["plan", "next", "week"], ["on"], ["Monday."]),
+/// What is said, a sentence a line: the words that make the task, the little word before its day, the day, and the
+/// size Claude gives the task.
+private let said: [(task: [String], by: String, day: String, size: TaskSize)] = [
+    (["Email", "Dana", "the", "slides"], "by", "Friday", .xs),
+    (["Book", "the", "dentist"], "on", "Tuesday", .xs),
+    (["Plan", "next", "week"], "on", "Monday", .m),
 ]
 
-/// The tasks found in it (`lead` is what a task adds to the words that were said).
-private let found: [(lead: String, title: String, day: String, size: TaskSize)] = [
-    ("", "Email Dana the slides", "Today", .xs),
-    ("Book the ", "dentist", "Tuesday", .xs),
-    ("", "Plan next week", "Monday", .m),
-]
-
-/// Speak: the sky listens and a day said out loud is written under it, a line a phrase; it stops and works; then the
-/// sky draws back, small, and each line's words fly into a task card of their own, the day at its end; they are added.
+/// Speak: the sky listens and the day said out loud is written under it, a sentence a line, each word where it stays;
+/// it sorts the lines; then each line becomes its task's card where it is: a card comes up around its words and opens
+/// out to a card's size, the words settle into the card's title, the day into its place at the end, the check and the
+/// size come in, while the sky draws back, small, above the three cards.
 struct SpeakScene: View {
     let t: Int
     let width: CGFloat
     let height: CGFloat
 
     private enum Phase { case listen, think, found }
+    private enum Part { case task, by, day }
+    /// A line's sentence: being said, said, or sorted into its task, its day and the little words.
+    private enum Tone { case saying, said, sorted }
 
     @State private var sky = SkyEngine()
     @State private var voice = Voice()
-    /// A line's words have flown into their card; the card has come in around them.
+    /// Each line has become its card (a line just after another).
     @State private var landed = [false, false, false]
-    @State private var rowsIn = [false, false, false]
-    @Namespace private var flight
+    /// Each line as it is laid out: how wide it is (where its card starts from), and where its task and its day stand
+    /// in it (where they start from).
+    @State private var lines = [Measure](repeating: Measure(), count: 3)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Whether the voice is talking, for the sky's closure to read each frame.
     @MainActor private final class Voice {
         var talking = false
     }
+
+    private struct Measure: Equatable {
+        var width: CGFloat = 0
+        var task = CGRect.zero
+        var day = CGRect.zero
+    }
+
+    /// The lines are drawn at the app's size for words heard; a card's title is 15 points, its day 13.
+    private static let lineFont = Font.token(Tokens.Typography.headline)
+    private static let lineSize: CGFloat = 17
+    /// The cards start this long after the tasks are found, once the little words and the caption are gone, and the
+    /// next line's this much later (s).
+    private static let start = 0.1
+    private static let stagger = 0.08
 
     private var phase: Phase {
         t < SpeakTimes.think ? .listen : t < SpeakTimes.found ? .think : .found
@@ -199,18 +193,26 @@ struct SpeakScene: View {
     private var added: Bool { t >= SpeakTimes.added }
     private var hinting: Bool { phase == .listen && t >= SpeakTimes.listen && heard == 0 }
 
-    // Where things stand. Listening: the sky, the caption under it, the three lines; found: the sky small, the three
-    // cards under it, "3 tasks added". Each group in the middle of the room.
+    // Where things stand. Listening: the sky, the caption under it, the three lines; found: the sky smaller and a
+    // little higher, the three cards under it, "3 tasks added". Both moments together stand in the middle of the room,
+    // so each line has only a short way up to its card.
     private var column: CGFloat { SceneRoom.column(in: width) }
     private var skyRoom: CGFloat { min(220, (height * 0.42).rounded()) }
-    private var listenTop: CGFloat { (height - (skyRoom + 116)) / 2 }
-    private var foundTop: CGFloat { (height - (skyRoom / 2 + 214)) / 2 }
-    private var skyY: CGFloat { up ? foundTop + skyRoom / 4 : listenTop + skyRoom / 2 }
-    private var captionY: CGFloat { listenTop + skyRoom + 13 }
-    private func lineY(_ i: Int) -> CGFloat { listenTop + skyRoom + 46 + CGFloat(i) * 28 }
-    private var cardsTop: CGFloat { foundTop + skyRoom / 2 + 18 }
+    private var radius: CGFloat { skyRoom / 2 }
+    /// How far the sky rises as it draws back.
+    private var rise: CGFloat { radius / 4 }
+    /// How far below the sky's middle things reach: listening (the caption and three lines), found (the cards and the
+    /// note).
+    private var listenBelow: CGFloat { radius + 112 }
+    private var foundBelow: CGFloat { -rise + radius / 2 + 210 }
+    /// The sky's middle while it listens.
+    private var skyBase: CGFloat { (height - max(listenBelow, foundBelow) + radius) / 2 }
+    private var skyY: CGFloat { up ? skyBase - rise : skyBase }
+    private var captionY: CGFloat { skyBase + radius + 13 }
+    private func lineY(_ i: Int) -> CGFloat { skyBase + radius + 46 + CGFloat(i) * 28 }
+    private var cardsTop: CGFloat { skyBase - rise + radius / 2 + 18 }
     private func cardY(_ j: Int) -> CGFloat { cardsTop + 25 + CGFloat(j) * (50 + TaskCard.gap) }
-    private var addedY: CGFloat { cardsTop + 187 }
+    private var addedY: CGFloat { cardsTop + 3 * 50 + 2 * TaskCard.gap + 21 }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -221,15 +223,15 @@ struct SpeakScene: View {
             caption
                 .position(x: width / 2, y: captionY)
             hint
-                .position(x: width / 2, y: lineY(0) + 14)
+                .position(x: width / 2, y: lineY(1))
             ForEach(0..<3, id: \.self) { j in
                 line(j).position(x: width / 2, y: lineY(j))
             }
             ForEach(0..<3, id: \.self) { j in
-                card(j).position(x: width / 2, y: cardY(j))
+                face(j)
             }
             ForEach(0..<3, id: \.self) { j in
-                flyer(j).position(x: width / 2, y: cardY(j))
+                words(j)
             }
             addedNote
                 .position(x: width / 2, y: addedY)
@@ -240,21 +242,14 @@ struct SpeakScene: View {
         }
         .onChange(of: talking, initial: true) { _, on in voice.talking = on }
         .onChange(of: up, initial: true) { was, now in
-            if now, !was, !reduceMotion { fly() } else { settle(now) }
+            if now, !was, !reduceMotion {
+                for j in 0..<3 {
+                    withAnimation(Curve.move.delay(Self.start + Double(j) * Self.stagger)) { landed[j] = true }
+                }
+            } else {
+                landed = [now, now, now]
+            }
         }
-    }
-
-    /// Each line's words fly into their card, a card after another, and the card comes in around them.
-    private func fly() {
-        for j in 0..<3 {
-            withAnimation(.timingCurve(0.62, 0, 0.18, 1, duration: 0.78).delay(Double(j) * 0.09)) { landed[j] = true }
-            withAnimation(.easeOut(duration: 0.4).delay(0.52 + Double(j) * 0.09)) { rowsIn[j] = true }
-        }
-    }
-
-    private func settle(_ now: Bool) {
-        landed = [now, now, now]
-        rowsIn = [now, now, now]
     }
 
     /// Under the sky: listening and for how long, then working.
@@ -266,67 +261,44 @@ struct SpeakScene: View {
             .monospacedDigit()
             .foregroundStyle(Color.ink3)
             .opacity(up ? 0 : 1)
-            .animation(.easeOut(duration: 0.25), value: up)
+            .animation(.easeOut(duration: 0.15), value: up)
     }
 
     /// Before the first word: what to say.
     private var hint: some View {
-        VStack(spacing: 6) {
-            Text(verbatim: "Say what you’re going to do, and when.")
-                .type(Tokens.Typography.callout)
-                .foregroundStyle(.ink2)
-            Text(verbatim: "“Call the bank tomorrow morning, book the dentist on Friday.”")
-                .type(Tokens.Typography.footnote)
-                .foregroundStyle(.ink3)
-        }
-        .multilineTextAlignment(.center)
-        .frame(width: column)
-        .opacity(hinting ? 1 : 0)
-        .animation(hinting ? .easeOut(duration: 0.35) : .easeOut(duration: 0.12), value: hinting)
+        Text(verbatim: "Say what you’re going to do, and when.")
+            .type(Tokens.Typography.callout)
+            .foregroundStyle(.ink2)
+            .multilineTextAlignment(.center)
+            .frame(width: column)
+            .opacity(hinting ? 1 : 0)
+            .animation(hinting ? .easeOut(duration: 0.35) : .easeOut(duration: 0.15), value: hinting)
     }
-
-    /// A phrase as it is heard, a line under the sky: the words that become a task and its day are drawn by `flyer`
-    /// (they fly off when the tasks are found); the line holds their places from the start, so each word comes into
-    /// focus where it stays and nothing shifts as the line fills. The little words between stay, then fade.
-    private func line(_ j: Int) -> some View {
-        let parts = said[j]
-        let shown = heard - Self.before(j)
-        return HStack(spacing: 0) {
-            words(parts.task, from: 0, shown: shown)
-                .opacity(0)
-                .matchedGeometryEffect(id: "line-task-\(j)", in: flight, properties: .position)
-            if !parts.by.isEmpty {
-                Text(verbatim: " ")
-                words(parts.by, from: parts.task.count, shown: shown)
-                    .foregroundStyle(lineColor(j))
-                    .opacity(up ? 0 : 1)
-                    .animation(.easeOut(duration: 0.25), value: up)
-            }
-            Text(verbatim: " ")
-            words(parts.day, from: parts.task.count + parts.by.count, shown: shown)
-                .opacity(0)
-                .matchedGeometryEffect(id: "line-day-\(j)", in: flight, properties: .position)
-        }
-        .font(Self.lineFont)
-        .lineLimit(1)
-        .fixedSize()
-    }
-
-    private static let lineFont = Font.token(Tokens.Typography.headline, weight: .medium)
 
     /// The words said before line `j`.
-    private static func before(_ j: Int) -> Int {
-        said[..<j].reduce(0) { $0 + $1.task.count + $1.by.count + $1.day.count }
+    private static func before(_ j: Int) -> Int { said[..<j].reduce(0) { $0 + $1.task.count + 2 } }
+
+    private func tone(_ j: Int) -> Tone {
+        if phase == .listen { return t >= SpeakTimes.phrases[j].1 ? .said : .saying }
+        return phase == .found || t >= SpeakTimes.think + j * SpeakTimes.sort ? .sorted : .said
     }
 
-    /// Quiet while the phrase is being said, black once it's over, quiet again while the tasks are found.
-    private func lineColor(_ j: Int) -> Color {
-        phase == .listen && t >= SpeakTimes.phrases[j].1 ? .ink : .ink3
+    /// A part of a line: quiet while its sentence is being said, black once it's over; sorted, the task black, its day
+    /// a little quieter, the little words fading back. (Animations follow the `Tone`, never the color: the app's
+    /// colors are made afresh each time they are asked for, so two of them never compare equal.)
+    private static func color(_ tone: Tone, _ part: Part) -> Color {
+        switch (tone, part) {
+        case (.saying, _): .ink3
+        case (.said, _), (.sorted, .task): .ink
+        case (.sorted, .day): .ink2
+        case (.sorted, .by): .ink4
+        }
     }
 
-    /// Words of a line, each in focus once it is heard (`from`: the first one's place in the line).
-    private func words(_ list: [String], from: Int, shown: Int) -> some View {
-        HStack(spacing: 0) {
+    /// Words of line `j`, from its `from`th, each in focus once it is heard.
+    private func run(_ list: [String], line j: Int, from: Int) -> some View {
+        let shown = heard - Self.before(j)
+        return HStack(spacing: 0) {
             ForEach(list.indices, id: \.self) { i in
                 let on = from + i < shown
                 Text(verbatim: (i > 0 ? " " : "") + list[i])
@@ -336,71 +308,105 @@ struct SpeakScene: View {
         }
     }
 
-    /// A line's task and its day: in the line while it is heard, then, when the tasks are found, each flies into its
-    /// place in the card, turning on the way from the words said into the card's words (its size, its color).
-    private func flyer(_ j: Int) -> some View {
-        let parts = said[j]
-        let task = found[j]
-        let shown = heard - Self.before(j)
-        let on = landed[j]
-        let color = lineColor(j)
-        return ZStack {
-            Morph(on: on, from: 17, to: 15) {
-                words(parts.task, from: 0, shown: shown)
-                    .font(Self.lineFont)
-                    .foregroundStyle(color)
-            } card: {
-                Text(verbatim: task.title)
-                    .font(.token(Tokens.Typography.callout))
-                    .foregroundStyle(.ink)
-            }
-            .matchedGeometryEffect(id: on ? "card-task-\(j)" : "line-task-\(j)", in: flight, properties: .position, isSource: false)
-            Morph(on: on, from: 17, to: 13) {
-                words(parts.day, from: parts.task.count + parts.by.count, shown: shown)
-                    .font(Self.lineFont)
-                    .foregroundStyle(color)
-            } card: {
-                Text(verbatim: task.day)
-                    .font(.token(Tokens.Typography.footnote))
-                    .foregroundStyle(.ink2)
-            }
-            .matchedGeometryEffect(id: on ? "card-day-\(j)" : "line-day-\(j)", in: flight, properties: .position, isSource: false)
+    /// Line `j` as it is said, laid out whole from the start, so each word comes into focus where it stays and
+    /// nothing shifts as the line fills. Its task and day are drawn by `words` (they move on into the card); here they
+    /// only hold their places. The little word and the full stop are the line's own and fade as the card comes up.
+    private func line(_ j: Int) -> some View {
+        let s = said[j]
+        let tone = tone(j)
+        let little = Self.color(tone, .by)
+        return HStack(spacing: 0) {
+            run(s.task, line: j, from: 0)
+                .opacity(0)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.lineSpace)) } action: { lines[j].task = $0 }
+            Text(verbatim: " ")
+            run([s.by], line: j, from: s.task.count)
+                .foregroundStyle(little)
+                .opacity(up ? 0 : 1)
+            Text(verbatim: " ")
+            run([s.day], line: j, from: s.task.count + 1)
+                .opacity(0)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.lineSpace)) } action: { lines[j].day = $0 }
+            run(["."], line: j, from: s.task.count + 1)
+                .foregroundStyle(little)
+                .opacity(up ? 0 : 1)
         }
-        .animation(.easeOut(duration: 0.3), value: color)
+        .coordinateSpace(.named(Self.lineSpace))
+        .font(Self.lineFont)
+        .lineLimit(1)
+        .fixedSize()
+        .animation(.easeOut(duration: 0.15), value: up)
+        .animation(.easeOut(duration: 0.35), value: tone)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { lines[j].width = $0 }
     }
 
-    /// A task found, as a task card: its check, its size, and the places its words fly into (`flyer`).
-    private func card(_ j: Int) -> some View {
-        let task = found[j]
-        let on = rowsIn[j]
-        return HStack(spacing: 0) {
-            CheckCircle(checked: false, size: 18)
-                .frame(width: 30, alignment: .leading)
-                .opacity(on ? 1 : 0)
-            HStack(spacing: 0) {
-                if !task.lead.isEmpty {
-                    Text(verbatim: task.lead)
-                        .opacity(on ? 1 : 0)
-                }
-                Text(verbatim: task.title)
-                    .opacity(0)
-                    .matchedGeometryEffect(id: "card-task-\(j)", in: flight, properties: .position)
-            }
-            .font(.token(Tokens.Typography.callout))
-            .foregroundStyle(.ink)
-            .lineLimit(1)
-            Spacer(minLength: 12)
-            Text(verbatim: task.day)
-                .font(.token(Tokens.Typography.footnote))
-                .opacity(0)
-                .matchedGeometryEffect(id: "card-day-\(j)", in: flight, properties: .position)
-                .padding(.trailing, 12)
-            SizeTag(size: task.size)
-                .opacity(on ? 1 : 0)
+    private static let lineSpace = "line"
+
+    /// Where line `j`'s task and day stand: in the line while it is said (its words where the line has them), in its
+    /// card once it is one (the title's left edge after the check, the day's right edge before the size). The middle
+    /// of each, as the words are laid out at the line's size (the card draws them smaller from those edges).
+    private func places(_ j: Int) -> (task: CGPoint, day: CGPoint) {
+        let m = lines[j]
+        if landed[j] {
+            let left = width / 2 - column / 2
+            return (CGPoint(x: left + 12 + 30 + m.task.width / 2, y: cardY(j)),
+                    CGPoint(x: left + column - 12 - 32 - 12 - m.day.width / 2, y: cardY(j)))
         }
-        .padding(.horizontal, 12)
-        .frame(width: column, height: 50)
-        .background { TaskCardFace(done: false, picked: false).opacity(on ? 1 : 0) }
+        let left = width / 2 - m.width / 2
+        return (CGPoint(x: left + m.task.midX, y: lineY(j)), CGPoint(x: left + m.day.midX, y: lineY(j)))
+    }
+
+    /// Line `j`'s card: unseen around the line while it is said; when the tasks are found it comes up around the words
+    /// and opens out to a card's size and place, and the check and the size come in at its ends.
+    private func face(_ j: Int) -> some View {
+        let on = landed[j]
+        let lag = Double(j) * Self.stagger
+        let pop: (Double) -> Animation? = { reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.72).delay($0) }
+        let quick: Animation? = reduceMotion ? nil : .easeOut(duration: 0.15)
+        // (each animation only for what it is for: the card's size and place move with the lines, `Curve.move`)
+        return TaskCardFace(done: false, picked: false)
+            .overlay(alignment: .leading) {
+                CheckCircle(checked: false, size: 18)
+                    .padding(.leading, 12)
+                    .animation(on ? pop(Self.start + 0.4 + lag) : quick) {
+                        $0.opacity(on ? 1 : 0).scaleEffect(on ? 1 : 0.5)
+                    }
+            }
+            .overlay(alignment: .trailing) {
+                SizeTag(size: said[j].size)
+                    .padding(.trailing, 12)
+                    .animation(on ? pop(Self.start + 0.48 + lag) : quick) {
+                        $0.opacity(on ? 1 : 0).scaleEffect(on ? 1 : 0.5)
+                    }
+            }
+            .animation(on ? (reduceMotion ? nil : .easeOut(duration: 0.3).delay(Self.start + lag)) : quick) {
+                $0.opacity(on ? 1 : 0)
+            }
+            .frame(width: on ? column : lines[j].width + 24, height: on ? 50 : 28)
+            .position(x: width / 2, y: on ? cardY(j) : lineY(j))
+    }
+
+    /// Line `j`'s task and day: in the line while it is said; then the words settle into the card's title (the
+    /// card's size: 15 points, from the left) and the day into its place at the card's end (13 points, quieter).
+    private func words(_ j: Int) -> some View {
+        let s = said[j]
+        let on = landed[j]
+        let at = places(j)
+        let tone = tone(j)
+        return ZStack {
+            run(s.task, line: j, from: 0)
+                .foregroundStyle(Self.color(tone, .task))
+                .fixedSize()
+                .scaleEffect(on ? 15 / Self.lineSize : 1, anchor: .leading)
+                .position(at.task)
+            run([s.day], line: j, from: s.task.count + 1)
+                .foregroundStyle(Self.color(tone, .day))
+                .fixedSize()
+                .scaleEffect(on ? 13 / Self.lineSize : 1, anchor: .trailing)
+                .position(at.day)
+        }
+        .font(Self.lineFont)
+        .animation(.easeOut(duration: 0.35), value: tone)
     }
 
     private var addedNote: some View {
