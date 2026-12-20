@@ -566,8 +566,8 @@ export function DayCount({ done, total }: { done: number; total: number }) {
 
 /**
  * The account's menu, lying over the page: Settings (the keyboard shortcuts and Usage are in there) and Sign out,
- * last and set apart. On computers it opens from the three dots by the name and
- * sits above them, so the dots stay in view (a second click closes it) and nothing lands under the pointer. Phones open
+ * last and set apart. On computers it opens from the name and sits above it, lined up with its left edge, so the row
+ * stays in view (a second click closes it) and nothing lands under the pointer. Phones open
  * it from the menu at the top left, and as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in,
  * the pages (with the agent's mark, as in the sidebar) and Search. Who is signed in sits above the menu itself (and
  * describes it), so the menu holds only its items. The arrow keys move through it; Escape closes it and hands focus back.
@@ -595,12 +595,8 @@ export function AccountPanel({
   onClose: () => void;
 }) {
   const [, startSignOut] = useTransition();
-  // Computers: it starts at the dots (the square around them), not at the start of the row.
-  const [rect] = useState(() => {
-    const row = anchor.getBoundingClientRect();
-    const dots = phone ? undefined : anchor.querySelector("[data-dots]")?.getBoundingClientRect();
-    return dots ? new DOMRect(dots.left - 8, row.top, row.right - dots.left + 8, row.height) : row;
-  });
+  // It lines up with the start of the row it opens from: above the name on computers, under the menu button on phones.
+  const [rect] = useState(() => anchor.getBoundingClientRect());
   const { ref, style, ready } = useFloating(rect, "start");
   useDismiss(ref, onClose, true, anchor);
   useLeaveGently(ref);
