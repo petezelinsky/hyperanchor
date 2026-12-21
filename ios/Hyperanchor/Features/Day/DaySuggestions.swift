@@ -88,7 +88,8 @@ struct DayOfferRow: View {
                     .foregroundStyle(.ink2)
                     .multilineTextAlignment(.leading)
                     .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                    .padding(.vertical, 8)
+                    // The first line of two stays level with the signs, as in a task's row.
+                    .padding(.vertical, (narrow ? 13 : 11) * scale)
                     .frame(maxWidth: .infinity, minHeight: firstLine, alignment: .leading)
             }
             .contentShape(Rectangle())
