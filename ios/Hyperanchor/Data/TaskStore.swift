@@ -849,7 +849,7 @@ extension TaskStore {
     }
 
     /// Takes back a task made from a suggested step (the server offers the step again).
-    private func removeStep(_ id: String) {
+    func removeStep(_ id: String) {
         guard let task = drop(id) else { return }
         enqueue(id, .deleteStep, title: task.title)
     }

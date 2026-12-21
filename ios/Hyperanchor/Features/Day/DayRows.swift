@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The day's rows other than its tasks, as the web's: "New task" (with the order and Speak), the folds, the quiet lines,
-// the steps the goals suggest and the tasks from earlier days. Every row lines up with the task cards: its mark where
+// what is suggested for the day and the tasks from earlier days. Every row lines up with the task cards: its mark where
 // their box is (24 points in on iPhone, 12 on iPad), its words where theirs start (54 and 42).
 
 /// The first row: a new task starts here, at the top; the order of the tasks and speaking them are at its other end.
@@ -46,21 +46,55 @@ struct DayNewTaskRow: View {
     }
 }
 
-/// A folded group under the list (the goals' steps, earlier days, done): a square with a chevron where the tasks' boxes
-/// are, the name, how many.
+/// A folded group under the list (what is suggested, earlier days, done): a square with a chevron where the tasks' boxes
+/// are, the name, how many. With `addAll` the group's end says what can be done with all of it instead.
 struct DayFoldRow: View {
     let label: String
     let count: Int
     let open: Bool
     let identifier: String
     let toggle: () -> Void
+    var addAll: (() -> Void)?
 
     @Environment(\.narrowWindow) private var narrow
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @TextScale(relativeTo: .footnote) private var scale: CGFloat
 
     var body: some View {
-        let wide = !narrow
+        // Large text: "Add all" gets a line of its own.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
+            fold
+            if let addAll {
+                Button(action: addAll) {
+                    HStack(spacing: 4) {
+                        Image(systemName: Icon.plus)
+                            .font(.icon(11))
+                            .accessibilityHidden(true)
+                        Text("Add all")
+                    }
+                    .font(.token(Tokens.Typography.footnote, weight: .medium))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
+                .padding(.trailing, narrow ? 14 : 2)
+                .accessibilityIdentifier("offers.addAll")
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: open)
+        .listRowInsets(EdgeInsets(top: 8 - TaskCard.gap / 2, leading: 0, bottom: TaskCard.gap / 2, trailing: 0))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    private var fold: some View {
         Button(action: toggle) {
             HStack(spacing: 0) {
                 Image(systemName: "chevron.right")
@@ -75,25 +109,26 @@ struct DayFoldRow: View {
                 Text(label)
                     .font(.token(Tokens.Typography.footnote, weight: .medium))
                     .foregroundStyle(.ink2)
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                Text(verbatim: "\(count)")
-                    .font(.token(Tokens.Typography.caption))
-                    .monospacedDigit()
-                    .foregroundStyle(.ink3)
-                    .contentTransition(.numericText())
+                if addAll == nil {
+                    Text(verbatim: "\(count)")
+                        .font(.token(Tokens.Typography.caption))
+                        .monospacedDigit()
+                        .foregroundStyle(.ink3)
+                        .contentTransition(.numericText())
+                        .transition(.opacity)
+                }
             }
-            .padding(.horizontal, wide ? 12 : 24)
-            .frame(minHeight: max(44, (wide ? 40 : 42) * scale))
+            .padding(.leading, narrow ? 24 : 12)
+            .padding(.trailing, addAll != nil ? 0 : narrow ? 24 : 12)
+            .frame(minHeight: max(44, (narrow ? 42 : 40) * scale))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel("\(label), \(count)")
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityIdentifier(identifier)
-        .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: open)
-        .listRowInsets(EdgeInsets(top: 8 - TaskCard.gap / 2, leading: 0, bottom: TaskCard.gap / 2, trailing: 0))
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
     }
 }
 

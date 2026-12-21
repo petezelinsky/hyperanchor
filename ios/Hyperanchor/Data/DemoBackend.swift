@@ -311,6 +311,16 @@ actor DemoBackend: Backend {
         return SizeBatch(sizes: sizes, splits: splits)
     }
 
+    /// As the server: found in the person's own tasks each time it is asked for.
+    func habits(for day: DayKey, today: DayKey) async throws -> DayHabits {
+        try await roundTrip()
+        let from = day.adding(days: -Suggest.habitDays), to = day.adding(days: Suggest.habitAhead)
+        let past = tasks.values.filter { $0.date >= from && $0.date <= to }
+            .sorted { $0.date != $1.date ? $0.date < $1.date : $0.createdAt < $1.createdAt }
+            .map { Suggest.Past(title: $0.title, date: $0.date, done: $0.done, goalId: $0.goalId) }
+        return DayHabits(habits: Suggest.habitsFor(day, today: today, past: past), usual: Suggest.usualDay(today, past: past))
+    }
+
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot {
         try await roundTrip()
         let list = goals.values.sorted { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id < $1.id }.map { g -> Goal in

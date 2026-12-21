@@ -97,6 +97,8 @@ final class AppModel {
     private(set) var store: TaskStore?
     /// The signed-in account's goals; nil while signed out.
     private(set) var goals: GoalStore?
+    /// What its days are offered from the person's own history; nil while signed out.
+    private(set) var habits: HabitStore?
     /// The signed-in account's agent (the Agent page, and the morning it starts by itself); nil while signed out.
     private(set) var agent: AgentModel?
     /// What Claude sees coming on the way to the account's goals (the Roadmap marks it); nil while signed out.
@@ -182,6 +184,9 @@ final class AppModel {
             goals.mayPlan = { [weak self] in self?.plansSteps ?? false }
             return goals
         }
+        habits = session.accountID.map { id in
+            HabitStore(backend: session.backend, account: id, today: clock.today, defaults: launch.demo ? nil : defaults)
+        }
         agent = session.accountID.map { id in
             let agent = AgentModel(backend: session.backend, account: id, defaults: defaults, toaster: toaster) { [clock] in clock.today }
             agent.onTask = { [weak self] task in self?.store?.absorb([task]) }
@@ -227,6 +232,7 @@ final class AppModel {
         if let account = session.accountID { AIConsent.shared.forget(account: account) }
         store?.reset()
         goals?.reset()
+        habits?.forget()
         SummaryBook.shared.reset()
         AIOffer.shared.reset()
         session.signOut()
