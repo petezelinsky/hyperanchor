@@ -10,7 +10,8 @@
  *   sounds light clouds of their own and the light glides between them with the tone of the voice. A bright star glints
  *   when its note of the voice begins. In a pause the light lets go star by star, the bright ones last.
  * · think: soft clouds of light drift through the stars from left to right.
- * · found: every star flares at its own moment, the bright ones most, and the sky settles (then it is at rest).
+ * · found: every star flares at its own moment, the bright ones most, and the sky settles (then it is at rest). The
+ *   same flare can cross it in any state (`flare()`).
  * · off: gray and still.
  * Nothing switches: every dot changes color and size without a step, and one state eases into the next. `size` makes the
  * circle smaller without touching the dots (the fade moves in); `shown` brings the stars out from the middle, or folds
@@ -68,7 +69,7 @@ const WEIGHT: Record<SkyMode, number> = { rest: REST, voice: VOICE, think: THINK
 const BATCHES = 256;
 const OPEN_S = 0.9;
 const CLOSE_S = 0.42;
-const MOVE_S = 0.85;
+const MOVE_S = 0.72;
 const moveEase = bezier(0.65, 0, 0.15, 1);
 /** It opens fast and lands slowly. */
 const openEase = (q: number) => 1 - Math.pow(1 - q, 1.7);
@@ -263,6 +264,8 @@ export class SkyEngine {
   // how long it has been at rest with nothing new (s), how fast it twinkles (0…1: it slows to a stop after a while),
   // and whether only the twinkle moves (it paints at REST_FPS)
   private restFor = 0;
+  /** How bright the last flare is (1: as "found"). */
+  private flash = 1;
   private pace = 1;
   private twinkling = false;
   private hidden = false;
@@ -355,7 +358,10 @@ export class SkyEngine {
     if (state.mode && state.mode !== this.mode) {
       // the light starts flowing from where it is; the stars flare from the moment it is found
       if (state.mode === "think") this.tk = this.t;
-      if (state.mode === "found") this.tg = this.t;
+      if (state.mode === "found") {
+        this.tg = this.t;
+        this.flash = 1;
+      }
       this.mode = state.mode;
     }
     if (state.size !== undefined) {
@@ -387,6 +393,14 @@ export class SkyEngine {
   }
 
   // ── the loop
+
+  /** The stars flare, each at its own moment, whatever the sky is doing (Speak: a task has come out of it). */
+  flare(bright = 1) {
+    this.tg = this.t;
+    this.flash = bright;
+    this.restFor = 0;
+    this.wake();
+  }
 
   private wake() {
     this.settled = false;
@@ -882,7 +896,7 @@ export class SkyEngine {
           // found: every star flares at its own moment, the bright ones most, and then the sky settles
           const u = tg - (slow ? 0 : this.dl[k] * O.burst);
           const fl = slow ? smooth(0, 0.2, tg) * (1 - smooth(0.5, 1.3, tg)) : smooth(0, 0.09, u) * Math.exp(-Math.max(0, u - 0.09) / O.flare);
-          sp = fl * (0.22 + 0.9 * clamp(mg * 2.2, 0, 1)) * gk;
+          sp = fl * (0.22 + 0.9 * clamp(mg * 2.2, 0, 1)) * gk * this.flash;
           E += sp;
           H += sp;
         }

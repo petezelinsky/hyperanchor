@@ -82,7 +82,7 @@
   }
 }
 
-/* ── 1 · Speak: the sky hears the words and writes them under it, then they become the tasks ── */
+/* ── 1 · Speak: the sky hears the words and writes them under it, and they fall into today's list ── */
 
 .wl-speak {
   position: relative;
@@ -90,8 +90,8 @@
   align-self: stretch;
   min-width: 0;
 }
-/* The sky is Speak's own (Sky.tsx): it opens from its middle and gets smaller beside the tasks; here it only moves up,
-   on Speak's own curve. */
+/* The sky is Speak's own (Sky.tsx): it opens from its middle and gets smaller over the list; here it only moves up, with
+   the words, on Speak's own curve. */
 .wl-sky {
   position: absolute;
   top: -76px;
@@ -100,10 +100,6 @@
   height: 296px;
   margin-left: -148px;
   pointer-events: none;
-  transition: transform 0.85s cubic-bezier(0.65, 0, 0.15, 1);
-}
-.wl-speak:is([data-phase="found"], [data-phase="added"]) .wl-sky {
-  transform: translateY(-24px);
 }
 .wl-said {
   position: absolute;
@@ -117,71 +113,85 @@
   text-align: center;
   color: var(--ink);
 }
-/* A line wider than the scene (on a small phone) stays centred: it runs over both its sides alike. */
+.wl-sky,
+.wl-said,
+.wl-done {
+  transition: transform 0.72s cubic-bezier(0.65, 0, 0.15, 1);
+}
+.wl-speak:not([data-phase="listen"]) .wl-sky {
+  transform: translateY(-60px);
+}
+.wl-speak:not([data-phase="listen"]) .wl-said {
+  transform: translateY(-158px);
+}
+/* One line at a time. One wider than the scene (on a small phone) stays centred: it runs over both its sides alike. */
 .wl-said-line {
+  position: absolute;
+  inset: 0 0 auto;
   display: flex;
   justify-content: center;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.wl-said-line[data-on="true"] {
+  opacity: 1;
+  transition: opacity 0.2s ease 0.1s;
 }
 .wl-said-run {
   display: inline-block;
   white-space: nowrap;
 }
-.wl-hint {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  color: var(--ink-3);
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-.wl-hint[data-on="true"] {
-  opacity: 1;
-  transition: opacity 0.5s ease 0.2s;
-}
 .wl-word {
   display: inline-block;
   animation: word-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
-/* The words that become a task leave at once (their task takes them over); the little words between them fade. */
-.wl-speak:is([data-phase="found"], [data-phase="added"]) :is(.wl-said-task, .wl-said-day) {
-  visibility: hidden;
-}
-.wl-speak:is([data-phase="found"], [data-phase="added"]) .wl-said-by {
-  opacity: 0;
-  transition: opacity 0.25s ease;
-}
 
-.wl-found {
+/* Today's list: it rises into sight once the words have passed, and goes on under the button at the foot. */
+.wl-list {
   position: absolute;
-  top: 116px;
-  right: 20px;
-  left: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  visibility: hidden;
+  inset: 118px 0 0;
+  opacity: 0;
+  transform: translateY(40px);
+  mask: linear-gradient(black calc(100% - 92px), transparent calc(100% - 48px));
+  transition:
+    opacity 0.32s ease 0.38s,
+    transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s;
 }
-.wl-speak:is([data-phase="found"], [data-phase="added"]) .wl-found {
-  visibility: visible;
+.wl-speak:not([data-phase="listen"]) .wl-list {
+  opacity: 1;
+  transform: none;
 }
-.wl-found-row {
-  --d: calc(var(--i) * 90ms + 520ms);
-  position: relative;
+.wl-list-head {
+  position: absolute;
+  top: 0;
+  left: 22px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: -0.006em;
+}
+/* A row stands at its number, and moves down when a place is kept above it. */
+.wl-spoken {
+  position: absolute;
+  top: 32px;
+  right: 16px;
+  left: 16px;
   display: flex;
   align-items: center;
-  height: 50px;
+  height: 46px;
   padding: 0 14px 0 6px;
-}
-/* Speak's own row; it settles in around the words that just landed in it. */
-.wl-found-card {
-  position: absolute;
-  inset: 0;
   border-radius: 12px;
   background: var(--surface);
   box-shadow: var(--shadow-lift);
+  transform: translateY(calc(var(--i) * 52px));
+  transition:
+    opacity 0.2s ease 0.1s,
+    transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.wl-found-title {
+.wl-spoken[data-st="off"] {
+  opacity: 0;
+}
+.wl-spoken-text {
   position: relative;
   flex: 1;
   min-width: 0;
@@ -190,93 +200,65 @@
   white-space: nowrap;
   color: var(--ink);
 }
-.wl-found-meta {
-  position: relative;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-left: 16px;
+.wl-spoken-title {
+  display: inline-block;
 }
-.wl-found-day {
+.wl-spoken .star-line {
+  position: absolute;
+  inset: -1px auto auto 0;
+}
+.wl-spoken-day {
+  flex: none;
+  margin-left: 16px;
   font-size: 13px;
   line-height: 18px;
-  white-space: nowrap;
   color: var(--ink-2);
 }
-/* What flies in from where it was said (SpeakScene.tsx). */
-.wl-fly {
-  display: inline-block;
-  transform-origin: 0 0;
-}
-.wl-speak[data-phase="found"] :is(.wl-found-card, .wl-found-row .wl-box, .wl-found-row .wl-tag) {
-  animation: fade 0.4s ease both;
-  animation-delay: var(--d);
-}
-.wl-speak[data-phase="found"] .wl-found-lead {
-  animation: fade 0.35s ease both;
-  animation-delay: calc(var(--d) + 80ms);
-}
-/* Added: the rows take a breath of gray and let it go. */
-.wl-speak[data-phase="added"] .wl-found-card {
-  animation: wl-added 1.5s ease both;
-  animation-delay: calc(var(--i) * 70ms);
-}
-@keyframes wl-added {
-  0%,
-  18% {
-    background: var(--surface-3);
-  }
+.wl-spoken:not([data-st="in"]) :is(.wl-spoken-title, .wl-spoken-day) {
+  visibility: hidden;
 }
 
-/* What to do next: under the words while it listens and works, right under the tasks once they are found. */
+/* The foot: Cancel goes and Done moves into the middle once the list is there; then it says what was added. */
 .wl-ctl {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 44px;
-}
-.wl-ctl.wl-up {
-  top: 304px;
-  bottom: auto;
-}
-.wl-ctl > div {
-  position: absolute;
-  inset: 0;
+  inset: auto 0 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
+  height: 44px;
+}
+.wl-cancel {
+  transition: opacity 0.16s ease;
+}
+.wl-speak:not([data-phase="listen"]) .wl-cancel {
   opacity: 0;
-  transition: opacity 0.25s ease;
 }
-.wl-ctl > div[data-on="true"] {
+.wl-speak:not([data-phase="listen"]) .wl-done {
+  transform: translateX(-61px);
+}
+.wl-speak[data-phase="done"] .wl-done {
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.wl-toast {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 6px 0 16px;
+  border-radius: 10px;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 0.22s ease,
+    transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.wl-toast[data-on="true"] {
   opacity: 1;
-}
-.wl-ctl > .wl-listen[data-on="true"] {
-  transition: opacity 0.45s ease 0.3s;
-}
-.wl-ctl > .wl-busy[data-on="true"] {
-  transition: opacity 0.3s ease 0.22s;
-}
-.wl-ctl > .wl-act[data-on="true"] {
-  transition: opacity 0.4s ease 1s;
-}
-.wl-ctl > .wl-ok[data-on="true"] {
-  transition: opacity 0.35s ease 0.2s;
-}
-.wl-busy,
-.wl-ok {
-  font-size: 15px;
-  line-height: 20px;
-  color: var(--ink-2);
-}
-.wl-ok {
-  gap: 8px;
-}
-.wl-ok svg {
-  color: var(--ink);
+  transform: none;
 }
 
 /* ── 2 · A size on every task: the new task gets its size as it is written ── */
@@ -1030,9 +1012,12 @@
 /* ── A narrow panel (a phone): the scenes are set for it, not shrunk ── */
 
 @container wl-scene (width < 440px) {
-  .wl-found {
-    right: 0;
-    left: 0;
+  .wl-list-head {
+    left: 6px;
+  }
+  .wl-spoken {
+    right: 2px;
+    left: 2px;
   }
   /* no goal names in the rows, and the size's word without "Claude's guess" */
   .wl-task-goal,
@@ -1090,33 +1075,9 @@
   }
 }
 
-/* The narrowest (a small phone): a found task's day goes under its words, the guess is the tag alone (as in the app's
-   narrow cards), and the week's number stands over its words. */
+/* The narrowest (a small phone): the guess is the tag alone (as in the app's narrow cards), and the week's number stands
+   over its words. */
 @container wl-scene (width < 320px) {
-  .wl-found-row {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-content: center;
-    padding-right: 10px;
-  }
-  .wl-found-row .wl-box {
-    grid-row: span 2;
-  }
-  .wl-found-meta {
-    display: contents;
-  }
-  /* (positioned, like the row's other parts, to stand on its card) */
-  .wl-found-day {
-    position: relative;
-    grid-area: 2 / 2;
-    justify-self: start;
-  }
-  .wl-found-row .wl-tag {
-    position: relative;
-    grid-area: 1 / 3 / 3;
-    align-self: center;
-    margin-left: 10px;
-  }
   .wl-guess-word {
     display: none;
   }
@@ -1129,7 +1090,8 @@
 
 /* The showcase's pause stops the scenes' loops too (most carry data-motion; these are icons, or drawn by a ::before). */
 :root[data-motion="paused"] :is(.wl-tip, .wl-spark) svg,
-:root[data-motion="paused"] .wl-stars i::before {
+:root[data-motion="paused"] .wl-stars i::before,
+:root[data-motion="paused"] .wl-spoken .star-line::after {
   animation-play-state: paused !important;
 }
 
