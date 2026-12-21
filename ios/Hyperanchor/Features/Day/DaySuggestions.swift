@@ -204,7 +204,7 @@ extension TaskActions {
                     task = store.createAtTop(title: step.title, date: day, after: last, goalId: step.goalId, size: TaskSize(minutes: step.minutes),
                                              sizeBy: .ai, stepId: step.id)
                     goals.take(step)
-                    rest(step, on: day, habits, true)
+                    Self.rest(step, on: day, today: today, habits, true)
                     habits.took(step, as: task.id, on: day)
                 case .habit(let habit):
                     task = store.createAtTop(title: habit.title, date: day, after: last, goalId: habit.goalId)
@@ -217,14 +217,14 @@ extension TaskActions {
         let n = made.count
         var done = n == 1 ? "Task removed" : "\(n) tasks removed"
         if n == 1, case .step = offers[0] { done = "Step taken back" }
-        let undo = store.remember(done) { [weak store] in
+        let undo = store.remember(done) { [weak store, today] in
             guard let store else { return false }
             let left = made.filter { store.tasks[$0.id] != nil }
             for (id, offer) in left {
                 if case .step(let step) = offer {
                     store.removeStep(id)
                     goals.giveBack(step)
-                    rest(step, on: day, habits, false)
+                    Self.rest(step, on: day, today: today, habits, false)
                 } else {
                     store.remove(id)
                 }
@@ -243,17 +243,17 @@ extension TaskActions {
             switch offer {
             case .step(let step):
                 goals.dismiss(step)
-                rest(step, on: day, habits, true)
+                Self.rest(step, on: day, today: today, habits, true)
                 habits.waved(step, on: day, true)
             case .habit(let habit):
                 habits.pass(habit, on: day, true)
             }
         }
-        let undo = store.remember("Suggestion brought back") {
+        let undo = store.remember("Suggestion brought back") { [today] in
             switch offer {
             case .step(let step):
                 goals.offer(step)
-                rest(step, on: day, habits, false)
+                Self.rest(step, on: day, today: today, habits, false)
                 habits.waved(step, on: day, false)
             case .habit(let habit):
                 habits.pass(habit, on: day, false)
@@ -264,7 +264,8 @@ extension TaskActions {
     }
 
     /// Only what is done on today's page rests a goal: a day ahead offers its own steps, whatever today did.
-    private func rest(_ step: GoalStep, on day: DayKey, _ habits: HabitStore, _ on: Bool) {
+    /// Static: the store keeps the undo steps that call it, and through `self` they would keep the store.
+    private static func rest(_ step: GoalStep, on day: DayKey, today: DayKey, _ habits: HabitStore, _ on: Bool) {
         if day == today { habits.rest(step.goalId, today: today, on) }
     }
 }

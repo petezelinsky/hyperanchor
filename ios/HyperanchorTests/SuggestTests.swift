@@ -204,6 +204,25 @@ final class SuggestTests: XCTestCase {
         XCTAssertEqual(afresh.titles(today), ["Easy 4 km", "Water the plants", "Read 20 pages"])
     }
 
+    /// A session that ends drops its store without a reset: the undo steps kept in it must not hold it in memory.
+    func testTheUndoStepsLetTheirStoreGo() async throws {
+        for act: (Page) -> Void in [{ $0.add("Easy 4 km", self.today) }, { $0.add("Water the plants", self.today) },
+                                    { $0.pass("Easy 4 km", self.today) }, { $0.pass("Water the plants", self.today) }] {
+            weak var store: TaskStore?
+            do {
+                let page = await Page(today: today, defaults: freshDefaults())
+                await page.habits.read(today, today: today)
+                act(page)
+                // The toast's own Undo holds the store too, but only while the toast is up.
+                page.actions.toaster.dismiss()
+                store = page.store
+            }
+            // What was being sent ends first.
+            for _ in 0..<100 where store != nil { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertNil(store)
+        }
+    }
+
     func testADayIsAskedAboutOnceAndNotWhenLeafedPastOrOutOfReach() async {
         let page = await Page(today: today, defaults: freshDefaults())
         await page.habits.read(today, today: today)
