@@ -36,7 +36,7 @@ async function eventOf(userId: string, op: Op): Promise<AgentEvent | null> {
   const task = await openTask(userId, op.id);
   if (!task) return null;
   if (op.type === "remove") return { type: "remove", task };
-  if (op.type === "move") return task.date === op.date ? null : { type: "move", task, date: op.date, ...(op.note ? { note: op.note } : {}) };
+  if (op.type === "move") return task.date === op.date ? null : { type: "move", task, date: op.date };
   const { type, title, size } = op;
   return { type, task, ...(title === undefined ? {} : { title }), ...(size === undefined ? {} : { size }) };
 }

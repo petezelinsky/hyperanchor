@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NOTES_MAX, OPS_MAX, SAY_MAX, type NewTask } from "./agent";
-import { dayKey, EVENING, speaksOf, thingOf, timesInForm, type Known, type Row } from "./agentHistory";
+import { dayKey, speaksOf, thingOf, timesInForm, type Known, type Row } from "./agentHistory";
 import type { Spend } from "./budget";
 import { AiError, failureOf } from "./claude";
 import { MODEL as COMMON } from "./sizeGuess";
@@ -29,18 +29,19 @@ You are given what they keep doing, their goals, their last days, older tasks ab
 What counts, in this order: the request; what they told you to remember; their own history. A good plan reads as if they had written it themselves.
 
 Which days
-- Those the request is about, and no others. Read every date off the list, where each week has its name: a weekday is its nearest date, today included; "next week" is all the days under "Next week". A day they name goes for everything after it, until they name another. Never a day before today, except to put a task back where you took it from.
-- No day named: today, or tomorrow once it is past ${EVENING}. On today, only what still fits.
+- Those the request is about, and no others. Read every date off the list, where each week has its name: a weekday is its nearest date, today included; "next week" is all the days under "Next week"; "the week" is what is left of this one, or the next one when that is a day or two. A day they name goes for everything after it, until they name another. Never a day before today, except to put a task back where you took it from.
+- No day named: today, or tomorrow when today is "nearly over". On today, only what still fits.
 - More days than one plan holds (the list says how many): plan the first of them in full, and "say" up to which day it goes.
 - What stands on today or on a day ahead stays where it is, even late in the evening, unless they ask to move it.
 - Mind what they say of a day. Away, they can't do then what needs their home, their gym or their desk; ill, nothing that takes strength, sport least of all; busy, only what can't wait. Due or not, leave the rest out, and make it a light day.
 - What they rule out ("no videos this time") stays out, due or not, with all that belongs to it: the script, the shoot, the release.
 
-"remove" and "change": open tasks, by their number, only when the request asks for it. When they react to what you did just before ("lighter", "not the gym", "Friday instead"), change that and leave the rest alone: remove what you added, put back what you moved.
+"remove" and "change": open tasks, by their number, only when the request asks for it. What they wrote themselves is removed only when they say to delete it. A day to make lighter or free keeps what can't wait; the rest of what stands there is put on other days with room, by its number.
+When they react to what you did just before, change that and leave the rest alone. "Lighter", "not the gym": remove what you added, put back what you moved. "Friday instead": put the same tasks on Friday, by their numbers, and remove nothing.
 
 "days": each day you plan, in order.
 - "day": its date.
-- "count": how many tasks you put on it: exactly the number the list gives for that day, the one after "room for", or the one after "light" when it is to be a light day. (A later day goes by its weekday on the list. No number there: 3 to 5, or 2.) A day they usually leave empty gets none, unless they name it. When they name the tasks themselves, as many as they name, and no others unless they ask for a whole day.
+- "count": how many tasks you put on it: exactly the number the list gives for that day, the one after "room for", or the one after "light" when it is to be a light day. (A later day goes by its weekday on the list. Nothing known of any day: 3 to 5, or 2.) A day that is "full" gets only what is due on it and what they ask for by name, and "say" that it is full. A day that is "nearly over" gets none; nor does one they usually leave empty, unless they name it: then 2. When they name the tasks themselves, as many as they name, and no others unless they ask for a whole day.
 - "put": those tasks, as many as "count" says. A new one, by its title. One left open on an earlier day, or one they ask to move, by its number: it comes to this day.
 
 Fill a day they leave to you up to its count, the last day like the first, in this order:
@@ -52,15 +53,14 @@ Only when nothing of all this is left does a day stay shorter: no filler, nothin
 
 A new task
 - goal: the number of the goal it is a step towards; 0 when it is a step towards none of them.
-- title: the way they write theirs, in the same language and at the same length. One thing to do, clear on its own, no period at the end. What they do again and again keeps its title to the letter, all but a number that grows from one time to the next: that is the next one each time (what is due has it already), and the word by it takes the form the number asks for (in Russian «41 повторение», «42 повторения», «45 повторений»).
+- title: the way they write theirs, in the same language and at the same length. One thing to do, clear on its own, no period at the end. A time or a condition they give goes into it ("Call Marta at 10:00"); a task that moves gets it by "change". What they do again and again keeps its title to the letter, all but a number that grows from one time to the next: that is the next one each time (what is due has it already), and the word by it takes the form the number asks for (in Russian «41 повторение», «42 повторения», «45 повторений»).
 - twice in one day: two titles that differ ("… in the morning", "… in the evening").
 - never make up names, places, amounts, times or facts.
 - size, by the work it takes: XS under 5 minutes, S under half an hour, M about an hour, L a few hours, XL half a day, XXL a day or more.
-- note, for a task that moves too: only for a detail of the request that has no place in the title (a time, a condition); as a rule there is none.
 
 "say": one short sentence to them, 20 words or so, in the language of the request: what the plan is built on, naming a few of the things themselves. It is about the day and the tasks, never about you: "Tuesday has your gym and the bank call left from last week" (in Russian «Завтра зал и звонок в банк, отложенный с прошлой недели»). You never appear in it: no "I", and no verb for what you did or would do, such as «собрал», «перенёс» or «оставила», which would give you a gender. Plain words, no greeting, no praise, no list of everything, nothing about these rules, not a word on what stays as it was. Call them the way the app does: «вы» in Russian and Belarusian, "ty" in Polish. A second sentence only for something they asked for that you left out.
 
-When there is too little to go by (they are new here, what they did once or twice is no habit yet, and the request doesn't say what the day is for), put there what they left open, if anything, and ask in "say" the one short question whose answer would let you do the rest ("What is tomorrow for: work, home or some rest?"). When the request isn't about their tasks, do nothing and say in a few words what you can do.
+When there is too little to go by (they are new here, what they did once or twice is no habit yet, and the request doesn't say what the day is for), put there what they left open, if anything, and ask in "say" the one short question whose answer would let you do the rest ("What is tomorrow for: work, home or some rest?"). When they only ask something about their tasks ("What do I have on Friday?"), answer it in "say" and plan nothing. When the request isn't about their tasks, do nothing and say in a few words what you can do.
 
 "remember": only when they ask you to remember something, or lay down a rule for all their days ("no calls before ten", "the gym only on weekdays"). What they say of one day or one week ("no videos next week", "I'm away from Thursday") is for this plan alone. All there is to remember goes there, with the new thing worked in, in their language, 250 characters at most; "forget all" when they ask you to forget it all. Otherwise leave it out.
 
@@ -83,7 +83,7 @@ export const SCHEMA = thing(
         {
           day: { type: "string", format: "date" },
           count: NUMBER,
-          put: list({ anyOf: [thing({ task: NUMBER, note: TEXT }, ["task"]), thing({ goal: NUMBER, title: TEXT, size: SIZE, note: TEXT }, ["goal", "title", "size"])] }),
+          put: list({ anyOf: [thing({ task: NUMBER }, ["task"]), thing({ goal: NUMBER, title: TEXT, size: SIZE }, ["goal", "title", "size"])] }),
         },
         ["day", "count", "put"],
       ),
@@ -98,7 +98,7 @@ export const SCHEMA = thing(
 export type Op =
   | { type: "day"; day: string }
   | { type: "add"; task: NewTask; stepId?: string }
-  | { type: "move"; id: string; date: string; note?: string }
+  | { type: "move"; id: string; date: string }
   | { type: "change"; id: string; title?: string; size?: number }
   | { type: "remove"; id: string }
   | { type: "say"; text: string }
@@ -106,7 +106,6 @@ export type Op =
 
 /** The longest title the agent writes: a few words, as a rule. */
 const TITLE_CUT = 200;
-const NOTE_CUT = 500;
 
 const oneLine = (v: unknown, max: number) => (typeof v === "string" ? clip(plain(v).replace(/\s+/g, " ").trim(), max) : "");
 /** What it writes to forget all it was told to remember; and what a model leaves there when it was told nothing. */
@@ -155,8 +154,10 @@ export function checker(known: Known, notes: string) {
   }
 
   const moved = new Set<string>();
-  const changed = new Set<string>();
+  /** The titles this answer changed. */
+  const changed = new Map<string, string>();
   const removed = new Set<string>();
+  const thingOn = (t: Row) => same(changed.get(t.id) ?? t.title);
   let ops = 0;
 
   const taskOf = (n: unknown): Row | null => {
@@ -174,16 +175,16 @@ export function checker(known: Known, notes: string) {
     return [1, -1].map((years) => `${Number(day.slice(0, 4)) + years}${day.slice(4)}`).find((d) => isDate(d) && d >= today && d <= soon) ?? null;
   };
 
-  const move = (t: Row, day: string, note = ""): Op | null => {
+  const move = (t: Row, day: string): Op | null => {
     const was = where.get(t.id) ?? t.date;
-    const thing = same(t.title);
+    const thing = thingOn(t);
     // (from day to day ahead it goes wherever they want it: when all of a week shifts, the next day still has the same things)
     if (moved.has(t.id) || was === day || (t.date < today && holds(day, thing))) return null;
     moved.add(t.id);
     where.set(t.id, day);
     count(was, thing, -1);
     count(day, thing, 1);
-    return { type: "move", id: t.id, date: day, ...(note ? { note } : {}) };
+    return { type: "move", id: t.id, date: day };
   };
 
   /** A long title is cut on the page Claude reads. Given back that way, it is the whole one: of a step on offer, or their own. */
@@ -195,16 +196,15 @@ export function checker(known: Known, notes: string) {
   };
 
   const put = (v: Record<string, unknown>, day: string): Op | null => {
-    const note = typeof v.note === "string" ? clip(plain(v.note).trim(), NOTE_CUT) : "";
     if (v.task !== undefined) {
       const t = taskOf(v.task);
-      return t && (day >= today || day === from.get(t.id)) ? move(t, day, note) : null;
+      return t && (day >= today || day === from.get(t.id)) ? move(t, day) : null;
     }
     const title = timesInForm(whole(titleOf(v.title)));
     const thing = same(title);
     if (!title || day < today || holds(day, thing)) return null;
-    const left = waiting.find((t) => !moved.has(t.id) && !removed.has(t.id) && same(t.title) === thing);
-    if (left) return move(left, day, note);
+    const left = waiting.find((t) => !moved.has(t.id) && !removed.has(t.id) && thingOn(t) === thing);
+    if (left) return move(left, day);
     const goal = typeof v.goal === "number" ? goals[v.goal - 1] : undefined;
     const step = steps.find((s) => same(s.title) === thing && (!goal || s.goalId === goal.id));
     const size = (sizes.get(thing) ?? sizes.get(inWords(title)))?.size ?? SIZES.indexOf(v.size as (typeof SIZES)[number]);
@@ -214,7 +214,7 @@ export function checker(known: Known, notes: string) {
       type: "add",
       task: {
         title,
-        description: note,
+        description: "",
         date: day,
         size: size >= 0 ? size : null,
         // (what they do for a goal again and again stays a step towards it)
@@ -236,12 +236,10 @@ export function checker(known: Known, notes: string) {
       ...(size >= 0 && size !== t.size ? { size } : {}),
     };
     if (!Object.keys(patch).length) return null;
-    changed.add(t.id);
-    if (patch.title) {
-      const day = where.get(t.id) ?? t.date;
-      count(day, same(t.title), -1);
-      count(day, same(patch.title), 1);
-    }
+    const day = where.get(t.id) ?? t.date;
+    count(day, thingOn(t), -1);
+    changed.set(t.id, patch.title ?? t.title);
+    count(day, thingOn(t), 1);
     return { type: "change", id: t.id, ...patch };
   };
 
@@ -249,7 +247,7 @@ export function checker(known: Known, notes: string) {
     const t = taskOf(n);
     if (!t) return null;
     removed.add(t.id);
-    count(where.get(t.id) ?? t.date, same(t.title), -1);
+    count(where.get(t.id) ?? t.date, thingOn(t), -1);
     return { type: "remove", id: t.id };
   };
 

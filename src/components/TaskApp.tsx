@@ -1325,9 +1325,9 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
         if (!document.querySelector("[data-floating]")) setSearching(true);
         return;
       }
-      // ⌘Z / Ctrl Z takes back the last action; text fields keep their own undo.
+      // ⌘Z / Ctrl Z takes back the last action; text fields keep their own undo (the agent's has none until it is written in).
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "z") {
-        if (isTyping(e.target) || document.querySelector("[data-floating]")) return;
+        if ((isTyping(e.target) && !(e.target as HTMLElement).matches("[data-untouched]")) || document.querySelector("[data-floating]")) return;
         e.preventDefault();
         return undoLast();
       }

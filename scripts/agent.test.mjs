@@ -127,7 +127,7 @@ test("after some weeks away the usual week is still theirs; what was let go of w
 
 test("what is counted is one thing however it was put, and its number goes on", () => {
   const { keeps } = keepsDoing(TODAY, AHEAD, byDate([t("Push-ups: 37", -4), t("Push-ups: 38", -3), t("39 push-ups in a row", -2), t("Push-ups: 40", -1)]));
-  assert.deepEqual(keeps, [{ title: "Push-ups: 40", times: 4, rhythm: "every day", last: day(-1), grows: [37, 38, 39, 40] }]);
+  assert.deepEqual(keeps, [{ title: "Push-ups: 40", times: 4, rhythm: "every day", last: day(-1), grows: ["37", "38", "39", "40"] }]);
   // up and down isn't going on
   assert.equal(keepsDoing(TODAY, AHEAD, byDate([t("Run 5 km", -15), t("Run 7 km", -8), t("Run 6 km", -1)])).keeps[0].grows, undefined);
   const { text } = knownFor(wish("Plan tomorrow"), history([t("Read chapter 1", -21), t("Read chapter 2", -14), t("Read chapter 3", -7)]));
