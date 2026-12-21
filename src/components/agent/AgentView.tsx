@@ -95,7 +95,8 @@ export function AgentView({
         </div>
       )}
 
-      <div className={`px-3 md:px-0 ${blank ? "" : "bg-surface pt-1 md:sticky md:top-0 md:z-10 md:pt-3"}`}>
+      {/* (over a plan it stays at the top, and hides the rows that go by behind it, their edges too) */}
+      <div className={blank ? "px-3 md:px-0" : "bg-surface px-3 pt-1 md:sticky md:top-0 md:z-10 md:-mx-6 md:px-6 md:pt-3"}>
         <Field agent={agent} placeholder={blank ? tr("Tasks for Friday, a light day") : tr("Change something, or plan another day")} onSend={send} />
       </div>
 
