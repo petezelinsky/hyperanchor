@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 register("./web-modules.mjs", import.meta.url);
 const { Talk } = await import("../src/components/voice/talk.ts");
 const { entries } = await import("../src/lib/claude.ts");
-const { madeUp, sameWords } = await import("../src/lib/speak.ts");
-const { changeOf, readAsk } = await import("../src/lib/speakWork.ts");
+const { madeUp, sameWords, withoutEnd } = await import("../src/lib/speak.ts");
+const { changeOf, readAsk, talkPrompt } = await import("../src/lib/speakWork.ts");
 const { shiftDay } = await import("../src/lib/drafts.ts");
 
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -25,7 +25,8 @@ const until = async (is) => {
 
 /**
  * The server, played by the test: each request waits in `calls` until the test answers it (`text`, `add`, …, `done`,
- * line by line), fails it (`refuse`: a status and a code) or cuts it off (`cut`).
+ * line by line; `last`: the end, with the answer still open), fails it (`refuse`: a status and a code) or cuts it off
+ * (`cut`).
  */
 function server() {
   const calls = [];
@@ -55,10 +56,11 @@ function server() {
       change: (n, ...args) => line({ type: "change", n, task: task(...args) }),
       remove: (n) => line({ type: "remove", n }),
       error: (error) => line({ type: "error", error }),
-      done: (open = false) => {
+      done: (open = "") => {
         line({ type: "done", left: 9000, open });
         void out.close().catch(() => {});
       },
+      last: () => line({ type: "done", left: 9000, open: "" }),
       cut: () => {
         stream();
         void out.close().catch(() => {});
@@ -186,33 +188,57 @@ test("a thought left in the middle is sorted once more when no more is coming", 
   const { talk, calls, titles, told } = setUp(t);
   talk.say("in the evening I have to");
   await until(() => calls.length === 1);
-  calls[0].done(true);
+  calls[0].done("in the evening I have to");
   await until(() => !talk.pending);
   assert.deepEqual(told.sorted, [[0, true]]);
   talk.finish();
+  assert.equal(talk.pending, true, "something may still come of it");
   await until(() => calls.length === 2);
-  assert.deepEqual([calls[1].talk.words, calls[1].talk.last, calls[1].talk.earlier], ["in the evening I have to", true, ""]);
+  assert.deepEqual([calls[1].audio, calls[1].talk.words, calls[1].talk.open, calls[1].talk.last], [null, "", "in the evening I have to", true]);
   assert.equal(told.ends, 0);
   calls[1].add("Do something in the evening");
   calls[1].done();
   await until(() => told.ends === 1);
   assert.equal(titles(), "Do something in the evening");
+  assert.deepEqual(told.sorted, [[0, true], [0, false]]);
+  assert.deepEqual(told.waiting, [true, false, true, false]);
 });
 
-test("the end of a thought comes with the next phrase: nothing is asked twice", async (t) => {
+test("a thought left in the middle goes with the next phrase, and stays with it when that has to be asked again", async (t) => {
   const { talk, calls, told } = setUp(t);
-  talk.say("in the evening I have to");
+  const open = "and in the evening I have to";
+  talk.say(`buy bread ${open}`);
   await until(() => calls.length === 1);
-  calls[0].done(true);
+  calls[0].add("Buy bread");
+  calls[0].done(open);
   await until(() => !talk.pending);
-  talk.say("water the plants", true);
-  talk.finish();
+  talk.hear(piece("two"), "water the plants");
   await until(() => calls.length === 2);
-  assert.deepEqual([calls[1].talk.earlier, calls[1].talk.words, calls[1].talk.last], ["in the evening I have to", "water the plants", true]);
-  calls[1].add("Water the plants");
-  calls[1].done();
+  assert.deepEqual([calls[1].audio, calls[1].talk.open, calls[1].talk.words, calls[1].talk.earlier], ["two", open, "", `buy bread ${open}`]);
+  calls[1].text("water the plants");
+  calls[1].cut();
+  await until(() => calls.length === 3);
+  assert.deepEqual([calls[2].audio, calls[2].talk.open, calls[2].talk.words], [null, open, "water the plants"]);
+  calls[2].add("Water the plants");
+  calls[2].done();
+  await until(() => !talk.pending);
+  talk.say("call mom", true);
+  talk.finish();
+  await until(() => calls.length === 4);
+  assert.deepEqual([calls[3].talk.open, calls[3].talk.last], ["", true]);
+  calls[3].done("call mom");
   await until(() => told.ends === 1);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4, "the end is the end");
+});
+
+test("the next phrase doesn't wait for the answer before it to close", async (t) => {
+  const { talk, calls } = setUp(t);
+  talk.say("call mom");
+  await until(() => calls.length === 1);
+  talk.say("buy bread");
+  calls[0].last();
+  await until(() => calls.length === 2);
+  assert.equal(calls[1].talk.words, "buy bread");
 });
 
 test("an answer cut off in the middle keeps what came, and asks again with the words it has and the list as it is", async (t) => {
@@ -323,7 +349,7 @@ test("entries are handed over the moment each is whole", () => {
   const take = entries();
   assert.deepEqual(take('{"tasks":[{"title":"a } [ \\" b","n":0'), []);
   assert.deepEqual(take('},{"title"'), [{ title: 'a } [ " b', n: 0 }]);
-  assert.deepEqual(take(':"c","more":{"deep":[1]}}],"unfinished":false}'), [{ title: "c", more: { deep: [1] } }]);
+  assert.deepEqual(take(':"c","more":{"deep":[1]}}],"unfinished":"and {"}'), [{ title: "c", more: { deep: [1] } }]);
 });
 
 test("a change is made safe against the list it was written for", () => {
@@ -353,6 +379,16 @@ test("a request is read and made safe", () => {
   const ask = readAsk({ today: TODAY, day: "2020-01-01", words: " a  b ", list: [task(" Call  mom ")], seconds: -1, voice: 1e9, last: "yes" });
   assert.deepEqual([ask.day, ask.words, ask.list[0].title, ask.seconds, ask.last, ask.sort], [TODAY, "a  b", "Call mom", 0, false, true]);
   assert.ok(ask.voice < 1000);
+});
+
+test("a thought left in the middle is read once, in front of the new words", () => {
+  assert.equal(withoutEnd("Buy bread. And in the evening, I have to", "and in the evening i have to"), "Buy bread.");
+  assert.equal(withoutEnd("buy bread", "and milk"), "buy bread");
+  assert.equal(withoutEnd("buy bread", ""), "buy bread");
+  const ask = readAsk({ today: TODAY, earlier: "Buy bread. And in the evening I have to", open: "and in the evening I have to", words: "water the plants" });
+  const prompt = talkPrompt(ask);
+  assert.match(prompt, /<earlier>\nBuy bread\.\n<\/earlier>/);
+  assert.match(prompt, /<new>\nand in the evening I have to water the plants\n<\/new>/);
 });
 
 test("words a voice had no time to say were made up; the same words compare whatever their dots and capitals", () => {

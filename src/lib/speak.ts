@@ -9,15 +9,16 @@ import type { TaskDraft } from "./types";
 /**
  * One line of the answer of POST /api/voice/speak, a line of JSON each, sent as soon as it is known: what was heard in
  * the piece, then every change its words make in the list (`n`: the task's number in the list the request gave, from 1),
- * then the end: the tokens left today, and whether the words stop in the middle of a thought (`open`), so that nothing
- * is left out when the person says no more. Or what went wrong (`error`, in the words the other AI requests use).
+ * then the end: the tokens left today, and the words at its end that stop in the middle of a thought (`open`, "" when
+ * there are none): they made no task yet, and go with the next piece, in front of its own words, so that nothing said is
+ * left out. Or what went wrong (`error`, in the words the other AI requests use).
  */
 export type SpeakEvent =
   | { type: "text"; text: string }
   | { type: "add"; task: TaskDraft }
   | { type: "change"; n: number; task: TaskDraft }
   | { type: "remove"; n: number }
-  | { type: "done"; left: number; open: boolean }
+  | { type: "done"; left: number; open: string }
   | { type: "error"; error: string };
 
 /** What a piece changes in the list. */
@@ -44,6 +45,13 @@ export const sameWords = (a: string, b: string) => {
 
 /** Two pieces of speech, one after the other. */
 export const joinWords = (a: string, b: string) => `${a.trim()} ${b.trim()}`.trim();
+
+/** What was said, without the words it ends with, when they are `end` (whatever its dots and capitals). */
+export function withoutEnd(said: string, end: string) {
+  const words = said.split(/\s+/);
+  const n = end.split(/\s+/).filter(Boolean).length;
+  return n && sameWords(words.slice(-n).join(" "), end) ? words.slice(0, -n).join(" ") : said;
+}
 
 /**
  * Text no voice could have said in the time there was one: a speech model given a cough or a breath sometimes "hears" a

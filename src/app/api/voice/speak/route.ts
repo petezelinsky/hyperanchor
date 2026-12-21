@@ -52,14 +52,14 @@ export async function POST(req: NextRequest) {
   if (typeof ask === "string") return badRequest(ask);
   const audio = readAudio(form?.get("audio") ?? null);
   if (audio instanceof NextResponse) return audio;
-  if (!audio && !(ask.words && ask.sort)) return badRequest("Nothing to work on");
+  if (!audio && !((ask.words || ask.open) && ask.sort)) return badRequest("Nothing to work on");
   if ((audio && !transcribeConfigured()) || (ask.sort && !sortingConfigured())) return failure("not_configured", 503);
 
   // The length the app reports, but never less than the recording's size implies (as in /api/voice/transcribe).
   const seconds = audio ? Math.max(1, ask.seconds, audio.blob.size / 6000) : 0;
   // Set aside before the calls, so the day's allowance holds even when phrases arrive side by side: hearing it, its words
   // (some twenty characters a second) and the tasks written for them, and what goes with every phrase.
-  const words = ask.words.length + ask.guess.length || seconds * 20;
+  const words = ask.open.length + ask.words.length + (audio ? ask.guess.length || seconds * 20 : 0);
   const own = (audio ? hearingEstimate(seconds) : 0) + (ask.sort ? 2 * tokensOf(words) + 100 : 0);
   const again = ask.sort ? repeatEstimate(ask) : 0;
   const hold = await reserveSpeech(userId, ask.sort && !ask.earlier && !ask.list.length, own, again, ask.words.length);
@@ -140,8 +140,9 @@ export async function POST(req: NextRequest) {
         if (right) held.forEach(hand);
         else wrong.abort();
       }
-      let open = false;
-      if (ask.sort && text) {
+      // (nothing new was said: a thought left in the middle waits on, unless this is the end)
+      let { open } = ask;
+      if (ask.sort && (text || (open && ask.last))) {
         const guessed = right && early ? await early.catch((e) => (handed ? Promise.reject(e) : null)) : null;
         ({ open } = guessed ?? (await sort(text, send, gone.signal)));
       }

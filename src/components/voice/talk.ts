@@ -11,7 +11,8 @@ import type { Piece } from "./recorder";
  * One request at a time sorts, in the order things were said, so each phrase is read against the list the ones before it
  * have made. A phrase that ends while another is being sorted isn't left waiting: it is written down meanwhile, so that
  * only its words are left to sort when its turn comes. Nothing said is lost: a request that fails is sent again, with
- * the words if they were written down already, and what still can't get through is kept until `again`.
+ * the words if they were written down already, and what still can't get through is kept until `again`. A phrase that stops
+ * in the middle of a thought leaves its last words to the next one; when there is none, they are sorted as they are.
  */
 
 /** A task this talk has put in the list. */
@@ -61,7 +62,7 @@ const NEXT_LINE = 25_000;
 const AT_ONCE = 4;
 
 /** What a request says besides the date and the like (`Ask`, lib/speakWork.ts). */
-type Body = { earlier?: string; words?: string; list?: TaskDraft[]; last?: boolean; sort?: boolean; guess?: string };
+type Body = { earlier?: string; open?: string; words?: string; list?: TaskDraft[]; last?: boolean; sort?: boolean; guess?: string };
 
 /** The lines of a streamed answer, as they come. */
 async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<SpeakEvent> {
@@ -80,8 +81,8 @@ async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<SpeakEve
 
 export class Talk {
   private phrases: Phrase[] = [];
-  /** The last phrases sorted, when they stopped in the middle of a thought. */
-  private unfinished: Phrase[] = [];
+  /** The last words sorted, when they stopped in the middle of a thought: no task yet, they go with the next phrase. */
+  private unfinished = "";
   private sorting = false;
   private ended = false;
   private over = false;
@@ -113,7 +114,7 @@ export class Talk {
 
   /** Whether something said isn't in the list yet. */
   get pending() {
-    return !this.over && this.phrases.some((p) => !p.done);
+    return !this.over && (this.phrases.some((p) => !p.done) || (this.ended && !!this.unfinished));
   }
 
   /** What it can't go on for, if anything. */
@@ -215,38 +216,38 @@ export class Talk {
 
   /** Everything is sorted. A thought left in the middle is given one more look, now that no more is coming. */
   private close() {
-    if (this.unfinished.length) {
-      for (const p of this.unfinished) p.done = false;
-      this.unfinished = [];
-      return this.pump();
-    }
+    if (this.unfinished) return void this.sort([]);
     this.over = true;
     this.host.end();
   }
 
-  /** Sorts phrases into the list: their words, or (a single one, not written down yet) its recording. */
+  /**
+   * Sorts phrases into the list: their words, or (a single one, not written down yet) its recording. What the ones before
+   * left in the middle comes first; with no phrases at all, that is all there is.
+   */
   private async sort(phrases: Phrase[]) {
     this.sorting = true;
     for (const p of phrases) p.busy = true;
-    const [first] = phrases;
-    const audio = first.text === null ? first.audio : null;
-    const from = this.phrases.indexOf(first);
-    const upTo = this.phrases.indexOf(phrases.at(-1)!);
+    const first = phrases.at(0);
+    const recorded = first?.text === null ? first : null;
+    const from = first ? this.phrases.indexOf(first) : this.phrases.length;
+    const upTo = first ? this.phrases.indexOf(phrases.at(-1)!) : from - 1;
     // The numbers in the answer count these tasks, as they are now.
     const list = this.host.list().slice(-SPEAK_LIST_MAX);
     const last = this.ended && this.phrases.slice(upTo + 1).every((p) => p.done);
-    let open = false;
+    let open = "";
     const why = await this.ask(
       {
         earlier: this.wordsOf(this.phrases.slice(0, from)),
-        words: audio ? "" : this.wordsOf(phrases),
+        open: this.unfinished,
+        words: recorded ? "" : this.wordsOf(phrases),
         list: list.map(({ title, description, date }) => ({ title, description, date })),
         last,
-        guess: audio ? first.guess : "",
+        guess: recorded?.guess ?? "",
       },
-      audio,
+      recorded?.audio ?? null,
       (event) => {
-        if (event.type === "text") this.written(first, event.text);
+        if (event.type === "text" && recorded) this.written(recorded, event.text);
         else if (event.type === "add") this.host.add(event.task);
         else if (event.type === "change" && list[event.n - 1]) this.host.change(list[event.n - 1].id, event.task);
         else if (event.type === "remove" && list[event.n - 1]) this.host.remove(list[event.n - 1].id);
@@ -262,10 +263,10 @@ export class Talk {
         p.done = true;
         p.text ??= "";
       }
-      this.unfinished = open ? phrases : [];
+      this.unfinished = last ? "" : open;
       this.tries = 0;
       this.through();
-      this.listener.sorted?.(upTo, open);
+      this.listener.sorted?.(upTo, !!this.unfinished);
     } else this.trouble(why);
     this.pump();
   }
@@ -332,19 +333,18 @@ export class Talk {
         // (429 without our own word for it is the site's firewall: a moment, and again)
         return code === "limit" || code === "not_configured" ? code : res.status >= 500 || res.status === 429 ? "busy" : "failed";
       }
-      let whole = false;
       for await (const event of lines(res.body)) {
         heardFrom();
         if (this.over) return null;
         if (event.type === "error") return event.error === "refused" || event.error === "not_configured" || event.error === "busy" ? event.error : "failed";
-        if (event.type === "done") {
-          whole = true;
-          this.host.left(event.left);
-        }
         on(event);
+        if (event.type !== "done") continue;
+        // (the answer closes a moment later, once the server has counted what it cost: nothing waits for that)
+        this.host.left(event.left);
+        return null;
       }
       // Cut off on the way.
-      return whole ? null : "offline";
+      return "offline";
     } catch {
       return "offline";
     } finally {
