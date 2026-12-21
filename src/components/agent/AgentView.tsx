@@ -193,8 +193,13 @@ function Field({
 }) {
   const { doing, draft, drafted } = agent;
   const [text, setText] = useState(draft.current);
+  /** Whether anything was written here since: ⌘Z is about that then; before, it takes back the plan, as outside the field. */
+  const [typed, setTyped] = useState(false);
   // Changed by the agent: sent, or handed back to be put another way.
-  useLayoutEffect(() => setText(draft.current), [draft, drafted]);
+  useLayoutEffect(() => {
+    setText(draft.current);
+    setTyped(false);
+  }, [draft, drafted]);
   useEffect(() => {
     // (not over a question that came up with the page)
     if (typesAtOnce() && !document.querySelector("[data-floating]")) field.current?.focus({ preventScroll: true });
@@ -217,6 +222,7 @@ function Field({
         onChange={(e) => {
           draft.current = e.target.value;
           setText(e.target.value);
+          setTyped(true);
         }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
@@ -229,6 +235,7 @@ function Field({
             else e.currentTarget.blur();
           }
         }}
+        data-untouched={typed || text ? undefined : ""}
         placeholder={placeholder}
         aria-label={tr("What should be planned?")}
         maxLength={WISH_MAX}

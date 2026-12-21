@@ -25,7 +25,7 @@ type Step =
       /** …which put the goal to rest for today. */
       rested?: boolean;
     }
-  | { did: "move"; id: string; from: string; to: string; /** What they said of it, where it had no note. */ note?: string }
+  | { did: "move"; id: string; from: string; to: string }
   | { did: "change"; id: string; title?: { was: string; now: string }; size?: { was: number | null; by: SizeBy | null; now: number } }
   | { did: "remove"; task: Task }
   | { did: "remember"; was: string; now: string };
@@ -47,7 +47,7 @@ const comeIn = (row: HTMLElement) =>
     { duration: 620, delay: 60, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" },
   );
 
-/** The longest a wish waits for changes made just before it to be saved: the agent reads the days on the server. */
+/** A wish waits for changes made just before it to be saved (the agent reads the days on the server), until none was for this long. */
 const SAVED_MS = 3000;
 /** The field, for motion.ts: it glides between the middle of the empty page and the top of a plan. */
 export const FIELD = "agent-field";
@@ -249,7 +249,6 @@ export function useAgent(given: {
     }
     if (event.type === "move") {
       const { task, date } = event;
-      const note = event.note && !task.description.trim() ? { note: event.note } : {};
       // On the page already, it travels to its new day; else it arrives there.
       const here = !!document.querySelector(`[data-task-row="${task.id}"]`);
       if (here) prepareFlip(task.id);
@@ -258,8 +257,8 @@ export function useAgent(given: {
         arriveOnRender(task.id, comeIn);
       }
       store.merge([task]);
-      store.edit(task.id, { date, ...(note.note ? { description: note.note } : {}) });
-      return { step: { did: "move", id: task.id, from: task.date, to: date, ...note }, day: date };
+      store.edit(task.id, { date });
+      return { step: { did: "move", id: task.id, from: task.date, to: date }, day: date };
     }
     if (event.type === "change") {
       const { task, title, size } = event;
@@ -339,7 +338,7 @@ export function useAgent(given: {
         } else if (s.did === "move") {
           if (t.date !== s.to) continue;
           any = true;
-          store.edit(s.id, { date: s.from, ...(s.note && t.description === s.note ? { description: "" } : {}) });
+          store.edit(s.id, { date: s.from });
         } else {
           const back = {
             ...(s.title && t.title === s.title.now ? { title: s.title.was } : {}),
@@ -392,7 +391,8 @@ export function useAgent(given: {
       };
       let error: string | null = null;
       try {
-        for (const end = Date.now() + SAVED_MS; latest.current.waiting && !latest.current.trouble && Date.now() < end && !stop.signal.aborted; ) await sleep(50);
+        for (let left = 0, since = Date.now(); latest.current.waiting && !latest.current.trouble && Date.now() - since < SAVED_MS && !stop.signal.aborted; await sleep(50))
+          if (left !== latest.current.waiting) [left, since] = [latest.current.waiting, Date.now()];
         const { todayKey: today, weekStart } = latest.current;
         const now = new Date();
         const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
