@@ -548,7 +548,10 @@ export function AppBar({
   );
 }
 
-/** How much of the day on screen is done: a small ring and "2/7", quiet. A ring that fills throws a little confetti. */
+/**
+ * How much of the day on screen is done: a small ring and "2/7", quiet. A ring that fills throws a little confetti (it is
+ * keyed by its day, so turning to a day that is already done throws none).
+ */
 export function DayCount({ done, total }: { done: number; total: number }) {
   if (!total) return null;
   const allDone = done === total;

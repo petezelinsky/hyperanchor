@@ -1643,7 +1643,7 @@ function TaskAppBody({
     ) : undefined;
   // What the page offers, on the right: how much of the day is done, and Focus; on Goals, New goal (their words only
   // where the bar has room).
-  const barMeter = view === "day" && dayTasks.length > 0 ? <DayCount done={dayTasks.filter((t) => t.done).length} total={dayTasks.length} /> : undefined;
+  const barMeter = view === "day" && dayTasks.length > 0 ? <DayCount key={selected} done={dayTasks.filter((t) => t.done).length} total={dayTasks.length} /> : undefined;
   const barActions = isPlanner(view) ? (
     <Button
       onClick={startFocus}
