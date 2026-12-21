@@ -109,12 +109,12 @@ struct DayScreen: View {
             }
             // Each day is a list of its own (it starts at the top, and rows never shuffle over from the day before).
             .id(day)
-            .keepsLandingInView(writing: writing, day: day, proxy)
+            .keepsLandingInView(writing: writing, day: day, open: store.tasks(on: day).count { !$0.done }, proxy)
             // iPhone: new tasks are written at the bottom, where the thumb is; the list scrolls under the bar.
             // While a task in the list is being edited the bar steps aside, so the keyboard sits right under the list.
             .bottomBar {
                 if !wide && !editingInList {
-                    ComposerBar(focus: $focus, speaks: speaks) { addAtEnd($0, size: $1, proxy) }
+                    ComposerBar(focus: $focus, speaks: speaks) { addAtEnd($0, size: $1) }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -238,11 +238,10 @@ struct DayScreen: View {
 
     /// iPhone: Return in the bar adds the task at the end of the day's open tasks (a run keeps the order it was written
     /// in), with its size, in the place kept for it just above the bar; the place moves on for the next one.
-    private func addAtEnd(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
+    private func addAtEnd(_ title: String, size: SizeChange?) {
         let last = store.openInOrder(on: day).last
         store.create(title: title, date: day, position: TaskSorting.placeBetween(last, nil), size: size?.size, sizeBy: size?.by ?? .me,
                      split: SizeGuesser.shared.takenSplit)
-        proxy.showLanding()
     }
 
     /// Folds open and close by height, as the web's lists do (240 ms; easing out to open, in to close).

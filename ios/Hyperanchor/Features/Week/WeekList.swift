@@ -58,14 +58,14 @@ struct WeekList: View {
                 withAnimation(Motion.choose(Motion.settle, reduceMotion: work.reduceMotion)) { proxy.scrollTo(WeekListRow.composerID(day)) }
             }
             // The keyboard takes half the screen: where the next task will land comes into view above the bar.
-            .keepsLandingInView(writing: writing, day: work.router.selected, proxy)
+            .keepsLandingInView(writing: writing, day: work.router.selected, open: days.first { $0.day == chosen }?.open.count ?? 0, proxy)
             .bottomBar {
                 if phone, !editing {
                     ComposerBar(focus: work.bar,
                                 placeholder: ComposerPlace.placeholder(for: work.router.selected, today: work.today, week: work.week,
                                                                        room: .init(width: width, typeSize: typeSize)),
                                 spoken: ComposerPlace.spoken(for: work.router.selected, today: work.today, week: work.week),
-                                speaks: AIOffer.shared.offered) { work.addFromBar($0, size: $1, proxy) }
+                                speaks: AIOffer.shared.offered) { work.addFromBar($0, size: $1) }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }

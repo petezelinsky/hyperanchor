@@ -65,12 +65,12 @@ struct MonthNumbersPage: View {
                     if Date.now.timeIntervalSince(picked.at) > 0.3, focus == .newTitle { focus = nil }
                 }
             })
-            .keepsLandingInView(writing: writing, day: selected, proxy)
+            .keepsLandingInView(writing: writing, day: selected, open: tasks.count { !$0.done }, proxy)
             .bottomBar {
                 ComposerBar(focus: $focus,
                             placeholder: ComposerPlace.placeholder(for: selected, today: clock.today, room: .init(width: width, typeSize: typeSize)),
                             spoken: ComposerPlace.spoken(for: selected, today: clock.today),
-                            speaks: AIOffer.shared.offered) { add($0, size: $1, proxy) }
+                            speaks: AIOffer.shared.offered) { add($0, size: $1) }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -101,9 +101,8 @@ struct MonthNumbersPage: View {
 
     /// Return or the arrow in the bar: the task joins the end of the chosen day's open tasks (a run keeps the order it
     /// was written in), in the place kept for it just above the bar; the place moves on for the next one.
-    private func add(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
+    private func add(_ title: String, size: SizeChange?) {
         PlannerActions(store: store, toaster: toaster, today: clock.today).createAtEnd(title, on: router.selected, size: size)
-        proxy.showLanding()
     }
 }
 

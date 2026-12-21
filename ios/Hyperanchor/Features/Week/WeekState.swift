@@ -237,9 +237,8 @@ struct WeekWork {
 
     /// iPhone: Return or the arrow in the bar adds the task at the end of the picked day's open tasks (a run keeps
     /// the order it was written in), in the place kept for it just above the bar; the place moves on for the next one.
-    func addFromBar(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
+    func addFromBar(_ title: String, size: SizeChange?) {
         actions.createAtEnd(title, on: router.selected, size: size)
-        proxy.showLanding()
     }
 
     /// iPhone: a tap anywhere in the list while a new task is being written puts the keyboard away; what's written

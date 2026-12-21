@@ -22,23 +22,19 @@ struct LandingRoom: View {
     }
 }
 
-extension ScrollViewProxy {
-    /// The place the next task lands in, right above the bar. Said in the change that adds a task, it is one motion
-    /// with the row coming in.
-    func showLanding() { scrollTo(LandingRoom.id, anchor: .bottom) }
-}
-
 extension View {
-    /// A list with a `LandingRoom` keeps it above the bar while a new task is being written: as the keyboard comes up,
-    /// as a long title makes the bar taller, and when the task goes to another day. (Set on the list, inside the bar.)
-    func keepsLandingInView(writing: Bool, day: DayKey, _ proxy: ScrollViewProxy) -> some View {
-        modifier(KeepsLandingInView(writing: writing, day: day, proxy: proxy))
+    /// A list with a `LandingRoom` keeps it above the bar while a new task is being written: as the keyboard comes up, as
+    /// a task takes the place and it moves on (`open`: how many open tasks the day has), as a long title makes the bar
+    /// taller, and when the task goes to another day. (Set on the list, inside the bar.)
+    func keepsLandingInView(writing: Bool, day: DayKey, open: Int, _ proxy: ScrollViewProxy) -> some View {
+        modifier(KeepsLandingInView(writing: writing, day: day, open: open, proxy: proxy))
     }
 }
 
 private struct KeepsLandingInView: ViewModifier {
     let writing: Bool
     let day: DayKey
+    let open: Int
     let proxy: ScrollViewProxy
 
     /// Where the list goes under the bar, down the screen.
@@ -46,15 +42,25 @@ private struct KeepsLandingInView: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // A task added: said here, once the list knows its new row, the list moves up in the very change that brings
+            // the row in. (Said together with adding it, the list would look for the place where it was before.)
+            .onChange(of: open) { was, now in
+                if writing, now > was { show(Motion.out(Tokens.Motion.fast)) }
+            }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY - $0.safeAreaInsets.bottom } action: { now in
-                if writing, now < end { show() }
+                if writing, now < end { follow() }
                 end = now
             }
-            .onChange(of: writing) { _, writing in if writing { show() } }
-            .onChange(of: day) { _, _ in if writing { show() } }
+            .onChange(of: writing) { _, writing in if writing { follow() } }
+            .onChange(of: day) { _, _ in if writing { follow() } }
     }
 
-    private func show() {
-        withAnimation(TaskActions.motion(Motion.settle)) { proxy.showLanding() }
+    /// As soon as the list has taken in what changed around it: its visible end is only then the new one.
+    private func follow() {
+        DispatchQueue.main.async { show(Motion.settle) }
+    }
+
+    private func show(_ motion: Animation) {
+        withAnimation(TaskActions.motion(motion)) { proxy.scrollTo(LandingRoom.id, anchor: .bottom) }
     }
 }
