@@ -16,54 +16,63 @@ const during = (t: number, from: number, ms: number) => t >= from && t < from + 
 const along = (t: number, from: number, ms: number) => Math.min(1, Math.max(0, (t - from) / ms));
 const reached = (times: readonly number[], t: number) => times.filter((at) => t >= at).length;
 
-// ── 1 · Speak: the assistant hears a day said out loud and writes it down; the words become three tasks ────────────
+// ── 1 · Speak: a day said out loud; at every pause what was said falls out of the stars into today's list ──────────
 
-/** What is said, a line a phrase: the words that become a task, the little words between, and the task's day. */
+/** What is said, a line a phrase. */
 export const SAID = [
-  { task: ["Email", "Dana", "the", "slides"], by: [], day: ["today,"] },
-  { task: ["dentist"], by: ["on"], day: ["Tuesday,"] },
-  { task: ["plan", "next", "week"], by: ["on"], day: ["Monday."] },
+  ["Email", "Dana", "the", "slides", "today,"],
+  ["dentist", "on", "Tuesday,"],
+  ["plan", "next", "week", "on", "Monday."],
 ];
 
-/** The tasks found in it, in the list at once (`lead` is what a task adds to the words that were said). */
+/** The task each phrase becomes, and its day (none: today, whose list it is). */
 export const FOUND = [
-  { lead: "", title: "Email Dana the slides", day: "Today" },
-  { lead: "Book the ", title: "dentist", day: "Tuesday" },
-  { lead: "", title: "Plan next week", day: "Monday" },
+  { title: "Email Dana the slides", day: "" },
+  { title: "Book the dentist", day: "Tuesday" },
+  { title: "Plan next week", day: "Monday" },
+];
+
+/** What is on the list already: the next scene's tasks (sizes index SIZES). */
+export const THERE = [
+  { title: "Gym, 45 minutes", size: 2 },
+  { title: "Call the bank", size: 0 },
 ];
 
 export const SPEAK = {
   /** The sky listens a moment before the voice begins. */
   listen: 400,
-  /** When each word is written down: three phrases, a breath between them. */
-  words: [1265, 1527, 1654, 1927, 2204, 2783, 2910, 3204, 3699, 3881, 4074, 4219, 4507],
-  /** Done is pressed, and it looks for tasks in the words: as long as on the real screen, so it reads as thought. */
-  done: 5050,
-  think: 5250,
-  /** The tasks are found: the words fly into them, and the sky flares and moves up beside them, smaller. */
-  found: 7050,
-  /** They have landed: what happened is said under them. (Their rows are all there a moment after, `settled`.) */
-  added: 8150,
-  settled: 8350,
-  end: 10050,
+  /** When each word is written down: three phrases, and a pause after each. */
+  words: [1265, 1527, 1654, 1927, 2204, 3323, 3450, 3744, 4679, 4861, 5054, 5199, 5487],
+  /** The first pause: the sky moves up, smaller, and the list comes into sight under it. */
+  list: 2600,
+  /** At each pause the list keeps a place for what was said, and a moment later the task falls into it. */
+  coming: [2600, 4100, 5850],
+  landed: [3700, 5200, 6900],
+  /** Done is pressed; the last task is still on its way. */
+  press: 6000,
+  done: 6200,
+  added: 7150,
+  end: 9700,
 };
-/** How small the sky gets once the tasks are found (it moves up beside them, see landing.css). */
+/** How small the sky gets over the list (it moves up too, see landing.css). */
 export const SKY_SMALL = 0.5;
 
-type SpeakPhase = "listen" | "think" | "found";
+type SpeakPhase = "listen" | "list" | "done";
 
 export function speakAt(t: number) {
-  const phase: SpeakPhase = t < SPEAK.think ? "listen" : t < SPEAK.found ? "think" : "found";
-  const sky: SkyMode = t < SPEAK.listen ? "rest" : t < SPEAK.think ? "voice" : t < SPEAK.found ? "think" : "found";
+  const phase: SpeakPhase = t < SPEAK.list ? "listen" : t < SPEAK.done ? "list" : "done";
+  const sky: SkyMode = t >= SPEAK.listen && t < SPEAK.done ? "voice" : "rest";
   return {
     phase,
     sky,
     /** What it is doing shows until the first word is about to come. */
     hint: t < SPEAK.words[0] - 150,
     /** How many of the words are written under the sky. */
-    heard: phase === "listen" ? reached(SPEAK.words, t) : SPEAK.words.length,
-    press: during(t, SPEAK.done, PRESS),
-    landing: t >= SPEAK.found && t < SPEAK.settled,
+    heard: reached(SPEAK.words, t),
+    /** How many tasks have their place in the list, and how many are in it. */
+    coming: reached(SPEAK.coming, t),
+    landed: reached(SPEAK.landed, t),
+    press: during(t, SPEAK.press, PRESS),
     added: t >= SPEAK.added,
   };
 }

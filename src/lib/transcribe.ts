@@ -45,7 +45,7 @@ export class TranscribeError extends Error {
  * Writes down what is said in `audio`. `language` (ISO 639-1, "ru") only to fix one; otherwise the model works it out,
  * mixed languages too. `context`: text that came before (the person's latest task titles), so their names and terms,
  * and the way they mix languages, are written the same way. `onUsage` hears what it cost as soon as the service has
- * answered.
+ * answered, and how much of that was reading the context. `signal` gives up on it, `timeout` (ms) when it takes too long.
  */
 export async function transcribe(
   audio: Blob,
@@ -53,7 +53,9 @@ export async function transcribe(
   language: string | null,
   context: string,
   seconds: number,
-  onUsage: (spend: Spend) => void,
+  onUsage: (spend: Spend, shown: number) => void,
+  // A minute of speech takes a few seconds; past this something is wrong.
+  { timeout = 45_000, signal }: { timeout?: number; signal?: AbortSignal } = {},
 ): Promise<string> {
   if (!transcribeConfigured()) throw new TranscribeError("not_configured");
   const form = new FormData();
@@ -69,11 +71,10 @@ export async function transcribe(
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
       body: form,
-      // A minute of speech takes a few seconds; past this something is wrong.
-      signal: AbortSignal.timeout(45_000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
     });
   } catch (e) {
-    console.error("Speech-to-text is unreachable:", e instanceof Error ? e.message : e);
+    if (!signal?.aborted) console.error("Speech-to-text is unreachable:", e instanceof Error ? e.message : e);
     throw new TranscribeError("busy");
   }
   if (!res.ok) {
@@ -84,7 +85,7 @@ export async function transcribe(
   }
   const body = (await res.json().catch(() => null)) as {
     text?: unknown;
-    usage?: { type?: string; input_tokens?: number; output_tokens?: number; seconds?: number };
+    usage?: { type?: string; input_tokens?: number; output_tokens?: number; input_token_details?: { text_tokens?: number }; seconds?: number };
   } | null;
 
   // What it cost, for the day's allowance (never the words). Token-billed models say so; others report the length.
@@ -94,7 +95,7 @@ export async function transcribe(
       ? { input: u.input_tokens, output: u.output_tokens ?? 0 }
       : { input: hearingEstimate(typeof u?.seconds === "number" ? u.seconds : seconds) - 150, output: 0 };
   console.info(`transcribe: ${spend.input} in, ${spend.output} out, ${Math.round(seconds)} s`);
-  onUsage(spend);
+  onUsage(spend, Math.min(spend.input, u?.input_token_details?.text_tokens ?? 0));
 
   if (typeof body?.text !== "string") throw new TranscribeError("failed");
   return body.text.replace(/\s+/g, " ").trim();

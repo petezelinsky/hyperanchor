@@ -1,80 +1,100 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { reducedMotion } from "../motion";
+import { WORDS_LINE } from "./room";
 
-/** The most lines shown (fewer where the box it is in has less room): what was said before them fades out at the top. */
-const LINES = 4;
-/** A line's height (leading-8). */
-const LINE = 32;
+/** A word on the screen. Its key stays the same for as long as it is there, whatever comes or goes around it. */
+export type Shown = { key: string; text: string; sure: boolean };
+
+/** Where a word stood in the box after the last render: from its left, from its top, and the line of the text it was on. */
+type Place = { x: number; y: number; line: number; text: string };
+
+/** Words that arrive together come one after another (ms), up to so many. */
+const APART = 45;
+const MOST_APART = 16;
 
 /**
- * What is said, word by word, under the sky (Speak on a computer). Each word comes into focus as it arrives (words that
- * arrive together, one after another); the words the browser isn't sure of yet are gray; when a word lands on a line,
- * the line slides over to stay centered instead of jumping. The newest lines show.
+ * What is said, word by word, under the sky (Speak). Each word comes into focus as it arrives; the words the browser
+ * isn't sure of yet are gray. When the words at the front have become tasks they go out, and the ones after them close
+ * up. Whatever changes, the words that stay slide to their new places instead of jumping. The newest `lines` lines show.
  */
-export function SpokenWords({ said, saying }: { said: string; saying: string }) {
-  const sure = said.split(/\s+/).filter(Boolean);
-  const words = [...sure, ...saying.split(/\s+/).filter(Boolean)];
+export function SpokenWords({ words, lines }: { words: Shown[]; lines: number }) {
   const box = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLParagraphElement>(null);
-  // how many words were on screen before this render, where they stood, and how late each came into focus
-  const seen = useRef(0);
-  const places = useRef<{ x: number; y: number }[]>([]);
-  const delays = useRef<number[]>([]);
+  const places = useRef(new Map<string, Place>());
+  // How late each word comes into focus.
+  const delays = useRef(new Map<string, number>());
   const [deep, setDeep] = useState(false);
-  // as many whole lines as the box it is in has room for (a short window), up to LINES
-  const [lines, setLines] = useState(LINES);
-  const from = seen.current;
-  for (let i = from; i < words.length; i++) delays.current[i] ??= Math.min(i - from, 16) * 45;
+  let fresh = 0;
+  for (const { key } of words) if (!delays.current.has(key)) delays.current.set(key, Math.min(fresh++, MOST_APART) * APART);
 
   useLayoutEffect(() => {
     const el = text.current;
-    if (!el) return;
-    const spans = Array.from(el.querySelectorAll<HTMLElement>("[data-word]"));
+    const frame = box.current;
+    if (!el || !frame) return;
+    // The newest lines show: what doesn't fit goes out at the top.
+    const over = Math.max(0, el.offsetHeight - lines * WORDS_LINE);
+    el.style.marginTop = `${-over}px`;
+    setDeep(over > 0);
     const before = places.current;
-    const now = spans.map((s) => ({ x: s.offsetLeft, y: s.offsetTop }));
-    if (!reducedMotion())
-      spans.forEach((s, i) => {
-        const p = before[i];
-        if (!p || i >= from) return;
-        const dx = p.x - now[i].x;
-        // a word that went on to the next line just stands there
-        if (Math.abs(dx) < 0.5 || Math.abs(p.y - now[i].y) > 1) return;
-        s.animate([{ transform: `translateX(${dx.toFixed(1)}px)` }, { transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)", composite: "add" });
-      });
+    const now = new Map<string, Place>();
+    el.querySelectorAll<HTMLElement>("[data-word]").forEach((s) => now.set(s.dataset.word!, { x: s.offsetLeft, y: s.offsetTop - over, line: s.offsetTop, text: s.textContent ?? "" }));
     places.current = now;
-    seen.current = spans.length;
-    delays.current.length = spans.length;
-    setDeep(el.offsetHeight > (box.current?.clientHeight ?? Infinity) + 1);
-  }, [said, saying, from, lines]);
-
-  // The room it has changes with the window (the box it is in is given its height: the room under the sky).
-  useEffect(() => {
-    const room = box.current?.parentElement;
-    if (!room) return;
-    const fit = new ResizeObserver(() => setLines(Math.max(1, Math.min(LINES, Math.floor(room.clientHeight / LINE)))));
-    fit.observe(room);
-    return () => fit.disconnect();
-  }, []);
+    for (const key of delays.current.keys()) if (!now.has(key)) delays.current.delete(key);
+    if (reducedMotion()) return;
+    el.querySelectorAll<HTMLElement>("[data-word]").forEach((s) => {
+      const was = before.get(s.dataset.word!);
+      const is = now.get(s.dataset.word!)!;
+      if (!was) return;
+      const dx = was.x - is.x;
+      const dy = was.y - is.y;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+      // A word that went on to the next line, or came up from the far end of one, just stands there.
+      if (is.line > was.line) return;
+      if (dy && Math.abs(dx) > 200) return void s.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease-out" });
+      // (up on to a line that is just being left: once the words before it have gone)
+      const wait = dy ? 110 : 0;
+      s.animate([{ transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)` }, { transform: "none" }], { duration: 380, delay: wait, easing: "cubic-bezier(.2,.8,.2,1)", composite: "add", fill: "backwards" });
+    });
+    // The words that have gone go out where they stood.
+    let nth = 0;
+    for (const [key, p] of before) {
+      if (now.has(key) || p.y < -WORDS_LINE / 2) continue;
+      const ghost = document.createElement("span");
+      ghost.textContent = p.text;
+      Object.assign(ghost.style, { position: "absolute", left: `${p.x}px`, top: `${p.y}px`, whiteSpace: "pre" });
+      ghost.setAttribute("aria-hidden", "true");
+      frame.appendChild(ghost);
+      const out = ghost.animate(
+        [
+          { opacity: 1, filter: "blur(0)" },
+          { opacity: 0, filter: "blur(6px)" },
+        ],
+        { duration: 200, delay: Math.min(nth++, MOST_APART) * 9, easing: "ease-out", fill: "both" },
+      );
+      out.onfinish = out.oncancel = () => ghost.remove();
+      // (a tab out of sight doesn't finish animations)
+      setTimeout(() => ghost.remove(), 600);
+    }
+  }, [words, lines]);
 
   return (
     <div
       ref={box}
-      data-words=""
-      className={`flex flex-col justify-end overflow-hidden ${deep ? "[mask-image:linear-gradient(to_bottom,transparent,black_40px)]" : ""}`}
-      style={{ maxHeight: `${lines * LINE}px` }}
+      className={`relative overflow-hidden text-center text-[22px] leading-8 tracking-[-0.011em] text-ink ${deep && lines > 1 ? "[mask-image:linear-gradient(to_bottom,transparent,black_32px)]" : ""}`}
+      style={{ height: lines * WORDS_LINE }}
     >
-      <p ref={text} dir="auto" className="text-center text-[22px] leading-8 tracking-[-0.011em] text-ink">
-        {words.map((w, i) => (
-          <span key={i}>
+      <p ref={text} dir="auto">
+        {words.map(({ key, text, sure }, i) => (
+          <span key={key}>
             {i > 0 && " "}
             <span
-              data-word=""
-              className={`inline-block animate-[word-in_500ms_cubic-bezier(.2,.7,.2,1)_both] transition-colors duration-(--duration-base) ${i >= sure.length ? "text-ink-3" : ""}`}
-              style={{ animationDelay: `${delays.current[i] ?? 0}ms` }}
+              data-word={key}
+              className={`inline-block animate-[word-in_500ms_cubic-bezier(.2,.7,.2,1)_both] transition-colors duration-(--duration-base) ${sure ? "" : "text-ink-3"}`}
+              style={{ animationDelay: `${delays.current.get(key) ?? 0}ms` }}
             >
-              {w}
+              {text}
             </span>
           </span>
         ))}

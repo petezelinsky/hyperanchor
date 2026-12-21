@@ -23,7 +23,7 @@ const SLIDE = "wl-slide flex w-full max-w-[440px] flex-col items-center text-cen
 // Each scene is drawn from its own clock `t` (ms since it began; see scenes.ts), so it can be replayed, frozen where it
 // is, or shown finished (reduced motion) just by choosing `t`. `card`: it stands on the stage's card (.wl-sheet).
 const SLIDES: { scene: SceneName; name: string; title: string; text: string; ms: number; card: boolean }[] = [
-  { scene: "speak", name: "Speak", title: "Say your day out loud", text: "Speak for a minute. Your words become tasks, each one on its own day.", ms: SPEAK.end, card: false },
+  { scene: "speak", name: "Speak", title: "Say your day out loud", text: "Speak for a minute. Tasks drop into your list while you talk, each one on its own day.", ms: SPEAK.end, card: false },
   { scene: "sizes", name: "Task sizes", title: "A size on every task", text: "Claude reads a new task and guesses how long it will take. One tap changes it.", ms: SIZING.end, card: true },
   { scene: "road", name: "Roadmap", title: "One road to every goal", text: "Every goal has its lane on one map. Where the plan runs out, Claude suggests the next steps.", ms: ROAD.end, card: true },
   { scene: "week", name: "Analytics", title: "See how the week went", text: "What got done, how much effort it took, and a short summary written by Claude.", ms: WEEK.end, card: true },

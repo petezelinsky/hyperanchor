@@ -17,8 +17,51 @@ export type CardShot = {
   radius: number;
   face: string;
   check: { x: number; y: number; size: number; radius: number } | null;
-  words: { text: string; x: number; y: number; font: string; spacing: string; color: string }[];
+  words: Word[];
 };
+
+/** A word on the page: where it stands (its left edge and its middle line) and what it is set in. */
+export type Word = { text: string; x: number; y: number; font: string; spacing: string; color: string };
+
+/** The words of `el`, each where the page put it (`scale`: how much smaller it is drawn than it was laid out). */
+export function wordsIn(el: Element, scale = 1): Word[] {
+  const words: Word[] = [];
+  const cs = getComputedStyle(el);
+  const font = `${cs.fontStyle} ${cs.fontWeight} ${parseFloat(cs.fontSize) * scale}px ${cs.fontFamily}`;
+  const spacing = cs.letterSpacing === "normal" ? "0px" : `${parseFloat(cs.letterSpacing) * scale}px`;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent ?? "";
+    // Word by word; one split over two lines goes letter by letter.
+    for (const m of text.matchAll(/\S+/g)) {
+      const at = m.index ?? 0;
+      range.setStart(node, at);
+      range.setEnd(node, at + m[0].length);
+      const rects = range.getClientRects();
+      if (rects.length === 1) words.push({ text: m[0], x: rects[0].left, y: rects[0].top + rects[0].height / 2, font, spacing, color: cs.color });
+      else
+        for (let i = 0; i < m[0].length; i++) {
+          range.setStart(node, at + i);
+          range.setEnd(node, at + i + 1);
+          const c = range.getClientRects()[0];
+          if (c) words.push({ text: m[0][i], x: c.left, y: c.top + c.height / 2, font, spacing, color: cs.color });
+        }
+    }
+  }
+  return words;
+}
+
+/** Draws words onto a canvas whose corner is at (x, y) on the page. */
+export function drawWords(ctx: CanvasRenderingContext2D, words: Word[], x: number, y: number) {
+  ctx.textBaseline = "middle";
+  for (const w of words) {
+    ctx.font = w.font;
+    (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = w.spacing;
+    ctx.fillStyle = w.color;
+    ctx.fillText(w.text, w.x - x, w.y - y);
+  }
+}
 
 /** Takes the card's picture from the page: call while it is still there. */
 export function shootCard(card: HTMLElement): CardShot {
@@ -28,34 +71,7 @@ export function shootCard(card: HTMLElement): CardShot {
   const scale = card.offsetWidth ? r.width / card.offsetWidth : 1;
   const boxEl = card.querySelector<HTMLElement>('[role="checkbox"]');
   const b = boxEl?.getBoundingClientRect();
-  const words: CardShot["words"] = [];
   const heading = card.querySelector("h2");
-  if (heading) {
-    const hs = getComputedStyle(heading);
-    const size = parseFloat(hs.fontSize) * scale;
-    const font = `${hs.fontStyle} ${hs.fontWeight} ${size}px ${hs.fontFamily}`;
-    const spacing = hs.letterSpacing === "normal" ? "0px" : `${parseFloat(hs.letterSpacing) * scale}px`;
-    const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.textContent ?? "";
-      // Word by word (a word split over two lines, letter by letter), each where the page put it.
-      for (const m of text.matchAll(/\S+/g)) {
-        const at = m.index ?? 0;
-        range.setStart(node, at);
-        range.setEnd(node, at + m[0].length);
-        const rects = range.getClientRects();
-        if (rects.length === 1) words.push({ text: m[0], x: rects[0].left, y: rects[0].top + rects[0].height / 2, font, spacing, color: hs.color });
-        else
-          for (let i = 0; i < m[0].length; i++) {
-            range.setStart(node, at + i);
-            range.setEnd(node, at + i + 1);
-            const c = range.getClientRects()[0];
-            if (c) words.push({ text: m[0][i], x: c.left, y: c.top + c.height / 2, font, spacing, color: hs.color });
-          }
-      }
-    }
-  }
   return {
     x: r.left,
     y: r.top,
@@ -64,7 +80,7 @@ export function shootCard(card: HTMLElement): CardShot {
     radius: (parseFloat(cs.borderTopLeftRadius) || 0) * scale,
     face: cs.backgroundColor,
     check: b ? { x: b.left, y: b.top, size: b.width, radius: (parseFloat(boxEl ? getComputedStyle(boxEl).borderTopLeftRadius : "6") || 6) * scale } : null,
-    words,
+    words: heading ? wordsIn(heading, scale) : [],
   };
 }
 
@@ -115,13 +131,7 @@ export function disintegrate(host: HTMLElement, shot: CardShot): void {
     p.lineTo(ox + 9.4 * k, oy + 3.7 * k);
     p.stroke();
   }
-  p.textBaseline = "middle";
-  for (const w of shot.words) {
-    p.font = w.font;
-    (p as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = w.spacing;
-    p.fillStyle = w.color;
-    p.fillText(w.text, w.x - shot.x, w.y - shot.y);
-  }
+  drawWords(p, shot.words, shot.x, shot.y);
 
   const layer = document.createElement("canvas");
   layer.setAttribute("aria-hidden", "true");

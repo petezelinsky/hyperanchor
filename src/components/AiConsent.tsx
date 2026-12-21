@@ -221,7 +221,7 @@ function LiveWordsDialog({ phone, onAnswer, onClose }: { phone: boolean; onAnswe
     <Modal label={tr("See your words as you speak?")} onClose={onClose} sheet className="max-w-[420px] px-5 pt-5 pb-4 md:px-6 md:pt-6 md:pb-5">
       <h2 className="font-display text-title-2 font-semibold tracking-[-0.02em]">{tr("See your words as you speak?")}</h2>
       <p className="mt-1 text-body text-pretty text-ink-2">
-        {tr("Your words can appear on the screen as you say them. Your browser’s own speech service writes them, so your voice goes to it too (Google’s in Chrome, Microsoft’s in Edge). Without it, the words appear after you press Done.")}
+        {tr("Your words can appear on the screen as you say them. Your browser’s own speech service writes them, so your voice goes to it too (Google’s in Chrome, Microsoft’s in Edge). Without it, each phrase appears a moment after you say it.")}
       </p>
       <p className="mt-3 text-caption text-ink-3">{tr("Change it anytime in Settings.")}</p>
       <div className="mt-5 flex flex-wrap gap-2">

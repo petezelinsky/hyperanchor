@@ -1,19 +1,20 @@
 "use client";
 
 import { Fragment, memo, useCallback, useLayoutEffect, useRef, type CSSProperties } from "react";
-import { CheckIcon } from "../icons";
+import { SIZES } from "@/lib/sizes";
 import { reducedMotion } from "../motion";
-import { SKY_BANDS, type SkyListen } from "../sky/engine";
+import { SIZE_TAG, sizeTagInk } from "../sizeTagStyle";
+import { SKY_BANDS, type SkyEngine, type SkyListen } from "../sky/engine";
 import { MURMUR_PACE, murmur } from "../sky/murmur";
 import { Sky } from "../sky/Sky";
 import { buttonClass, Checkbox } from "../ui";
-import { FOUND, SAID, SKY_SMALL, SPEAK, STEP, speakAt } from "./scenes";
+import { fallInto } from "../voice/arrival";
+import { FOUND, SAID, SKY_SMALL, SPEAK, STEP, speakAt, THERE } from "./scenes";
 
 /** Speak's round buttons (VoiceScreen): the black one, and the quiet one beside it. */
 const PILL = "min-w-[112px] gap-2 px-5";
-const PARTS = ["task", "by", "day"] as const;
-/** Every word said, in order, with the line and the part of it it belongs to. */
-const WORDS = SAID.flatMap((line, j) => PARTS.flatMap((part) => line[part].map((word) => ({ word, line: j, part }))));
+/** The number of the first word of each line. */
+const FIRST = SAID.map((_, j) => SAID.slice(0, j).reduce((n, line) => n + line.length, 0));
 const keep = () => {};
 
 /** When each syllable of the words is said (ms): a word is written down a moment after its last one. */
@@ -32,9 +33,9 @@ function hear(t: number) {
 }
 
 /**
- * 1 · Speak, as on a computer: the sky opens and hears a day said out loud, lighting up with the words as they are
- * written under it; it works, and when the tasks are found it flares and moves up beside them, smaller, while the words
- * fly into their rows. They are in the list already: there is nothing left to press.
+ * 1 · Speak: the sky opens and hears a day said out loud, lighting up with the words as they are written under it. At
+ * the first pause it moves up, smaller, today's list comes into sight, and what was said falls out of the stars into it,
+ * a task a phrase, while the talk goes on. The tasks arrive as they do in the app (voice/arrival.ts).
  */
 export function SpeakScene({ t, paused }: { t: number; paused: boolean }) {
   // The sky asks once a frame, between the clock's ticks too; a clock that stands still says nothing.
@@ -49,26 +50,31 @@ export function SpeakScene({ t, paused }: { t: number; paused: boolean }) {
   return <Speak {...speakAt(t)} listen={listen} paused={paused} />;
 }
 
-const Speak = memo(function Speak({ phase, sky, hint, heard, press, landing, added, listen, paused }: ReturnType<typeof speakAt> & { listen: SkyListen; paused: boolean }) {
+const Speak = memo(function Speak({ phase, sky, hint, heard, coming, landed, press, added, listen, paused }: ReturnType<typeof speakAt> & { listen: SkyListen; paused: boolean }) {
   const scene = useRef<HTMLDivElement>(null);
-  const was = useRef(phase);
+  const engine = useRef<SkyEngine | null>(null);
+  const before = useRef(landed);
   const runs = useRef<{ left: number; width: number }[]>([]);
-  const said = WORDS.slice(0, heard);
 
-  // The words become the tasks the moment they are found.
+  // A task falls into its place, and the sky flares.
   useLayoutEffect(() => {
-    if (was.current === "think" && phase === "found" && scene.current && !reducedMotion()) fly(scene.current);
-    was.current = phase;
-  }, [phase]);
+    const was = before.current;
+    before.current = landed;
+    const row = scene.current?.querySelector<HTMLElement>(`[data-new="${landed - 1}"]`);
+    const sky = scene.current?.querySelector(".wl-sky")?.getBoundingClientRect();
+    if (landed <= was || !row || !sky || reducedMotion()) return;
+    fallInto(row, { x: sky.left + sky.width / 2, y: sky.top + sky.height / 2, r: (sky.width * SKY_SMALL) / 2 }, true);
+    engine.current?.flare();
+  }, [landed]);
 
   // A line stays centred as it grows: when a word lands on it, the line glides over instead of jumping.
   useLayoutEffect(() => {
     const lines = scene.current?.querySelectorAll<HTMLElement>("[data-run]");
     if (!lines) return;
-    const before = runs.current;
+    const last = runs.current;
     runs.current = Array.from(lines, (run, i) => {
       const now = { left: run.offsetLeft, width: run.offsetWidth };
-      const was = before[i];
+      const was = last[i];
       if (was && was.width > 0 && now.width > was.width && !reducedMotion())
         run.animate([{ transform: `translateX(${(was.left - now.left).toFixed(1)}px)` }, { transform: "none" }], {
           duration: 420,
@@ -80,125 +86,80 @@ const Speak = memo(function Speak({ phase, sky, hint, heard, press, landing, add
   }, [heard]);
 
   return (
-    <div ref={scene} className="wl-speak" data-phase={phase} data-landing={landing}>
+    <div ref={scene} className="wl-speak" data-phase={phase}>
       <div className="wl-sky">
-        <Sky mode={sky} size={phase === "found" ? SKY_SMALL : 1} paused={paused} listen={listen} className="size-full" />
+        <Sky mode={sky} size={phase === "listen" ? 1 : SKY_SMALL} paused={paused} listen={listen} engine={engine} className="size-full" />
       </div>
 
-      <div className="wl-found">
-        {FOUND.map((task, j) => (
-          <div key={task.title} className="wl-found-row" style={{ "--i": j } as CSSProperties}>
-            <span className="wl-found-card" />
-            <span className="wl-box">
-              <Checkbox checked={false} onToggle={keep} label={task.title} size={18} />
-            </span>
-            <span className="wl-found-title">
-              {task.lead && <span className="wl-found-lead">{task.lead}</span>}
-              <span data-to={`task-${j}`} className="wl-fly">
-                {task.title}
-              </span>
-            </span>
-            <span data-to={`day-${j}`} className="wl-fly wl-found-day">
-              {task.day}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      <p data-said="" className="wl-said">
-        <span className="wl-hint" data-on={hint}>
+      <p className="wl-said">
+        <span className="wl-said-line wl-hint" data-on={hint}>
           Listening…
         </span>
-        {SAID.map((_, j) => {
-          const part = (name: (typeof PARTS)[number]) => said.filter((w) => w.line === j && w.part === name).map((w) => w.word);
-          const [task, by, day] = PARTS.map(part);
+        {SAID.map((line, j) => {
+          const said = line.slice(0, Math.max(0, heard - FIRST[j]));
           return (
-            <span key={j} className="wl-said-line">
+            // (a line stays until the next one begins)
+            <span key={j} className="wl-said-line" data-on={said.length > 0 && phase !== "done" && !(heard > FIRST[j + 1])}>
               <span data-run="" className="wl-said-run">
-                <Words words={task} data-from={`task-${j}`} className="wl-said-task" />
-                {by.length > 0 && " "}
-                <Words words={by} className="wl-said-by" />
-                {day.length > 0 && " "}
-                <Words words={day} data-from={`day-${j}`} className="wl-said-day" />
+                {/* each word comes into focus as it arrives (Speak's word-in) */}
+                {said.map((word, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && " "}
+                    <span className="wl-word">{word}</span>
+                  </Fragment>
+                ))}
               </span>
             </span>
           );
         })}
       </p>
 
-      {/* One thing at a time: under the words while it listens and works, right under the tasks once they have landed. */}
-      <div className="wl-foot wl-listen" data-on={phase === "listen"}>
-        <span className={`${buttonClass("secondary", "lg")} ${PILL}`}>Cancel</span>
-        <span className={`${buttonClass("primary", "lg")} ${PILL} wl-press`} data-press={press}>
-          Done
+      <div className="wl-spoken-list">
+        <b className="wl-spoken-head font-display">Today</b>
+        {FOUND.map((task, j) => {
+          const at = landed > j ? "in" : coming > j ? "wait" : "off";
+          return (
+            <div key={task.title} data-new={j} className="wl-spoken" data-st={at} style={{ "--i": j } as CSSProperties}>
+              <span className="wl-box">
+                <Checkbox checked={false} onToggle={keep} label={task.title} size={18} />
+              </span>
+              <span className="wl-spoken-text">
+                <span data-title="" className="wl-spoken-title">
+                  {task.title}
+                </span>
+                {at === "wait" && <span className="star-line" />}
+              </span>
+              <span data-day="" className="wl-spoken-day">
+                {task.day}
+              </span>
+            </div>
+          );
+        })}
+        {THERE.map((task, j) => (
+          <div key={task.title} className="wl-spoken" data-st="in" style={{ "--i": coming + j } as CSSProperties}>
+            <span className="wl-box">
+              <Checkbox checked={false} onToggle={keep} label={task.title} size={18} />
+            </span>
+            <span className="wl-spoken-text">{task.title}</span>
+            <span className={`${SIZE_TAG} ${sizeTagInk(task.size, false)}`}>{SIZES[task.size]}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="wl-ctl">
+        <span className="wl-cancel">
+          <span className={`${buttonClass("secondary", "lg")} ${PILL}`}>Cancel</span>
         </span>
-      </div>
-      <div className="wl-foot wl-busy" data-on={phase === "think"}>
-        Finding tasks…
-      </div>
-      <div className="wl-foot wl-added" data-on={added}>
-        <CheckIcon size={12} />
-        Added {FOUND.length} tasks
+        <span className="wl-done">
+          <span className={`${buttonClass("primary", "lg")} ${PILL} wl-press`} data-press={press}>
+            Done
+          </span>
+        </span>
+        <span className="wl-toast bg-ink text-footnote text-surface shadow-float" data-on={added}>
+          Added {FOUND.length} tasks
+          <span className="flex h-7 items-center rounded-full bg-surface/12 px-3 font-semibold">Undo</span>
+        </span>
       </div>
     </div>
   );
 });
-
-/** Words as they are written: each comes into focus as it arrives (Speak's word-in). */
-function Words({ words, className, ...rest }: { words: string[]; className: string; "data-from"?: string }) {
-  if (!words.length) return null;
-  return (
-    <span className={className} {...rest}>
-      {words.map((word, i) => (
-        <Fragment key={i}>
-          {i > 0 && " "}
-          <span className="wl-word">{word}</span>
-        </Fragment>
-      ))}
-    </span>
-  );
-}
-
-/** The sky flares and starts up first; then the words set off after it, a line at a time (ms). */
-const LIFT = 110;
-const NEXT = 90;
-
-/**
- * Each task's words start where they were said and fly into its row, as Speak's do. A font isn't the same shape at two
- * sizes (its spacing tightens as it grows), so a row's words are measured against the same words as they were said:
- * the flight starts at exactly their width, and nothing jumps. Until a line sets off it stands as it was said.
- */
-function fly(scene: HTMLElement) {
-  // the page may show the scene larger than it is laid out (the stage grows on big screens)
-  const k = scene.getBoundingClientRect().width / (scene.offsetWidth || 1);
-  const said = scene.querySelector<HTMLElement>("[data-said]");
-  if (!(k > 0) || !said) return;
-  const size = parseFloat(getComputedStyle(said).fontSize);
-  FOUND.forEach((_, j) => {
-    let fit = 1;
-    ["task", "day"].forEach((part, q) => {
-      const from = scene.querySelector<HTMLElement>(`[data-from="${part}-${j}"]`);
-      const to = scene.querySelector<HTMLElement>(`[data-to="${part}-${j}"]`);
-      if (!from || !to) return;
-      const a = from.getBoundingClientRect();
-      const b = to.getBoundingClientRect();
-      if (!a.width || !b.width) return;
-      const sy = size / parseFloat(getComputedStyle(to).fontSize);
-      let sx = sy * fit;
-      if (q === 0) {
-        sx = Math.min(sy * 1.15, Math.max(sy * 0.85, a.width / b.width));
-        fit = sx / sy;
-      }
-      const dx = (a.left - b.left) / k;
-      const dy = (a.top + a.height / 2 - b.top - (b.height * sy) / 2) / k;
-      const wait = LIFT + j * NEXT;
-      from.animate({ visibility: ["visible", "visible"] }, wait);
-      to.animate({ opacity: [0, 0] }, wait);
-      const flight: KeyframeAnimationOptions = { duration: 780, delay: wait, easing: "cubic-bezier(.62,0,.18,1)", fill: "backwards" };
-      to.animate([{ transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` }, { transform: "none" }], flight);
-      // A day goes quiet as it lands. (The color by itself: in one animation with it the flight could not go to the
-      // compositor. And by its name: it turns with the theme.)
-      if (part === "day") to.animate([{ color: "var(--ink)", offset: 0 }, { color: "var(--ink)", offset: 0.62 }], flight);
-    });
-  });
-}
