@@ -415,6 +415,21 @@ final class FlowTests: XCTestCase {
         waitFor(button("30-minute walk"))
     }
 
+    func testAGoalFromTheMenu() {
+        app.launch()
+        let row = button("task.Call Mom")
+        waitFor(row)
+        row.press(forDuration: 1.0)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Goal'")).firstMatch.tap()
+        let goal = button("taskGoal.Half-marathon in April")
+        waitFor(goal)
+        XCTAssertTrue(button("taskGoal.No goal").isSelected)
+        goal.tap()
+        // One tap ties the task and closes the sheet.
+        XCTAssertTrue(goal.waitForNonExistence(timeout: 5))
+        waitFor(app.buttons.matching(NSPredicate(format: "identifier == 'task.Call Mom' AND label CONTAINS 'Half-marathon in April'")).firstMatch)
+    }
+
     func testFocusOneThingAtATime() {
         app.launch()
         button("focus").tap()
