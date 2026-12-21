@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { NOTES_MAX, WISH_MAX, type AgentPage } from "@/lib/agent";
 import { addDays, dayDiff, formatMedium, midSentence, parseYmd, relativeDay, startOfWeek } from "@/lib/dates";
 import { rich, tr, trn } from "@/lib/i18n";
@@ -54,9 +54,10 @@ export function AgentView({
   /** Their tasks have come from the server. */
   ready: boolean;
 }) {
-  const { page, run, doing, trouble } = agent;
+  const { page, run, done, doing, trouble } = agent;
   const root = useRef<HTMLDivElement>(null);
   const plan = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   // No day on the page yet: the field waits where the eye rests, and goes up as the first one comes (motion.ts). What was
   // on the day already comes up with it, and after Undo the question waits until the field has gone by.
   const blank = !agent.days.length;
@@ -71,15 +72,22 @@ export function AgentView({
   const [shown, setShown] = useState(false);
   if (!shown && (ready || doing)) setShown(true);
 
+  // Whatever was pressed, the cursor is in the field for the next words (a letter typed outside it is one of the app's
+  // shortcuts). On a phone the keyboard goes away as a wish is sent.
+  const typing = () => typesAtOnce() && field.current?.focus({ preventScroll: true });
   const send = (words: string) => {
     root.current?.closest("main")?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
     agent.send(words);
+    if (!typesAtOnce()) field.current?.blur();
+    typing();
   };
   // Nothing came of the wish but words, a question as a rule: they stand over the field, to be answered in it.
   const asks = blank && run && !run.steps.length ? run.said : null;
   const line = doing ? null : (trouble?.text ?? (run && !asks ? run.said || tr("Stopped halfway.") : page && page.left < page.need ? spentText() : null));
-  // (beside what went wrong, only for what this very wish had done by then)
-  const undoable = !!run?.steps.length && shown && (!trouble || trouble.halfway);
+  // Beside the sentence of the wish it takes back, Undo needs no more words. When the line is about a wish after it, which
+  // failed or was only answered, the plan on the page can still go, by its name.
+  const own = done === run && (!trouble || trouble.halfway);
+  const undo = !done || !shown ? null : own ? tr("Undo") : blank ? null : tr("Undo the plan");
 
   return (
     <div
@@ -97,7 +105,16 @@ export function AgentView({
 
       {/* (over a plan it stays at the top, and hides the rows that go by behind it, their edges too) */}
       <div className={blank ? "px-3 md:px-0" : "bg-surface px-3 pt-1 md:sticky md:top-0 md:z-10 md:-mx-6 md:px-6 md:pt-3"}>
-        <Field agent={agent} placeholder={blank ? tr("Tasks for Friday, a light day") : tr("Change something, or plan another day")} onSend={send} />
+        <Field
+          field={field}
+          agent={agent}
+          placeholder={blank ? tr("Tasks for Friday, a light day") : tr("Change it, or plan another day")}
+          onSend={send}
+          onStop={() => {
+            agent.stop();
+            typing();
+          }}
+        />
       </div>
 
       <div role="status" className={`text-callout text-pretty text-ink ${blank ? "px-4 text-center text-ink-2" : "px-6 md:px-3"}`}>
@@ -110,15 +127,18 @@ export function AgentView({
           line && (
             <p key={trouble ? "trouble" : run?.id} className="animate-rise pt-4 pb-1">
               {line}
-              {undoable && (
+              {undo && (
                 <>
                   {" "}
                   <button
                     type="button"
-                    onClick={agent.undo}
-                    className="tap relative ml-1 font-medium whitespace-nowrap text-ink-2 underline decoration-ink-4 underline-offset-[3px] transition-colors duration-(--duration-fast) hover:text-ink hover:decoration-current"
+                    onClick={() => {
+                      agent.undo();
+                      typing();
+                    }}
+                    className="tap relative font-medium whitespace-nowrap text-ink-2 underline decoration-ink-4 underline-offset-[3px] transition-colors duration-(--duration-fast) hover:text-ink hover:decoration-current"
                   >
-                    {tr("Undo")}
+                    {undo}
                   </button>
                 </>
               )}
@@ -150,35 +170,38 @@ export function AgentView({
   );
 }
 
-/** What it is doing: reading, until it knows which days the plan is for. */
+/** What it is doing: reading, then the day it is at. */
 function doingText(days: string[], todayKey: string) {
-  if (!days.length) return tr("Reading your history");
-  if (days.length > 1) return trn(days.length, "Planning {n} day", "Planning {n} days");
-  const day = relativeDay(days[0], todayKey)?.toLowerCase() ?? midSentence(formatMedium(parseYmd(days[0])));
-  return tr("Planning {day}", { day });
+  const at = days.at(-1);
+  if (!at) return tr("Reading your history");
+  return tr("Planning {day}", { day: relativeDay(at, todayKey)?.toLowerCase() ?? midSentence(formatMedium(parseYmd(at))) });
 }
 
 /** Where the wish is written: Enter sends it. While it is carried out its words stay, and the button stops the agent. */
-function Field({ agent, placeholder, onSend }: { agent: Agent; placeholder: string; onSend: (words: string) => void }) {
+function Field({
+  field,
+  agent,
+  placeholder,
+  onSend,
+  onStop,
+}: {
+  field: RefObject<HTMLTextAreaElement | null>;
+  agent: Agent;
+  placeholder: string;
+  onSend: (words: string) => void;
+  onStop: () => void;
+}) {
   const { doing, draft, drafted } = agent;
-  const field = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(draft.current);
   // Changed by the agent: sent, or handed back to be put another way.
   useLayoutEffect(() => setText(draft.current), [draft, drafted]);
   useEffect(() => {
     // (not over a question that came up with the page)
     if (typesAtOnce() && !document.querySelector("[data-floating]")) field.current?.focus({ preventScroll: true });
-  }, []);
+  }, [field]);
 
   const send = () => {
-    if (!text.trim() || doing) return;
-    onSend(text);
-    if (typesAtOnce()) field.current?.focus({ preventScroll: true });
-    else field.current?.blur();
-  };
-  const stop = () => {
-    agent.stop();
-    if (typesAtOnce()) field.current?.focus({ preventScroll: true });
+    if (text.trim() && !doing) onSend(text);
   };
 
   return (
@@ -202,7 +225,7 @@ function Field({ agent, placeholder, onSend }: { agent: Agent; placeholder: stri
             send();
           } else if (e.key === "Escape") {
             e.preventDefault();
-            if (doing) stop();
+            if (doing) onStop();
             else e.currentTarget.blur();
           }
         }}
@@ -217,7 +240,7 @@ function Field({ agent, placeholder, onSend }: { agent: Agent; placeholder: stri
         label={doing ? tr("Stop") : tr("Send")}
         tip={doing ? tr("Stop") : `${tr("Send")} (↵)`}
         disabled={!doing && !text.trim()}
-        onClick={doing ? stop : send}
+        onClick={doing ? onStop : send}
       >
         {doing ? <StopIcon size={14} /> : <ArrowUpIcon />}
       </IconButton>
@@ -264,7 +287,7 @@ function Memory({ notes, onSave, className }: { notes: string; onSave: (notes: s
           className="rounded-[10px] px-3 py-2 text-left text-[16px] leading-[22px] text-ink shadow-[0_0_0_1px_var(--ink-4)] md:text-footnote"
         />
       ) : (
-        <button type="button" onClick={() => setText(notes)} data-tip={tr("Edit")} className="tap relative animate-rise text-pretty text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink">
+        <button type="button" onClick={() => setText(notes)} data-tip={tr("Edit")} className="tap relative animate-rise [text-align:inherit] text-pretty text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink">
           {rich("Remembers: {notes}", { notes })}
         </button>
       )}

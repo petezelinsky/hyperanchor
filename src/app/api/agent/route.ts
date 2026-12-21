@@ -36,7 +36,7 @@ async function eventOf(userId: string, op: Op): Promise<AgentEvent | null> {
   const task = await openTask(userId, op.id);
   if (!task) return null;
   if (op.type === "remove") return { type: "remove", task };
-  if (op.type === "move") return task.date === op.date ? null : { type: "move", task, date: op.date };
+  if (op.type === "move") return task.date === op.date ? null : { type: "move", task, date: op.date, ...(op.note ? { note: op.note } : {}) };
   const { type, title, size } = op;
   return { type, task, ...(title === undefined ? {} : { title }), ...(size === undefined ? {} : { size }) };
 }
@@ -44,11 +44,11 @@ async function eventOf(userId: string, op: Op): Promise<AgentEvent | null> {
 /**
  * A wish, in the person's own words, planned: `{ words, today, time?, weekStart?, before? }` (Wish: their own date and
  * "HH:MM", and the last few wishes with what came of them, so that "lighter" makes sense). Everything they have done here
- * is read, and Claude answers with a stream, a line of JSON each (AgentEvent): `day` for each day it plans, then `add`,
- * `move`, `change` and `remove` as soon as each is decided, `say` with its one sentence, `notes` when it was told
- * something to remember (that is kept here), and `done` with the tokens left today, or `error` (as below; what came
- * before it stands). Nothing else is written here: the page adds and changes the tasks, as it does with any other. A page
- * that goes away ends it.
+ * is read, and Claude answers with a stream, a line of JSON each (AgentEvent): `day` as each day is begun, with `add` and
+ * `move` as soon as each task of it is decided, `change` and `remove` for what stands already, `say` with its one
+ * sentence, `notes` when it was told something to remember (that is kept here), and `done` with the tokens left today, or
+ * `error` (as below; what came before it stands). Nothing else is written here: the page adds and changes the tasks, as it
+ * does with any other. A page that goes away ends it.
  *
  * Errors before it starts: `not_configured` (503), `limit` (429, with `left`: too few of the agent's tokens left today);
  * in the stream: `refused`, `busy`, `failed`.

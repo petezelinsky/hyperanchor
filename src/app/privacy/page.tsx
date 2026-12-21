@@ -37,8 +37,8 @@ export default function PrivacyPage() {
             steps towards them. If you have allowed the AI features and turn on “Plan with AI” for a goal, once a week its name, note and
             deadline and the titles of a few of its steps (done lately, planned, or suggested before) are sent to our AI provider, which
             suggests a few next steps. We keep those suggestions with the goal: older ones are cleared as new weeks are planned, and all of
-            them when you delete the goal. One becomes a task only when you add it. With “Plan with AI” off, nothing about a goal is sent to
-            the AI provider.
+            them when you delete the goal. One becomes a task only when you add it. With “Plan with AI” off, a goal is not sent for these
+            weekly steps; the obstacles on the Roadmap and the Agent use your goals as described below.
           </li>
           <li>
             <Strong>What you say or type on the Speak screen.</Strong> While you speak, your browser records your voice; when you are done,

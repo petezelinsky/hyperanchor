@@ -15,7 +15,7 @@ export const NOTES_MAX = 300;
 /** How many wishes before this one it is reminded of, for "lighter" or "not the gym" to make sense. */
 export const BEFORE_MAX = 3;
 /** The most tasks one answer writes or changes. */
-export const OPS_MAX = 80;
+export const OPS_MAX = 120;
 /** Its sentence about the plan. */
 export const SAY_MAX = 300;
 
@@ -42,15 +42,15 @@ export type AgentPage = {
 export type NewTask = Pick<Task, "title" | "description" | "date"> & { size: number | null; goalId: string | null };
 
 /**
- * What a wish streams back, a line of JSON each: every day it plans, then each task as soon as it is decided (a new one,
- * with the goal's step it takes, if any; one moved, changed or removed, as the task is right now), then its sentence and
- * what it now remembers. `done` ends it, with the tokens left today; so does `error` (the words of the other AI requests:
- * see claude.ts), and what came before it stands.
+ * What a wish streams back, a line of JSON each: a day as it is begun, and each task as soon as it is decided (a new one,
+ * with the goal's step it takes, if any; one moved, changed or removed, as the task is right now, and what they said of it
+ * with the move); then its sentence and what it now remembers. `done` ends it, with the tokens left today; so does `error`
+ * (the words of the other AI requests: see claude.ts), and what came before it stands.
  */
 export type AgentEvent =
   | { type: "day"; day: string }
   | { type: "add"; task: NewTask; stepId?: string }
-  | { type: "move"; task: Task; date: string }
+  | { type: "move"; task: Task; date: string; note?: string }
   | { type: "change"; task: Task; title?: string; size?: number }
   | { type: "remove"; task: Task }
   | { type: "say"; text: string }

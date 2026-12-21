@@ -132,7 +132,7 @@ const roadmapRange = (todayKey: string): [string, string] => {
 };
 
 /** One step that can be taken back: `run` says whether there was still something to take back. */
-type Undo = { run: () => boolean; done: string };
+type Undo = { run: () => boolean; done: string; /** It can't be taken back just now: it keeps its turn. */ busy?: () => boolean };
 
 /** Wide enough for the sidebar to sit beside the work by default. */
 const WIDE = "(min-width: 1024px)";
@@ -369,8 +369,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   // ── Undo ────────────────────────────────────────────────────────────────────
   // The last 20 actions can be taken back: ⌘Z / Ctrl Z takes back the latest, a toast's Undo its own.
   const undos = useRef<Undo[]>([]);
-  const remember = useCallback((run: () => boolean, done: string) => {
-    const u = { run, done };
+  const remember = useCallback((run: () => boolean, done: string, busy?: () => boolean) => {
+    const u: Undo = { run, done, busy };
     undos.current = [...undos.current.slice(-19), u];
     return u;
   }, []);
@@ -380,7 +380,10 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   }, []);
   const undoLast = useCallback(() => {
     // Skips steps that no longer apply (their task was deleted since, say).
-    for (let u = undos.current.pop(); u; u = undos.current.pop()) if (u.run()) return notify(u.done);
+    for (let u = undos.current.at(-1); u && !u.busy?.(); u = undos.current.at(-1)) {
+      undos.current.pop();
+      if (u.run()) return notify(u.done);
+    }
   }, [notify]);
 
   // The agent (where the server has the AI): it lives with the app, so a plan goes on whatever page is on screen, and the

@@ -285,6 +285,21 @@ export function useTasks(account: string, notify: Notify) {
       void drain();
     };
 
+    /**
+     * Puts in place a list the server read once `mark` changes had been confirmed. `covers`: the tasks it would have had, so
+     * one that isn't in it has left. A task changed here since the list was asked for stays as it is: it may have come to
+     * these days, or left them, after the list was made.
+     */
+    const take = (fetched: Task[], mark: number, covers: (task: Task) => boolean) =>
+      setTasks((prev) => {
+        const next: Record<string, Task> = {};
+        const changing = new Set(box.read().map((op) => op.id));
+        const newer = (id: string) => (saved.get(id)?.at ?? 0) > mark;
+        for (const t of Object.values(prev)) if (!covers(t) || changing.has(t.id) || newer(t.id)) next[t.id] = t;
+        for (const t of fetched) if (!newer(t.id) || (!prev[t.id] && !saved.get(t.id)?.gone)) next[t.id] = t;
+        return settle(prev, next);
+      });
+
     async function load(from: string, to: string) {
       ranges.delete(`${from}|${to}`);
       ranges.set(`${from}|${to}`, [from, to]);
@@ -294,16 +309,7 @@ export function useTasks(account: string, notify: Notify) {
         const { tasks: fetched } = (await request(`/api/tasks?from=${from}&to=${to}`)) as { tasks: Task[] };
         const stale = confirmed !== mark;
         back();
-        setTasks((prev) => {
-          const next: Record<string, Task> = {};
-          // A task changed here since the list was asked for stays as it is: it may have come to these days, or left them,
-          // after the list was made.
-          const changing = new Set(box.read().map((op) => op.id));
-          const newer = (id: string) => (saved.get(id)?.at ?? 0) > mark;
-          for (const t of Object.values(prev)) if (t.date < from || t.date > to || changing.has(t.id) || newer(t.id)) next[t.id] = t;
-          for (const t of fetched) if (!newer(t.id) || (!prev[t.id] && !saved.get(t.id)?.gone)) next[t.id] = t;
-          return settle(prev, next);
-        });
+        take(fetched, mark, (t) => t.date >= from && t.date <= to);
         covered.current = [...covered.current.filter(([a, b]) => !(a >= from && b <= to)), [from, to] as [string, string]].slice(-24);
         setLoads((n) => n + 1);
         if (stale) void load(from, to);
@@ -334,16 +340,13 @@ export function useTasks(account: string, notify: Notify) {
      * from earlier days that the server no longer lists were finished or deleted elsewhere, so they leave the store.
      */
     async function loadOpen(before: string) {
+      const mark = confirmed;
       try {
         const { tasks: fetched } = (await request(`/api/tasks/open?before=${before}`)) as { tasks: Task[] };
+        const stale = confirmed !== mark;
         back();
-        const ids = new Set(fetched.map((t) => t.id));
-        setTasks((prev) => {
-          const next: Record<string, Task> = {};
-          for (const t of Object.values(prev)) if (t.done || t.date >= before || ids.has(t.id)) next[t.id] = t;
-          for (const t of fetched) next[t.id] = t;
-          return settle(prev, next);
-        });
+        take(fetched, mark, (t) => !t.done && t.date < before);
+        if (stale) void loadOpen(before);
       } catch (e) {
         failedLoad(e, () => loadOpen(before));
       }

@@ -11,15 +11,24 @@ import { arriveOnRender, prepareFlip, reducedMotion, unfoldOnRender } from "../m
 import type { Notify, Trouble, useTasks } from "../useTasks";
 
 /** One of the app's last actions, as its Undo keeps it (TaskApp.tsx). */
-type Undo = { run: () => boolean; done: string };
+type Undo = { run: () => boolean; done: string; busy?: () => boolean };
 
 /** One thing the agent did for a wish, with what it takes to put it back. */
 type Step =
-  | { did: "add"; id: string; /** The goal's step on offer it took. */ step?: GoalStep; /** …which put the goal to rest for today. */ rested?: boolean }
-  | { did: "move"; id: string; from: string; to: string }
+  | {
+      did: "add";
+      id: string;
+      /** As it was written: changed by hand since, the task is the person's own. */
+      as: Pick<Task, "title" | "date" | "description">;
+      /** The goal's step on offer it took. */
+      step?: GoalStep;
+      /** …which put the goal to rest for today. */
+      rested?: boolean;
+    }
+  | { did: "move"; id: string; from: string; to: string; /** What they said of it, where it had no note. */ note?: string }
   | { did: "change"; id: string; title?: { was: string; now: string }; size?: { was: number | null; by: SizeBy | null; now: number } }
   | { did: "remove"; task: Task }
-  | { did: "remember"; was: string };
+  | { did: "remember"; was: string; now: string };
 
 /** A wish carried out: the person's words, the agent's sentence, the days it is about and everything it did. */
 export type Run = { id: number; words: string; said: string; days: string[]; steps: Step[] };
@@ -56,6 +65,9 @@ const together = (a: string[], b: string[]) => [...new Set([...a, ...b])].sort()
 /** The days on the page: the last wish's, with those of the wishes before it that it came back to ("lighter on Friday"). */
 const daysOf = (runs: Run[]) =>
   runs.reduce<string[]>((shown, { days }) => (!days.length ? shown : days.some((d) => shown.includes(d)) ? together(shown, days) : together([], days)), []);
+
+/** The last wish that did something: the one Undo takes back. */
+const lastDone = (runs: Run[]) => runs.findLast((r) => r.steps.length) ?? null;
 
 /** A wish as the next one tells it to the agent. */
 const earlier = ({ words, said, steps }: Run): Earlier => ({
@@ -134,17 +146,17 @@ export function useAgent(given: {
   /** A goal rests for today once a step of it was added (Tasks offers one a day), or no longer does. */
   rest: (goalId: string, on: boolean) => void;
   /** A plan can be taken back like anything else done in the app (⌘Z), and from its own page. */
-  remember: (run: () => boolean, done: string) => Undo;
+  remember: (run: () => boolean, done: string, busy?: () => boolean) => Undo;
   undoThis: (undo: Undo) => void;
   onShow: () => void;
 }) {
   const { open, account, todayKey, gate } = given;
   const [page, setPage] = useState<AgentPage | null>(null);
   const [runs, setRuns] = useState<Run[]>(() => readRuns(account, todayKey));
-  /** The wish being carried out: its words, and the days it is about as soon as they are known. */
+  /** The wish being carried out: its words, and the days it has come to so far. */
   const [doing, setDoing] = useState<{ words: string; days: string[] } | null>(null);
-  /** What went wrong with the last wish, and whether some of it was done by then. */
-  const [trouble, setTrouble] = useState<{ text: string; halfway: boolean } | null>(null);
+  /** What went wrong with the last wish, whether some of it was done by then, and whether the day's tokens were the reason. */
+  const [trouble, setTrouble] = useState<{ text: string; halfway: boolean; spent: boolean } | null>(null);
   // The field's words outlive its page; `drafted` tells the field that they were changed here (sent, or handed back).
   const draft = useRef("");
   const [drafted, setDrafted] = useState(0);
@@ -155,7 +167,7 @@ export function useAgent(given: {
     draft.current = words;
     setDrafted((n) => n + 1);
   }, []);
-  /** The wishes, changed: shown, known at once to what runs next, and kept. */
+  /** The wishes, changed: shown, known at once to what runs next, and kept (with those of another tab, which it doesn't show). */
   const put = useCallback((change: (runs: Run[]) => Run[]) => {
     const l = latest.current;
     const next = change(l.runs).slice(-KEEP);
@@ -163,21 +175,40 @@ export function useAgent(given: {
     if (!daysOf(next).length !== !daysOf(l.runs).length) prepareFlip(FIELD);
     latest.current = { ...l, runs: next };
     setRuns(next);
-    saveRuns(l.account, l.todayKey, next);
+    saveRuns(l.account, l.todayKey, change(readRuns(l.account, l.todayKey)).slice(-KEEP));
   }, []);
 
-  // What it goes by, as the page opens (and each time it does).
+  // What it goes by, as the page opens (and each time it does). Out of tokens for the day, it is asked again once they
+  // start over, and as the person comes back to the page.
+  const [asked, setAsked] = useState(0);
   useEffect(() => {
     if (!open) return;
     let live = true;
     fetch("/api/agent")
       .then((r) => (r.ok ? (r.json() as Promise<AgentPage>) : null))
-      .then((p) => live && p && setPage(p))
+      .then((p) => {
+        if (!live || !p) return;
+        setPage(p);
+        if (p.left >= p.need) setTrouble((t) => (t?.spent ? null : t));
+      })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [open, todayKey]);
+  }, [open, todayKey, asked]);
+  const spent = open && !!page && page.left < page.need;
+  useEffect(() => {
+    if (!spent) return;
+    const ask = () => !document.hidden && setAsked((n) => n + 1);
+    const timer = setTimeout(ask, allowanceResets().getTime() - Date.now() + 1000);
+    window.addEventListener("focus", ask);
+    document.addEventListener("visibilitychange", ask);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", ask);
+      document.removeEventListener("visibilitychange", ask);
+    };
+  }, [spent, asked]);
 
   const control = useRef<AbortController | null>(null);
   useEffect(() => () => control.current?.abort(), []);
@@ -203,10 +234,12 @@ export function useAgent(given: {
       if (rested) rest(step.goalId, true);
       unfoldOnRender(id);
       arriveOnRender([id]);
-      return { step: { did: "add", id, ...(step ? { step } : {}), ...(rested ? { rested } : {}) }, day: task.date };
+      const as = { title: task.title, date: task.date, description: task.description };
+      return { step: { did: "add", id, as, ...(step ? { step } : {}), ...(rested ? { rested } : {}) }, day: task.date };
     }
     if (event.type === "move") {
       const { task, date } = event;
+      const note = event.note && !task.description.trim() ? { note: event.note } : {};
       // On the page already, it travels to its new day; else it arrives there.
       const here = !!document.querySelector(`[data-task-row="${task.id}"]`);
       if (here) prepareFlip(task.id);
@@ -215,8 +248,8 @@ export function useAgent(given: {
         arriveOnRender([task.id]);
       }
       store.merge([task]);
-      store.edit(task.id, { date });
-      return { step: { did: "move", id: task.id, from: task.date, to: date }, day: date };
+      store.edit(task.id, { date, ...(note.note ? { description: note.note } : {}) });
+      return { step: { did: "move", id: task.id, from: task.date, to: date, ...note }, day: date };
     }
     if (event.type === "change") {
       const { task, title, size } = event;
@@ -240,7 +273,7 @@ export function useAgent(given: {
     if (event.type === "notes") {
       const was = latest.current.page?.notes;
       setPage((p) => p && { ...p, notes: event.notes });
-      return was === undefined ? null : { step: { did: "remember", was } };
+      return was === undefined ? null : { step: { did: "remember", was, now: event.notes } };
     }
     return null;
   }, []);
@@ -257,8 +290,9 @@ export function useAgent(given: {
   }, []);
 
   /**
-   * Takes back all a wish did, the last thing first. What the person has done with a task since stands: one finished, moved
-   * on or reworded by hand stays as they left it. The words go back to the field, to be put another way.
+   * Takes back all a wish did, the last thing first. What the person has done since stands: a task they finished, moved on or
+   * reworded by hand stays as they left it, and so does what it remembers. The words go back to the field, to be put another
+   * way.
    */
   const takeBack = useCallback(
     (id: number) => {
@@ -269,6 +303,8 @@ export function useAgent(given: {
       prepareFlip();
       for (const s of [...run.steps].reverse()) {
         if (s.did === "remember") {
+          const now = latest.current.page?.notes;
+          if (now !== undefined && now !== s.now) continue;
           any = true;
           void remembers(s.was);
           continue;
@@ -283,6 +319,7 @@ export function useAgent(given: {
         const t = tasks[s.id];
         if (!t || (t.done && s.did !== "change")) continue;
         if (s.did === "add") {
+          if (t.title !== s.as.title || t.date !== s.as.date || t.description !== s.as.description || t.parts?.length) continue;
           any = true;
           if (s.step) {
             store.takeBack(s.id);
@@ -292,7 +329,7 @@ export function useAgent(given: {
         } else if (s.did === "move") {
           if (t.date !== s.to) continue;
           any = true;
-          store.edit(s.id, { date: s.from });
+          store.edit(s.id, { date: s.from, ...(s.note && t.description === s.note ? { description: "" } : {}) });
         } else {
           const back = {
             ...(s.title && t.title === s.title.now ? { title: s.title.was } : {}),
@@ -303,17 +340,19 @@ export function useAgent(given: {
           store.edit(s.id, back);
         }
       }
-      put((all) => all.filter((r) => r.id !== id));
+      // (with what was only said after it: that was about the plan)
+      put((all) => all.filter((r) => r.id !== id && (r.id < id || r.steps.length)));
       setTrouble(null);
       if (!draft.current.trim()) write(run.words);
       return any;
     },
     [put, remembers, write],
   );
-  // The way back for each wish of this visit, as the app's own Undo keeps it (one from before a reload is only here).
+  // The way back for each wish of this visit, as the app's own Undo keeps it (one from before a reload is only here). It is
+  // for the last wish that did something, whatever was said after it.
   const undos = useRef(new Map<number, Undo>());
   const undo = useCallback(() => {
-    const id = latest.current.runs.at(-1)?.id;
+    const id = lastDone(latest.current.runs)?.id;
     if (id === undefined) return;
     const kept = undos.current.get(id);
     if (kept) latest.current.undoThis(kept);
@@ -333,10 +372,10 @@ export function useAgent(given: {
         run = next;
         put((all) => [...all.filter((r) => r.id !== next.id), next]);
       };
-      // The days it names come first, one by one: they show together, with the first thing decided about them.
+      // The days it has come to, one after another.
       const named: string[] = [];
       const touched = new Set<string>();
-      /** Once all is decided, a day it named and left as it was stays on the page only if there is something on it. */
+      /** What the page shows of them: a day left as it was only if there is something on it. */
       const about = () => {
         const held = new Set(Object.values(latest.current.tasks).map((t) => t.date));
         return together([...touched], named.filter((d) => held.has(d)));
@@ -382,7 +421,7 @@ export function useAgent(given: {
               if (!done) continue;
               // (a task changed on a day gone by doesn't bring that day to the page)
               if (done.day && done.day >= today) touched.add(done.day);
-              keep({ ...run, days: together(named, [...touched]), steps: [...run.steps, done.step] });
+              keep({ ...run, days: about(), steps: [...run.steps, done.step] });
             }
           }
         }
@@ -398,10 +437,10 @@ export function useAgent(given: {
       if (did || (run.said && !error)) {
         keep({ ...run, days: about() });
         const { id } = run;
-        if (did) undos.current.set(id, remember(() => takeBack(id), tr("Plan undone")));
+        if (did) undos.current.set(id, remember(() => takeBack(id), tr("Plan undone"), () => !!control.current));
       } else put((all) => all.filter((r) => r.id !== run.id));
       const said = error ? troubleText(error) : null;
-      setTrouble(said ? { text: said, halfway: did } : null);
+      setTrouble(said ? { text: said, halfway: did, spent: error === "limit" } : null);
       // Carried out, the field is free for the next wish; else the words are back in it, to send again or put another way.
       write(error || stop.signal.aborted ? words : "");
       setDoing(null);
@@ -423,8 +462,9 @@ export function useAgent(given: {
 
   return {
     page,
-    /** The last wish carried out (or being carried out), and the days its page shows. */
+    /** The last wish carried out (or being carried out), the last one that did something, and the days its page shows. */
     run: runs.at(-1) ?? null,
+    done: lastDone(runs),
     days: useMemo(() => daysOf(runs), [runs]),
     doing,
     trouble,
