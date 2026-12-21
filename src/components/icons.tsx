@@ -144,6 +144,13 @@ export const ArrowRightIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Send what is written: an arrow up. */
+export const ArrowUpIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8 13V3M4 7l4-4 4 4" />
+  </Svg>
+);
+
 /** Back to the present (today, this week, this month): an arrow that turns round. */
 export const ReturnIcon = (p: IconProps) => (
   <Svg {...p}>
@@ -348,7 +355,7 @@ export const OpenIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Stop (listening): a filled square. */
+/** Stop what is being done: a filled square. */
 export function StopIcon({ size = 12, className }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" className={className}>

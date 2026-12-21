@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { signOutAction } from "@/app/actions";
 import { addDays, formatLong, monthGrid, MONTHS, weekdayNames, ymd } from "@/lib/dates";
 import type { AppUser, Task } from "@/lib/types";
-import { m, num, tr, trn } from "@/lib/i18n";
+import { m, num, tr } from "@/lib/i18n";
+import { Dots } from "./agent/Dots";
 import { Avatar } from "./Avatar";
 import { Wordmark } from "./Brand";
 import { useDrag } from "./drag";
@@ -31,35 +32,16 @@ const PAGES: { page: Page; label: string; icon: React.ReactNode }[] = [
   { page: "agent", label: m("Agent"), icon: <NavAgentIcon /> },
 ];
 
-/** The agent, as the pages list shows it: how many of its questions wait for the person, and whether it is at work. */
-export type AgentMark = { asks: number; working: boolean };
+/** The agent, as the pages list shows it: whether it is planning right now. */
+export type AgentMark = { working: boolean };
 
-/**
- * At the end of the Agent row: three dots while the agent goes through the day, then how many of its questions wait for
- * the person (a count in a black circle), said in words to assistive tech.
- */
-function AgentBadge({ mark }: { mark: AgentMark }) {
-  if (mark.working)
-    return (
-      <>
-        <span aria-hidden="true" className="ag-nav-w">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span className="sr-only">{tr("The agent is going through your day")}</span>
-      </>
-    );
-  if (!mark.asks) return null;
-  return (
-    <>
-      <span aria-hidden="true" className="ag-nav-n">
-        {num(mark.asks)}
-      </span>
-      <span className="sr-only">{trn(mark.asks, "{n} question for you", "{n} questions for you")}</span>
-    </>
-  );
-}
+/** At the end of the Agent row while a plan is being written: three dots, said in words to assistive tech. */
+const AgentBadge = () => (
+  <span className="flex pr-1">
+    <Dots />
+    <span className="sr-only">{tr("The agent is planning")}</span>
+  </span>
+);
 
 const WIDTH = { min: 216, max: 360, normal: 248 };
 const WIDTH_KEY = "hyperanchor:sidebar-width";
@@ -150,7 +132,7 @@ export function Sidebar({
             icon={p.icon}
             label={tr(p.label)}
             on={page === p.page}
-            trailing={p.page === "agent" && agent ? <AgentBadge mark={agent} /> : undefined}
+            trailing={p.page === "agent" && agent?.working ? <AgentBadge /> : undefined}
             onClick={() => onPage(p.page)}
           />
         ))}
@@ -680,7 +662,7 @@ export function AccountPanel({
                 key={p.page}
                 phone
                 current={page === p.page}
-                trailing={p.page === "agent" && agent ? <AgentBadge mark={agent} /> : undefined}
+                trailing={p.page === "agent" && agent?.working ? <AgentBadge /> : undefined}
                 onClick={go(() => onPage(p.page))}
               >
                 {tr(p.label)}

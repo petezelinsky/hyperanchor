@@ -19,11 +19,10 @@ export async function PATCH(req: NextRequest) {
 }
 
 /**
- * Deletes the account: every task and goal of the signed-in user, their profile, their AI usage counts and summaries, what
- * the agent made and its mornings, and every session and app token they signed in with until now (on every device). For
- * Sign in with Apple the token is revoked too
- * (App Store guideline 5.1.1(v)): the iOS app sends a fresh `authorizationCode`, the web keeps Apple's
- * refresh token in its session. Data is deleted even if Apple can't be reached; `revoked` says how that went.
+ * Deletes the account: every task and goal of the signed-in user, their profile (with what the agent remembers), their AI
+ * usage counts and summaries, and every session and app token they signed in with until now (on every device). For Sign
+ * in with Apple the token is revoked too (App Store guideline 5.1.1(v)): the iOS app sends a fresh `authorizationCode`,
+ * the web keeps Apple's refresh token in its session. Data is deleted even if Apple can't be reached; `revoked` says how that went.
  */
 export async function DELETE(req: NextRequest) {
   const userId = await currentUserId();
@@ -54,8 +53,9 @@ export async function DELETE(req: NextRequest) {
     const rows = await tx`delete from tasks where user_id = ${userId} returning id`;
     await tx`delete from ai_usage where user_id = ${userId}`;
     await tx`delete from ai_summaries where user_id = ${userId}`;
-    // What the agent made goes with the tasks; its mornings and settings (on the profile) go too.
-    await tx`delete from agent_runs where user_id = ${userId}`;
+    // What the first agent kept, where there still is any (its letters and lists go with the tasks: db/schema.sql).
+    const [first] = await tx`select to_regclass('agent_runs') is not null as there`;
+    if (first.there) await tx`delete from agent_runs where user_id = ${userId}`;
     await tx`delete from goal_steps where user_id = ${userId}`;
     await tx`delete from goal_obstacles where user_id = ${userId}`;
     await tx`delete from goals where user_id = ${userId}`;

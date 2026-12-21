@@ -605,10 +605,10 @@ function DeleteAccount() {
       setFailed(false);
       const res = await fetch("/api/account", { method: "DELETE" }).catch(() => null);
       if (!res?.ok) return setFailed(true);
-      // Nothing of the account stays in this browser either: changes waiting to be sent (tasks, goals), and summaries
-      // kept here.
+      // Nothing of the account stays in this browser either: changes waiting to be sent (tasks, goals), summaries and
+      // the agent's plans kept here.
       try {
-        const own = ["hyperanchor:outbox:", "hyperanchor:goals-outbox:", "hyperanchor:goals-plan:", "hyperanchor:summary:"];
+        const own = ["hyperanchor:outbox:", "hyperanchor:goals-outbox:", "hyperanchor:goals-plan:", "hyperanchor:summary:", "hyperanchor:agent"];
         for (const key of Object.keys(localStorage)) if (own.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
       } catch {}
       await signOutAction();

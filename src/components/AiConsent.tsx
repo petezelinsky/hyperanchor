@@ -167,7 +167,7 @@ function features() {
     { key: "plan", title: rich("Plan with {ai}", { ai: "AI" }), what: tr("A goal’s name, note, deadline and steps go to Claude, which suggests next steps each week.") },
     { key: "summary", title: tr("AI summary"), what: tr("When you ask, a period’s numbers and task titles go to Claude, which writes a few lines about it.") },
     { key: "obstacles", title: tr("Obstacles on the Roadmap"), what: tr("Your goals, with their notes, deadlines and steps, go to Claude, which marks where the way may get hard.") },
-    { key: "agent", title: tr("Agent"), what: tr("To plan your day, its task titles and notes go to Claude, which starts what it can and asks what it needs to know.") },
+    { key: "agent", title: tr("Agent"), what: tr("When you ask it to plan, your tasks, your goals and what it remembers go to Claude, which writes the tasks.") },
   ];
 }
 

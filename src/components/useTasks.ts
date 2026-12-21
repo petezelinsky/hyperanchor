@@ -121,6 +121,8 @@ export function useTasks(account: string, notify: Notify) {
     // How many changes the server has confirmed. A read that was on its way while one was confirmed may show the tasks
     // as they were before it (and the change no longer waits, to be put on top), so it is followed by another.
     let confirmed = 0;
+    // …and the count at each task's last one, to tell which tasks such a read doesn't have right.
+    const saved = new Map<string, { at: number; gone: boolean }>();
 
     const counted = () => setWaiting(box.read().length);
 
@@ -228,7 +230,7 @@ export function useTasks(account: string, notify: Notify) {
                 try {
                   const answer = (await send(op)) as { task?: Task } | null;
                   reached();
-                  confirmed++;
+                  saved.set(op.id, { at: ++confirmed, gone: op.kind === "delete" });
                   gone.add(op.n);
                   if (op.kind === "patch" && (op.body.parts !== undefined || op.body.done !== undefined) && answer?.task) worked.push(answer.task);
                 } catch (e) {
@@ -285,6 +287,20 @@ export function useTasks(account: string, notify: Notify) {
       void drain();
     };
 
+    /**
+     * Puts in place a list the server read once `mark` changes had been confirmed. `covers`: the tasks it would have had, so
+     * one that isn't in it has left. A task changed here since the list was asked for stays as it is: it may have come to
+     * these days, or left them, after the list was made.
+     */
+    const take = (fetched: Task[], mark: number, covers: (task: Task) => boolean) =>
+      setTasks((prev) => {
+        const next: Record<string, Task> = {};
+        const changing = new Set(box.read().map((op) => op.id));
+        const newer = (id: string) => (saved.get(id)?.at ?? 0) > mark;
+        for (const t of Object.values(prev)) if (!covers(t) || changing.has(t.id) || newer(t.id)) next[t.id] = t;
+        for (const t of fetched) if (!newer(t.id) || (!prev[t.id] && !saved.get(t.id)?.gone)) next[t.id] = t;
+        return settle(prev, next);
+      });
     /** The ranges that couldn't be loaded, and why. */
     const lost = new Map<string, "offline" | "error">();
 
@@ -300,12 +316,7 @@ export function useTasks(account: string, notify: Notify) {
         const { tasks: fetched } = (await request(`/api/tasks?from=${from}&to=${to}`)) as { tasks: Task[] };
         const stale = confirmed !== mark;
         back();
-        setTasks((prev) => {
-          const next: Record<string, Task> = {};
-          for (const t of Object.values(prev)) if (t.date < from || t.date > to) next[t.id] = t;
-          for (const t of fetched) next[t.id] = t;
-          return settle(prev, next);
-        });
+        take(fetched, mark, (t) => t.date >= from && t.date <= to);
         covered.current = [...covered.current.filter(([a, b]) => !(a >= from && b <= to)), [from, to] as [string, string]].slice(-24);
         setLoads((n) => n + 1);
         if (lost.delete(key)) setFailed(new Map(lost));
@@ -340,17 +351,14 @@ export function useTasks(account: string, notify: Notify) {
      * (`more`: there are too many for one answer; it says nothing about the days before its last one.)
      */
     async function loadOpen(before: string) {
+      const mark = confirmed;
       try {
         const { tasks: fetched, more } = (await request(`/api/tasks/open?before=${before}`)) as { tasks: Task[]; more?: boolean };
+        const stale = confirmed !== mark;
         back();
-        const ids = new Set(fetched.map((t) => t.id));
         const last = more ? (fetched.at(-1)?.date ?? "") : "";
-        setTasks((prev) => {
-          const next: Record<string, Task> = {};
-          for (const t of Object.values(prev)) if (t.done || t.date >= before || t.date <= last || ids.has(t.id)) next[t.id] = t;
-          for (const t of fetched) next[t.id] = t;
-          return settle(prev, next);
-        });
+        take(fetched, mark, (t) => !t.done && t.date < before && t.date > last);
+        if (stale) void loadOpen(before);
       } catch (e) {
         failedLoad(e, () => loadOpen(before));
       }
