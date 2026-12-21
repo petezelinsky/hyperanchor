@@ -7,6 +7,7 @@ import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib
 import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, SplitPart, Task, TaskDraft, Usage } from "@/lib/types";
 import { offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/parts";
 import { minutesToSize } from "@/lib/sizes";
+import { HABIT_REACH, type Dealt, type Habit } from "@/lib/suggest";
 import { initLang, m, num, tr, trn } from "@/lib/i18n";
 import { AgentSheet } from "./agent/AgentSheet";
 import { AgentBarActions, AgentView } from "./agent/AgentView";
@@ -15,7 +16,7 @@ import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummar
 import { AiConsentProvider, useAiGate } from "./AiConsent";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
-import { DayView, type Focus, type Welcome } from "./DayView";
+import { DayView, habitRow, type Focus, type Welcome } from "./DayView";
 import { DragProvider, type DropTarget } from "./drag";
 import { FocusPanel } from "./FocusPanel";
 import { useLang } from "./lang";
@@ -25,8 +26,8 @@ import { useObstacles } from "./roadmap/useObstacles";
 import { useGoals } from "./goals/useGoals";
 import { FocusIcon, PlusIcon } from "./icons";
 import { MonthView } from "./MonthView";
-import { appearOnRender, cancelLeaving, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
-import { readObstacles, readRested, readSizeGuesses, readSort, readWeekStart, saveRested, saveSort, saveWeekStart } from "./prefs";
+import { appearOnRender, arriveOnRender, cancelLeaving, carryFlip, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
+import { readObstacles, readPassed, readRested, readSizeGuesses, readSort, readWeekStart, savePassed, saveRested, saveSort, saveWeekStart, withoutPasses, withPass, type Passed } from "./prefs";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsSheet, type SettingsTab } from "./SettingsSheet";
 import { useSizeGuesses } from "./sizing";
@@ -34,9 +35,10 @@ import { SortButton } from "./SortButton";
 import { AccountPanel, AppBar, DayCount, isPlanner, MiniMonth, Sidebar, type Head, type Nav, type Page, type View } from "./Sidebar";
 import type { Composer, Editing, Section, TableActions } from "./table/types";
 import { Button, Modal, Popover, SegmentedControl } from "./ui";
+import { useHabits } from "./useHabits";
 import { useTasks } from "./useTasks";
 import { primeAudio } from "./voice/meter";
-import { VoiceScreen } from "./voice/VoiceScreen";
+import { canShowWords, VoiceScreen } from "./voice/VoiceScreen";
 import { WeekView } from "./WeekView";
 
 const SAVE_DELAY = 600; // ms of typing inactivity before a PATCH
@@ -53,6 +55,10 @@ const EMPTY_DRAFT: Draft = { title: "", description: "", size: null, sizeBy: nul
 const NO_OBSTACLES: Obstacle[] = [];
 /** No goal rests yet today (see `rested`). */
 const NO_GOALS: ReadonlySet<string> = new Set();
+/** Nothing offered was waved away (see `passed`). */
+const NO_PASSES: Passed = {};
+/** Nothing offered was taken or waved away since the page was opened (see `dealt`). */
+const NOTHING_DEALT: Dealt[] = [];
 type Toast = { id: number; message: string; action?: { label: string; run: () => void } };
 
 /** Today's local date key; refreshes periodically and when the tab regains focus (e.g. after midnight). */
@@ -845,29 +851,40 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     notify(trn(list.length, "Moved {n} task to today", "Moved {n} tasks to today"), { label: tr("Undo"), run: () => undoThis(u) });
   };
 
+  // What the voice screen has added, waiting to be shown: the list says so once the screen is out of its way.
+  const spoken = useRef<(() => void) | null>(null);
   /**
-   * What the voice screen found becomes tasks the moment it is found, in the order it was said. It is said (one Undo
-   * takes all of it back) once the screen has closed, as the tasks come into their lists (`closeVoice`).
+   * What the voice screen found becomes tasks at once, in the order it was said, with no step in between; one Undo
+   * takes all of them back. The list shows them (`revealSpoken`) as the screen leaves.
    */
-  const voiceAdded = useRef<{ ids: string[]; days: string[]; message: string; undo: () => void } | null>(null);
   const addDrafts = useCallback(
     (drafts: TaskDraft[]) => {
       const now = Date.now();
       const ids = drafts.map((d, i) => create({ ...d, done: false, position: now + i }));
       const n = ids.length;
-      const days = [...new Set(drafts.map((d) => d.date))];
+      const days = new Set(drafts.map((d) => d.date));
       const u = remember(() => {
         const left = ids.filter((id) => latest.current.tasks[id]);
         left.forEach(remove);
         return left.length > 0;
       }, trn(n, "Task removed", "{n} tasks removed"));
-      // Where they went, when it's a single day: "Added 3 tasks for tomorrow".
-      const day = days.length === 1 ? dayLabel(days[0]) : null;
-      const message = day ? trn(n, "Added {n} task for {day}", "Added {n} tasks for {day}", { day }) : trn(n, "Added {n} task", "Added {n} tasks");
-      voiceAdded.current = { ids, days, message, undo: () => undoThis(u) };
+      spoken.current = () => {
+        // The rows come into focus where they are in sight, their days answer, and the list says where they went (when
+        // it's a single day: "Added 3 tasks for tomorrow").
+        arriveOnRender(ids);
+        days.forEach(pulseDayOnRender);
+        const day = days.size === 1 ? dayLabel([...days][0]) : null;
+        notify(day ? trn(n, "Added {n} task for {day}", "Added {n} tasks for {day}", { day }) : trn(n, "Added {n} task", "Added {n} tasks"), { label: tr("Undo"), run: () => undoThis(u) });
+      };
     },
-    [create, remove, remember, undoThis, dayLabel],
+    [create, remove, remember, undoThis, notify, dayLabel],
   );
+  /** The voice screen starts to leave (or has closed): what it added shows in the list, once. */
+  const revealSpoken = useCallback(() => {
+    const show = spoken.current;
+    spoken.current = null;
+    show?.();
+  }, []);
   /** A new task at the top of its day, as everywhere a task is written above its list. */
   const atTop = useCallback((date: string) => {
     const first = sortTasks(
@@ -915,21 +932,116 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     },
     [create, takeBack, take, giveBack, rest, atTop, remember, undoThis, notify, dayLabel],
   );
-  /** A suggested step waved away. */
+  // What the person's own history offers for the day on screen (the Day view; today or one of the days ahead), and
+  // what they waved away of it, kept on this device.
+  const habitDay = view === "day" && selected >= todayKey && selected <= ymd(addDays(parseYmd(todayKey), HABIT_REACH)) ? selected : null;
+  const { habits, usual } = useHabits(account, habitDay, todayKey);
+  const [passed, setPassed] = useState<Passed>(NO_PASSES);
+  useEffect(() => setPassed(readPassed(account, todayKey)), [todayKey, account]);
+  const pass = useCallback(
+    (change: (was: Passed) => Passed) => {
+      setPassed((prev) => {
+        const next = change(prev);
+        if (next !== prev) savePassed(account, next);
+        return next;
+      });
+    },
+    [account],
+  );
+  // What was taken or waved away of a day's offers since the page was opened (not kept): the day's "Suggested" is
+  // worked out as if it hadn't been and only then loses those lines, so the ones left stay where they are.
+  const [dealt, setDealt] = useState<Dealt[]>(NOTHING_DEALT);
+  /**
+   * What a day's "Suggested" offers becomes tasks of that day, at its top, in the order offered: the goals' steps (each
+   * taken up; on today, its goal then rests until tomorrow) and the things the person keeps doing. Each travels from
+   * its line to its place among the tasks. One Undo takes them all back, and they are on offer again.
+   */
+  const addOffers = useCallback(
+    (date: string, steps: GoalStep[], kept: Habit[]) => {
+      const n = steps.length + kept.length;
+      if (!n) return;
+      const today = latest.current.todayKey;
+      // Only what is done on today's page rests a goal (a day ahead offers its own steps, whatever today did).
+      const rests = date === today;
+      prepareFlip();
+      // The tasks known here refresh only on the next render: the day's top is worked out once, and they stack under it.
+      let position = atTop(date);
+      const made: { id: string; row: string; step?: GoalStep; habit?: string }[] = [];
+      for (const step of steps) {
+        const id = create(
+          { title: step.title, description: "", date, done: false, position: position++, goalId: step.goalId, size: minutesToSize(step.minutes), sizeBy: "ai" },
+          step.id,
+        );
+        take(step);
+        if (rests) rest(step.goalId, true);
+        carryFlip(step.id, id);
+        made.push({ id, row: step.id, step });
+      }
+      for (const habit of kept) {
+        const id = create({ title: habit.title, description: "", date, done: false, position: position++, goalId: habit.goalId });
+        carryFlip(habitRow(habit), id);
+        made.push({ id, row: habitRow(habit), habit: habit.key });
+      }
+      setDealt((was) => [...was, ...made.map((x) => ({ day: date, task: x.id, step: x.step, habit: x.habit }))]);
+      // Taken after all: what was said against it before no longer counts.
+      if (kept.length) pass((was) => kept.reduce((p, h) => withoutPasses(p, h.key), was));
+      pulseDayOnRender(date);
+      const u = remember(
+        () => {
+          const left = made.filter((x) => latest.current.tasks[x.id]);
+          if (!left.length) return false;
+          prepareFlip();
+          for (const x of left) {
+            carryFlip(x.id, x.row);
+            if (x.step) {
+              takeBack(x.id);
+              giveBack(x.step);
+              // (the same day still: tomorrow the goal rests, or not, for what was done tomorrow)
+              if (rests && latest.current.todayKey === today) rest(x.step.goalId, false);
+            } else remove(x.id);
+          }
+          return true;
+        },
+        n === 1 && steps.length ? tr("Step taken back") : trn(n, "Task removed", "{n} tasks removed"),
+      );
+      const said = n > 1 ? trn(n, "Added {n} task", "Added {n} tasks") : date === today ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) });
+      notify(said, { label: tr("Undo"), run: () => undoThis(u) });
+    },
+    [create, remove, takeBack, take, giveBack, rest, pass, atTop, remember, undoThis, notify, dayLabel],
+  );
+  /** A suggested step waved away (on the page of `day`): on today's, its goal then rests until tomorrow. */
   const dismissStep = useCallback(
-    (step: GoalStep) => {
+    (day: string, step: GoalStep) => {
+      const today = latest.current.todayKey;
+      const rests = day === today;
       prepareFlip();
       dismiss(step);
-      rest(step.goalId, true);
+      if (rests) rest(step.goalId, true);
+      setDealt((was) => [...was, { day, step }]);
       const u = remember(() => {
         prepareFlip();
         offer(step);
-        rest(step.goalId, false);
+        if (rests && latest.current.todayKey === today) rest(step.goalId, false);
+        setDealt((was) => was.filter((x) => x.task || x.step?.id !== step.id));
         return true;
-      }, tr("Step brought back"));
-      notify(tr("Step dismissed"), { label: tr("Undo"), run: () => undoThis(u) });
+      }, tr("Suggestion brought back"));
+      notify(tr("Suggestion dismissed"), { label: tr("Undo"), run: () => undoThis(u) });
     },
     [dismiss, offer, rest, remember, undoThis, notify],
+  );
+  /** A thing offered from the person's history, waved away for that day. Undo brings it back. */
+  const passHabit = useCallback(
+    (day: string, habit: Habit) => {
+      prepareFlip();
+      pass((was) => withPass(was, habit.key, day, true));
+      const u = remember(() => {
+        prepareFlip();
+        pass((was) => withPass(was, habit.key, day, false));
+        return true;
+      }, tr("Suggestion brought back"));
+      notify(tr("Suggestion dismissed"), { label: tr("Undo"), run: () => undoThis(u) });
+    },
+    [pass, remember, undoThis, notify],
   );
   /** A step of the person's own, written on a goal's sheet: a task for today, tied to the goal. */
   const newStep = useCallback(
@@ -1006,20 +1118,19 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     setSpeaking(true);
   }, [actions]);
   // Offered only where the server can do the sorting (it has an Anthropic key); until the AI is allowed, it asks first.
-  const speakNow = useCallback(() => (ai ? openVoice() : aiGate.ask(openVoice)), [ai, aiGate, openVoice]);
+  const speakNow = useCallback(() => {
+    if (!ai) return aiGate.ask(openVoice);
+    // Allowed before the AI's window spoke of the words shown while speaking: whether they may is asked once, here,
+    // where the browser can show them. Speak opens after either answer.
+    if (aiGate.words === null && canShowWords(transcribe)) return aiGate.askWords(openVoice);
+    openVoice();
+  }, [ai, aiGate, openVoice, transcribe]);
   const speak = voice ? speakNow : undefined;
   const closeVoice = useCallback(() => {
-    // The tasks it added come into their lists as the page shows from under it, and are said, with their Undo.
-    const added = voiceAdded.current;
-    voiceAdded.current = null;
-    if (added) {
-      added.ids.forEach(unfoldOnRender);
-      added.days.forEach(pulseDayOnRender);
-      notify(added.message, { label: tr("Undo"), run: added.undo });
-    }
+    revealSpoken();
     setSpeaking(false);
     askUsage();
-  }, [askUsage, notify]);
+  }, [askUsage, revealSpoken]);
   // Today's AI tokens are used up: the voice screen gives way to a task written by hand (as N would open it).
   const writeInstead = useCallback(() => {
     closeVoice();
@@ -1587,8 +1698,13 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
                   welcome={welcome}
                   suggested={suggested}
                   rested={rested}
-                  onAddStep={addStep}
+                  habits={habits}
+                  usual={usual}
+                  passed={passed}
+                  dealt={dealt}
+                  onAddOffers={addOffers}
                   onDismissStep={dismissStep}
+                  onPassHabit={passHabit}
                 />
               )}
               {view === "goals" && (
@@ -1737,6 +1853,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
           usage={usage}
           ai={ai}
           onAi={(on) => (on ? aiGate.ask() : aiGate.decline())}
+          words={aiGate.words === true}
+          onWords={(on) => (on ? aiGate.askWords() : aiGate.declineWords())}
           transcribe={transcribe}
           sample={sample}
           onClose={() => setSheet(null)}
@@ -1749,9 +1867,11 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
           todayKey={todayKey}
           weekStart={weekStart}
           server={transcribe}
+          words={aiGate.words === true}
           sample={sample}
           left={usage?.today.left ?? null}
           onAdd={addDrafts}
+          onReveal={revealSpoken}
           onNewTask={writeInstead}
           onClose={closeVoice}
         />

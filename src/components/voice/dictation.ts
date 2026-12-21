@@ -9,6 +9,10 @@ import { getLang } from "@/lib/i18n";
  * Browsers differ, so this keeps to what they share: recognition is restarted when the browser ends it by itself (it
  * does after a pause, and on phones after every phrase), the text of earlier stretches is kept, and words still
  * unconfirmed when listening stops are kept too (Safari confirms late).
+ *
+ * Beside a recording (`follows`) it only shows the words as they are said: the recording decides when listening ends,
+ * and what it heard is written down for good on the server. Nothing it runs into is said aloud; the words just stop
+ * coming.
  */
 
 type Recognition = {
@@ -67,11 +71,15 @@ export class Dictation {
   private limit: ReturnType<typeof setTimeout> | undefined;
   private started = 0;
 
-  /** `longest`: seconds before listening ends by itself and what was heard is sorted (see `limitTo`). */
+  /**
+   * `longest`: seconds before listening ends by itself and what was heard is sorted (see `limitTo`). `follows`: it runs
+   * beside a recording, which ends the listening itself (a silence or the time never end this one).
+   */
   constructor(
     private readonly lang: string,
     private readonly on: Handlers,
     private readonly longest = LISTEN_SECONDS,
+    private readonly follows = false,
   ) {}
 
   start() {
@@ -92,7 +100,7 @@ export class Dictation {
   /** Listening ends by itself `seconds` after it started (sooner than planned, when the day's tokens run low). */
   limitTo(seconds: number) {
     clearTimeout(this.limit);
-    if (!this.wanted) return;
+    if (!this.wanted || this.follows) return;
     this.limit = setTimeout(() => this.end("limit"), Math.max(0, seconds * 1000 - (performance.now() - this.started)));
   }
 
@@ -184,7 +192,7 @@ export class Dictation {
 
   private waitForSilence() {
     clearTimeout(this.silence);
-    if (!this.wanted) return;
+    if (!this.wanted || this.follows) return;
     const heard = !!join(this.kept, this.said, this.saying);
     this.silence = setTimeout(() => this.end("silence"), heard ? SILENCE_AFTER_WORDS : SILENCE_AT_START);
   }

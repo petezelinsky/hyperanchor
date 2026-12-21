@@ -65,7 +65,7 @@ function landings(spoken: string[], tasks: { title: string; day: string }[]): La
   });
 }
 
-/** A row that has just come: its row, card, title and day (and the day it says), and anything else. */
+/** A row that has just come: its row, card, title and day (and the day it says), and anything else in it. */
 export type Arrival = { row: HTMLElement; card: HTMLElement; title: HTMLElement; day: HTMLElement; label: string; rest: Element[] };
 
 const FLY_MS = 780;
@@ -104,7 +104,7 @@ function textWidth(el: HTMLElement) {
   return range.getBoundingClientRect().width;
 }
 
-// What a stand-in takes from its field to set the same text in the same place.
+// What a stand-in takes from the title to set the same text in the same place.
 const LOOK = [
   "font-family",
   "font-size",
@@ -125,12 +125,12 @@ const LOOK = [
 ];
 
 /**
- * A title's words fly in from where they were said (`from`, its word at `at`), as a stand-in for the title: the same
- * text in the same place, its words before `at` held back until the row settles (`settle`), then shown. Once all of it
- * is in place, the title takes over.
+ * A title's words fly in from where they were said (`from`, its word at `at`), as a stand-in for the title: the same text
+ * in the same place, its words before `at` held back until the row settles (`settle`), then shown. Once all of it is in
+ * place, the title itself takes over.
  */
 function flyTitle(field: HTMLElement, from: HTMLElement, at: number, delay: number, settle: number) {
-  const text = field.textContent ?? "";
+  const words = field.textContent ?? "";
   const cs = getComputedStyle(field);
   const ghost = document.createElement("div");
   ghost.setAttribute("aria-hidden", "true");
@@ -145,9 +145,9 @@ function flyTitle(field: HTMLElement, from: HTMLElement, at: number, delay: numb
     pointerEvents: "none",
   });
   const before = document.createElement("span");
-  before.textContent = text.slice(0, at);
+  before.textContent = words.slice(0, at);
   const said = document.createElement("span");
-  said.textContent = text.slice(at);
+  said.textContent = words.slice(at);
   ghost.append(before, said);
   field.after(ghost);
   const g = ghost.getBoundingClientRect();

@@ -544,6 +544,20 @@ svg[data-icon] * {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * A day gone by (Week, Month) steps back: everything in it at 80%. Its quietest text would fall under 4.5:1 that way
+ * (ink-3 sits right at it), so it is drawn a tone stronger meanwhile and still reads at 4.5:1 on every surface, light
+ * and dark. `day-here` brings the day forward again: under the pointer, with the keys in it.
+ */
+@utility day-gone {
+  opacity: 0.8;
+  --ink-3: color-mix(in srgb, var(--ink-2) 92%, var(--ink));
+}
+@utility day-here {
+  opacity: 1;
+  --ink-3: inherit;
+}
+
 /* Translucent chrome that floats over content: the phone tab bar, a scrolled header. */
 @utility glass {
   background-color: var(--glass);

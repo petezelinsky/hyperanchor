@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import { dayDiff, dayName, formatMedium, parseYmd, relativeDay, yearAfter } from "@/lib/dates";
 import { stepsToOffer } from "@/lib/goals";
 import { progressOf } from "@/lib/parts";
+import { dealtOn, offersFor, type Dealt, type Habit } from "@/lib/suggest";
 import type { Goal, GoalStep, Task } from "@/lib/types";
 import { num, tr, trn } from "@/lib/i18n";
-import { ArrowRightIcon, GoalIcon, PlusIcon, SparkIcon, TrashIcon, XIcon } from "./icons";
+import { ArrowRightIcon, ChevronRight, GoalIcon, PlusIcon, TrashIcon, XIcon } from "./icons";
+import { isMuted, isPassed, type Passed } from "./prefs";
 import { CARD } from "./table/TaskRow";
 import { FoldRow, NewTaskRow, TaskTable } from "./table/TaskTable";
 import type { Section, TableActions, TableState } from "./table/types";
@@ -24,10 +26,17 @@ export type Focus = {
 /** First visit: a short welcome instead of an empty list. */
 export type Welcome = { name: string; onExamples: () => void; onDismiss: () => void } | null;
 
+/** One thing offered for the day: a step the AI wrote for a goal, or something the person keeps doing. */
+type Offer = { id: string; title: string; goalId: string | null; step?: GoalStep; habit?: Habit };
+/** How a thing the person keeps doing is told from the rest on the page (as a row that moves: see motion.ts). */
+export const habitRow = (h: Habit) => `habit:${h.key}`;
+/** No goal has had its step (a day that isn't today: see `rested`). */
+const NO_GOALS: ReadonlySet<string> = new Set();
+
 /**
  * The day: nothing but its tasks, in a column in the middle. A new task (or speaking them) starts at the top; what's
- * left follows; earlier days and what's done fold away under it. The day's name, date, count and controls live in the
- * bar above.
+ * left follows; what the day could also hold ("Suggested"), earlier days and what's done fold away under it. The day's
+ * name, date, count and controls live in the bar above.
  */
 export function DayView({
   selected,
@@ -44,8 +53,13 @@ export function DayView({
   welcome,
   suggested,
   rested,
-  onAddStep,
+  habits,
+  usual,
+  passed,
+  dealt,
+  onAddOffers,
   onDismissStep,
+  onPassHabit,
 }: {
   selected: string;
   section: Section;
@@ -66,8 +80,18 @@ export function DayView({
   suggested: GoalStep[];
   /** The goals whose step for today was already added or waved away. */
   rested: ReadonlySet<string>;
-  onAddStep: (step: GoalStep) => void;
-  onDismissStep: (step: GoalStep) => void;
+  /** What the person's own history offers for this day (the things they keep doing), the surest first. */
+  habits: Habit[];
+  /** How many tasks a day of theirs usually holds (0: not known). */
+  usual: number;
+  /** What they waved away of those. */
+  passed: Passed;
+  /** What was taken or waved away of a day's offers since the page was opened: the lines left keep their places. */
+  dealt: Dealt[];
+  /** Things offered for a day become its tasks, in this order. */
+  onAddOffers: (day: string, steps: GoalStep[], habits: Habit[]) => void;
+  onDismissStep: (day: string, step: GoalStep) => void;
+  onPassHabit: (day: string, habit: Habit) => void;
 }) {
   const { todayKey } = state;
   const d = parseYmd(selected);
@@ -76,13 +100,45 @@ export function DayView({
   const past = selected < todayKey;
   const isToday = selected === todayKey;
 
-  // One step for a goal: today its nearest one (a goal whose step was taken or waved away today rests until tomorrow);
-  // a day ahead, its own.
-  const offered = stepsToOffer(suggested, selected, todayKey, rested);
+  // What the day could also hold. One step for a goal: today its nearest one (a goal whose step was taken or waved away
+  // today rests until tomorrow); a day ahead, its own. And, while the day is light, what the person usually does on a
+  // day like it, as many as would make it a usual day of theirs. What the person has taken or waved away since they
+  // opened the page is set aside first (`did`), so the lines left don't move: a line taken doesn't make the day too
+  // full for the others, and none comes in its place.
+  const steps = stepsToOffer(suggested, selected, todayKey, rested);
+  const did = dealtOn(selected, dealt, all, steps);
+  const fill = offersFor({
+    steps,
+    held: did.held,
+    habits: past ? [] : habits,
+    onDay: did.took.size ? all.filter((t) => !did.took.has(t.id)) : all,
+    usual,
+    open: new Set(state.goals.filter((g) => !g.reachedAt).map((g) => g.id)),
+    resting: isToday ? rested : NO_GOALS,
+    gone: (key) => isPassed(passed, key, selected) || did.habits.has(key),
+    muted: (key) => isMuted(passed, key),
+  });
+  const offers: Offer[] = [
+    ...steps.map((step) => ({ id: step.id, title: step.title, goalId: step.goalId, step })),
+    ...fill.habits.map((habit) => ({ id: habitRow(habit), title: habit.title, goalId: habit.goalId, habit })),
+  ];
+  const more = (bare: boolean) =>
+    offers.length > 0 && (
+      <Suggested
+        offers={offers}
+        label={isToday ? tr("Suggested for today") : dayDiff(d, parseYmd(todayKey)) === 1 ? tr("Suggested for tomorrow") : tr("Suggested for this day")}
+        goals={state.goals}
+        bare={bare}
+        onOpenGoal={actions.openGoal}
+        onAdd={(list) => onAddOffers(selected, list.flatMap((o) => o.step ?? []), list.flatMap((o) => o.habit ?? []))}
+        onPass={(o) => (o.step ? onDismissStep(selected, o.step) : o.habit && onPassHabit(selected, o.habit))}
+      />
+    );
 
-  // A day with nothing on it (and nothing left over from earlier days): the way to add stands in the middle of the page.
-  if (!welcome && !all.length && !(isToday && carried.length) && !offered.length && state.composer?.date !== selected)
-    return <EmptyDay date={selected} todayKey={todayKey} onAdd={() => actions.openComposer(selected)} onSpeak={onSpeak} />;
+  // A day with nothing on it (and nothing left over from earlier days): the way to add stands in the middle of the page,
+  // and what could be added, under it.
+  if (!welcome && !all.length && !(isToday && carried.length) && state.composer?.date !== selected)
+    return <EmptyDay date={selected} todayKey={todayKey} onAdd={() => actions.openComposer(selected)} onSpeak={onSpeak} more={more(true)} />;
 
   return (
     <div className="mx-auto w-full max-w-[792px] pt-1 pb-6 md:px-6 md:pt-3 md:pb-16">
@@ -105,7 +161,7 @@ export function DayView({
           onCompletedOpen={onCompletedOpen}
           between={
             <>
-              {offered.length > 0 && <FromGoals steps={offered} goals={state.goals} todayKey={todayKey} actions={actions} onAdd={onAddStep} onDismiss={onDismissStep} />}
+              {more(false)}
               {isToday && carried.length > 0 && <Carried tasks={carried} todayKey={todayKey} actions={actions} onMoveAll={() => onMoveToToday(carried)} />}
             </>
           }
@@ -128,8 +184,11 @@ export function DayView({
   );
 }
 
-/** An empty day: one line on it, and "New task" (with Speak) as a card in the middle of the page. */
-function EmptyDay({ date, todayKey, onAdd, onSpeak }: { date: string; todayKey: string; onAdd: () => void; onSpeak?: () => void }) {
+/**
+ * An empty day: one line on it, and "New task" (with Speak) as a card in the middle of the page. What the day could
+ * hold (`more`) hangs under the card without moving it: it comes a moment after the page, and the page keeps still.
+ */
+function EmptyDay({ date, todayKey, onAdd, onSpeak, more }: { date: string; todayKey: string; onAdd: () => void; onSpeak?: () => void; more?: React.ReactNode }) {
   const d = parseYmd(date);
   const tomorrow = dayDiff(d, parseYmd(todayKey)) === 1;
   const past = date < todayKey;
@@ -141,10 +200,11 @@ function EmptyDay({ date, todayKey, onAdd, onSpeak }: { date: string; todayKey: 
   return (
     // Phones: the screen under the two bars; computers: the work area. A little above the middle, where the eye rests.
     <div className="mx-auto flex min-h-[calc(100dvh-124px-env(safe-area-inset-bottom))] w-full max-w-[792px] flex-col items-center justify-center px-4 pb-[10dvh] text-center md:h-full md:min-h-[320px] md:px-6">
-      <div className="flex w-full max-w-[400px] animate-rise flex-col items-center">
+      <div className="relative flex w-full max-w-[400px] animate-rise flex-col items-center">
         <h2 className="text-headline font-semibold text-ink">{title}</h2>
         <p className="mt-1 text-footnote text-balance text-ink-3">{line}</p>
         <NewTaskRow onClick={onAdd} onSpeak={onSpeak} className={`mt-6 w-full pr-2.5 pl-3 text-left ${CARD} transition-shadow duration-(--duration-fast) hover:shadow-[0_0_0_1px_var(--ink-4)]`} />
+        {more && <div className="absolute inset-x-0 top-full animate-rise pt-4">{more}</div>}
       </div>
     </div>
   );
@@ -236,28 +296,36 @@ function Carried({ tasks, todayKey, actions, onMoveAll }: { tasks: Task[]; today
   );
 }
 
+/** Whether "Suggested" is open is remembered here: folded once, it stays folded on every day. */
+const SUGGESTED_KEY = "hyperanchor:suggested";
+
 /**
- * What the goals suggest: the steps the AI wrote for the goals with "Plan with AI" on, as dashed rows (not tasks yet).
- * Add makes one a task on its day; × waves it away. Each names its goal, which leads to the goal's card.
+ * What the day could also hold, as one quiet group of lines, each only its words: a step the AI wrote for a goal
+ * (marked with the goal's ring, which leads to the goal), or something the person keeps doing (from their own history:
+ * src/lib/suggest.ts). A line becomes a task of the day at a click; × waves it away; "Add all" takes the lot. The group
+ * folds like the others on the page, and stays folded for whoever would rather not be offered anything. `bare`: on an
+ * empty day, under the "New task" card.
  */
-function FromGoals({
-  steps,
+function Suggested({
+  offers,
+  label,
   goals,
-  todayKey,
-  actions,
+  bare,
+  onOpenGoal,
   onAdd,
-  onDismiss,
+  onPass,
 }: {
-  steps: GoalStep[];
+  offers: Offer[];
+  label: string;
   goals: Goal[];
-  todayKey: string;
-  actions: TableActions;
-  onAdd: (step: GoalStep) => void;
-  onDismiss: (step: GoalStep) => void;
+  bare: boolean;
+  onOpenGoal: (id: string) => void;
+  onAdd: (offers: Offer[]) => void;
+  onPass: (offer: Offer) => void;
 }) {
   const [open, setOpen] = useState(() => {
     try {
-      return localStorage.getItem("hyperanchor:from-goals") !== "hidden";
+      return localStorage.getItem(SUGGESTED_KEY) !== "hidden";
     } catch {
       return true;
     }
@@ -265,61 +333,95 @@ function FromGoals({
   const toggle = () => {
     setOpen(!open);
     try {
-      localStorage.setItem("hyperanchor:from-goals", open ? "hidden" : "shown");
+      localStorage.setItem(SUGGESTED_KEY, open ? "hidden" : "shown");
     } catch {}
   };
-  const when = (s: GoalStep) => {
-    const length = tr("{n} min", { n: num(s.minutes) });
-    // A step meant for a day gone by is for today now.
-    return s.day <= todayKey ? length : `${relativeDay(s.day, todayKey) ?? dayName(parseYmd(s.day))} · ${length}`;
-  };
+  // Taken or waved away from the keyboard: the line that comes into its place takes the focus, on the same button, so
+  // the rest can be gone through the same way. (Looked for on the page, not in this list: the first task of an empty
+  // day draws the page anew, and the lines with it.)
+  const stay = (i: number, button: "offer" | "pass") =>
+    requestAnimationFrame(() => {
+      const lines = document.querySelectorAll<HTMLElement>(`[data-${button}]`);
+      (lines[i] ?? lines[i - 1])?.focus({ preventScroll: true });
+    });
+  // Open, with more than one line: the group's end says what can be done with all of them, not how many they are.
+  const lot = open && offers.length > 1;
   return (
-    <div>
-      <FoldRow label={tr("From your goals")} count={steps.length} open={open} onToggle={toggle} />
+    <div className={bare ? "w-full text-left" : undefined}>
+      <div className={`flex items-center ${bare ? "h-9 pr-1 pl-3" : "mt-2 h-[42px] pr-5 pl-6 md:h-10 md:pr-2 md:pl-3"}`}>
+        <button type="button" aria-expanded={open} onClick={toggle} className="group/fold relative flex h-full min-w-0 flex-1 items-center text-left">
+          <span className="flex w-[30px] flex-none">
+            <span className="flex size-[18px] items-center justify-center rounded-[6px] bg-surface-2 text-ink-2 shadow-ring-line transition-colors duration-(--duration-fast) group-hover/fold:text-ink">
+              <ChevronRight size={12} className={`transition-transform duration-(--duration-fast) ${open ? "rotate-90" : ""}`} />
+            </span>
+          </span>
+          <span className="min-w-0 flex-1 truncate text-footnote font-medium text-ink-2 transition-colors duration-(--duration-fast) group-hover/fold:text-ink">{label}</span>
+          {!lot && <span className={`tabular text-caption text-ink-3 ${bare ? "pr-2" : "pr-1"}`}>{offers.length}</span>}
+        </button>
+        {lot && (
+          <Button size="sm" variant="plain" onClick={() => onAdd(offers)} className="gap-1 text-ink!">
+            <PlusIcon size={12} />
+            {tr("Add all")}
+          </Button>
+        )}
+      </div>
       <Accordion open={open}>
-        <div className="px-3 pt-1 pb-3 md:px-0">
-          <ul className="flex flex-col gap-1.5">
-            {steps.map((s) => {
-              const goal = goals.find((g) => g.id === s.goalId);
+        <div className={bare ? "pt-1 pb-6" : "px-3 pt-1 pb-3 md:px-0"}>
+          <ul className="rounded-[10px] outline-1 -outline-offset-1 outline-line-2 outline-dashed">
+            {offers.map((o, i) => {
+              const goal = o.goalId ? goals.find((g) => g.id === o.goalId) : undefined;
               return (
-                <li key={s.id} data-flip={s.id} className="flex min-h-[50px] items-center rounded-[10px] py-1.5 pr-1.5 pl-3 outline-1 -outline-offset-1 outline-line-2 outline-dashed transition-colors duration-(--duration-fast) pointer-fine:hover:bg-surface-2 md:min-h-12">
-                  <span className="flex w-[30px] flex-none text-ink-3">
-                    <SparkIcon size={15} />
-                  </span>
-                  <span className="min-w-0 flex-1 pr-2">
-                    <span dir="auto" className="block truncate text-[16px] leading-[22px] text-ink-2 md:text-callout">
-                      {s.title}
+                <li
+                  key={o.id}
+                  data-flip={o.id}
+                  className="group/offer flex h-11 items-center pr-1.5 transition-colors duration-(--duration-fast) first:rounded-t-[10px] last:rounded-b-[10px] pointer-fine:hover:bg-surface-2 md:h-10"
+                >
+                  <button
+                    type="button"
+                    data-offer=""
+                    onClick={(e) => {
+                      onAdd([o]);
+                      if (e.detail === 0) stay(i, "offer");
+                    }}
+                    aria-label={tr("Add “{title}” to Tasks", { title: o.title })}
+                    className="flex h-full min-w-0 flex-1 items-center rounded-[inherit] pl-3 text-left focus-visible:-outline-offset-2"
+                  >
+                    <span className="flex w-[30px] flex-none">
+                      <span className="flex size-[18px] items-center justify-center rounded-full bg-surface-2 text-ink-2 shadow-ring-line transition-colors duration-(--duration-fast) group-hover/offer:bg-surface group-hover/offer:text-ink">
+                        <PlusIcon size={12} />
+                      </span>
                     </span>
-                    <span className="flex min-w-0 items-center gap-2 text-caption text-ink-3">
-                      <span className="flex-none">{when(s)}</span>
-                      {goal && (
-                        <button
-                          type="button"
-                          onClick={() => actions.openGoal(goal.id)}
-                          aria-label={tr("Goal: {title}", { title: goal.title })}
-                          className="tap relative flex min-w-0 items-center gap-1 transition-colors duration-(--duration-fast) hover:text-ink"
-                        >
-                          <GoalIcon size={12} className="flex-none" />
-                          <span className="truncate">{goal.title}</span>
-                        </button>
-                      )}
+                    <span dir="auto" className="min-w-0 truncate text-[16px] leading-[22px] text-ink-2 transition-colors duration-(--duration-fast) group-hover/offer:text-ink md:text-callout">
+                      {o.title}
                     </span>
-                  </span>
-                  <Button size="sm" onClick={() => onAdd(s)} aria-label={tr("Add “{title}” to Tasks", { title: s.title })} className="gap-1 pr-2.5 pl-2">
-                    <PlusIcon size={12} />
-                    {tr("Add")}
-                  </Button>
-                  <IconButton label={tr("Not now")} size="sm" onClick={() => onDismiss(s)} className="ml-0.5">
+                  </button>
+                  {goal && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenGoal(goal.id)}
+                      aria-label={tr("Goal: {title}", { title: goal.title })}
+                      data-tip={tr("Goal: {title}", { title: goal.title })}
+                      className="tap relative flex size-7 flex-none items-center justify-center rounded-full text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink"
+                    >
+                      <GoalIcon size={13} />
+                    </button>
+                  )}
+                  <IconButton
+                    label={tr("Not now")}
+                    size="sm"
+                    data-pass=""
+                    onClick={(e) => {
+                      onPass(o);
+                      if (e.detail === 0) stay(i, "pass");
+                    }}
+                    className="opacity-0 group-hover/offer:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                  >
                     <XIcon size={14} />
                   </IconButton>
                 </li>
               );
             })}
           </ul>
-          <p className="mt-2 flex items-center gap-1.5 pl-3 text-caption text-ink-3">
-            <SparkIcon size={12} className="flex-none" />
-            {tr("One step a day for each goal with “Plan with AI” on. Add what fits.")}
-          </p>
         </div>
       </Accordion>
     </div>
