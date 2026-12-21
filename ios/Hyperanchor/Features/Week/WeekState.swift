@@ -375,11 +375,6 @@ struct WeekWork {
         actions.setSize(task, size)
     }
 
-    /// Ties the task to a goal, or lets it go (nil).
-    func link(_ task: TaskItem, to goalId: String?) {
-        actions.link(task, to: goalId)
-    }
-
     /// ⌥↑ / ⌥↓: the picked task one place up or down its day, in the person's own order.
     func nudge(_ direction: Int) {
         guard let id = router.selectedTask else { return }

@@ -57,11 +57,6 @@ struct TaskActions {
         Haptics.select()
     }
 
-    /// Ties a task to a goal, or lets it go (nil). As on the web there's no toast: ⌘Z takes it back.
-    func link(_ task: TaskItem, to goalId: String?) {
-        store.link(task.id, to: goalId)
-    }
-
     /// A step a goal suggests becomes a task at the top of its day (today, for a day gone by): "Added to today", with
     /// Undo, which takes the task back and offers the step again.
     /// `rest`: the goal rests until tomorrow (true), or wakes again with Undo (false).
@@ -108,56 +103,104 @@ struct TaskActions {
     }
 }
 
-/// A task's menu (the long press, and "…" on iPad), as on the web: done or open, edit, its size, the three moves, up and
-/// down in the person's own order, the goal it is a step towards, and delete.
+/// A task's menu, the same wherever a task has one (the long press, and "…" on iPad). From the top: the day it goes to,
+/// what is done with it, its size and its goal with what is chosen under them, and Delete apart. Its order in the day is
+/// for dragging (VoiceOver and the keyboard have Move up and Move down); the goals open in a room of their own
+/// (`TaskGoalSheet`).
 struct TaskMenuItems: View {
     let task: TaskItem
-    let actions: TaskActions
+    let today: DayKey
+    let router: Router
+    let goals: GoalStore
     let toggle: () -> Void
     var edit: (() -> Void)?
     /// "Split into parts" (or "Add a part"): the line for its next part opens inside the task. Nil: not offered.
     var writePart: (() -> Void)?
-    /// Move up / Move down (a day in My order): whether each way is open. Nil: not offered.
-    var order: (up: Bool, down: Bool)?
-    var nudge: ((Int) -> Void)?
-    /// Moves the task to another day (the Day list lets the row slide toward it first); by default straight away.
-    var move: ((DayKey) -> Void)?
-    /// The goals it can be a step towards, and the way to one.
-    var goals: [Goal] = []
-    var openGoal: (String) -> Void = { _ in }
+    let setSize: (TaskSize) -> Void
+    let move: (DayKey) -> Void
+    let delete: () -> Void
+    /// The task is in a day's window over Month (iPad).
+    var inWindow = false
 
     var body: some View {
-        Button(task.done ? "Mark as open" : "Mark as done", systemImage: task.done ? "square" : "checkmark.square", action: toggle)
-        if let edit {
-            Button("Edit", systemImage: "pencil", action: edit)
+        ControlGroup {
+            Button("Today", systemImage: "sun.max") { move(today) }
+                .disabled(task.date == today)
+            Button("Tomorrow", systemImage: "arrow.right") { move(tomorrow) }
+                .disabled(task.date == tomorrow)
+            Button("Next week", systemImage: "calendar") { move(nextWeek) }
+                .disabled(task.date == nextWeek)
         }
-        // By hand any open task can be split: the line for its first part (or the next one) opens inside it.
-        if let writePart, !task.done {
-            Button(task.parts == nil ? "Split into parts" : "Add a part", systemImage: "list.bullet.indent", action: writePart)
-                .disabled((task.parts?.count ?? 0) >= Parts.most)
+        Section {
+            Button(task.done ? "Mark as open" : "Mark as done", systemImage: task.done ? "circle" : "checkmark.circle", action: toggle)
+            if let edit {
+                Button("Edit", systemImage: "pencil", action: edit)
+            }
+            // By hand any open task can be split: the line for its first part (or the next one) opens inside it.
+            if let writePart, !task.done {
+                Button(partWords, systemImage: "list.bullet.indent", action: writePart)
+                    .disabled(!roomForParts)
+            }
         }
-        SizeMenu(task: task) { actions.setSize(task, $0) }
-        Divider()
-        Button("Move to today", systemImage: "sun.max") { go(actions.today) }
-            .disabled(task.date == actions.today)
-        Button("Move to tomorrow", systemImage: "arrow.right") { go(actions.tomorrow) }
-            .disabled(task.date == actions.tomorrow)
-        Button("Move to next week", systemImage: "calendar") { go(actions.nextWeek) }
-            .disabled(task.date == actions.nextWeek)
-        if let order, let nudge, !task.done {
-            Divider()
-            Button("Move up", systemImage: "arrow.up") { nudge(-1) }
-                .disabled(!order.up)
-            Button("Move down", systemImage: "arrow.down") { nudge(1) }
-                .disabled(!order.down)
+        Section {
+            SizeMenu(task: task, pick: setSize)
+            if offersGoals {
+                Button(action: pickGoal) {
+                    Label("Goal", systemImage: Icon.goals)
+                    if let goal { Text(goal.title) }
+                }
+            }
         }
-        GoalChoices(task: task, goals: goals, link: { actions.link(task, to: $0) }, open: openGoal)
-        Divider()
-        Button(role: .destructive) { actions.delete(task) } label: { DestructiveMenuLabel("Delete", systemImage: "trash") }
+        Section {
+            Button(role: .destructive, action: delete) { DestructiveMenuLabel("Delete", systemImage: "trash") }
+        }
     }
 
-    private func go(_ date: DayKey) {
-        if let move { move(date) } else { actions.move(task, to: date) }
+    /// The same for VoiceOver's actions on the task itself, each said in full, with the way to its goal.
+    @ViewBuilder
+    var spoken: some View {
+        Button(task.done ? "Mark as open" : "Mark as done", action: toggle)
+        if let edit { Button("Edit", action: edit) }
+        if let writePart, !task.done, roomForParts { Button(partWords, action: writePart) }
+        if task.date != today { Button("Move to today") { move(today) } }
+        if task.date != tomorrow { Button("Move to tomorrow") { move(tomorrow) } }
+        if task.date != nextWeek, nextWeek != tomorrow { Button("Move to next week") { move(nextWeek) } }
+        if offersGoals { Button("Choose a goal", action: pickGoal) }
+        if let goal { Button("Open goal") { router.openGoal(goal.id) } }
+        Button("Delete", action: delete)
+    }
+
+    private var tomorrow: DayKey { today.adding(days: 1) }
+    private var nextWeek: DayKey { today.startOfWeek.adding(days: 7) }
+    private var goal: Goal? { goals.goal(task.goalId) }
+    /// There is a goal to choose, or one to let go.
+    private var offersGoals: Bool { goal != nil || !goals.active.isEmpty }
+    private var partWords: String { task.parts == nil ? "Split into parts" : "Add a part" }
+    private var roomForParts: Bool { (task.parts?.count ?? 0) < Parts.most }
+
+    private func pickGoal() { router.goalPick = GoalPick(task: task.id, inWindow: inWindow) }
+}
+
+/// The same menu on a task left open on an earlier day, as far as it applies: its words and parts aren't changed there.
+struct EarlierTaskMenu: ViewModifier {
+    let task: TaskItem
+    let today: DayKey
+    let toggle: () -> Void
+    let delete: () -> Void
+
+    @Environment(TaskStore.self) private var store
+    @Environment(Toaster.self) private var toaster
+    @Environment(Router.self) private var router
+    @Environment(GoalStore.self) private var goals
+
+    func body(content: Content) -> some View {
+        let actions = TaskActions(store: store, toaster: toaster, today: today)
+        content.contextMenu {
+            TaskMenuItems(task: task, today: today, router: router, goals: goals, toggle: toggle,
+                          setSize: { actions.setSize(task, $0) },
+                          move: { actions.move(task, to: $0) },
+                          delete: delete)
+        }
     }
 }
 
@@ -200,9 +243,7 @@ struct ComposerRow: View {
     var body: some View {
         let card = RoundedRectangle(cornerRadius: TaskCard.radius, style: .continuous)
         HStack(alignment: .top, spacing: 0) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(.line2, lineWidth: 1.5)
-                .frame(width: 18, height: 18)
+            CheckCircle(checked: false, size: 18)
                 .frame(width: 30, height: firstLine, alignment: .leading)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {

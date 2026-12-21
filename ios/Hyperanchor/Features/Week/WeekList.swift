@@ -179,8 +179,8 @@ private struct BandHeader: View {
             }
             .frame(minHeight: 24)
         }
-        .padding(.leading, 24)
-        .padding(.trailing, 16)
+        .padding(.leading, TaskCard.mark)
+        .padding(.trailing, TaskCard.margin)
         .padding(.top, typeSize.isAccessibilitySize ? 12 : 0)
         .padding(.bottom, 6)
         .frame(minHeight: 44, alignment: .bottom)
@@ -210,9 +210,7 @@ private struct BandComposer: View {
         @Bindable var state = work.state
         let card = RoundedRectangle(cornerRadius: TaskCard.radius, style: .continuous)
         HStack(alignment: .top, spacing: 0) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(.line2, lineWidth: 1.5)
-                .frame(width: 18, height: 18)
+            CheckCircle(checked: false, size: 18)
                 .frame(width: 30, height: 22, alignment: .leading)
                 .accessibilityHidden(true)
             TitleField("New task", text: $state.composerText) { work.submitComposer() }
@@ -298,10 +296,7 @@ private struct BandRow: View {
                         .accessibilityValue(task.done ? "Done" : "Open")
                         .accessibilityHint(selected ? "Edits the title" : "Picks the task")
                         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityActions {
-                            menu
-                            if let goal { Button("Open goal") { work.router.openGoal(goal.id) } }
-                        }
+                        .accessibilityActions { menu.spoken }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
@@ -326,6 +321,7 @@ private struct BandRow: View {
                             .frame(width: 36, height: 44)
                             .contentShape(Rectangle())
                     }
+                    .menuOrder(.fixed)
                     .menuStyle(.button)
                     .buttonStyle(.plain)
                     .padding(.vertical, -11)
@@ -386,17 +382,13 @@ private struct BandRow: View {
         scheme == .dark ? Color(white: 0.22) : .primaryFill
     }
 
-    @ViewBuilder
-    private var menu: some View {
-        PlannerTaskMenu(task: task, today: work.today,
-                        toggle: { work.toggle(task) },
-                        edit: { work.startEditing(task) },
-                        writePart: { work.writePart(task) },
-                        setSize: { work.setSize(task, $0) },
-                        move: { work.move(task, to: $0) },
-                        goals: goals.goals,
-                        link: { work.link(task, to: $0) },
-                        openGoal: { work.router.openGoal($0) },
-                        delete: { work.delete(task) })
+    private var menu: TaskMenuItems {
+        TaskMenuItems(task: task, today: work.today, router: work.router, goals: goals,
+                      toggle: { work.toggle(task) },
+                      edit: { work.startEditing(task) },
+                      writePart: { work.writePart(task) },
+                      setSize: { work.setSize(task, $0) },
+                      move: { work.move(task, to: $0) },
+                      delete: { work.delete(task) })
     }
 }

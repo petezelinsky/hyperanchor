@@ -407,7 +407,7 @@ final class FlowTests: XCTestCase {
         let row = button("30-minute walk")
         waitFor(row)
         row.press(forDuration: 1.0)
-        button("Move to tomorrow").tap()
+        button("Tomorrow").tap()
         waitFor(app.staticTexts["Moved to tomorrow"])
         XCTAssertFalse(button("30-minute walk").exists)
         button("Next day").tap()

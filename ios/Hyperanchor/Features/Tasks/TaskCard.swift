@@ -9,8 +9,12 @@ enum TaskCard {
     static let radius: CGFloat = 10
     /// Between two cards.
     static let gap: CGFloat = 6
-    /// From the screen's edges on iPhone (on iPad the cards fill the page's column).
-    static let margin: CGFloat = 12
+    /// From the screen's edges on iPhone, where the bars stand too (on iPad the cards fill the page's column).
+    static let margin: CGFloat = 16
+    /// From the screen's edges to a card's box, and to the marks of the rows without a card that line up with it.
+    static let mark = margin + 12
+    /// And to a task's words.
+    static let words = mark + 30
 }
 
 /// How a task's card looks: an open task is a white card with a pale edge; a finished one has sunk into the page
@@ -38,7 +42,7 @@ struct TaskCardFace: View {
 }
 
 extension View {
-    /// A card as a row of a list: 6 points between cards, 12 from the screen's edges on iPhone (none in iPad's column),
+    /// A card as a row of a list: 6 points between cards, 16 from the screen's edges on iPhone (none in iPad's column),
     /// no separator, the page itself behind it.
     func cardRow(wide: Bool, top: CGFloat = TaskCard.gap / 2, bottom: CGFloat = TaskCard.gap / 2) -> some View {
         listRowInsets(EdgeInsets(top: top, leading: wide ? 0 : TaskCard.margin, bottom: bottom, trailing: wide ? 0 : TaskCard.margin))
@@ -192,38 +196,6 @@ struct SizeMenu: View {
             Label("Size", systemImage: "tag")
             if let size = task.size { Text(verbatim: "\(size.tag) · \(size.word)") }
         }
-    }
-}
-
-// MARK: - The goal
-
-/// "A step towards" in a task's menu (the web's): the open goals, and the task's own whatever became of it, its own
-/// checked. Choosing one ties the task to it; choosing the checked one lets it go. Then the way to the goal itself.
-struct GoalChoices: View {
-    let task: TaskItem
-    let goals: [Goal]
-    let link: (String?) -> Void
-    let open: (String) -> Void
-
-    var body: some View {
-        let offered = goals.filter { !$0.reached || $0.id == task.goalId }
-        if !offered.isEmpty {
-            Section("A step towards") {
-                ForEach(offered) { goal in
-                    Toggle(isOn: Binding(get: { task.goalId == goal.id }, set: { _ in link(task.goalId == goal.id ? nil : goal.id) })) {
-                        Text(Self.short(goal.title))
-                    }
-                }
-                if let id = task.goalId, goals.contains(where: { $0.id == id }) {
-                    Button("Open goal", systemImage: "arrow.up.right") { open(id) }
-                }
-            }
-        }
-    }
-
-    /// Long names cut to 32 characters, as on the web.
-    static func short(_ title: String) -> String {
-        title.count > 32 ? String(title.prefix(31)) + "…" : title
     }
 }
 
@@ -388,15 +360,14 @@ struct TaskLineLayout: Layout {
             frames[i] = CGRect(origin: .zero, size: CGSize(width: titleWidth, height: size.height))
             height = size.height
         }
-        // The chip right after the title, centred on its first line.
+        // The chip right after the title, on its baseline. It is a little taller than the line and reaches into the
+        // card's own room above and below, so a card with a chip is as tall as the others.
         var chipEnd: CGFloat = titleWidth
         if let i = index(.chip), c > 0 {
             let size = subviews[i].sizeThatFits(.unspecified)
-            let firstLine = baseline + 5
-            let y = max(0, firstLine / 2 - size.height / 2)
+            let y = baseline - subviews[i].dimensions(in: .unspecified)[.firstTextBaseline]
             frames[i] = CGRect(origin: CGPoint(x: titleWidth + spacing, y: y), size: size)
             chipEnd = titleWidth + spacing + size.width
-            height = max(height, y + size.height)
         }
         if let i = index(.goal), w.goal > 0 {
             let proposal = ProposedViewSize(width: w.goal, height: nil)

@@ -11,7 +11,7 @@ private struct MoreTile: Shape {
     }
 }
 
-/// A task in a list, as the web's card: its square box, its title with its notes quietly beside it, the goal it leads
+/// A task in a list, as the web's card: its box, its title with its notes quietly beside it, the goal it leads
 /// to as a gray word (under the title on iPhone, at the end on iPad; a tap on it opens the goal) and its size as a small
 /// tag at its right end (a tap on the tag changes it; a task nobody has sized shows its tag once picked). A tap picks it
 /// and shows it whole (the title wraps, the notes show in full); a tap on the picked task edits it, the title in a field
@@ -23,7 +23,7 @@ struct EditableTaskRow: View {
     let editor: ListEditor
     var focus: FocusState<TaskField?>.Binding
     let actions: TaskActions
-    /// Move up / Move down (a day in My order): whether each way is open. Nil: not offered.
+    /// VoiceOver's Move up / Move down: whether each way is open. Nil: not offered.
     var order: (up: Bool, down: Bool)?
 
     @Environment(Router.self) private var router
@@ -197,6 +197,7 @@ struct EditableTaskRow: View {
                 .accessibilityHidden(true)
                 .contentShape(.interaction, Rectangle().inset(by: -4))
         }
+        .menuOrder(.fixed)
         .menuIndicator(.hidden)
         .contentShape(.hoverEffect, MoreTile(trailing: 12))
         .hoverEffect(.highlight)
@@ -227,10 +228,11 @@ struct EditableTaskRow: View {
     }
 
     private var menuItems: some View {
-        TaskMenuItems(task: task, actions: actions, toggle: toggle, edit: edit, writePart: writePart, order: order,
-                      nudge: { actions.nudge(task, by: $0) },
+        TaskMenuItems(task: task, today: actions.today, router: router, goals: goals, toggle: toggle, edit: edit, writePart: writePart,
+                      setSize: { actions.setSize(task, $0) },
+                      // The row slides toward its new day first.
                       move: { editor.leave(task, to: $0, actions: actions) },
-                      goals: goals.goals, openGoal: { router.openGoal($0) })
+                      delete: { actions.delete(task) })
     }
 
     /// VoiceOver: the menu's actions, on the row itself (the swipes add Done or Open and Tomorrow on their own; the
@@ -247,6 +249,9 @@ struct EditableTaskRow: View {
         }
         if !task.done, (task.parts?.count ?? 0) < Parts.most {
             Button(task.parts == nil ? "Split into parts" : "Add a part", action: writePart)
+        }
+        if goal != nil || !goals.active.isEmpty {
+            Button("Choose a goal") { router.goalPick = GoalPick(task: task.id) }
         }
         if let goal {
             Button("Open goal") { router.openGoal(goal.id) }
