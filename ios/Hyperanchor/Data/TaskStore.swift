@@ -269,7 +269,8 @@ final class TaskStore {
 
     // MARK: Changing
 
-    /// Adds a task and returns it. `position` places it in the day's manual order (nil: by its creation time, the end).
+    /// Adds a task and returns it. `position` places it in the day's manual order (nil: the end, by its creation time
+    /// here; the server's own may differ, since several tasks reach it side by side).
     /// `size` comes with who gave it: the person's pick, or Claude's guess (`sizeBy: .ai`).
     @discardableResult
     func create(title: String, notes: String = "", date: DayKey, done: Bool = false, position: Double? = nil, goalId: String? = nil,
@@ -278,7 +279,8 @@ final class TaskStore {
         let instant = max(Date.now, lastCreated.addingTimeInterval(0.001))
         lastCreated = instant
         let now = TaskItem.timestamp(instant)
-        let task = TaskItem(id: TaskItem.newID(), date: date, title: title, notes: notes, done: done, position: position, goalId: goalId,
+        let task = TaskItem(id: TaskItem.newID(), date: date, title: title, notes: notes, done: done,
+                            position: position ?? TaskSorting.milliseconds(now), goalId: goalId,
                             size: size, sizeBy: sizeBy, split: (size?.rawValue ?? -1) >= Parts.splitFrom.rawValue ? split : nil,
                             createdAt: now, updatedAt: now)
         put(task)
