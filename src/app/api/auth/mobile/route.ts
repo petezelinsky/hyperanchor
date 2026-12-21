@@ -24,12 +24,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid sign-in token" }, { status: 401 });
   }
 
-  // Apple shares the name only on the first sign-in, in the app; it arrives separately.
+  // Apple shares the name only on the first sign-in, in the app; it arrives separately. Later ones answer with the name
+  // kept since (or the one given in Settings on the web); the email stands in only while no name is known.
   const given = typeof body.name === "string" ? body.name.trim().slice(0, 200) : "";
-  const user: AppUser = { name: identity.name || given || identity.email, email: identity.email, image: identity.image };
+  const user: AppUser = { name: identity.name || given, email: identity.email, image: identity.image };
   const uid = `${provider}:${identity.sub}`;
-  const chosen = await touchUser(uid, { ...user, name: identity.name || given }); // counted in users, like a web sign-in
-  if (chosen) user.name = chosen; // the name they gave themselves in Settings on the web
+  user.name = (await touchUser(uid, user)) || user.name || user.email; // counted in users, like a web sign-in
   const token = await signMobileToken(uid, user);
   return NextResponse.json({ token, user });
 }
