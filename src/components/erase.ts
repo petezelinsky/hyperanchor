@@ -20,6 +20,19 @@ export function forgetData(account: string) {
   }
 }
 
+/**
+ * Forgets everything this browser keeps for the account, once the account itself is deleted: the data above, the agent's
+ * settings still to be sent, and what the person answered about the AI.
+ */
+export function forgetAccount(account: string) {
+  forgetData(account);
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith("hyperanchor:") && key.endsWith(`:${account}`)) localStorage.removeItem(key);
+  } catch {
+    // Storage isn't available: nothing was kept.
+  }
+}
+
 /** Runs `work` while no tab sends anything from the queues named (one tab sends at a time, under the queue's own lock). */
 async function held([first, ...rest]: string[], work: () => Promise<boolean>): Promise<boolean> {
   return first && navigator.locks ? navigator.locks.request(first, () => held(rest, work)) : work();

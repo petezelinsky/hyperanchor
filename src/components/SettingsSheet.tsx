@@ -9,7 +9,7 @@ import { LANGS, num, setLang, tr } from "@/lib/i18n";
 import { NAME_MAX } from "@/lib/validate";
 import { Avatar } from "./Avatar";
 import { CheckIcon, ChevronUpDownIcon, DownloadIcon, OpenIcon } from "./icons";
-import { forgetData } from "./erase";
+import { forgetAccount } from "./erase";
 import { useLang } from "./lang";
 import { applyTheme, readObstacles, readSizeGuesses, readSounds, readTheme, saveObstacles, saveSizeGuesses, saveSounds, type Theme } from "./prefs";
 import { Chevron, goRow, Group, Row, SEP, SheetHead } from "./sheet";
@@ -466,7 +466,7 @@ function AccountPage({ user, account, onRename, onErase }: { user: AppUser; acco
     const res = await fetch("/api/account", { method: "DELETE" }).catch(() => null);
     if (!res?.ok) return false;
     // Nothing of the account stays in this browser either.
-    forgetData(account);
+    forgetAccount(account);
     await signOutAction();
     return true;
   };
