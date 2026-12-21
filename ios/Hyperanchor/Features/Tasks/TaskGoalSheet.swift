@@ -43,7 +43,6 @@ struct TaskGoalSheet: View {
     @Environment(GoalStore.self) private var goals
     @Environment(TodayClock.self) private var clock
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var headHeight: CGFloat = 84
     @State private var listHeight: CGFloat
     /// The task's words, kept while the sheet goes away after its task.
@@ -133,7 +132,7 @@ private struct TaskGoalRow: View {
             HStack(spacing: 14) {
                 Image(systemName: mark)
                     .font(.icon(20))
-                    .foregroundStyle(due == nil && mark == "circle" ? .ink4 : .ink2)
+                    .foregroundStyle(mark == "circle" ? .ink4 : .ink2)
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)

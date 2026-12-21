@@ -96,7 +96,7 @@ struct PartsChip: View {
     var body: some View {
         if let parts = task.parts {
             let (got, of) = Parts.tally(parts)
-            HStack(spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(verbatim: "\(got) of \(of)")
                 Image(systemName: "chevron.down")
                     .font(.icon(card ? 8 : 10))

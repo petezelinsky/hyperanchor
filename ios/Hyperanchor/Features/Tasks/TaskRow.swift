@@ -156,7 +156,8 @@ struct EditableTaskRow: View {
                          goalBelow: !wide, openGoal: goal.map { goal in { router.openGoal(goal.id) } },
                          chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil)
                     .padding(.vertical, padding)
-                    .padding(.trailing, 8)
+                    // The tag keeps 6 points of its own column before it.
+                    .padding(.trailing, 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
