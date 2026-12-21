@@ -159,8 +159,8 @@ struct DayScreen: View {
                 // Any task can be picked up (a long press, then a drag; the menu shows if it stays), so a row keeps its
                 // identity, and the tick playing in it, as it travels into Done. Only what's left takes a new place.
                 .draggable(task.id)
-        case .landing:
-            LandingRoom(open: writing)
+        case .landing(let open):
+            LandingRoom(open: open)
         case .cleared(let words):
             DayClearedLine(words: words)
         case .fold(let fold, let count, let open):
@@ -207,7 +207,7 @@ struct DayScreen: View {
             leaving: editor.leaving.values.map(\.task).filter { $0.date == day && !here.contains($0.id) },
             settling: settling,
             newTaskRow: wide,
-            landing: !wide,
+            landing: wide ? nil : writing,
             composing: editor.composerDay == day,
             steps: DayEntry.steps(goals.steps, of: goals.goals, on: day, today: today, offered: AIOffer.shared.offered,
                                   rested: RestedGoals.goals(on: today, rested.day == today ? rested.goals : nil, defaults: foldsDefaults)),
@@ -335,7 +335,7 @@ struct DayEntry: Identifiable {
         /// A task; its place in My order when it can move up or down.
         case task(TaskItem, Order?)
         /// iPhone: where a task written in the bar at the bottom will land.
-        case landing
+        case landing(open: Bool)
         /// One quiet sentence where nothing is left.
         case cleared(String)
         case fold(Fold, count: Int, open: Bool)
@@ -402,8 +402,8 @@ extension DayEntry {
         var settling: Set<String> = []
         /// "New task" at the top (iPad, as the web); iPhone writes new tasks in the bar at the bottom.
         var newTaskRow = true
-        /// The place a new task lands in, after what's left (iPhone).
-        var landing = false
+        /// The place a new task lands in, after what's left (iPhone), and whether it's open (one is being written).
+        var landing: Bool?
         var composing = false
         /// The steps the goals suggest for the day (`steps(_:of:on:today:offered:)`), and whether they show.
         var steps: [GoalStep] = []
@@ -448,7 +448,7 @@ extension DayEntry {
                 : isToday ? "All done for today." : "Everything on this day is done."
             out.append(DayEntry(id: "cleared", kind: .cleared(words)))
         }
-        if input.landing { out.append(DayEntry(id: LandingRoom.id, kind: .landing)) }
+        if let writing = input.landing { out.append(DayEntry(id: LandingRoom.id, kind: .landing(open: writing))) }
 
         if !input.steps.isEmpty {
             out.append(DayEntry(id: "fold.goals", kind: .fold(.goals, count: input.steps.count, open: input.goalsOpen)))

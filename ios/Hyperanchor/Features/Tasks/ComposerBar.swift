@@ -64,6 +64,7 @@ struct ComposerBar: View {
                 }
             }
         }
+        .overlay(alignment: .bottomTrailing) { adding }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 8)
@@ -213,33 +214,37 @@ struct ComposerBar: View {
 
     // MARK: The round button: Speak, or the arrow that adds
 
-    /// Both stand in one place. The arrow's black disc grows over Speak with the first letter and shrinks away again when
-    /// the field empties: black all the way, never a gray in between. (Reduce Motion: a short fade.)
+    /// Speak, in the row with the field. The arrow that adds stands over it (`adding`).
+    @ViewBuilder
     private var trailing: some View {
-        ZStack {
-            if speaks {
-                SpeakButton(.compact, size: height)
-                    // Speaking takes over from the keyboard.
-                    .simultaneousGesture(TapGesture().onEnded { fieldFocused = false })
-                    .allowsHitTesting(!hasWords)
-                    .accessibilityHidden(hasWords)
-            } else {
-                // No Speak to offer: the arrow waits, gray, for the first word.
-                arrow(.ink3, on: .surface3)
-                    .onTapGesture { fieldFocused = true }
-                    .accessibilityHidden(true)
-            }
-            Button(action: submit) { arrow(.onPrimary, on: .primaryFill) }
-                .buttonStyle(PressScaleStyle())
-                .scaleEffect(hasWords || reduceMotion ? 1 : 0.01)
-                .opacity(hasWords || !reduceMotion ? 1 : 0)
-                .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: hasWords)
-                .allowsHitTesting(hasWords)
-                .accessibilityLabel("Add task")
-                .accessibilityShowsLargeContentViewer { Label("Add task", systemImage: "arrow.up") }
-                .accessibilityIdentifier("composer.add")
-                .accessibilityHidden(!hasWords)
+        if speaks {
+            SpeakButton(.compact, size: height)
+                // Speaking takes over from the keyboard.
+                .simultaneousGesture(TapGesture().onEnded { fieldFocused = false })
+                .allowsHitTesting(!hasWords)
+                .accessibilityHidden(hasWords)
+        } else {
+            // No Speak to offer: the arrow waits, gray, for the first word.
+            arrow(.ink3, on: .surface3)
+                .onTapGesture { fieldFocused = true }
+                .accessibilityHidden(true)
         }
+    }
+
+    /// The arrow's black disc grows over Speak with the first letter and shrinks away again when the field empties: black
+    /// all the way, never a gray in between. (Laid over the whole row, as glass is drawn above what shares its container.
+    /// Reduce Motion: a short fade.)
+    private var adding: some View {
+        Button(action: submit) { arrow(.onPrimary, on: .primaryFill) }
+            .buttonStyle(PressScaleStyle())
+            .scaleEffect(hasWords || reduceMotion ? 1 : 0.01)
+            .opacity(hasWords || !reduceMotion ? 1 : 0)
+            .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: hasWords)
+            .allowsHitTesting(hasWords)
+            .accessibilityLabel("Add task")
+            .accessibilityShowsLargeContentViewer { Label("Add task", systemImage: "arrow.up") }
+            .accessibilityIdentifier("composer.add")
+            .accessibilityHidden(!hasWords)
     }
 
     private func arrow(_ ink: Color, on disc: Color) -> some View {

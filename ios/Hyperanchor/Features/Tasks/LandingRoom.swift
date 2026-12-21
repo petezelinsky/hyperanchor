@@ -41,14 +41,14 @@ private struct KeepsLandingInView: ViewModifier {
     let day: DayKey
     let proxy: ScrollViewProxy
 
-    /// How much of the list the bar and the keyboard cover.
-    @State private var covered: CGFloat = 0
+    /// Where the list goes under the bar, down the screen.
+    @State private var end: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { now in
-                if writing, now > covered { show() }
-                covered = now
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY - $0.safeAreaInsets.bottom } action: { now in
+                if writing, now < end { show() }
+                end = now
             }
             .onChange(of: writing) { _, writing in if writing { show() } }
             .onChange(of: day) { _, _ in if writing { show() } }

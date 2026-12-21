@@ -23,13 +23,14 @@ struct MonthNumbersPage: View {
     var body: some View {
         let grid = Dates.monthGrid(year: month.year, month: month.month)
         let selected = router.selected
+        let writing = focus == .newTitle
         let tasks = TaskSorting.inOrder(store.tasks(on: selected))
         ScrollViewReader { proxy in
             List {
                 MonthNumbers(month: month) { picked.at = .now }
                     .padding(8)
                     .monthRow()
-                MonthDayHead(day: selected, done: tasks.count { $0.done }, total: tasks.count, writing: focus == .newTitle)
+                MonthDayHead(day: selected, done: tasks.count { $0.done }, total: tasks.count, writing: writing)
                     .monthRow(.surface2)
                 if tasks.isEmpty {
                     Text("Nothing planned.")
@@ -46,7 +47,7 @@ struct MonthNumbersPage: View {
                         MonthTaskRow(task: task, large: true)
                             .monthRow()
                     } else {
-                        LandingRoom(open: focus == .newTitle)
+                        LandingRoom(open: writing)
                     }
                 }
             }
@@ -64,7 +65,7 @@ struct MonthNumbersPage: View {
                     if Date.now.timeIntervalSince(picked.at) > 0.3, focus == .newTitle { focus = nil }
                 }
             })
-            .keepsLandingInView(writing: focus == .newTitle, day: selected, proxy)
+            .keepsLandingInView(writing: writing, day: selected, proxy)
             .bottomBar {
                 ComposerBar(focus: $focus,
                             placeholder: ComposerPlace.placeholder(for: selected, today: clock.today, room: .init(width: width, typeSize: typeSize)),

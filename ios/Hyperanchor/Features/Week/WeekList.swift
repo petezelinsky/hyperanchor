@@ -20,6 +20,7 @@ struct WeekList: View {
     var body: some View {
         let phone = work.phone
         let chosen = phone ? work.router.selected : nil
+        let writing = work.writing
         let rows = WeekListRow.rows(days, composerDay: phone ? nil : work.state.composerDay, landing: chosen)
         // While a task is edited in place, or a part written, the bar steps aside, so the keyboard sits right under the
         // list.
@@ -33,7 +34,7 @@ struct WeekList: View {
                     case .composer(let day):
                         BandComposer(day: day, work: work)
                     case .landing:
-                        LandingRoom(open: work.writing)
+                        LandingRoom(open: writing)
                     case .task(let task, let first, let last):
                         BandRow(task: task, first: first, last: last, work: work)
                     }
@@ -57,7 +58,7 @@ struct WeekList: View {
                 withAnimation(Motion.choose(Motion.settle, reduceMotion: work.reduceMotion)) { proxy.scrollTo(WeekListRow.composerID(day)) }
             }
             // The keyboard takes half the screen: where the next task will land comes into view above the bar.
-            .keepsLandingInView(writing: work.writing, day: work.router.selected, proxy)
+            .keepsLandingInView(writing: writing, day: work.router.selected, proxy)
             .bottomBar {
                 if phone, !editing {
                     ComposerBar(focus: work.bar,
