@@ -355,6 +355,20 @@ final class FlowTests: XCTestCase {
         }
     }
 
+    /// iPhone: a fast hand doesn't wait for the list. Every letter typed right after Return belongs to the next task.
+    func testLettersTypedRightAfterReturnStayInPlace() throws {
+        try XCTSkipIf(pad, "iPad writes new tasks in the row at the top")
+        app.launch()
+        waitForTitle("Today")
+        waitFor(composer)
+        composer.tap()
+        waitFor(app.keyboards.firstMatch)
+        let titles = ["Buy oat milk", "Water plants", "Book dentist", "Pay rent", "Email Sam"]
+        app.typeText(titles.map { $0 + "\n" }.joined())
+        for title in titles.reversed() { waitFor(button("Mark “\(title)” as done")) }
+        assertEmpty(composer)
+    }
+
     /// iPhone: the bar steps aside while a task's words are edited, and is back every time the edit ends.
     func testTheBarComesBackAfterEveryEdit() throws {
         try XCTSkipIf(pad, "iPad has no bar at the bottom")

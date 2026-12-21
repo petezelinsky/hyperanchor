@@ -61,12 +61,15 @@ struct ComposerField: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
         var field: ComposerField
+        /// The field is passing on what was typed. Setting the page's words lets a waiting update run first, one still made
+        /// for the words before (empty, right after Return): it must not wipe the letter just typed.
+        private var telling = false
 
         init(_ field: ComposerField) { self.field = field }
 
         /// Puts the page's words in the field, unless they are the ones it holds (the cursor stays where it is).
         func show(_ words: String, in view: UITextView) {
-            guard view.text != words else { return }
+            guard !telling, view.text != words else { return }
             view.text = words
         }
 
@@ -90,7 +93,9 @@ struct ComposerField: UIViewRepresentable {
                 let title = view.text ?? ""
                 if title.count > TaskItem.titleMax || title.contains(where: \.isNewline) { view.text = TitleTyping.oneLine(title) }
             }
+            telling = true
             field.text = view.text
+            telling = false
         }
     }
 }
