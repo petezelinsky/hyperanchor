@@ -144,36 +144,17 @@ struct AnalyticsScreen: View {
 
     private func column(_ page: Stats.Page, offset: Int, today: DayKey, gap: CGFloat, height: CGFloat?,
                         plotHeight: CGFloat?, tight: Bool) -> some View {
-        let period = page.period
         let label = AnalyticsWords.label(page, today: today)
         return PageColumn(spacing: gap, height: height) {
             ResultCard(page: page, name: AnalyticsWords.name(page, offset: offset, today: today), tight: tight)
-            DoneChart(page: page, today: today, label: label, plotHeight: plotHeight, tight: tight) { unit in
-                open(unit, period: period, today: today)
-            } onEmpty: {
-                if page.current {
-                    // Where this period gets planned: the week, or the month.
-                    router.select(today)
-                    router.tab = period == .week ? .week : .month
-                } else {
-                    router.periodOffset = 0
-                }
+            DoneChart(page: page, today: today, label: label, plotHeight: plotHeight, tight: tight) {
+                router.periodOffset = 0
             }
             .layoutValue(key: FillsColumn.self, value: true)
             LowerRow(spacing: 14, side: area.width > Fold.lower) {
                 EffortCard(total: page.total, current: page.current, tight: tight)
                 RhythmCard(weeks: page.rhythm, today: today, tight: tight)
             }
-        }
-    }
-
-    /// A bar opened: its day in Day, or — from a year — its month.
-    private func open(_ unit: Stats.Unit, period: Stats.Period, today: DayKey) {
-        if period == .year {
-            router.period = .month
-            router.periodOffset = (unit.start.year - today.year) * 12 + (unit.start.month - today.month)
-        } else {
-            router.open(unit.start)
         }
     }
 

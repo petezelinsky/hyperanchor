@@ -17,12 +17,11 @@ struct MainView: View {
     @Environment(\.palette) private var palette
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var sync = SyncState()
-    /// iPhone: how far the page has scrolled; the bar's second row goes up with it.
-    @State private var scrolled: CGFloat = 0
+    /// iPhone: how far the page has scrolled; the bar's second row goes up with it. Read only by the rows themselves
+    /// (`PageScroll`): it changes with every frame.
+    @State private var scroll = PageScroll()
     @State private var dateBarHeight: CGFloat = 50
-    @State private var askUndo = false
 
     var body: some View {
         @Bindable var router = router
@@ -43,27 +42,16 @@ struct MainView: View {
                 // answering taps (iOS 26 and 27 keep what is under a top inset out of reach).
                 // Goals has no second row (its name and New goal are in the first).
                 let dateBar = !wide && router.tab != .goals
-                let slide = min(max(scrolled, 0), dateBarHeight)
-                let glass = PhoneTopBar.usesGlass(reduceTransparency: reduceTransparency)
                 PageContent(user: user)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .environment(\.pageTopInset, dateBar ? dateBarHeight : 0)
                     .overlay(alignment: .top) {
-                        if dateBar {
-                            PhoneDateBar()
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dateBarHeight = $0 }
-                                .offset(y: -slide)
-                                .opacity(glass ? 1 - slide / max(dateBarHeight, 1) : 1)
-                                // Tucked away under the first row, it is out of the finger's way too.
-                                .allowsHitTesting(slide < dateBarHeight - 1)
-                        }
+                        if dateBar { SlidingDateBar(scroll: scroll, height: $dateBarHeight) }
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if !wide {
-                            PhoneTopBar(scrolled: scrolled > 4)
-                        }
+                        if !wide { TopRow(scroll: scroll) }
                     }
-                    .modifier(ScrollTracker(offset: $scrolled, enabled: !wide))
+                    .tracksPageScroll(scroll, enabled: !wide)
             }
             // iPhone's Day keeps New task and Speak in a bar at the bottom: toasts float above it.
             .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0)
@@ -114,15 +102,7 @@ struct MainView: View {
         .feelsOpening(router.showDrawer)
         .feelsOpening(router.goalOpen)
         .feelsOpening(router.showAgentSettings)
-        // Shaking the iPhone takes back the last action, after asking (as iOS does everywhere).
-        .alert("Undo the last action?", isPresented: $askUndo) {
-            Button("Cancel", role: .cancel) {}
-            Button("Undo") { model.keyboard.undo() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-            guard store.undoCount > 0, router.askAI == nil, !router.showSettings, !router.showDayPicker, !router.showAccount, !router.showDrawer, !router.focus, !router.showSpeak, !router.showAgentSettings else { return }
-            askUndo = true
-        }
+        .modifier(ShakeToUndo())
         // The keyboard shortcut list now lives in Settings.
         .onChange(of: router.showShortcuts) { _, show in
             guard show else { return }
@@ -130,7 +110,7 @@ struct MainView: View {
             router.openSettings(.shortcuts)
         }
         // A new page starts with its bar in place.
-        .onChange(of: router.tab) { _, _ in scrolled = 0 }
+        .onChange(of: router.tab) { _, _ in scroll.moved(to: 0) }
         // A window that changes width (iPad: Split View, Slide Over) keeps nothing open that its new layout has no
         // way to show, or to close: the side panel is the narrow layout's, the account's panel the wide one's.
         .onChange(of: sizeClass) { _, now in
@@ -140,12 +120,9 @@ struct MainView: View {
         .onChange(of: clock.today) { old, new in
             if router.selected == old { router.select(new) }
         }
-        // Saving shows only when it takes a moment: quick saves don't flash "Saving…".
-        .task(id: store.pendingCount + goals.pendingCount > 0) {
-            guard store.pendingCount + goals.pendingCount > 0 else { sync.slow = false; return }
-            try? await Task.sleep(for: .milliseconds(700))
-            if !Task.isCancelled { sync.slow = store.pendingCount + goals.pendingCount > 0 }
-        }
+        // What follows the tasks outside this window (saving's status, the widget, the icon's badge) reads them on its
+        // own: a task ticked redraws its row, not everything here.
+        .background { Upkeep(sync: sync) }
         .task { await AIOffer.shared.refresh(model.session.backend) }
         // Claude's size guesses start once the server says it can make them and the person has allowed the AI, and again
         // when turned back on in Settings.
@@ -177,13 +154,6 @@ struct MainView: View {
             try? await Task.sleep(for: .milliseconds(800))
             router.showSpeak = true
         }
-        .task(id: widgetSnapshot) {
-            widgetSnapshot.save()
-            WidgetCenter.shared.reloadAllTimelines()
-        }
-        .task(id: BadgeState(count: store.tasks(on: clock.today).count { !$0.done }, enabled: prefs.showBadge)) {
-            AppBadge.set(prefs.showBadge ? store.tasks(on: clock.today).count { !$0.done } : 0)
-        }
     }
 
     /// The first AI question is due: the server offers the AI, this account hasn't answered on this device, and nothing
@@ -194,46 +164,75 @@ struct MainView: View {
             && !router.showDayPicker && !router.showAccount && !router.showDrawer && !router.showAgentSettings
     }
 
+    private struct AgentStart: Hashable {
+        let day: DayKey
+        let offered: Bool
+    }
+}
+
+/// What the app keeps in step with the tasks where nothing is drawn: whether saving takes a moment (the bar says so), the
+/// Today widget and the icon's badge.
+private struct Upkeep: View {
+    let sync: SyncState
+    @Environment(TaskStore.self) private var store
+    @Environment(GoalStore.self) private var goals
+    @Environment(TodayClock.self) private var clock
+    @Environment(Preferences.self) private var prefs
+
+    var body: some View {
+        let waiting = store.pendingCount + goals.pendingCount > 0
+        let today = store.tasks(on: clock.today)
+        let badge = prefs.showBadge ? today.count { !$0.done } : 0
+        let snapshot = snapshot(today)
+        Color.clear
+            .accessibilityHidden(true)
+            // Saving shows only when it takes a moment: quick saves don't flash "Saving…".
+            .task(id: waiting) {
+                guard waiting else { return sync.slow = false }
+                try? await Task.sleep(for: .milliseconds(700))
+                if !Task.isCancelled { sync.slow = true }
+            }
+            .task(id: snapshot) {
+                // Several changes in a row are one change to the widget.
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+                await Task.detached(priority: .utility) { snapshot.save() }.value
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            .task(id: badge) { AppBadge.set(badge) }
+    }
+
     /// What the Today widget shows; rewritten (and the widget reloaded) when it changes.
-    private var widgetSnapshot: WidgetSnapshot {
+    private func snapshot(_ tasks: [TaskItem]) -> WidgetSnapshot {
         let palette = AccentChoice.default.palette
         let hex = { (c: RGBA) in UInt32((c.red * 255).rounded()) << 16 | UInt32((c.green * 255).rounded()) << 8 | UInt32((c.blue * 255).rounded()) }
         return WidgetSnapshot(
             day: clock.today.description,
-            tasks: store.tasks(on: clock.today).map { WidgetSnapshot.Item(title: $0.title, done: $0.done) },
+            tasks: tasks.map { WidgetSnapshot.Item(title: $0.title, done: $0.done) },
             signedIn: true,
             accent: [hex(palette.accent.light), hex(palette.accent.dark)],
             track: [hex(palette.accentTrack.light), hex(palette.accentTrack.dark)]
         )
     }
-
-    private struct AgentStart: Hashable {
-        let day: DayKey
-        let offered: Bool
-    }
-
-    private struct BadgeState: Hashable {
-        let count: Int
-        let enabled: Bool
-    }
 }
 
-/// iPhone: follows how far the page on screen has scrolled (iOS 18 and later; before, the bar's second row stays).
-private struct ScrollTracker: ViewModifier {
-    @Binding var offset: CGFloat
-    let enabled: Bool
+/// Shaking the iPhone takes back the last action, after asking (as iOS does everywhere).
+private struct ShakeToUndo: ViewModifier {
+    @Environment(Router.self) private var router
+    @Environment(TaskStore.self) private var store
+    @Environment(AppModel.self) private var model
+    @State private var asking = false
 
     func body(content: Content) -> some View {
-        if #available(iOS 18, *) {
-            // A sideways strip inside the page (wider than it is shown) doesn't move the bar.
-            content.onScrollGeometryChange(for: CGFloat?.self) { g in
-                g.contentSize.width > g.containerSize.width + 1 ? nil : g.contentOffset.y + g.contentInsets.top
-            } action: { _, y in
-                if enabled, let y { offset = y }
+        content
+            .alert("Undo the last action?", isPresented: $asking) {
+                Button("Cancel", role: .cancel) {}
+                Button("Undo") { model.keyboard.undo() }
             }
-        } else {
-            content
-        }
+            .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
+                guard store.undoCount > 0, router.askAI == nil, !router.showDrawer, !router.covered else { return }
+                asking = true
+            }
     }
 }
 

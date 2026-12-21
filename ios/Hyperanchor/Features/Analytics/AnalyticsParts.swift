@@ -253,26 +253,19 @@ struct PointerPad: UIViewRepresentable {
 }
 
 /// What a chart is pointing at, from the pad's events: `index(at:)` finds the item under a point (nil: none).
-/// A tap picks an item; holding picks what's under the finger and follows it; the pointer picks what it's over and lets
-/// go when it leaves; a touch elsewhere lets go. Tapping the picked item again lets go of it — or, where items open
-/// (`activates`), opens it, as does a click with the pointer: `apply` then returns the item to open.
+/// A tap picks an item, and a second one lets go of it; holding picks what's under the finger and follows it; the pointer
+/// picks what it's over and lets go when it leaves; a touch elsewhere lets go.
 struct Pointing: Equatable {
     private(set) var picked: Int?
     private var hovering = false
 
-    @discardableResult
-    mutating func apply(_ event: PointerPad.Event, activates: Bool = false, index: (CGPoint) -> Int?) -> Int? {
+    mutating func apply(_ event: PointerPad.Event, index: (CGPoint) -> Int?) {
         switch event {
         case .tap(let p):
+            // A click under the pointer keeps showing what the pointer shows.
+            guard !hovering else { return }
             let i = index(p)
-            // A click under the pointer: it opens what the pointer shows, or keeps showing it.
-            if hovering { return activates ? i : nil }
-            if let i, i == picked {
-                if activates { return i }
-                picked = nil
-            } else {
-                picked = i
-            }
+            picked = i == picked ? nil : i
         case .hold(let p), .move(let p):
             if let i = index(p) { picked = i }
         case .lift:
@@ -286,10 +279,7 @@ struct Pointing: Equatable {
         case .away:
             if !hovering { picked = nil }
         }
-        return nil
     }
-
-    mutating func clear() { picked = nil }
 }
 
 // MARK: - Still on its way

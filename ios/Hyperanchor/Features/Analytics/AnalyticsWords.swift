@@ -156,12 +156,13 @@ enum AnalyticsWords {
         return Bar(name: name, lines: lines, wide: wide, short: short, minor: period == .year && day.month % 2 == 0 && !u.now)
     }
 
-    /// Nothing in the period (nothing done, open or planned): a sentence over the empty chart, and the way on.
-    static func empty(_ page: Stats.Page, label: String) -> (sentence: String, action: String)? {
+    /// Nothing in the period (nothing done, open or planned): a sentence over the empty chart; for one gone by, with the
+    /// way back to the present.
+    static func empty(_ page: Stats.Page, label: String) -> (sentence: String, action: String?)? {
         let t = page.total
         guard t.done == 0 && t.open == 0 && t.planned == 0 else { return nil }
         let w = page.period.rawValue
-        if page.current { return ("Nothing planned this \(w) yet.", page.period == .week ? "Plan your week" : "Plan your month") }
+        if page.current { return ("Nothing planned this \(w) yet.", nil) }
         return ("Nothing was planned in \(label).", "Back to this \(w)")
     }
 

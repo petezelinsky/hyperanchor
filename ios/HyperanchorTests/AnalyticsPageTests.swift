@@ -388,16 +388,16 @@ final class AnalyticsPageTests: XCTestCase {
         XCTAssertEqual(tips.first { !$0.contains("before") }, "Wed, Oct 14 · 2 done")
     }
 
-    /// Nothing at all in the period: a sentence over the empty chart and the way to plan it.
+    /// Nothing at all in the period: a sentence over the empty chart, and no way from here to another page.
     func testNothingPlannedYet() {
         let today = DayKey("2026-12-07")!
-        for (period, sentence, action) in [(Stats.Period.week, "Nothing planned this week yet.", "Plan your week"),
-                                           (.month, "Nothing planned this month yet.", "Plan your month"),
-                                           (.year, "Nothing planned this year yet.", "Plan your month")] {
+        for (period, sentence) in [(Stats.Period.week, "Nothing planned this week yet."),
+                                   (.month, "Nothing planned this month yet."),
+                                   (.year, "Nothing planned this year yet.")] {
             let page = Stats.analytics(period, offset: 0, today: today, firstDay: nil) { _ in [] }
             let empty = AnalyticsWords.empty(page, label: AnalyticsWords.label(page, today: today))
             XCTAssertEqual(empty?.sentence, sentence)
-            XCTAssertEqual(empty?.action, action)
+            XCTAssertNil(empty?.action)
             XCTAssertEqual(AnalyticsWords.effortNote(page.total, current: true), "Nothing done yet")
             XCTAssertEqual(AnalyticsWords.figures(page)[2].note, "nothing done")
         }
