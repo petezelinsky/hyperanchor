@@ -6,6 +6,7 @@ import { Meter } from "./meter";
  * recording goes to /api/voice/transcribe, where a speech model writes it down — far better than a browser's own
  * recognition, in any language, mixed ones too. The same microphone moves the sky (the meter) and hears
  * the pauses. Listening ends with Done, after a long silence, or at a minute (`longest`); a pause to think never ends it.
+ * (Where the browser can, its own recognition shows the words meanwhile, as they are said: see `Dictation`, `follows`.)
  */
 
 export const canRecord = () =>
@@ -29,6 +30,8 @@ export type RecordStop = "stopped" | "silence" | "limit" | "denied" | "no-microp
 export type Recorded = { blob: Blob; seconds: number };
 
 type Handlers = {
+  /** The microphone is open and the recording runs (the permission, if it was asked for, has been given). */
+  onReady?: () => void;
   /** A voice is heard (true) or there's a pause (false): what the sky moves to. */
   onSpeaking: (speaking: boolean) => void;
   /** Listening is over: the recording, or null when there's nothing worth sending (no microphone, nothing said). */
@@ -88,6 +91,7 @@ export class Recorder {
     rec.start(1000);
     this.started = this.voiceAt = performance.now();
     this.watching = setInterval(() => this.watch(), 100);
+    this.on.onReady?.();
   }
 
   /** The person is done: what was recorded goes to `onStop`. */

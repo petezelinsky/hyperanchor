@@ -7,7 +7,7 @@ const CONTACT_EMAIL = "privacy@hyperanchor.app";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" effective="December 10, 2026">
+    <LegalPage title="Privacy Policy" effective="December 21, 2026">
       <LegalSection n={1} title="Overview">
         <p>
           Hyperanchor (“we”, “us”) is a task planner. This policy explains what information we collect when you use Hyperanchor, how we use it
@@ -43,11 +43,14 @@ export default function PrivacyPage() {
           <li>
             <Strong>What you say or type on the Speak screen.</Strong> While you speak, your browser records your voice; when you are done,
             the recording is sent to our server and on to our speech-to-text provider, which turns it into text; the titles of your latest
-            tasks go along with it, so the names and words you use are written down right. Where that isn’t set up,
-            your browser turns your speech into text itself, which may involve the browser maker’s own speech service (for example Google’s
-            in Chrome or Apple’s in Safari). The text, or anything you type on that screen, is then sent to our AI provider to be sorted into
-            tasks. We do not keep the recording or the text: only the tasks you choose to add are saved. The screen also reads how loud the
-            microphone is, to move the stars to your voice; that is worked out in your browser and is never sent or kept.
+            tasks go along with it, so the names and words you use are written down right. In Chrome and Edge on a computer, if you allow
+            it, your browser also turns your speech into text as you speak, to show you the words as you say them; that involves the
+            browser maker’s own speech service (for example Google’s in Chrome or Microsoft’s in Edge), and you can turn it off in
+            Settings. Where our speech-to-text isn’t set up, your browser turns your speech into text itself, in the same way (for example
+            with Google’s service in Chrome or Apple’s in Safari). The text, or anything you type on that screen, is then sent to our AI
+            provider to be sorted into tasks. We do not keep the recording or the text: only the tasks found in it are saved, in your list,
+            where you can undo, change or delete them. The screen also reads how loud the microphone is, to move the stars to your voice;
+            that is worked out in your browser and is never sent or kept.
           </li>
           <li>
             <Strong>Size guesses.</Strong> Once you allow the AI features, and unless you turn size guesses off in Settings, the title of a

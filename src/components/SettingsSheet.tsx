@@ -18,6 +18,7 @@ import { Button, buttonClass, Kbd, Menu, Modal, SegmentedControl, Switch, type M
 import { canListen, guessLanguage, languageName, readLanguageChoice, saveLanguageChoice, spokenLanguages } from "./voice/dictation";
 import { canRecord } from "./voice/recorder";
 import { primeSound, soundTimer } from "./voice/sound";
+import { canShowWords } from "./voice/VoiceScreen";
 
 type Page = "settings" | "shortcuts" | "account" | "claude" | "usage";
 
@@ -93,8 +94,8 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
 /**
  * Settings: one quiet sheet of plain rows under small names, every change applied at once. General (appearance, the
  * app's language and the one it listens in, the first day of the week, sounds), Claude (Hyperanchor in Claude, one level
- * down; the AI features, which ask first when turned on (AiConsent.tsx), then the size guesses and the obstacles on the
- * Roadmap) and the account, one level down too: the name, exporting the
+ * down; the AI features, which ask first when turned on (AiConsent.tsx), then the size guesses, the obstacles on the
+ * Roadmap and, where the browser can, the words shown while speaking) and the account, one level down too: the name, exporting the
  * tasks, signing out and, last, deleting it. The keyboard shortcuts open from the foot. One margin all round: the
  * cross, the arrows and every control end on the line the text keeps to. Phones get the whole screen.
  */
@@ -108,6 +109,8 @@ export function SettingsSheet({
   usage,
   ai,
   onAi,
+  words,
+  onWords,
   transcribe,
   sample,
   onClose,
@@ -126,6 +129,10 @@ export function SettingsSheet({
   ai: boolean;
   /** On asks first (the question says what goes where); Off applies at once. */
   onAi: (on: boolean) => void;
+  /** Whether the words show while the person speaks (the browser's own speech service hears them then). */
+  words: boolean;
+  /** On asks first (who hears the voice then); Off applies at once. */
+  onWords: (on: boolean) => void;
   /** Whether speech is written down on the server (any language, worked out from the voice itself). */
   transcribe: boolean;
   /** The person's latest task titles: what the spoken language is guessed from. */
@@ -302,6 +309,12 @@ export function SettingsSheet({
                       }}
                     />
                   </Row>
+                  {/* Only where the browser can show them (Speak, beside a recording). */}
+                  {canShowWords(transcribe) && (
+                    <Row title={tr("Show words as I speak")} id={`${ids}words`} sep>
+                      <Switch on={words} labelledBy={`${ids}words`} onChange={onWords} />
+                    </Row>
+                  )}
                 </>
               )}
             </Group>

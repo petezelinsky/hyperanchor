@@ -254,6 +254,10 @@ export function TaskTable({
           const composing = state.composer?.date === s.date;
           // Each day is a drop zone; its open rows set the order a dragged task lands in.
           const hot = drag.target?.zone === "list" && drag.target.date === s.date && drag.dragging?.date !== s.date;
+          // Week: a day gone by steps back a little (80%), and comes forward under the pointer or while the person is at
+          // work in it (as its lane does on the board: `day-gone` in globals.css).
+          const held = (t: Task) => t.id === state.selectedId || t.id === menu?.task.id || t.id === state.editing?.id || t.id === state.writingPart;
+          const quiet = grouped && past && !hot && !composing && !s.tasks.some(held) && !s.completed?.some(held);
           return (
             <div
               key={s.date}
@@ -262,7 +266,8 @@ export function TaskTable({
               data-drop-date={s.date}
               data-drop-zone="list"
               data-drop-list=""
-              className={`transition-colors duration-(--duration-fast) ${hot ? "bg-accent-soft" : ""}`}
+              data-quiet={quiet ? "" : undefined}
+              className={`transition-[background-color,opacity] duration-(--duration-fast) ${hot ? "bg-accent-soft" : ""} ${quiet ? "day-gone hover:day-here focus-within:day-here" : ""}`}
             >
               {grouped && (
                 // A head per day, over its cards: its name and date (today's name in the accent, nothing heavier), how much

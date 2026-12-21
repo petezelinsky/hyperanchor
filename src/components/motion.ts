@@ -55,6 +55,7 @@ let lead: string | null = null;
 const unfold = new Map<string, number>();
 const appear = new Map<string, number>();
 const pulses = new Map<string, number>();
+const arrive = new Map<string, { at: number; nth: number }>();
 const STALE = 1000;
 const fresh = (at: number) => performance.now() - at < STALE;
 
@@ -72,11 +73,28 @@ export function prepareFlip(leadId?: string) {
   lead = leadId ?? null;
 }
 
+/**
+ * After `prepareFlip`: the row `to`, which the change is about to make, starts where the row `from` is now (a thing
+ * offered for the day becomes a task of the day, and travels there). It is the one that leads.
+ */
+export function carryFlip(from: string, to: string) {
+  const r = before?.get(from);
+  if (!r) return;
+  before!.set(to, r);
+  lead = to;
+}
+
 /** A row that comes back (Undo after a delete) opens up in its place on the next render. */
 export const unfoldOnRender = (id: string) => unfold.set(id, performance.now());
 
 /** A row that arrives from off screen (Undo after a move to another day) fades in on the next render. */
 export const appearOnRender = (id: string) => appear.set(id, performance.now());
+
+/**
+ * Rows that were just spoken into the list (Speak) come into focus there one after another on the next render, the way
+ * they did under the sky: `ids` in the order they were said.
+ */
+export const arriveOnRender = (ids: string[]) => ids.forEach((id, nth) => arrive.set(id, { at: performance.now(), nth }));
 
 /** A day in the calendar answers with its dot on the next render: a task just moved there. */
 export const pulseDayOnRender = (date: string) => pulses.set(date, performance.now());
@@ -132,6 +150,21 @@ export function playFlip() {
     if (!el && fresh(at)) continue;
     appear.delete(id);
     if (el) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: still ? m.reduced : m.fast, easing: m.out });
+  }
+  for (const [id, { at, nth }] of arrive) {
+    const el = rowOf(id);
+    if (!el && fresh(at)) continue;
+    arrive.delete(id);
+    if (!el) continue;
+    if (still) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: m.reduced });
+    else
+      el.animate(
+        [
+          { opacity: 0, filter: "blur(8px)", transform: "translateY(8px)" },
+          { opacity: 1, filter: "blur(0)", transform: "none" },
+        ],
+        { duration: 620, delay: 60 + Math.min(nth, 12) * 70, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" },
+      );
   }
   for (const [date, at] of pulses) {
     pulses.delete(date);

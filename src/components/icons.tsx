@@ -101,6 +101,12 @@ export const PlusIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const MinusIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 8h10" />
+  </Svg>
+);
+
 /** More: three dots. */
 export const EllipsisIcon = ({ size = 16, className }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className={className}>
