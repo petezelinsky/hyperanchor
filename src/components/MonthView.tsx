@@ -91,6 +91,10 @@ export function MonthView({
             const isToday = key === todayKey;
             const open = pop?.key === key;
             const hot = drag.dragging && drag.target?.zone === "month" && drag.target.date === key;
+            // A day gone by steps back a little (80%), and comes forward under the pointer, while it's open, or while a
+            // task is carried over it (`day-gone` in globals.css). Only what's written in the day: the grid's lines keep
+            // their weight.
+            const quiet = key < todayKey && !open && !hot ? "day-gone transition-opacity duration-(--duration-fast) group-hover/day:day-here group-focus-visible/day:day-here" : "";
             return (
               <button
                 key={key}
@@ -103,7 +107,7 @@ export function MonthView({
                 }}
                 onDoubleClick={() => onOpenDay(key)}
                 aria-label={`${formatLong(d)}${tasks.length ? `, ${trn(tasks.length, "{n} task", "{n} tasks")}` : ""}`}
-                className={`flex min-w-0 flex-col gap-[3px] overflow-hidden border-line px-3 py-2 text-left transition-[background-color,box-shadow] duration-(--duration-fast) @max-[640px]/month:px-1.5 ${i % 7 ? "border-l" : ""} ${
+                className={`group/day flex min-w-0 flex-col gap-[3px] overflow-hidden border-line px-3 py-2 text-left transition-[background-color,box-shadow] duration-(--duration-fast) @max-[640px]/month:px-1.5 ${i % 7 ? "border-l" : ""} ${
                   i >= 7 ? "border-t" : ""
                 } ${
                   hot
@@ -115,11 +119,12 @@ export function MonthView({
                         : "hover:bg-surface-2"
                 }`}
               >
-                <span className="mb-px flex h-6 flex-none items-center">
+                <span className={`mb-px flex h-6 flex-none items-center ${quiet}`}>
+                  {/* Today's number sits in a filled circle, as everywhere a day is marked (the small calendar, the app). */}
                   <span
                     data-day-dot={key}
-                    className={`tabular flex h-6 items-center justify-center rounded-[7px] text-footnote ${
-                      isToday ? "min-w-6 bg-primary px-[5px] font-semibold text-on-primary" : out ? "font-medium text-ink-4" : "font-medium text-ink"
+                    className={`tabular flex h-6 items-center justify-center text-footnote ${
+                      isToday ? "-ml-1 w-6 rounded-full bg-primary font-semibold text-on-primary" : out ? "font-medium text-ink-4" : "font-medium text-ink"
                     }`}
                   >
                     {d.getDate()}
@@ -130,12 +135,14 @@ export function MonthView({
                   <span
                     key={t.id}
                     onPointerDown={(e) => drag.start(e, t)}
-                    className={`block min-w-0 flex-none cursor-grab truncate text-caption ${drag.dragging?.id === t.id ? "opacity-35" : ""} ${t.done || out ? "text-ink-3" : "text-ink"}`}
+                    className={`block min-w-0 flex-none cursor-grab truncate text-caption ${drag.dragging?.id === t.id ? "opacity-35" : quiet} ${t.done || out ? "text-ink-3" : "text-ink"}`}
                   >
                     {t.title}
                   </span>
                 ))}
-                {ordered.length > shown(ordered.length) && <span className="flex-none text-caption text-ink-3">{tr("+{n} more", { n: num(ordered.length - shown(ordered.length)) })}</span>}
+                {ordered.length > shown(ordered.length) && (
+                  <span className={`flex-none text-caption text-ink-3 ${quiet}`}>{tr("+{n} more", { n: num(ordered.length - shown(ordered.length)) })}</span>
+                )}
               </button>
             );
           })}

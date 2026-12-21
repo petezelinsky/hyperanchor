@@ -147,13 +147,18 @@ export function saveObstacles(on: boolean) {
   window.dispatchEvent(new Event("hyperanchor:obstacles"));
 }
 
-/** The lengths the focus timer offers, in minutes; the last one picked is remembered. */
+/**
+ * The lengths the focus timer offers, in minutes, and the ends of a length set by hand (any whole number of minutes
+ * between them); the last one picked is remembered.
+ */
 export const FOCUS_MINUTES = [5, 10, 15, 25, 45, 60];
+export const FOCUS_MIN = 1;
+export const FOCUS_MAX = 180;
 
 export function readFocusMinutes(): number {
   try {
     const n = Number(localStorage.getItem(FOCUS_MINUTES_KEY));
-    if (FOCUS_MINUTES.includes(n)) return n;
+    if (Number.isInteger(n) && n >= FOCUS_MIN && n <= FOCUS_MAX) return n;
   } catch {
     // As above.
   }
@@ -183,4 +188,64 @@ export function saveRested(todayKey: string, goals: ReadonlySet<string>) {
   try {
     localStorage.setItem(REST_KEY, JSON.stringify({ day: todayKey, goals: [...goals] }));
   } catch {}
+}
+
+/**
+ * What the person waved away of the things offered from their history ("Suggested" on a day): a thing's key
+ * (src/lib/suggest.ts) → the days it was waved away for. Kept on this device, for this account, for four weeks.
+ */
+export type Passed = Readonly<Record<string, readonly string[]>>;
+const PASS_DAYS = 28;
+/** Waved away on this many days within that time, a thing rests until the oldest of them is forgotten. */
+const PASS_REST = 3;
+const passKey = (account: string) => `hyperanchor:habits-passed:${account}`;
+const daysBack = (key: string, n: number) => {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d - n)).toISOString().slice(0, 10);
+};
+
+export function readPassed(account: string, todayKey: string): Passed {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(passKey(account)) ?? "null");
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const from = daysBack(todayKey, PASS_DAYS);
+    return Object.fromEntries(
+      Object.entries(v).flatMap(([key, days]): [string, string[]][] => {
+        const kept = Array.isArray(days) ? days.filter((d): d is string => typeof d === "string" && d >= from) : [];
+        return kept.length ? [[key, kept]] : [];
+      }),
+    );
+  } catch {
+    return {};
+  }
+}
+
+export function savePassed(account: string, passed: Passed) {
+  try {
+    localStorage.setItem(passKey(account), JSON.stringify(passed));
+  } catch {}
+}
+
+const NO_DAYS: readonly string[] = [];
+/** The days a thing was waved away for. (Its own entry only: a key is a task's words, and "constructor" is a word.) */
+const passesOf = (passed: Passed, key: string) => (Object.hasOwn(passed, key) ? passed[key] : NO_DAYS);
+
+/** Whether a thing was waved away for `day`. */
+export const isPassed = (passed: Passed, key: string, day: string) => passesOf(passed, key).includes(day);
+/** Whether a thing was waved away often enough lately to be let alone for a while. */
+export const isMuted = (passed: Passed, key: string) => passesOf(passed, key).length >= PASS_REST;
+
+/** `passed` with a thing waved away for `day` (`on`), or with that taken back. */
+export function withPass(passed: Passed, key: string, day: string, on: boolean): Passed {
+  const days = passesOf(passed, key).filter((d) => d !== day);
+  const { [key]: _, ...rest } = passed;
+  const next = on ? [...days, day] : days;
+  return next.length ? { ...rest, [key]: next } : rest;
+}
+
+/** `passed` without anything said about a thing: it was added, so it is wanted after all. */
+export function withoutPasses(passed: Passed, key: string): Passed {
+  if (!Object.hasOwn(passed, key)) return passed;
+  const { [key]: _, ...rest } = passed;
+  return rest;
 }

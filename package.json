@@ -10,7 +10,7 @@
     "db:migrate": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/migrate.mjs",
     "tokens": "node scripts/tokens.mjs",
     "i18n": "node scripts/i18n-check.mjs",
-    "test": "node --test scripts/parts.test.mjs"
+    "test": "node --test scripts/parts.test.mjs scripts/suggest.test.mjs"
   },
   "engines": {
     "node": ">=20.9"

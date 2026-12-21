@@ -3,19 +3,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { progressOf } from "@/lib/parts";
 import type { Task } from "@/lib/types";
-import { num, tr } from "@/lib/i18n";
+import { num, tr, trn } from "@/lib/i18n";
 import { disintegrate, shootCard, type CardShot } from "./dust";
-import { CheckIcon, ChevronDown, PlusIcon, XIcon } from "./icons";
-import { FOCUS_MINUTES, readFocusMinutes, saveFocusMinutes } from "./prefs";
-import { Button, Checkbox, Kbd, Menu } from "./ui";
+import { CheckIcon, ChevronDown, MinusIcon, PlusIcon, XIcon } from "./icons";
+import { FOCUS_MAX, FOCUS_MIN, FOCUS_MINUTES, readFocusMinutes, saveFocusMinutes } from "./prefs";
+import { Button, Checkbox, IconButton, Kbd, Menu, Popover } from "./ui";
 import { primeSound, soundTimer } from "./voice/sound";
 
 /**
  * Focus mode: the whole screen for one task. The task is a small card, a row of the list grown large: its box and its
  * words, nothing else. It lies on top of a deck; the cards under it, one for each task still waiting, show as two even
  * edges. A finished card turns to dust (dust.ts) and the next one rises into its place at once; Later slips the card
- * to the back. Where the day stands and the timer sit in the bar above (a running timer also draws itself round the
- * card); a thought that comes up goes on the line below.
+ * to the back. Where the day stands and the timer sit in the bar above (a running timer also draws itself along the
+ * card's edge); a thought that comes up goes on the line below.
  */
 export function FocusPanel({
   queue,
@@ -111,8 +111,8 @@ export function FocusPanel({
               <Fuse timer={timer} />
             </div>
             {/* The two ways on, quiet, under the deck (the box on the card finishes the task too). */}
-            <div className="mt-12 flex items-center gap-1 text-ink-2">
-              <Button variant="plain" onClick={() => onDone(task)} className="gap-2 pr-2 pl-2.5">
+            <div className="mt-12 flex items-center gap-1.5 text-ink-2">
+              <Button variant="plain" onClick={() => onDone(task)} className={WAY}>
                 <CheckIcon size={11} />
                 {tr("Done")}
                 <span className="pointer-coarse:hidden">
@@ -120,7 +120,7 @@ export function FocusPanel({
                 </span>
               </Button>
               {queue.length > 1 && (
-                <Button variant="plain" onClick={() => !task.done && onLater(task)} className="gap-2 pr-2 pl-2.5">
+                <Button variant="plain" onClick={() => !task.done && onLater(task)} className={WAY}>
                   {tr("Later")}
                   <span className="pointer-coarse:hidden">
                     <Kbd>→</Kbd>
@@ -174,6 +174,13 @@ export function FocusPanel({
 }
 
 /**
+ * The two ways on (Done, Later): words on the page at rest; under the pointer each lifts into a white button with an
+ * edge, as the buttons of the bar are, so it shows on the page's gray.
+ */
+const WAY =
+  "gap-2 pr-2 pl-2.5 hover:bg-surface! hover:shadow-[0_0_0_1px_var(--line-2),0_1px_2px_rgba(0,0,0,0.05)] active:bg-surface-3! active:shadow-[0_0_0_1px_var(--line-2)]";
+
+/**
  * One card of the deck. The first lies on top and shows its task; the two under it are the same card, a step down and a
  * step smaller each, so their edges show as even strips. When the top one goes, the rest move up into place; as it goes,
  * it hands over its picture (`onGone`), taken while it is still on the page.
@@ -223,7 +230,9 @@ function DeckCard({
             : "bg-[color-mix(in_srgb,var(--surface)_50%,var(--canvas))] shadow-[0_0_0_1px_color-mix(in_srgb,var(--ink)_7%,transparent)]"
       }`}
     >
-      <span className={`flex flex-none pt-[1px] transition-opacity duration-(--duration-base) md:pt-[3px] ${top || leaving ? "delay-75" : "opacity-0"}`}>
+      {/* The box sits level with the middle of the title's first line as the eye reads it (between the height of its
+          capitals and of its small letters), which is a little under the middle of the line itself. */}
+      <span className={`flex flex-none pt-[2px] transition-opacity duration-(--duration-base) md:pt-[5px] ${top || leaving ? "delay-75" : "opacity-0"}`}>
         <Checkbox size={26} checked={task.done} progress={progressOf(task)} onToggle={() => onDone?.(task)} label={task.done ? tr("“{title}” is done", { title: task.title }) : tr("Mark “{title}” as done", { title: task.title })} />
       </span>
       <h2
@@ -281,7 +290,7 @@ function Where({ done, total, finished }: { done: number; total: number; finishe
  */
 type Timer = {
   minutes: number;
-  /** Picks the timer's length (remembered). */
+  /** Picks the timer's length (remembered): one of those on offer, or any whole number of minutes set by hand. */
   pick: (minutes: number) => void;
   running: boolean;
   /** Just finished: said for a few seconds. */
@@ -289,7 +298,8 @@ type Timer = {
   /** Milliseconds left of the round, and its whole length. */
   left: number;
   total: number;
-  start: () => void;
+  /** Starts a round of the length picked, or of the one given (which is then the length picked). */
+  start: (minutes?: number) => void;
   stop: () => void;
 };
 
@@ -325,23 +335,25 @@ function useFocusTimer(): Timer {
   }, [over]);
 
   const total = minutes * 60_000;
+  const pick = (m: number) => {
+    setMinutes(m);
+    saveFocusMinutes(m);
+  };
   return {
     minutes,
-    pick: (m) => {
-      setMinutes(m);
-      saveFocusMinutes(m);
-    },
+    pick,
     running: end != null,
     over,
     left: end ? Math.max(0, end - now) : total,
     total,
-    start: () => {
+    start: (m = minutes) => {
       // Asked for during the click, so the browser lets the sound play when the time is up.
       primeSound();
+      if (m !== minutes) pick(m);
       const t = Date.now();
       setNow(t);
       setOver(false);
-      setEnd(t + total);
+      setEnd(t + m * 60_000);
     },
     stop: () => setEnd(null),
   };
@@ -349,12 +361,30 @@ function useFocusTimer(): Timer {
 
 /**
  * The timer in the bar: a strip of tape with a tick for every second, and the time in figures. One click starts it,
- * another stops it, and the arrow beside it picks its length. While it runs the tape slides under the needle, a tick a
- * second, and each figure rolls over as it changes.
+ * another stops it, and the arrow beside it picks its length: one of a few on offer, or a length of one's own, set on
+ * the same tape pulled out (LengthDial). While it runs the tape slides under the needle, a tick a second, and each
+ * figure rolls over as it changes.
  */
 function TimerControl({ timer }: { timer: Timer }) {
   const { minutes, running, over, left } = timer;
   const [menu, setMenu] = useState<{ anchor: DOMRect; trigger: HTMLElement } | null>(null);
+  // The tape for a length of one's own, opened from the menu, under the same button.
+  const [dial, setDial] = useState<{ anchor: DOMRect; trigger: HTMLElement } | null>(null);
+  // The timer's own button: where the keys go on from once a round starts from the dial.
+  const toggle = useRef<HTMLButtonElement>(null);
+  // A round that starts another way (this button, with the menu or the dial still open) closes them: a running timer
+  // has no length to pick.
+  useEffect(() => {
+    if (!running && !over) return;
+    setMenu(null);
+    setDial(null);
+  }, [running, over]);
+  /** The dial closes, and the keys go on from `to`: the button it hung under, or the timer's own once a round runs. */
+  const closeDial = (to: HTMLElement | null) => {
+    setDial(null);
+    if (to?.isConnected) to.focus({ preventScroll: true });
+  };
+  const custom = !FOCUS_MINUTES.includes(minutes);
   const secs = Math.ceil(left / 1000);
   const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   const shell = "flex h-9 flex-none items-center rounded-full bg-surface shadow-[inset_0_0_0_1px_var(--line-2)]";
@@ -365,17 +395,17 @@ function TimerControl({ timer }: { timer: Timer }) {
       <>
         <button
           type="button"
-          onClick={timer.start}
-          aria-label={`${tr("{n} minutes are up", { n: num(minutes) })}. ${tr("Start another round")}`}
-          data-tip={tr("Start another {n} minutes", { n: num(minutes) })}
+          onClick={() => timer.start()}
+          aria-label={`${trn(minutes, "{n} minute is up", "{n} minutes are up")}. ${tr("Start another round")}`}
+          data-tip={trn(minutes, "Start another {n} minute", "Start another {n} minutes")}
           className={`${shell} ${cell} animate-pop-in gap-2 pr-3.5 pl-3 text-footnote font-medium whitespace-nowrap`}
         >
           <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-accent" />
-          <span className="@max-[420px]/bar:hidden">{tr("{n} minutes are up", { n: num(minutes) })}</span>
+          <span className="@max-[420px]/bar:hidden">{trn(minutes, "{n} minute is up", "{n} minutes are up")}</span>
           <span className="@min-[420px]/bar:hidden">{tr("Time’s up")}</span>
         </button>
         <span role="status" className="sr-only">
-          {tr("{n} minutes are up", { n: num(minutes) })}
+          {trn(minutes, "{n} minute is up", "{n} minutes are up")}
         </span>
       </>
     );
@@ -383,10 +413,11 @@ function TimerControl({ timer }: { timer: Timer }) {
   return (
     <div role="group" aria-label={tr("Timer")} className={shell}>
       <button
+        ref={toggle}
         type="button"
-        onClick={running ? timer.stop : timer.start}
-        aria-label={running ? tr("Stop the timer, {n} minutes left", { n: num(Math.ceil(secs / 60)) }) : tr("Start a {n}-minute timer", { n: num(minutes) })}
-        data-tip={running ? tr("Stop the timer") : tr("Start a {n}-minute timer", { n: num(minutes) })}
+        onClick={() => (running ? timer.stop() : timer.start())}
+        aria-label={running ? trn(Math.ceil(secs / 60), "Stop the timer, {n} minute left", "Stop the timer, {n} minutes left") : trn(minutes, "Start the timer: {n} minute", "Start the timer: {n} minutes")}
+        data-tip={running ? tr("Stop the timer") : trn(minutes, "Start the timer: {n} minute", "Start the timer: {n} minutes")}
         className={`${cell} gap-2.5 pl-3 ${running ? "rounded-full pr-3.5" : "rounded-l-full pr-2.5"}`}
       >
         <Tape running={running} />
@@ -399,10 +430,11 @@ function TimerControl({ timer }: { timer: Timer }) {
           type="button"
           aria-haspopup="menu"
           aria-expanded={!!menu}
-          aria-label={tr("Timer length: {n} minutes. Change", { n: num(minutes) })}
+          aria-label={trn(minutes, "Timer length: {n} minute. Change", "Timer length: {n} minutes. Change")}
           data-tip={tr("Timer length")}
           onClick={(e) => {
             const trigger = e.currentTarget;
+            setDial(null);
             setMenu((m) => (m ? null : { anchor: trigger.getBoundingClientRect(), trigger }));
           }}
           className={`${cell} w-8 justify-center rounded-r-full border-l border-line-2 pr-0.5 text-ink-2!`}
@@ -418,9 +450,213 @@ function TimerControl({ timer }: { timer: Timer }) {
           label={tr("Timer length")}
           className="min-w-[148px]"
           onClose={() => setMenu(null)}
-          entries={[{ heading: tr("Timer") }, ...FOCUS_MINUTES.map((m) => ({ label: tr("{n} min", { n: num(m) }), checked: m === minutes, onSelect: () => timer.pick(m) }))]}
+          entries={[
+            { heading: tr("Timer") },
+            ...FOCUS_MINUTES.map((m) => ({ label: tr("{n} min", { n: num(m) }), checked: m === minutes, onSelect: () => timer.pick(m) })),
+            { separator: true },
+            // A length of one's own; once set, it is named here and ticked.
+            { label: custom ? tr("Custom: {n} min", { n: num(minutes) }) : tr("Custom…"), checked: custom || undefined, onSelect: () => setDial(menu) },
+          ]}
         />
       )}
+      {dial && !running && (
+        <Popover anchor={dial.anchor} align="end" label={tr("Timer length")} onClose={() => closeDial(dial.trigger)} className="w-[280px] max-w-[calc(100vw-16px)] p-4 pt-5">
+          <LengthDial
+            minutes={minutes}
+            onChange={timer.pick}
+            onStart={(m) => {
+              timer.start(m);
+              closeDial(toggle.current);
+            }}
+          />
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+/** How wide a minute is on the dial's tape, in px. */
+const TICK = 8;
+const inRange = (m: number) => Math.min(FOCUS_MAX, Math.max(FOCUS_MIN, m));
+
+/** A press that runs while it is held: once at once, then, after a moment, again and again. A key press is one step. */
+function useHeld(step: () => void) {
+  const latest = useRef(step);
+  latest.current = step;
+  const stop = useRef(() => {});
+  useEffect(() => () => stop.current(), []);
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0) return;
+      stop.current();
+      latest.current();
+      let run = 0;
+      const wait = window.setTimeout(() => (run = window.setInterval(() => latest.current(), 70)), 380);
+      const end = () => {
+        clearTimeout(wait);
+        clearInterval(run);
+        for (const name of ["pointerup", "pointercancel", "blur"]) window.removeEventListener(name, end);
+        stop.current = () => {};
+      };
+      for (const name of ["pointerup", "pointercancel", "blur"]) window.addEventListener(name, end);
+      stop.current = end;
+    },
+    // The pointer has stepped already (above); a click the keyboard makes is the step itself.
+    onClick: (e: React.MouseEvent) => {
+      if (e.detail === 0) latest.current();
+    },
+  };
+}
+
+/**
+ * A length of one's own: the timer's tape, pulled out. A tick a minute under a needle, every fifth taller and the tens
+ * numbered; the figure above says where it stands, and the timer in the bar follows as it turns. Pull the tape, roll
+ * over it, tap a place on it, or press − and + (held, they run). The keys: ← → a minute (five with Shift), Page Up and
+ * Page Down five, Home and End the ends, and figures typed one after another set it outright. Start, or Enter, begins
+ * the round; closing the window keeps the length.
+ */
+function LengthDial({ minutes, onChange, onStart }: { minutes: number; onChange: (minutes: number) => void; onStart: (minutes: number) => void }) {
+  // Where the tape stands, in minutes: a whole number at rest, anything in between while it is pulled.
+  const [at, setAt] = useState(minutes);
+  const [pulled, setPulled] = useState(false);
+  const grip = useRef<{ id: number; x: number; at: number; moved: boolean } | null>(null);
+  const tape = useRef<HTMLDivElement>(null);
+  const typed = useRef({ text: "", time: 0 });
+  const value = inRange(Math.round(at));
+  // The timer hears of each whole minute as the tape passes it.
+  const said = useRef(minutes);
+  useEffect(() => {
+    if (value === said.current) return;
+    said.current = value;
+    onChange(value);
+  }, [value, onChange]);
+
+  const to = (m: number) => setAt(inRange(Math.round(m)));
+  const by = (d: number) => setAt((a) => inRange(Math.round(a) + d));
+  const less = useHeld(() => by(-1));
+  const more = useHeld(() => by(1));
+
+  // Rolling over the tape turns it, sideways or up and down, whichever the hand does; the page under it holds still.
+  useEffect(() => {
+    const el = tape.current;
+    if (!el) return;
+    let rest = 0;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      rest += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / 24;
+      const whole = Math.trunc(rest);
+      if (!whole) return;
+      rest -= whole;
+      setAt((a) => inRange(Math.round(a) + whole));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 5, PageDown: -5 }[e.key];
+    if (step) by(e.shiftKey && Math.abs(step) === 1 ? step * 5 : step);
+    else if (e.key === "Home") to(FOCUS_MIN);
+    else if (e.key === "End") to(FOCUS_MAX);
+    else if (/^\d$/.test(e.key)) {
+      // Figures typed one after another make a number (4, 5: 45); one that would pass the end starts a new number.
+      const now = performance.now();
+      const joined = (now - typed.current.time < 1200 ? typed.current.text : "") + e.key;
+      const text = Number(joined) > FOCUS_MAX ? e.key : joined;
+      typed.current = { text, time: now };
+      if (Number(text) >= FOCUS_MIN) to(Number(text));
+    } else if (e.key === "Enter" && e.target === tape.current) onStart(value);
+    else return;
+    e.preventDefault();
+  };
+
+  const release = (e: React.PointerEvent<HTMLDivElement>, tap: boolean) => {
+    const g = grip.current;
+    if (!g || g.id !== e.pointerId) return;
+    grip.current = null;
+    setPulled(false);
+    if (g.moved || !tap) return to(at);
+    // A tap on the tape brings that minute under the needle.
+    const box = e.currentTarget.getBoundingClientRect();
+    to(g.at + (e.clientX - (box.left + box.width / 2)) / TICK);
+  };
+
+  const figures = [...String(value)];
+  const round = "size-9! text-ink-2! aria-disabled:pointer-events-none aria-disabled:opacity-35";
+  return (
+    <div onKeyDown={onKeyDown}>
+      <div className="flex items-center justify-between">
+        <IconButton variant="secondary" label={tr("A minute less")} aria-disabled={value <= FOCUS_MIN} className={round} {...less}>
+          <MinusIcon size={14} />
+        </IconButton>
+        <div aria-hidden="true" className="flex flex-col items-center">
+          <span className="tabular flex font-display text-[44px] leading-[46px] font-semibold tracking-[-0.03em]">
+            {figures.map((c, i) => (
+              <Figure key={figures.length - i} value={c} />
+            ))}
+          </span>
+          <span className="text-footnote text-ink-3">{trn(value, "minute", "minutes")}</span>
+        </div>
+        <IconButton variant="secondary" label={tr("A minute more")} aria-disabled={value >= FOCUS_MAX} className={round} {...more}>
+          <PlusIcon size={14} />
+        </IconButton>
+      </div>
+      <div
+        ref={tape}
+        role="slider"
+        tabIndex={0}
+        data-autofocus=""
+        aria-label={tr("Timer length")}
+        aria-orientation="horizontal"
+        aria-valuemin={FOCUS_MIN}
+        aria-valuemax={FOCUS_MAX}
+        aria-valuenow={value}
+        aria-valuetext={trn(value, "{n} minute", "{n} minutes")}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          grip.current = { id: e.pointerId, x: e.clientX, at, moved: false };
+          setPulled(true);
+        }}
+        onPointerMove={(e) => {
+          const g = grip.current;
+          if (!g || g.id !== e.pointerId) return;
+          const dx = e.clientX - g.x;
+          if (Math.abs(dx) > 3) g.moved = true;
+          if (g.moved) setAt(inRange(g.at - dx / TICK));
+        }}
+        onPointerUp={(e) => release(e, true)}
+        onPointerCancel={(e) => release(e, false)}
+        className={`relative mt-4 h-10 touch-none rounded-sm outline-offset-2 select-none ${pulled ? "cursor-grabbing" : "cursor-grab"}`}
+      >
+        {/* The tape fades out towards its ends, as the one in the bar does. */}
+        <div aria-hidden="true" className="absolute inset-0 overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_22%,#000_78%,transparent)]">
+          <div
+            className="absolute inset-y-0 left-1/2"
+            style={{
+              width: (FOCUS_MAX - FOCUS_MIN) * TICK + 1,
+              transform: `translateX(${-(at - FOCUS_MIN) * TICK - 0.5}px)`,
+              transition: pulled ? undefined : "transform var(--duration-base) var(--ease-out)",
+              // Three rows of ticks, each hung from the top: the tens, the fives, the minutes.
+              backgroundImage: `repeating-linear-gradient(90deg, var(--ink) 0 1px, transparent 1px ${10 * TICK}px), repeating-linear-gradient(90deg, color-mix(in srgb, var(--ink) 50%, transparent) 0 1px, transparent 1px ${5 * TICK}px), repeating-linear-gradient(90deg, color-mix(in srgb, var(--ink) 26%, transparent) 0 1px, transparent 1px ${TICK}px)`,
+              backgroundSize: "100% 14px, 100% 10px, 100% 6px",
+              backgroundPosition: `${(10 - FOCUS_MIN) * TICK}px 0, ${(5 - FOCUS_MIN) * TICK}px 0, 0 0`,
+              backgroundRepeat: "no-repeat",
+            }}
+          >
+            {Array.from({ length: Math.floor(FOCUS_MAX / 10) }, (_, i) => (i + 1) * 10).map((m) => (
+              <span key={m} className="tabular absolute top-[22px] -translate-x-1/2 text-caption-2 text-ink-3" style={{ left: (m - FOCUS_MIN) * TICK + 0.5 }}>
+                {num(m)}
+              </span>
+            ))}
+          </div>
+        </div>
+        <span aria-hidden="true" className="absolute -top-0.5 left-1/2 h-[20px] w-[2px] -translate-x-1/2 rounded-full bg-accent" />
+      </div>
+      <Button variant="primary" onClick={() => onStart(value)} className="mt-4 h-9! w-full">
+        {tr("Start")}
+      </Button>
     </div>
   );
 }
@@ -476,14 +712,18 @@ function Figure({ value }: { value: string }) {
   );
 }
 
-/** The card's corner, and how far inside its edge the line runs. */
+/**
+ * The card's corner, and where the line runs: down the middle of the card's own edge, the hairline drawn just outside
+ * its box (the first ring of --shadow-sheet), so the edge itself is what fills.
+ */
 const CARD_RADIUS = 18;
-const FUSE_INSET = 0.75;
+const FUSE_INSET = -0.5;
+const FUSE_WIDTH = 2;
 
 /**
- * The timer on the task itself: a line that sets off from the top of the card in hand and travels round it clockwise,
- * so the frame closes as the time runs out. Its head glows a little. Stopped, the line reels back in; when the time is
- * up, the closed frame sends out one soft ring.
+ * The timer on the task itself: a line that sets off from the top of the card in hand and travels along its edge
+ * clockwise, so the frame closes as the time runs out. Both its ends are round, and its head glows a little. Stopped,
+ * the line reels back in; when the time is up, the closed frame sends out one soft ring.
  */
 function Fuse({ timer }: { timer: Timer }) {
   const box = useRef<SVGSVGElement>(null);
@@ -523,7 +763,8 @@ function Fuse({ timer }: { timer: Timer }) {
       >
         {size && (
           <>
-            <path d={d} pathLength={1} strokeWidth={1.5} strokeDasharray="1 1" strokeDashoffset={1 - share} style={{ transition: glide }} />
+            {/* (The gap is longer than the path, so the dash can't come round again and leave a dot at the start.) */}
+            <path d={d} pathLength={1} strokeWidth={FUSE_WIDTH} strokeLinecap="round" strokeDasharray="1 2" strokeDashoffset={1 - share} style={{ transition: glide }} />
             <g strokeLinecap="round" strokeDasharray="0.0001 1" style={{ opacity: running ? 1 : 0, transition: "opacity var(--duration-base)" }}>
               <path d={d} pathLength={1} strokeWidth={13} strokeDashoffset={-share} className="animate-[fuse-halo_2.4s_ease-in-out_infinite]" style={{ transition: head }} />
               <path d={d} pathLength={1} strokeWidth={5} strokeDashoffset={-share} style={{ transition: head }} />

@@ -64,10 +64,11 @@ function ComposerCard({ composer, actions, sizing }: { composer: Composer; actio
 
 /**
  * The week as seven lanes that run the height of the screen, split by hairlines; today's lane is shaded. Each day's head
- * is centred: its name over its date (today's on a soft ring of the accent, nothing heavier), how much is done on the
- * left and + on the right (not on days gone by), and a thin line under it that fills as tasks get done. Then what's
- * left, as cards, and what's finished below them, quieter. A new task starts at the top of its day; a lane takes a drop
- * anywhere.
+ * is centred: its name over its date (today's in bold, nothing heavier), how much is done on the left and + on the right
+ * (not on days gone by), and a thin line under it that fills as tasks get done. Then what's left, as cards, and what's
+ * finished below them, quieter. Days gone by step back a little (80%) and come forward under the pointer, or while
+ * something in them is picked, written or carried over them. A new task starts at the top of its day; a lane takes a
+ * drop anywhere.
  */
 export function WeekBoard({ sections, state, actions }: { sections: Section[]; state: TableState; actions: TableActions }) {
   const [menu, setMenu] = useState<MenuState>(null);
@@ -111,6 +112,9 @@ export function WeekBoard({ sections, state, actions }: { sections: Section[]; s
         const doneN = done.length + s.tasks.filter((t) => t.done).length;
         const hot = drag.target?.zone === "list" && drag.target.date === s.date;
         const composing = state.composer?.date === s.date;
+        // A day gone by is quieter (`day-gone` in globals.css), unless the person is at work in it.
+        const held = (t: Task) => t.id === state.selectedId || t.id === menu?.task.id || t.id === state.editing?.id || t.id === state.writingPart;
+        const quiet = past && !hot && !composing && !s.tasks.some(held) && !done.some(held);
         return (
           <div
             key={s.date}
@@ -128,53 +132,59 @@ export function WeekBoard({ sections, state, actions }: { sections: Section[]; s
               hot ? "bg-accent-soft" : isToday ? "bg-surface-2" : ""
             }`}
           >
-            <div className="px-0.5 pt-3.5">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
-                {/* How much is done, quiet, on the left; + on the right, where the hand goes after reading the day. */}
-                <span className="tabular truncate pl-1 text-caption text-ink-3" aria-label={all ? tr("{done} of {total} done", { done: num(doneN), total: num(all) }) : undefined}>
-                  {all ? `${doneN}/${all}` : ""}
-                </span>
-                <div className="flex flex-col items-center">
-                  <span className={`text-caption leading-4 font-medium ${isToday ? "text-accent-ink" : "text-ink-3"}`}>{dayShort(d)}</span>
-                  <span
-                    className={`tabular mt-0.5 flex size-8 items-center justify-center rounded-full text-[19px] leading-none font-medium tracking-[-0.02em] ${
-                      isToday ? "bg-accent-soft font-semibold text-accent-ink shadow-[inset_0_0_0_1px_var(--accent-track)]" : past ? "text-ink-3" : "text-ink"
-                    }`}
-                  >
-                    {d.getDate()}
+            {/* The lane's hairline keeps its weight; what's in the lane steps back. */}
+            <div
+              data-quiet={quiet ? "" : undefined}
+              className={`flex min-h-0 flex-1 flex-col transition-opacity duration-(--duration-base) ${quiet ? "day-gone group-hover/col:day-here group-focus-within/col:day-here" : ""}`}
+            >
+              <div className="px-0.5 pt-3.5">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
+                  {/* How much is done, quiet, on the left; + on the right, where the hand goes after reading the day. */}
+                  <span className="tabular truncate pl-1 text-caption text-ink-3" aria-label={all ? tr("{done} of {total} done", { done: num(doneN), total: num(all) }) : undefined}>
+                    {all ? `${doneN}/${all}` : ""}
+                  </span>
+                  <div className="flex flex-col items-center">
+                    <span className={`text-caption leading-4 font-medium ${isToday ? "text-accent-ink" : "text-ink-3"}`}>{dayShort(d)}</span>
+                    <span
+                      className={`tabular mt-0.5 flex h-8 items-center justify-center text-[19px] leading-none tracking-[-0.02em] ${
+                        isToday ? "font-semibold text-accent-ink" : past ? "font-medium text-ink-3" : "font-medium text-ink"
+                      }`}
+                    >
+                      {d.getDate()}
+                    </span>
+                  </div>
+                  <span className="flex justify-end">
+                    {!past && (
+                      <button
+                        type="button"
+                        aria-label={tr("New task on {day}", { day: `${dayShort(d)} ${d.getDate()}` })}
+                        data-tip={tr("New task")}
+                        onClick={() => actions.openComposer(s.date)}
+                        className="tap relative flex size-6 flex-none items-center justify-center rounded-full text-ink-3 opacity-0 transition-[opacity,color,background-color] duration-(--duration-fast) group-hover/col:opacity-100 hover:bg-surface hover:text-ink hover:shadow-[inset_0_0_0_1px_var(--line-2)] focus-visible:opacity-100 pointer-coarse:opacity-100"
+                      >
+                        <PlusIcon size={13} />
+                      </button>
+                    )}
                   </span>
                 </div>
-                <span className="flex justify-end">
-                  {!past && (
-                    <button
-                      type="button"
-                      aria-label={tr("New task on {day}", { day: `${dayShort(d)} ${d.getDate()}` })}
-                      data-tip={tr("New task")}
-                      onClick={() => actions.openComposer(s.date)}
-                      className="tap relative flex size-6 flex-none items-center justify-center rounded-full text-ink-3 opacity-0 transition-[opacity,color,background-color] duration-(--duration-fast) group-hover/col:opacity-100 hover:bg-surface hover:text-ink hover:shadow-[inset_0_0_0_1px_var(--line-2)] focus-visible:opacity-100 pointer-coarse:opacity-100"
-                    >
-                      <PlusIcon size={13} />
-                    </button>
-                  )}
-                </span>
+                {/* The day's progress: a thin line that fills as tasks get done. */}
+                <div aria-hidden="true" className="mx-1 mt-3 mb-2.5 h-[2px] overflow-hidden rounded-full bg-line">
+                  <div
+                    className={`h-full origin-left rounded-full transition-transform duration-(--duration-data) ease-out ${isToday ? "bg-accent" : "bg-ink-3"}`}
+                    style={{ transform: `scaleX(${all ? doneN / all : 0})` }}
+                  />
+                </div>
               </div>
-              {/* The day's progress: a thin line that fills as tasks get done. */}
-              <div aria-hidden="true" className="mx-1 mt-3 mb-2.5 h-[2px] overflow-hidden rounded-full bg-line">
-                <div
-                  className={`h-full origin-left rounded-full transition-transform duration-(--duration-data) ease-out ${isToday ? "bg-accent" : "bg-ink-3"}`}
-                  style={{ transform: `scaleX(${all ? doneN / all : 0})` }}
-                />
+              <div data-list="open" className="flex flex-col gap-1.5">
+                {composing && <ComposerCard composer={state.composer!} actions={actions} sizing={state.sizing} />}
+                {s.tasks.map((t) => card(t, "open"))}
               </div>
+              {done.length > 0 && (
+                <div data-list="done" className={`${s.tasks.length || composing ? "mt-3" : ""} flex flex-col gap-1.5`}>
+                  {done.map((t) => card(t, "done"))}
+                </div>
+              )}
             </div>
-            <div data-list="open" className="flex flex-col gap-1.5">
-              {composing && <ComposerCard composer={state.composer!} actions={actions} sizing={state.sizing} />}
-              {s.tasks.map((t) => card(t, "open"))}
-            </div>
-            {done.length > 0 && (
-              <div data-list="done" className={`${s.tasks.length || composing ? "mt-3" : ""} flex flex-col gap-1.5`}>
-                {done.map((t) => card(t, "done"))}
-              </div>
-            )}
           </div>
         );
       })}
