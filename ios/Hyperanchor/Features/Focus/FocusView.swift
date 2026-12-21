@@ -1,11 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// Focus: the whole screen for one task (the web's FocusPanel). The task is a small card, a row of the list grown large —
-/// its box and its words — lying on a deck whose edges are the tasks still waiting. Ticking it draws the tick and crosses
+/// Focus: the whole screen for one task (the web's FocusPanel). The task is a card, a row of the list grown large (its
+/// box and its words) lying on a deck whose edges are the tasks still waiting. Ticking it draws the tick and crosses
 /// the words out, then the card turns to dust while the next one rises into its place; Later slips it to the back. Where
-/// the day stands and the timer sit in the bar above; a thought that comes up goes on the line below, kept for later
-/// without leaving. Leaving says how many were done here.
+/// the day stands sits in the bar above; a thought that comes up goes on the line at the foot, kept for later without
+/// leaving. Leaving says how many were done here. On iPhone the timer stands right under the card it times, and Done
+/// and Later are two capsules of one width at the foot of the screen, under the thumb; on iPad the timer sits in the
+/// bar and Done and Later under the deck, as on the web.
 struct FocusView: View {
     @Environment(TaskStore.self) private var store
     @Environment(Router.self) private var router
@@ -56,11 +58,20 @@ struct FocusView: View {
         let done = all.count { $0.done && !waiting.contains($0.id) }
 
         VStack(spacing: 0) {
-            FocusBar(done: done, total: all.count, finished: queue.isEmpty, clock: timer, leave: leave)
+            FocusBar(done: done, total: all.count, finished: queue.isEmpty, clock: timer, timer: regular, leave: leave)
             stage(queue: queue, done: done, total: all.count)
+            // iPhone: the two ways on, under the thumb (they step aside while a thought is being written).
+            if !regular, let top = queue.first, !capturing {
+                FocusActions(canPutOff: queue.count > 1, large: true, done: { finish(top) }, later: { putOff(top) })
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                    .transition(.opacity)
+            }
             ThoughtLine(text: $thought, capturing: $capturing, kept: kept > 0, regular: regular, submit: jot)
                 .padding(.bottom, bottomInset > 80 ? 8 : max(0, (regular ? 32 : 16) - bottomInset))
         }
+        .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: capturing)
+        .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.base), value: queue.isEmpty)
         .background {
             Color.canvas
                 .ignoresSafeArea()
@@ -113,7 +124,8 @@ struct FocusView: View {
             ScrollView(.vertical) {
                 content(queue: queue, done: done, total: total)
                     .padding(.horizontal, regular ? 40 : 16)
-                    .padding(.bottom, 40)
+                    .padding(.top, regular ? 0 : 16)
+                    .padding(.bottom, regular ? 40 : 16)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height)
                     // A tap anywhere above the line while a thought is being written puts the keyboard away (what's
                     // written stays).
@@ -130,15 +142,25 @@ struct FocusView: View {
     private func content(queue: [TaskItem], done: Int, total: Int) -> some View {
         if let top = queue.first {
             let putOff: ((TaskItem) -> Void)? = queue.count > 1 ? { putOff($0) } : nil
-            VStack(spacing: 48) {
+            // (the cards under the top one show below it, 20 points: the timer keeps clear of them)
+            VStack(spacing: regular ? 48 : 44) {
                 FocusDeck(cards: Array(queue.prefix(3)), finishing: finishing, sinking: sinking, clock: timer,
                           position: "Task \(min(done + 1, total)) of \(total)", spoken: $spoken,
                           tick: { finish($0) }, later: putOff, placed: { topFrame = $0 })
-                // The two ways on, quiet, under the deck (the box on the card finishes the task too).
-                FocusActions(canPutOff: queue.count > 1, done: { finish(top) }, later: { self.putOff(top) })
+                if regular {
+                    // The two ways on, quiet, under the deck (the box on the card finishes the task too).
+                    FocusActions(canPutOff: queue.count > 1, done: { finish(top) }, later: { self.putOff(top) })
+                } else {
+                    // iPhone: the timer under the card it times (its round runs round the card).
+                    FocusTimer(clock: timer, prominent: true)
+                }
             }
         } else if total > 0 {
-            AllDone(isToday: day == clock.today, spoken: $spoken, back: leave)
+            VStack(spacing: 40) {
+                AllDone(isToday: day == clock.today, spoken: $spoken, back: leave)
+                // A round still running (or just over) stays in sight, and says when it is up.
+                if !regular, timer.running || timer.over { FocusTimer(clock: timer, prominent: true) }
+            }
         } else {
             Text("Nothing is planned for this day.")
                 .font(.token(Tokens.Typography.callout))
@@ -284,10 +306,14 @@ struct FocusView: View {
     }
 }
 
-/// Done and Later under the deck, with their keys on a keyboard: on iOS 26 two buttons of glass (Done the prominent
-/// one); before it, and with Reduce Transparency, quiet words as on the web.
+/// Done and Later. On iPhone, at the foot of the screen: the app's two full-size capsules (50 points), one width each,
+/// Later on the left and Done, the prominent one, on the right where the thumb rests. On iPad, under the deck with their
+/// keys on a keyboard: on iOS 26 two buttons of glass (Done the prominent one); before it, and with Reduce Transparency,
+/// quiet words as on the web.
 private struct FocusActions: View {
     let canPutOff: Bool
+    /// iPhone: the foot of the screen.
+    var large = false
     let done: () -> Void
     let later: () -> Void
     @Environment(\.showsKeyHints) private var keyHints
@@ -295,11 +321,43 @@ private struct FocusActions: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        if #available(iOS 26.0, *) {
+        if large {
+            foot
+        } else if #available(iOS 26.0, *) {
             if reduceTransparency { quiet } else { glass }
         } else {
             quiet
         }
+    }
+
+    /// Side by side, one width each; one under the other where the words wouldn't fit whole (the largest text sizes).
+    private var foot: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                if canPutOff { footLater }
+                footDone
+            }
+            VStack(spacing: 10) {
+                footDone
+                if canPutOff { footLater }
+            }
+        }
+    }
+
+    private var footDone: some View {
+        Button(action: done) {
+            Label("Done", systemImage: "checkmark")
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .accessibilityLabel("Done")
+        .accessibilityIdentifier("focus.done")
+    }
+
+    private var footLater: some View {
+        Button("Later", action: later)
+            .buttonStyle(SecondaryButtonStyle(fill: true))
+            .accessibilityHint("Puts the task at the end of the queue")
+            .accessibilityIdentifier("focus.later")
     }
 
     @available(iOS 26.0, *)
@@ -379,7 +437,7 @@ private struct FocusActions: View {
         Button(action: done) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.icon(10))
                     .accessibilityHidden(true)
                 Text("Done")
                 if keyHints { KeyHint(key: "Space") }
@@ -449,12 +507,12 @@ private struct ThoughtLine: View {
             ZStack {
                 if kept {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .regular))
+                        .font(.icon(11))
                         .foregroundStyle(.ink)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)).combined(with: .offset(y: -3)))
                 } else {
                     Image(systemName: Icon.plus)
-                        .font(.system(size: 13, weight: .regular))
+                        .font(.icon(13))
                 }
             }
             .frame(width: 16, height: 16)
@@ -487,7 +545,7 @@ private struct ThoughtLine: View {
                     submit()
                 } label: {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.icon(13))
                         .foregroundStyle(.onPrimary)
                         .frame(width: 30, height: 30)
                         .background(.primaryFill, in: Circle())
@@ -508,8 +566,8 @@ private struct ThoughtLine: View {
         .opacity(focused ? 1 : 0.45)
         .modifier(ThoughtSurface(focused: focused))
         .onTapGesture { capturing.wrappedValue = true }
-        .frame(maxWidth: 400)
-        .padding(.horizontal, 12)
+        .frame(maxWidth: regular ? 400 : .infinity)
+        .padding(.horizontal, regular ? 12 : 16)
         .animation(Motion.out(Tokens.Motion.fast), value: focused)
         .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: kept)
         .animation(reduceMotion ? Motion.reduced : .snappy(duration: Tokens.Motion.fast), value: hasWords)

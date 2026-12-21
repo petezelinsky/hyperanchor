@@ -90,6 +90,14 @@ struct MainView: View {
         .fullScreenCover(isPresented: $router.showSpeak) {
             SpeakView()
         }
+        // Speak is going: the tasks it added come into their lists as the page shows from under it.
+        .onChange(of: router.showSpeak) { _, shown in
+            guard !shown else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(220))
+                store.land()
+            }
+        }
         // The AI question (AIConsent): once, when the server offers the AI and this account hasn't answered on this
         // device — nothing goes to the AI before that; and before Speak while the AI is off, which opens once allowed.
         .aiQuestion($router.askAI) { asked in
@@ -98,6 +106,14 @@ struct MainView: View {
         .onChange(of: firstQuestionDue, initial: true) { _, due in
             if due { router.askAI = .first }
         }
+        // What comes up in front at a touch is felt as it starts to move (Haptics.open); Speak has its own, as listening
+        // starts.
+        .feelsOpening(router.showSettings)
+        .feelsOpening(router.focus)
+        .feelsOpening(router.showDayPicker)
+        .feelsOpening(router.showDrawer)
+        .feelsOpening(router.goalOpen)
+        .feelsOpening(router.showAgentSettings)
         // Shaking the iPhone takes back the last action, after asking (as iOS does everywhere).
         .alert("Undo the last action?", isPresented: $askUndo) {
             Button("Cancel", role: .cancel) {}

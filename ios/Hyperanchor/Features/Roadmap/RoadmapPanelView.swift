@@ -120,7 +120,7 @@ struct RoadmapPanelView: View {
     private func icon(_ symbol: String, label: String, off: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
+                .font(.icon(15))
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
         }
@@ -207,7 +207,7 @@ struct RoadmapPanelView: View {
                 if r.done {
                     Circle().fill(.ink)
                         .frame(width: 16, height: 16)
-                        .overlay { Image(systemName: "checkmark").font(.system(size: 8, weight: .semibold)).foregroundStyle(.surface) }
+                        .overlay { Image(systemName: "checkmark").font(.icon(8)).foregroundStyle(.surface) }
                 } else if idea {
                     Circle().strokeBorder(.ink2, style: StrokeStyle(lineWidth: 1.5, dash: [2.4, 2]))
                         .frame(width: 14, height: 14)
@@ -326,7 +326,7 @@ struct RoadmapPanelView: View {
                     .padding(.top, 1)
                 if case .think? = plan {
                     HStack(spacing: 8) {
-                        Image(systemName: Icon.agent).font(.system(size: 11))
+                        Spark(size: 12)
                         Text("Looking at your weeks…")
                     }
                     .font(.system(size: 13 * scale))
@@ -336,7 +336,7 @@ struct RoadmapPanelView: View {
                     .accessibilityElement(children: .combine)
                 } else if ai && !offering {
                     RoadmapPlanButton(title: plan.map { if case .error = $0 { "Try again" } else { "Plan next steps" } } ?? "Plan next steps",
-                                      symbol: "sparkle", action: onPlan)
+                                      spark: true, action: onPlan)
                         .padding(.top, 10)
                         .accessibilityIdentifier("roadmap.plan")
                 }
@@ -351,13 +351,16 @@ struct RoadmapPanelView: View {
 struct RoadmapPlanButton: View {
     let title: String
     var symbol: String?
+    /// The AI's spark before the words (what the AI does).
+    var spark = false
     var ghost = false
     let action: () -> Void
 
     var body: some View {
         let button = Button(action: action) {
             HStack(spacing: 6) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)) }
+                if spark { Spark(size: 12) }
+                if let symbol { Image(systemName: symbol).font(.icon(11)) }
                 Text(title)
             }
         }

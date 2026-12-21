@@ -101,13 +101,12 @@
   }
 }
 
-/* The button in the bar that opens it, framed like the arrows beside the title, in their colors. The spark is an outline
-   until the period on screen has a summary, and filled once it does. Under the pointer the spark turns a quarter; while
-   Claude writes, it breathes and a short arc of ink runs round the frame. */
+/* The button in the bar that opens it, framed like the arrows beside the title, in their colors, with the same outline
+   spark on every period. Under the pointer the spark turns a quarter; while Claude writes, it breathes and a short arc
+   of ink runs round the frame. */
 [data-summary-toggle] svg {
   transition: transform 0.6s var(--ease-out);
 }
-[data-summary-toggle][data-mark="written"] svg,
 .an-sum-i[data-lit="true"] svg {
   fill: currentColor;
 }

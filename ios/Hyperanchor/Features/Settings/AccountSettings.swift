@@ -52,6 +52,8 @@ struct AccountSettings: View {
         .scrollDismissesKeyboard(.interactively)
         .settingsChrome("Account")
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: asking)
+        // Before something that can't be taken back.
+        .onChange(of: asking) { _, now in if now { Haptics.warning() } }
     }
 
     private var question: some View {

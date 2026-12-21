@@ -240,7 +240,7 @@ private struct MonthDayHead: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.icon(11))
                         .foregroundStyle(.ink3)
                 }
                 .frame(minHeight: 44)

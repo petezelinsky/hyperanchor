@@ -70,4 +70,9 @@ enum VoiceCopy {
     static func tasks(_ n: Int) -> String {
         "\(n) \(n == 1 ? "task" : "tasks")"
     }
+
+    /// "1 task added", "3 tasks added": said once they are tasks.
+    static func added(_ n: Int) -> String {
+        "\(tasks(n)) added"
+    }
 }

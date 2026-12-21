@@ -321,7 +321,7 @@ private struct BandRow: View {
                         menu
                     } label: {
                         Image(systemName: Icon.more)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.icon(14))
                             .foregroundStyle(.ink2)
                             .frame(width: 36, height: 44)
                             .contentShape(Rectangle())

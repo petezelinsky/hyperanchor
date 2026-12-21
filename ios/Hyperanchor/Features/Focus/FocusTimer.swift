@@ -6,7 +6,8 @@ import UIKit
 /// needle, and the time in figures. One tap starts it, another stops it, and the chevron beside it picks its length
 /// (remembered). While it runs the tape slides under the needle, a tick a second, and each figure rolls over as it
 /// changes. When the time is up a soft chime plays (if Settings allows sounds) and the phone taps twice; for ten seconds
-/// the pill says so, and a tap on it starts another round.
+/// the pill says so, and a tap on it starts another round. On iPhone it stands under the card, in a capsule of glass as
+/// tall as the app's other controls (44 points), its figures larger.
 struct FocusTimer: View {
     /// The lengths offered, in minutes (the web's `FOCUS_MINUTES`).
     static let lengths = [5, 10, 15, 25, 45, 60]
@@ -16,6 +17,8 @@ struct FocusTimer: View {
     var short = false
     /// A very narrow bar (350 points or less): no tape.
     var bare = false
+    /// Under the card (iPhone): glass, 44 points tall, the figures larger.
+    var prominent = false
 
     @Environment(Preferences.self) private var prefs
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,8 +26,11 @@ struct FocusTimer: View {
     @Environment(\.palette) private var palette
 
     private var minutes: Int { prefs.focusMinutes }
-    /// The pill's height: 36 points on iPhone, as the controls of the bar on top of the other pages are; 32 on iPad.
-    private var frameHeight: CGFloat { sizeClass == .compact ? 36 : 32 }
+    /// Rounds started and stopped here, felt as iOS feels an activity starting and stopping.
+    @State private var rounds = 0
+    @State private var stops = 0
+    /// The pill's height: 44 points under the card, as the app's other controls are; 36 in a phone's bar, 32 on iPad.
+    private var frameHeight: CGFloat { prominent ? 44 : sizeClass == .compact ? 36 : 32 }
 
     var body: some View {
         Group {
@@ -32,6 +38,8 @@ struct FocusTimer: View {
         }
         .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: clock.over)
         .onChange(of: clock.rounds) { _, _ in timeIsUp() }
+        .sensoryFeedback(.start, trigger: rounds)
+        .sensoryFeedback(.stop, trigger: stops)
     }
 
     /// At rest: the pale tape and the full length, then the chevron; running: the moving tape and the time left.
@@ -41,18 +49,30 @@ struct FocusTimer: View {
             if !clock.running {
                 Rectangle()
                     .fill(.line2)
-                    .frame(width: 1, height: frameHeight)
+                    .frame(width: 1, height: prominent ? 20 : frameHeight)
                     .transition(.opacity)
                 lengthMenu
                     .transition(.opacity)
             }
         }
-        .background { Capsule().fill(.surface).frame(height: frameHeight) }
-        .overlay { Capsule().strokeBorder(.line2, lineWidth: 1).frame(height: frameHeight) }
+        .background { surface }
         .fixedSize()
         .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: clock.running)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Timer")
+    }
+
+    /// White with a hairline in the bar; glass under the card.
+    @ViewBuilder
+    private var surface: some View {
+        if prominent {
+            Color.clear
+                .frame(height: frameHeight)
+                .glassSurface(Capsule(), interactive: false)
+        } else {
+            Capsule().fill(.surface).frame(height: frameHeight)
+                .overlay { Capsule().strokeBorder(.line2, lineWidth: 1).frame(height: frameHeight) }
+        }
     }
 
     /// The tape and the time: one tap starts the round, another stops it.
@@ -64,11 +84,11 @@ struct FocusTimer: View {
             HStack(spacing: 10) {
                 if !bare { FocusTape(running: running, since: clock.started) }
                 TimelineView(FocusSeconds(start: clock.started)) { context in
-                    FocusFigures(seconds: wholeSeconds(left: clock.left(at: context.date)))
+                    FocusFigures(seconds: wholeSeconds(left: clock.left(at: context.date)), size: prominent ? 17 : 15)
                 }
             }
-            .padding(.leading, 12)
-            .padding(.trailing, running ? 14 : 10)
+            .padding(.leading, prominent ? 16 : 12)
+            .padding(.trailing, running ? (prominent ? 18 : 14) : 10)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -87,7 +107,7 @@ struct FocusTimer: View {
             }
         } label: {
             Image(systemName: "chevron.down")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.icon(10))
                 .foregroundStyle(.ink2)
                 .frame(width: 32)
                 .frame(minHeight: 44)
@@ -119,11 +139,10 @@ struct FocusTimer: View {
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(.ink)
-            .padding(.leading, 12)
-            .padding(.trailing, 14)
+            .padding(.leading, prominent ? 16 : 12)
+            .padding(.trailing, prominent ? 18 : 14)
             .frame(height: frameHeight)
-            .background(.surface, in: Capsule())
-            .overlay { Capsule().strokeBorder(.line2, lineWidth: 1) }
+            .background { surface }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -149,10 +168,12 @@ struct FocusTimer: View {
         // Ready before it's needed, so the chime plays the moment the time is up.
         if prefs.sounds { Chime.shared.prepare() }
         clock.start(minutes: minutes)
+        rounds += 1
     }
 
     private func stop() {
         clock.stop()
+        stops += 1
     }
 
     private func timeIsUp() {
@@ -172,6 +193,7 @@ struct FocusTimer: View {
 /// leaves upward; the colon quieter.
 private struct FocusFigures: View {
     let seconds: Int
+    var size: CGFloat = 15
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -179,8 +201,8 @@ private struct FocusFigures: View {
         let colon = Text(verbatim: ":").foregroundStyle(.ink3)
         let rest = Text(verbatim: String(format: "%02d", seconds % 60))
         Text("\(minutes)\(colon)\(rest)")
-            .font(.system(size: 15, weight: .semibold))
-            .tracking(-0.15)
+            .font(.system(size: size, weight: .semibold))
+            .tracking(-0.01 * size)
             .monospacedDigit()
             .foregroundStyle(.ink)
             .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))

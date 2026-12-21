@@ -84,8 +84,8 @@ export type SummaryMark = "none" | "written" | "writing";
 
 /**
  * The button in the bar that opens the summary: a small circle framed like the arrows beside the title, in their
- * colors, with Claude's spark. The spark is an outline until the period on screen has a summary, and filled once it
- * does; it turns under the pointer, and while Claude writes it breathes and a short arc runs round the frame.
+ * colors, with Claude's spark, the same outline on every period (whether a summary is written is said in its label);
+ * it turns under the pointer, and while Claude writes it breathes and a short arc runs round the frame.
  */
 export function SummaryToggle({ open, mark, onOpen }: { open: boolean; mark: SummaryMark; onOpen: () => void }) {
   return (

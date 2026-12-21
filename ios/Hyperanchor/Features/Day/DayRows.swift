@@ -18,7 +18,7 @@ struct DayNewTaskRow: View {
             Button(action: open) {
                 HStack(spacing: 0) {
                     Image(systemName: Icon.plus)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.icon(11))
                         .foregroundStyle(.ink2)
                         .frame(width: 18, height: 18)
                         .background(.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -64,7 +64,7 @@ struct DayFoldRow: View {
         Button(action: toggle) {
             HStack(spacing: 0) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.icon(10))
                     .foregroundStyle(.ink2)
                     .rotationEffect(.degrees(open ? 90 : 0))
                     .frame(width: 18, height: 18)
@@ -253,7 +253,7 @@ struct DayEarlierRow: View {
             .accessibilityLabel("Move “\(task.title)” to today")
         Button(action: delete) {
             Image(systemName: "trash")
-                .font(.system(size: 12, weight: .medium))
+                .font(.icon(12))
                 .foregroundStyle(.ink2)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -307,7 +307,7 @@ struct DayMoveButton: View {
             HStack(spacing: 4) {
                 Text(label)
                 Image(systemName: "arrow.right")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.icon(11))
             }
             .font(.token(Tokens.Typography.footnote, weight: .medium))
             .foregroundStyle(.ink)

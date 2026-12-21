@@ -425,26 +425,27 @@ final class FlowTests: XCTestCase {
 
     // MARK: Voice
 
-    /// Speaking, with the simulated voice of `-uitest`: listening ends by itself after the pause, the tasks come up in
-    /// the sheet, one is left out, the others are added (with Undo) and land on their day.
-    func testSpeakReviewAndAdd() {
+    /// Speaking, with the simulated voice of `-uitest`: the words show as they are said, Done ends the listening, and
+    /// what is found is added at once, with nothing to look over or approve; the screen closes by itself, the toast
+    /// offers Undo, and the tasks are on their days.
+    func testSpeakAddsWhatIsSaidAtOnce() {
         app.launch()
         waitForTitle("Today")
         button("speak").tap()
-        // Three seconds of words, ten of quiet, then the thinking: the sheet rises with three tasks.
-        let add = button("speak.add")
-        waitFor(add, 30)
-        XCTAssertEqual(add.label, "Add 3 tasks")
-        button("Leave out “Buy oat milk”").tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'speak.add' AND label == 'Add 2 tasks'")).firstMatch.waitForExistence(timeout: 3))
-        add.tap()
-        // Both are for Friday, October 23 ("tomorrow", and "on Friday"): the toast says so.
-        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added 2 tasks for'")).firstMatch)
+        let done = button("speak.done")
+        waitFor(done, 10)
+        // Three seconds of words, coming in under the sky.
+        sleep(4)
+        done.tap()
+        // The thinking; then they are tasks and the screen is gone.
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added 3 tasks'")).firstMatch, 30)
         waitFor(button("toast.action"))
+        XCTAssertFalse(button("speak.add").exists, "no second step")
+        XCTAssertFalse(button("speak.cancel").exists, "the screen closed by itself")
         button("Next day").tap()
         waitForTitle("Tomorrow")
         waitFor(button("Mark “Call the dentist about the crown” as done"))
-        XCTAssertFalse(button("Mark “Buy oat milk” as done").exists)
+        waitFor(button("Mark “Buy oat milk” as done"))
     }
 
     // MARK: The AI question

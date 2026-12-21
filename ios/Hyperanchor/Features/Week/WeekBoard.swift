@@ -356,7 +356,7 @@ private struct LaneCard: View {
             menu
         } label: {
             Image(systemName: Icon.more)
-                .font(.system(size: 13, weight: .medium))
+                .font(.icon(13))
                 .foregroundStyle(.ink2)
                 .frame(width: 24, height: 24)
                 .background(shade, in: Circle())

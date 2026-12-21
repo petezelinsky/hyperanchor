@@ -159,7 +159,7 @@ export function Switch({ on, onChange, label, labelledBy }: { on: boolean; onCha
   );
 }
 
-// ── Checkbox: a soft square with a firm edge; completing it pops, fills and draws the tick ──
+// ── Checkbox: a circle with a firm edge; completing it pops, fills and draws the tick ──
 
 export function Checkbox({
   checked,

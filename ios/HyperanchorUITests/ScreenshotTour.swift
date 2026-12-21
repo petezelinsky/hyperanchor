@@ -111,18 +111,20 @@ final class ScreenshotTour: XCTestCase {
         sleep(1)
         snap("24 Usage")
 
-        // Speaking (the simulated voice): listening, then the tasks to add in the sheet; then typing instead.
+        // Speaking (the simulated voice): listening, the words coming in; then the tasks, added, under the sky; then
+        // typing instead.
         launch()
         app.buttons["speak"].firstMatch.tap()
-        sleep(2)
+        sleep(3)
         snap("25 Speak, listening")
-        _ = app.buttons["speak.add"].waitForExistence(timeout: 20)
-        sleep(2) // the tasks come in one by one
-        snap("26 Speak, tasks to add")
+        app.buttons["speak.done"].firstMatch.tap()
+        _ = app.descendants(matching: .any)["speak.added"].waitForExistence(timeout: 20)
+        snap("26 Speak, tasks added")
+        launch()
+        app.buttons["speak"].firstMatch.tap()
         app.buttons["speak.type"].firstMatch.tap()
-        app.buttons["speak.more"].firstMatch.tap()
         sleep(1)
-        snap("27 Type more")
+        snap("27 Speak, typing")
     }
 
     private func launch(_ arguments: String...) {

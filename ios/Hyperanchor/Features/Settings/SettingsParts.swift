@@ -169,7 +169,7 @@ struct SettingsGoRow<Lead: View>: View {
             }
             if chevron {
                 Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.icon(13))
                     .foregroundStyle(.ink3)
                     .accessibilityHidden(true)
             }
@@ -236,7 +236,7 @@ struct SettingsPick<Value: Hashable>: View {
                     .foregroundStyle(.ink2)
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.icon(11))
                     .foregroundStyle(.ink3)
             }
             .frame(maxWidth: 220, minHeight: 44, alignment: .trailing)

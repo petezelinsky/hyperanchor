@@ -2,9 +2,9 @@ import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-// What the cards of Analytics share: the width they fold by, the card, the glyphs, the dark card a bar or a square shows
-// when pointed at, the native way of pointing at them, the soft band of light over what is still on its way, and the
-// column that fits one screen.
+// What the cards of Analytics share: the width they fold by, the card, the glyphs, the native way of pointing at a bar,
+// a column or a star (and how what is pointed at stands out), the soft band of light over what is still on its way, and
+// the column that fits one screen.
 
 // MARK: - The width the page folds by
 
@@ -92,22 +92,6 @@ extension View {
 
 // MARK: - Glyphs
 
-/// The four-pointed spark of the AI summary (16-unit drawing, 1.5 line).
-struct SparkGlyph: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = min(rect.width, rect.height) / 16
-        let p = { (x: CGFloat, y: CGFloat) in CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
-        var path = Path()
-        path.move(to: p(8, 2.25))
-        path.addCurve(to: p(13.75, 8), control1: p(8.3, 6.3), control2: p(9.7, 7.7))
-        path.addCurve(to: p(8, 13.75), control1: p(9.7, 8.3), control2: p(8.3, 9.7))
-        path.addCurve(to: p(2.25, 8), control1: p(7.7, 9.7), control2: p(6.3, 8.3))
-        path.addCurve(to: p(8, 2.25), control1: p(6.3, 7.7), control2: p(7.7, 6.3))
-        path.closeSubpath()
-        return path
-    }
-}
-
 /// The comparison's arrow (12-unit drawing): up; turned over, down.
 struct TrendArrow: Shape {
     func path(in rect: CGRect) -> Path {
@@ -123,60 +107,29 @@ struct TrendArrow: Shape {
     }
 }
 
-// MARK: - The card a bar or a square shows
-
-/// What a bar (or a square of Rhythm) holds, on a small dark card above it: its name in bold, then a line or two.
-struct PointCard: View {
-    let title: String
-    var lines: [String] = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(title)
-                .type(Tokens.Typography.caption, weight: .semibold)
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(line)
-                    .type(Tokens.Typography.caption)
-                    .opacity(0.78)
-            }
-        }
-        .monospacedDigit()
-        .lineLimit(1)
-        .fixedSize()
-        .foregroundStyle(.surface)
-        .padding(.horizontal, 11)
-        .padding(.top, 8)
-        .padding(.bottom, 9)
-        .background(.ink, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .shadow(color: .black.opacity(0.22), radius: 10, y: 8)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Places a `PointCard` above a point of the view it overlays, `gap` points clear of it, its middle over the point and
-/// kept within `bounds` (the card's room, in the same coordinates). It comes in with a short fade and a 4-point rise.
-struct PointCardPlacement: ViewModifier {
-    /// The middle of the card's bottom edge, before it's kept within bounds.
-    let anchor: CGPoint
-    let bounds: ClosedRange<CGFloat>
-    @State private var size: CGSize = .zero
-
-    func body(content: Content) -> some View {
-        let half = size.width / 2
-        let x = min(max(anchor.x, bounds.lowerBound + half), max(bounds.lowerBound + half, bounds.upperBound - half))
-        content
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-            .position(x: x, y: anchor.y - size.height / 2)
-            .opacity(size == .zero ? 0 : 1)
-    }
-}
-
 // MARK: - Pointing
+
+/// What is pointed at on a chart, the same on every card: it keeps its full strength while the rest fades back, and
+/// what it held is said in the card's own heading, where the title or the line under it stands. Nothing floats over
+/// the chart, and nothing is covered by the finger.
+enum Pointed {
+    /// How much of the rest stays while one bar or column is pointed at.
+    static let rest: Double = 0.3
+    /// The rest fading back, and coming forward again.
+    static let fade: Animation = .easeOut(duration: 0.14)
+    /// The heading giving its place to what is pointed at, and taking it back.
+    static let swap: Animation = .easeOut(duration: 0.12)
+}
 
 /// Touch and the iPad's pointer over a chart, the native way (UIKit's own recognizers, so a quick swipe still scrolls
 /// the page): a tap points at what's under the finger, touch and hold then slide moves along (the page holds still
 /// meanwhile), the pointer points at whatever it's over; a touch anywhere else in the window — a tap, the start of a
-/// scroll, a hold on another chart — puts it away (`away`), as the web's `pointerdown` on the page does.
+/// scroll, a hold on another chart — puts it away (`away`, which says where in the window it was), as the web's
+/// `pointerdown` on the page does.
+///
+/// `scrubs` (a chart of bars): a finger sliding sideways along the pad points at once, without the wait of a hold, as
+/// charts on iOS do. Only sideways, so the page under it still scrolls; the place takes the swipe to the right from
+/// the side panel (`drawerSwipeYields()` on the pad).
 struct PointerPad: UIViewRepresentable {
     enum Event: Equatable {
         case tap(CGPoint)
@@ -185,10 +138,11 @@ struct PointerPad: UIViewRepresentable {
         case lift
         case hover(CGPoint)
         case leave
-        /// A touch beginning somewhere else.
-        case away
+        /// A touch beginning somewhere else: where, in the window.
+        case away(CGPoint)
     }
 
+    var scrubs = false
     let handle: (Event) -> Void
 
     func makeUIView(context: Context) -> Pad {
@@ -201,7 +155,13 @@ struct PointerPad: UIViewRepresentable {
         hold.minimumPressDuration = 0.2
         let hover = UIHoverGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.hovered(_:)))
         for recognizer in [tap, hold, hover] { view.addGestureRecognizer(recognizer) }
-        view.away = { [weak coordinator = context.coordinator] in coordinator?.handle(.away) }
+        if scrubs {
+            let slide = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
+            slide.maximumNumberOfTouches = 1
+            slide.delegate = context.coordinator
+            view.addGestureRecognizer(slide)
+        }
+        view.away = { [weak coordinator = context.coordinator] point in coordinator?.handle(.away(point)) }
         return view
     }
 
@@ -214,7 +174,7 @@ struct PointerPad: UIViewRepresentable {
     /// The pad, which also hears every touch in its window begin (without taking it from anything) to tell one outside
     /// it.
     final class Pad: UIView, UIGestureRecognizerDelegate {
-        var away: (() -> Void)?
+        var away: ((CGPoint) -> Void)?
         private lazy var elsewhere: TouchDown = {
             let r = TouchDown()
             r.cancelsTouchesInView = false
@@ -222,7 +182,7 @@ struct PointerPad: UIViewRepresentable {
             r.delegate = self
             r.began = { [weak self] touch in
                 guard let self else { return }
-                if !self.bounds.contains(touch.location(in: self)) { self.away?() }
+                if !self.bounds.contains(touch.location(in: self)) { self.away?(touch.location(in: nil)) }
             }
             return r
         }()
@@ -250,7 +210,7 @@ struct PointerPad: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var handle: (Event) -> Void
 
         init(handle: @escaping (Event) -> Void) {
@@ -261,13 +221,26 @@ struct PointerPad: UIViewRepresentable {
             handle(.tap(r.location(in: r.view)))
         }
 
-        @objc func held(_ r: UILongPressGestureRecognizer) {
+        /// A hold, or a slide along the bars: both point at what is under the finger and follow it.
+        @objc func held(_ r: UIGestureRecognizer) {
             switch r.state {
             case .began: handle(.hold(r.location(in: r.view)))
             case .changed: handle(.move(r.location(in: r.view)))
             case .ended, .cancelled, .failed: handle(.lift)
             default: break
             }
+        }
+
+        /// The slide is ours only when it sets off sideways: up and down, the page scrolls.
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let slide = recognizer as? UIPanGestureRecognizer else { return true }
+            let speed = slide.velocity(in: slide.view)
+            return abs(speed.x) > abs(speed.y)
+        }
+
+        /// The page's own scrolling waits to hear whose the slide is (at once, when it isn't ours).
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView
         }
 
         @objc func hovered(_ r: UIHoverGestureRecognizer) {

@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// The language someone will most likely speak, without asking them (`guessLanguage` in src/components/voice/dictation.ts).
 /// A recognizer can't tell a language from its sound, so it is read from what the person writes: the script of their
@@ -105,6 +106,20 @@ enum SpokenLanguage {
             return "uk-UA"
         }
         return script.defaultLanguage
+    }
+
+    /// The language the words on screen are written in while the server listens (`LiveWords`): the one the latest tasks
+    /// are written in, as the device reads them (Polish tasks on an English phone show Polish words; `guess` goes by
+    /// the script alone, as the web does, and couldn't tell the two apart), in the device's own variant of it when it
+    /// lists one; with too little to go by, or no clear answer, `guess`.
+    static func shown(sample: [String], preferred: [String], guess: String) -> String {
+        let text = sample.joined(separator: ". ")
+        guard text.count >= 24 else { return guess }
+        let reader = NLLanguageRecognizer()
+        reader.processString(text)
+        guard let (language, sure) = reader.languageHypotheses(withMaximum: 1).first, sure >= 0.6 else { return guess }
+        let code = base(language.rawValue)
+        return withRegion(preferred.first { base($0) == code } ?? code)
     }
 
     /// What the speech model reads before it hears the recording, as the web sends it: the latest twelve task titles, one

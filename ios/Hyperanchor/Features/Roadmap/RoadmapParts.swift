@@ -57,7 +57,7 @@ struct RoadmapNextChip: View {
                     .accessibilityIdentifier("roadmap.tick")
                 } else {
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.icon(16))
                         .foregroundStyle(Color.surface.opacity(0.66))
                         .frame(width: 48, height: 48)
                         .accessibilityHidden(true)
@@ -126,7 +126,7 @@ struct RoadmapNextChip: View {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(.surface)
                             .frame(width: 24, height: 24)
-                            .overlay { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.ink) }
+                            .overlay { Image(systemName: "checkmark").font(.icon(11)).foregroundStyle(.ink) }
                             .scaleEffect(0.92)
                     }
                 }

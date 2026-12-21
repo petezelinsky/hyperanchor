@@ -323,9 +323,14 @@ struct GoalSheet: View {
     private var aiSwitch: some View {
         if aiOffered {
             Toggle(isOn: planWithAI) {
-                Text("Plan with \(Text("\(Image(systemName: Icon.agent)) AI").fontWeight(.semibold).foregroundStyle(.ink))")
-                    .type(Tokens.Typography.footnote, weight: .medium)
-                    .foregroundStyle(.ink2)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("Plan with").foregroundStyle(.ink2)
+                    Spark(size: 12).foregroundStyle(.ink)
+                    Text("AI").fontWeight(.semibold).foregroundStyle(.ink)
+                }
+                .type(Tokens.Typography.footnote, weight: .medium)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Plan with AI")
             }
             .appSwitch()
             .accessibilityHint("Each week, AI suggests small steps for this goal in Tasks.")
@@ -373,6 +378,7 @@ struct GoalSheet: View {
         }
         let title = draft.cleanTitle
         guard !title.isEmpty else { return nil }
+        Haptics.add()
         return goals.create(title: title, notes: draft.cleanNotes, due: draft.due.patch, ai: draft.ai)
     }
 }

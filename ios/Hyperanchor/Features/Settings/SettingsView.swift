@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 /// the first day of the week, sounds, the app icon's badge), Claude (Hyperanchor in Claude, one level down; the AI
 /// features, which ask first when turned on (AIConsent), then the size guesses and the obstacles on the Roadmap) and the
 /// account, one level down too: the name, exporting the tasks, signing out and, last, deleting it. Privacy · Terms ·
-/// Support at the foot, and the keyboard shortcuts on iPad. Opened on the keyboard shortcuts (`?`), that list is the
-/// first page.
+/// Support and the app's version at the foot (and the keyboard shortcuts on iPad). Opened on the keyboard shortcuts
+/// (`?`), that list is the first page.
 struct SettingsView: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -49,6 +49,9 @@ private struct GeneralSettings: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.settingsMargin) private var margin
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The two choices' width (Appearance, Week starts on): one for both, so they stand in one column, growing with the
+    /// text.
+    @ScaledMetric(relativeTo: .footnote) private var choiceWidth: CGFloat = 168
     @State private var legal: URL?
     /// The AI question, asked when the AI features are turned on.
     @State private var askingAI = false
@@ -66,7 +69,7 @@ private struct GeneralSettings: View {
                     // Until one is picked, the device's setting is the one shown.
                     SegmentedSwitch(label: "Appearance", options: [(Preferences.Appearance.light, "Light"), (.dark, "Dark")],
                                     selection: Binding(get: { prefs.appearance ?? (scheme == .dark ? .dark : .light) }, set: { prefs.appearance = $0 }),
-                                    width: 168)
+                                    compact: true, width: choiceWidth)
                         .accessibilityIdentifier("settings.appearance")
                 }
                 // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
@@ -82,7 +85,8 @@ private struct GeneralSettings: View {
                     }
                 }
                 SettingsRow(title: "Week starts on") {
-                    SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart, width: 168)
+                    SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart,
+                                    compact: true, width: choiceWidth)
                         .accessibilityIdentifier("settings.weekStart")
                 }
                 SettingsSwitchRow(title: "Sounds", isOn: sounds, id: "settings.sounds")
@@ -126,20 +130,25 @@ private struct GeneralSettings: View {
                 .accessibilityLabel("\(user.name): account")
                 .accessibilityIdentifier("settings.account")
 
-                Text(verbatim: "Hyperanchor \(Self.version)")
-                    .font(.token(Tokens.Typography.caption))
-                    .foregroundStyle(.ink3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, margin)
-                    .padding(.top, 20)
-                    .padding(.bottom, 12)
-                    .accessibilityIdentifier("settings.version")
-
-                if typeSize.isAccessibilitySize { foot }
+                if pinsFoot {
+                    version
+                        .padding(.horizontal, margin)
+                        .padding(.top, 20)
+                        .padding(.bottom, 12)
+                } else {
+                    foot
+                }
             }
             .animation(.easeOut(duration: Tokens.Motion.base), value: consent.granted)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { if !typeSize.isAccessibilitySize { foot } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if pinsFoot {
+                linkRow
+                    .padding(.horizontal, margin)
+                    .padding(.vertical, 12)
+                    .background(.elevated)
+            }
+        }
         .settingsChrome("Settings")
         .aiQuestion(isPresented: $askingAI)
         .task { await connections.load(model.session.backend) }
@@ -147,10 +156,26 @@ private struct GeneralSettings: View {
         .sheet(item: $legal) { SafariView(url: $0).ignoresSafeArea() }
     }
 
-    /// Privacy · Terms · Support, and on iPad the keyboard shortcuts (a touch screen has no keys to learn): one row while
-    /// it fits, the links under each other where it doesn't. At accessibility sizes it ends the page instead of staying
-    /// pinned. Each link answers in a 44-point square at least.
+    /// iPad's window has a height of its own, which the page all but fills: there the links stay at its foot, as a
+    /// window's bar does, and the version ends the page. A phone's sheet is as tall as the screen: there the links and
+    /// the version follow the last group, as on the web, so no empty stretch opens between the page and its foot. At
+    /// accessibility sizes they end the page everywhere.
+    private var pinsFoot: Bool { isPad && !typeSize.isAccessibilitySize }
+
+    /// The links, then the version, right after the last group.
     private var foot: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            linkRow
+            version
+        }
+        .padding(.horizontal, margin)
+        .padding(.top, 16)
+        .padding(.bottom, 24)
+    }
+
+    /// Privacy · Terms · Support, and on iPad the keyboard shortcuts (a touch screen has no keys to learn): one row while
+    /// it fits, the links under each other where it doesn't. Each link answers in a 44-point square at least.
+    private var linkRow: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 links(stacked: false)
@@ -163,9 +188,14 @@ private struct GeneralSettings: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, margin)
-        .padding(.vertical, 12)
-        .background(.elevated)
+    }
+
+    private var version: some View {
+        Text(verbatim: "Hyperanchor \(Self.version)")
+            .font(.token(Tokens.Typography.caption))
+            .foregroundStyle(.ink3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("settings.version")
     }
 
     private func links(stacked: Bool) -> some View {

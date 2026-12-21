@@ -335,7 +335,7 @@ struct GoalsScreen: View {
                         HStack(spacing: 4) {
                             Text(allReached ? "Show less" : "Show all")
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.icon(10))
                                 .foregroundStyle(.ink3)
                                 .rotationEffect(.degrees(allReached ? 180 : 0))
                         }

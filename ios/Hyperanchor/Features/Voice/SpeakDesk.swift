@@ -1,19 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// Where Speak's pieces go (VoiceScreen.tsx): which screens hold the sky, how much the phone's sheet may take, and where
-/// the sky sits.
+/// Where Speak's pieces go (VoiceScreen.tsx): which screens hold the sky at their top, and where it sits.
 enum SpeakLayout {
     /// The sky at the top with the tasks rising under it needs 500 points of height (the web's 500 px), on an iPhone too:
-    /// an iPhone on its side, or a short window, keeps the phone's layout (the sky in the middle, the tasks in a sheet).
+    /// an iPhone on its side, or a short window, keeps the sky in the middle and only counts the tasks added.
     static func holdsSky(height: CGFloat) -> Bool {
         height >= 500
-    }
-
-    /// The most the phone's sheet takes of a screen `screen` points tall (the web's `max(50dvh, min(100dvh - 140px,
-    /// 280px))`): half, unless half is too little for two tasks (an iPhone on its side).
-    static func sheetLimit(screen: CGFloat) -> CGFloat {
-        max(screen / 2, min(screen - 140, 280))
     }
 
     /// How far down the sky starts on a screen `screen` points tall (13.8 % of it), and how large it is: 400 points at
@@ -29,16 +22,17 @@ enum SpeakLayout {
     static let lift: CGFloat = 0.29
 }
 
-/// Speak (VoiceScreen.tsx's sky): the starry sky listens, the voice spreading over its stars as clouds
-/// of light, and what was said comes in under it. Once the person stops, clouds drift through the stars while the words
-/// are written down and the tasks found; when they are, the stars flare, the sky steps up and gets smaller, and the tasks
-/// come in right under it, each a card to reword, move to another day or leave out. At the foot, one step at a time, in
-/// the middle: Cancel and the next step. With today's AI tokens used up the sky dims and New task writes one by hand.
+/// Speak (VoiceScreen.tsx's sky): the starry sky listens, the voice spreading over its stars as clouds of light, and
+/// what is said comes into focus under it, word by word. Once the person stops, clouds drift through the stars while
+/// the words are written down and the tasks found; when they are, they are tasks at once: the stars flare, the sky
+/// steps up and gets smaller, and the tasks come in right under it as the cards they now are, each with its day. A
+/// moment later the screen closes by itself (a tap closes it sooner), and they are in the list. At the foot, one step
+/// at a time, in the middle: Cancel and the next step. With today's AI tokens used up the sky dims and New task writes
+/// one by hand.
 struct SpeakDesk: View {
     @Bindable var model: SpeakModel
     let today: DayKey
     let typingBox: AnyView
-    let add: () -> Void
     let newTask: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -47,26 +41,24 @@ struct SpeakDesk: View {
     /// An iPad's proportions for the buttons; an iPhone's are a little tighter, so three share its width.
     private var regular: Bool { sizeClass == .regular }
     @Environment(\.openURL) private var openURL
-    @FocusState private var field: DraftField?
     /// Writing down or finding the tasks has taken long: a way out shows.
     @State private var waited = false
     /// A narrow iPhone (an SE, under 400 points): Cancel is a cross, so the step's two buttons keep their words whole.
     @State private var narrow = false
 
     /// The step the screen is at: what its buttons are for.
-    private enum Step: Hashable { case ask, listen, work, act, type, rest, idle }
+    private enum Step: Hashable { case listen, work, added, type, rest, idle }
 
     private var working: Bool { model.busy || model.hearing }
     private var step: Step {
-        if model.confirming { return .ask }
         if model.phase == .listening { return .listen }
         if working { return .work }
-        if model.review, !model.drafts.isEmpty { return .act }
+        if model.tasksUp { return .added }
         if model.typing { return .type }
         return model.resting ? .rest : .idle
     }
 
-    /// The tasks are up, under a smaller sky.
+    /// The tasks are added and up, under a smaller sky.
     private var lifted: Bool { model.tasksUp }
     private var skyMode: SkyMode { model.skyMode }
 
@@ -80,7 +72,7 @@ struct SpeakDesk: View {
             let foot = max(12, 66 - insets.bottom)
             ZStack(alignment: .top) {
                 if model.typing {
-                    if !(model.review && !model.drafts.isEmpty) {
+                    if !lifted {
                         // Typed tasks take the box's place once they're found.
                         VStack(alignment: .leading, spacing: 0) {
                             typingBox
@@ -106,8 +98,8 @@ struct SpeakDesk: View {
                         .animation(.easeOut(duration: 0.25), value: lifted)
                         .accessibilityHidden(lifted)
                 }
-                if model.review, !model.drafts.isEmpty {
-                    rows
+                if lifted {
+                    cards
                         .padding(.top, model.typing ? top : top + side * 0.62)
                         .padding(.bottom, foot + 68)
                 }
@@ -117,6 +109,9 @@ struct SpeakDesk: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topTrailing) { typeInstead }
+            // The tasks are added: nothing is left to do here, and a tap anywhere closes the screen at once.
+            .contentShape(Rectangle())
+            .onTapGesture { if lifted { model.close() } }
             .onChange(of: geo.size.width, initial: true) { _, width in narrow = width < 400 }
         }
         .task(id: working) {
@@ -125,7 +120,7 @@ struct SpeakDesk: View {
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { waited = true }
         }
-        .accessibilityAction(.escape) { model.back() }
+        .accessibilityAction(.escape) { model.close() }
     }
 
     // MARK: The sky
@@ -171,8 +166,8 @@ struct SpeakDesk: View {
                     .foregroundStyle(Color.ink2)
                     .id(problem.message)
                     .transition(.opacity)
-            } else if (!model.said.isEmpty || !model.saying.isEmpty) && (!model.review || lifted) {
-                SpokenWords(said: model.said, saying: model.saying)
+            } else if !model.said.isEmpty || !model.saying.isEmpty {
+                SpokenWords(said: model.said, saying: model.saying, quiet: working)
             } else if model.phase == .listening {
                 if !model.countingDown {
                     Text("Listening…")
@@ -197,61 +192,23 @@ struct SpeakDesk: View {
 
     // MARK: The tasks
 
-    /// The tasks, right under the sky (or where the typing was): each can be reworded, moved, or left out.
-    private var rows: some View {
-        let items = model.drafts.items
-        return ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 6) {
-                    ForEach(items) { draft in
-                        DraftRow(model: model, draft: draft, today: today, last: true, field: $field,
-                                 editing: field?.draft == draft.id, noting: field == .note(draft.id))
-                            .background {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(Color.surface)
-                                    .onTapGesture { if field != nil { field = nil } }
-                            }
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(Color.line, lineWidth: 1)
-                                    .allowsHitTesting(false)
-                            }
-                            .id(draft.id)
-                            .modifier(ComingIn(order: model.fresh[draft.id]) { model.fresh[draft.id] = nil })
-                            .transition(.asymmetric(insertion: .identity, removal: .opacity))
-                    }
-                    if let problem = model.problem, !model.busy {
-                        line(problem.message, color: .ink2, font: Tokens.Typography.body)
-                    } else if model.out, !model.busy, model.count > 0 {
-                        // Why there's no speaking more: said once, quietly, under the tasks.
-                        line(VoiceCopy.limit, color: .ink3, font: Tokens.Typography.footnote)
-                    }
+    /// The tasks just added, right under the sky (or where the typing was), as they lie in their lists.
+    private var cards: some View {
+        ScrollView {
+            VStack(spacing: TaskCard.gap) {
+                ForEach(model.added) { task in
+                    AddedCard(task: task, day: DraftDays.label(task.date, today: today))
+                        .modifier(ComingIn(order: model.fresh[task.id]) { model.fresh[task.id] = nil })
                 }
-                .frame(maxWidth: 584)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity)
-                .animation(reduceMotion ? Motion.reduced : Motion.out(), value: items.map(\.id))
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
-            // The new tasks in sight (the ones from before scroll up out of the way).
-            .onChange(of: model.fresh.isEmpty) { _, settled in
-                guard !settled, let last = items.last?.id else { return }
-                withAnimation(reduceMotion ? nil : Motion.out()) { proxy.scrollTo(last, anchor: .bottom) }
-            }
+            .frame(maxWidth: 584)
+            .padding(.horizontal, TaskCard.margin)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity)
         }
+        .scrollBounceBehavior(.basedOnSize)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Tasks to add")
-    }
-
-    private func line(_ text: String, color: Color, font: TypeStep) -> some View {
-        Text(text)
-            .font(.token(font))
-            .foregroundStyle(color)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 8)
-            .padding(.top, 10)
+        .accessibilityLabel("Tasks added")
     }
 
     // MARK: The foot
@@ -260,7 +217,7 @@ struct SpeakDesk: View {
     /// there's nothing to switch to.
     @ViewBuilder
     private var typeInstead: some View {
-        if model.hears, !(model.out && !model.typing) {
+        if model.hears, !(model.out && !model.typing), !model.tasksUp {
             VoiceButton(model.typing ? "Speak instead" : "Type instead", variant: .plain, size: .md) { model.type(!model.typing) }
                 .tapTarget()
                 .disabled(working)
@@ -277,7 +234,7 @@ struct SpeakDesk: View {
         let wait: Double = switch step {
         case .listen: 0.45
         case .work: 0.22
-        case .act: !model.fresh.isEmpty && !model.typing ? 1.1 : 0.2
+        case .added: 0.75
         default: 0
         }
         let delay = reduceMotion ? 0 : wait
@@ -295,16 +252,6 @@ struct SpeakDesk: View {
     private func buttons(_ step: Step) -> some View {
         let n = model.count
         switch step {
-        case .ask:
-            Text(n == 1 ? "Leave without adding this task?" : "Leave without adding these \(n) tasks?")
-                .font(.token(Tokens.Typography.callout))
-                .foregroundStyle(Color.ink)
-                .padding(.trailing, 6)
-            VoiceButton("Keep", variant: .secondary, wide: regular) { model.confirming = false }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("speak.keep")
-            VoiceButton("Leave", variant: .dangerQuiet, wide: regular, action: model.close)
-                .accessibilityIdentifier("speak.leave")
         case .listen:
             cancel
             VoiceButton(variant: .primary, wide: regular, action: model.stop) {
@@ -321,57 +268,26 @@ struct SpeakDesk: View {
                 .font(.token(Tokens.Typography.callout))
                 .foregroundStyle(Color.ink3)
             if waited { cancel.transition(.opacity) }
-        case .act:
-            cancel
-            if model.problem?.again != nil {
-                VoiceButton("Try again", variant: .secondary, wide: regular, action: model.retry)
-                    .accessibilityIdentifier("speak.retry")
-            } else {
-                VoiceButton(variant: .secondary, wide: regular, action: model.more) {
-                    HStack(spacing: 8) {
-                        if !model.typing, !narrow { SkyMark() }
-                        Text(model.typing ? "Type more" : n > 0 ? "Speak more" : "Speak again")
-                    }
-                    .fixedSize()
-                }
-                .disabled(model.out)
-                .wakesSkyMark()
-                .accessibilityIdentifier("speak.more")
-            }
-            VoiceButton(variant: .primary, wide: regular, action: add) {
-                HStack(spacing: 8) {
-                    Text(n > 0 ? "Add \(VoiceCopy.tasks(n))" : "Add tasks")
-                    if n > 0, keyHints { KeyHint(key: "↵", tone: .onPrimary) }
-                }
-                .fixedSize()
-            }
-            .disabled(n == 0)
-            .keyboardShortcut(.return, modifiers: [])
-            .accessibilityIdentifier("speak.add")
+        case .added:
+            AddedNote(count: n)
         case .type:
             cancel
-            review(primary: false)
             VoiceButton("Sort into tasks", variant: .primary, wide: regular) { Task { await model.sort(model.text) } }
                 .disabled(model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityIdentifier("speak.sort")
         case .rest:
-            // Speaking is over for today: a task written by hand is the way on (the tasks already sorted come first).
+            // Speaking is over for today: a task written by hand is the way on.
             cancel
-            if n > 0 {
-                review(primary: true)
-            } else {
-                VoiceButton(variant: .primary, wide: regular, action: newTask) {
-                    HStack(spacing: 8) {
-                        Image(systemName: Icon.plus).font(.system(size: 13, weight: .medium))
-                        Text("New task")
-                    }
+            VoiceButton(variant: .primary, wide: regular, action: newTask) {
+                HStack(spacing: 8) {
+                    Image(systemName: Icon.plus).font(.icon(13))
+                    Text("New task")
                 }
-                .accessibilityIdentifier("speak.newTask")
             }
+            .accessibilityIdentifier("speak.newTask")
         case .idle:
             cancel
-            review(primary: false)
             if let problem = model.problem, problem.settings {
                 VoiceButton("Open Settings", variant: .primary, wide: regular) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -396,11 +312,11 @@ struct SpeakDesk: View {
         }
     }
 
-    /// One step back: listening, writing down or finding the tasks stops; at the tasks, it asks before leaving.
+    /// Leaves: listening, writing down or finding the tasks stops, and nothing is added.
     private var cancel: some View {
-        VoiceButton(variant: .secondary, wide: regular, action: model.back) {
+        VoiceButton(variant: .secondary, wide: regular, action: model.close) {
             if narrow {
-                Image(systemName: Icon.close).font(.system(size: 16, weight: .semibold))
+                Image(systemName: Icon.close).font(.icon(16))
             } else {
                 HStack(spacing: 8) {
                     Text("Cancel")
@@ -412,48 +328,10 @@ struct SpeakDesk: View {
         .accessibilityLabel("Cancel")
         .accessibilityIdentifier("speak.cancel")
     }
-
-    @ViewBuilder
-    private func review(primary: Bool) -> some View {
-        let n = model.count
-        if n > 0 {
-            VoiceButton("Review \(VoiceCopy.tasks(n))", variant: primary ? .primary : .secondary, wide: regular) { model.review = true }
-                .accessibilityIdentifier("speak.review")
-        }
-    }
-}
-
-/// What is said, under the sky (SpokenWords.tsx): the words the device is sure of in ink, the ones it isn't yet in gray,
-/// centered; the newest four lines show, what was said before them fading out at the top.
-private struct SpokenWords: View {
-    let said: String
-    let saying: String
-
-    @ScaledMetric(relativeTo: .title2) private var lineHeight: CGFloat = 32
-    /// More was said than shows: the top line fades.
-    @State private var deep = false
-
-    var body: some View {
-        let gap = said.isEmpty || saying.isEmpty ? "" : " "
-        let room = 4 * lineHeight
-        (Text(said).foregroundStyle(Color.ink) + Text(gap + saying).foregroundStyle(Color.ink3))
-            .font(.title2)
-            .tracking(-0.2)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: Bool.self) { $0.size.height > room + 1 } action: { deep = $0 }
-            .frame(maxWidth: .infinity, maxHeight: room, alignment: .bottom)
-            .clipped()
-            .mask {
-                LinearGradient(stops: [.init(color: deep ? .clear : .black, location: 0), .init(color: .black, location: 0.3)],
-                               startPoint: .top, endPoint: .bottom)
-            }
-            .animation(.easeOut(duration: Tokens.Motion.base), value: said)
-    }
 }
 
 /// Comes in softly a moment after it appears (with Reduce Motion, at once).
-private struct FadeIn: ViewModifier {
+struct FadeIn: ViewModifier {
     let delay: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false

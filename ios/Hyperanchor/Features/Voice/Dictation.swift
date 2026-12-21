@@ -19,7 +19,7 @@ final class Dictation {
     }
 
     /// What the UI tests "say" when listening on the device is simulated: the demo's own sample.
-    private static let sample = "Tomorrow call the dentist about the crown and buy oat milk. On Friday book the flights for March, window seat."
+    static let sample = "Tomorrow call the dentist about the crown and buy oat milk. On Friday book the flights for March, window seat."
 
     private let language: String
     private let handlers: Handlers

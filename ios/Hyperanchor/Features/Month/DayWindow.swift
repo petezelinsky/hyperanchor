@@ -64,7 +64,7 @@ struct DayWindow: View {
                     HStack(spacing: 6) {
                         Text("Open day")
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.icon(11))
                             .foregroundStyle(.ink3)
                     }
                 }

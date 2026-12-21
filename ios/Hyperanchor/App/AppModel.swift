@@ -24,7 +24,9 @@ enum AppConfig {
 /// with fresh preferences), plus `-signedOut`, `-offline`, `-today YYYY-MM-DD`, `-appearance light|dark`,
 /// `-tab day|week|month|goals|roadmap|analytics|agent`, `-speak` (with `-demo`: Speak open at launch), `-quickFocus`
 /// (with `-demo`: the focus timer's minutes last a second), `-aiLeft N` (with `-demo`: today's AI tokens left, for the Agent's "out of tokens") and `-aiConsent ask|yes|no` (with `-demo`: the answer to the AI question for this launch; yes unless named,
-/// since the demo's server is in memory and sends nothing anywhere) for tests and screenshots.
+/// since the demo's server is in memory and sends nothing anywhere), `-newcomer` (with `-demo`: an account with nothing
+/// in it yet, never welcomed: the first visit) and `-settings [account|usage|claude|shortcuts]` (with `-demo`: Settings
+/// open at launch, on that page) for tests and screenshots.
 struct LaunchOptions {
     let demo: Bool
     let uiTest: Bool
@@ -40,6 +42,10 @@ struct LaunchOptions {
     let aiLeft: Int?
     /// The demo's answer to the AI question (`.some(nil)`: asked); nil off the demo, where the person's own answer counts.
     let aiConsent: AIConsent.Answer??
+    /// With `-demo`: an account with nothing in it yet, on its first visit.
+    let newcomer: Bool
+    /// With `-demo`: Settings open at launch, on this page.
+    let settings: Router.SettingsPage?
 
     init(_ arguments: [String]) {
         func value(_ name: String) -> String? {
@@ -56,6 +62,18 @@ struct LaunchOptions {
         quickFocus = demo && arguments.contains("-quickFocus")
         speak = demo && arguments.contains("-speak")
         aiLeft = demo ? value("-aiLeft").flatMap { Int($0) } : nil
+        newcomer = demo && arguments.contains("-newcomer")
+        if demo, arguments.contains("-settings") {
+            settings = switch value("-settings") {
+            case "account": .account
+            case "usage": .usage
+            case "claude": .claude
+            case "shortcuts": .shortcuts
+            default: .settings
+            }
+        } else {
+            settings = nil
+        }
         switch demo ? value("-aiConsent") ?? "yes" : nil {
         case "ask": aiConsent = .some(nil)
         case "no": aiConsent = .some(.no)
@@ -96,7 +114,7 @@ final class AppModel {
         clock = TodayClock(fixed: launch.today)
         if launch.quickFocus { FocusClock.minute = 1 }
         let backend: Backend = launch.demo
-            ? DemoBackend(today: clock.today, rich: !launch.uiTest, latency: launch.uiTest ? .milliseconds(30) : .milliseconds(150), offline: launch.offline)
+            ? DemoBackend(today: clock.today, seed: !launch.newcomer, rich: !launch.uiTest, latency: launch.uiTest ? .milliseconds(30) : .milliseconds(150), offline: launch.offline)
             : HTTPBackend(baseURL: AppConfig.apiBaseURL)
         session = Session(backend: backend, keychain: launch.demo ? nil : Keychain(), signedIn: launch.demo && !launch.signedOut ? DemoBackend.user : nil)
         if let left = launch.aiLeft, let demo = backend as? DemoBackend {
@@ -111,7 +129,9 @@ final class AppModel {
         }
         prefs = Preferences(defaults: defaults)
         if let a = launch.appearance { prefs.appearance = a }
+        if launch.newcomer { prefs.welcomed = false }
         router = Router(today: clock.today, tab: launch.tab ?? .day)
+        if let page = launch.settings { router.openSettings(page) }
 
         accountChanged()
         network = NetworkMonitor { [weak self] available in

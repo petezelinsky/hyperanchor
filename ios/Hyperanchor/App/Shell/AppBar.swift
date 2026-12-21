@@ -295,6 +295,8 @@ struct BarTitle: View {
                 }
             }
         }
+        // Another day or period is named at once: two names never show through each other on the way.
+        .transaction { $0.animation = nil }
         .padding(.horizontal, 8)
         .frame(minHeight: 32)
     }
@@ -377,8 +379,8 @@ struct NewGoalButton: View {
             BarGlassButton(title: "New goal", wide: wide) {
                 router.newGoalRequest = UUID()
             } glyph: {
-                // Round, the bars' 16 points; beside the word, the word's own size, as a Label draws it.
-                Image(systemName: Icon.plus).font(.system(size: wide ? 13 : 16, weight: .semibold))
+                // Round, the bars' size; beside the word, the word's own size, as a Label draws it.
+                Image(systemName: Icon.plus).font(.icon(wide ? 13 : Icon.barSize))
             }
             .accessibilityShowsLargeContentViewer { Label("New goal", systemImage: Icon.plus) }
             .accessibilityIdentifier("goals.newGoal")

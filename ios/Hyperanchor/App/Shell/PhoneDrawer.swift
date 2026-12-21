@@ -259,6 +259,7 @@ struct PhoneDrawer: View {
     /// is drawn in place, the panel closes and the page slides back whole. (Changed while the page moves, the new page's
     /// scrolling rows were drawn where the page would end up and slid inside it.) The same page: the panel just closes.
     private func choose(_ page: Router.Page) {
+        if router.page != page { Haptics.select() }
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) { router.go(to: page, today: clock.today) }

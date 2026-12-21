@@ -2,9 +2,14 @@ import SwiftUI
 
 /// "Done per day" ("Done per month" for a year), as the web's DoneChart: a bar a day, done in ink, what was left open in
 /// gray, what is planned paler, on a scale of three or four lines; the average of the days gone by dashed, with its value
-/// beside it; today named and bold under its bar. Pointing at a bar — a tap, touch and hold then slide, or the iPad's
-/// pointer — shows what it held on a dark card above it; a second tap on it (a click, with the pointer) opens that day,
-/// or that month of the year. Nothing in the period: a sentence over the empty chart, with the way to plan it.
+/// beside it; today named and bold under its bar.
+///
+/// Pointing at a bar — a tap, a finger sliding along the bars, touch and hold then slide, or the iPad's pointer — keeps
+/// it at full strength while the others fade back, draws a hairline through its place and names it under the chart.
+/// What it held is said in the card's heading: its name where the title stands, and a line of what it held where the
+/// legend does, so nothing floats over the bars or hides under the finger. The name opens it, as a second tap on the
+/// bar does (a click, with the pointer): that day, or that month of the year. A touch anywhere else puts it away.
+/// Nothing in the period: a sentence over the empty chart, with the way to plan it.
 /// VoiceOver reads each bar (activating one opens it), and offers the chart as an audio graph.
 struct DoneChart: View {
     let page: Stats.Page
@@ -22,23 +27,28 @@ struct DoneChart: View {
 
     @Environment(\.analyticsWidth) private var room
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .caption) private var labelLine: CGFloat = 16
+    /// The heading's two lines: the title's, and the legend's. Each keeps its height whatever stands in it.
+    @ScaledMetric(relativeTo: .callout) private var titleLine: CGFloat = 22
+    @ScaledMetric(relativeTo: .footnote) private var noteLine: CGFloat = 18
     @State private var pointing = Pointing()
     @State private var grown = false
-    @State private var gutters = Gutters()
-
-    private struct Gutters: Equatable {
-        var scale: CGFloat = 0
-        var average: CGFloat = 0
-    }
+    /// Where the heading is on screen: a touch on it (on the name that opens the bar) isn't a touch elsewhere.
+    @State private var heading: CGRect = .zero
 
     var body: some View {
         let bars = page.units.map { AnalyticsWords.bar($0, period: page.period, today: today) }
+        let picked = pointing.picked.flatMap { page.units.indices.contains($0) ? $0 : nil }
         VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(.leading, phone ? 6 : 4)
-                .padding(.bottom, tight ? 10 : 14)
-            plot(bars)
+            header(bars, picked: picked)
+                // (The heading stands in from the plot: the same edges as the other cards' headings.)
+                .padding(.leading, phone ? 8 : 4)
+                .padding(.trailing, phone ? 4 : 0)
+                .padding(.bottom, tight ? 10 : 12)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { heading = $0 }
+            plot(bars, picked: picked)
         }
         .padding(.leading, phone ? 10 : 20)
         .padding(.trailing, phone ? 14 : 24)
@@ -53,22 +63,90 @@ struct DoneChart: View {
     /// A phone's measures: closer to the card's edges, the short labels.
     private var phone: Bool { room <= Fold.phone }
 
-    // MARK: Title and legend
+    /// The heading's two parts one under the other (a phone, or large text); side by side where there is room.
+    private var stacked: Bool { phone || typeSize >= .xxLarge }
+
+    private func open(_ index: Int) {
+        guard page.units.indices.contains(index) else { return }
+        pointing.clear()
+        onOpen(page.units[index])
+    }
+
+    // MARK: Title and legend, or the bar pointed at
 
     private var title: String { AnalyticsWords.chartTitle(page.period) }
 
-    private var header: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 16) {
-                Text(title).analyticsTitle()
-                Spacer(minLength: 0)
-                legend
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).analyticsTitle()
-                legend
+    @ViewBuilder
+    private func header(_ bars: [AnalyticsWords.Bar], picked: Int?) -> some View {
+        Group {
+            if stacked {
+                VStack(alignment: .leading, spacing: 2) {
+                    name(bars, picked: picked)
+                    held(bars, picked: picked)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                HStack(spacing: 16) {
+                    name(bars, picked: picked)
+                    Spacer(minLength: 0)
+                    held(bars, picked: picked)
+                }
             }
         }
+        .animation(Motion.choose(Pointed.swap, reduceMotion: reduceMotion), value: picked != nil)
+    }
+
+    /// The title; while a bar is pointed at, its name, which opens it.
+    private func name(_ bars: [AnalyticsWords.Bar], picked: Int?) -> some View {
+        ZStack(alignment: .leading) {
+            Text(title)
+                .analyticsTitle()
+                .lineLimit(1)
+                .opacity(picked == nil ? 1 : 0)
+                .accessibilityHidden(picked != nil)
+            if let picked {
+                Button { open(picked) } label: {
+                    HStack(spacing: 5) {
+                        Text(bars[picked].name)
+                            .type(Tokens.Typography.callout, weight: .semibold)
+                            .foregroundStyle(.ink)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                        Image(systemName: "chevron.right")
+                            .font(.icon(11))
+                            .foregroundStyle(.ink3)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressDimStyle())
+                .fixedSize()
+                .accessibilityIdentifier("chart.open")
+                // (VoiceOver opens a bar from the bar itself.)
+                .accessibilityHidden(true)
+                .transition(.opacity)
+            }
+        }
+        .frame(height: titleLine, alignment: .leading)
+    }
+
+    /// The legend; while a bar is pointed at, what it held, in one line.
+    private func held(_ bars: [AnalyticsWords.Bar], picked: Int?) -> some View {
+        ZStack(alignment: stacked ? .leading : .trailing) {
+            legend
+                .opacity(picked == nil ? 1 : 0)
+            if let picked {
+                Text(bars[picked].lines.joined(separator: " · "))
+                    .type(Tokens.Typography.footnote)
+                    .foregroundStyle(.ink2)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+            }
+        }
+        .frame(height: noteLine)
     }
 
     private var legend: some View {
@@ -84,7 +162,7 @@ struct DoneChart: View {
     private var labelRoom: CGFloat { 10 + labelLine + (phone || tight ? 4 : 8) }
     private var averageText: String { "avg \(AnalyticsWords.average(page.avg))" }
 
-    private func plot(_ bars: [AnalyticsWords.Bar]) -> some View {
+    private func plot(_ bars: [AnalyticsWords.Bar], picked: Int?) -> some View {
         HStack(spacing: 0) {
             // The scale's room: as wide as its widest number, 10 points clear of the bars (30 points at least, 38 off
             // a phone, as on the web).
@@ -94,10 +172,9 @@ struct DoneChart: View {
             .type(Tokens.Typography.caption2)
             .monospacedDigit()
             .hidden()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gutters.scale = $0 }
             .padding(.trailing, 10)
             .frame(minWidth: phone ? 30 : 38, alignment: .leading)
-            area(bars)
+            area(bars, picked: picked)
                 .frame(height: plotHeight)
                 .frame(minHeight: plotHeight == nil ? 90 : nil, maxHeight: plotHeight == nil ? .infinity : nil)
             // The average's room, on the right (kept when there is none, as on the web).
@@ -106,7 +183,6 @@ struct DoneChart: View {
                 .monospacedDigit()
                 .fixedSize()
                 .hidden()
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gutters.average = $0 }
                 .padding(.leading, 8)
                 .frame(minWidth: phone ? 40 : 50, alignment: .leading)
         }
@@ -114,7 +190,7 @@ struct DoneChart: View {
         .padding(.bottom, labelRoom)
     }
 
-    private func area(_ bars: [AnalyticsWords.Bar]) -> some View {
+    private func area(_ bars: [AnalyticsWords.Bar], picked: Int?) -> some View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
@@ -122,17 +198,22 @@ struct DoneChart: View {
             let slot = w / CGFloat(count)
             ZStack(alignment: .topLeading) {
                 grid(w: w, h: h)
-                if let i = pointing.picked, page.units.indices.contains(i) {
-                    // Behind the bar pointed at, and its label: a soft column.
-                    let inset = band.inset
-                    RoundedRectangle(cornerRadius: band.radius, style: .continuous)
-                        .fill(.surface3)
-                        .frame(width: slot * (1 - 2 * inset), height: h + 10 + 30)
-                        .position(x: slot * (CGFloat(i) + 0.5), y: (h + 30 - 10) / 2)
-                        .transition(.opacity.animation(.easeOut(duration: 0.18)))
+                if let picked {
+                    // Through the place pointed at, behind its bar: a hairline the plot's height (a day with no bar
+                    // still shows where it stands), drawn on whole pixels.
+                    let x = ((slot * (CGFloat(picked) + 0.5) - 0.5) * displayScale).rounded() / displayScale + 0.5
+                    Rectangle()
+                        .fill(.line2)
+                        .frame(width: 1, height: h)
+                        .position(x: x, y: h / 2)
+                        .transition(.opacity.animation(Pointed.swap))
+                        .accessibilityHidden(true)
                 }
                 ForEach(Array(page.units.enumerated()), id: \.element.id) { i, unit in
                     BarStack(tally: unit.tally, scale: page.scale, width: barWidth(slot), corner: corner, height: h)
+                        // The bar pointed at keeps its strength; the others fade back.
+                        .opacity(picked == nil || picked == i ? 1 : Pointed.rest)
+                        .animation(Pointed.fade, value: picked)
                         .scaleEffect(x: 1, y: grown || reduceMotion ? 1 : 0, anchor: .bottom)
                         .opacity(grown || !reduceMotion ? 1 : 0)
                         .animation(grow(i), value: grown)
@@ -141,12 +222,10 @@ struct DoneChart: View {
                 }
                 if page.avg > 0 { average(w: w, h: h) }
                 ForEach(Array(page.units.enumerated()), id: \.element.id) { i, unit in
-                    let words = bars[i]
-                    // A phone: the short labels, and a year's every other month.
-                    let text = phone ? (words.minor ? "" : words.short) : words.wide
-                    Text(text)
-                        .type(Tokens.Typography.caption, weight: unit.now ? .semibold : .medium)
-                        .foregroundStyle(unit.now ? .ink : .ink3)
+                    let on = picked == i
+                    Text(axisLabel(i, unit, bars[i], picked: picked))
+                        .type(Tokens.Typography.caption, weight: on || unit.now ? .semibold : .medium)
+                        .foregroundStyle(on || (unit.now && picked == nil) ? .ink : .ink3)
                         .monospacedDigit()
                         .lineLimit(1)
                         .fixedSize()
@@ -154,31 +233,17 @@ struct DoneChart: View {
                         .position(x: slot * (CGFloat(i) + 0.5), y: h + 10)
                         .accessibilityHidden(true)
                 }
-                PointerPad { event in
+                PointerPad(scrubs: true) { event in
+                    // A touch on the heading (the name there opens the bar) isn't a touch elsewhere.
+                    if case .away(let point) = event, heading.insetBy(dx: 0, dy: -12).contains(point) { return }
                     let open = pointing.apply(event, activates: true) { p in
-                        let i = Int(p.x / slot)
-                        return page.units.indices.contains(i) ? i : nil
+                        max(0, min(page.units.count - 1, Int(p.x / slot)))
                     }
-                    if let open {
-                        pointing.clear()
-                        onOpen(page.units[open])
-                    }
+                    if let open { self.open(open) }
                 }
                 .frame(width: w, height: h + 10 + 30)
+                .drawerSwipeYields()
                 .position(x: w / 2, y: (h + 30 - 10) / 2)
-                if let i = pointing.picked, page.units.indices.contains(i) {
-                    let t = page.units[i].tally
-                    let stack = AnalyticsWords.percent(Double(t.done + t.open + t.planned), of: page.scale)
-                    PointCard(title: bars[i].name, lines: bars[i].lines)
-                        .modifier(PointCardPlacement(
-                            anchor: CGPoint(x: slot * (CGFloat(i) + 0.5), y: h * (1 - stack / 100) - 14),
-                            bounds: -(gutters.scale + 10)...(w + gutters.average + 8)
-                        ))
-                        // Taps go through to the bars, as on the web.
-                        .allowsHitTesting(false)
-                        .transition(.opacity.animation(.easeOut(duration: 0.16)))
-                        .id(i)
-                }
                 if let empty = AnalyticsWords.empty(page, label: label) {
                     EmptyLine(sentence: empty.sentence, action: empty.action, act: onEmpty)
                         .frame(width: w, height: h)
@@ -200,11 +265,15 @@ struct DoneChart: View {
         .accessibilityChartDescriptor(AudioGraph(page: page, bars: bars, label: label))
     }
 
-    /// The soft column behind a bar pointed at: its inset each side (a share of the slot) and its corners.
-    private var band: (inset: CGFloat, radius: CGFloat) {
-        let month = page.period == .month
-        if room <= Fold.slim { return month ? (0, 4) : (0.02, 8) }
-        return month ? (0.04, 7) : (0.12, 12)
+    /// What stands under a bar. A phone has the short labels, and a year's every other month. The bar pointed at is
+    /// always named (a month's day by its number), and in a month the labels within two days of it make room for it.
+    private func axisLabel(_ i: Int, _ unit: Stats.Unit, _ words: AnalyticsWords.Bar, picked: Int?) -> String {
+        if picked == i {
+            let text = phone ? words.short : words.wide
+            return text.isEmpty ? String(unit.start.day) : text
+        }
+        if let picked, page.period == .month, abs(picked - i) <= 2 { return "" }
+        return phone ? (words.minor ? "" : words.short) : words.wide
     }
 
     private var corner: CGFloat {
@@ -270,6 +339,15 @@ struct DoneChart: View {
         .allowsHitTesting(false)
         .animation(Motion.choose(Motion.out(0.45), reduceMotion: reduceMotion), value: page.avg)
         .accessibilityHidden(true)
+    }
+}
+
+/// A quiet press: the label dims while held.
+private struct PressDimStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.5 : 1)
+            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
     }
 }
 

@@ -89,6 +89,7 @@ struct EditableTaskRow: View {
         .cardShape()
         .offset(x: leaving.map { reduceMotion ? 0 : CGFloat($0.direction) * 24 } ?? 0)
         .opacity(leaving == nil ? 1 : 0)
+        .modifier(Arriving(id: task.id))
         .cardRow(wide: wide)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button(action: toggle) {
@@ -188,7 +189,7 @@ struct EditableTaskRow: View {
             menuItems
         } label: {
             Image(systemName: Icon.more)
-                .font(.system(size: 14, weight: .medium))
+                .font(.icon(14))
                 .foregroundStyle(.ink2)
                 .frame(width: 28, height: 28)
                 .padding(.trailing, 12)
@@ -212,7 +213,7 @@ struct EditableTaskRow: View {
             editor.finishEditing(store: actions.store)
         } label: {
             Image(systemName: "checkmark")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.icon(13))
                 .foregroundStyle(.onPrimary)
                 .frame(width: 28, height: 28)
                 .background(.primaryFill, in: Circle())

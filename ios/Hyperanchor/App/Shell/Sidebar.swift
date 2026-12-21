@@ -102,7 +102,7 @@ private struct AccountRow: View {
                 .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: Icon.more)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.icon(13))
                     .rotationEffect(.degrees(90))
                     .foregroundStyle(open ? .ink : .ink3)
                     .frame(width: 16)

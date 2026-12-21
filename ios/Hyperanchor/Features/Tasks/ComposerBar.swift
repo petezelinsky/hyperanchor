@@ -109,7 +109,7 @@ struct ComposerBar: View {
             // "+" at rest; once writing, the empty box of the task about to be.
             ZStack {
                 Image(systemName: Icon.plus)
-                    .font(.system(size: 15, weight: .regular))
+                    .font(.icon(15))
                     .foregroundStyle(.ink2)
                     .opacity(writing ? 0 : 1)
                     .scaleEffect(writing ? 0.6 : 1)

@@ -3,7 +3,8 @@ import SwiftUI
 /// "Effort", as the web's Effort: the period's done tasks by size, XS to XXL, a column each with its count over it, as
 /// tall as its share of the most; a size with none shows a short gray stub. Under each, its tag and its word. Only done
 /// tasks that have a size count; the line under the title says how many those are, and who sized them. Pointing at a
-/// column (a tap, or the iPad's pointer) says what the size means and how many tasks had it.
+/// column (a tap, or the iPad's pointer) keeps it at full strength while the others fade back, and that line says what
+/// the size means and how many tasks had it.
 struct EffortCard: View {
     let total: Stats.Tally
     let current: Bool
@@ -24,17 +25,36 @@ struct EffortCard: View {
 
     var body: some View {
         let peak = max(1, total.levels.max() ?? 0)
+        let picked = pointing.picked.flatMap(TaskSize.init(rawValue:))
         VStack(alignment: .leading, spacing: 0) {
             Text("Effort").analyticsTitle()
+            // The line under the title; while a column is pointed at, what its size means and how many tasks had it,
+            // in the same place (the line keeps its own height).
             Text(AnalyticsWords.effortNote(total, current: current))
-                .type(Tokens.Typography.footnote)
                 .foregroundStyle(.ink3)
                 .fixedSize(horizontal: false, vertical: true)
+                .opacity(picked == nil ? 1 : 0)
+                .accessibilityHidden(picked != nil)
+                .overlay(alignment: .topLeading) {
+                    if let picked {
+                        Text(AnalyticsWords.level(picked, count: total.levels[picked.rawValue]).tip)
+                            .foregroundStyle(.ink2)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .accessibilityHidden(true)
+                            .transition(.opacity)
+                    }
+                }
+                .type(Tokens.Typography.footnote)
+                .animation(Motion.choose(Pointed.swap, reduceMotion: reduceMotion), value: picked != nil)
                 .padding(.top, 2)
             HStack(alignment: .top, spacing: 0) {
                 ForEach(TaskSize.allCases) { size in
                     column(size, count: total.levels[size.rawValue], peak: peak)
                         .frame(maxWidth: .infinity)
+                        .opacity(picked == nil || picked == size ? 1 : Pointed.rest)
+                        .animation(Pointed.fade, value: picked)
                 }
             }
             .overlay {
@@ -45,18 +65,6 @@ struct EffortCard: View {
                             let i = Int(p.x / slot)
                             return TaskSize.allCases.indices.contains(i) ? i : nil
                         }
-                    }
-                    if let i = pointing.picked, let size = TaskSize(rawValue: i) {
-                        let n = total.levels[i]
-                        let lift = n > 0 ? max(3, CGFloat(n) / CGFloat(peak) * most) + 6 + countLine : 2 + 6 + countLine
-                        PointCard(title: AnalyticsWords.level(size, count: n).tip)
-                            .modifier(PointCardPlacement(
-                                anchor: CGPoint(x: slot * (CGFloat(i) + 0.5), y: most + 6 + countLine - lift - 8),
-                                bounds: 0...geo.size.width
-                            ))
-                            .allowsHitTesting(false)
-                            .transition(.opacity.animation(.easeOut(duration: 0.16)))
-                            .id(i)
                     }
                 }
             }

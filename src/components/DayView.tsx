@@ -330,7 +330,7 @@ function FromGoals({
 function WelcomeCard({ welcome, onAdd }: { welcome: NonNullable<Welcome>; onAdd: () => void }) {
   const steps: { title: string; key: string; touch: string }[] = [
     { title: tr("Add what’s on your mind"), key: "N", touch: tr("Tap +") },
-    { title: tr("Tick tasks off as you go"), key: tr("Space"), touch: tr("Tap the box, or swipe right") },
+    { title: tr("Tick tasks off as you go"), key: tr("Space"), touch: tr("Tap the circle, or swipe right") },
     { title: tr("Stuck? Do one thing at a time"), key: "F", touch: tr("Tap the focus button") },
     { title: tr("Plans change: move a task to another day"), key: tr("Drag it"), touch: tr("Swipe left for tomorrow") },
   ];
@@ -338,7 +338,7 @@ function WelcomeCard({ welcome, onAdd }: { welcome: NonNullable<Welcome>; onAdd:
     // A note on the page, not a card over it: the same left edge as the list it stands in for.
     <div className="max-w-[520px] px-4 pt-5 md:px-3">
       <h2 className="font-display text-title-2 font-semibold tracking-[-0.02em]">{tr("Welcome, {name}.", { name: welcome.name })}</h2>
-      <p className="mt-1 text-body text-ink-2">{tr("Hyperanchor keeps your day calm: one list, one clear next step. Four things are enough to start.")}</p>
+      <p className="mt-1 text-body text-ink-2">{tr("Hyperanchor keeps your day calm: one list, one clear next step.")}</p>
       <dl className="mt-5 border-t border-line">
         {steps.map((s) => (
           <div key={s.title} className="flex min-h-11 items-center gap-4 border-b border-line py-2">

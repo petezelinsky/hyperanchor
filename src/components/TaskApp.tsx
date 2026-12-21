@@ -845,24 +845,28 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     notify(trn(list.length, "Moved {n} task to today", "Moved {n} tasks to today"), { label: tr("Undo"), run: () => undoThis(u) });
   };
 
-  /** What the voice screen sorted becomes tasks, in the order it was said; one Undo takes all of them back. */
+  /**
+   * What the voice screen found becomes tasks the moment it is found, in the order it was said. It is said (one Undo
+   * takes all of it back) once the screen has closed, as the tasks come into their lists (`closeVoice`).
+   */
+  const voiceAdded = useRef<{ ids: string[]; days: string[]; message: string; undo: () => void } | null>(null);
   const addDrafts = useCallback(
     (drafts: TaskDraft[]) => {
       const now = Date.now();
       const ids = drafts.map((d, i) => create({ ...d, done: false, position: now + i }));
       const n = ids.length;
-      const days = new Set(drafts.map((d) => d.date));
-      days.forEach(pulseDayOnRender);
+      const days = [...new Set(drafts.map((d) => d.date))];
       const u = remember(() => {
         const left = ids.filter((id) => latest.current.tasks[id]);
         left.forEach(remove);
         return left.length > 0;
       }, trn(n, "Task removed", "{n} tasks removed"));
       // Where they went, when it's a single day: "Added 3 tasks for tomorrow".
-      const day = days.size === 1 ? dayLabel([...days][0]) : null;
-      notify(day ? trn(n, "Added {n} task for {day}", "Added {n} tasks for {day}", { day }) : trn(n, "Added {n} task", "Added {n} tasks"), { label: tr("Undo"), run: () => undoThis(u) });
+      const day = days.length === 1 ? dayLabel(days[0]) : null;
+      const message = day ? trn(n, "Added {n} task for {day}", "Added {n} tasks for {day}", { day }) : trn(n, "Added {n} task", "Added {n} tasks");
+      voiceAdded.current = { ids, days, message, undo: () => undoThis(u) };
     },
-    [create, remove, remember, undoThis, notify, dayLabel],
+    [create, remove, remember, undoThis, dayLabel],
   );
   /** A new task at the top of its day, as everywhere a task is written above its list. */
   const atTop = useCallback((date: string) => {
@@ -1005,9 +1009,17 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   const speakNow = useCallback(() => (ai ? openVoice() : aiGate.ask(openVoice)), [ai, aiGate, openVoice]);
   const speak = voice ? speakNow : undefined;
   const closeVoice = useCallback(() => {
+    // The tasks it added come into their lists as the page shows from under it, and are said, with their Undo.
+    const added = voiceAdded.current;
+    voiceAdded.current = null;
+    if (added) {
+      added.ids.forEach(unfoldOnRender);
+      added.days.forEach(pulseDayOnRender);
+      notify(added.message, { label: tr("Undo"), run: added.undo });
+    }
     setSpeaking(false);
     askUsage();
-  }, [askUsage]);
+  }, [askUsage, notify]);
   // Today's AI tokens are used up: the voice screen gives way to a task written by hand (as N would open it).
   const writeInstead = useCallback(() => {
     closeVoice();
@@ -1140,11 +1152,11 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     const date = latest.current.todayKey;
     const examples = touch
       ? [
-          tr("Tick this off: tap the box, or swipe right"),
+          tr("Tick this off: tap the circle, or swipe right"),
           tr("Swipe me left to move me to tomorrow"),
           tr("Tap the focus button to do one thing at a time"),
         ]
-      : [tr("Tick this off: click the box, or select it and press Space"), tr("Drag me onto another day in Week"), tr("Press F to focus on one task at a time")];
+      : [tr("Tick this off: click the circle, or select it and press Space"), tr("Drag me onto another day in Week"), tr("Press F to focus on one task at a time")];
     const now = Date.now();
     examples.forEach((title, i) => create({ title, description: "", date, done: false, position: now + i }));
     markWelcomed();

@@ -24,20 +24,20 @@ struct PlannerActions {
 
     func move(_ task: TaskItem, to day: DayKey) {
         guard let notice = store.moveTo(task.id, day, today: today) else { return }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.move()
         announce(notice)
     }
 
     func delete(_ task: TaskItem) {
         guard let notice = store.delete(task.id) else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Haptics.remove()
         announce(notice)
     }
 
     /// A dropped task takes its place: `index` among the day's open tasks (nil: the end of another day).
     func place(_ id: String, on day: DayKey, at index: Int?) {
         let notice = store.place(id, on: day, at: index, today: today)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.move()
         announce(notice)
     }
 
@@ -67,7 +67,7 @@ struct PlannerActions {
     func setSize(_ task: TaskItem, _ size: TaskSize) {
         guard task.size != size else { return }
         store.setSize(task.id, size)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.select()
     }
 
     /// Ties a task to a goal, or lets it go (nil). As on the web there's no toast: ⌘Z takes it back.
@@ -240,7 +240,7 @@ struct TaskDragPreview: View {
 struct PlusTile: View {
     var body: some View {
         Image(systemName: Icon.plus)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.icon(11))
             .foregroundStyle(.ink2)
             .frame(width: 18, height: 18)
             .background(.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -263,7 +263,7 @@ struct DayPlusButton: View {
         let tile = Circle()
         Button(action: action) {
             Image(systemName: Icon.plus)
-                .font(.system(size: 12, weight: chosen ? .semibold : .regular))
+                .font(.icon(12))
                 .foregroundStyle(chosen ? Color.onPrimary : .ink3)
                 .frame(width: 24, height: 24)
                 .background { if chosen { tile.fill(.primaryFill) } }
@@ -288,7 +288,7 @@ struct EditDoneButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "checkmark")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.icon(13))
                 .foregroundStyle(.onPrimary)
                 .frame(width: 28, height: 28)
                 .background(.primaryFill, in: Circle())

@@ -399,7 +399,7 @@ extension Stats {
         let gone = units.filter { $0.past && !$0.before }
         let avg = gone.isEmpty ? 0 : Double(gone.reduce(0) { $0 + $1.tally.done }) / Double(gone.count)
 
-        // The rhythm: the sixteen weeks up to the end of the period (or today), a square a day.
+        // The rhythm: the sixteen weeks up to the end of the period (or today), a star a day.
         let until = min(b.end, today)
         let from = until.startOfWeek.adding(days: -7 * (rhythmWeeks - 1))
         var weeks: [RhythmWeek] = []

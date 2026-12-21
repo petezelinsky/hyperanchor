@@ -166,7 +166,7 @@ private struct SinkingCard: View {
 
 // MARK: - The card's face
 
-/// A row of the list grown large: the square box and the words (the title, the note under it), as tall as its text.
+/// A row of the list grown large: the round box and the words (the title, the note under it), as tall as its text.
 /// Ticking it fills the box and draws the tick, and the words are crossed out. The same face, drawn already ticked, is
 /// the picture that turns to dust.
 struct FocusCardFace: View {
@@ -184,7 +184,7 @@ struct FocusCardFace: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.legibilityWeight) private var legibilityWeight
-    @ScaledMetric(relativeTo: .title3) private var phoneTitle: CGFloat = 20
+    @ScaledMetric(relativeTo: .title3) private var phoneTitle: CGFloat = 22
     @ScaledMetric(relativeTo: .title2) private var padTitle: CGFloat = 24
 
     private var regular: Bool { sizeClass == .regular }
@@ -199,8 +199,8 @@ struct FocusCardFace: View {
             words
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, regular ? 28 : 20)
-        .padding(.vertical, regular ? 24 : 20)
+        .padding(.horizontal, regular ? 28 : 22)
+        .padding(.vertical, regular ? 24 : 22)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -298,8 +298,8 @@ private struct StruckTitle: View {
     }
 }
 
-/// The square box at the size of the focus card (the web's `Checkbox` at 26): an outline when open; filled with the
-/// accent and ticked when done. Ticked here, it pops and the tick draws itself, quickly enough to have finished by the
+/// The box at the size of the focus card (the web's `Checkbox` at 26), round as every box of the app: an outline when
+/// open; filled with the accent and ticked when done. Ticked here, it pops and the tick draws itself, quickly enough to have finished by the
 /// time the card turns to dust (no ripple: the dust follows).
 struct FocusBox: View {
     let checked: Bool
@@ -317,7 +317,7 @@ struct FocusBox: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = Circle()
         ZStack {
             shape
                 .fill(.surface)

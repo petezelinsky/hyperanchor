@@ -33,7 +33,7 @@ struct PartsWork {
     func size(_ task: TaskItem, _ part: TaskPart, _ size: TaskSize) {
         guard part.size != size else { return }
         run(task, next: task.parts) { store.sizePart(task.id, part: part.id, size) }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.select()
     }
 
     func remove(_ task: TaskItem, _ part: TaskPart) {
@@ -46,7 +46,7 @@ struct PartsWork {
 
     func split(_ task: TaskItem) {
         withAnimation(TaskActions.motion(Motion.settle)) { store.split(task.id) }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.add()
     }
 
     func keepWhole(_ task: TaskItem) {
@@ -58,7 +58,7 @@ struct PartsWork {
     private func run(_ task: TaskItem, next: [TaskPart]?, _ change: () -> TaskStore.PartsOutcome) {
         if !task.done, let next, !next.isEmpty, next.allSatisfy(\.done) { hold(task.id) }
         let outcome = withAnimation(TaskActions.motion(Motion.settle)) { change() }
-        if outcome.finished { UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.8) }
+        if outcome.finished { Haptics.done() }
         show(outcome.notice)
     }
 
@@ -99,7 +99,7 @@ struct PartsChip: View {
             HStack(spacing: 5) {
                 Text(verbatim: "\(got) of \(of)")
                 Image(systemName: "chevron.down")
-                    .font(.system(size: card ? 8 : 10, weight: .semibold))
+                    .font(.icon(card ? 8 : 10))
                     .rotationEffect(.degrees(open ? 0 : -90))
             }
             .font(.token(card ? Tokens.Typography.caption : Tokens.Typography.footnote))
@@ -116,8 +116,7 @@ struct PartsChip: View {
         } else if let offer = Parts.offer(task), !card {
             let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
             HStack(spacing: 5) {
-                Image(systemName: Icon.agent)
-                    .font(.system(size: 11, weight: .medium))
+                Spark(size: 12)
                     .foregroundStyle(.ink)
                 Text("Split into \(offer.count)")
             }
@@ -315,7 +314,7 @@ private struct PartRow: View {
                 if selected {
                     Button { work.remove(task, part) } label: {
                         Image(systemName: Icon.close)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.icon(12))
                             .foregroundStyle(.ink3)
                             .frame(width: 36, height: 44)
                             .contentShape(Rectangle())

@@ -113,26 +113,34 @@ struct DayCount: View {
     }
 }
 
-/// The icons, one family: SF Symbols, and the few drawn by hand (the burger, Focus, the AI's spark, the pages' signs)
-/// with a line to match them. Plain shapes only: no gears, no little pictures. One weight per place:
-/// - in the bars' round glass buttons: 16 points, semibold — a line of about 2 points, the line of the system's own glass
-///   buttons (its close cross measures 2.07 on a 3x screen); the drawn ones there use `barLine`;
-/// - beside words (+, ×, …, arrows, the spark, a goal's mark): the words' own weight (regular beside a placeholder,
-///   medium beside a label), at about their size;
-/// - small marks inside a shape (a tick in a circle, a 10-point disclosure chevron): semibold, so they don't fade;
-/// - at the end of a row that opens a page: the chevron, 13 points, medium, `ink3` (Settings' rows, the side panel's
-///   account);
+/// The icons, one family with one line: about 1.5 points, the line of the words beside them, wherever a sign is and
+/// however large. SF Symbols get there by weight (`Font.icon`): regular from 15 points up, medium at 12 to 14, semibold
+/// below that, so a small mark doesn't fade and a large one doesn't weigh on the page. The few drawn by hand (the
+/// burger, Focus, the AI's spark, the pages' signs, the sidebar, the calendar) are drawn with `Icon.line`. Plain shapes
+/// only: no gears, no little pictures.
+/// - in the bars' round glass buttons: `Icon.barSize` points (17: a symbol's line is 1.5 there);
+/// - beside words (+, ×, …, arrows, the spark, a goal's mark): about the words' size;
+/// - at the end of a row that opens a page: the chevron, 13 points, `ink3` (Settings' rows, the side panel's account);
 /// - in menus: the system's own.
 enum Icon {
-    /// The line of the glyphs drawn by hand for the bars' glass buttons (the burger, Focus): the system's own there.
-    static let barLine: CGFloat = 2
-    /// The line of the glyphs drawn by hand in plain tiles and rows (`LineGlyph`): a 15-point medium symbol's.
-    static let tileLine: CGFloat = 1.5
+    /// The line every sign is drawn with.
+    static let stroke: CGFloat = 1.5
+    /// The line of a sign drawn by hand `size` points across: 1.5, a little finer under 15 points so a small sign
+    /// stays open (1.1 at least).
+    static func line(_ size: CGFloat) -> CGFloat {
+        min(stroke, max(1.1, size * 0.1))
+    }
+    /// A symbol's size in a bar's glass button.
+    static let barSize: CGFloat = 17
+    /// The line of the glyphs drawn by hand for the bars' glass buttons (the burger, Focus) and in plain tiles and rows.
+    static let barLine: CGFloat = stroke
+    static let tileLine: CGFloat = stroke
     /// Every summary written: a plain clock, as Safari's History.
     static let history = "clock"
     /// A goal: a ring with its centre, as on the web and in the side panel (a diamond would be an obstacle's mark).
     static let goals = "smallcircle.filled.circle"
-    /// One slender four-pointed spark: Agent, and anything the AI does.
+    /// The AI's spark where only the system's symbols go (a menu, the large content viewer); everywhere else it is
+    /// drawn (`Spark`, `SparkMark`).
     static let agent = "sparkle"
     static let focus = "viewfinder"
     static let sidebar = "sidebar.left"
@@ -143,4 +151,12 @@ enum Icon {
     static let next = "chevron.right"
     static let close = "xmark"
 
+}
+
+extension Font {
+    /// An SF Symbol `size` points tall, with the family's line (about 1.5 points): regular from 15 points up, medium at
+    /// 12 to 14, semibold below.
+    static func icon(_ size: CGFloat) -> Font {
+        .system(size: size, weight: size >= 15 ? .regular : size >= 12 ? .medium : .semibold)
+    }
 }

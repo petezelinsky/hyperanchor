@@ -120,15 +120,11 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(Speaking.resets(after: now), ISO8601DateFormatter().date(from: "2026-12-17T00:00:00Z")!)
     }
 
-    /// VoiceScreen.tsx: the sky on any screen 500 points tall, an iPhone's too; the phone's sheet (on its side) takes half
-    /// the screen, or up to 280 points when half is too little.
+    /// VoiceScreen.tsx: the sky at the top on any screen 500 points tall, an iPhone's too.
     func testWhereSpeaksPiecesGo() {
         XCTAssertTrue(SpeakLayout.holdsSky(height: 1024))
         XCTAssertTrue(SpeakLayout.holdsSky(height: 852), "an iPhone upright has the sky")
-        XCTAssertFalse(SpeakLayout.holdsSky(height: 430), "an iPhone on its side keeps the sheet")
-        XCTAssertEqual(SpeakLayout.sheetLimit(screen: 852), 426)
-        XCTAssertEqual(SpeakLayout.sheetLimit(screen: 393), 253)
-        XCTAssertEqual(SpeakLayout.sheetLimit(screen: 440), 280)
+        XCTAssertFalse(SpeakLayout.holdsSky(height: 430), "an iPhone on its side keeps the sky in the middle")
         let pad = SpeakLayout.sky(screen: 1366)
         XCTAssertEqual(pad.side, 400, "400 points at most")
         XCTAssertEqual(SpeakLayout.sky(screen: 700).side, 700 * 0.445, accuracy: 0.001, "under half the screen")
@@ -261,67 +257,52 @@ final class VoiceTests: XCTestCase {
 
     private let today = DayKey("2026-11-13")! // a Friday
 
-    func testDraftsAreEditedInPlace() throws {
-        var list = DraftList()
-        list.append([
-            TaskDraft(title: "Call the dentist", notes: "About the crown", date: today.adding(days: 1)),
-            TaskDraft(title: "Buy oat milk", date: today.adding(days: 1)),
-            TaskDraft(title: "Book the flights", notes: "Window seat", date: today),
+    func testWhatIsFoundIsSavedTidy() {
+        let found = TaskDraft.tidy([
+            TaskDraft(title: "  Call   the\nbank ", notes: " Before 6 pm \n", date: today),
+            TaskDraft(title: "   ", date: today),
+            TaskDraft(title: String(repeating: "a", count: 600), date: today.adding(days: 1)),
         ])
-        let ids = list.items.map(\.id)
-        XCTAssertEqual(list.count, 3)
-
-        list.setTitle(ids[0], "Call the\ndentist  again")
-        XCTAssertEqual(list.items[0].title, "Call the dentist  again", "a title is one line")
-        list.setTitle(ids[1], String(repeating: "a", count: 600))
-        XCTAssertEqual(list.items[1].title.count, TaskItem.titleMax)
-        list.setNotes(ids[2], "Window seat\nNo red-eye")
-        XCTAssertEqual(list.items[2].notes, "Window seat\nNo red-eye")
-        list.move(ids[2], to: today.adding(days: 3))
-        XCTAssertEqual(list.items[2].date, today.adding(days: 3))
-
-        list.leaveOut(ids[1])
-        XCTAssertEqual(list.items.map(\.id), [ids[0], ids[2]])
-
-        // Speaking more adds to the ones already there.
-        list.append([TaskDraft(title: "Water the plants", date: today)])
-        XCTAssertEqual(list.items.count, 3)
-        XCTAssertEqual(list.items.last?.title, "Water the plants")
+        XCTAssertEqual(found.count, 2, "a draft with no title is skipped")
+        XCTAssertEqual(found[0].title, "Call the bank", "a title is one line, its spaces tidied")
+        XCTAssertEqual(found[0].notes, "Before 6 pm")
+        XCTAssertEqual(found[1].title.count, TaskItem.titleMax)
+        XCTAssertEqual(found.map(\.date), [today, today.adding(days: 1)], "in the order it was said, each on its day")
     }
 
-    func testAddSavesTidyTitlesAndSkipsClearedOnes() {
-        var list = DraftList()
-        list.append([
-            TaskDraft(title: "  Call   the bank ", notes: " Before 6 pm \n", date: today),
-            TaskDraft(title: "Clear me", date: today),
-        ])
-        list.setTitle(list.items[1].id, "   ")
-        XCTAssertEqual(list.count, 1)
-        let ready = list.ready
-        XCTAssertEqual(ready.map(\.title), ["Call the bank"])
-        XCTAssertEqual(ready.map(\.notes), ["Before 6 pm"])
-        XCTAssertEqual(ready.map(\.date), [today])
-    }
-
-    func testTheDayMenuOffersTheWeekAheadAndNextWeek() {
-        let saved = DayKey.weekStart
-        defer { DayKey.weekStart = saved }
-
-        DayKey.weekStart = 1
-        XCTAssertEqual(DraftDays.choices(for: today.adding(days: 1), today: today).map(\.label), [
-            "Today", "Tomorrow", "Sun, Nov 15", "Mon, Nov 16 · next week", "Tue, Nov 17", "Wed, Nov 18", "Thu, Nov 19",
-        ])
-        // A day further out is offered too, in its place.
-        XCTAssertEqual(DraftDays.choices(for: DayKey("2026-12-03")!, today: today).map(\.label).last, "Thu, Dec 3")
-
-        DayKey.weekStart = 0
-        XCTAssertEqual(DraftDays.choices(for: today, today: today).map(\.label)[2], "Sun, Nov 15 · next week")
-
-        // On a Monday, next week's Monday is past the week ahead: it comes last.
-        DayKey.weekStart = 1
-        let monday = DayKey("2026-11-16")!
-        XCTAssertEqual(DraftDays.choices(for: monday, today: monday).map(\.label).last, "Mon, Nov 23 · next week")
+    func testTheDayATaskWentToIsSaidInWords() {
+        XCTAssertEqual(DraftDays.label(today, today: today), "Today")
+        XCTAssertEqual(DraftDays.label(today.adding(days: 1), today: today), "Tomorrow")
         XCTAssertEqual(DraftDays.label(today.adding(days: 2), today: today), "Sun, Nov 15")
+    }
+
+    /// The words shown while the server listens: the language the tasks are written in, as the device reads them.
+    func testTheWordsShowInTheLanguageTheTasksAreWrittenIn() {
+        let polish = ["Zadzwonić do banku w sprawie kredytu", "Kupić mleko owsiane i chleb", "Umówić wizytę u dentysty na piątek"]
+        XCTAssertEqual(SpokenLanguage.shown(sample: polish, preferred: ["en-US"], guess: "en-US"), "pl-PL",
+                       "Polish tasks on an English phone: the script alone can't tell")
+        XCTAssertEqual(SpokenLanguage.shown(sample: polish, preferred: ["en-GB", "pl"], guess: "en-GB"), "pl-PL")
+        let english = ["Call the bank about the mortgage", "Buy oat milk and bread", "Book the dentist for Friday"]
+        XCTAssertEqual(SpokenLanguage.shown(sample: english, preferred: ["en-GB", "ru-RU"], guess: "en-GB"), "en-GB",
+                       "the device's own variant of the language")
+        XCTAssertEqual(SpokenLanguage.shown(sample: ["Ok"], preferred: ["ru-RU"], guess: "ru-RU"), "ru-RU", "too little to go by")
+        XCTAssertEqual(SpokenLanguage.shown(sample: [], preferred: ["en-US"], guess: "en-US"), "en-US")
+    }
+
+    /// A recognizer that starts its text over after a pause loses nothing that was shown.
+    func testARecognizerStartingOverIsToldFromACorrection() {
+        let before = "Tomorrow call the dentist about the crown"
+        XCTAssertTrue(LiveWords.startedOver(before: before, now: "And"))
+        XCTAssertTrue(LiveWords.startedOver(before: before, now: "And buy oat milk"))
+        XCTAssertFalse(LiveWords.startedOver(before: before, now: "Tomorrow call the dentist about the crown and"), "more words")
+        XCTAssertFalse(LiveWords.startedOver(before: before, now: "Tomorrow call the dentist about the crowd"), "a correction")
+        XCTAssertFalse(LiveWords.startedOver(before: before, now: "Tomorrow call"), "how it began")
+        XCTAssertFalse(LiveWords.startedOver(before: "Call", now: "A"), "too little was there")
+    }
+
+    func testSpokenWordsAreSplitOnAnySpace() {
+        XCTAssertEqual(SpokenWords.words("  Call the\nbank,  tomorrow "), ["Call", "the", "bank,", "tomorrow"])
+        XCTAssertEqual(SpokenWords.words(""), [])
     }
 
     // MARK: What is offered and said
@@ -342,6 +323,8 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(VoiceCopy.stopped(.silence), "Nothing was heard. Try again a little closer to the microphone.")
         XCTAssertEqual(VoiceCopy.tasks(1), "1 task")
         XCTAssertEqual(VoiceCopy.tasks(3), "3 tasks")
+        XCTAssertEqual(VoiceCopy.added(1), "1 task added")
+        XCTAssertEqual(VoiceCopy.added(3), "3 tasks added")
     }
 }
 
@@ -382,10 +365,13 @@ final class SpeakModelTests: XCTestCase {
     private let today = DayKey("2026-11-13")!
     private var backend: VoiceBackend!
     private var closed = 0
+    /// What the screen made tasks of, each time it did.
+    private var added: [[TaskDraft]] = []
 
     override func setUp() async throws {
         backend = VoiceBackend()
         closed = 0
+        added = []
     }
 
     /// The screen, opened for typing (so nothing listens).
@@ -393,34 +379,61 @@ final class SpeakModelTests: XCTestCase {
         let model = SpeakModel()
         model.open(SpeakModel.Context(
             backend: backend, today: { [today] in today }, weekStart: { 1 }, language: nil, sample: [],
-            simulated: true, onDevice: false, unauthorized: {}, close: { [weak self] in self?.closed += 1 }))
+            simulated: true, onDevice: false, unauthorized: {},
+            add: { [weak self] in self?.added.append($0) },
+            close: { [weak self] in self?.closed += 1 }))
         model.type(true)
         return model
     }
 
-    func testTypedWordsComeBackAsTasksAndJoinTheOnesThere() async {
-        await backend.set(drafts: [TaskDraft(title: "Call the bank", date: today)])
+    /// No second step: what is found is added the moment it is found, and the screen closes by itself.
+    func testWhatIsFoundIsAddedAtOnceAndTheScreenCloses() async throws {
+        await backend.set(drafts: [
+            TaskDraft(title: " Call  the bank ", date: today),
+            TaskDraft(title: "Buy oat milk", notes: "The barista one", date: today.adding(days: 1)),
+        ])
         let model = typingModel()
-        model.text = "Tomorrow call the bank"
+        model.text = "Call the bank, and tomorrow buy oat milk"
         await model.sort(model.text)
         XCTAssertEqual(model.phase, .idle)
-        XCTAssertTrue(model.review, "the window is up from the moment sorting starts")
-        XCTAssertEqual(model.count, 1)
-        XCTAssertEqual(model.text, "", "the box is emptied for more")
+        XCTAssertEqual(added.count, 1, "added once, with nothing to approve")
+        XCTAssertEqual(added.first?.map(\.title), ["Call the bank", "Buy oat milk"])
+        XCTAssertEqual(added.first?.map(\.date), [today, today.adding(days: 1)])
+        XCTAssertTrue(model.tasksUp, "they show as the cards they now are")
+        XCTAssertEqual(model.count, 2)
+        XCTAssertEqual(model.status, "2 tasks added")
+        XCTAssertEqual(Set(model.fresh.values), [0, 1], "they come in one after another")
+        XCTAssertEqual(model.text, "")
+        XCTAssertEqual(closed, 0, "they are seen first")
 
-        await backend.set(drafts: [TaskDraft(title: "Buy oat milk", date: today.adding(days: 1))])
-        model.more()
-        XCTAssertFalse(model.review)
-        await model.sort("And buy oat milk tomorrow")
-        XCTAssertEqual(model.drafts.items.map(\.title), ["Call the bank", "Buy oat milk"])
-        XCTAssertEqual(model.add()?.map(\.title), ["Call the bank", "Buy oat milk"])
+        try await Task.sleep(for: SpeakModel.shown(2) + .milliseconds(400))
+        XCTAssertEqual(closed, 1, "then the screen closes by itself")
+        XCTAssertEqual(added.count, 1)
+    }
+
+    func testClosingSoonerKeepsWhatWasAdded() async throws {
+        await backend.set(drafts: [TaskDraft(title: "Call the bank", date: today)])
+        let model = typingModel()
+        await model.sort("Call the bank")
+        model.close()
+        XCTAssertEqual(closed, 1)
+        try await Task.sleep(for: SpeakModel.shown(1) + .milliseconds(400))
+        XCTAssertEqual(closed, 1, "it doesn't close twice")
+        XCTAssertEqual(added.count, 1)
+    }
+
+    func testTheMoreTasksTheLongerTheyShow() {
+        XCTAssertEqual(SpeakModel.shown(1), .milliseconds(1950))
+        XCTAssertEqual(SpeakModel.shown(3), .milliseconds(2450))
+        XCTAssertEqual(SpeakModel.shown(20), .milliseconds(3200), "but never long")
     }
 
     func testNothingToSortSaysSo() async {
         let model = typingModel()
         await model.sort("I had a long day")
         XCTAssertEqual(model.problem?.message, VoiceCopy.noTasks)
-        XCTAssertNil(model.add(), "nothing to add")
+        XCTAssertTrue(added.isEmpty, "nothing to add")
+        XCTAssertFalse(model.tasksUp)
     }
 
     func testABusySorterCanBeAskedAgain() async {
@@ -429,6 +442,7 @@ final class SpeakModelTests: XCTestCase {
         await model.sort("Call the bank")
         XCTAssertEqual(model.problem?.message, "The sorter is busy right now.")
         XCTAssertEqual(model.problem?.again, "Call the bank")
+        XCTAssertTrue(added.isEmpty)
 
         await backend.set(failure: .limit)
         await model.sort("Call the bank")
@@ -444,28 +458,11 @@ final class SpeakModelTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty)
     }
 
-    func testLeavingWithTasksInHandAsksFirst() async {
-        await backend.set(drafts: [TaskDraft(title: "Call the bank", date: today)])
+    /// Cancel leaves at once: nothing is in hand to lose, since nothing waits to be approved.
+    func testCancelLeavesAndDropsWhatWasOnItsWay() async {
         let model = typingModel()
-        await model.sort("Call the bank")
-        model.discard()
-        XCTAssertTrue(model.confirming)
-        XCTAssertEqual(closed, 0)
-        model.discard()
+        model.close()
         XCTAssertEqual(closed, 1)
-    }
-
-    func testLeavingTheStageShowsTheTasksFirst() async {
-        await backend.set(drafts: [TaskDraft(title: "Call the bank", date: today)])
-        let model = typingModel()
-        model.leave()
-        XCTAssertEqual(closed, 1, "nothing in hand: the screen closes")
-
-        let other = typingModel()
-        await other.sort("Call the bank")
-        other.review = false
-        other.leave()
-        XCTAssertTrue(other.review, "the tasks are shown instead of lost")
-        XCTAssertEqual(closed, 1)
+        XCTAssertTrue(added.isEmpty)
     }
 }

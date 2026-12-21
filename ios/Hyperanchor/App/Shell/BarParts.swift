@@ -75,9 +75,13 @@ struct StepperArrows: View {
     }
 
     private func arrow(_ symbol: String, _ label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        // Each step to another day, week, month or period is a pick: the selection tick.
+        Button {
+            Haptics.select()
+            action()
+        } label: {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.icon(Icon.barSize))
                 .foregroundStyle(disabled ? .ink4 : .ink)
                 .frame(width: 48, height: 44)
                 .contentShape(Rectangle())
@@ -96,21 +100,23 @@ struct ReturnButton: View {
     let action: () -> Void
 
     var body: some View {
-        GlassIconButton(symbol: Icon.back, label: label, size: 44, weight: .semibold, action: action)
-            .accessibilityShowsLargeContentViewer { Label(label, systemImage: Icon.back) }
-            .accessibilityIdentifier("bar.back")
+        GlassIconButton(symbol: Icon.back, label: label, size: 44) {
+            Haptics.select()
+            action()
+        }
+        .accessibilityShowsLargeContentViewer { Label(label, systemImage: Icon.back) }
+        .accessibilityIdentifier("bar.back")
     }
 }
 
-/// Focus's sign (the web's FocusIcon): a viewfinder's four corners around a single line, one task in frame. It lives in
-/// glass buttons, so it's drawn with their line (`Icon.barLine`), the same as the semibold symbols beside it; smaller
-/// than their 16 points (beside the word "Focus"), its line shrinks with it.
+/// Focus's sign (the web's FocusIcon): a viewfinder's four corners around a single line, one task in frame, drawn with
+/// the family's line (`Icon.line`), the same as the symbols beside it.
 struct FocusGlyph: View {
     var size: CGFloat = 15
 
     var body: some View {
         Self.Corners()
-            .stroke(style: StrokeStyle(lineWidth: min(Icon.barLine, size / 8), lineCap: .round, lineJoin: .round))
+            .stroke(style: StrokeStyle(lineWidth: Icon.line(size), lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

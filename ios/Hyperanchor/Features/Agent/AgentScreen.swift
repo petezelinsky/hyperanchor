@@ -468,7 +468,7 @@ private struct GiveLine: View {
     var body: some View {
         HStack(spacing: 0) {
             Image(systemName: Icon.plus)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.icon(11))
                 .foregroundStyle(.ink2)
                 .frame(width: 18, height: 18)
                 .background(.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))

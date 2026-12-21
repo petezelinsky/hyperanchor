@@ -44,7 +44,7 @@ struct DayScreen: View {
     var body: some View {
         Group {
             if showsWelcome {
-                WelcomeNote(name: firstName, column: column, examples: addExamples) {
+                WelcomeNote(name: firstName, examples: addExamples) {
                     prefs.welcomed = true
                     openComposer(nil)
                 }
@@ -100,6 +100,11 @@ struct DayScreen: View {
             .modifier(ListKeyboard(tab: .day, ids: visible, editor: editor, focus: $focus, actions: actions, proxy: proxy))
             .onChange(of: router.composeRequest) { _, _ in
                 if router.tab == .day { openComposer(proxy) }
+            }
+            // Tasks just spoken are coming in: the last of this day's is brought into view.
+            .onChange(of: store.landing) { _, landing in
+                guard landing, let last = visible.last(where: { store.arriving[$0] != nil }) else { return }
+                withAnimation(TaskActions.motion(Motion.settle)) { proxy.scrollTo(last, anchor: .bottom) }
             }
             // Each day is a list of its own (it starts at the top, and rows never shuffle over from the day before).
             .id(day)
@@ -295,7 +300,7 @@ struct DayScreen: View {
     /// The welcome's examples, on today (for a touch screen: tap, swipe, focus).
     private func addExamples() {
         let titles = [
-            "Tick this off: tap the box, or swipe right",
+            "Tick this off: tap the circle, or swipe right",
             "Swipe me left to move me to tomorrow",
             "Tap the focus button to do one thing at a time",
         ]
@@ -304,6 +309,7 @@ struct DayScreen: View {
             for (i, title) in titles.enumerated() { store.create(title: title, date: today, position: now + Double(i)) }
             prefs.welcomed = true
         }
+        Haptics.add()
     }
 
     /// Someone with tasks has nothing to be welcomed to.

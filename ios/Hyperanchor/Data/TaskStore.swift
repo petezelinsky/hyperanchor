@@ -286,6 +286,12 @@ final class TaskStore {
     /// The day before which every open task has been fetched (`GET /api/tasks/open`), once it has.
     private(set) var earlierLoaded: DayKey?
 
+    /// Tasks just spoken, each with its place among them: their rows wait unseen under the voice screen.
+    private(set) var arriving: [String: Int] = [:]
+    /// They are coming into their lists now.
+    private(set) var landing = false
+    @ObservationIgnored private var landed: Task<Void, Never>?
+
     /// Every task still open before `day` that the app knows about, most recent day first, newest first within a day:
     /// what Today offers to bring along ("From earlier days").
     func openBefore(_ day: DayKey) -> [TaskItem] {
@@ -452,13 +458,15 @@ final class TaskStore {
         return Notice(message: list.count == 1 ? "Moved 1 task to today" : "Moved \(list.count) tasks to today", undo: step)
     }
 
-    /// What the voice screen sorted becomes tasks, in the order it was said; one Undo takes all of them back.
+    /// What the voice screen sorted becomes tasks, in the order it was said; one Undo takes all of them back. Their
+    /// rows wait unseen under the voice screen and come into their lists once it is gone (`land`).
     func addDrafts(_ drafts: [TaskDraft], today: DayKey) -> Notice? {
         guard !drafts.isEmpty else { return nil }
         let now = (Date.now.timeIntervalSince1970 * 1000).rounded()
         let ids = drafts.enumerated().map { i, d in
             create(title: d.title, notes: d.notes, date: d.date, position: now + Double(i)).id
         }
+        expect(ids)
         let n = ids.count
         let days = Set(drafts.map(\.date))
         let step = remember(n == 1 ? "Task removed" : "\(n) tasks removed") { [weak self] in
@@ -469,6 +477,35 @@ final class TaskStore {
         }
         let whereTo = days.count == 1 ? " for \(Self.dayLabel(days.first!, today: today))" : ""
         return Notice(message: "Added \(n == 1 ? "1 task" : "\(n) tasks")\(whereTo)", undo: step)
+    }
+
+    // MARK: Spoken tasks coming into the list
+
+    /// The tasks `ids` were just spoken: their rows stay unseen until `land`. (Should nothing call it, they come in by
+    /// themselves a few seconds later: a task is never left hidden.)
+    private func expect(_ ids: [String]) {
+        landed?.cancel()
+        landing = false
+        arriving = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
+        landed = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            self?.land()
+        }
+    }
+
+    /// The voice screen is gone: the tasks it added come into their lists, one after another.
+    func land() {
+        guard !arriving.isEmpty, !landing else { return }
+        landing = true
+        let count = arriving.count
+        landed?.cancel()
+        landed = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(900 + 70 * count))
+            guard let self, !Task.isCancelled else { return }
+            self.arriving = [:]
+            self.landing = false
+        }
     }
 
     /// The end of editing a task's words: remembers the words it had before, for Undo.

@@ -90,7 +90,7 @@ struct AgentRow: View {
         .overlay(alignment: .topTrailing) {
             if chevron {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.icon(10))
                     .foregroundStyle(.ink3)
                     .rotationEffect(.degrees(unfolded ? 180 : 0))
                     .frame(width: 28, height: 28)

@@ -151,10 +151,10 @@ final class SummaryDock {
 
 // MARK: - The button in the bar
 
-/// The button in the bar that opens the summary (`SummaryToggle`): a small square framed like the arrows, in their
-/// colors, with Claude's spark — an outline until the period on screen has a summary, filled once it does. Under the
-/// iPad's pointer the spark turns a quarter; while Claude writes it breathes and a short arc of ink runs round the frame
-/// (still, with Reduce Motion). On iPad, ] opens it too.
+/// The button in the bar that opens the summary (`SummaryToggle`): a round glass button, as the bar's others, with
+/// Claude's spark, the same in every period, whether it has a summary or not (what it has shows once it is open). Under
+/// the iPad's pointer the spark turns a quarter; while Claude writes it breathes and a short arc of ink runs round the
+/// frame (still, with Reduce Motion). On iPad, ] opens it too.
 struct SummaryToggle: View {
     @Environment(Preferences.self) private var prefs
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -174,9 +174,8 @@ struct SummaryToggle: View {
                 dock.sheet = true
             }
         } label: {
-            SparkMark(filled: mark == .written, breathing: mark == .writing && !reduceMotion, turned: hovering && !reduceMotion,
-                      line: Icon.barLine)
-                .frame(width: 16, height: 16)
+            SparkMark(breathing: mark == .writing && !reduceMotion, turned: hovering && !reduceMotion)
+                .frame(width: Icon.barSize, height: Icon.barSize)
                 .foregroundStyle(.ink)
                 .frame(width: side, height: side)
                 .glassSurface(Circle())
@@ -191,48 +190,8 @@ struct SummaryToggle: View {
         .help("Show AI summary")
         .accessibilityLabel(AnalyticsWords.summaryToggle(mark))
         .accessibilityHint("Opens the AI summary")
-        .accessibilityShowsLargeContentViewer { Label("AI summary", systemImage: "sparkle") }
+        .accessibilityShowsLargeContentViewer { Label("AI summary", systemImage: Icon.agent) }
         .accessibilityIdentifier("summary.toggle")
-    }
-}
-
-/// Claude's spark: an outline, or filled; breathing while Claude writes (a quarter turn in and smaller, and back, every
-/// 1.6 seconds); a quarter turn, a little larger, under the pointer.
-struct SparkMark: View {
-    var filled = false
-    var breathing = false
-    var turned = false
-    /// Its line: by default about a ninth of its size, as a medium-to-semibold symbol's (1.76 at 16); in a
-    /// glass button the bars' line.
-    var line: CGFloat?
-
-    var body: some View {
-        Group {
-            if breathing {
-                TimelineView(.animation) { timeline in
-                    let p = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
-                    let half = p < 0.5 ? p * 2 : (1 - p) * 2
-                    let f = half * half * (3 - 2 * half)
-                    glyph.rotationEffect(.degrees(90 * f)).scaleEffect(1 - 0.22 * f)
-                }
-            } else {
-                glyph
-                    .rotationEffect(.degrees(turned ? 90 : 0))
-                    .scaleEffect(turned ? 1.12 : 1)
-                    .animation(Motion.out(0.6), value: turned)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private var glyph: some View {
-        GeometryReader { g in
-            ZStack {
-                SparkGlyph().fill(.foreground).opacity(filled ? 1 : 0)
-                SparkGlyph().stroke(.foreground, style: StrokeStyle(lineWidth: line ?? g.size.width * 0.11, lineCap: .round,
-                                                                    lineJoin: .round))
-            }
-        }
     }
 }
 
@@ -470,7 +429,7 @@ struct SummaryPanel: View {
     /// Its sign, "AI summary", History (once there are two) and the way to put it away; in line with the bar on iPad.
     private func header(state: SummaryState?, current: SavedSummary?, writing: Bool) -> some View {
         HStack(spacing: 10) {
-            SparkMark(filled: current != nil, breathing: writing && !reduceMotion)
+            SparkMark(breathing: writing && !reduceMotion)
                 .frame(width: 16, height: 16)
                 .foregroundStyle(.ink)
                 .frame(width: 20, height: 20)
@@ -807,7 +766,7 @@ struct SummaryBody: View {
             if !s.next.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.icon(11))
                         .foregroundStyle(.ink)
                         .frame(width: 22, alignment: .leading)
                         .accessibilityHidden(true)
@@ -884,7 +843,7 @@ private struct HeadButton: View {
     var body: some View {
         Button(action: action) {
             Group {
-                if let drawn { LineGlyph(drawn) } else { Image(systemName: symbol).font(.system(size: 15, weight: .medium)) }
+                if let drawn { LineGlyph(drawn) } else { Image(systemName: symbol).font(.icon(15)) }
             }
             .frame(width: 32, height: 32)
             .contentShape(Rectangle())

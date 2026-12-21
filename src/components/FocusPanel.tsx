@@ -7,8 +7,23 @@ import { num, tr } from "@/lib/i18n";
 import { disintegrate, shootCard, type CardShot } from "./dust";
 import { CheckIcon, ChevronDown, PlusIcon, XIcon } from "./icons";
 import { FOCUS_MINUTES, readFocusMinutes, saveFocusMinutes } from "./prefs";
-import { Button, Checkbox, Kbd, Menu } from "./ui";
+import { Button, Checkbox, IconButton, Kbd, Menu } from "./ui";
 import { primeSound, soundTimer } from "./voice/sound";
+
+/** A phone's width: the screen is laid out for the thumb (as in the iPhone app). */
+const PHONE = "(max-width: 639px)";
+
+function usePhone() {
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(PHONE).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(PHONE);
+    const on = () => setPhone(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
 
 /**
  * Focus mode: the whole screen for one task. The task is a small card, a row of the list grown large: its box and its
@@ -16,6 +31,9 @@ import { primeSound, soundTimer } from "./voice/sound";
  * edges. A finished card turns to dust (dust.ts) and the next one rises into its place at once; Later slips the card
  * to the back. Where the day stands and the timer sit in the bar above (a running timer also draws itself round the
  * card); a thought that comes up goes on the line below.
+ * On a phone the screen is laid out for the thumb: a round cross to leave at the top left, the timer right under the
+ * card it times, and Done and Later at the foot, two buttons of one width (Done on the right), over the line for a
+ * thought; they step aside while a thought is being written.
  */
 export function FocusPanel({
   queue,
@@ -42,6 +60,9 @@ export function FocusPanel({
   const task = deck[0];
   const leaving = useLeaving(deck, queue);
   const timer = useFocusTimer();
+  const phone = usePhone();
+  // A thought is being written (on a phone, Done and Later make way for the keyboard).
+  const [capturing, setCapturing] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   // The top card's picture, taken as it leaves the page: if it left because it's done, it turns to dust right where it
   // was, in the same frame (a card put off for later sinks to the back instead).
@@ -82,25 +103,34 @@ export function FocusPanel({
     >
       {/* Three parts: on a wide bar the count sits in the very middle; on a phone's, the ends take what they need. */}
       <header className="@container/bar flex-none">
-        <div className="grid h-[52px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 md:h-14 md:px-4 @min-[640px]/bar:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        <div
+          className={`grid items-center gap-3 ${
+            phone
+              ? "h-[60px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] px-4"
+              : "h-[52px] grid-cols-[auto_minmax(0,1fr)_auto] px-3 md:h-14 md:px-4 @min-[640px]/bar:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
+          }`}
+        >
           <div className="flex">
-            <Button onClick={onExit} data-tip={tr("Leave focus (Esc)")} className="gap-2 pl-2.5">
-              <XIcon size={14} />
-              <span className="sm:hidden">{tr("Leave")}</span>
-              <span className="max-sm:hidden">{tr("Leave focus")}</span>
-              <span className="pointer-coarse:hidden">
-                <Kbd>{tr("Esc")}</Kbd>
-              </span>
-            </Button>
+            {phone ? (
+              <IconButton size="lg" variant="secondary" label={tr("Leave focus")} onClick={onExit}>
+                <XIcon size={16} />
+              </IconButton>
+            ) : (
+              <Button onClick={onExit} data-tip={tr("Leave focus (Esc)")} className="gap-2 pl-2.5">
+                <XIcon size={14} />
+                {tr("Leave focus")}
+                <span className="pointer-coarse:hidden">
+                  <Kbd>{tr("Esc")}</Kbd>
+                </span>
+              </Button>
+            )}
           </div>
           <Where done={done} total={total} finished={!task} />
-          <div className="flex justify-end">
-            <TimerControl timer={timer} />
-          </div>
+          <div className="flex justify-end">{!phone && <TimerControl timer={timer} />}</div>
         </div>
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-10 md:px-10">
+      <main className={`flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 md:px-10 ${phone ? "py-4" : "pb-10"}`}>
         {task ? (
           <>
             <div className="relative w-full max-w-[560px]">
@@ -110,35 +140,65 @@ export function FocusPanel({
               {leaving && <DeckCard key={`${leaving.id}-leaving`} task={leaving} index={0} leaving />}
               <Fuse timer={timer} />
             </div>
-            {/* The two ways on, quiet, under the deck (the box on the card finishes the task too). */}
-            <div className="mt-12 flex items-center gap-1 text-ink-2">
-              <Button variant="plain" onClick={() => onDone(task)} className="gap-2 pr-2 pl-2.5">
-                <CheckIcon size={11} />
-                {tr("Done")}
-                <span className="pointer-coarse:hidden">
-                  <Kbd>{tr("Space")}</Kbd>
-                </span>
-              </Button>
-              {queue.length > 1 && (
-                <Button variant="plain" onClick={() => !task.done && onLater(task)} className="gap-2 pr-2 pl-2.5">
-                  {tr("Later")}
+            {phone ? (
+              // The timer right under the card it times (the cards under it show 20px below it).
+              <div className="mt-11">
+                <TimerControl timer={timer} large />
+              </div>
+            ) : (
+              // The two ways on, quiet, under the deck (the box on the card finishes the task too).
+              <div className="mt-12 flex items-center gap-1 text-ink-2">
+                <Button variant="plain" onClick={() => onDone(task)} className="gap-2 pr-2 pl-2.5">
+                  <CheckIcon size={11} />
+                  {tr("Done")}
                   <span className="pointer-coarse:hidden">
-                    <Kbd>→</Kbd>
+                    <Kbd>{tr("Space")}</Kbd>
                   </span>
                 </Button>
-              )}
-            </div>
+                {queue.length > 1 && (
+                  <Button variant="plain" onClick={() => !task.done && onLater(task)} className="gap-2 pr-2 pl-2.5">
+                    {tr("Later")}
+                    <span className="pointer-coarse:hidden">
+                      <Kbd>→</Kbd>
+                    </span>
+                  </Button>
+                )}
+              </div>
+            )}
           </>
         ) : total > 0 ? (
-          <AllDone isToday={isToday} onExit={onExit} />
+          <>
+            <AllDone isToday={isToday} onExit={onExit} />
+            {/* A round still running (or just over) stays in sight, and says when it is up. */}
+            {phone && (timer.running || timer.over) && (
+              <div className="mt-10">
+                <TimerControl timer={timer} large />
+              </div>
+            )}
+          </>
         ) : (
           <p className="text-callout text-ink-2">{tr("Nothing is planned for this day.")}</p>
         )}
       </main>
 
+      {/* A phone: the two ways on, under the thumb, one width each (Done, the main one, on the right). */}
+      {phone && task && !capturing && (
+        <div className="flex flex-none gap-2.5 px-4 pb-3">
+          {queue.length > 1 && (
+            <Button size="lg" onClick={() => !task.done && onLater(task)} className="flex-1">
+              {tr("Later")}
+            </Button>
+          )}
+          <Button size="lg" variant="primary" onClick={() => onDone(task)} className="flex-1 gap-2">
+            <CheckIcon size={13} />
+            {tr("Done")}
+          </Button>
+        </div>
+      )}
+
       {/* A thought that comes up on the way: one quiet line at the foot (N), kept for later without leaving focus. */}
       <form
-        className="mx-auto mb-[max(1rem,env(safe-area-inset-bottom))] flex h-10 w-[calc(100%-24px)] max-w-[400px] flex-none items-center gap-2.5 rounded-sm pr-2 pl-3 text-ink-3 opacity-45 transition-[background-color,box-shadow,color,opacity] duration-(--duration-base) focus-within:bg-surface focus-within:text-ink-2 focus-within:opacity-100 focus-within:shadow-ring-line-2 hover:text-ink-2 hover:opacity-100 md:mb-8"
+        className="mx-auto mb-[max(1rem,env(safe-area-inset-bottom))] flex h-10 w-[calc(100%-24px)] max-w-[400px] flex-none items-center max-sm:h-11 max-sm:w-[calc(100%-32px)] max-sm:max-w-none gap-2.5 rounded-sm pr-2 pl-3 text-ink-3 opacity-45 transition-[background-color,box-shadow,color,opacity] duration-(--duration-base) focus-within:bg-surface focus-within:text-ink-2 focus-within:opacity-100 focus-within:shadow-ring-line-2 hover:text-ink-2 hover:opacity-100 md:mb-8"
         onSubmit={(e) => {
           e.preventDefault();
           const input = e.currentTarget.elements.namedItem("thought") as HTMLInputElement;
@@ -161,6 +221,8 @@ export function FocusPanel({
           className={`peer h-full min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none md:text-footnote ${kept ? "placeholder:text-ink" : "placeholder:text-current"}`}
           onInput={() => kept && setKept(false)}
           onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
+          onFocus={() => setCapturing(true)}
+          onBlur={() => setCapturing(false)}
         />
         <span className="peer-focus:hidden pointer-coarse:hidden">
           <Kbd>N</Kbd>
@@ -215,7 +277,7 @@ function DeckCard({
       aria-hidden={leaving || !top || undefined}
       data-deck={leaving ? "leaving" : index}
       style={leaving ? undefined : { transform: `translateY(${index * 10}px) scale(${1 - index * 0.05})` }}
-      className={`flex origin-bottom items-start gap-4 rounded-[18px] px-5 py-5 text-left transition-[transform,background-color,box-shadow] duration-(--duration-move) ease-(--ease-spring) md:gap-[18px] md:px-7 md:py-6 ${place} ${
+      className={`flex origin-bottom items-start gap-4 rounded-[18px] px-[22px] py-[22px] text-left transition-[transform,background-color,box-shadow] duration-(--duration-move) ease-(--ease-spring) md:gap-[18px] md:px-7 md:py-6 ${place} ${
         top || leaving
           ? "bg-surface shadow-sheet"
           : index === 1
@@ -227,7 +289,7 @@ function DeckCard({
         <Checkbox size={26} checked={task.done} progress={progressOf(task)} onToggle={() => onDone?.(task)} label={task.done ? tr("“{title}” is done", { title: task.title }) : tr("Mark “{title}” as done", { title: task.title })} />
       </span>
       <h2
-        className={`min-w-0 flex-1 text-[20px] leading-[28px] font-semibold tracking-[-0.018em] break-words transition-[color,opacity] duration-(--duration-base) md:text-[24px] md:leading-[34px] md:tracking-[-0.022em] ${
+        className={`min-w-0 flex-1 text-[22px] leading-[30px] font-semibold tracking-[-0.018em] break-words transition-[color,opacity] duration-(--duration-base) md:text-[24px] md:leading-[34px] md:tracking-[-0.022em] ${
           top || leaving ? "delay-75" : "opacity-0"
         } ${task.done ? "text-ink-3" : "text-ink"}`}
       >
@@ -350,15 +412,17 @@ function useFocusTimer(): Timer {
 /**
  * The timer in the bar: a strip of tape with a tick for every second, and the time in figures. One click starts it,
  * another stops it, and the arrow beside it picks its length. While it runs the tape slides under the needle, a tick a
- * second, and each figure rolls over as it changes.
+ * second, and each figure rolls over as it changes. `large`: on a phone, under the card, a size up (44px, larger
+ * figures).
  */
-function TimerControl({ timer }: { timer: Timer }) {
+function TimerControl({ timer, large = false }: { timer: Timer; large?: boolean }) {
   const { minutes, running, over, left } = timer;
   const [menu, setMenu] = useState<{ anchor: DOMRect; trigger: HTMLElement } | null>(null);
   const secs = Math.ceil(left / 1000);
   const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-  const shell = "flex h-9 flex-none items-center rounded-full bg-surface shadow-[inset_0_0_0_1px_var(--line-2)]";
-  const cell = "tap relative flex h-9 items-center text-ink transition-colors duration-(--duration-fast) hover:bg-surface-3 active:bg-line";
+  const height = large ? "h-11" : "h-9";
+  const shell = `flex ${height} flex-none items-center rounded-full bg-surface shadow-[inset_0_0_0_1px_var(--line-2)]`;
+  const cell = `tap relative flex ${height} items-center text-ink transition-colors duration-(--duration-fast) hover:bg-surface-3 active:bg-line`;
 
   if (over)
     return (
@@ -368,11 +432,17 @@ function TimerControl({ timer }: { timer: Timer }) {
           onClick={timer.start}
           aria-label={`${tr("{n} minutes are up", { n: num(minutes) })}. ${tr("Start another round")}`}
           data-tip={tr("Start another {n} minutes", { n: num(minutes) })}
-          className={`${shell} ${cell} animate-pop-in gap-2 pr-3.5 pl-3 text-footnote font-medium whitespace-nowrap`}
+          className={`${shell} ${cell} animate-pop-in gap-2 whitespace-nowrap ${large ? "pr-[18px] pl-4 text-callout font-medium" : "pr-3.5 pl-3 text-footnote font-medium"}`}
         >
           <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-accent" />
-          <span className="@max-[420px]/bar:hidden">{tr("{n} minutes are up", { n: num(minutes) })}</span>
-          <span className="@min-[420px]/bar:hidden">{tr("Time’s up")}</span>
+          {large ? (
+            tr("{n} minutes are up", { n: num(minutes) })
+          ) : (
+            <>
+              <span className="@max-[420px]/bar:hidden">{tr("{n} minutes are up", { n: num(minutes) })}</span>
+              <span className="@min-[420px]/bar:hidden">{tr("Time’s up")}</span>
+            </>
+          )}
         </button>
         <span role="status" className="sr-only">
           {tr("{n} minutes are up", { n: num(minutes) })}
@@ -387,10 +457,10 @@ function TimerControl({ timer }: { timer: Timer }) {
         onClick={running ? timer.stop : timer.start}
         aria-label={running ? tr("Stop the timer, {n} minutes left", { n: num(Math.ceil(secs / 60)) }) : tr("Start a {n}-minute timer", { n: num(minutes) })}
         data-tip={running ? tr("Stop the timer") : tr("Start a {n}-minute timer", { n: num(minutes) })}
-        className={`${cell} gap-2.5 pl-3 ${running ? "rounded-full pr-3.5" : "rounded-l-full pr-2.5"}`}
+        className={`${cell} gap-2.5 ${large ? "pl-4" : "pl-3"} ${running ? `rounded-full ${large ? "pr-[18px]" : "pr-3.5"}` : `rounded-l-full ${large ? "pr-3" : "pr-2.5"}`}`}
       >
         <Tape running={running} />
-        <span aria-hidden="true" className="tabular flex font-display text-[15px] leading-5 font-semibold tracking-[-0.01em]">
+        <span aria-hidden="true" className={`tabular flex font-display font-semibold tracking-[-0.01em] ${large ? "text-[17px] leading-6" : "text-[15px] leading-5"}`}>
           {[...clock].map((c, i) => (c === ":" ? <span key={i} className="px-px text-ink-3">:</span> : <Figure key={i} value={c} />))}
         </span>
       </button>
@@ -405,7 +475,7 @@ function TimerControl({ timer }: { timer: Timer }) {
             const trigger = e.currentTarget;
             setMenu((m) => (m ? null : { anchor: trigger.getBoundingClientRect(), trigger }));
           }}
-          className={`${cell} w-8 justify-center rounded-r-full border-l border-line-2 pr-0.5 text-ink-2!`}
+          className={`${cell} ${large ? "w-10" : "w-8"} justify-center rounded-r-full border-l border-line-2 pr-0.5 text-ink-2!`}
         >
           <ChevronDown size={12} />
         </button>

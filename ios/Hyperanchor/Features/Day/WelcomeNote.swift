@@ -1,78 +1,145 @@
 import SwiftUI
 
-/// First visit: what Hyperanchor is for, the four moves that matter (with the gesture for each), and a way to try them —
-/// a note on the page, not a card over it, on the same left edge as the list it stands in for (the web's welcome).
+/// First visit, instead of an empty list: the web's welcome, laid out as iOS lays out a first-run offer. The greeting and
+/// one line on what Hyperanchor is for, centered; the four moves that matter, each with the mark it has on screen and how
+/// it is done here; and the two ways in as the app's two full-width capsules, at the foot of the screen under the thumb
+/// (iPad: right under the moves). The whole stands in the middle of the room the bar leaves, and comes in once, in
+/// order, as the page first shows. Nothing covers the page: the bar stays where it is.
 struct WelcomeNote: View {
     let name: String
-    /// The column it stands in (the list's width on iPad).
-    let column: CGFloat
     let examples: () -> Void
     let own: () -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.pageTopInset) private var topInset
+    @State private var shown = false
 
-    private static let steps: [(title: String, touch: String)] = [
-        ("Add what’s on your mind", "Tap +"),
-        ("Tick tasks off as you go", "Tap the box, or swipe right"),
-        ("Stuck? Do one thing at a time", "Tap the focus button"),
-        ("Plans change: move a task to another day", "Swipe left for tomorrow"),
-    ]
+    private var wide: Bool { sizeClass == .regular }
 
-    var body: some View {
-        let wide = sizeClass == .regular
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Welcome, \(name).")
-                    .font(.token(Tokens.Typography.title2, weight: .semibold))
-                    .tracking(-0.02 * Tokens.Typography.title2.size)
-                    .foregroundStyle(.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Hyperanchor keeps your day calm: one list, one clear next step. Four things are enough to start.")
-                    .font(.token(Tokens.Typography.body))
-                    .foregroundStyle(.ink2)
-                    .padding(.top, 4)
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Self.steps, id: \.title) { step in
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(step.title)
-                                .font(.token(Tokens.Typography.body))
-                                .foregroundStyle(.ink)
-                            Text(step.touch)
-                                .font(.token(Tokens.Typography.caption))
-                                .foregroundStyle(.ink3)
-                        }
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .hairline(.bottom)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                .hairline(.top)
-                .padding(.top, 20)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { buttons }
-                    VStack(alignment: .leading, spacing: 8) { buttons }
-                }
-                .padding(.top, 24)
-            }
-            .frame(maxWidth: 520, alignment: .leading)
-            .padding(.horizontal, wide ? 12 : 16)
-            .padding(.top, wide ? 32 : 24)
-            .padding(.bottom, 24)
-            .frame(maxWidth: column, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .pageTopMargin()
+    /// What stands before a move: an SF Symbol, or the app's own Focus mark.
+    private enum Mark { case symbol(String), focus }
+
+    /// The moves, said the way they are done on this screen (the iPhone keeps New task and Focus at its foot; the iPad
+    /// keeps New task at the top of the list and Focus in the bar).
+    private var moves: [(mark: Mark, title: String, how: String)] {
+        [
+            (.symbol("plus"), "Add what’s on your mind",
+             wide ? "Tap New task, at the top of the list." : "Write it in New task, at the bottom."),
+            (.symbol("checkmark.circle"), "Tick tasks off as you go", "Tap the circle, or swipe the task right."),
+            (.focus, "Stuck? Do one thing at a time",
+             wide ? "Tap Focus, at the top right." : "Tap the focus button, at the bottom left."),
+            (.symbol("arrow.right"), "Plans change", "Swipe a task left to move it to tomorrow."),
+        ]
     }
 
-    @ViewBuilder
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 0) {
+                    greeting
+                        .modifier(WelcomeIn(shown: shown, order: 0, reduceMotion: reduceMotion))
+                    VStack(alignment: .leading, spacing: 24) {
+                        ForEach(Array(moves.enumerated()), id: \.offset) { i, move in
+                            row(move)
+                                .modifier(WelcomeIn(shown: shown, order: i + 1, reduceMotion: reduceMotion))
+                        }
+                    }
+                    .padding(.top, 36)
+                    if wide {
+                        buttons
+                            .padding(.top, 40)
+                            .modifier(WelcomeIn(shown: shown, order: moves.count + 1, reduceMotion: reduceMotion))
+                    }
+                }
+                .frame(maxWidth: 400)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 24)
+                // In the middle of the room under the bar; taller than it (large text), it scrolls.
+                .frame(maxWidth: .infinity, minHeight: max(0, geo.size.height - topInset))
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .pageTopMargin()
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !wide {
+                buttons
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 8)
+                    .modifier(WelcomeIn(shown: shown, order: moves.count + 1, reduceMotion: reduceMotion))
+            }
+        }
+        .onAppear { shown = true }
+    }
+
+    private var greeting: some View {
+        VStack(spacing: 8) {
+            Text("Welcome, \(name).")
+                .type(Tokens.Typography.title, weight: .bold)
+                .foregroundStyle(.ink)
+                .accessibilityAddTraits(.isHeader)
+            // (two lines of their own: wrapped by width, the last words were left alone on a line)
+            Text("Hyperanchor keeps your day calm:\none list, one clear next step.")
+                .type(Tokens.Typography.callout)
+                .foregroundStyle(.ink2)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// A move: its mark in a column of its own, the move in a word and how it is done under it.
+    private func row(_ move: (mark: Mark, title: String, how: String)) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            Group {
+                switch move.mark {
+                case .symbol(let name): Image(systemName: name).font(.icon(24))
+                case .focus: FocusGlyph(size: 24)
+                }
+            }
+            .foregroundStyle(.ink)
+            .frame(width: 32)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(move.title)
+                    .type(Tokens.Typography.body, weight: .semibold)
+                    .foregroundStyle(.ink)
+                Text(move.how)
+                    .type(Tokens.Typography.footnote)
+                    .foregroundStyle(.ink2)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private var buttons: some View {
-        Button("Try it with three examples", action: examples)
-            .buttonStyle(PrimaryButtonStyle(fill: false))
-            .accessibilityIdentifier("welcome.examples")
-        Button("Start with my own", action: own)
-            .buttonStyle(SecondaryButtonStyle())
-            .accessibilityIdentifier("welcome.own")
+        VStack(spacing: 10) {
+            Button("Try it with three examples", action: examples)
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("welcome.examples")
+            Button("Start with my own", action: own)
+                .buttonStyle(SecondaryButtonStyle(fill: true))
+                .accessibilityIdentifier("welcome.own")
+        }
+        .frame(maxWidth: 400)
+    }
+}
+
+/// One piece of the welcome coming in: up from a little below as it clears, a beat after the one before (with Reduce
+/// Motion, only clearing).
+private struct WelcomeIn: ViewModifier {
+    let shown: Bool
+    let order: Int
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 10)
+            .animation(reduceMotion ? .easeOut(duration: Tokens.Motion.reduced)
+                       : Motion.out(0.5).delay(0.06 + Double(order) * 0.055), value: shown)
     }
 }

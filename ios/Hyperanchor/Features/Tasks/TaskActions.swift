@@ -28,7 +28,7 @@ struct TaskActions {
     /// "Deleted “Call Mom”", with Undo; the row folds away.
     func delete(_ task: TaskItem) {
         guard let notice = withAnimation(Self.motion(Motion.in(Tokens.Motion.base)), { store.delete(task.id) }) else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Haptics.remove()
         show(notice)
     }
 
@@ -54,7 +54,7 @@ struct TaskActions {
     func setSize(_ task: TaskItem, _ size: TaskSize) {
         guard task.size != size else { return }
         store.setSize(task.id, size)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.select()
     }
 
     /// Ties a task to a goal, or lets it go (nil). As on the web there's no toast: ⌘Z takes it back.
@@ -75,7 +75,7 @@ struct TaskActions {
             rest(true)
             return notice
         }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.add()
         show(notice)
     }
 

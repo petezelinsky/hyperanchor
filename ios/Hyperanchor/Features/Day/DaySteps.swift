@@ -71,11 +71,9 @@ struct DayStepRow: View {
 
     /// Claude's spark where a task's box would be: the step's words start where the tasks' do.
     private var spark: some View {
-        Image(systemName: Icon.agent)
-            .font(.system(size: 12, weight: .regular))
+        Spark(size: 13)
             .foregroundStyle(.ink3)
             .frame(width: 30, alignment: .leading)
-            .accessibilityHidden(true)
     }
 
     private var words: some View {
@@ -91,7 +89,7 @@ struct DayStepRow: View {
                     // The goal's mark and name: they lead to the goal.
                     HStack(spacing: 4) {
                         Image(systemName: Icon.goals)
-                            .font(.system(size: 10, weight: .regular))
+                            .font(.icon(10))
                             .accessibilityHidden(true)
                         Text(goal.title)
                             .lineLimit(1)
@@ -126,7 +124,7 @@ struct DayStepRow: View {
         Button(action: add) {
             HStack(spacing: 4) {
                 Image(systemName: Icon.plus)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.icon(10))
                     .accessibilityHidden(true)
                 Text("Add")
             }
@@ -137,7 +135,7 @@ struct DayStepRow: View {
         .accessibilityIdentifier("step.add")
         Button(action: dismiss) {
             Image(systemName: Icon.close)
-                .font(.system(size: 12, weight: .medium))
+                .font(.icon(12))
                 .foregroundStyle(.ink2)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -157,9 +155,7 @@ struct DayStepsNote: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: Icon.agent)
-                .font(.system(size: 10, weight: .regular))
-                .accessibilityHidden(true)
+            Spark(size: 11)
             Text("One step a day for each goal with “Plan with AI” on. Add what fits.")
         }
         .font(.token(Tokens.Typography.caption))

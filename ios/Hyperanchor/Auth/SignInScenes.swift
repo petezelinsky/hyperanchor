@@ -411,7 +411,7 @@ struct SpeakScene: View {
 
     private var addedNote: some View {
         HStack(spacing: 6) {
-            Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold))
+            Image(systemName: "checkmark").font(.icon(11))
             Text(verbatim: "3 tasks added").type(Tokens.Typography.footnote)
         }
         .foregroundStyle(.ink2)
@@ -788,7 +788,7 @@ struct WeekScene: View {
     private var summary: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                SparkMark(filled: written, breathing: !written)
+                SparkMark(breathing: !written)
                     .frame(width: 16, height: 16)
                     .foregroundStyle(.ink)
                 Text(verbatim: "AI summary")

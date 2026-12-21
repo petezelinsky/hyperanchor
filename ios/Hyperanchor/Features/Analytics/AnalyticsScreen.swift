@@ -2,9 +2,10 @@ import SwiftUI
 
 /// Analytics (AnalyticsView.tsx), on a white page: first the period's result, how it compares, and
 /// four plain numbers in one block; then the chart, a bar a day (a month, for a year); under it the effort of the
-/// period by size, and the rhythm of the last sixteen weeks. Tapping a bar says what it held, a second tap opens that day
-/// (that month, from a year). Another period arrives as one page, softly; while a period with nothing on this device
-/// is on its way from the server, the page shows its shape.
+/// period by size, and the rhythm of the last sixteen weeks, a star a day. Pointing at a bar, a column or a star says
+/// what it held in its card's heading (`Pointed`); a bar's name there, or a second tap on the bar, opens that day (that
+/// month, from a year). Another period arrives as one page, softly, the one before gone at once; while a period with
+/// nothing on this device is on its way from the server, the page shows its shape.
 ///
 /// As on the web, the blocks fold by the width of the work area, and a window the size of a computer's (1024 × 700
 /// points and more: the iPad on its side) shows it all on one screen, the chart taking what the rest leaves; elsewhere
@@ -52,8 +53,12 @@ struct AnalyticsScreen: View {
         ScrollView {
             Group {
                 if ready {
+                    // Another period is another page (the web's `key`): the one before goes at once, and this one
+                    // arrives whole, its bars growing and its stars coming out again. Nothing of the two is mixed.
                     column(page, offset: offset, today: today, gap: gap, height: height,
                            plotHeight: oneScreen ? nil : phone ? 190 : 220, tight: tight)
+                        .id("\(period.rawValue):\(offset)")
+                        .transition(.identity)
                         .modifier(PageIn(key: "\(period.rawValue):\(offset)"))
                 } else {
                     PageShape(gap: gap, height: height, plotHeight: oneScreen ? nil : phone ? 190 : 220)
@@ -214,6 +219,8 @@ private struct PageShape: View {
     let plotHeight: CGFloat?
     @Environment(\.analyticsWidth) private var room
 
+    private var phone: Bool { room <= Fold.phone }
+
     var body: some View {
         PageColumn(spacing: gap, height: height) {
             VStack(alignment: .leading, spacing: 0) {
@@ -226,7 +233,13 @@ private struct PageShape: View {
             .frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
             .analyticsCard()
             VStack(alignment: .leading, spacing: 0) {
-                Skeleton().frame(width: 110, height: 13).padding(.top, 5)
+                // The chart's heading, on the other cards' edge: its title and, on a phone, its legend under it.
+                VStack(alignment: .leading, spacing: 9) {
+                    Skeleton().frame(width: 110, height: 13)
+                    if phone { Skeleton().frame(width: 150, height: 10) }
+                }
+                .padding(.top, 5)
+                .padding(.leading, phone ? 8 : 4)
                 // A few bars.
                 GeometryReader { geo in
                     let heights: [CGFloat] = [46, 72, 38, 88, 60, 30, 52]
@@ -243,7 +256,7 @@ private struct PageShape: View {
                 }
                 .frame(height: plotHeight)
                 .frame(minHeight: plotHeight == nil ? 90 : nil, maxHeight: plotHeight == nil ? .infinity : nil)
-                .padding(.top, 8 + 14)
+                .padding(.top, phone ? 25 : 24)
                 .padding(.leading, room <= Fold.phone ? 30 : 38)
                 .padding(.trailing, room <= Fold.phone ? 40 : 50)
                 .padding(.bottom, room <= Fold.phone ? 30 : 34)
@@ -276,7 +289,7 @@ private struct PageShape: View {
 }
 
 /// Effort and Rhythm: side by side, 1.3 to 1, where the page is wider than 720 points and Rhythm keeps the room for its
-/// squares; one under the other where it doesn't.
+/// stars; one under the other where it doesn't.
 private struct LowerRow: Layout {
     var spacing: CGFloat
     /// The page is wide enough for the two side by side.
