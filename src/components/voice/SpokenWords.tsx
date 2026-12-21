@@ -82,7 +82,7 @@ export function SpokenWords({ words, lines }: { words: Shown[]; lines: number })
   return (
     <div
       ref={box}
-      className={`relative overflow-hidden text-center text-[22px] leading-8 tracking-[-0.011em] text-ink ${deep ? "[mask-image:linear-gradient(to_bottom,transparent,black_32px)]" : ""}`}
+      className={`relative overflow-hidden text-center text-[22px] leading-8 tracking-[-0.011em] text-ink ${deep && lines > 1 ? "[mask-image:linear-gradient(to_bottom,transparent,black_32px)]" : ""}`}
       style={{ height: lines * WORDS_LINE }}
     >
       <p ref={text} dir="auto">
