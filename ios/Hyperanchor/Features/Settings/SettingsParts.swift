@@ -128,30 +128,54 @@ extension View {
 private struct SettingsRowPlace: ViewModifier {
     let last: Bool
     let error: String?
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     func body(content: Content) -> some View {
-        VStack(spacing: 0) {
+        SettingsRowLayout {
             content
-                .padding(.vertical, 7)
-                .frame(maxWidth: .infinity, minHeight: SettingsMetrics.row, alignment: .leading)
             if let error {
                 Text(error)
                     .font(.token(Tokens.Typography.footnote))
                     .foregroundStyle(.redInk)
                     .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // Into the row's free room, which the largest text sizes leave none of.
-                    .padding(.top, typeSize.isAccessibilitySize ? 0 : -10)
-                    .padding(.bottom, 12)
                     .transition(.opacity)
             }
         }
         .padding(.horizontal, SettingsMetrics.inset)
+        // The red line is uncovered by the row's own edge, never over the row below.
+        .clipped()
         .overlay(alignment: .bottom) { if !last { RowLine() } }
         // Its words and what stands at its end move as one piece.
         .geometryGroup()
+    }
+}
+
+/// A row's words in the middle of its height, and the red line, where there is one, right under them however tall they
+/// are.
+private struct SettingsRowLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = sizes(subviews, width: proposal.width)
+        let width = proposal.width ?? sizes.map(\.width).max() ?? 0
+        let words = sizes[0].height
+        let row = max(SettingsMetrics.row, words + 14)
+        guard sizes.count > 1 else { return CGSize(width: width, height: row) }
+        return CGSize(width: width, height: top(words) + words + Self.gap + sizes[1].height + 12)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = sizes(subviews, width: bounds.width)
+        var y = bounds.minY + top(sizes[0].height)
+        for (view, size) in zip(subviews, sizes) {
+            view.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(size))
+            y += size.height + Self.gap
+        }
+    }
+
+    private static let gap: CGFloat = 4
+
+    private func top(_ words: CGFloat) -> CGFloat { max(7, (SettingsMetrics.row - words) / 2) }
+
+    private func sizes(_ subviews: Subviews, width: CGFloat?) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
     }
 }
 
