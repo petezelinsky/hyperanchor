@@ -166,6 +166,7 @@ export const TaskRow = memo(function TaskRow({
   variant = "row",
   tomorrow,
   goal,
+  day,
   actions,
   onMenu,
 }: {
@@ -182,6 +183,8 @@ export const TaskRow = memo(function TaskRow({
   tomorrow: string;
   /** The name of the goal the task is a step of (shown at the end of the row, a word in gray; it leads to the goal). */
   goal?: string;
+  /** Its day, in a list of another day (what was just said for other days shows there for a moment: Speak). */
+  day?: string;
   actions: TableActions;
   onMenu: (task: Task, anchor: DOMRect | { x: number; y: number }, trigger?: HTMLElement) => void;
 }) {
@@ -237,7 +240,7 @@ export const TaskRow = memo(function TaskRow({
       className={`${titleText} text-ink`}
     />
   ) : (
-    <span dir="auto" className={titleCls} onClick={() => selected && actions.startEdit(task.id, "title")} onDoubleClick={() => actions.startEdit(task.id, "title")}>
+    <span dir="auto" data-title="" className={titleCls} onClick={() => selected && actions.startEdit(task.id, "title")} onDoubleClick={() => actions.startEdit(task.id, "title")}>
       {task.title}
     </span>
   );
@@ -409,6 +412,11 @@ export const TaskRow = memo(function TaskRow({
             </div>
             {!editing && (
               <span className="flex h-[22px] flex-none items-center gap-3.5">
+                {day && (
+                  <span data-day="" className="text-footnote whitespace-nowrap text-ink-3">
+                    {day}
+                  </span>
+                )}
                 {goalWord}
                 {sizeButton}
               </span>

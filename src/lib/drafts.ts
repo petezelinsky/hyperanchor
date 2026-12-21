@@ -31,6 +31,29 @@ export class DraftError extends Error {
   }
 }
 
+/*
+ * How a task is worded and dated, and what isn't one: the same whether everything said is sorted at once (here) or
+ * phrase by phrase, while the person is still speaking (speakWork.ts).
+ */
+export const TITLE_RULES = `title: the thing to do, short and concrete, starting with a verb where that is natural ("Call the bank about the card limit"). Sentence case, no period at the end. Keep names, numbers and places exactly as said. Write it in the language the person used. If they mixed languages (Russian with English words in it, say), write in the one they mostly used, and keep each word they said in the other language as they said it, in its own script: never translate or transliterate it ("Созвон с Мартой по roadmap", not "Созвон с Мартой по дорожной карте").`;
+
+export const NOTE_RULES = `note: details that belong to the task but not in its title: a time of day ("In the morning", "Before 6 pm"), a condition, a reason, a person or a number to have at hand. An empty string when there are none. Never repeat the title, and never add details the person did not say.`;
+
+/** `none`: the day of a task said without one. */
+export const dateRules = (none: string) => `date: the day the task is for, as YYYY-MM-DD.
+
+How to choose the date:
+- You are given today's date and a calendar of the coming days with their weekdays. Read weekdays from that calendar instead of working them out.
+- ${none}
+- "Tomorrow", "the day after tomorrow", "in three days", a weekday, "on the 20th", "next week", "at the weekend": resolve against today.
+- A weekday means its next occurrence. If today is that weekday, it means today, unless the person says "next".
+- "Next week" without a weekday: the first day of next week (the first day of the week is given). "This weekend" or "at the weekend": the coming Saturday. "By Friday" or "until Friday": that Friday.
+- Never choose a date before today. Something the person failed to do earlier and still has to do is for today.
+- A time of day goes into the note, not into the date.
+- Once the person names a day, it holds for what follows until they name another one ("on Friday book the dentist and pick up the dry cleaning": both are for Friday).`;
+
+export const NOT_TASKS = `What is not a task: thoughts, feelings, background, things already done, and questions. Leave them out.`;
+
 // The same for every request (and so cacheable): the day and the words come in the user turn.
 const SYSTEM = `You turn what a person said out loud into tasks for their to-do list.
 
@@ -38,23 +61,13 @@ The text is a raw speech transcript. It may ramble, repeat itself, lack punctuat
 
 Write one task for each separate thing the person needs to do.
 
-title: the thing to do, short and concrete, starting with a verb where that is natural ("Call the bank about the card limit"). Sentence case, no period at the end. Keep names, numbers and places exactly as said. Write it in the language the person used. If they mixed languages (Russian with English words in it, say), write in the one they mostly used, and keep each word they said in the other language as they said it, in its own script: never translate or transliterate it ("Созвон с Мартой по roadmap", not "Созвон с Мартой по дорожной карте").
+${TITLE_RULES}
 
-note: details that belong to the task but not in its title: a time of day ("In the morning", "Before 6 pm"), a condition, a reason, a person or a number to have at hand. An empty string when there are none. Never repeat the title, and never add details the person did not say.
+${NOTE_RULES}
 
-date: the day the task is for, as YYYY-MM-DD.
+${dateRules("No day mentioned: today.")}
 
-How to choose the date:
-- You are given today's date and a calendar of the coming days with their weekdays. Read weekdays from that calendar instead of working them out.
-- No day mentioned: today.
-- "Tomorrow", "the day after tomorrow", "in three days", a weekday, "on the 20th", "next week", "at the weekend": resolve against today.
-- A weekday means its next occurrence. If today is that weekday, it means today, unless the person says "next".
-- "Next week" without a weekday: the first day of next week (the first day of the week is given). "This weekend" or "at the weekend": the coming Saturday. "By Friday" or "until Friday": that Friday.
-- Never choose a date before today. Something the person failed to do earlier and still has to do is for today.
-- A time of day goes into the note, not into the date.
-- Once the person names a day, it holds for what follows until they name another one ("on Friday book the dentist and pick up the dry cleaning": both are for Friday).
-
-What is not a task: thoughts, feelings, background, things already done, and questions. Leave them out.
+${NOT_TASKS}
 If one sentence holds several things to do, split them. If the same thing is said twice, keep it once. If the person corrects themselves ("on Friday, no, Thursday"), use the correction. If nothing in the text is a task, return an empty list.
 
 Keep the tasks in the order they were said.
@@ -90,39 +103,49 @@ export function shiftDay(key: string, n: number) {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
+/** The weekday of `key`, in English: what the model reads. */
+export function weekdayOf(key: string) {
+  const [y, m, d] = key.split("-").map(Number);
+  return DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+}
+
 /** Today and the days after it, one per line, each with its weekday: what the model reads dates from. */
 export function calendarFor(today: string, weekStart: WeekStart) {
   const lines = Array.from({ length: CALENDAR_DAYS }, (_, i) => {
     const key = shiftDay(today, i);
-    const [y, m, d] = key.split("-").map(Number);
-    const weekday = DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-    return `${key} ${weekday}${i === 0 ? " (today)" : i === 1 ? " (tomorrow)" : ""}`;
+    return `${key} ${weekdayOf(key)}${i === 0 ? " (today)" : i === 1 ? " (tomorrow)" : ""}`;
   });
   return `Today is ${lines[0].replace(" (today)", "")}. The week starts on ${weekStart === 0 ? "Sunday" : "Monday"}.\n\nCalendar:\n${lines.join("\n")}`;
 }
 
 /**
- * The model's answer, made safe to show: trimmed to the app's limits, every date real and not in the past (nor absurdly
- * far ahead), no empty or repeated tasks.
+ * One task as the model wrote it, made safe to show: trimmed to the app's limits, its date real and not in the past (nor
+ * absurdly far ahead; else `day`). Null when it has no title.
  */
+export function cleanDraft(item: unknown, today: string, day = today): TaskDraft | null {
+  if (!item || typeof item !== "object") return null;
+  const { title, note, date } = item as Record<string, unknown>;
+  if (typeof title !== "string") return null;
+  const cleanTitle = clip(plain(title).replace(/\s+/g, " ").trim(), TITLE_MAX);
+  if (!cleanTitle) return null;
+  const description = typeof note === "string" ? clip(plain(note).trim(), DESCRIPTION_MAX) : "";
+  return { title: cleanTitle, description, date: isDate(date) && date >= today && date <= shiftDay(today, 366 * 2) ? date : day };
+}
+
+/** The same task, whatever the case of its letters: its day and its title. */
+export const draftKey = (d: Pick<TaskDraft, "title" | "date">) => `${d.date}|${d.title.toLowerCase()}`;
+
+/** The model's answer, made safe to show: each task cleaned, no empty or repeated ones. */
 export function cleanDrafts(raw: unknown, today: string): TaskDraft[] {
   const list = (raw as { tasks?: unknown } | null)?.tasks;
   if (!Array.isArray(list)) return [];
-  const latest = shiftDay(today, 366 * 2);
   const seen = new Set<string>();
   const drafts: TaskDraft[] = [];
   for (const item of list) {
-    if (!item || typeof item !== "object") continue;
-    const { title, note, date } = item as Record<string, unknown>;
-    if (typeof title !== "string") continue;
-    const cleanTitle = clip(plain(title).replace(/\s+/g, " ").trim(), TITLE_MAX);
-    if (!cleanTitle) continue;
-    const description = typeof note === "string" ? clip(plain(note).trim(), DESCRIPTION_MAX) : "";
-    const day = isDate(date) && date >= today && date <= latest ? date : today;
-    const key = `${day}|${cleanTitle.toLowerCase()}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    drafts.push({ title: cleanTitle, description, date: day });
+    const draft = cleanDraft(item, today);
+    if (!draft || seen.has(draftKey(draft))) continue;
+    seen.add(draftKey(draft));
+    drafts.push(draft);
     if (drafts.length === TASKS_MAX) break;
   }
   return drafts;

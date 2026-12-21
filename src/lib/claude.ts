@@ -32,3 +32,43 @@ export function failureOf(e: unknown): AiFailure {
 
 /** The HTTP status each failure answers with (`limit`: not enough of the day's allowance left). */
 export const statusOf = (kind: AiFailure | "limit") => (kind === "limit" ? 429 : kind === "refused" ? 422 : kind === "failed" ? 502 : 503);
+
+/**
+ * Hands over each whole entry of a list as the answer streams in (`{"tasks":[{…},{…}`), parsed, so the first can be used
+ * before the next one is written.
+ */
+export function entries() {
+  let text = "";
+  let at = 0;
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  let start = -1;
+  return (delta: string) => {
+    text += delta;
+    const out: unknown[] = [];
+    for (; at < text.length; at++) {
+      const c = text[at];
+      if (quoted) {
+        if (escaped) escaped = false;
+        else if (c === "\\") escaped = true;
+        else if (c === '"') quoted = false;
+      } else if (c === '"') quoted = true;
+      else if (c === "{" || c === "[") {
+        depth++;
+        if (depth === 3 && c === "{") start = at;
+      } else if (c === "}" || c === "]") {
+        if (depth === 3 && c === "}" && start >= 0) {
+          try {
+            out.push(JSON.parse(text.slice(start, at + 1)));
+          } catch {
+            // A broken entry is passed over.
+          }
+          start = -1;
+        }
+        depth--;
+      }
+    }
+    return out;
+  };
+}

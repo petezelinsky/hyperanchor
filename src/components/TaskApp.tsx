@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { addDays, dayDiff, dayName, formatDayMonth, formatLong, formatMedium, formatShort, midSentence, monthGrid, MONTHS, parseYmd, relativeDay, setWeekStart, shortRange, startOfWeek, type WeekStart, yearAfter, ymd } from "@/lib/dates";
 import { periodBounds, type Period } from "@/lib/stats";
 import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib/tasks";
-import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, SplitPart, Task, TaskDraft, Usage } from "@/lib/types";
+import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, SplitPart, Task, Usage } from "@/lib/types";
 import { offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/parts";
 import { minutesToSize } from "@/lib/sizes";
 import { HABIT_REACH, type Dealt, type Habit } from "@/lib/suggest";
@@ -26,7 +26,7 @@ import { useObstacles } from "./roadmap/useObstacles";
 import { useGoals } from "./goals/useGoals";
 import { FocusIcon, PlusIcon, XIcon } from "./icons";
 import { MonthView } from "./MonthView";
-import { appearOnRender, arriveOnRender, cancelLeaving, carryFlip, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
+import { appearOnRender, cancelLeaving, carryFlip, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
 import { readObstacles, readPassed, readRested, readSizeGuesses, readSort, readWeekStart, savePassed, saveRested, saveSort, saveWeekStart, withoutPasses, withPass, type Passed } from "./prefs";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsSheet, type SettingsTab } from "./SettingsSheet";
@@ -39,6 +39,8 @@ import { Button, Modal, Popover, SegmentedControl } from "./ui";
 import { useHabits } from "./useHabits";
 import { useTasks } from "./useTasks";
 import { primeAudio } from "./voice/meter";
+import { SpeakRoom } from "./voice/SpeakRoom";
+import { useSpeak, type SpeakApp } from "./voice/useSpeak";
 import { canShowWords, VoiceScreen } from "./voice/VoiceScreen";
 import { WeekView } from "./WeekView";
 
@@ -314,25 +316,35 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   }, [sheet, voice, askUsage]);
   // The month to pick a day from, opened from the title in the bar.
   const [picking, setPicking] = useState<HTMLElement | null>(null);
-  // The voice screen: say (or type) everything at once, and it comes back as tasks on their days.
-  const [speaking, setSpeaking] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const scroller = useRef<HTMLElement>(null);
 
   // Set when a toast takes another's place, so the old one doesn't linger behind it.
   const toastReplaced = useRef(false);
-  const notify = useCallback((message: string, action?: Toast["action"]) => {
+  /**
+   * Says something at the foot of the window for a few seconds (`stay`: until it is acted on, or something else is said).
+   * What it answers takes it back, if it is still there.
+   */
+  const notify = useCallback((message: string, action?: Toast["action"], stay = false) => {
+    const said = { id: Date.now(), message, action };
     setToast((t) => {
       toastReplaced.current = !!t;
-      return { id: Date.now(), message, action };
+      return said;
     });
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), action ? 6000 : 4000);
+    if (!stay) toastTimer.current = setTimeout(() => setToast(null), action ? 6000 : 4000);
+    return () => setToast((t) => (t === said ? null : t));
   }, []);
 
   const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving, waiting, trouble, loads, covers, missing } =
     useTasks(account, notify);
+  // Speak: say (or type) everything at once, and each thing to do goes straight into the list while the person talks.
+  const speakApp = useRef<SpeakApp | null>(null);
+  const speech = useSpeak(speakApp, tasks);
+  const said = speech.spoken;
+  // The work area (its list comes into sight under the sky while the person speaks).
+  const [column, setColumn] = useState<HTMLElement | null>(null);
   // The AI features work only once the person has allowed them (AiConsent.tsx); the server has to offer them too (`voice`).
   const aiGate = useAiGate();
   const ai = aiGate.allowed;
@@ -346,7 +358,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     return () => window.removeEventListener("hyperanchor:size-guesses", read);
   }, []);
   const sizing = ai && guessesOn;
-  useSizeGuesses({ on: sizing, tasks, todayKey, waitingIds, sized });
+  // (Not while the person speaks: the tasks they are saying may still change, and nothing should compete with them.)
+  useSizeGuesses({ on: sizing && speech.stage === "off" && !said?.waiting, tasks, todayKey, waitingIds, sized });
   // Goals, and the steps the AI suggests for them. Read once the app opens: tasks name their goal, and Today offers the
   // week's steps. (Planning needs the AI, allowed, like speaking tasks.)
   const goalStore = useGoals(account, notify, { ai, todayKey, weekStart, onLinked: linked, tasksMark: mark, stepsTaken, onGone: untie });
@@ -483,9 +496,22 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     const make = (date: string) => ({ date, tasks: sortTasks(byDate(date), sort) });
     if (view === "day") {
       // What's left first; finished tasks gather in a Completed group below.
-      const { date, tasks } = make(selected);
-      const completed = tasks.filter((t) => t.done && !settling.includes(t.id));
-      return [{ date, tasks: tasks.filter((t) => !completed.includes(t)), completed }];
+      const day = make(selected);
+      const completed = day.tasks.filter((t) => t.done && !settling.includes(t.id));
+      const open = day.tasks.filter((t) => !completed.includes(t));
+      if (said?.day !== selected) return [{ date: selected, tasks: open, completed }];
+      // What has just been said leads the list, in the order it was said, whatever day it is for (useSpeak.ts).
+      const all = said.ids.map((id) => tasks[id]).filter(Boolean);
+      const first = all.filter((t) => !t.done || settling.includes(t.id));
+      return [
+        {
+          date: selected,
+          tasks: [...first, ...open.filter((t) => !said.ids.includes(t.id))],
+          // (one for another day that is ticked meanwhile is in sight here, too)
+          completed: [...completed, ...all.filter((t) => t.date !== selected && !first.includes(t))],
+          spoken: { count: first.length, waiting: said.waiting },
+        },
+      ];
     }
     if (view !== "week") return [];
     // Each day lists what's left first; finished tasks sink below it (after the tick plays).
@@ -496,7 +522,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       return { date, tasks: tasks.filter((t) => !completed.includes(t)), completed };
     });
     return all;
-  }, [view, selected, byDate, sort, settling, weekStart]);
+  }, [view, selected, byDate, sort, settling, weekStart, said, tasks]);
   // In screen order. Week view always shows finished tasks; Day view folds them into a collapsible group.
   const visibleIds = useMemo(
     () => sections.flatMap((s) => [...s.tasks, ...(view === "week" || completedOpen ? (s.completed ?? []) : [])].map((t) => t.id)),
@@ -530,8 +556,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   // Latest state for stable callbacks and global listeners.
   const focusTask = focusQueue[0];
   const focusNext = focusQueue[1];
-  const latest = useRef({ tasks, editing, composer, selectedId, visibleIds, view, selected, todayKey, focusOn, focusTask, focusNext, hasOpen, sort });
-  latest.current = { tasks, editing, composer, selectedId, visibleIds, view, selected, todayKey, focusOn, focusTask, focusNext, hasOpen, sort };
+  const latest = useRef({ tasks, sections, editing, composer, selectedId, visibleIds, view, selected, todayKey, focusOn, focusTask, focusNext, hasOpen, sort });
+  latest.current = { tasks, sections, editing, composer, selectedId, visibleIds, view, selected, todayKey, focusOn, focusTask, focusNext, hasOpen, sort };
 
   // A change that waits for its row to finish leaving (folding away, sliding off): Undo in the meantime calls it off.
   const leaving = useRef(new Map<string, () => void>());
@@ -763,6 +789,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
         // in the calendar answers.
         const commit = () => {
           edit(task.id, { date });
+          speech.act.moved(task.id);
           pulseDayOnRender(date);
         };
         if (dayShown(date)) {
@@ -841,7 +868,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       },
       sort: setSort,
     };
-  }, [create, edit, remove, restore, notify, remember, undoThis, dayLabel, leave, callOff]);
+  }, [create, edit, remove, restore, notify, remember, undoThis, dayLabel, leave, callOff, speech.act]);
 
   const focus: Focus =
     focusOn && view === "day"
@@ -879,40 +906,6 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     notify(trn(list.length, "Moved {n} task to today", "Moved {n} tasks to today"), { label: tr("Undo"), run: () => undoThis(u) });
   };
 
-  // What the voice screen has added, waiting to be shown: the list says so once the screen is out of its way.
-  const spoken = useRef<(() => void) | null>(null);
-  /**
-   * What the voice screen found becomes tasks at once, in the order it was said, with no step in between; one Undo
-   * takes all of them back. The list shows them (`revealSpoken`) as the screen leaves.
-   */
-  const addDrafts = useCallback(
-    (drafts: TaskDraft[]) => {
-      const now = Date.now();
-      const ids = drafts.map((d, i) => create({ ...d, done: false, position: now + i }));
-      const n = ids.length;
-      const days = new Set(drafts.map((d) => d.date));
-      const u = remember(() => {
-        const left = ids.filter((id) => latest.current.tasks[id]);
-        left.forEach(remove);
-        return left.length > 0;
-      }, trn(n, "Task removed", "{n} tasks removed"));
-      spoken.current = () => {
-        // The rows come into focus where they are in sight, their days answer, and the list says where they went (when
-        // it's a single day: "Added 3 tasks for tomorrow").
-        arriveOnRender(ids);
-        days.forEach(pulseDayOnRender);
-        const day = days.size === 1 ? dayLabel([...days][0]) : null;
-        notify(day ? trn(n, "Added {n} task for {day}", "Added {n} tasks for {day}", { day }) : trn(n, "Added {n} task", "Added {n} tasks"), { label: tr("Undo"), run: () => undoThis(u) });
-      };
-    },
-    [create, remove, remember, undoThis, notify, dayLabel],
-  );
-  /** The voice screen starts to leave (or has closed): what it added shows in the list, once. */
-  const revealSpoken = useCallback(() => {
-    const show = spoken.current;
-    spoken.current = null;
-    show?.();
-  }, []);
   /** A new task at the top of its day, as everywhere a task is written above its list. */
   const atTop = useCallback((date: string) => {
     const first = sortTasks(
@@ -1208,8 +1201,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     if (latest.current.composer) actions.composerSubmit(false);
     // Started during the click (or the key press): Safari lets the microphone's meter run only then.
     primeAudio();
-    setSpeaking(true);
-  }, [actions]);
+    speech.act.open();
+  }, [actions, speech.act]);
   // Offered only where the server can do the sorting (it has an Anthropic key); until the AI is allowed, it asks first.
   const speakNow = useCallback(() => {
     if (!ai) return aiGate.ask(openVoice);
@@ -1219,20 +1212,15 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     openVoice();
   }, [ai, aiGate, openVoice, transcribe]);
   const speak = voice ? speakNow : undefined;
-  const closeVoice = useCallback(() => {
-    revealSpoken();
-    setSpeaking(false);
-    askUsage();
-  }, [askUsage, revealSpoken]);
-  // Today's AI tokens are used up: the voice screen gives way to a task written by hand (as N would open it).
+  // Today's AI tokens are used up: Speak gives way to a task written by hand (as N would open it).
   const writeInstead = useCallback(() => {
-    closeVoice();
+    speech.act.cancel();
     const l = latest.current;
     if (l.view !== "day" && l.view !== "week") setView("day");
     actions.openComposer(l.selected);
-  }, [closeVoice, actions]);
+  }, [speech.act, actions]);
   // What the spoken language is guessed from: the latest task titles (gathered only while someone needs them).
-  const wantsSample = speaking || !!sheet;
+  const wantsSample = speech.stage !== "off" || !!sheet;
   const sample = useMemo(
     () =>
       wantsSample
@@ -1243,6 +1231,58 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
         : [],
     [wantsSample],
   );
+
+  /**
+   * The list of `day` comes on under the sky, from its top. What this answers leads back once Speak is over: to the page
+   * the person was on (`page`: nothing came of it), or only into focus, if that is where they were.
+   */
+  const showSpoken = useCallback(
+    (day: string) => {
+      const { view, selected, focusOn } = latest.current;
+      let refocus = focusOn;
+      if (view !== "day") setView("day");
+      if (selected !== day) selectDate(day);
+      setFocusOn(false);
+      setSelectedId(null);
+      scroller.current?.scrollTo({ top: 0 });
+      window.scrollTo({ top: 0 });
+      return (page: boolean) => {
+        const l = latest.current;
+        // (they have gone on to another page by themselves)
+        if (l.view !== "day" || l.selected !== day) return;
+        if (page && selected !== day) selectDate(selected);
+        if (page && view !== "day") showView(view);
+        if (refocus && (page || selected === day)) setFocusOn(true);
+        refocus = false;
+      };
+    },
+    [selectDate, showView],
+  );
+  // What was said leads its day's list for a while; with another page on, it simply stands where it belongs.
+  useEffect(() => {
+    if (said && (view !== "day" || selected !== said.day)) speech.act.forget();
+  }, [said, view, selected, speech.act]);
+  // Speak reads the app as it is when something is said (useSpeak.ts).
+  speakApp.current = {
+    tasks,
+    todayKey,
+    weekStart,
+    day: view === "day" && selected >= todayKey ? selected : todayKey,
+    editing: editing?.id ?? null,
+    picked: selectedId,
+    create,
+    edit,
+    remove,
+    atTop,
+    show: showSpoken,
+    remember,
+    undoThis,
+    notify,
+    dayLabel,
+    titles: () => sample,
+    onSpent: askUsage,
+    speak: speakNow,
+  };
 
   // ── Order and drag and drop ─────────────────────────────────────────────────
   /** The open tasks of a day in list order, without `except`. */
@@ -1300,27 +1340,39 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       const back = placeBack(task);
       prepareFlip(task.id);
       edit(task.id, { position: positionAt(rest, j) });
+      speech.act.moved(task.id, rest[j]?.id);
       remember(back, tr("Order restored"));
     },
-    [openOf, edit, positionAt, remember, placeBack],
+    [openOf, edit, positionAt, remember, placeBack, speech.act],
   );
 
   /** A dropped task takes the place it was dropped in — another day, or another spot on its own day. */
   const dropTask = useCallback(
     (dragged: Task, target: DropTarget) => {
       const task = latest.current.tasks[dragged.id] ?? dragged;
-      const list = openOf(target.date, task.id);
+      let list = openOf(target.date, task.id);
+      let index = target.index;
+      let before = index === null ? undefined : list[index];
+      const [day] = latest.current.sections;
+      if (index !== null && day?.spoken && day.date === target.date) {
+        // What was just said leads this list, some of it for other days: the place is counted among the day's own tasks.
+        const rows = day.tasks.filter((t) => t.id !== task.id && !t.done);
+        before = rows[index];
+        index = rows.slice(0, index).filter((t) => t.date === target.date).length;
+        list = rows.filter((t) => t.date === target.date);
+      }
       let position: number | null;
-      if (target.index != null && latest.current.sort.key !== "manual") {
+      if (index !== null && latest.current.sort.key !== "manual") {
         // The list was sorted for show. Dropping a task into it makes what's on screen the day's own order, with the
         // task where it was dropped, and the order is the person's again.
         const base = Date.now();
-        const at = target.index;
+        const at = index;
         list.forEach((t, i) => edit(t.id, { position: base + (i < at ? i : i + 1) * 1024 }));
         position = base + at * 1024;
         setSort(DEFAULT_SORT);
         if (target.date === task.date) notify(tr("Switched to My order"));
-      } else position = target.index != null ? positionAt(list, target.index) : target.date !== task.date ? placeBetween(list.at(-1), undefined) : task.position;
+      } else position = index !== null ? positionAt(list, index) : target.date !== task.date ? placeBetween(list.at(-1), undefined) : task.position;
+      speech.act.moved(task.id, before?.id);
       if (target.date === task.date && position === task.position) return;
       const back = placeBack(task);
       prepareFlip(task.id);
@@ -1330,7 +1382,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       const u = remember(back, tr("Moved back to {day}", { day: dayLabel(task.date) }));
       notify(tr("Moved to {day}", { day: dayLabel(target.date) }), { label: tr("Undo"), run: () => undoThis(u) });
     },
-    [openOf, edit, notify, positionAt, remember, undoThis, dayLabel, placeBack, setSort],
+    [openOf, edit, notify, positionAt, remember, undoThis, dayLabel, placeBack, setSort, speech.act],
   );
 
   // ── First visit ─────────────────────────────────────────────────────────────
@@ -1746,8 +1798,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   return (
     <DragProvider scroller={scroller} onDrop={dropTask}>
       {/* Edge to edge: the sidebar on the left (computers, unless hidden), the work area beside it with its bar on top. */}
-      {/* While the voice screen or focus is up, the app behind it is out of reach of the keyboard and of assistive tech. */}
-      <div inert={speaking || !!focus} className="min-h-dvh bg-surface md:flex md:h-dvh md:min-h-0">
+      {/* While Speak has the whole screen, or focus is up, the app behind it is out of reach of the keyboard and of assistive tech. */}
+      <div inert={speech.stage === "sky" || !!focus} className="min-h-dvh bg-surface md:flex md:h-dvh md:min-h-0">
         {sidebar && (
           <Sidebar
             user={user}
@@ -1762,7 +1814,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
         )}
         {/* The work area and, on Analytics, the AI summary beside it: the lens of the summary rolls over the two. */}
         <div ref={setWorkArea} data-lens="" className="min-w-0 bg-surface md:flex md:flex-1">
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div ref={setColumn} className="flex min-w-0 flex-1 flex-col">
+            <SpeakRoom speech={speech} column={column} scroller={scroller} />
             <AppBar
               user={user}
               sync={sync}
@@ -1780,7 +1833,9 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
                 stays the same whether there is a scroll bar or not.) */}
             <main
               ref={scroller}
-              className={`min-h-0 flex-1 overflow-x-clip pb-[calc(env(safe-area-inset-bottom)+24px)] md:scroll-pt-4 md:overflow-y-auto md:pb-0 ${view === "roadmap" ? "md:[scrollbar-gutter:stable]" : ""}`}
+              className={`min-h-0 flex-1 overflow-x-clip md:scroll-pt-4 md:overflow-y-auto ${view === "roadmap" ? "md:[scrollbar-gutter:stable]" : ""} ${
+                speech.stage === "list" ? "pb-[calc(env(safe-area-inset-bottom)+120px)]" : "pb-[calc(env(safe-area-inset-bottom)+24px)] md:pb-0"
+              }`}
             >
               {view === "day" && (
                 <DayView
@@ -1985,26 +2040,25 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       )}
       {agentSheet && <AgentSheet agent={agent} opener={agentSheet} onClose={() => setAgentSheet(null)} />}
       {searching && <SearchPalette todayKey={todayKey} onOpen={openFound} onClose={() => setSearching(false)} />}
-      {speaking && (
+      {speech.stage !== "off" && (
         <VoiceScreen
+          key={speech.session}
+          speech={speech}
           todayKey={todayKey}
-          weekStart={weekStart}
           server={transcribe}
           words={aiGate.words === true}
           sample={sample}
           left={usage?.today.left ?? null}
-          onAdd={addDrafts}
-          onReveal={revealSpoken}
+          column={column}
           onNewTask={writeInstead}
-          onClose={closeVoice}
         />
       )}
 
       {/* One toast at a time: a new one takes the place of the last at once; the last one leaves gently. While something is
           being done where it stands (`data-foot`: a day picked, a step written on a phone), it is at the top. */}
       <div
-        className={`pointer-events-none fixed inset-x-0 z-[120] grid justify-center px-4 in-[:root:has([data-foot])]:top-[calc(env(safe-area-inset-top)+60px)] in-[:root:has([data-foot])]:bottom-auto! md:bottom-6 ${
-          focus ? "bottom-[calc(env(safe-area-inset-bottom)+84px)] md:bottom-24" : "bottom-[calc(env(safe-area-inset-bottom)+20px)]"
+        className={`pointer-events-none fixed inset-x-0 z-[120] grid justify-center px-4 in-[:root:has([data-foot])]:top-[calc(env(safe-area-inset-top)+60px)] in-[:root:has([data-foot])]:bottom-auto! ${
+          focus || speech.stage === "list" ? "bottom-[calc(env(safe-area-inset-bottom)+84px)] md:bottom-24" : "bottom-[calc(env(safe-area-inset-bottom)+20px)] md:bottom-6"
         }`}
       >
         {toast && <ToastView key={toast.id} toast={toast} replaced={toastReplaced} onDone={() => setToast(null)} />}
