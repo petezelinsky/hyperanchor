@@ -12,6 +12,8 @@ struct UsagePage: View {
     /// The answer with the days; until it comes, today's part is what the app already knows.
     @State private var usage: Usage?
     @State private var failed = false
+    /// The day's figure, growing with the text.
+    @ScaledMetric(relativeTo: .largeTitle) private var figure: CGFloat = 34
     private let offer = AIOffer.shared
 
     var body: some View {
@@ -47,15 +49,17 @@ struct UsagePage: View {
     /// Today, against the day's allowance: the tokens used, large; a bar; what's left and when it starts over.
     private func today(_ today: Usage.Today?, _ summary: UsageSummary) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(today.map { UsageSummary.count($0.used) } ?? "–")
-                    .font(.system(size: 34, weight: .semibold))
-                    .tracking(-0.025 * 34)
-                    .monospacedDigit()
-                    .foregroundStyle(.ink)
-                Text("of \(UsageSummary.count(summary.limit)) tokens")
-                    .font(.token(Tokens.Typography.footnote))
-                    .foregroundStyle(.ink3)
+            let used = Text(today.map { UsageSummary.count($0.used) } ?? "–")
+                .font(.system(size: figure, weight: .semibold))
+                .tracking(-0.025 * figure)
+                .monospacedDigit()
+                .foregroundStyle(.ink)
+            let of = Text("of \(UsageSummary.count(summary.limit)) tokens")
+                .font(.token(Tokens.Typography.footnote))
+                .foregroundStyle(.ink3)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { used; of }
+                VStack(alignment: .leading, spacing: 0) { used; of }
             }
             Capsule()
                 .fill(Color.ink.opacity(0.08))

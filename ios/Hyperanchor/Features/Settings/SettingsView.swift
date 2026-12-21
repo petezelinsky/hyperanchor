@@ -81,7 +81,7 @@ private struct GeneralSettings: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The two choices' width (Appearance, Week starts on): one for both, so they stand in one column, growing with the
-    /// text.
+    /// text up to the card's own width on the smallest iPhone.
     @ScaledMetric(relativeTo: .footnote) private var choiceWidth: CGFloat = 168
     @State private var legal: URL?
     /// The AI question, asked when the AI features are turned on.
@@ -102,7 +102,7 @@ private struct GeneralSettings: View {
                     foot
                 }
                 .frame(minHeight: page.size.height, alignment: .top)
-                .animation(Motion.choose(Motion.settle, reduceMotion: reduceMotion), value: consent.granted)
+                .animation(Motion.choose(Motion.settle, reduceMotion: reduceMotion), value: [offer.voice == true, consent.granted])
             }
             .scrollBounceBehavior(.basedOnSize)
         }
@@ -117,7 +117,7 @@ private struct GeneralSettings: View {
     private var account: some View {
         SettingsGroup(first: true) {
             NavigationLink(value: Router.SettingsPage.account) {
-                SettingsGoRow(title: user.name, hint: user.email, weight: .semibold) {
+                SettingsGoRow(title: user.name, hint: user.email.breakable, weight: .semibold) {
                     Avatar(user: user, size: 44)
                 }
                 .padding(.vertical, 5)
@@ -136,7 +136,7 @@ private struct GeneralSettings: View {
                 // Until one is picked, the device's setting is the one shown.
                 SegmentedSwitch(label: "Appearance", options: [(Preferences.Appearance.light, "Light"), (.dark, "Dark")],
                                 selection: Binding(get: { prefs.appearance ?? (scheme == .dark ? .dark : .light) }, set: { prefs.appearance = $0 }),
-                                compact: true, width: choiceWidth)
+                                compact: true, width: min(choiceWidth, 300))
                     .accessibilityIdentifier("settings.appearance")
             }
             // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
@@ -153,7 +153,7 @@ private struct GeneralSettings: View {
             }
             SettingsRow(title: "Week starts on") {
                 SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart,
-                                compact: true, width: choiceWidth)
+                                compact: true, width: min(choiceWidth, 300))
                     .accessibilityIdentifier("settings.weekStart")
             }
             SettingsSwitchRow(title: "Sounds", isOn: sounds, id: "settings.sounds")

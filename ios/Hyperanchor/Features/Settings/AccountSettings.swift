@@ -82,6 +82,8 @@ struct AccountSettings: View {
         work.busy = act == .erase ? .erase : .delete
         Task {
             let done = act == .erase ? await erase() : await delete()
+            // (offline, the answer can come while the question is still leaving, and one alert can't follow another then)
+            if !done { try? await Task.sleep(for: .milliseconds(400)) }
             work.busy = nil
             if !done { show(Alert(act: act, failed: true)) }
         }
@@ -134,9 +136,8 @@ private struct AccountHead: View {
             Text(user.name)
                 .type(Tokens.Typography.title2, weight: .semibold)
                 .foregroundStyle(.ink)
-                .lineLimit(3)
                 .padding(.top, 12)
-            Text(verbatim: breakable(user.email))
+            Text(verbatim: user.email.breakable)
                 .type(Tokens.Typography.callout)
                 .foregroundStyle(.ink3)
                 .accessibilityLabel(user.email)
@@ -147,12 +148,6 @@ private struct AccountHead: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, margin + SettingsMetrics.inset)
         .padding(.top, 12)
-    }
-
-    /// A long address goes on in the next line at its @ or a dot: broken anywhere else it would get a hyphen, which reads
-    /// as part of it.
-    private func breakable(_ email: String) -> String {
-        email.replacingOccurrences(of: "@", with: "\u{200B}@").replacingOccurrences(of: ".", with: "\u{200B}.")
     }
 }
 

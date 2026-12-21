@@ -38,13 +38,17 @@ struct SettingsBand: View {
     /// A figure of the whole group, at the end of the line.
     var trail: String?
     @Environment(\.settingsMargin) private var margin
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
             Text(title)
                 .font(.token(Tokens.Typography.footnote, weight: .semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
             if let trail {
                 Text(trail)
                     .font(.token(Tokens.Typography.footnote))
@@ -242,12 +246,12 @@ struct SettingsGoRow<Lead: View>: View {
                 Text(title)
                     .font(.token(SettingsMetrics.words, weight: weight))
                     .foregroundStyle(tone)
-                    .lineLimit(large ? 3 : 1)
+                    .lineLimit(large ? 3 : 2)
                 if let hint {
                     Text(hint)
                         .font(.token(Tokens.Typography.footnote))
                         .foregroundStyle(.ink3)
-                        .lineLimit(1)
+                        .lineLimit(large ? 3 : 1)
                         .truncationMode(.middle)
                 }
                 if large, let trail { state(trail) }
@@ -316,6 +320,14 @@ struct SettingsFold<Content: View>: View {
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)
+    }
+}
+
+extension String {
+    /// An email that goes on in the next line at its @ or a dot: broken anywhere else it would get a hyphen, which reads as
+    /// part of it.
+    var breakable: String {
+        replacingOccurrences(of: "@", with: "\u{200B}@").replacingOccurrences(of: ".", with: "\u{200B}.")
     }
 }
 

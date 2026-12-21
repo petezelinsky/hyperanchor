@@ -146,6 +146,8 @@ struct ClaudeSettings: View {
             }
         }
         .buttonStyle(PrimaryButtonStyle(fill: fill))
+        // (one line, whole, at the largest text sizes too)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityHint("Opens Claude")
         .accessibilityIdentifier("settings.addToClaude")
     }
@@ -198,7 +200,10 @@ struct ClaudeSettings: View {
     private static func hint(_ app: ConnectedApp) -> String {
         let used = app.usedAt.flatMap(date)
         guard let when = used ?? date(app.connectedAt) else { return "" }
-        let stamp = Calendar.current.isDateInToday(when) ? "today at \(when.formatted(date: .omitted, time: .shortened))" : when.formatted(.dateTime.month(.abbreviated).day())
+        let style = Date.FormatStyle(locale: Locale(identifier: "en_US"))
+        let stamp = Calendar.current.isDateInToday(when)
+            ? "today at \(when.formatted(style.hour().minute()))"
+            : when.formatted(style.month(.abbreviated).day())
         return used == nil ? "Connected \(stamp)" : "Last used \(stamp)"
     }
 
