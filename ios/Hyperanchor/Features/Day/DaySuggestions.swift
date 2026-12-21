@@ -47,6 +47,8 @@ struct DayOfferRow: View {
 
     /// The signs center on the first line of the words, as a task's do.
     private var firstLine: CGFloat { max(44, (narrow ? 48 : 44) * scale) }
+    /// How high the ring and × answer: beside the words the whole first line, under them no more than a finger needs.
+    private var end: CGFloat { typeSize.isAccessibilitySize ? 44 : firstLine }
 
     var body: some View {
         // Large text: the words get the width, the ring and × a line under them.
@@ -58,6 +60,7 @@ struct DayOfferRow: View {
                 cross
             }
         }
+        .padding(.bottom, typeSize.isAccessibilitySize ? 8 : 0)
         // × stands in the column of the tasks' sizes on iPhone, of their "…" on iPad.
         .padding(.trailing, narrow ? 6 : 0)
         .background {
@@ -110,7 +113,7 @@ struct DayOfferRow: View {
             Image(systemName: Icon.goals)
                 .font(.icon(13))
                 .foregroundStyle(.ink3)
-                .frame(width: 44, height: firstLine)
+                .frame(width: 44, height: end)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
@@ -121,7 +124,7 @@ struct DayOfferRow: View {
     private var cross: some View {
         Button(action: pass) {
             RoundSign(Icon.close)
-                .frame(width: 44, height: firstLine)
+                .frame(width: 44, height: end)
                 .contentShape(Rectangle())
         }
         .buttonStyle(RoundSignButtonStyle())
