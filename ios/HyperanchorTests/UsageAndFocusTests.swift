@@ -82,4 +82,14 @@ final class UsageAndFocusTests: XCTestCase {
         XCTAssertEqual(usage.history?.count, 14)
         XCTAssertEqual(usage.history?.last?.tokens, usage.today.used)
     }
+
+    @MainActor
+    func testTheFocusLengthIsKeptAsTheWebKeepsIt() {
+        let defaults = UserDefaults(suiteName: "focus-tests")!
+        for (kept, read) in [(1, 1), (90, 90), (180, 180), (0, 25), (181, 25)] {
+            defaults.set(kept, forKey: "focusMinutes")
+            XCTAssertEqual(Preferences(defaults: defaults).focusMinutes, read, "\(kept) minutes")
+        }
+        defaults.removePersistentDomain(forName: "focus-tests")
+    }
 }
