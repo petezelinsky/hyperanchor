@@ -2,7 +2,6 @@ import SwiftUI
 
 /// The keyboard shortcuts (iPad, or any device with a keyboard), as Settings → Keyboard shortcuts lists them on the web.
 struct ShortcutsView: View {
-    @Environment(\.settingsMargin) private var margin
     private let offer = AIOffer.shared
 
     private var groups: [(title: String, items: [(keys: String, what: String)])] {
@@ -48,42 +47,22 @@ struct ShortcutsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 32, alignment: .top)], alignment: .leading, spacing: 20) {
-                    ForEach(groups, id: \.title) { group in
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(group.title.uppercased())
-                                .font(.token(Tokens.Typography.caption2, weight: .semibold))
-                                .tracking(0.06 * 11)
-                                .foregroundStyle(.ink3)
-                                .padding(.bottom, 4)
-                                .accessibilityAddTraits(.isHeader)
-                            ForEach(Array(group.items.enumerated()), id: \.offset) { i, item in
-                                HStack(spacing: 16) {
-                                    Text(item.what)
-                                        .font(.token(Tokens.Typography.footnote))
-                                        .foregroundStyle(.ink2)
-                                    Spacer(minLength: 0)
-                                    HStack(spacing: 4) {
-                                        ForEach(item.keys.split(separator: " ").map(String.init), id: \.self) { Kbd(text: $0) }
-                                    }
+            VStack(spacing: 0) {
+                ForEach(Array(groups.enumerated()), id: \.element.title) { n, group in
+                    SettingsGroup(title: group.title, first: n == 0) {
+                        ForEach(Array(group.items.enumerated()), id: \.offset) { i, item in
+                            SettingsRow(title: item.what, last: i == group.items.count - 1) {
+                                HStack(spacing: 4) {
+                                    ForEach(item.keys.split(separator: " ").map(String.init), id: \.self) { Kbd(text: $0) }
                                 }
-                                .frame(minHeight: 36)
-                                .overlay(alignment: .bottom) {
-                                    if i < group.items.count - 1 { Rectangle().fill(.line).frame(height: 1) }
-                                }
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel("\(item.what): \(Self.spoken(item.keys))")
                             }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(item.what): \(Self.spoken(item.keys))")
                         }
                     }
                 }
-                Text("Hold ⌘ to see them anytime.")
-                    .font(.token(Tokens.Typography.caption))
-                    .foregroundStyle(.ink3)
+                SettingsNote(text: "Hold ⌘ to see them anytime.")
             }
-            .padding(.horizontal, margin)
-            .padding(.top, 16)
             .padding(.bottom, 24)
         }
         .settingsChrome("Keyboard shortcuts")

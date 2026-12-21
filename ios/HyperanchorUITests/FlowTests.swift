@@ -61,12 +61,15 @@ final class FlowTests: XCTestCase {
         waitFor(app.navigationBars["Settings"])
     }
 
-    /// Settings' last row, the account, one level down. iPad's window opens with that row partly under the foot
-    /// (Privacy · Terms · Support), where a tap at its middle lands on the foot: the list goes to its end first.
+    /// Settings' first row, the account, one level down.
     private func openAccount() {
-        app.scrollViews.containing(.button, identifier: "settings.account").firstMatch.swipeUp()
         button("settings.account").tap()
         waitFor(app.navigationBars["Account"])
+    }
+
+    /// A button of the alert on screen. (iOS 26 lists each one twice, one inside the other.)
+    private func answer(_ title: String) {
+        app.alerts.buttons[title].firstMatch.tap()
     }
 
     // MARK: Signing in
@@ -160,9 +163,12 @@ final class FlowTests: XCTestCase {
         openAccount()
         waitFor(app.staticTexts["alex@example.com"])
         button("settings.delete").tap()
-        waitFor(app.staticTexts["Delete your account?"])
-        button("settings.delete.cancel").tap()
-        waitFor(button("settings.delete"))
+        waitFor(app.alerts["Delete your account?"])
+        answer("Cancel")
+        button("settings.erase").tap()
+        waitFor(app.alerts["Erase all data?"])
+        answer("Cancel")
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 3))
 
         app.navigationBars["Account"].buttons.firstMatch.tap()
         waitFor(app.navigationBars["Settings"])
@@ -209,9 +215,35 @@ final class FlowTests: XCTestCase {
         openSettings()
         openAccount()
         button("settings.delete").tap()
-        button("settings.delete.confirm").tap()
+        waitFor(app.alerts["Delete your account?"])
+        answer("Delete for good")
         waitFor(button("signin.apple"), 10)
         XCTAssertFalse(app.staticTexts["Your session has ended. Please sign in again."].exists)
+    }
+
+    /// Erasing everything: Settings closes on an empty day, and the person is still signed in.
+    func testErasingAllDataKeepsTheAccount() {
+        app.launch()
+        waitFor(button("task.Launch the new website"))
+        openSettings()
+        openAccount()
+        button("settings.erase").tap()
+        waitFor(app.alerts["Erase all data?"])
+        answer("Erase everything")
+        waitFor(app.staticTexts["All data erased"])
+        XCTAssertTrue(app.navigationBars["Account"].waitForNonExistence(timeout: 3))
+        waitForTitle("Today")
+        XCTAssertTrue(button("task.Launch the new website").waitForNonExistence(timeout: 3))
+        openSettings()
+        waitFor(button("settings.account"))
+    }
+
+    /// Signing out right from Settings' first page.
+    func testSigningOutFromSettings() {
+        app.launch()
+        openSettings()
+        button("settings.signOut").tap()
+        waitFor(button("signin.apple"), 10)
     }
 
     func testKeyboardShortcutsOpenOnTheirOwn() throws {
