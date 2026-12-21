@@ -129,7 +129,8 @@ private struct TaskGoalRow: View {
 
     var body: some View {
         Button(action: pick) {
-            HStack(spacing: 14) {
+            // Large text: the ring and the check stay by the name's first line.
+            HStack(alignment: typeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 14) {
                 Image(systemName: mark)
                     .font(.icon(20))
                     .foregroundStyle(mark == "circle" ? .ink4 : .ink2)

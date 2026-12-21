@@ -200,16 +200,23 @@ final class TasksTour: XCTestCase {
             snap("Menu 6 more")
         }
         launch()
-        app.swipeUp()
+        // The fold up from behind the bar, but not as far as the bar on top.
+        let page = app.windows.firstMatch
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+        sleep(1)
         tap(app.buttons["fold.earlier"].firstMatch)
         sleep(1)
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Yesterday' OR label CONTAINS ', Dec'")).firstMatch.press(forDuration: 1)
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Gym'")).firstMatch.press(forDuration: 1)
         snap("Menu 7 earlier day")
         launch("-tab", "week")
         hold("Call Mom")
         snap("Menu 8 week")
         chooseGoal()
         snap("Menu 9 week goals")
+        launch("-tab", "week")
+        hold("Plan the week")
+        snap("Menu 12 finished")
         launch("-tab", "month")
         if pad {
             tap(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Monday, December 7,'")).firstMatch)
@@ -217,7 +224,7 @@ final class TasksTour: XCTestCase {
         } else {
             app.swipeUp()
         }
-        app.staticTexts["Call Mom"].firstMatch.press(forDuration: 1)
+        (pad ? app.popovers.firstMatch : app).staticTexts["Call Mom"].firstMatch.press(forDuration: 1)
         snap("Menu 10 month")
         chooseGoal()
         snap("Menu 11 month goals")
@@ -228,8 +235,11 @@ final class TasksTour: XCTestCase {
         snap("Menu \(size) 1 day")
         hold("Call Mom")
         snap("Menu \(size) 2")
-        app.swipeUp()
-        snap("Menu \(size) 3 further")
+        // At the largest sizes the menu scrolls.
+        if size.hasPrefix("Accessibility") {
+            app.swipeUp()
+            snap("Menu \(size) 3 further")
+        }
         chooseGoal()
         snap("Menu \(size) 4 goals")
     }
