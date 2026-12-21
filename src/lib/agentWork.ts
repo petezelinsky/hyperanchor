@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { AGENT_KINDS, ANSWER_MAX, CALL_LINE_MAX, CALL_MAX, changeable, isAgentKind, QUESTION_MAX, TEXT_MAX, WORDS_MAX } from "./agent";
 import type { Spend } from "./budget";
-import { AiError, failureOf } from "./claude";
+import { AiError, failureOf, entries } from "./claude";
 import type { Lang } from "./i18n";
 import { PART_SIZE_MAX, PART_TITLE_MAX } from "./parts";
 import { DIRECT, MODEL } from "./sizeGuess";
@@ -325,47 +325,6 @@ async function once(what: string, job: Job, onUsage: (spend: Spend) => void) {
   onUsage(spend);
   return answerOf(message);
 }
-
-/**
- * Hands over each whole entry of the morning's list as the answer streams in (`{"tasks":[{…},{…}`), parsed, so a task's
- * row can fill in before the next one is written.
- */
-function entries() {
-  let text = "";
-  let at = 0;
-  let depth = 0;
-  let quoted = false;
-  let escaped = false;
-  let start = -1;
-  return (delta: string) => {
-    text += delta;
-    const out: unknown[] = [];
-    for (; at < text.length; at++) {
-      const c = text[at];
-      if (quoted) {
-        if (escaped) escaped = false;
-        else if (c === "\\") escaped = true;
-        else if (c === '"') quoted = false;
-      } else if (c === '"') quoted = true;
-      else if (c === "{" || c === "[") {
-        depth++;
-        if (depth === 3 && c === "{") start = at;
-      } else if (c === "}" || c === "]") {
-        if (depth === 3 && c === "}" && start >= 0) {
-          try {
-            out.push(JSON.parse(text.slice(start, at + 1)));
-          } catch {
-            // A broken entry is passed over; its task is left to the person.
-          }
-          start = -1;
-        }
-        depth--;
-      }
-    }
-    return out;
-  };
-}
-
 
 /**
  * The morning: goes through `tasks` (at most MORNING_MAX) and hands over what it makes for each, by the task's place in

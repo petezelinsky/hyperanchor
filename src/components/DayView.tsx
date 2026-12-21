@@ -136,8 +136,8 @@ export function DayView({
     );
 
   // A day with nothing on it (and nothing left over from earlier days): the way to add stands in the middle of the page,
-  // and what could be added, under it.
-  if (!welcome && !all.length && !(isToday && carried.length) && state.composer?.date !== selected)
+  // and what could be added, under it. (Not while the person is speaking tasks into it.)
+  if (!welcome && !all.length && !(isToday && carried.length) && state.composer?.date !== selected && !section.spoken)
     return <EmptyDay date={selected} todayKey={todayKey} onAdd={() => actions.openComposer(selected)} onSpeak={onSpeak} more={more(true)} />;
 
   return (
@@ -146,7 +146,7 @@ export function DayView({
         <Notice action={<MoveButton label={tr("Move to today")} onClick={() => onMoveToToday(open)} />}>{trn(open.length, "{n} left open on this day", "{n} left open on this day")}</Notice>
       )}
 
-      {welcome && !all.length && !carried.length ? (
+      {welcome && !all.length && !carried.length && !section.spoken ? (
         <WelcomeCard welcome={welcome} onAdd={() => actions.openComposer(selected)} />
       ) : (
         <TaskTable

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { SkyEngine, type SkyListen, type SkyState } from "./engine";
 
 /**
  * The starry sky (engine.ts) as a canvas that fills the box it is given; the stars come out as it mounts. `listen` is
  * asked once a frame while `mode` is "voice" (whichever was passed last), `size` makes the circle smaller (the dots keep
- * theirs), `shown` false folds the stars back into the middle, `paused` holds them still where they are.
+ * theirs), `shown` false folds the stars back into the middle, `paused` holds them still where they are. `engine`: the
+ * sky itself, while it is there, for whoever wants to make it flare.
  */
 export function Sky({
   mode = "rest",
@@ -14,10 +15,12 @@ export function Sky({
   shown = true,
   paused = false,
   listen,
+  engine: lent,
   className = "",
-}: Partial<SkyState> & { listen?: SkyListen; className?: string }) {
+}: Partial<SkyState> & { listen?: SkyListen; engine?: RefObject<SkyEngine | null>; className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const engine = useRef<SkyEngine | null>(null);
+  const own = useRef<SkyEngine | null>(null);
+  const engine = lent ?? own;
   const heard = useRef(listen);
   useLayoutEffect(() => {
     heard.current = listen;

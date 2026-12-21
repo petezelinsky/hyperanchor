@@ -164,6 +164,10 @@ begin
     alter table ai_usage add column if not exists looked integer not null default 0;
     alter table ai_usage add column if not exists looked_tokens bigint not null default 0;
   end if;
+  -- What Speak sends again with every phrase is counted apart from the allowance, too.
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'ai_usage' and column_name = 'repeated_tokens') then
+    alter table ai_usage add column if not exists repeated_tokens bigint not null default 0;
+  end if;
   -- The agent: its settings, its mornings and what it made for each task (see db/schema.sql).
   if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'users' and column_name = 'agent_notes') then
     alter table users add column if not exists agent_auto boolean not null default false;

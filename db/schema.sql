@@ -74,6 +74,10 @@ alter table ai_usage add column if not exists sized_tokens bigint not null defau
 alter table ai_usage add column if not exists looked integer not null default 0;
 alter table ai_usage add column if not exists looked_tokens bigint not null default 0;
 
+-- And what Speak sends again with every phrase (the same instructions and what was said before): the first phrase of a
+-- talk counts against the allowance whole, each later one only with its own words, and the rest of it here.
+alter table ai_usage add column if not exists repeated_tokens bigint not null default 0;
+
 -- AI summaries (Analytics): what was written about a period, so it can be read again on any device and kept as history,
 -- and how many of the period's tasks were done when it was written: the next one for the same period waits until that
 -- many more are done. Deleting one empties it (summary null) but keeps that count, so deleting never gets round the wait.
