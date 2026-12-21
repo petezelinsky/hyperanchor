@@ -11,17 +11,24 @@ final class Connections {
     private(set) var list: [ConnectedApp]?
     /// The last question got no answer: the list may be out of date.
     private(set) var failed = false
+    /// The question is on its way.
+    private(set) var checking = false
     var connected: Bool { !(list ?? []).isEmpty }
 
     /// The last answer of this run, and whose it was.
     @ObservationIgnored private static var known: (account: String, list: [ConnectedApp])?
     @ObservationIgnored private var account: String?
 
-    func load(_ session: Session) async {
+    /// `byHand`: from "Try again", where an answer that comes at once (no network) still lets "Checking…" be read.
+    func load(_ session: Session, byHand: Bool = false) async {
         guard let account = session.accountID else { return }
         self.account = account
         if list == nil, let known = Self.known, known.account == account { list = known.list }
+        checking = true
+        defer { checking = false }
+        async let read: Void? = byHand ? Task.sleep(for: .milliseconds(500)) : nil
         let fresh = try? await session.backend.connections()
+        _ = try? await read
         guard !Task.isCancelled else { return }
         if let fresh {
             // The first answer is simply there; a change made meanwhile (added in Claude) is seen to happen.
@@ -39,7 +46,7 @@ final class Connections {
         if let account { Self.known = (account, apps) }
     }
 
-    private static var change: Animation { Motion.choose(Motion.settle, reduceMotion: UIAccessibility.isReduceMotionEnabled) }
+    static var change: Animation { Motion.choose(Motion.settle, reduceMotion: UIAccessibility.isReduceMotionEnabled) }
 }
 
 /// Claude, one level down from Settings (`ClaudePage` in SettingsSheet.tsx), in words only: whether Hyperanchor is
@@ -52,7 +59,8 @@ struct ClaudeSettings: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var busy: String?
-    @State private var failed = false
+    /// The app that couldn't be disconnected.
+    @State private var failed: String?
 
     private static let address = AppConfig.apiBaseURL.appending(path: "mcp").absoluteString
     private static let command = "claude mcp add --transport http hyperanchor \(address)"
@@ -156,7 +164,8 @@ struct ClaudeSettings: View {
         let apps = connections.list ?? []
         return SettingsGroup(title: "Connected apps") {
             ForEach(apps) { app in
-                SettingsRow(title: app.name, hint: Self.hint(app), last: app.id == apps.last?.id && !failed && !connections.failed) {
+                SettingsRow(title: app.name, hint: Self.hint(app), last: app.id == apps.last?.id && !connections.failed,
+                            error: failed == app.id ? "Couldn’t disconnect. Check your connection and try again." : nil) {
                     Button(busy == app.id ? "Disconnecting…" : "Disconnect") { disconnect(app) }
                         .buttonStyle(OutlineButtonStyle())
                         .disabled(busy == app.id)
@@ -165,14 +174,11 @@ struct ClaudeSettings: View {
                 }
                 .transition(.opacity)
             }
-            if failed {
-                SettingsError(text: "Couldn’t disconnect. Check your connection and try again.")
-                    .settingsRowPlace(last: !connections.failed)
-            }
             if connections.failed {
                 SettingsRow(title: "Couldn’t check your connected apps.", last: true) {
-                    Button("Try again") { Task { await connections.load(model.session) } }
+                    Button(connections.checking ? "Checking…" : "Try again") { Task { await connections.load(model.session, byHand: true) } }
                         .buttonStyle(OutlineButtonStyle())
+                        .disabled(connections.checking)
                         .accessibilityIdentifier("settings.connections.retry")
                 }
             }
@@ -181,7 +187,7 @@ struct ClaudeSettings: View {
 
     private func disconnect(_ app: ConnectedApp) {
         busy = app.id
-        failed = false
+        withAnimation(Connections.change) { failed = nil }
         Task {
             defer { busy = nil }
             do {
@@ -191,7 +197,7 @@ struct ClaudeSettings: View {
                 // Already gone (disconnected elsewhere) counts as done.
                 connections.remove(app.id)
             } catch {
-                failed = true
+                withAnimation(Connections.change) { failed = app.id }
             }
         }
     }

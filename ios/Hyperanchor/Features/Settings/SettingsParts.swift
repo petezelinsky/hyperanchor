@@ -80,6 +80,8 @@ struct SettingsGroup<Rows: View>: View {
                 .background(.sheetCard)
                 // A row that comes or goes is uncovered by the card's own edge.
                 .clipShape(SettingsMetrics.card)
+                // The card and its rows move as one piece.
+                .geometryGroup()
                 .padding(.horizontal, margin)
                 .padding(.top, title == nil ? (first ? 4 : SettingsMetrics.gap) : 0)
         }
@@ -102,19 +104,6 @@ struct SettingsNote: View {
     }
 }
 
-/// What went wrong with a row, in red under its words.
-struct SettingsError: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.token(Tokens.Typography.footnote))
-            .foregroundStyle(.redInk)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 /// The hairline between two rows of a card, from the words to the card's edge: the ink itself, thinned, so it shows on
 /// the card in light and dark alike.
 private struct RowLine: View {
@@ -129,12 +118,40 @@ private struct RowLine: View {
 }
 
 extension View {
-    /// A row's place on its card: its height, the room around its words, the hairline under it unless it's the last.
-    func settingsRowPlace(last: Bool) -> some View {
-        padding(.horizontal, SettingsMetrics.inset)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, minHeight: SettingsMetrics.row, alignment: .leading)
-            .overlay(alignment: .bottom) { if !last { RowLine() } }
+    /// A row's place on its card: its height, the room around its words, what went wrong with it in red right under them,
+    /// the hairline unless it's the last. The words stay where they are when the red line comes or goes.
+    func settingsRowPlace(last: Bool, error: String? = nil) -> some View {
+        modifier(SettingsRowPlace(last: last, error: error))
+    }
+}
+
+private struct SettingsRowPlace: ViewModifier {
+    let last: Bool
+    let error: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            content
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, minHeight: SettingsMetrics.row, alignment: .leading)
+            if let error {
+                Text(error)
+                    .font(.token(Tokens.Typography.footnote))
+                    .foregroundStyle(.redInk)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Into the row's free room, which the largest text sizes leave none of.
+                    .padding(.top, typeSize.isAccessibilitySize ? 0 : -10)
+                    .padding(.bottom, 12)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, SettingsMetrics.inset)
+        .overlay(alignment: .bottom) { if !last { RowLine() } }
+        // Its words and what stands at its end move as one piece.
+        .geometryGroup()
     }
 }
 
@@ -145,14 +162,16 @@ struct SettingsRow<Control: View>: View {
     let title: String
     var hint: String?
     var last = false
-    /// Whether the control may go under the name at the largest text sizes.
-    var stacks = true
+    /// What went wrong with it, in red under the words.
+    var error: String?
+    /// The text size from which the control goes under the name; nil when it never does.
+    var stacksFrom: DynamicTypeSize? = .accessibility1
     @ViewBuilder let control: Control
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
-            if typeSize.isAccessibilitySize, stacks {
+            if let stacksFrom, typeSize >= stacksFrom {
                 VStack(alignment: .leading, spacing: 10) {
                     words
                     control
@@ -164,7 +183,7 @@ struct SettingsRow<Control: View>: View {
                 }
             }
         }
-        .settingsRowPlace(last: last)
+        .settingsRowPlace(last: last, error: error)
         .accessibilityElement(children: .contain)
     }
 
@@ -191,7 +210,7 @@ struct SettingsSwitchRow: View {
     var last = false
 
     var body: some View {
-        SettingsRow(title: title, last: last, stacks: false) {
+        SettingsRow(title: title, last: last, stacksFrom: nil) {
             Toggle(isOn: $isOn) { Text(title) }
                 .appSwitch(label: false)
                 // iOS draws the switch 2 points past its own frame: it ends on the line every other control does.
@@ -234,6 +253,8 @@ struct SettingsGoRow<Lead: View>: View {
     /// What ends the row: the chevron, the arrow of a link that leaves the app, an action's own sign, or nothing.
     var symbol: String? = Icon.next
     var busy = false
+    /// What went wrong with it, in red under the words.
+    var error: String?
     @ViewBuilder let lead: Lead
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -273,7 +294,7 @@ struct SettingsGoRow<Lead: View>: View {
                 }
             }
         }
-        .settingsRowPlace(last: true)
+        .settingsRowPlace(last: true, error: error)
         .contentShape(Rectangle())
         .animation(.easeOut(duration: Tokens.Motion.fast), value: trail)
         .animation(.easeOut(duration: Tokens.Motion.fast), value: busy)
@@ -290,8 +311,8 @@ struct SettingsGoRow<Lead: View>: View {
 }
 
 extension SettingsGoRow where Lead == EmptyView {
-    init(title: String, trail: String? = nil, tone: Color = .ink, symbol: String? = Icon.next, busy: Bool = false) {
-        self.init(title: title, trail: trail, tone: tone, symbol: symbol, busy: busy) { EmptyView() }
+    init(title: String, trail: String? = nil, tone: Color = .ink, symbol: String? = Icon.next, busy: Bool = false, error: String? = nil) {
+        self.init(title: title, trail: trail, tone: tone, symbol: symbol, busy: busy, error: error) { EmptyView() }
     }
 }
 
@@ -305,6 +326,7 @@ struct SettingsGoStyle: ButtonStyle {
             .background(Color.ink.opacity(configuration.isPressed ? 0.07 : 0))
             .overlay(alignment: .bottom) { if !last { RowLine() } }
             .animation(configuration.isPressed ? nil : .easeOut(duration: Tokens.Motion.base), value: configuration.isPressed)
+            .geometryGroup()
     }
 }
 

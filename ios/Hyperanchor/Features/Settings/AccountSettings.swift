@@ -159,6 +159,7 @@ private struct NameRow: View {
     let name: String
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = ""
     @State private var failed = false
     @FocusState private var typing: Bool
@@ -169,21 +170,15 @@ private struct NameRow: View {
     var body: some View {
         let large = typeSize.isAccessibilitySize
         let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 16))
-        VStack(spacing: 4) {
-            layout {
-                Text("Name")
-                    .font(.token(SettingsMetrics.words))
-                    .foregroundStyle(.ink)
-                    .fixedSize()
-                    .accessibilityHidden(true)
-                field(large: large)
-            }
-            if failed {
-                SettingsError(text: "Your name wasn’t saved. Check your connection and try again.")
-                    .accessibilityIdentifier("settings.name.error")
-            }
+        layout {
+            Text("Name")
+                .font(.token(SettingsMetrics.words))
+                .foregroundStyle(.ink)
+                .fixedSize()
+                .accessibilityHidden(true)
+            field(large: large)
         }
-        .settingsRowPlace(last: false)
+        .settingsRowPlace(last: false, error: failed ? "Your name wasn’t saved. Check your connection and try again." : nil)
         // The whole row takes the finger to the name.
         .contentShape(Rectangle())
         .onTapGesture { typing = true }
@@ -216,17 +211,21 @@ private struct NameRow: View {
         }
         guard next != model.session.user?.name else { return }
         draft = next
-        failed = false
+        say(failed: false)
         Task {
             do {
                 try await model.session.rename(to: next)
             } catch APIError.unauthorized {
                 model.sessionEnded()
             } catch {
-                failed = true
+                say(failed: true)
                 draft = model.session.user?.name ?? name
             }
         }
+    }
+
+    private func say(failed now: Bool) {
+        withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { failed = now }
     }
 }
 
@@ -235,6 +234,7 @@ private struct NameRow: View {
 private struct ExportRow: View {
     @Environment(AppModel.self) private var model
     @Environment(TodayClock.self) private var clock
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var state = Step.idle
     @State private var file: CSVFile?
 
@@ -249,54 +249,51 @@ private struct ExportRow: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Button(action: download) {
-                SettingsGoRow(title: "Export tasks", trail: trail, symbol: state == .done ? "checkmark" : "arrow.down.to.line", busy: state == .busy)
-            }
-            .buttonStyle(SettingsGoStyle(last: state == .failed))
-            .disabled(state == .busy)
-            .accessibilityIdentifier("settings.export")
-            if state == .failed {
-                SettingsError(text: "The file didn’t download. Check your connection and try again.")
-                    .padding(.top, -7)
-                    .settingsRowPlace(last: false)
-                    .transition(.opacity)
-            }
+        Button(action: download) {
+            SettingsGoRow(title: "Export tasks", trail: trail, symbol: state == .done ? "checkmark" : "arrow.down.to.line",
+                          busy: state == .busy,
+                          error: state == .failed ? "The file didn’t download. Check your connection and try again." : nil)
         }
-        .animation(.easeOut(duration: Tokens.Motion.fast), value: state)
+        .buttonStyle(SettingsGoStyle())
+        .disabled(state == .busy)
+        .accessibilityIdentifier("settings.export")
         .fileExporter(isPresented: Binding(get: { file != nil }, set: { if !$0 { file = nil } }),
                       document: file, contentType: .commaSeparatedText,
                       defaultFilename: "hyperanchor-tasks-\(clock.today.description)") { result in
             switch result {
             case .success:
-                state = .done
+                show(.done)
                 Task {
                     try? await Task.sleep(for: .seconds(1.8))
-                    if state == .done { state = .idle }
+                    if state == .done { show(.idle) }
                 }
             case .failure(let error):
                 // Closing the picker isn't a failure.
-                state = (error as NSError).code == NSUserCancelledError ? .idle : .failed
+                show((error as NSError).code == NSUserCancelledError ? .idle : .failed)
             }
         }
         .onChange(of: file == nil) { _, gone in
             // The picker went away without an answer (cancelled).
-            if gone, state == .busy { state = .idle }
+            if gone, state == .busy { show(.idle) }
         }
     }
 
     private func download() {
-        state = .busy
+        show(.busy)
         Task {
             do {
                 file = CSVFile(data: try await model.session.backend.exportCSV())
             } catch APIError.unauthorized {
-                state = .idle
+                show(.idle)
                 model.sessionEnded()
             } catch {
-                state = .failed
+                show(.failed)
             }
         }
+    }
+
+    private func show(_ next: Step) {
+        withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { state = next }
     }
 }
 

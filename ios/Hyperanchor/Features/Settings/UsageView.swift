@@ -9,6 +9,7 @@ struct UsagePage: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The answer with the days; until it comes, today's part is what the app already knows.
     @State private var usage: Usage?
     @State private var failed = false
@@ -89,7 +90,7 @@ struct UsagePage: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Try again") {
-                failed = false
+                withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { failed = false }
                 Task { await load() }
             }
             .buttonStyle(OutlineButtonStyle())
@@ -120,7 +121,7 @@ struct UsagePage: View {
             model.sessionEnded()
         } catch {
             guard !Task.isCancelled else { return }
-            failed = true
+            withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { failed = true }
         }
     }
 }

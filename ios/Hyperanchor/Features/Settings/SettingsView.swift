@@ -80,9 +80,9 @@ private struct GeneralSettings: View {
     @Environment(Connections.self) private var connections
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The two choices' width (Appearance, Week starts on): one for both, so they stand in one column, growing with the
-    /// text up to the card's own width on the smallest iPhone.
-    @ScaledMetric(relativeTo: .footnote) private var choiceWidth: CGFloat = 168
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The two choices' width under their names, growing with the text.
+    @ScaledMetric(relativeTo: .footnote) private var stackedWidth: CGFloat = 168
     @State private var legal: URL?
     /// The AI question, asked when the AI features are turned on.
     @State private var askingAI = false
@@ -96,7 +96,7 @@ private struct GeneralSettings: View {
             ScrollView {
                 VStack(spacing: 0) {
                     account
-                    general
+                    general(narrow: page.size.width < 350)
                     claude
                     Spacer(minLength: 12)
                     foot
@@ -129,14 +129,19 @@ private struct GeneralSettings: View {
         }
     }
 
-    private var general: some View {
+    /// The two choices (Appearance, Week starts on) are as wide as each other, so they stand in one column, and go under
+    /// their names together: earlier than other controls, since beside them the names run out of room first, and always on
+    /// a narrow screen (iOS's Larger Text display zoom).
+    private func general(narrow: Bool) -> some View {
         @Bindable var prefs = prefs
+        let stacksFrom: DynamicTypeSize = narrow ? .xSmall : .xxLarge
+        let choiceWidth = typeSize >= stacksFrom ? min(stackedWidth, 256) : 168
         return SettingsGroup(title: "General") {
-            SettingsRow(title: "Appearance") {
+            SettingsRow(title: "Appearance", stacksFrom: stacksFrom) {
                 // Until one is picked, the device's setting is the one shown.
                 SegmentedSwitch(label: "Appearance", options: [(Preferences.Appearance.light, "Light"), (.dark, "Dark")],
                                 selection: Binding(get: { prefs.appearance ?? (scheme == .dark ? .dark : .light) }, set: { prefs.appearance = $0 }),
-                                compact: true, width: min(choiceWidth, 300))
+                                compact: true, width: choiceWidth)
                     .accessibilityIdentifier("settings.appearance")
             }
             // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
@@ -151,9 +156,9 @@ private struct GeneralSettings: View {
                         .accessibilityIdentifier("settings.language")
                 }
             }
-            SettingsRow(title: "Week starts on") {
+            SettingsRow(title: "Week starts on", stacksFrom: stacksFrom) {
                 SegmentedSwitch(label: "Week starts on", options: [(1, "Monday"), (0, "Sunday")], selection: $prefs.weekStart,
-                                compact: true, width: min(choiceWidth, 300))
+                                compact: true, width: choiceWidth)
                     .accessibilityIdentifier("settings.weekStart")
             }
             SettingsSwitchRow(title: "Sounds", isOn: sounds, id: "settings.sounds")
@@ -218,6 +223,7 @@ private struct GeneralSettings: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.bottom, 4)
+        .geometryGroup()
     }
 
     @ViewBuilder
