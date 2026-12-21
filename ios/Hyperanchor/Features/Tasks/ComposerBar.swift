@@ -114,7 +114,9 @@ struct ComposerBar: View {
                     .foregroundStyle(.ink2)
                     .opacity(writing ? 0 : 1)
                     .scaleEffect(writing ? 0.6 : 1)
-                CheckCircle(checked: false)
+                Circle()
+                    .strokeBorder(.checkRing, lineWidth: 1.5)
+                    .frame(width: 20, height: 20)
                     .opacity(writing ? 1 : 0)
                     .scaleEffect(writing ? 1 : 0.6)
             }

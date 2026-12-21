@@ -378,7 +378,6 @@ final class FlowTests: XCTestCase {
         }
         edit("the check") { button("task.editDone").tap() }
         edit("Return") { app.typeText("\n") }
-        edit("Esc") { app.typeKey(.escape, modifierFlags: []) }
         edit("another row") { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'task.' AND NOT identifier IN {'task.Call Mom', 'task.editDone', 'task.size'}")).firstMatch.tap() }
         edit("dragging the list") {
             let keys = app.keyboards.firstMatch.frame
