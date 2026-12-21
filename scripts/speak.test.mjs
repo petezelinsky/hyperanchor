@@ -278,6 +278,28 @@ test("the site's firewall (429 without a code) is waited out; today's tokens use
   assert.equal(calls[2].talk.words, "call mom");
 });
 
+test("a phrase that couldn't be written down is asked again once the one before it gets through", async (t) => {
+  const { talk, calls, titles, told } = setUp(t);
+  talk.hear(piece("one"));
+  talk.hear(piece("two"), "", true);
+  talk.finish();
+  await until(() => calls.length === 2);
+  calls[1].refuse(503, "not_configured");
+  await until(() => talk.stuck === "not_configured");
+  calls[0].text("call mom");
+  calls[0].add("Call mom");
+  calls[0].done();
+  await until(() => calls.length === 3);
+  assert.equal(talk.stuck, null);
+  assert.deepEqual([calls[2].audio, calls[2].talk.last], ["two", true]);
+  calls[2].text("buy bread");
+  calls[2].add("Buy bread");
+  calls[2].done();
+  await until(() => told.ends === 1);
+  assert.equal(titles(), "Call mom, Buy bread");
+  assert.deepEqual(told.fail, ["not_configured", null]);
+});
+
 test("what Claude won't sort is passed over, and the talk goes on", async (t) => {
   const { talk, calls, titles, told } = setUp(t);
   talk.say("something");

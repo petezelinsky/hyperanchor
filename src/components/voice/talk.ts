@@ -164,7 +164,6 @@ export class Talk {
   /** Tries again after it couldn't go on. */
   again() {
     if (this.over || !this.failed) return;
-    this.held = false;
     this.tries = 0;
     this.through();
     this.pump();
@@ -185,8 +184,9 @@ export class Talk {
     this.pump();
   }
 
-  /** It goes on again. */
+  /** Something got through, or is tried again: nothing is held back any more. */
   private through() {
+    this.held = false;
     if (!this.failed) return;
     this.failed = null;
     this.host.fail(null);

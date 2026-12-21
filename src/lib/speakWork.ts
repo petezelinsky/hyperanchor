@@ -231,8 +231,8 @@ export const sortingConfigured = () => !!process.env.ANTHROPIC_API_KEY;
 
 /**
  * Sorts the new words of a talk: `onChange` hears every change the moment its line is written. Answers the words at their
- * end that stop in the middle of a thought ("" when there are none). Throws AiError with what went wrong (what was handed over before stays). `onUsage`
- * hears what the call cost, finished or not.
+ * end that stop in the middle of a thought ("" when there are none). Throws AiError with what went wrong (what was handed
+ * over before stays). `onUsage` hears what the call cost, finished or not.
  */
 export async function sortTalk(talk: Talk, onChange: (change: SpeakChange) => void, onUsage: (spend: Spend) => void, signal?: AbortSignal): Promise<{ open: string }> {
   if (!sortingConfigured()) throw new AiError("not_configured");
