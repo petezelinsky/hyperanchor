@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The day: nothing but its tasks, as cards in a column in the middle (12 points from the edges on iPhone). A new task
-/// (or speaking them) starts at the top; what's left follows; the steps the goals suggest, earlier days and what's done
+/// (or speaking them) starts at the top; what's left follows; what is suggested for the day, earlier days and what's done
 /// fold away under it. The day's name, date, count and Focus live in the bar above (the web's `DayView`).
 struct DayScreen: View {
     let user: AppUser
@@ -13,16 +13,16 @@ struct DayScreen: View {
     @Environment(Toaster.self) private var toaster
     @Environment(AppModel.self) private var model
     @Environment(GoalStore.self) private var goals
+    @Environment(HabitStore.self) private var habits
+    @Environment(\.scenePhase) private var phase
     @Environment(\.narrowWindow) private var narrow
 
     @State private var editor = ListEditor()
     /// "From earlier days" is open, and how many of them show.
     @State private var earlierOpen = false
     @State private var earlierShown = DayEntry.firstEarlier
-    /// "From your goals" folded (open unless the person folded it; remembered, as on the web).
-    @State private var goalsFolded: Bool?
-    /// The goals whose step for today was added or waved away: they rest until tomorrow.
-    @State private var rested = RestedGoals()
+    /// "Suggested" folded (open unless the person folded it; remembered, as on the web).
+    @State private var suggestedFolded: Bool?
     /// The week and the earlier days have been asked for (the welcome waits for both, so it never flashes).
     @State private var weekLoaded = false
     @State private var earlierLoaded = false
@@ -73,7 +73,17 @@ struct DayScreen: View {
             earlierLoaded = true
             noteWelcomed()
         }
+        // What the person's history offers for the day; asked again on coming back, once what was read is no longer fresh.
+        .task(id: HabitAsk(day: day, today: today, active: phase == .active)) {
+            if phase == .active { await habits.read(day, today: today) }
+        }
         .task { await askSpeak() }
+    }
+
+    private struct HabitAsk: Equatable {
+        let day: DayKey
+        let today: DayKey
+        let active: Bool
     }
 
     // MARK: The list
@@ -161,17 +171,14 @@ struct DayScreen: View {
         case .cleared(let words):
             DayClearedLine(words: words)
         case .fold(let fold, let count, let open):
-            DayFoldRow(label: fold.label, count: count, open: open, identifier: fold.identifier) {
-                toggle(fold)
+            DayFoldRow(label: fold.label, count: count, open: open, identifier: fold.identifier, toggle: { toggle(fold) },
+                       addAll: fold.isSuggested && open && count > 1 ? { add(offers) } : nil)
+        case .offer(let offer, let place):
+            DayOfferRow(offer: offer, goal: goals.goal(offer.goalId), place: place) {
+                add([offer])
+            } pass: {
+                actions.pass(offer, on: day, goals: goals, habits: habits)
             }
-        case .step(let step):
-            DayStepRow(step: step, goal: goals.goal(step.goalId), today: today) {
-                actions.takeStep(step, goals: goals) { rest(step.goalId, $0) }
-            } dismiss: {
-                actions.dismissStep(step, goals: goals) { rest(step.goalId, $0) }
-            }
-        case .stepsNote:
-            DayStepsNote()
         case .earlierHead(let carried):
             DayEarlierHead(count: carried.count) { actions.moveToToday(carried) }
         case .earlier(let task):
@@ -205,9 +212,8 @@ struct DayScreen: View {
             settling: settling,
             newTaskRow: wide,
             composing: editor.composerDay == day,
-            steps: DayEntry.steps(goals.steps, of: goals.goals, on: day, today: today, offered: AIOffer.shared.offered,
-                                  rested: RestedGoals.goals(on: today, rested.day == today ? rested.goals : nil, defaults: foldsDefaults)),
-            goalsOpen: !(goalsFolded ?? foldsDefaults.bool(forKey: Self.goalsFoldedKey)),
+            offers: offers,
+            offersOpen: !isSuggestedFolded,
             carried: day == today
                 ? DayEntry.earlier(open: store.openBefore(today),
                                    ticked: settling.compactMap { store.task($0) }.filter { $0.date < today })
@@ -218,7 +224,21 @@ struct DayScreen: View {
         ))
     }
 
+    /// What the day could also hold: a step for each goal, then what the person usually does on a day like it.
+    private var offers: [DayOffer] {
+        let steps = DayEntry.steps(goals.steps, of: goals.goals, on: day, today: today, offered: AIOffer.shared.offered,
+                                   rested: habits.resting(today))
+        let kept = habits.offers(on: day, today: today, stored: store.tasks(on: day), steps: steps, open: Set(goals.active.map(\.id)))
+        return steps.map(DayOffer.step) + kept.map(DayOffer.habit)
+    }
+
     // MARK: Doing
+
+    /// Only what is still on offer: a second tap on a line that is on its way out adds nothing.
+    private func add(_ list: [DayOffer]) {
+        let now = Set(offers.map(\.id))
+        actions.add(list.filter { now.contains($0.id) }, to: day, goals: goals, habits: habits)
+    }
 
     private func openComposer(_ proxy: ScrollViewProxy?) {
         router.selectedTask = nil
@@ -263,29 +283,23 @@ struct DayScreen: View {
             withAnimation(TaskActions.motion(opening ? Motion.out() : Motion.in(Tokens.Motion.base))) {
                 prefs.completedExpanded = opening
             }
-        case .goals:
-            let folding = !(goalsFolded ?? foldsDefaults.bool(forKey: Self.goalsFoldedKey))
+        case .suggested:
+            let folding = !isSuggestedFolded
             withAnimation(TaskActions.motion(folding ? Motion.in(Tokens.Motion.base) : Motion.out())) {
-                goalsFolded = folding
+                suggestedFolded = folding
             }
-            foldsDefaults.set(folding, forKey: Self.goalsFoldedKey)
+            foldsDefaults.set(folding, forKey: Self.suggestedFoldedKey)
         }
     }
+
+    private var isSuggestedFolded: Bool { suggestedFolded ?? foldsDefaults.bool(forKey: Self.suggestedFoldedKey) }
 
     /// Where the folds' state is kept: the app's settings (the UI tests' own, wiped at each launch).
     private var foldsDefaults: UserDefaults {
         model.launch.uiTest ? UserDefaults(suiteName: "app.hyperanchor.uitest") ?? .standard : .standard
     }
 
-    private static let goalsFoldedKey = "fromGoalsFolded"
-
-    /// A goal rests until tomorrow once its step for today was added or waved away (and wakes again with Undo).
-    private func rest(_ goalId: String, _ on: Bool) {
-        var now = RestedGoals.goals(on: today, rested.day == today ? rested.goals : nil, defaults: foldsDefaults)
-        if on { now.insert(goalId) } else { now.remove(goalId) }
-        rested = RestedGoals(day: today, goals: now)
-        RestedGoals.save(rested, defaults: foldsDefaults)
-    }
+    private static let suggestedFoldedKey = "suggestedFolded"
 
     /// A drag within the day: the task takes the place it was dropped in among the day's open tasks.
     private func drop(_ ids: [String], at index: Int, in entries: [DayEntry]) {
@@ -340,9 +354,8 @@ struct DayEntry: Identifiable {
         /// One quiet sentence where nothing is left.
         case cleared(String)
         case fold(Fold, count: Int, open: Bool)
-        /// A step a goal suggests, and the note under them.
-        case step(GoalStep)
-        case stepsNote
+        /// Something the day could also hold, and its place in the group.
+        case offer(DayOffer, GroupOutline.Place)
         /// The earlier days' first line, with "Move all to today".
         case earlierHead([TaskItem])
         case earlier(TaskItem)
@@ -351,11 +364,15 @@ struct DayEntry: Identifiable {
     }
 
     enum Fold {
-        case goals, earlier, done
+        /// "Suggested for today": its words name the day.
+        case suggested(String)
+        case earlier, done
+
+        var isSuggested: Bool { if case .suggested = self { true } else { false } }
 
         var label: String {
             switch self {
-            case .goals: "From your goals"
+            case .suggested(let words): words
             case .earlier: "From earlier days"
             case .done: "Done"
             }
@@ -363,7 +380,7 @@ struct DayEntry: Identifiable {
 
         var identifier: String {
             switch self {
-            case .goals: "fold.goals"
+            case .suggested: "fold.suggested"
             case .earlier: "fold.earlier"
             case .done: "fold.done"
             }
@@ -404,9 +421,9 @@ extension DayEntry {
         /// "New task" at the top (iPad, as the web); iPhone writes new tasks in the bar at the bottom.
         var newTaskRow = true
         var composing = false
-        /// The steps the goals suggest for the day (`steps(_:of:on:today:offered:)`), and whether they show.
-        var steps: [GoalStep] = []
-        var goalsOpen = true
+        /// What the day could also hold, and whether it shows.
+        var offers: [DayOffer] = []
+        var offersOpen = true
         /// Today: every task still open from an earlier day, in the order shown (`earlier(open:ticked:)`).
         var carried: [TaskItem] = []
         var earlierOpen = false
@@ -415,7 +432,7 @@ extension DayEntry {
     }
 
     /// The day's rows, top to bottom: what's left open on a past day; "New task"; what's left (or one sentence when
-    /// nothing is); the steps the goals suggest; today's tasks from earlier days, folded; what's done, folded.
+    /// nothing is); what is suggested for the day; today's tasks from earlier days, folded; what's done, folded.
     static func rows(_ input: Input) -> [DayEntry] {
         let day = input.day, today = input.today
         let past = day < today
@@ -448,11 +465,14 @@ extension DayEntry {
             out.append(DayEntry(id: "cleared", kind: .cleared(words)))
         }
 
-        if !input.steps.isEmpty {
-            out.append(DayEntry(id: "fold.goals", kind: .fold(.goals, count: input.steps.count, open: input.goalsOpen)))
-            if input.goalsOpen {
-                for step in input.steps { out.append(DayEntry(id: "step.\(step.id)", kind: .step(step))) }
-                out.append(DayEntry(id: "steps.note", kind: .stepsNote))
+        if !input.offers.isEmpty {
+            let words = isToday ? "Suggested for today" : day == today.adding(days: 1) ? "Suggested for tomorrow" : "Suggested for this day"
+            out.append(DayEntry(id: "fold.suggested", kind: .fold(.suggested(words), count: input.offers.count, open: input.offersOpen)))
+            if input.offersOpen {
+                for (i, offer) in input.offers.enumerated() {
+                    let place = GroupOutline.Place(first: i == 0, last: i == input.offers.count - 1)
+                    out.append(DayEntry(id: "offer.\(offer.id)", kind: .offer(offer, place)))
+                }
             }
         }
 
@@ -509,14 +529,6 @@ extension DayEntry {
             }
         }
         return byDay.filter { pick[$0.goalId]?.id == $0.id }
-    }
-
-    /// When a step is meant for and how long it takes: "30 min" (today, or a day gone by, which is today's now),
-    /// "Tomorrow · 15 min", "Thursday · 45 min".
-    static func when(_ step: GoalStep, today: DayKey) -> String {
-        let length = "\(step.minutes) min"
-        guard step.day > today else { return length }
-        return "\(Dates.relative(step.day, today: today) ?? Dates.dayName(step.day)) · \(length)"
     }
 
     /// Every task left open on an earlier day (and one just ticked there, while its tick plays): the most recent day

@@ -47,11 +47,12 @@ final class TasksTour: XCTestCase {
         snap("Day 5 menu sizes")
         // Afresh, without the menu.
         launch()
-        // A step from a goal becomes a task of the goal; the next one is waved away.
-        tap(app.buttons["step.add"].firstMatch)
-        snap("Day 6 step added")
-        tap(app.buttons["step.dismiss"].firstMatch)
-        snap("Day 7 step dismissed")
+        // A step from a goal is waved away; afresh, it becomes a task of the goal.
+        tap(app.buttons["offer.pass"].firstMatch)
+        snap("Day 6 step dismissed")
+        launch()
+        tap(app.buttons["offer.add"].firstMatch)
+        snap("Day 7 step added")
         // The task taken from the goal, picked: whole, with its goal's name. Tapped on its title (its goal's name, under
         // it, leads to the goal).
         let taken = app.buttons["task.Easy 4 km before breakfast"].firstMatch

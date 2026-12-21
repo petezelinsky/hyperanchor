@@ -3,9 +3,10 @@
 // (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json; and the Roadmap
 // (src/components/roadmap/world.ts, geometry.ts, words.ts, panelWords.ts, draw.ts) on the data in ios-fixtures-roadmap.mjs to
 // web-roadmap.json; and the Goals page's grid (src/components/goals/grid.ts) and the order of goals reached to
-// web-goals.json. The iOS unit tests check that the Swift ports produce exactly the same numbers, labels and
-// drawings. Re-run after changing src/lib/dates.ts, tasks.ts, parts.ts, stats.ts, sizes.ts or goals.ts, the page's numbers.ts,
-// the Goals grid or the Roadmap's code:
+// web-goals.json; and what a day is offered (src/lib/suggest.ts, and `Passed` in src/components/prefs.ts) to
+// web-suggest.json. The iOS unit tests check that the Swift ports produce exactly the same numbers, labels and
+// drawings. Re-run after changing src/lib/dates.ts, tasks.ts, parts.ts, stats.ts, sizes.ts, goals.ts or suggest.ts, the page's
+// numbers.ts, the Goals grid or the Roadmap's code:
 //   node scripts/ios-fixtures.mjs
 
 import { register } from "node:module";
@@ -380,6 +381,121 @@ console.log(`Wrote ${OUT.pathname}: ${tasks.length} tasks, ${scenarios.length} s
   const GOALS = new URL("ios/HyperanchorTests/Fixtures/web-goals.json", root);
   await writeFile(GOALS, JSON.stringify({ grids, rails, steps, reached, order }));
   console.log(`Wrote ${GOALS.pathname}: ${grids.length} grids, ${steps.length} steps, ${order.length} goals reached`);
+}
+
+// ── Suggested for a day (src/lib/suggest.ts): the habits found in a person's tasks, a usual day, the room, what is offered
+// and what the offers became; and what was waved away (`Passed` in src/components/prefs.ts) ──
+{
+  const suggest = await import("../src/lib/suggest.ts");
+  const prefs = await import("../src/components/prefs.ts");
+  const { habitsFor, habitKey, usualDay, roomFor, offersFor, dealtOn } = suggest;
+  const TODAY = "2026-12-20"; // a Sunday
+  const day = (n) => ymd(addDays(parseYmd(TODAY), n));
+  const t = (title, n, done = true, goalId = null) => ({ title, date: day(n), done, goalId });
+  const run = (title, days, done = true, goalId = null) => days.map((n) => t(title, n, done, goalId));
+
+  const keys = ["Отжимания: 3 подхода", "отжимания — 4 подхода", "Run 5 km", "  12  ", "", "Café (à la carte)", "Cafe\u0301", "ŻÓŁĆ i mleko", "A/B", "Don’t stop", "日本語の勉強 2", "🏃 Run!", "ß Straße"].map((s) => [s, habitKey(s)]);
+
+  // Histories that each say one thing (as scripts/suggest.test.mjs), then a long mixed one, drawn (mulberry32).
+  const pasts = [
+    [t("Пробежка 5 км", -14), t("Пробежка 7 км", -7)],
+    run("Run", [-14, -7, 0]),
+    run("Run", [-14, -7, 2]),
+    [...run("Run", [-14]), t("Run", -7, false)],
+    [...run("Read", [-28, -21, -14], false), t("Read", -7)],
+    run("Зарядка", [-6, -5, -3, -2, -1]),
+    [...run("Зарядка", [-6, -5, -3, -2, -1]), t("Зарядка", 1, false)],
+    [t("Push-ups: 3 sets", -15), t("Push-ups: 3 sets", -10), t("Push-ups:  4 \n sets ", -5)],
+    run("Call home", [-28, -21, -14, -7]),
+    [...run("Weekly review", [-28, -21, -14, -7], true, "g1"), ...run("Water the plants", [-14, -7]), ...run("Stretch", [-6, -5, -4, -3, -2, -1])],
+    [..."abcdefghi"].flatMap((c) => run(`Thing ${c}`, [-14, -7])),
+    [-1, -2, -3, -4, -5].flatMap((n, i) => Array.from({ length: i + 2 }, (_, k) => t(`x${k}`, n))),
+    [-1, -2, -3, -4, -5, -6].flatMap((n, i) => Array.from({ length: i + 1 }, (_, k) => t(`x${k}`, n))),
+    [],
+  ];
+  let seed = 20261220;
+  const rand = () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+  const RHYTHMS = [["Gym", 2], ["Run 5 km", 3], ["Laundry", 7], ["Water the plants", 5], ["Read 20 pages", 1], ["Call Mom", 7], ["Plan the week", 7], ["Uczyć się polskiego", 2], ["Budget", 30], ["Стирка", 6]];
+  for (let k = 0; k < 6; k++) {
+    const past = [];
+    for (let n = -80; n <= 40; n++)
+      RHYTHMS.forEach(([title, every], i) => {
+        const falls = (((n + i) % every) + every) % every === 0;
+        if (rand() < (falls ? 0.85 : 0.04) && (n < 0 || rand() < 0.15)) past.push(t(title, n, n < 0 && rand() < 0.8, i % 3 === 0 ? `g${i}` : null));
+      });
+    pasts.push(past);
+  }
+  const histories = pasts.map((past) => ({
+    past: past.map((p) => [p.title, p.date, p.done ? 1 : 0, p.goalId]),
+    usual: usualDay(TODAY, past),
+    days: Array.from({ length: 16 }, (_, i) => i - 1).map((n) => [day(n), habitsFor(day(n), TODAY, past)]),
+  }));
+
+  const rooms = [];
+  for (let have = 0; have <= 5; have++) for (let usual = 0; usual <= 9; usual++) rooms.push([have, usual, roomFor(have, usual)]);
+
+  // The page of a day: its tasks, the steps on offer, the habits read for it, and what was done with them. The page on
+  // today and on a day ahead (where no goal rests), drawn at random; `offersFor` is given what DayView gives it.
+  const habit = (title, goalId = null) => ({ key: habitKey(title), title, goalId });
+  const step = (i, title = `Step ${i}`) => ({ id: `s${i}`, title, goalId: `g${i}` });
+  const HABITS = [habit("Run 5 km", "g1"), habit("Read"), habit("Stretch", "g7"), habit("Call home"), habit("Shop", "g2"), habit("Cook")];
+  const pick = (list, p) => list.filter(() => rand() < p);
+  const pages = [];
+  for (let k = 0; k < 240; k++) {
+    const today = k % 2 === 0;
+    const steps = pick([step(1), step(2, "Read 10 pages"), step(3)], 0.4);
+    const own = Array.from({ length: Math.floor(rand() * 4) }, (_, i) => ({ id: `own${i}`, title: rand() < 0.2 ? "run 7 km" : `Own ${i}`, goalId: rand() < 0.2 ? "g2" : null }));
+    const dealt = [
+      ...pick([{ day: "2026-12-20", task: "t1", step: step(4) }, { day: "2026-12-20", task: "t2", habit: "read" }, { day: "2026-12-20", task: "gone", habit: "cook" }], 0.5),
+      ...pick([{ day: "2026-12-21", task: "t3", habit: "shop" }, { day: "2026-12-20", step: step(5) }, { day: "2026-12-20", step: step(1) }, { day: "2026-12-20", step: step(4) }], 0.3),
+    ];
+    const became = dealt.filter((x) => x.task && x.task !== "gone").map((x) => ({ id: x.task, title: x.step?.title ?? "Read", goalId: x.step?.goalId ?? null }));
+    const onDay = [...own, ...became];
+    const usual = Math.floor(rand() * 7);
+    const open = pick(["g1", "g2", "g3", "g4", "g5"], 0.7);
+    const resting = today ? pick(["g1", "g4", "g7"], 0.3) : [];
+    const gone = pick(HABITS.map((h) => h.key), 0.15);
+    const muted = pick(HABITS.map((h) => h.key), 0.15);
+    const did = dealtOn("2026-12-20", dealt, onDay, steps);
+    const got = offersFor({
+      steps,
+      held: did.held,
+      habits: HABITS,
+      onDay: onDay.filter((x) => !did.took.has(x.id)),
+      usual,
+      open: new Set(open),
+      resting: new Set(resting),
+      gone: (key) => gone.includes(key) || did.habits.has(key),
+      muted: (key) => muted.includes(key),
+    });
+    pages.push({
+      steps, dealt, onDay, usual, open, resting, gone, muted,
+      did: { took: [...did.took].sort(), held: did.held.map((s) => s.id), habits: [...did.habits].sort() },
+      habits: got.habits,
+    });
+  }
+
+  // What was waved away, change by change, and what is still remembered of it on later days.
+  const kept = new Map();
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v) };
+  const moves = [["run", -20, true], ["run", -6, true], ["read", -6, true], ["run", -6, true], ["run", 1, true], ["read", -6, false], ["shop", 0, true], ["run", -6, false], ["constructor", 0, true], ["shop", null, false]];
+  let passed = {};
+  const passes = moves.map(([key, n, on]) => {
+    passed = n === null ? prefs.withoutPasses(passed, key) : prefs.withPass(passed, key, day(n), on);
+    return { key, day: n === null ? null : day(n), on, passed, muted: Object.keys(passed).filter((k) => prefs.isMuted(passed, k)), here: prefs.isPassed(passed, key, day(n ?? 0)) };
+  });
+  prefs.savePassed("a", { run: [day(-29), day(-28), day(-1)], read: [day(-30)], shop: [day(0)] });
+  const reads = [0, 1, 27, 28, 29].map((n) => [day(n), prefs.readPassed("a", day(n))]);
+
+  const SUGGEST = new URL("ios/HyperanchorTests/Fixtures/web-suggest.json", root);
+  await writeFile(SUGGEST, JSON.stringify({ today: TODAY, light: suggest.LIGHT_DAY, reach: suggest.HABIT_REACH, days: suggest.HABIT_DAYS, ahead: suggest.HABIT_AHEAD, keys, histories, rooms, pageHabits: HABITS, pages, passes, reads }));
+  console.log(`Wrote ${SUGGEST.pathname}: ${histories.length} histories, ${pages.length} pages`);
 }
 
 // ── The Roadmap (src/components/roadmap/*.ts): its data, and what the web says, places and draws, see ios-fixtures-roadmap.mjs ──

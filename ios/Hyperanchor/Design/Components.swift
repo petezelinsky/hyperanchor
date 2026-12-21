@@ -161,6 +161,44 @@ private struct CapsuleSurfaceStyle: ButtonStyle {
     }
 }
 
+/// The small round sign of a row that can be added or put away ("+", "×"): one circle for every sign, so two of them in a
+/// row are the same button. It goes inside a button with `RoundSignButtonStyle`, which answers in the button's whole area.
+struct RoundSign: View {
+    let systemImage: String
+    @Environment(\.signPressed) private var pressed
+
+    init(_ systemImage: String) {
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.icon(11))
+            .foregroundStyle(.ink2)
+            .frame(width: 26, height: 26)
+            .background(pressed ? .surface3 : .surface2, in: Circle())
+            .overlay(Circle().strokeBorder(.line2, lineWidth: 1))
+            .scaleEffect(pressed ? 0.94 : 1)
+            .contentShape(.hoverEffect, Circle())
+            .hoverEffect(.highlight)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A button whose round sign shows the press: the sign alone, or a whole line that does what its sign says.
+struct RoundSignButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .environment(\.signPressed, configuration.isPressed)
+            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
+    }
+}
+
+extension EnvironmentValues {
+    /// The button around a `RoundSign` is held down.
+    @Entry fileprivate var signPressed = false
+}
+
 /// A menu's destructive line (Delete): iOS draws its words red, and under the app's ink tint its icon would stay black;
 /// this icon is the same system red.
 struct DestructiveMenuLabel: View {

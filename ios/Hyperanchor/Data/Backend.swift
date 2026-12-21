@@ -86,6 +86,9 @@ protocol Backend: Sendable {
     /// keeps them as Claude's guesses. Throws `AIFailure` when none could be sized.
     func guessSizes(ids: [String]) async throws -> SizeBatch
 
+    /// `GET /api/tasks/habits?day=&today=`: what the person's own history offers for a day (src/lib/suggest.ts; no AI).
+    func habits(for day: DayKey, today: DayKey) async throws -> DayHabits
+
     /// `GET /api/goals?from=&week=`: the goals, their tasks from `from` on, the steps on offer for `week`.
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot
     /// `POST /api/goals`. As many as a person needs; only past a thousand in all (a guard against runaway scripts) it
@@ -368,6 +371,12 @@ final class HTTPBackend: Backend {
         return try JSONDecoder().decode(SizeBatch.self, from: try await sendAI(r))
     }
 
+    func habits(for day: DayKey, today: DayKey) async throws -> DayHabits {
+        var c = URLComponents(url: baseURL.appending(path: "api/tasks/habits"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "day", value: day.description), URLQueryItem(name: "today", value: today.description)]
+        return try JSONDecoder().decode(DayHabits.self, from: try await send(URLRequest(url: c.url!)))
+    }
+
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot {
         var c = URLComponents(url: baseURL.appending(path: "api/goals"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "from", value: from.description), URLQueryItem(name: "week", value: week.description)]
@@ -509,6 +518,7 @@ extension Backend {
     func deleteTask(id: String) async throws { try await deleteTask(id: id, stepBack: false) }
     func guessSize(title: String) async throws -> SizeGuess { throw AIFailure.notConfigured }
     func guessSizes(ids: [String]) async throws -> SizeBatch { throw AIFailure.notConfigured }
+    func habits(for day: DayKey, today: DayKey) async throws -> DayHabits { DayHabits() }
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot { GoalsSnapshot(goals: [], tasks: [], steps: []) }
     func createGoal(_ goal: Goal) async throws -> Goal { goal }
     func updateGoal(id: String, patch: GoalPatch) async throws -> Goal { throw APIError.server(status: 404, message: "Not found") }

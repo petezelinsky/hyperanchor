@@ -62,39 +62,8 @@ struct TaskActions {
         store.link(task.id, to: goalId)
     }
 
-    /// A step a goal suggests becomes a task at the top of its day (today, for a day gone by): "Added to today", with
-    /// Undo, which takes the task back and offers the step again.
-    /// `rest`: the goal rests until tomorrow (true), or wakes again with Undo (false).
-    func takeStep(_ step: GoalStep, goals: GoalStore, rest: @escaping @MainActor (Bool) -> Void = { _ in }) {
-        let notice = withAnimation(Self.motion(Motion.travel)) {
-            let notice = store.takeStep(step, today: today) {
-                goals.giveBack(step)
-                rest(false)
-            }
-            goals.take(step)
-            rest(true)
-            return notice
-        }
-        Haptics.add()
-        show(notice)
-    }
-
-    /// "Not now": the step goes — "Step dismissed", with Undo, which brings it back.
-    func dismissStep(_ step: GoalStep, goals: GoalStore, rest: @escaping @MainActor (Bool) -> Void = { _ in }) {
-        withAnimation(Self.motion(Motion.in(Tokens.Motion.base))) {
-            goals.dismiss(step)
-            rest(true)
-        }
-        let undo = store.remember("Step brought back") {
-            goals.offer(step)
-            rest(false)
-            return true
-        }
-        show(TaskStore.Notice(message: "Step dismissed", undo: undo))
-    }
-
     /// The toast for an action, its Undo opening things up again where they were.
-    private func show(_ notice: TaskStore.Notice?) {
+    func show(_ notice: TaskStore.Notice?) {
         guard let notice else { return }
         guard let step = notice.undo else { return toaster.show(notice.message) }
         toaster.show(notice.message, action: "Undo") { [store] in
