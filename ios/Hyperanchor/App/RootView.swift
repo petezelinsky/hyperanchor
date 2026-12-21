@@ -31,10 +31,10 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: model.session.user == nil)
-        .animation(.easeOut(duration: reduceMotion ? Tokens.Motion.reduced * 2 : 0.4), value: splash)
+        .animation(.easeOut(duration: reduceMotion ? Tokens.Motion.reduced : 0.28), value: splash)
         .task {
-            // A beat on the launch screen's sign, then hand over.
-            try? await Task.sleep(for: .milliseconds(250))
+            // The sign stands only until the page under it is drawn: nobody waits for a sign.
+            await NextFrame.drawn()
             splash = false
         }
         .environment(\.narrowWindow, sizeClass == .compact)
