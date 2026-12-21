@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseYmd, startOfWeek, ymd, type WeekStart } from "@/lib/dates";
 import { goalsFrom, needsPlan } from "@/lib/goals";
 import { tr } from "@/lib/i18n";
@@ -484,7 +484,12 @@ export function useGoals(account: string, notify: Notify, options: Options) {
   }, [engine, options.ai]);
 
   const { load, create, update, remove, dismiss, offer, take, giveBack } = engine;
-  return { goals, steps, ready, loadError, planning, reload: load, create, update, remove, dismiss, offer, take, giveBack, saving: inFlight > 0, waiting, trouble };
+  // (Asked for again: the page waits for them, rather than still saying that it failed.)
+  const reload = useCallback(() => {
+    setLoadError(null);
+    void load();
+  }, [load]);
+  return { goals, steps, ready, loadError, planning, reload, create, update, remove, dismiss, offer, take, giveBack, saving: inFlight > 0, waiting, trouble };
 }
 
 export type GoalsStore = ReturnType<typeof useGoals>;

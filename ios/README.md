@@ -302,13 +302,17 @@ Goals, Roadmap, Analytics и Agent — последний только там, �
 Settings и пункта в согласии на AI («These four…»); `-tab roadmap` открывает Tasks, тесты Roadmap пропускаются. Код
 ниже на месте — включается одним флагом.
 
-Как `src/components/roadmap/` на сайте: одна дорога вверх, как у навигатора. Модель — порт кода карты сайта
+**И это порт прежней карты.** 21 декабря 2026 сайт получил новый Roadmap: крупные слова и дороги вместо карты, следующий
+шаг — самое большое на странице, цель открывается целиком, со всеми шагами (`src/components/roadmap/`, описание — в
+корневом `README.md`). Сюда он ещё не перенесён: прежде чем включать флаг, экран и модель нужно переписать по новому
+сайту. Знак Roadmap в сайдбаре уже новый — стрелка навигатора (`Design/PageGlyph.swift`).
+
+Как `src/components/roadmap/` на сайте до этого дня: одна дорога вверх, как у навигатора. Модель — порт кода той карты
 (`Model/RoadmapWorld.swift` — `world.ts`, `RoadmapGeometry.swift` — `geometry.ts`, `RoadmapWords.swift` — `words.ts`,
 `RoadmapPanel.swift` — `panelWords.ts`, `RoadmapScene.swift` — `draw.ts` с `hit`), экран — `Features/Roadmap/`
 (`RoadmapController` — `MapEngine` из `engine.ts` и то, что держит `RoadmapView.tsx`). Ожидаемые значения в тестах
-`Roadmap*Tests` (`HyperanchorTests/RoadmapParityTests.swift`) пишет `node scripts/ios-fixtures.mjs`: он прогоняет код
-карты сайта на данных из `HyperanchorTests/Fixtures/web-roadmap.json` и кладёт в тот же файл, что сайт о них говорит,
-где что ставит и что рисует. После правок карты на сайте его перезапускают.
+`Roadmap*Tests` (`HyperanchorTests/RoadmapParityTests.swift`) — в `HyperanchorTests/Fixtures/web-roadmap.json`: данные и
+что прежняя карта о них говорила, где что ставила и что рисовала. Файл больше не перезаписывается.
 
 - **Карта** — один Canvas, который только повторяет вызовы холста сайта (`RoadmapScene.ops`): сегодня — линия поперёк
   карты, стрелка на ней — вы; выше к каждой цели впереди идёт линия со своими шагами (сплошная, пока шаги есть, дальше
@@ -618,10 +622,9 @@ scripts/render-icon.swift  знак «hy» из src/app/icon.svg: иконка (
 scripts/ios-fixtures.mjs` прогоняет настоящий TypeScript веба на сгенерированных задачах и пишет эталоны в
 `HyperanchorTests/Fixtures/`: `web-fixtures.json` (даты, порядок, прежняя аналитика — `WebParityTests`; части —
 `settleParts` и `mergeParts` — `TaskPartsTests`),
-`web-analytics.json` (каждая страница Analytics по `src/components/analytics/numbers.ts` — `AnalyticsPageTests`) и
-`web-roadmap.json` (задачи, цели, препятствия и шаги Claude трёх дорог и что из них делают `world.ts`, `geometry.ts`,
-`words.ts`, `panelWords.ts` и `draw.ts`: дорога, размеры, виды, слова, панели, что нарисовано и куда попадает указатель —
-`Roadmap*Tests`). Код сайта
+`web-analytics.json` (каждая страница Analytics по `src/components/analytics/numbers.ts` — `AnalyticsPageTests`).
+`web-roadmap.json` (задачи, цели, препятствия и шаги Claude трёх дорог и что из них делала прежняя карта сайта —
+`Roadmap*Tests`) больше не пишется: см. «Roadmap». Код сайта
 импортируется как есть (TypeScript из `src/` node читает через `scripts/web-modules.mjs`), часовой пояс — Europe/Warsaw,
 так что файлы одинаковы на любой машине. Тесты требуют точного совпадения (включая округление JavaScript); точки и
 масштабы карты — с допуском в тысячные. Только в Swift остаются палец, который дотягивается дальше указателя (на сайте

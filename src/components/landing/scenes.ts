@@ -109,41 +109,53 @@ export function tasksAt(t: number) {
   };
 }
 
-// ── 3 · The Roadmap: the map draws itself, the next step is ticked off, Claude plans the part with no steps yet ────
+// ── 3 · The Roadmap: the roads draw themselves, the next step is ticked off, Claude plans the part with no steps yet ──
 
-export const ROAD = { draw: 250, tick: 2400, next: 2950, think: 3700, found: 5000, press: 6200, fill: 6400, end: 8600 };
+export const ROAD = { draw: 250, tick: 2400, next: 2950, think: 3900, found: 5100, press: 6300, fill: 6500, end: 8800 };
+
+/** The goals ahead, the nearest first (it is the one you are on the way to): the farther off, the smaller its name. */
+export const GOALS = [
+  { name: "Portfolio site", date: "Jan 20", size: 23 },
+  { name: "Lisbon fund", date: "March", size: 18 },
+  { name: "Half-marathon", date: "Apr 18", size: 15 },
+];
+/** The steps of the nearest one: one done before, the next, and the one after it, in the lines a narrow card needs. */
+export const STEPS = { before: "Choose a template", now: ["Write the", "About page"], next: ["Pick six", "projects"] };
 
 export function roadAt(t: number) {
   return {
     drawn: t >= ROAD.draw,
-    /** The step in the chip is ticked, and the next one takes its place. */
-    ticked: t >= ROAD.tick && t < ROAD.next + 300,
+    ticked: t >= ROAD.tick,
+    /** The step ticked off passes behind you, and the next one takes its place. */
     next: t >= ROAD.next,
-    /** This week gets its dot on the road behind you. */
-    stepDone: t >= ROAD.tick + 150,
-    tip: t >= ROAD.fill + 300 ? "gone" : t >= ROAD.found ? "on" : t >= ROAD.think ? "wait" : "off",
+    tip: t >= ROAD.fill + 150 ? "gone" : t >= ROAD.found ? "on" : t >= ROAD.think ? "wait" : "off",
     press: during(t, ROAD.press, PRESS),
     filled: t >= ROAD.fill,
   };
 }
 
 /**
- * The map in a card `width` wide: the goals' rings stand in a column (at most 268 in), their lanes come up from today
- * and turn to them. The goal you are heading for has its next steps planned to `planned`; the steps Claude suggests
- * stand on the part after it, the first on the way up and two along the turn.
+ * Where everything stands in a card `width` wide: the middle of the road, where a goal's way ends just before its name,
+ * the names' left edge and the dates' right one, and the heights. The next step is the biggest there is room for, on
+ * one line; a narrow card sets it on two, and moves what is above it up.
  */
 export function roadMap(width: number) {
-  const ring = Math.min(268, width - 118);
-  const end = ring - 6;
-  const lane = (x: number, from: number, y: number) => `M${x} ${from}V${y + 8}Q${x} ${y} ${x + 8} ${y}H${end}`;
+  const names = 76;
+  const right = width - 20;
+  const one = (right - names) / 10.6;
+  const wide = one >= 28;
   return {
-    ring,
-    lane,
-    steps: [
-      [126, 222],
-      [127 + (end - 126) / 3, 204],
-      [127 + (2 * (end - 126)) / 3, 204],
-    ],
+    x: 34,
+    end: 62,
+    names,
+    right,
+    wide,
+    big: wide ? Math.min(33, one) : 28,
+    goals: wide ? [132, 78, 34] : [116, 70, 32],
+    tip: wide ? 184 : 161,
+    next: wide ? 238 : 206,
+    you: wide ? 292 : 284,
+    past: wide ? [326, 350] : [322, 348],
   };
 }
 

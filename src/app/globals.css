@@ -81,6 +81,10 @@
   --rhythm-3: #787878; /* 5 to 7 done */
   --rhythm-4: #161616; /* 8 or more done */
 
+  --road: #e4e4e4; /* the Roadmap (web): every road but the one you are on, and the way behind you */
+  --road-edge: #cacaca; /* the edges of a road with nothing planned on it yet */
+  --road-done: #949494; /* a check behind you: a step done, a goal reached */
+
   --map-faint: #a3a3a3; /* the Roadmap: its quietest words and marks (the weeks' dates, a goal's name beside a step) */
   --map-rail: #d2d2d2; /* the line to every goal ahead but the one you are heading for */
   --map-rail-dots: #c2c2c2; /* those lines where nothing is planned yet, in dots */
@@ -229,6 +233,10 @@
   --rhythm-2: #6e6e6e; /* 3 to 4 done */
   --rhythm-3: #ababab; /* 5 to 7 done */
   --rhythm-4: #f2f2f2; /* 8 or more done */
+
+  --road: #2f2f2f; /* the Roadmap (web): every road but the one you are on, and the way behind you */
+  --road-edge: #4d4d4d; /* the edges of a road with nothing planned on it yet */
+  --road-done: #6e6e6e; /* a check behind you: a step done, a goal reached */
 
   --map-faint: #5e5e5e; /* the Roadmap: its quietest words and marks (the weeks' dates, a goal's name beside a step) */
   --map-rail: #363636; /* the line to every goal ahead but the one you are heading for */

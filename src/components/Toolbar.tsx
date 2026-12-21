@@ -1,10 +1,11 @@
 "use client";
 
 import { tr } from "@/lib/i18n";
-import { ChevronLeft, ChevronRight, ReturnIcon } from "./icons";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ReturnIcon } from "./icons";
 import { SkyMark } from "./sky/SkyMark";
 
-/** ‹ ›: one framed pair of arrows, a capsule cut in two (the day, week, month or period before and after). */
+/** ‹ ›: one framed pair of arrows, a capsule cut in two (the day, week, month or period before and after). `upright`:
+ *  ↑ ↓, for things that lie one over another, the next one on top (the goals on the Roadmap). */
 export function Stepper({
   prevLabel,
   nextLabel,
@@ -12,6 +13,7 @@ export function Stepper({
   onNext,
   prevDisabled = false,
   nextDisabled = false,
+  upright = false,
 }: {
   prevLabel: string;
   nextLabel: string;
@@ -19,16 +21,22 @@ export function Stepper({
   onNext: () => void;
   prevDisabled?: boolean;
   nextDisabled?: boolean;
+  upright?: boolean;
 }) {
   const cell =
-    "tap relative flex size-8 items-center justify-center text-ink-2 transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line disabled:pointer-events-none disabled:text-ink-4";
+    "tap relative flex size-8 items-center justify-center text-ink-2 transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line aria-disabled:pointer-events-none aria-disabled:text-ink-4";
+  // (`aria-disabled`: at the last one the arrow just pressed keeps the keyboard's focus.)
+  const prev = { label: prevLabel, onClick: prevDisabled ? undefined : onPrev, off: prevDisabled };
+  const next = { label: nextLabel, onClick: nextDisabled ? undefined : onNext, off: nextDisabled };
+  const [first, second] = upright ? [next, prev] : [prev, next];
+  const [One, Two] = upright ? [ChevronUp, ChevronDown] : [ChevronLeft, ChevronRight];
   return (
     <div role="group" className="flex h-8 flex-none items-center rounded-full bg-surface shadow-[inset_0_0_0_1px_var(--line-2)]">
-      <button type="button" aria-label={prevLabel} data-tip={prevLabel} onClick={onPrev} disabled={prevDisabled} className={`${cell} rounded-l-full pl-0.5`}>
-        <ChevronLeft size={15} />
+      <button type="button" aria-label={first.label} data-tip={first.label} onClick={first.onClick} aria-disabled={first.off || undefined} className={`${cell} rounded-l-full pl-0.5`}>
+        <One size={15} />
       </button>
-      <button type="button" aria-label={nextLabel} data-tip={nextLabel} onClick={onNext} disabled={nextDisabled} className={`${cell} rounded-r-full border-l border-line-2 pr-0.5`}>
-        <ChevronRight size={15} />
+      <button type="button" aria-label={second.label} data-tip={second.label} onClick={second.onClick} aria-disabled={second.off || undefined} className={`${cell} rounded-r-full border-l border-line-2 pr-0.5`}>
+        <Two size={15} />
       </button>
     </div>
   );
