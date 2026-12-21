@@ -22,7 +22,8 @@ const MODEL = process.env.ANTHROPIC_MODEL || "claude-haiku-5-5";
 const DIRECT = MODEL.includes("haiku");
 
 // MODEL: the agent (agentPlan.ts) writes with the same one, unless it is given its own.
-export { MODEL, SIZE_BATCH, sameTitle };
+// MODEL and DIRECT: Speak (speakWork.ts) sorts what is said with the same model, the same way.
+export { DIRECT, MODEL, SIZE_BATCH, sameTitle };
 /** How many of the person's own sized tasks the model is shown, to size the way they do. */
 const EXAMPLES = 12;
 

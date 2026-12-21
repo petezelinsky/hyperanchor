@@ -16,6 +16,7 @@ export function DueCalendar({
   todayKey,
   around,
   large = false,
+  plain = false,
   onPick,
   onClear,
 }: {
@@ -26,8 +27,10 @@ export function DueCalendar({
   around: string;
   /** Phones: bigger days to tap. */
   large?: boolean;
+  /** Only the month, without the line about the deadline under it (the Roadmap picks a step's day here). */
+  plain?: boolean;
   onPick: (day: string) => void;
-  onClear: () => void;
+  onClear?: () => void;
 }) {
   const [at, setAt] = useState(() => {
     const d = parseYmd(value ?? around);
@@ -74,6 +77,7 @@ export function DueCalendar({
               onClick={() => onPick(key)}
               aria-label={formatLong(d)}
               aria-pressed={sel}
+              data-autofocus={plain && key === (value ?? todayKey) ? "" : undefined}
               className={`group relative flex items-center justify-center disabled:pointer-events-none ${large ? "h-11" : "h-[34px]"}`}
             >
               <span
@@ -91,14 +95,16 @@ export function DueCalendar({
           );
         })}
       </div>
-      <div className="mt-1 flex min-h-8 items-center justify-between gap-3 border-t border-line px-2 pt-1 text-caption text-ink-2">
-        <span>{value ? dueLong({ due: value, dueKind: "day" }, todayKey) : tr("Pick a day, or keep it rough")}</span>
-        {value && (
-          <button type="button" onClick={onClear} className="tap relative font-medium text-ink underline decoration-ink-4 underline-offset-[3px] hover:decoration-current">
-            {tr("Clear date")}
-          </button>
-        )}
-      </div>
+      {!plain && (
+        <div className="mt-1 flex min-h-8 items-center justify-between gap-3 border-t border-line px-2 pt-1 text-caption text-ink-2">
+          <span>{value ? dueLong({ due: value, dueKind: "day" }, todayKey) : tr("Pick a day, or keep it rough")}</span>
+          {value && (
+            <button type="button" onClick={onClear} className="tap relative font-medium text-ink underline decoration-ink-4 underline-offset-[3px] hover:decoration-current">
+              {tr("Clear date")}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

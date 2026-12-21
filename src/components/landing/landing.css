@@ -82,7 +82,7 @@
   }
 }
 
-/* ── 1 · Speak: the sky hears the words and writes them under it, then they become the tasks ── */
+/* ── 1 · Speak: the sky hears the words and writes them under it, and they fall into today's list ── */
 
 .wl-speak {
   position: relative;
@@ -90,8 +90,8 @@
   align-self: stretch;
   min-width: 0;
 }
-/* The sky is Speak's own (Sky.tsx): it opens from its middle and gets smaller beside the tasks; here it only moves up,
-   on Speak's own curve. */
+/* The sky is Speak's own (Sky.tsx): it opens from its middle and gets smaller over the list; here it only moves up, with
+   the words, on Speak's own curve. */
 .wl-sky {
   position: absolute;
   top: -76px;
@@ -100,10 +100,6 @@
   height: 296px;
   margin-left: -148px;
   pointer-events: none;
-  transition: transform 0.85s cubic-bezier(0.65, 0, 0.15, 1);
-}
-.wl-speak:is([data-phase="found"], [data-phase="added"]) .wl-sky {
-  transform: translateY(-24px);
 }
 .wl-said {
   position: absolute;
@@ -117,71 +113,85 @@
   text-align: center;
   color: var(--ink);
 }
-/* A line wider than the scene (on a small phone) stays centred: it runs over both its sides alike. */
+.wl-sky,
+.wl-said,
+.wl-done {
+  transition: transform 0.72s cubic-bezier(0.65, 0, 0.15, 1);
+}
+.wl-speak:not([data-phase="listen"]) .wl-sky {
+  transform: translateY(-60px);
+}
+.wl-speak:not([data-phase="listen"]) .wl-said {
+  transform: translateY(-158px);
+}
+/* One line at a time. One wider than the scene (on a small phone) stays centred: it runs over both its sides alike. */
 .wl-said-line {
+  position: absolute;
+  inset: 0 0 auto;
   display: flex;
   justify-content: center;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.wl-said-line[data-on="true"] {
+  opacity: 1;
+  transition: opacity 0.2s ease 0.1s;
 }
 .wl-said-run {
   display: inline-block;
   white-space: nowrap;
 }
-.wl-hint {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  color: var(--ink-3);
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-.wl-hint[data-on="true"] {
-  opacity: 1;
-  transition: opacity 0.5s ease 0.2s;
-}
 .wl-word {
   display: inline-block;
   animation: word-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
-/* The words that become a task leave at once (their task takes them over); the little words between them fade. */
-.wl-speak:is([data-phase="found"], [data-phase="added"]) :is(.wl-said-task, .wl-said-day) {
-  visibility: hidden;
-}
-.wl-speak:is([data-phase="found"], [data-phase="added"]) .wl-said-by {
-  opacity: 0;
-  transition: opacity 0.25s ease;
-}
 
-.wl-found {
+/* Today's list: it rises into sight once the words have passed, and goes on under the button at the foot. */
+.wl-list {
   position: absolute;
-  top: 116px;
-  right: 20px;
-  left: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  visibility: hidden;
+  inset: 118px 0 0;
+  opacity: 0;
+  transform: translateY(40px);
+  mask: linear-gradient(black calc(100% - 92px), transparent calc(100% - 48px));
+  transition:
+    opacity 0.32s ease 0.38s,
+    transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s;
 }
-.wl-speak:is([data-phase="found"], [data-phase="added"]) .wl-found {
-  visibility: visible;
+.wl-speak:not([data-phase="listen"]) .wl-list {
+  opacity: 1;
+  transform: none;
 }
-.wl-found-row {
-  --d: calc(var(--i) * 90ms + 520ms);
-  position: relative;
+.wl-list-head {
+  position: absolute;
+  top: 0;
+  left: 22px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: -0.006em;
+}
+/* A row stands at its number, and moves down when a place is kept above it. */
+.wl-spoken {
+  position: absolute;
+  top: 32px;
+  right: 16px;
+  left: 16px;
   display: flex;
   align-items: center;
-  height: 50px;
+  height: 46px;
   padding: 0 14px 0 6px;
-}
-/* Speak's own row; it settles in around the words that just landed in it. */
-.wl-found-card {
-  position: absolute;
-  inset: 0;
   border-radius: 12px;
   background: var(--surface);
   box-shadow: var(--shadow-lift);
+  transform: translateY(calc(var(--i) * 52px));
+  transition:
+    opacity 0.2s ease 0.1s,
+    transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.wl-found-title {
+.wl-spoken[data-st="off"] {
+  opacity: 0;
+}
+.wl-spoken-text {
   position: relative;
   flex: 1;
   min-width: 0;
@@ -190,93 +200,65 @@
   white-space: nowrap;
   color: var(--ink);
 }
-.wl-found-meta {
-  position: relative;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-left: 16px;
+.wl-spoken-title {
+  display: inline-block;
 }
-.wl-found-day {
+.wl-spoken .star-line {
+  position: absolute;
+  inset: -1px auto auto 0;
+}
+.wl-spoken-day {
+  flex: none;
+  margin-left: 16px;
   font-size: 13px;
   line-height: 18px;
-  white-space: nowrap;
   color: var(--ink-2);
 }
-/* What flies in from where it was said (SpeakScene.tsx). */
-.wl-fly {
-  display: inline-block;
-  transform-origin: 0 0;
-}
-.wl-speak[data-phase="found"] :is(.wl-found-card, .wl-found-row .wl-box, .wl-found-row .wl-tag) {
-  animation: fade 0.4s ease both;
-  animation-delay: var(--d);
-}
-.wl-speak[data-phase="found"] .wl-found-lead {
-  animation: fade 0.35s ease both;
-  animation-delay: calc(var(--d) + 80ms);
-}
-/* Added: the rows take a breath of gray and let it go. */
-.wl-speak[data-phase="added"] .wl-found-card {
-  animation: wl-added 1.5s ease both;
-  animation-delay: calc(var(--i) * 70ms);
-}
-@keyframes wl-added {
-  0%,
-  18% {
-    background: var(--surface-3);
-  }
+.wl-spoken:not([data-st="in"]) :is(.wl-spoken-title, .wl-spoken-day) {
+  visibility: hidden;
 }
 
-/* What to do next: under the words while it listens and works, right under the tasks once they are found. */
+/* The foot: Cancel goes and Done moves into the middle once the list is there; then it says what was added. */
 .wl-ctl {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 44px;
-}
-.wl-ctl.wl-up {
-  top: 304px;
-  bottom: auto;
-}
-.wl-ctl > div {
-  position: absolute;
-  inset: 0;
+  inset: auto 0 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
+  height: 44px;
+}
+.wl-cancel {
+  transition: opacity 0.16s ease;
+}
+.wl-speak:not([data-phase="listen"]) .wl-cancel {
   opacity: 0;
-  transition: opacity 0.25s ease;
 }
-.wl-ctl > div[data-on="true"] {
+.wl-speak:not([data-phase="listen"]) .wl-done {
+  transform: translateX(-61px);
+}
+.wl-speak[data-phase="done"] .wl-done {
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.wl-toast {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 6px 0 16px;
+  border-radius: 10px;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 0.22s ease,
+    transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.wl-toast[data-on="true"] {
   opacity: 1;
-}
-.wl-ctl > .wl-listen[data-on="true"] {
-  transition: opacity 0.45s ease 0.3s;
-}
-.wl-ctl > .wl-busy[data-on="true"] {
-  transition: opacity 0.3s ease 0.22s;
-}
-.wl-ctl > .wl-act[data-on="true"] {
-  transition: opacity 0.4s ease 1s;
-}
-.wl-ctl > .wl-ok[data-on="true"] {
-  transition: opacity 0.35s ease 0.2s;
-}
-.wl-busy,
-.wl-ok {
-  font-size: 15px;
-  line-height: 20px;
-  color: var(--ink-2);
-}
-.wl-ok {
-  gap: 8px;
-}
-.wl-ok svg {
-  color: var(--ink);
+  transform: none;
 }
 
 /* ── 2 · A size on every task: the new task gets its size as it is written ── */
@@ -464,95 +446,51 @@
   color: var(--ink-3);
 }
 
-/* ── 3 · The Roadmap: one road that goes up, the next step in ink, and Claude's next steps ── */
+/* ── 3 · The Roadmap: big type and flat roads, the way you are on in ink, and Claude's next steps ── */
 
 .wl-road {
-  height: 356px;
+  height: 368px;
 }
 .wl-map {
   position: absolute;
   inset: 0;
   display: block;
-  overflow: visible;
 }
-.wl-map text {
-  font-size: 11px;
-  fill: var(--ink-3);
+.wl-ink {
+  fill: var(--ink);
 }
-.wl-map .wl-now {
+.wl-gray,
+.wl-empty,
+.wl-behind {
+  fill: var(--road);
+}
+.wl-name {
+  font-family: var(--font-display);
+  font-weight: 500;
+  fill: color-mix(in srgb, var(--ink) 78%, var(--surface));
+}
+.wl-name.wl-first {
   font-weight: 600;
   fill: var(--ink);
 }
-.wl-map .wl-year {
-  font-weight: 600;
-  fill: var(--ink-2);
-}
-.wl-map .wl-name {
-  font-size: 12.5px;
-  fill: var(--ink-2);
-}
-.wl-map .wl-name.wl-lead {
-  font-weight: 600;
-  fill: var(--ink);
-}
-.wl-map .wl-name.wl-reached {
+.wl-quiet {
+  font-size: 13px;
   fill: var(--ink-3);
 }
 .wl-today {
-  stroke: var(--ink-3);
-  stroke-width: 1;
-  opacity: 0.55;
-}
-.wl-lane {
-  fill: none;
-  stroke: var(--map-rail);
-  stroke-width: 1;
-  stroke-linecap: round;
-}
-.wl-lane.wl-dots {
-  stroke: var(--map-rail-dots);
-  stroke-dasharray: 0.1 3.4;
-}
-.wl-lane.wl-past {
-  stroke: var(--map-past);
-}
-.wl-lane.wl-lead {
-  stroke: var(--ink);
-  stroke-width: 2.5;
-}
-.wl-lane.wl-lead.wl-dots {
-  stroke-width: 1.5;
-  stroke-dasharray: 0.1 4.2;
-}
-.wl-ring {
-  fill: var(--surface);
-  stroke: var(--ink-2);
-  stroke-width: 1.2;
-}
-.wl-ring.wl-lead {
-  stroke: var(--ink);
-  stroke-width: 1.4;
-}
-.wl-core,
-.wl-arrow {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
   fill: var(--ink);
 }
-.wl-week-dot {
-  fill: var(--map-dot);
-}
-.wl-reached-disc {
-  fill: var(--ink-3);
-}
-.wl-reached-tick {
+/* Arriving: every road draws itself from you up to its goal (the lines in its mask), and the words come in as it gets
+   there. */
+.wl-draw,
+.wl-plan {
   fill: none;
-  stroke: var(--surface);
-  stroke-width: 1.4;
+  stroke: white;
+  stroke-width: 12;
   stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* Arriving: every lane draws itself from today up to its goal; the ring lands when the line gets there, its name a
-   moment after. */
-.wl-draw {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   opacity: 0;
@@ -564,58 +502,79 @@
     stroke-dashoffset var(--t, 0.7s) cubic-bezier(0.45, 0, 0.2, 1) var(--d, 0s),
     opacity 0s linear var(--d, 0s);
 }
-.wl-land {
+.wl-come {
+  opacity: 0;
+}
+.wl-road[data-on="true"] .wl-come {
+  opacity: 1;
+  transition: opacity 0.4s ease var(--d, 0s);
+}
+/* The next step's ring: ticked off right on the road, then it goes down behind you, where what is done is gray. */
+.wl-tick circle,
+.wl-open {
+  fill: var(--surface);
+  stroke: var(--ink);
+  stroke-width: 3.5;
+}
+.wl-tick circle {
+  transition:
+    fill 0.18s ease,
+    stroke 0.4s ease;
+}
+.wl-tick path {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 2.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.wl-tick:is([data-st="on"], [data-st="past"]) path {
+  opacity: 1;
+}
+.wl-tick[data-st="on"] circle {
+  fill: var(--ink);
+}
+.wl-tick[data-st="past"] circle {
+  fill: var(--road-done);
+  stroke: var(--road-done);
+  transition-duration: 0.4s;
+}
+.wl-move {
+  transition: transform 0.6s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+/* A step's words take the place of the ones before them: down the road, towards you, as everything on it comes. */
+.wl-swap {
+  --d: 0s; /* (its own, not that of the group it is in) */
+  opacity: 0;
+  transition:
+    transform 0.5s cubic-bezier(0.3, 0.9, 0.3, 1) var(--d, 0s),
+    opacity 0.3s ease var(--d, 0s);
+}
+.wl-swap[data-st="in"] {
+  opacity: 1;
+}
+.wl-swap[data-st="above"] {
+  transform: translateY(-14px);
+}
+.wl-swap[data-st="below"] {
+  transform: translateY(14px);
+  transition-duration: 0.3s, 0.14s;
+}
+.wl-open {
   opacity: 0;
   transform: scale(0.3);
-  transform-box: fill-box;
-  transform-origin: center;
 }
-.wl-road[data-on="true"] .wl-land {
+.wl-open[data-on="true"] {
   opacity: 1;
   transform: none;
   transition:
-    opacity 0.2s ease var(--d, 0s),
-    transform 0.34s var(--ease-spring) var(--d, 0s);
+    opacity 0.2s ease 0.18s,
+    transform 0.4s var(--ease-spring) 0.18s;
 }
-.wl-say {
-  opacity: 0;
-}
-.wl-road[data-on="true"] .wl-say {
-  opacity: 1;
-  transition: opacity 0.3s ease var(--d, 0s);
-}
-.wl-base {
-  opacity: 0;
-}
-.wl-road[data-on="true"] .wl-base {
-  opacity: 1;
-  transition: opacity 0.5s ease;
-}
-/* A step done: this week gets its dot on the road behind you. */
-.wl-step {
-  opacity: 0;
-  transform: scale(0.2);
-  transform-box: fill-box;
-  transform-origin: center;
-}
-.wl-step[data-on="true"] {
-  opacity: 1;
-  transform: none;
-  transition:
-    opacity 0.2s ease,
-    transform 0.4s var(--ease-spring);
-}
-/* Add 3 steps: the dotted part of the lane turns solid, and the three steps land on it. */
-.wl-fill {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  opacity: 0;
-}
-.wl-fill[data-on="true"] {
+/* Add 3 steps: the empty part of the way fills with ink, and the three steps land on it. */
+.wl-plan[data-on="true"] {
   stroke-dashoffset: 0;
   opacity: 1;
   transition: stroke-dashoffset 0.8s cubic-bezier(0.45, 0, 0.2, 1);
@@ -623,7 +582,7 @@
 .wl-new-step {
   fill: var(--surface);
   stroke: var(--ink);
-  stroke-width: 1.5;
+  stroke-width: 2.5;
   opacity: 0;
   transform: scale(0.2);
   transform-box: fill-box;
@@ -637,99 +596,15 @@
     transform 0.4s var(--ease-spring) var(--d, 0s);
 }
 
-/* The next step waits in the chip in ink, as on the Roadmap: it is ticked off right there. */
-.wl-chip {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 214px;
-  height: 46px;
-  padding: 0 12px;
-  border-radius: 12px;
-  background: var(--primary);
-  color: var(--on-primary);
-}
-.wl-chip-box {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--on-primary) 55%, transparent);
-  color: transparent;
-  transition:
-    background-color 0.16s,
-    box-shadow 0.16s,
-    color 0.16s;
-}
-.wl-chip-box[data-on="true"] {
-  background: var(--on-primary);
-  box-shadow: none;
-  color: var(--primary);
-  animation: check-pop 0.36s var(--ease-out);
-}
-.wl-chip-steps {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  height: 34px;
-  overflow: hidden;
-}
-.wl-chip-steps > span {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  transition:
-    transform 0.42s cubic-bezier(0.3, 0.9, 0.3, 1),
-    opacity 0.3s ease;
-}
-.wl-chip-steps b {
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.wl-chip-steps small {
-  font-size: 11.5px;
-  line-height: 15px;
-  white-space: nowrap;
-  color: color-mix(in srgb, var(--on-primary) 62%, transparent);
-}
-.wl-chip-steps > span + span {
-  opacity: 0;
-  transform: translateY(34px);
-}
-.wl-chip-steps[data-on="true"] > span:first-child {
-  opacity: 0;
-  transform: translateY(-34px);
-}
-.wl-chip-steps[data-on="true"] > span + span {
-  opacity: 1;
-  transform: none;
-}
-
-/* What Claude suggests, beside the goal you are heading for. */
+/* What Claude suggests, beside the part of the way it is for: flat on the page, as an opened goal says it. */
 .wl-tip {
   position: absolute;
-  top: 224px;
-  left: 146px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 282px;
-  height: 44px;
-  padding: 0 8px 0 12px;
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow: var(--shadow-float);
+  gap: 7px;
+  height: 32px;
   opacity: 0;
-  transform: translateY(6px) scale(0.98);
+  transform: translateY(6px);
   transition:
     opacity 0.25s ease,
     transform 0.25s ease;
@@ -1030,29 +905,17 @@
 /* ── A narrow panel (a phone): the scenes are set for it, not shrunk ── */
 
 @container wl-scene (width < 440px) {
-  .wl-found {
-    right: 0;
-    left: 0;
+  .wl-list-head {
+    left: 6px;
+  }
+  .wl-spoken {
+    right: 2px;
+    left: 2px;
   }
   /* no goal names in the rows, and the size's word without "Claude's guess" */
   .wl-task-goal,
   .wl-guess-by {
     display: none;
-  }
-  /* the suggestion is short: the spark and "Planning…", then the spark and its one button */
-  .wl-tip {
-    right: 12px;
-    left: auto;
-    width: 142px;
-  }
-  .wl-tip-more,
-  .wl-tip-found,
-  .wl-tip:is([data-st="off"], [data-st="wait"]) .wl-add,
-  .wl-tip:is([data-st="on"], [data-st="gone"]) .wl-tip-text {
-    display: none;
-  }
-  .wl-tip:is([data-st="on"], [data-st="gone"]) {
-    justify-content: space-between;
   }
   /* the week: the stars stand beside the number, the comparison runs under both */
   .wl-week-top {
@@ -1090,33 +953,23 @@
   }
 }
 
-/* The narrowest (a small phone): a found task's day goes under its words, the guess is the tag alone (as in the app's
-   narrow cards), and the week's number stands over its words. */
+/* Claude's name goes where the suggestion and its button need the whole line. */
+@container wl-scene (width < 356px) {
+  .wl-tip-by {
+    display: none;
+  }
+}
+@container wl-scene (width < 296px) {
+  .wl-date,
+  .wl-tip-more,
+  .wl-tip:is([data-st="on"], [data-st="gone"]) .wl-tip-text {
+    display: none;
+  }
+}
+
+/* The narrowest (a small phone): the guess is the tag alone (as in the app's narrow cards), and the week's number stands
+   over its words. */
 @container wl-scene (width < 320px) {
-  .wl-found-row {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-content: center;
-    padding-right: 10px;
-  }
-  .wl-found-row .wl-box {
-    grid-row: span 2;
-  }
-  .wl-found-meta {
-    display: contents;
-  }
-  /* (positioned, like the row's other parts, to stand on its card) */
-  .wl-found-day {
-    position: relative;
-    grid-area: 2 / 2;
-    justify-self: start;
-  }
-  .wl-found-row .wl-tag {
-    position: relative;
-    grid-area: 1 / 3 / 3;
-    align-self: center;
-    margin-left: 10px;
-  }
   .wl-guess-word {
     display: none;
   }
@@ -1129,7 +982,8 @@
 
 /* The showcase's pause stops the scenes' loops too (most carry data-motion; these are icons, or drawn by a ::before). */
 :root[data-motion="paused"] :is(.wl-tip, .wl-spark) svg,
-:root[data-motion="paused"] .wl-stars i::before {
+:root[data-motion="paused"] .wl-stars i::before,
+:root[data-motion="paused"] .wl-spoken .star-line::after {
   animation-play-state: paused !important;
 }
 

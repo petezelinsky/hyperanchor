@@ -18,7 +18,7 @@ const MIN_SCALE = 0.85;
 /** Narrower than this (and on phones), a goal opens as a page of its own instead of unfolding. */
 const WIDE = 560;
 /** The empty card, for a goal not written yet. */
-const NEW = "new";
+export const NEW = "new";
 /** What moves when goals change places: the cards and the tiles (not a picture of one on its way out). */
 const MOVERS = ".gl-grid [data-goal], .gl-rail [data-goal], .gl-tiles [data-goal]";
 
@@ -104,6 +104,7 @@ export function GoalsView({
   ai,
   focus,
   onFocused,
+  onNewDone,
   scroller,
   onCreate,
   onUpdate,
@@ -124,9 +125,11 @@ export function GoalsView({
   planning: Planning;
   /** Whether this server can plan steps. */
   ai: boolean;
-  /** A goal to bring into view (its name was clicked on a task, or on the Roadmap). */
-  focus: string | null;
+  /** A goal to bring into view (its name was clicked on a task, or on the Roadmap); `open`: its sheet opens as well. */
+  focus: { id: string; open: boolean } | null;
   onFocused: () => void;
+  /** A new goal asked for from another page is written down, or put away: its sheet is closed. */
+  onNewDone: () => void;
   /** What scrolls the page on a computer. */
   scroller: RefObject<HTMLElement | null>;
   onCreate: (draft: GoalDraft) => string;
@@ -544,17 +547,34 @@ export function GoalsView({
   const limit = wide ? grid.cols : PHONE_TILES;
   const shelfAll = allReached && reached.length > limit;
   const onShelf = shelfAll ? reached : reached.slice(0, limit);
+  // Sent here to write a new goal down: once its sheet is away, on to where it was asked for.
+  const sent = useRef<"asked" | "open" | null>(null);
   useEffect(() => {
     if (!focus || !ready || !size.w) return;
-    const g = goals.find((x) => x.id === focus);
+    // A new one asked for from there: it opens as New goal opens it.
+    if (focus.id === NEW) {
+      sent.current = "asked";
+      live.current.newGoal();
+      return onFocused();
+    }
+    const g = goals.find((x) => x.id === focus.id);
     // One under Show all: every goal reached comes into view first.
     if (g && isReached(g) && !onShelf.includes(g)) return setAllReached(true);
     const el = g ? (isReached(g) ? tileEls.current.get(g.id) : cardEls.current.get(g.id)) : null;
-    if (el) {
-      el.scrollIntoView({ block: "center", inline: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+    if (g && el) {
+      el.scrollIntoView({ block: "center", inline: "start", behavior: focus.open || reducedMotion() ? "auto" : "smooth" });
       (el.matches(".gl-tile") ? el : el.querySelector<HTMLElement>(".gl-hit"))?.focus({ preventScroll: true });
+      if (focus.open) isReached(g) ? openTile(g) : openCard({ key: g.id, goal: g }, "r");
     }
     onFocused();
+  });
+  const isUp = !!sheet || !!page;
+  useEffect(() => {
+    if (isUp && sent.current === "asked") sent.current = "open";
+    else if (!isUp && sent.current === "open") {
+      sent.current = null;
+      onNewDone();
+    }
   });
 
   // ── Keys ───────────────────────────────────────────────────────────────────────

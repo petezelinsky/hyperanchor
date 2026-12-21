@@ -37,6 +37,16 @@ export type Run = { id: number; words: string; said: string; days: string[]; ste
 const KEEP = 10;
 /** The least time between two tasks that arrive together, so that each is seen landing. */
 const PACE = 80;
+/** A row the agent writes comes into focus where it arrives. */
+const comeIn = (row: HTMLElement) =>
+  void row.animate(
+    [
+      { opacity: 0, filter: "blur(8px)", transform: "translateY(8px)" },
+      { opacity: 1, filter: "blur(0)", transform: "none" },
+    ],
+    { duration: 620, delay: 60, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" },
+  );
+
 /** The longest a wish waits for changes made just before it to be saved: the agent reads the days on the server. */
 const SAVED_MS = 3000;
 /** The field, for motion.ts: it glides between the middle of the empty page and the top of a plan. */
@@ -233,7 +243,7 @@ export function useAgent(given: {
       const rested = !!step && task.date === today;
       if (rested) rest(step.goalId, true);
       unfoldOnRender(id);
-      arriveOnRender([id]);
+      arriveOnRender(id, comeIn);
       const as = { title: task.title, date: task.date, description: task.description };
       return { step: { did: "add", id, as, ...(step ? { step } : {}), ...(rested ? { rested } : {}) }, day: task.date };
     }
@@ -245,7 +255,7 @@ export function useAgent(given: {
       if (here) prepareFlip(task.id);
       else {
         unfoldOnRender(task.id);
-        arriveOnRender([task.id]);
+        arriveOnRender(task.id, comeIn);
       }
       store.merge([task]);
       store.edit(task.id, { date, ...(note.note ? { description: note.note } : {}) });

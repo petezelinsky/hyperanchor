@@ -1,1004 +1,423 @@
-/* The Roadmap: its own styles, beside the tokens in globals.css. One road that goes up, flat and black and white: the
-   map is drawn on the canvas; over it the arrow that is you, the next step in ink, the zoom, a card for what the
-   pointer is on, and the panel (on a phone, a sheet). No shadows and no gradients: a hairline where an edge is needed.
-   Nothing in the roadmap moves by itself, so there is nothing to calm down for reduced motion. */
-
-.rm {
+/*
+ * The Roadmap: big type and flat roads on the bare page, black, white and gray. Where everything stands comes from
+ * layout.ts (inline, in px); here is only how it looks. No shadows, and nothing moves.
+ */
+.rd {
   position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  height: 100%;
-  min-height: 420px;
   background: var(--surface);
-  -webkit-user-select: none;
-  user-select: none;
 }
-/* Phones: the map takes the screen under the two bars (52 + 48 and a hairline), down to its foot. */
+/* A phone's window under the app's bar, whatever its browser's own bars do; and the big type's font, to measure with. */
+.rd-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: calc(100svh - 52px);
+  font-family: var(--font-display);
+  visibility: hidden;
+}
 @media (max-width: 767.98px) {
-  .rm {
-    height: calc(100dvh - 101px);
-    min-height: 360px;
-    margin-bottom: calc(-1 * (env(safe-area-inset-bottom) + 24px));
+  /* The page reaches the window's foot: the room every other page leaves there is its own here. */
+  .rd {
+    margin-bottom: calc(-24px - env(safe-area-inset-bottom));
   }
-  /* The map ends under the next step: nothing of it shows below. */
-  .rm::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 2;
-    height: calc(28px + env(safe-area-inset-bottom));
-    background: var(--surface);
-    pointer-events: none;
+  /* What the keyboard comes to stands clear of the app's bar. */
+  .rd-page button {
+    scroll-margin: 64px 0 24px;
   }
 }
-
-.rm-cv {
+@media (min-width: 768px) {
+  .rd-probe {
+    height: 0;
+  }
+}
+.rd-page {
+  position: relative;
+  overflow: hidden;
+}
+.rd-svg {
   position: absolute;
   inset: 0;
   display: block;
-  width: 100%;
-  height: 100%;
-  touch-action: none;
-  outline: none;
-  cursor: grab;
-  -webkit-tap-highlight-color: transparent;
-}
-.rm-cv[data-cur="grabbing"] {
-  cursor: grabbing;
-}
-.rm-cv[data-cur="pointer"] {
-  cursor: pointer;
-}
-.rm-cv:focus-visible {
-  outline: none;
-}
-.rm-cv[data-kb="true"]:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
+  pointer-events: none;
 }
 
-/* ── You: a navigator's arrow on today's line, on the way you are on, pointing up the way time runs, with a rim of
-   the page round it. The map puts it in place. */
-.rm-you {
+/* ── Words ── */
+.rd-t {
   position: absolute;
-  top: 0;
+  line-height: 1.12;
+  white-space: pre;
+  text-align: left;
+}
+.rd-t > span {
+  display: block;
+}
+.rd-big {
+  font-family: var(--font-display);
+}
+.rd-ink {
+  color: var(--ink);
+}
+.rd-soft {
+  color: var(--rd-soft);
+}
+.rd-quiet {
+  color: var(--ink-3);
+}
+/* A name that isn't the one you are on the way to: under ink, over the dates beside it. */
+.rd {
+  --rd-soft: color-mix(in srgb, var(--ink) 78%, var(--surface));
+}
+.rd-small {
+  position: absolute;
+  font-size: 15px;
+  line-height: 21px;
+  letter-spacing: -0.005em;
+  white-space: pre;
+  color: var(--ink-3);
+}
+.rd-small > span {
+  display: block;
+}
+.rd-small b {
+  font-weight: 400;
+  color: var(--ink);
+}
+.rd-small i {
+  font-style: normal;
+}
+/* (A space stands between two of them as well, about 4 px of it.) */
+.rd-small i + i {
+  margin-left: 12px;
+}
+.rd-due {
+  position: relative;
+  color: var(--ink);
+}
+
+/* Words that open what they name. */
+.rd-b,
+.rd-row,
+.rd-other,
+.rd-won,
+.rd-new,
+.rd-ring {
+  cursor: pointer;
+}
+.rd-b {
+  text-decoration: underline transparent;
+  text-decoration-thickness: max(1px, 0.035em);
+  text-underline-offset: 0.17em;
+}
+.rd-b::before,
+.rd-new::before {
+  position: absolute;
+  inset: -7px -10px;
+  content: "";
+}
+.rd h2 {
+  outline: none;
+}
+
+/* A goal's line at rest, as wide as the page. */
+.rd-row,
+.rd-other {
+  position: absolute;
   left: 0;
-  z-index: 1;
-  width: 0;
-  height: 0;
-  pointer-events: none;
+  width: 100%;
+}
+.rd-other {
+  height: 26px;
+}
+/* A goal reached: from the road on. */
+.rd-won {
+  position: absolute;
+}
+.rd-meta {
+  position: absolute;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-3);
+}
+.rd-meta > span + span {
+  margin-left: 12px;
+}
+.rd-meta > [data-warn="true"] {
+  font-weight: 500;
+  color: var(--rd-soft);
+}
+.rd-under {
+  font-size: 16px;
+  line-height: 22px;
+}
+/* (It opens the goal's way: a thumb's height.) */
+button.rd-under {
+  margin: -11px 0;
+  padding: 11px 0;
+  text-align: left;
+}
+.rd-page[data-look="true"] .rd-when {
   visibility: hidden;
 }
-.rm-dot {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 30px;
-  height: 30px;
-  margin: -15px 0 0 -15px;
-  color: var(--ink);
-}
-.rm-dot svg {
-  display: block;
-  width: 30px;
-  height: 30px;
-  overflow: visible;
-  fill: currentColor;
-  stroke: var(--surface);
-  stroke-width: 4;
-  stroke-linejoin: round;
-  paint-order: stroke;
-  transform: rotate(-90deg);
-}
-
-/* ── The next step, as a navigator says the next turn: one flat chip in ink (black in the light, white in the dark),
-   and on a computer the step after it underneath, while the pointer or the keyboard is on it. */
-.rm-next {
-  --nx: var(--surface);
-  --nx-2: color-mix(in srgb, var(--surface) 66%, transparent);
-  --nx-3: color-mix(in srgb, var(--surface) 44%, transparent);
-  --nx-ring: color-mix(in srgb, var(--surface) 60%, transparent);
-  position: absolute;
-  top: 20px;
-  left: 20px;
-  z-index: 3;
-  width: 380px;
-  max-width: calc(100% - 40px);
-  box-sizing: border-box;
-  overflow: hidden;
-  border-radius: 18px;
-  background: var(--ink);
-  color: var(--nx);
-}
-.rm-nx {
-  display: flex;
-  align-items: center;
-  height: 68px;
-  padding: 0 6px 0 8px;
-}
-.rm-do {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 14px;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-}
-.rm-box {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  box-sizing: border-box;
-  border-radius: 8px;
-  box-shadow: inset 0 0 0 2px var(--nx-ring);
-}
-.rm-box svg {
-  opacity: 0;
-}
-.rm-do:hover .rm-box {
-  box-shadow: inset 0 0 0 2px var(--nx);
-}
-.rm-do:hover .rm-box svg {
-  opacity: 0.8;
-}
-.rm-do:active .rm-box {
-  background: var(--surface);
-  color: var(--ink);
-  transform: scale(0.92);
-}
-.rm-do:active .rm-box svg {
-  opacity: 1;
-}
-.rm-do:focus-visible,
-.rm-go:focus-visible {
-  outline: 2px solid var(--nx);
-  outline-offset: -3px;
-}
-.rm-wait {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  color: var(--nx-2);
-}
-.rm-go {
-  display: block;
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  margin: 0;
-  padding: 0 14px 0 4px;
-  border: 0;
-  border-radius: 14px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.rm-n1 {
-  display: block;
-  overflow: hidden;
-  font-size: 16.5px;
-  line-height: 22px;
-  font-weight: 600;
-  letter-spacing: -0.014em;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.rm-n2 {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 1px;
-  overflow: hidden;
-  font-size: 12.5px;
-  line-height: 17px;
-  white-space: nowrap;
-  color: var(--nx-2);
-}
-.rm-n2-p {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-}
-.rm-n2-p:last-child {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.rm-n2-p span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rm-n2 i {
-  flex: none;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.8;
-}
-.rm-then {
-  display: none;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  /* No sign before "Then": it stands under the step's title (8 + 48 + 4). */
-  padding: 0 18px 0 60px;
-  border-top: 1px solid color-mix(in srgb, var(--surface) 14%, transparent);
-  background: color-mix(in srgb, var(--surface) 7%, transparent);
-  font-size: 12.5px;
-  line-height: 17px;
-  white-space: nowrap;
-  color: var(--nx-2);
-}
-.rm-then b {
-  flex: none;
-  font-weight: 600;
-  color: var(--nx);
-}
-.rm-then span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: color-mix(in srgb, var(--surface) 88%, transparent);
-}
-.rm-then em {
-  flex: none;
-  margin-left: auto;
-  padding-left: 10px;
-  font-style: normal;
-  color: var(--nx-3);
-}
-@media (min-width: 768px) {
-  .rm-next:hover .rm-then,
-  .rm-next:focus-within .rm-then {
-    display: flex;
-  }
-}
-/* Phones: the chip stands at the foot of the map, and goes while a sheet is open over it. */
-@media (max-width: 767.98px) {
-  .rm-next {
-    top: auto;
-    right: 16px;
-    bottom: calc(16px + env(safe-area-inset-bottom));
-    left: 16px;
-    width: auto;
-    max-width: none;
-  }
-  .rm-next[data-hide="true"] {
-    visibility: hidden;
-  }
-}
-
-/* ── Week, Month, Year: at the foot of the map on a computer (a phone has them in the bar) */
-.rm-zoom {
-  position: absolute;
-  bottom: 20px;
-  left: 20px;
-  z-index: 3;
-}
-.rm-zoom [role="radio"] {
-  min-width: 58px;
-}
-@media (max-width: 767.98px) {
-  .rm-zoom {
-    display: none;
-  }
-}
-
-/* ── A card for what the pointer is on: beside it, inside the map */
-.rm-card {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 4;
-  width: max-content;
-  min-width: 180px;
-  max-width: 290px;
-  box-sizing: border-box;
-  padding: 12px 16px 13px;
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--map-edge);
+/* (The week's days come up under the pointer, which is to stay on the week.) */
+.rd-looked {
   pointer-events: none;
 }
-.rm-over {
-  margin: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ink-3);
-}
-.rm-title {
-  margin: 2px 0 0;
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.rm-sum {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--ink-2);
-}
-/* When the goal is likely to be reached: the lateness in bold. */
-.rm-fc {
-  margin: 3px 0 0;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ink-2);
-}
-.rm-fc b {
-  font-weight: 500;
-}
-.rm-fc[data-late="true"] b {
-  font-weight: 600;
-  color: var(--ink);
-}
-.rm-list {
-  margin: 9px 0 0;
-  padding: 8px 0 0;
-  border-top: 1px solid var(--line);
-  list-style: none;
-}
-.rm-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  height: 26px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ink);
-}
-.rm-row-i {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.4px var(--ink);
-}
-.rm-row[data-k="ob"] .rm-row-i {
-  border-radius: 1px;
-  transform: rotate(45deg) scale(0.9);
-}
-.rm-row[data-k="d"] .rm-row-i {
-  background: var(--ink);
-}
-.rm-row-t {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.rm-row-n {
-  flex: none;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-}
-/* What Claude suggests: a dotted ring, as a suggested step on the map. */
-.rm-row[data-k="fix"] {
-  align-items: flex-start;
-  height: auto;
-  padding: 4px 0 3px;
-  color: var(--ink-2);
-}
-.rm-row[data-k="fix"] .rm-row-i {
-  margin-top: 5px;
-  border: 1.3px dotted var(--ink-3);
-  box-shadow: none;
-}
-.rm-row[data-k="fix"] .rm-row-t {
-  white-space: normal;
-}
 
-/* ── The panel: a goal, a goal reached or a week behind you. On a computer it stands at the right of the map behind a
-   hairline, like the sidebar, and the map makes room for it. */
-.rm-dr,
-.rm-sheet {
+/* What there is to know about a goal, while it is pointed at (`data-up`: standing on its line, the other way up). */
+.rd-say {
+  position: absolute;
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
-  overflow: hidden;
-  background: var(--surface);
-  outline: none;
-  -webkit-user-select: text;
-  user-select: text;
+  gap: 7px;
+  font-size: 15px;
+  line-height: 21px;
+  letter-spacing: -0.005em;
+  color: var(--ink-3);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  pointer-events: none;
 }
-.rm-dr {
+.rd-say[data-up="true"] {
+  flex-direction: column-reverse;
+}
+.rd-say li {
+  position: relative;
+}
+.rd-say [hidden] {
+  display: none;
+}
+/* A step, or something in the way, behind its sign. */
+.rd-say li[data-sign] {
+  padding-left: 26px;
+}
+/* How far the goal is, as big as its line has it. */
+.rd-far {
+  line-height: 1.12;
+  color: var(--ink);
+}
+/* A week behind you: closer together, under one another. */
+.rd-week {
+  gap: 1px;
+}
+.rd-say b {
+  font-weight: 400;
+  color: var(--ink);
+}
+.rd-say li > span {
+  display: block;
+}
+.rd-say svg {
   position: absolute;
   top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 5;
-  width: 352px;
-  border-left: 1px solid var(--line);
-}
-.rm-dr-head {
-  flex: none;
-  padding: 14px 20px 16px;
-}
-.rm-dr-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 30px;
-  margin-right: -8px;
-}
-.rm-dr-over {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--ink-3);
-}
-.rm-dr-nav {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-}
-.rm-ib {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-.rm-ib:hover {
-  background: var(--surface-3);
+  left: 0;
   color: var(--ink);
-}
-.rm-ib:disabled {
-  background: none;
-  color: var(--ink-2);
-  opacity: 0.3;
-  cursor: default;
-}
-.rm-ib:focus-visible,
-.rm-x:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
-}
-.rm-dr-title {
-  margin: 6px 0 0;
-  font-size: 21px;
-  line-height: 27px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.rm-dr-sum {
-  margin: 3px 0 0;
-  font-size: 13px;
-  line-height: 19px;
-  color: var(--ink-2);
-}
-/* The forecast: when the goal is likely to be reached. */
-.rm-dr-fc {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 2px 0 0;
-  font-size: 13px;
-  line-height: 19px;
-  color: var(--ink-3);
-}
-.rm-dr-fc b {
-  font-weight: 500;
-  color: var(--ink-2);
-}
-.rm-dr-fc[data-late="true"] b {
-  font-weight: 600;
-  color: var(--ink);
-}
-.rm-dr-why {
-  display: -webkit-box;
-  margin: 8px 0 0;
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 19px;
-  color: var(--ink-3);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
 }
 
-/* The goal week by week: done in ink, planned in gray, the open stretch as dots, this week marked. */
-.rm-wk {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 40px;
-  margin: 18px 0 0;
-  padding: 0 0 1px;
-}
-.rm-wk::after {
-  content: "";
+/* ── Marks ── */
+.rd-ring {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 1px;
-  background: var(--line);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
 }
-.rm-wb {
-  position: relative;
+.rd-ring > i {
+  display: grid;
+  place-items: center;
+  border: 0 solid var(--ink);
+  border-radius: 50%;
+  background: var(--surface);
+  color: transparent;
+}
+.rd-ring[data-kind="plus"] > i {
+  color: var(--ink);
+}
+.rd-ring[data-kind="late"] > i {
+  border-color: var(--check-ring);
+}
+.rd-ring[data-kind="done"] > i {
+  background: var(--road-done);
+  color: var(--surface);
+}
+.rd-ring:active > i {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+/* Several steps left behind, in one: a click unfolds them. */
+.rd-fold {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--road-done);
+  color: var(--surface);
+  cursor: pointer;
+}
+.rd-fold[data-open="true"] > svg {
+  transform: scaleY(-1);
+}
+.rd-idea {
+  fill: none;
+  stroke: var(--check-ring);
+}
+.rd-weeks {
+  position: absolute;
+  cursor: pointer;
+}
+
+/* ── Controls ── */
+.rd-pill {
+  position: absolute;
+  padding: 0 16px;
+  font-size: 14px;
+}
+.rd-round {
+  padding: 0;
+}
+.rd-act {
+  padding: 0 16px;
+  font-size: 14px;
+}
+.rd-new {
+  position: absolute;
   display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
-  gap: 1px;
+  height: 44px;
+  color: var(--ink-3);
+}
+.rd-write {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 44px;
+  background: var(--surface);
+}
+.rd-write input {
+  flex: 1;
   min-width: 0;
   height: 100%;
+  /* (Its words on the line of the ones beside it.) */
+  padding-top: 3px;
+  border-bottom: 1px solid var(--ink-4);
+  outline: none;
+  font-size: 18px;
+  letter-spacing: -0.011em;
 }
-.rm-wb i {
-  display: block;
-  width: 100%;
-  max-width: 7px;
-  border-radius: 2px 2px 0 0;
+.rd-write input:focus {
+  border-color: var(--ink);
 }
-.rm-wb i.d {
-  background: var(--ink);
-}
-.rm-wb i.p {
-  border-radius: 2px;
-  background: var(--map-bar);
-}
-.rm-wb[data-gap="true"]::after {
-  content: "";
-  position: absolute;
-  bottom: 3px;
-  left: 50%;
-  width: 2px;
-  height: 2px;
-  margin-left: -1px;
-  border-radius: 50%;
-  background: var(--ink-3);
-}
-.rm-wb[data-now="true"]::before {
-  content: "";
-  position: absolute;
-  top: -6px;
-  bottom: -5px;
-  left: 50%;
-  width: 1px;
-  margin-left: -0.5px;
-  background: var(--ink);
-  opacity: 0.5;
-}
-.rm-wb[data-ob="true"] i {
-  box-shadow: 0 0 0 1px var(--surface);
-}
-.rm-wk-l {
+.rd-write > span {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 8px 0 0;
-  font-size: 12px;
-  line-height: 17px;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
+  flex: none;
+  gap: 8px;
 }
-.rm-wk-l span {
-  white-space: nowrap;
+/* Set for a phone (as the layout has it, whatever the window). */
+.rd-page[data-phone="true"] .rd-pill:not(.rd-round),
+.rd-page[data-phone="true"] .rd-act {
+  padding: 0 18px;
 }
-/* Where the words run longer than in English, the middle takes two even lines rather than losing its end. */
-.rm-wk-l span:nth-child(2) {
-  min-width: 0;
-  white-space: normal;
-  text-align: center;
-  text-wrap: balance;
+/* The words have a line of their own, the day and the button one under it. */
+.rd-page[data-phone="true"] .rd-write {
+  flex-wrap: wrap;
+  gap: 8px;
+  height: auto;
+  padding-bottom: 8px;
+}
+.rd-page[data-phone="true"] .rd-write input {
+  flex: 1 0 100%;
+  height: 44px;
+}
+/* A thumb's height. */
+.rd-page[data-phone="true"] .rd-day::before {
+  inset: -14px -10px;
 }
 
-/* The list: what needs you, what is ahead by date, the obstacles with a way round them, and what is done. */
-.rm-dr-body {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  padding: 0 12px 16px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border-top: 1px solid var(--line);
-  scrollbar-width: thin;
-}
-.rm-dr-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.rm-li {
-  display: flex;
-  align-items: center;
-}
-.rm-li[data-kind="head"] {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  justify-content: space-between;
-  gap: 12px;
-  height: 40px;
-  box-sizing: border-box;
-  padding: 14px 8px 0;
-  background: var(--surface);
-  font-size: 12.5px;
-  line-height: 18px;
-}
-.rm-hd-t {
-  font-weight: 600;
-  color: var(--ink);
-}
-.rm-hd-n {
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-}
-.rm-li[data-kind="task"],
-.rm-li[data-kind="idea"] {
-  gap: 4px;
-  min-height: 36px;
-  padding: 0 8px 0 0;
-  border-radius: 10px;
-}
-/* The row the map opened the panel at. */
-.rm-li[data-on="true"] {
-  background: var(--surface-3);
-}
-.rm-is {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-}
-.rm-is i {
-  display: grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--ink-3);
-  color: var(--surface);
-}
-.rm-li[data-done="true"] .rm-is i {
-  width: 16px;
-  height: 16px;
-  background: var(--ink);
-  box-shadow: none;
-}
-.rm-li[data-kind="idea"] .rm-is i {
-  border: 1.5px dashed var(--ink-2);
-  box-shadow: none;
-}
-.rm-li-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  padding: 8px 0;
-}
-.rm-li-t {
-  overflow: hidden;
-  font-size: 13.5px;
-  line-height: 20px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--ink);
-}
-.rm-li[data-done="true"] .rm-li-t {
-  color: var(--ink-2);
-}
-.rm-li-m {
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 17px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--ink-3);
-}
-.rm-li[data-kind="more"] {
-  padding: 6px 8px 0 34px;
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--ink-3);
+/* A tablet has the computer's page, and fingers. */
+@media (pointer: coarse) {
+  .rd-ring:not([data-kind="done"])::before,
+  .rd-fold::before {
+    position: absolute;
+    inset: -5px;
+    content: "";
+  }
+  .rd-fold::before {
+    inset: -13px;
+  }
 }
 
-/* On the way: what may get in the way, and the step that goes round it. */
-.rm-li[data-kind="obst"] {
-  align-items: flex-start;
-  gap: 4px;
-  padding: 8px 8px 6px 0;
-  border-radius: 10px;
+/* ── Pointed at, and reached from the keyboard ── */
+@media (hover: hover) {
+  .rd-b:hover {
+    text-decoration-color: currentColor;
+  }
+  /* A line under the biggest words would shout: they only step back a little. */
+  .rd-b.rd-big:hover {
+    text-decoration-color: transparent;
+  }
+  .rd-b.rd-big.rd-ink:hover {
+    color: color-mix(in srgb, var(--ink) 86%, var(--surface));
+  }
+  .rd-day:hover,
+  .rd-fold:hover + .rd-t + .rd-t,
+  .rd-other:hover .rd-t,
+  .rd-new:hover,
+  .rd-new:hover .rd-t {
+    color: var(--ink);
+  }
+  .rd-ring[data-kind="tick"][data-still="false"]:not(:active):hover > i,
+  .rd-ring[data-kind="late"][data-still="false"]:not(:active):hover > i {
+    color: var(--road-done);
+  }
+  .rd-ring[data-kind="done"]:not(:active):hover > i {
+    background: var(--ink-3);
+  }
 }
-.rm-ob {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 20px;
+.rd-row:focus-visible,
+.rd-other:focus-visible,
+.rd-won:focus-visible,
+.rd-b:focus-visible {
+  outline: none;
 }
-.rm-ob i {
-  display: block;
-  width: 9px;
-  height: 9px;
-  box-sizing: border-box;
-  border: 1.5px solid var(--ink);
-  border-radius: 1.5px;
-  transform: rotate(45deg);
-}
-.rm-li[data-done="true"] .rm-ob i {
-  border-color: var(--ink-4);
-}
-.rm-ob-main {
-  flex: 1;
-  min-width: 0;
-}
-.rm-ob-t {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 20px;
+.rd-row:focus-visible .rd-name,
+.rd-won:focus-visible .rd-name,
+.rd-other:focus-visible .rd-t + .rd-t,
+.rd-b:focus-visible {
   color: var(--ink);
+  text-decoration: underline currentColor;
+  text-decoration-thickness: max(1px, 0.035em);
+  text-underline-offset: 0.17em;
 }
-.rm-ob-t span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.rm-ob-t span + span {
-  flex: none;
-  font-size: 12px;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-}
-.rm-ob-w {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--ink-2);
-}
-.rm-ob-fix {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 8px 0 0;
-  padding: 8px 8px 8px 10px;
-  border-radius: 11px;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.rm-ob-fix p {
-  min-width: 0;
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--ink-2);
-}
-.rm-ob-fix b {
-  display: block;
-  font-weight: 500;
-  color: var(--ink);
-}
-.rm-ob-fix .rm-plan {
-  margin: 0;
-}
-.rm-li[data-done="true"] .rm-ob-fix {
-  background: none;
-}
-/* Not one of the person's: off the map, quietly. */
-.rm-not {
-  margin: 6px 0 0;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--ink-3);
-  font: inherit;
-  font-size: 12.5px;
-  line-height: 18px;
-  cursor: pointer;
-}
-.rm-not:hover {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.rm-not:focus-visible {
+.rd-ring:focus-visible,
+.rd-new:focus-visible,
+.rd-pill:focus-visible,
+.rd-act:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
-/* The stretch with nothing planned, and asking Claude to fill it. */
-.rm-li[data-kind="gap"] {
-  align-items: flex-start;
-  gap: 4px;
-  padding: 16px 8px 6px 0;
-}
-.rm-gp {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 20px;
-  color: var(--ink-2);
-}
-.rm-gp-main {
-  flex: 1;
-  min-width: 0;
-}
-.rm-gp-t {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 20px;
-  color: var(--ink);
-}
-.rm-gp-s {
-  margin: 1px 0 0;
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--ink-3);
-}
-.rm-plan {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  margin: 10px 0 0;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--surface);
-  font: inherit;
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.rm-plan svg {
-  margin-left: -3px;
-}
-.rm-plan:hover {
-  opacity: 0.88;
-}
-.rm-plan:active {
-  transform: scale(0.97);
-}
-.rm-plan:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-.rm-plan[data-ghost="true"] {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-}
-.rm-plan[data-ghost="true"]:hover {
-  background: var(--surface-3);
-  opacity: 1;
-}
-.rm-think {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  margin: 10px 0 0;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ink-2);
-}
-.rm-li[data-kind="acts"] {
-  gap: 8px;
-  padding: 8px 8px 6px 34px;
-}
-.rm-li[data-kind="acts"] .rm-plan {
-  margin: 0;
-}
-.rm-dr-empty {
-  margin: 32px 8px;
-  font-size: 13px;
-  line-height: 19px;
-  color: var(--ink-3);
-  text-align: center;
-}
-
-/* ── On a phone: the same panel, in a sheet from below; the map stays over it. Raised as every sheet (the same white in
-   light, a step above the map in dark), and so is all in it that stands on the panel's own color. */
-.rm-sheet {
-  --surface: var(--elevated);
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 6;
-  height: min(404px, 62%);
-  border-radius: 26px 26px 0 0;
-  box-shadow: 0 0 0 1px var(--map-edge);
-}
-/* Its top follows a finger down: let go far enough, and it closes. The handle takes more room than it shows. */
-.rm-grab {
-  position: relative;
-  flex: none;
-  display: block;
-  width: 36px;
-  height: 5px;
-  margin: 7px auto 0;
-  border-radius: 3px;
-  background: var(--ink-4);
-  touch-action: none;
-}
-.rm-grab::before {
-  content: "";
-  position: absolute;
-  inset: -7px -60px -4px;
-}
-.rm-sheet .rm-dr-head {
-  padding: 4px 20px 14px;
-  touch-action: none;
-}
-.rm-sheet .rm-dr-top {
-  margin-right: -6px;
-}
-.rm-x {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--map-button);
-  color: var(--ink-2);
-  cursor: pointer;
-}
-.rm-sheet .rm-dr-title {
-  margin-top: 2px;
-  line-height: 26px;
-}
-.rm-sheet .rm-dr-why {
-  display: block;
-  margin-top: 6px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.rm-sheet .rm-wk {
-  height: 34px;
-  margin-top: 10px;
-}
-.rm-sheet .rm-dr-body {
-  padding: 0 12px calc(34px + env(safe-area-inset-bottom));
+/* The system's own few colors (Windows' contrast themes): nothing see-through, so what is done is told by its disc, and
+   words by a line under them only when the keyboard is on them. */
+@media (forced-colors: active) {
+  .rd-ring:is([data-kind="tick"], [data-kind="late"]) > i > svg {
+    visibility: hidden;
+  }
+  .rd-ring[data-kind="done"] > i,
+  .rd-fold {
+    forced-color-adjust: none;
+  }
+  .rd-b {
+    text-decoration-line: none;
+  }
+  .rd-b:focus-visible {
+    text-decoration-line: underline;
+    outline: 2px solid;
+    outline-offset: 2px;
+  }
 }

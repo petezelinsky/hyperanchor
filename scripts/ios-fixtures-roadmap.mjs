@@ -1,3 +1,7 @@
+// NOT RUN NOW, and it can't be: the map it ran (geometry.ts, panelWords.ts and the draw.ts of that time) was replaced by a
+// new Roadmap on 21 December 2026. What it wrote last stays in web-roadmap.json for the app's port of that map, which is
+// switched off. Kept for its data (the three roads below): the port of the new Roadmap can start from the same.
+//
 // The Roadmap's part of ios-fixtures.mjs. Runs the web's own Roadmap code (src/components/roadmap/world.ts, geometry.ts,
 // words.ts, panelWords.ts and draw.ts) in node on the data below, the way the page runs it, and gives back the data together
 // with what the web makes of it. ios-fixtures.mjs writes that to ios/HyperanchorTests/Fixtures/web-roadmap.json, which the

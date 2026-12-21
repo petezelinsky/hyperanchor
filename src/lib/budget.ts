@@ -127,6 +127,70 @@ export const reserveAgent = plans.reserve;
 export const settleAgent = plans.settle;
 export const agentToday = plans.today;
 
+/**
+ * Speak sorts what is said phrase by phrase (speakWork.ts), and every phrase takes the same instructions and what was
+ * said before it along. The first phrase of a talk counts against the allowance whole, as sorting the talk in one go
+ * does; a later one counts only with what is its own: hearing it, its words and what is written for it. What it repeats
+ * has a budget apart, this many tokens a day (some seven minutes of talk, about as much as the allowance covers), on the
+ * same line. When that is used up, a phrase counts whole.
+ */
+export const REPEAT_TOKENS = 200_000;
+
+/** What a phrase cost: its own part, and the tokens it only repeated. */
+export type SpeechSpend = Spend & { again: number };
+/** A phrase's place on today's line. `whole`: what it repeats counts against the allowance too. */
+export type SpeechHold = Hold & { again: number; whole: boolean };
+
+/** Adds to today's line (or takes back, below zero), and says what it comes to. */
+async function putSpeech(userId: string, requests: number, chars: number, own: number, again: number) {
+  const [row] = await sql<{ used: string; repeated: string; day: string }[]>`
+    insert into ai_usage (user_id, day, requests, chars, input_tokens, repeated_tokens)
+    values (${userId}, current_date, ${requests}, ${chars}, ${Math.max(0, own)}, ${Math.max(0, again)})
+    on conflict (user_id, day) do update set
+      requests = greatest(0, ai_usage.requests + ${requests}),
+      chars = greatest(0, ai_usage.chars + ${chars}),
+      input_tokens = greatest(0, ai_usage.input_tokens + ${own}),
+      repeated_tokens = greatest(0, ai_usage.repeated_tokens + ${again})
+    returning (input_tokens + output_tokens)::text as used, repeated_tokens::text as repeated, day::text as day`;
+  return { used: Number(row.used), repeated: Number(row.repeated), day: row.day };
+}
+
+/** Sets a phrase's tokens aside before it is heard and sorted; null when the day hasn't that many left. */
+export async function reserveSpeech(userId: string, first: boolean, own: number, again: number, chars = 0): Promise<SpeechHold | null> {
+  const requests = first ? 1 : 0;
+  let whole = first;
+  let row = await putSpeech(userId, requests, chars, whole ? own + again : own, whole ? 0 : again);
+  if (!whole && row.repeated > REPEAT_TOKENS) {
+    whole = true;
+    row = await putSpeech(userId, 0, 0, again, -again);
+  }
+  const estimate = whole ? own + again : own;
+  const left = DAILY_TOKENS - (row.used - estimate);
+  if (left < estimate) {
+    await putSpeech(userId, -requests, -chars, -estimate, whole ? 0 : -again);
+    return null;
+  }
+  return { userId, day: row.day, estimate, left, again: whole ? 0 : again, whole };
+}
+
+/** Puts what the phrase really cost in place of what was set aside. */
+export async function settleSpeech(hold: SpeechHold, spend: SpeechSpend) {
+  try {
+    await sql`
+      update ai_usage set
+        input_tokens = greatest(0, input_tokens - ${hold.estimate} + ${spend.input + (hold.whole ? spend.again : 0)}),
+        output_tokens = output_tokens + ${spend.output},
+        repeated_tokens = greatest(0, repeated_tokens - ${hold.again} + ${hold.whole ? 0 : spend.again})
+      where user_id = ${hold.userId} and day = ${hold.day}`;
+  } catch (e) {
+    console.error("Couldn't record the usage", e);
+  }
+}
+
+/** What the day has left once a phrase is through. */
+export const leftAfter = (hold: SpeechHold, spend: SpeechSpend) =>
+  Math.max(0, hold.left - spend.input - spend.output - (hold.whole ? spend.again : 0));
+
 /** Today's allowance: used, left (never below zero) and the whole of it. */
 export async function today(userId: string) {
   const [row] = await sql<{ used: string | null }[]>`

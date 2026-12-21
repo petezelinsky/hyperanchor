@@ -229,7 +229,7 @@ export const FocusIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** A goal: a ring with its centre, as in the sidebar and on the Roadmap's line (a diamond is an obstacle's mark). */
+/** A goal: a ring with its centre, as in the sidebar (on the Roadmap an empty ring is a step, and a diamond an obstacle). */
 export const GoalIcon = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="8" cy="8" r="5.4" />
@@ -299,12 +299,10 @@ export const NavGoalsIcon = (p: IconProps) => (
   </NavSvg>
 );
 
-/** Roadmap, in the sidebar: where you are (the dot), the way, and a goal ahead (the ring). */
+/** Roadmap, in the sidebar: a navigator's arrow, the one that is you on the road. */
 export const NavRoadmapIcon = (p: IconProps) => (
   <NavSvg {...p}>
-    <circle cx="5.5" cy="15.9" r="1.75" fill="currentColor" stroke="none" />
-    <path d="M5.5 13.85V12.5C5.5 10.2 7.2 9 10 9s4.5-1.2 4.5-3.05" />
-    <circle cx="14.5" cy="4.1" r="1.85" />
+    <path d="M10 3.25 15.9 16.2 10 13.35 4.1 16.2Z" />
   </NavSvg>
 );
 
