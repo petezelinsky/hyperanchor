@@ -74,7 +74,10 @@ struct ComposerField: UIViewRepresentable {
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText next: String) -> Bool {
-            guard next.contains(where: \.isNewline) else { return true }
+            guard next.contains(where: \.isNewline) else {
+                let over = (view.text as NSString).substring(with: range)
+                return view.selectedRange.length > 0 || !TitleTyping.isLate(next, over: over)
+            }
             if next.count == 1 {
                 // While a word is still being composed (Japanese, Chinese), Return only settles it.
                 guard view.markedTextRange == nil else { return true }

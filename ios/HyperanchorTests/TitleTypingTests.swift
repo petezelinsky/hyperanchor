@@ -111,4 +111,17 @@ final class TitleTypingTests: XCTestCase {
         XCTAssertTrue(typing.returned.isEmpty)
         XCTAssertEqual(change(&typing, "A\nB", over: ""), Settled(rest: "A B"))
     }
+
+    func testACorrectionThatComesLateIsRefused() {
+        XCTAssertTrue(TitleTyping.isLate("Book", over: "Book dentist"))
+        XCTAssertTrue(TitleTyping.isLate("water", over: "Water plants"))
+        // The corrections a keyboard does make.
+        XCTAssertFalse(TitleTyping.isLate("the", over: "teh"))
+        XCTAssertFalse(TitleTyping.isLate("Water", over: "water"))
+        XCTAssertFalse(TitleTyping.isLate("Book", over: "Book "))
+        XCTAssertFalse(TitleTyping.isLate("in", over: "inn"))
+        XCTAssertFalse(TitleTyping.isLate("a lot", over: "alot"))
+        // A deletion (a word at a time, with the key held) is no correction.
+        XCTAssertFalse(TitleTyping.isLate("", over: "Book dentist"))
+    }
 }
