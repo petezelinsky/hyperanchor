@@ -6,7 +6,8 @@ import type { Task } from "@/lib/types";
 
 const LIMIT = 500;
 
-/** Every task still open before `before` (the person's today), most recent first: what Today offers to bring along. */
+/** Every task still open before `before` (the person's today), most recent first: what Today offers to bring along.
+ *  `more`: there are others, from days further back. */
 export async function GET(req: NextRequest) {
   const userId = await currentUserId();
   if (!userId) return unauthorized();
@@ -19,5 +20,5 @@ export async function GET(req: NextRequest) {
     where user_id = ${userId} and not done and date < ${before}
     order by date desc, created_at desc
     limit ${LIMIT}`;
-  return NextResponse.json({ tasks });
+  return NextResponse.json({ tasks, more: tasks.length === LIMIT });
 }

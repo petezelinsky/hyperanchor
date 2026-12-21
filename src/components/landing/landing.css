@@ -597,101 +597,48 @@
     box-shadow 0.3s ease;
 }
 
-/* ── 3 · The Roadmap: one road that goes up, the next step in ink, and Claude's next steps ── */
+/* ── 3 · The Roadmap: big type and flat roads, the way you are on in ink, and Claude's next steps ── */
 
 .wl-map {
   position: absolute;
   inset: 0;
   display: block;
-  overflow: visible;
 }
-.wl-map text {
-  font-size: 11px;
-  fill: var(--ink-3);
+.wl-ink {
+  fill: var(--ink);
 }
-.wl-map .wl-now {
+.wl-gray,
+.wl-empty,
+.wl-behind {
+  fill: var(--road);
+}
+.wl-name {
+  font-family: var(--font-display);
+  font-weight: 500;
+  fill: color-mix(in srgb, var(--ink) 78%, var(--surface));
+}
+.wl-name.wl-first {
   font-weight: 600;
   fill: var(--ink);
 }
-.wl-map .wl-year {
-  font-weight: 600;
-  fill: var(--ink-2);
-}
-.wl-map .wl-name {
-  font-size: 12.5px;
-  fill: var(--ink-2);
-}
-.wl-map .wl-name.wl-lead {
-  font-weight: 600;
-  fill: var(--ink);
-}
-.wl-map .wl-name.wl-reached {
+.wl-quiet {
+  font-size: 13px;
   fill: var(--ink-3);
 }
 .wl-today {
-  stroke: var(--ink-3);
-  stroke-width: 1;
-  opacity: 0.55;
-}
-.wl-lane {
-  fill: none;
-  stroke: var(--map-rail);
-  stroke-width: 1;
-  stroke-linecap: round;
-}
-/* (dots: round ends with nothing between them) */
-.wl-lane.wl-dots {
-  stroke: var(--map-rail-dots);
-  stroke-width: 1.6;
-  stroke-dasharray: 0.01 4;
-}
-.wl-lane.wl-past {
-  stroke: var(--map-past);
-}
-.wl-lane.wl-lead {
-  stroke: var(--ink);
-  stroke-width: 2.5;
-}
-.wl-lane.wl-lead.wl-dots {
-  stroke-width: 2;
-  stroke-dasharray: 0.01 5;
-}
-.wl-ring {
-  fill: var(--surface);
-  stroke: var(--ink-2);
-  stroke-width: 1.2;
-}
-.wl-ring.wl-lead {
-  stroke: var(--ink);
-  stroke-width: 1.4;
-}
-.wl-core {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
   fill: var(--ink);
 }
-/* (its rim keeps the road clear of it) */
-.wl-arrow {
-  fill: var(--ink);
-  stroke: var(--surface);
-  stroke-width: 3;
-  stroke-linejoin: round;
-  paint-order: stroke;
-}
-.wl-week-dot {
-  fill: var(--map-dot);
-}
-.wl-reached-disc {
-  fill: var(--ink-3);
-}
-.wl-reached-tick {
+/* Arriving: you stand there with the card; every road draws itself from you up to its goal (the lines in its mask), the
+   next step's ring opens as the road is about to touch it, and the words come in as it gets to them. */
+.wl-draw,
+.wl-plan {
   fill: none;
-  stroke: var(--surface);
-  stroke-width: 1.4;
+  stroke: white;
+  stroke-width: 12;
   stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* Arriving: the months, today and the road behind you are there with the card; every lane ahead draws itself from today
-   up to its goal, whose ring opens as the line is about to touch it, its name a moment after. */
-.wl-draw {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   opacity: 0;
@@ -703,12 +650,12 @@
     stroke-dashoffset var(--t, 0.7s) cubic-bezier(0.45, 0, 0.2, 1) var(--d, 0s),
     opacity 0s linear var(--d, 0s);
 }
-.wl-land,
-.wl-goal,
-.wl-new-step,
-.wl-step {
-  transform-box: fill-box;
-  transform-origin: center;
+.wl-come {
+  opacity: 0;
+}
+.wl-road[data-on="true"] .wl-come {
+  opacity: 1;
+  transition: opacity 0.4s ease var(--d, 0s);
 }
 .wl-land {
   opacity: 0;
@@ -718,187 +665,114 @@
   opacity: 1;
   transform: none;
   transition:
-    opacity 0.2s ease var(--d, 0s),
-    transform 0.34s var(--ease-spring) var(--d, 0s);
+    opacity 0.16s ease var(--d, 0s),
+    transform 0.4s var(--ease-spring) var(--d, 0s);
 }
-.wl-say {
-  opacity: 0;
-  transform: translateX(-4px);
-}
-.wl-road[data-on="true"] .wl-say {
-  opacity: 1;
-  transform: none;
-  transition:
-    opacity 0.24s ease var(--d, 0s),
-    transform 0.36s var(--ease-out) var(--d, 0s);
-}
-/* A step done gets its dot on the road behind you: it comes out from under the arrow in ink, and then is one of the
-   others. */
-.wl-step {
-  fill: var(--ink);
-}
-.wl-step[data-st="off"] {
-  opacity: 0;
-  transform: translateY(-8px) scale(0.4);
-}
-.wl-step[data-st="new"] {
-  transform: scale(1.3);
-  transition: transform 0.42s var(--ease-spring);
-}
-.wl-step[data-st="old"] {
-  fill: var(--map-dot);
-  transition:
-    transform 0.5s var(--ease-out),
-    fill 0.9s ease;
-}
-/* Claude's next steps: they show on the dotted part of the lane as ideas, hollow and light; once they are added the line
-   fills through them up to the goal, each one landing as it gets there, and the goal answers. */
-.wl-fill {
-  fill: none;
+/* The next step's ring: ticked off right on the road, then it goes down behind you, where what is done is gray. */
+.wl-tick circle,
+.wl-open {
+  fill: var(--surface);
   stroke: var(--ink);
-  stroke-width: 2.5;
+  stroke-width: 3.5;
+}
+.wl-tick circle {
+  transition:
+    fill 0.18s ease,
+    stroke 0.4s ease;
+}
+/* (the tick draws itself, as the app's own does) */
+.wl-tick path {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 2.65;
   stroke-linecap: round;
+  stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   opacity: 0;
 }
-.wl-fill[data-on="true"] {
+.wl-tick:is([data-st="on"], [data-st="past"]) path {
   stroke-dashoffset: 0;
   opacity: 1;
-  transition: stroke-dashoffset var(--t, 0.9s) cubic-bezier(0.45, 0, 0.2, 1);
+  transition:
+    stroke-dashoffset 0.24s ease-out 60ms,
+    opacity 0s linear 60ms;
+}
+.wl-tick[data-st="on"] {
+  animation: check-pop 0.36s var(--ease-out);
+}
+.wl-tick[data-st="on"] circle {
+  fill: var(--ink);
+}
+.wl-tick[data-st="past"] circle {
+  fill: var(--road-done);
+  stroke: var(--road-done);
+  transition-duration: 0.4s;
+}
+.wl-move {
+  transition: transform 0.6s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+/* A step's words take the place of the ones before them: down the road, towards you, as everything on it comes. */
+.wl-swap {
+  --d: 0s; /* (its own, not that of the group it is in) */
+  opacity: 0;
+  transition:
+    transform 0.5s cubic-bezier(0.3, 0.9, 0.3, 1) var(--d, 0s),
+    opacity 0.3s ease var(--d, 0s);
+}
+.wl-swap[data-st="in"] {
+  opacity: 1;
+}
+.wl-swap[data-st="above"] {
+  transform: translateY(-14px);
+}
+.wl-swap[data-st="below"] {
+  transform: translateY(14px);
+  transition-duration: 0.3s, 0.14s;
+}
+.wl-open {
+  opacity: 0;
+  transform: scale(0.3);
+}
+.wl-open[data-on="true"] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.2s ease 0.18s,
+    transform 0.4s var(--ease-spring) 0.18s;
+}
+/* Add 3 steps: the empty part of the way fills with ink, and each of the three steps lands as it goes by. */
+.wl-plan[data-on="true"] {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition: stroke-dashoffset 0.8s cubic-bezier(0.45, 0, 0.2, 1);
 }
 .wl-new-step {
   fill: var(--surface);
-  stroke: var(--ink-2);
-  stroke-width: 1.2;
-}
-.wl-new-step[data-st="off"] {
-  opacity: 0;
-  transform: scale(0.4);
-}
-.wl-new-step[data-st="idea"] {
-  transform: scale(0.88);
-  transition:
-    opacity 0.2s ease calc(80ms + var(--i) * 90ms),
-    transform 0.36s var(--ease-spring) calc(80ms + var(--i) * 90ms);
-}
-.wl-new-step[data-st="on"] {
   stroke: var(--ink);
-  stroke-width: 1.5;
+  stroke-width: 2.5;
+  opacity: 0;
+  transform: scale(0.2);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.wl-new-step[data-on="true"] {
+  opacity: 1;
+  transform: none;
   transition:
-    stroke 0.1s linear var(--d, 0s),
-    stroke-width 0.1s linear var(--d, 0s),
-    transform 0.4s cubic-bezier(0.3, 1.9, 0.5, 1) var(--d, 0s);
-}
-.wl-goal {
-  transition: transform 0.32s var(--ease-out);
-}
-.wl-goal[data-on="true"] {
-  transform: scale(1.16);
-  transition: transform 0.14s ease-out;
+    opacity 0.2s ease var(--d, 0s),
+    transform 0.4s var(--ease-spring) var(--d, 0s);
 }
 
-/* The next step waits in the chip in ink, as on the Roadmap: it is ticked off right there, and the step after it takes
-   its place. */
-.wl-chip {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  width: 214px;
-  height: 46px;
-  overflow: hidden;
-  border-radius: 12px;
-  background: var(--primary);
-  color: var(--on-primary);
-}
-.wl-chip-step {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  transition:
-    transform 0.4s var(--ease-out) 140ms,
-    opacity 0.32s var(--ease-out) 140ms;
-}
-.wl-chip-step[data-at="past"] {
-  opacity: 0;
-  transform: translateY(-16px);
-  transition:
-    transform 0.16s var(--ease-in),
-    opacity 0.16s var(--ease-in);
-}
-.wl-chip-step[data-at="next"] {
-  opacity: 0;
-  transform: translateY(16px);
-}
-.wl-chip-mark {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  color: color-mix(in srgb, var(--on-primary) 66%, transparent);
-}
-/* (the tick draws itself, as the app's own does) */
-.wl-chip-box {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--on-primary) 55%, transparent);
-  color: var(--primary);
-  transition:
-    background-color 0.16s,
-    box-shadow 0.16s;
-}
-.wl-chip-box path {
-  stroke-dasharray: 16;
-  stroke-dashoffset: 16;
-}
-.wl-chip-box[data-on="true"] {
-  background: var(--on-primary);
-  box-shadow: inset 0 0 0 1.5px var(--on-primary);
-  animation: check-pop 0.36s var(--ease-out);
-}
-.wl-chip-box[data-on="true"] path {
-  stroke-dashoffset: 0;
-  animation: check-draw 0.24s 60ms ease-out backwards;
-}
-.wl-chip-step b,
-.wl-chip-step small {
-  display: block;
-  white-space: nowrap;
-}
-.wl-chip-step b {
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
-}
-.wl-chip-step small {
-  font-size: 11.5px;
-  line-height: 15px;
-  color: color-mix(in srgb, var(--on-primary) 62%, transparent);
-}
-
-/* What Claude suggests, beside the goal you are heading for. */
+/* What Claude suggests, beside the part of the way it is for: flat on the page, as an opened goal says it. */
 .wl-tip {
   position: absolute;
-  top: 224px;
-  left: 146px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 282px;
-  height: 44px;
-  padding: 0 8px 0 12px;
-  border-radius: 12px;
-  background: var(--elevated);
-  box-shadow: var(--shadow-float);
+  gap: 7px;
+  height: 32px;
   opacity: 0;
-  transform: translateY(6px) scale(0.98);
+  transform: translateY(6px);
   transition:
     opacity 0.17s var(--ease-in),
     transform 0.17s var(--ease-in);
@@ -1272,24 +1146,6 @@
   .wl-guess-by {
     display: none;
   }
-  /* the suggestion is short: the spark and "Planning…", then the spark and its one button */
-  .wl-tip {
-    right: 12px;
-    left: auto;
-    width: 142px;
-  }
-  .wl-tip-more,
-  .wl-tip-found {
-    display: none;
-  }
-  .wl-add {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-  }
-  .wl-tip[data-st="on"] .wl-add {
-    animation-delay: 0.1s;
-  }
   /* the week: the stars stand beside the number, the comparison runs under both */
   .wl-week-top {
     display: grid;
@@ -1346,6 +1202,13 @@
   }
   .wl-summary-wait i:nth-child(2) {
     width: 90%;
+  }
+}
+
+/* Claude's name goes where the suggestion and its button need the whole line. */
+@container wl-scene (width < 356px) {
+  .wl-tip-by {
+    display: none;
   }
 }
 
@@ -1408,15 +1271,11 @@
 
 /* A 320 px phone. */
 @container wl-scene (width < 290px) {
-  /* the suggestion keeps clear of the lane it is about */
-  .wl-tip {
-    right: 8px;
-    gap: 6px;
-    width: 134px;
-    padding: 0 6px 0 10px;
-  }
-  .wl-add {
-    right: 6px;
+  /* the goals are their names alone, and so is the suggestion its button */
+  .wl-date,
+  .wl-tip-more,
+  .wl-tip:is([data-st="on"], [data-st="gone"]) .wl-tip-text {
+    display: none;
   }
   /* Today, the widest of the days' names, keeps clear of Sat */
   .wl-days b {
@@ -1424,26 +1283,12 @@
   }
 }
 
-/* Narrower still (a folded phone's outer screen), what is said and the map's names are smaller, and the suggestion is
-   its button alone; the week's days take the whole width, and the average says its number over the low ones at the end. */
+/* Narrower still (a folded phone's outer screen), what is said is smaller; the week's days take the whole width, and the
+   average says its number over the low ones at the end. */
 @container wl-scene (width < 262px) {
   .wl-said {
     font-size: 18px;
     line-height: 27px;
-  }
-  .wl-map .wl-name {
-    font-size: 11.5px;
-  }
-  .wl-chip {
-    right: 14px;
-    width: auto;
-  }
-  .wl-tip {
-    width: 110px;
-  }
-  .wl-tip[data-st="on"] > svg {
-    opacity: 0;
-    transition: opacity 0.14s var(--ease-in);
   }
   .wl-week {
     padding-inline: 14px;

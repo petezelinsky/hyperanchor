@@ -126,87 +126,69 @@ export function tasksAt(t: number) {
   };
 }
 
-// ── 3 · The Roadmap: the map draws itself, the next step is ticked off, Claude plans the part with no steps yet ────
+// ── 3 · The Roadmap: the roads draw themselves, the next step is ticked off, Claude plans the part with no steps yet ──
 
 export const ROAD = {
-  /** The lanes draw themselves (all of them stand within `drawn` ms). */
-  draw: 350,
+  /** The roads draw themselves (all of them stand within `drawn` ms). */
+  draw: 300,
   drawn: 1500,
-  tick: 2300,
-  next: 2850,
-  think: 3500,
-  /** Claude's three steps show on the lane as ideas, with the button that adds them. */
-  found: 4700,
-  press: 6000,
-  fill: 6250,
+  tick: 2400,
+  next: 2950,
+  think: 3900,
+  found: 5100,
+  press: 6300,
+  /** The three steps are added: the way fills up to the goal within `filled` ms. */
+  fill: 6550,
+  filled: 900,
   end: 8900,
 };
-/** How long the lane takes to fill with the steps that are added (ms). */
-export const FILL_MS = 900;
+
+/** The goals ahead, the nearest first (it is the one you are on the way to): the farther off, the smaller its name. */
+export const GOALS = [
+  { name: "Portfolio site", date: "Jan 20", size: 23 },
+  { name: "Lisbon fund", date: "March", size: 18 },
+  { name: "Half-marathon", date: "Apr 18", size: 15 },
+];
+/** The steps of the nearest one: one done before, the next, and the one after it, in the lines a narrow card needs. */
+export const STEPS = { before: "Choose a template", now: ["Write the", "About page"], next: ["Pick six", "projects"] };
 
 export function roadAt(t: number) {
   return {
     on: t >= ROAD.draw,
     drawn: t >= ROAD.draw + ROAD.drawn,
-    /** The step in the chip is ticked, and the next one takes its place. */
     ticked: t >= ROAD.tick,
+    /** The step ticked off passes behind you, and the next one takes its place. */
     next: t >= ROAD.next,
-    /** It leaves its dot on the road behind you: fresh, then one of the others. */
-    dot: t < ROAD.tick + 150 ? "off" : t < ROAD.next + 250 ? "new" : "old",
     tip: t >= ROAD.fill ? "gone" : t >= ROAD.found ? "on" : t >= ROAD.think ? "wait" : "off",
     press: during(t, ROAD.press, PRESS),
-    steps: t >= ROAD.fill ? "on" : t >= ROAD.found ? "idea" : "off",
-    /** The line has come to the goal, and it answers. */
-    arrived: during(t, ROAD.fill + 750, 150),
+    added: t >= ROAD.fill,
+    filled: t >= ROAD.fill + ROAD.filled,
   };
 }
-
-/** Where today is on the map, and up to where the goal you are heading for has its steps planned. */
-export const TODAY = 280;
-export const PLANNED = 242;
-/** The height that goal stands at. */
-export const GOAL = 204;
-/** A lane turns to its goal in a quarter circle this big. */
-const TURN = 8;
 
 /**
- * The map in a card `width` wide: five lanes come up side by side and turn to their goals, whose rings stand in a column
- * (at most 268 in). On a small phone's card the lanes stand closer, so that the way across has room, and closer still on
- * a folded phone's.
+ * Where everything stands in a card `width` wide: the middle of the road, where a goal's way ends just before its name,
+ * the names' left edge and the dates' right one, and the heights. The next step is the biggest there is room for, on
+ * one line; a narrow card sets it on two, and moves what is above it up.
  */
 export function roadMap(width: number) {
-  const [first, apart, names, gap] = width < 262 ? [62, 9, 101, 13] : width < 290 ? [66, 11, 112, 14] : [84, 14, 118, 16];
-  const x = (lane: number) => first + lane * apart;
-  const ring = Math.min(268, width - names);
-  // (it ends under its ring)
-  const end = ring - 4.5;
-  const lead = x(3);
-  /** How long lane `i` is from `from` to its goal at `y`. */
-  const length = (i: number, from: number, y: number) => from - y - TURN + (TURN * Math.PI) / 2 + end - x(i) - TURN;
-  const across = (part: number) => lead + 1 + (end - lead) * part;
+  const names = 76;
+  const right = width - 20;
+  const one = (right - names) / 10.6;
+  const wide = one >= 28;
   return {
-    x,
-    ring,
-    /** Where a goal's name starts. */
-    name: ring + gap,
-    lane: (i: number, from: number, y: number) => `M${x(i)} ${from}V${y + TURN}a${TURN} ${TURN} 0 0 1 ${TURN} ${-TURN}H${end}`,
-    /** What part of its time lane `i` takes to come within `short` px of its goal. */
-    reach: (i: number, from: number, y: number, short: number) => timeTo(1 - short / length(i, from, y)),
-    /** The three steps Claude suggests, on the part after the planned one: where each stands, and what part of the
-     *  line's time it takes to get there. */
-    steps: [
-      [lead, 222, PLANNED - 222],
-      [across(1 / 3), GOAL, 0],
-      [across(2 / 3), GOAL, 0],
-    ].map(([cx, cy, up]) => ({ x: cx, y: cy, at: timeTo((up || length(3, PLANNED, GOAL) - (end - cx)) / length(3, PLANNED, GOAL)) })),
+    x: 34,
+    end: 62,
+    names,
+    right,
+    wide,
+    big: wide ? Math.min(33, one) : 28,
+    goals: wide ? [128, 75, 32] : [113, 68, 31],
+    tip: wide ? 179 : 157,
+    next: wide ? 231 : 201,
+    you: wide ? 284 : 276,
+    past: wide ? [316, 339] : [313, 338],
   };
-}
-
-/** The curve the lines draw themselves on is cubic-bezier(.45, 0, .2, 1) (landing.css): what part of its time a line
- *  takes to come `part` of its way. */
-function timeTo(part: number) {
-  const s = 0.5 - Math.sin(Math.asin(1 - 2 * Math.min(1, Math.max(0, part))) / 3);
-  return 3 * s * (1 - s) ** 2 * 0.45 + 3 * s ** 2 * (1 - s) * 0.2 + s ** 3;
 }
 
 // ── 4 · Analytics: the week counts up, a star a day comes out, Claude writes a line about it ─────────────────────

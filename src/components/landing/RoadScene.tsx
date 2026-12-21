@@ -1,54 +1,62 @@
 "use client";
 
-import { memo, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowRightIcon, CheckIcon, SparkIcon } from "../icons";
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { SparkIcon } from "../icons";
+import { Passed, You } from "../roadmap/Drawing";
+import { lengths, mix, ribbon, spot, straight, way } from "../roadmap/road";
+import { tracking } from "../roadmap/type";
 import { buttonClass } from "../ui";
-import { FILL_MS, GOAL, PLANNED, TODAY, roadAt, roadMap } from "./scenes";
+import { GOALS, roadAt, roadMap, STEPS } from "./scenes";
 
-/** The card's height; its width is measured (the goals' column moves in on a narrow card). */
+/** The card's height (landing.css); its width is measured (a narrow card sets the next step in two lines, as a phone does). */
 const H = 356;
-/** Up the side: the months ahead and the year where it turns, today, and a month behind. */
-const MONTHS = [
-  ["Jun", 91],
-  ["May", 126],
-  ["Apr", 160],
-  ["Mar", 195],
-  ["Feb", 226],
-] as const;
-/** The goals ahead, a lane each (they stand side by side, `lane` of five): it turns to its goal at `y`, dotted where
- *  nothing is planned yet, and draws itself after `d` in `t` (s). */
-const GOALS = [
-  { name: "Lisbon fund", lane: 0, y: 92, dots: true, d: 0.35, t: 0.95 },
-  { name: "Half-marathon", lane: 1, y: 128, dots: false, d: 0.25, t: 0.85 },
-  { name: "10 dishes", lane: 2, y: 166, dots: true, d: 0.15, t: 0.75 },
-];
-/** The goal you are heading for: its lane in ink, its steps planned part of the way, dots after that. */
-const LEAD = { name: "Portfolio site", lane: 3, y: GOAL, d: 0.05, t: 0.75 };
-/** The road behind you: how far down each lane has come since November, a step done on it as a dot… */
-const PAST = [298, 338, 318, 348];
-const DONE = [
-  [0, 291],
-  [1, 292],
-  [1, 305],
-  [1, 316],
-  [1, 329],
-  [2, 294],
-  [2, 308],
-  [3, 301],
-  [3, 313],
-  [3, 324],
-  [3, 337],
-  [4, 318],
-  [4, 333],
-  [4, 347],
-];
-/** …and the goal reached, on the fifth. */
-const REACHED = 298;
+/** The next step's ring and the arrow that is you, and a check behind you: their radius. */
+const RING = 14;
+const DONE = 8;
+/** The edge of a road with nothing planned on it, as on the page. */
+const EDGE = 1.5;
+
+/** The roads as shapes, and the line each one draws itself along: wide near you, narrow far off. */
+function roads({ x, end, goals, next, you }: ReturnType<typeof roadMap>) {
+  const road = (y: number) => mix(4, 10.5, Math.max(0, y / you));
+  const turn = (y: number) => mix(15, 24, y / goals[0]);
+  const to = (i: number, from: number) => way(x, from, goals[i], end, turn(goals[i]));
+  /** Where the plan ends: just over the next step's ring. */
+  const planned = next - RING - 9;
+  const rest = to(0, planned);
+  const len = lengths(rest);
+  return {
+    gray: [1, 2].map((i) => ({ i, line: line(to(i, next)), d: ribbon(to(i, next), road) })),
+    lead: { line: line(to(0, you)), d: ribbon(to(0, you), road), empty: ribbon(to(0, you), (y) => road(y) - 2 * EDGE) },
+    plan: ribbon(straight(x, you, planned), road),
+    rest: { line: line(rest), d: ribbon(rest, road) },
+    /** The three steps that Claude adds stand along the rest of the way, evenly. */
+    steps: [0.14, 0.42, 0.7].map((at) => spot(rest, len, at * len[len.length - 1])),
+    back: ribbon(straight(x, H + 10, you), () => 5),
+  };
+}
+const line = (points: (readonly [number, number])[]) => `M${points.map((p) => p.join(" ")).join("L")}`;
+
+/** A place in the drawing, for what moves in it. */
+const at = (x: number, y: number, scale = 1): CSSProperties => ({ transform: `translate(${x}px, ${y}px) scale(${scale})` });
+const timing = (d: number, t?: number) => ({ "--d": `${d}s`, ...(t ? { "--t": `${t}s` } : null) }) as CSSProperties;
+
+/** Words with their middle at `y`. Letters with a straight stem carry air on their left: they are set that much further out. */
+function Words({ x, y, size, lines, className }: { x: number; y: number; size: number; lines: readonly string[]; className: string }) {
+  return (
+    <text className={className} y={y} style={{ fontSize: size, letterSpacing: `${tracking(size)}em` }}>
+      {lines.map((words, i) => (
+        <tspan key={words} x={x - (/^[HLPp]/.test(words) ? 0.06 : 0.015) * size} dy={i ? "1.12em" : ".36em"}>
+          {words}
+        </tspan>
+      ))}
+    </text>
+  );
+}
 
 /**
- * 3 · The Roadmap: one road that goes up. The map draws itself from today up to every goal, the next step is ticked off
- * in the chip (and gets its dot on the road behind you), and Claude plans the part of the lane with no steps yet: its
- * three steps show there as ideas, and the lane fills through them once they are added.
+ * 3 · The Roadmap: one road that goes up from you, and a way off it to every goal. It draws itself from where you stand,
+ * the next step is ticked off right on it and passes behind you, and Claude plans the part of the way with no steps yet.
  */
 export function RoadScene({ t }: { t: number }) {
   return <Road {...roadAt(t)} />;
@@ -57,10 +65,11 @@ export function RoadScene({ t }: { t: number }) {
 const Road = memo(function Road(s: ReturnType<typeof roadAt>) {
   const card = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(440);
-  // an id for the masks the dotted lanes draw themselves through, fit for url(#…)
-  const id = `wl-map${useId().replace(/[^\w-]/g, "")}`;
-  const { x, ring, name, lane, reach, steps } = roadMap(width);
-  const lead = x(LEAD.lane);
+  // an id for the masks the roads draw themselves through, fit for url(#…)
+  const id = `wl-road${useId().replace(/[^\w-]/g, "")}`;
+  const map = useMemo(() => roadMap(width), [width]);
+  const { gray, lead, plan, rest, steps, back } = useMemo(() => roads(map), [map]);
+  const { x, names, right, goals, next, you, past, big, wide } = map;
 
   useLayoutEffect(() => {
     const el = card.current;
@@ -72,124 +81,96 @@ const Road = memo(function Road(s: ReturnType<typeof roadAt>) {
     return () => seen.disconnect();
   }, []);
 
-  // A dotted line can't draw itself by its dashes: it shows through a solid one that does (a mask per lane), until all
-  // of them stand.
-  const dotted = s.drawn ? [] : [...GOALS.filter((g) => g.dots), LEAD];
-  const through = (i: number) => (s.drawn ? undefined : `url(#${id}-${i})`);
-  const timing = (at: number, ms?: number) => ({ "--d": `${at.toFixed(3)}s`, ...(ms ? { "--t": `${ms}s` } : null) }) as CSSProperties;
-  // a goal's ring opens as the line is about to touch it, its name a moment after
-  const lands = (g: { lane: number; y: number; d: number; t: number }) => g.d + g.t * reach(g.lane, TODAY, g.y, 6);
+  // A road is a shape, so it can't draw itself by its dashes: it shows through a line along its middle that does, until
+  // it stands.
+  const mask = (name: string, d: string, draw: string, style?: CSSProperties) => (
+    <mask id={`${id}-${name}`} maskUnits="userSpaceOnUse" x="0" y="0" width={width} height={H}>
+      <path className={draw} pathLength={1} d={d} style={style} data-on={s.added} />
+    </mask>
+  );
+  const through = (name: string, stands: boolean) => (stands ? undefined : `url(#${id}-${name})`);
 
   return (
     <div ref={card} className="wl-card wl-road" data-on={s.on}>
-      {/* (drawn half a pixel in, where a line one pixel wide is one pixel) */}
-      <svg className="wl-map" width={width} height={H} viewBox={`-0.5 -0.5 ${width} ${H}`} aria-hidden="true">
+      <svg className="wl-map" width={width} height={H} aria-hidden="true">
         <defs>
-          {dotted.map((g) => (
-            <mask key={g.lane} id={`${id}-${g.lane}`} maskUnits="userSpaceOnUse" x="0" y="0" width={width} height={H}>
-              <path className="wl-draw" pathLength={1} d={lane(g.lane, TODAY, g.y)} fill="none" stroke="white" strokeWidth={6} style={timing(g.d, g.t)} />
-            </mask>
-          ))}
+          {!s.drawn && gray.map((g) => <g key={g.i}>{mask(`${g.i}`, g.line, "wl-draw", timing(0.3 + g.i * 0.1, 0.65 + g.i * 0.15))}</g>)}
+          {!s.drawn && mask("lead", lead.line, "wl-draw", timing(0.1, 0.8))}
+          {!s.filled && mask("rest", rest.line, "wl-plan")}
         </defs>
 
-        {MONTHS.map(([month, y]) => (
-          <text key={month} x={48} y={y} dy=".35em" textAnchor="end">
-            {month}
-          </text>
+        <path className="wl-behind" d={back} />
+        {gray.map((g) => (
+          <path key={g.i} className="wl-gray" d={g.d} mask={through(`${g.i}`, s.drawn)} />
         ))}
-        <text x={48} y={258} dy=".35em" textAnchor="end" className="wl-year">
-          2027
-        </text>
-        <text x={48} y={TODAY} dy=".35em" textAnchor="end" className="wl-now">
-          Today
-        </text>
-        <text x={48} y={330} dy=".35em" textAnchor="end">
-          Nov
-        </text>
-        <path className="wl-today" d={`M58 ${TODAY}H${width}`} />
-        {PAST.map((y, i) => (
-          <path key={i} className="wl-lane wl-past" d={`M${x(i)} ${TODAY + 1}V${y}`} />
-        ))}
-        <path className="wl-lane wl-past" d={lane(4, H, REACHED)} />
-        {DONE.map(([i, y]) => (
-          <circle key={`${i},${y}`} className="wl-week-dot" cx={x(i)} cy={y} r={1.6} />
-        ))}
-        <circle className="wl-reached-disc" cx={ring} cy={REACHED} r={5.6} />
-        <path className="wl-reached-tick" d={`M${ring - 2.5} ${REACHED + 0.2}l1.8 1.8 3.4-3.7`} />
-        <text className="wl-name wl-reached" x={name} y={REACHED} dy=".35em">
-          Read 12 books
-        </text>
-
-        {GOALS.map((g) =>
-          g.dots ? (
-            <path key={g.name} className="wl-lane wl-dots" d={lane(g.lane, TODAY, g.y)} mask={through(g.lane)} />
-          ) : (
-            <path key={g.name} className="wl-lane wl-draw" pathLength={1} d={lane(g.lane, TODAY, g.y)} style={timing(g.d, g.t)} />
-          ),
-        )}
-        <g mask={through(LEAD.lane)}>
-          <path className="wl-lane wl-lead wl-dots" d={lane(LEAD.lane, PLANNED, LEAD.y)} />
-          <path className="wl-lane wl-lead" d={`M${lead} ${TODAY}V${PLANNED}`} />
+        <g mask={through("lead", s.drawn)}>
+          <path className="wl-ink" d={lead.d} />
+          <path className="wl-empty" d={lead.empty} />
+          <path className="wl-ink" d={plan} />
         </g>
-        <path
-          className="wl-fill"
-          pathLength={1}
-          d={lane(LEAD.lane, PLANNED, LEAD.y)}
-          data-on={s.steps === "on"}
-          style={{ "--t": `${FILL_MS}ms` } as CSSProperties}
-        />
-        {steps.map((step, i) => (
-          <circle
-            key={i}
-            className="wl-new-step"
-            cx={step.x}
-            cy={step.y}
-            r={3}
-            data-st={s.steps}
-            style={{ "--i": i, "--d": `${Math.round(step.at * FILL_MS)}ms` } as CSSProperties}
-          />
+        <path className="wl-ink" d={rest.d} mask={through("rest", s.filled)} />
+        {steps.map(([sx, sy], i) => (
+          <circle key={i} className="wl-new-step" cx={sx} cy={sy} r={5} data-on={s.added} style={timing([0.2, 0.32, 0.44][i])} />
         ))}
 
-        {GOALS.map((g) => (
-          <g key={g.name}>
-            <circle className="wl-ring wl-land" cx={ring} cy={g.y} r={4.2} style={timing(lands(g))} />
-            <text className="wl-name wl-say" x={name} y={g.y} dy=".35em" style={timing(lands(g) + 0.06)}>
-              {g.name}
+        {GOALS.map((g, i) => (
+          <g key={g.name} className="wl-come" style={timing([0.62, 0.9, 1.14][i])}>
+            <Words x={names} y={goals[i]} size={g.size} lines={[g.name]} className={i ? "wl-name" : "wl-name wl-first"} />
+            <text className="wl-quiet wl-date" x={right} y={goals[i]} dy=".36em" textAnchor="end">
+              {g.date}
             </text>
           </g>
         ))}
-        <g className="wl-goal" data-on={s.arrived}>
-          <circle className="wl-ring wl-lead wl-land" cx={ring} cy={LEAD.y} r={5} style={timing(lands(LEAD))} />
-          <circle className="wl-core wl-land" cx={ring} cy={LEAD.y} r={2} style={timing(lands(LEAD) + 0.06)} />
+
+        {/* Behind you: a step done before, and the one just ticked off, which comes down the road and takes its place. */}
+        <g className="wl-move" style={at(0, s.next ? past[1] : past[0])}>
+          <Passed x={x} y={0} r={DONE} />
+          <text className="wl-quiet" x={names} dy=".36em">
+            {STEPS.before}
+          </text>
         </g>
-        <text className="wl-name wl-lead wl-say" x={name} y={LEAD.y} dy=".35em" style={timing(lands(LEAD) + 0.06)}>
-          {LEAD.name}
+        <g className="wl-swap" data-st={s.next ? "in" : "above"} style={timing(0.2)}>
+          <text className="wl-quiet" x={names} y={past[0]} dy=".36em">
+            {STEPS.now.join(" ")}
+          </text>
+        </g>
+        <g className="wl-move" style={at(x, s.next ? past[0] : next, s.next ? DONE / RING : 1)}>
+          <g className="wl-land" style={timing(0.3)}>
+            <g className="wl-tick" data-st={s.next ? "past" : s.ticked ? "on" : "off"}>
+              <circle r={RING - 1.75} />
+              <path pathLength={1} d="M-6.1.5-2 4.5 6.1-4.2" />
+            </g>
+          </g>
+        </g>
+        <You x={x} y={you} r={RING} />
+        <text className="wl-today" x={names} y={you} dy=".36em">
+          Today
         </text>
 
-        {/* (under the arrow, which is drawn last: the step's dot comes out from there) */}
-        <circle className="wl-week-dot wl-step" cx={lead} cy={TODAY + 10} r={1.6} data-st={s.dot} />
-        <path className="wl-arrow" transform={`translate(${lead} ${TODAY})`} d="M0 -10 6.4 6.6 0 3.3 -6.4 6.6Z" />
+        {/* In front of you: the next step, and the one after it, which takes its place. */}
+        <g className="wl-come" style={timing(0.36)}>
+          <g className="wl-swap" data-st={s.next ? "below" : "in"}>
+            <Words x={names} y={next} size={big} lines={wide ? [STEPS.now.join(" ")] : STEPS.now} className="wl-name wl-first" />
+          </g>
+        </g>
+        <g className="wl-swap" data-st={s.next ? "in" : "above"} style={timing(0.16)}>
+          <Words x={names} y={next} size={big} lines={wide ? [STEPS.next.join(" ")] : STEPS.next} className="wl-name wl-first" />
+        </g>
+        <g style={at(x, next)}>
+          <circle className="wl-open" r={RING - 1.75} data-on={s.next} />
+        </g>
       </svg>
 
-      {/* The next step, as the Roadmap says it: one of today is ticked off right there, a later one waits by its arrow. */}
-      <div className="wl-chip">
-        <ChipStep at={s.next ? "past" : "now"} title="Write the About page" day="Today">
-          <span className="wl-chip-box" data-on={s.ticked}>
-            <CheckIcon size={11} />
-          </span>
-        </ChipStep>
-        <ChipStep at={s.next ? "now" : "next"} title="Pick six projects" day="Tomorrow">
-          <ArrowRightIcon size={16} />
-        </ChipStep>
-      </div>
-
-      <div className="wl-tip" data-st={s.tip}>
+      {/* On the part with nothing planned, as an opened goal says it. */}
+      <div className="wl-tip" data-st={s.tip} style={{ top: map.tip - 16, left: names, right: width - right }}>
         <SparkIcon size={14} />
         <span className="wl-tip-text">
           <span className="wl-tip-wait">
             Planning<span className="wl-tip-more"> the next steps</span>…
           </span>
-          <span className="wl-tip-found">Suggested by Claude</span>
+          <span className="wl-tip-found">
+            Suggested<span className="wl-tip-by"> by Claude</span>
+          </span>
         </span>
         <span className={`${buttonClass("primary", "sm")} wl-add wl-press`} data-press={s.press}>
           Add 3 steps
@@ -198,18 +179,3 @@ const Road = memo(function Road(s: ReturnType<typeof roadAt>) {
     </div>
   );
 });
-
-/** A step in the chip: when it is done it leaves upward, and the next one comes up from below. */
-function ChipStep({ at, title, day, children }: { at: "past" | "now" | "next"; title: string; day: string; children: ReactNode }) {
-  return (
-    <span className="wl-chip-step" data-at={at}>
-      <span className="wl-chip-mark">{children}</span>
-      <span>
-        <b>{title}</b>
-        <small>
-          {day} · {LEAD.name}
-        </small>
-      </span>
-    </span>
-  );
-}

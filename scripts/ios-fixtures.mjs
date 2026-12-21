@@ -1,12 +1,14 @@
 // Runs the web's date, sorting, parts and analytics code (src/lib/*.ts) on a fixed set of tasks and writes the
 // results to ios/HyperanchorTests/Fixtures/web-fixtures.json; the Analytics page's numbers
-// (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json; and the Roadmap
-// (src/components/roadmap/world.ts, geometry.ts, words.ts, panelWords.ts, draw.ts) on the data in ios-fixtures-roadmap.mjs to
-// web-roadmap.json; and the Goals page's grid (src/components/goals/grid.ts) and the order of goals reached to
-// web-goals.json. The iOS unit tests check that the Swift ports produce exactly the same numbers, labels and
-// drawings. Re-run after changing src/lib/dates.ts, tasks.ts, parts.ts, stats.ts, sizes.ts or goals.ts, the page's numbers.ts,
-// the Goals grid or the Roadmap's code:
+// (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json; and the Goals page's grid
+// (src/components/goals/grid.ts) and the order of goals reached to web-goals.json. The iOS unit tests check that the
+// Swift ports produce exactly the same numbers and labels. Re-run after changing src/lib/dates.ts, tasks.ts, parts.ts,
+// stats.ts, sizes.ts or goals.ts, the page's numbers.ts or the Goals grid:
 //   node scripts/ios-fixtures.mjs
+//
+// web-roadmap.json is left as it is: the Roadmap in the app (switched off there) is a port of the map the web had until
+// 21 December 2026, and the file holds what that map said, placed and drew. The new Roadmap's part comes with its port;
+// its data can be the same (ios-fixtures-roadmap.mjs).
 
 import { register } from "node:module";
 import { writeFile, mkdir } from "node:fs/promises";
@@ -380,13 +382,4 @@ console.log(`Wrote ${OUT.pathname}: ${tasks.length} tasks, ${scenarios.length} s
   const GOALS = new URL("ios/HyperanchorTests/Fixtures/web-goals.json", root);
   await writeFile(GOALS, JSON.stringify({ grids, rails, steps, reached, order }));
   console.log(`Wrote ${GOALS.pathname}: ${grids.length} grids, ${steps.length} steps, ${order.length} goals reached`);
-}
-
-// ── The Roadmap (src/components/roadmap/*.ts): its data, and what the web says, places and draws, see ios-fixtures-roadmap.mjs ──
-{
-  const { roadmapFixture, pretty } = await import("./ios-fixtures-roadmap.mjs");
-  const fixture = roadmapFixture();
-  const ROADMAP = new URL("ios/HyperanchorTests/Fixtures/web-roadmap.json", root);
-  await writeFile(ROADMAP, pretty(fixture) + "\n");
-  console.log(`Wrote ${ROADMAP.pathname}: ${fixture.roads.length} roads, ${fixture.views.length} views, ${fixture.panels.length} panels, ${fixture.scenes.length} scenes`);
 }

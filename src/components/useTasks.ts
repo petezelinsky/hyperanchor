@@ -96,6 +96,8 @@ export function useTasks(account: string, notify: Notify) {
   const [waiting, setWaiting] = useState(0);
   const [trouble, setTrouble] = useState<Trouble>(null);
   const [loads, setLoads] = useState(0);
+  // The ranges that couldn't be loaded, and why, until they are (the engine's `lost`).
+  const [failed, setFailed] = useState<ReadonlyMap<string, "offline" | "error">>(() => new Map());
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const tasksRef = useRef(tasks);
@@ -283,11 +285,17 @@ export function useTasks(account: string, notify: Notify) {
       void drain();
     };
 
+    /** The ranges that couldn't be loaded, and why. */
+    const lost = new Map<string, "offline" | "error">();
+
     async function load(from: string, to: string) {
-      ranges.delete(`${from}|${to}`);
-      ranges.set(`${from}|${to}`, [from, to]);
+      const key = `${from}|${to}`;
+      ranges.delete(key);
+      ranges.set(key, [from, to]);
       while (ranges.size > 4) ranges.delete(ranges.keys().next().value!);
       const mark = confirmed;
+      // (Asked for again: the page waits for it, rather than still saying that it failed.)
+      if (lost.delete(key)) setFailed(new Map(lost));
       try {
         const { tasks: fetched } = (await request(`/api/tasks?from=${from}&to=${to}`)) as { tasks: Task[] };
         const stale = confirmed !== mark;
@@ -300,9 +308,12 @@ export function useTasks(account: string, notify: Notify) {
         });
         covered.current = [...covered.current.filter(([a, b]) => !(a >= from && b <= to)), [from, to] as [string, string]].slice(-24);
         setLoads((n) => n + 1);
+        if (lost.delete(key)) setFailed(new Map(lost));
         if (stale) void load(from, to);
       } catch (e) {
-        failedLoad(e, () => load(from, to));
+        if (!(e instanceof HttpError && e.status === 401)) setFailed(new Map(lost.set(key, e instanceof HttpError ? "error" : "offline")));
+        // Several ranges may be missing, with one message for them all: another try asks for each of them.
+        failedLoad(e, () => [...lost.keys()].forEach((k) => void load(...(k.split("|") as [string, string]))));
       }
     }
 
@@ -326,15 +337,17 @@ export function useTasks(account: string, notify: Notify) {
     /**
      * Every task still open before `before` (today), whatever its date: Today offers to bring them along. Open tasks
      * from earlier days that the server no longer lists were finished or deleted elsewhere, so they leave the store.
+     * (`more`: there are too many for one answer; it says nothing about the days before its last one.)
      */
     async function loadOpen(before: string) {
       try {
-        const { tasks: fetched } = (await request(`/api/tasks/open?before=${before}`)) as { tasks: Task[] };
+        const { tasks: fetched, more } = (await request(`/api/tasks/open?before=${before}`)) as { tasks: Task[]; more?: boolean };
         back();
         const ids = new Set(fetched.map((t) => t.id));
+        const last = more ? (fetched.at(-1)?.date ?? "") : "";
         setTasks((prev) => {
           const next: Record<string, Task> = {};
-          for (const t of Object.values(prev)) if (t.done || t.date >= before || ids.has(t.id)) next[t.id] = t;
+          for (const t of Object.values(prev)) if (t.done || t.date >= before || t.date <= last || ids.has(t.id)) next[t.id] = t;
           for (const t of fetched) next[t.id] = t;
           return settle(prev, next);
         });
@@ -384,7 +397,8 @@ export function useTasks(account: string, notify: Notify) {
 
       /** Applies `patch` locally and saves it — now, or after `delay` ms of inactivity (for typing). */
       edit: (id: string, patch: Patch, delay = 0) => {
-        if (Object.keys(patch).length) setTasks((prev) => (prev[id] ? { ...prev, [id]: applied(prev[id], patch) } : prev));
+        // (Changed now: what was done last is known before the server says so.)
+        if (Object.keys(patch).length) setTasks((prev) => (prev[id] ? { ...prev, [id]: { ...applied(prev[id], patch), updatedAt: new Date().toISOString() } } : prev));
         // Changes waiting together go as one, their parts measured from the list the first of them was made from.
         const waiting = pendingPatch.get(id);
         pendingPatch.set(id, { ...waiting, ...patch, ...(waiting?.parts !== undefined ? { partsBase: waiting.partsBase } : {}) });
@@ -502,5 +516,7 @@ export function useTasks(account: string, notify: Notify) {
   const { load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds } = engine;
   /** Whether every day from `from` to `to` has come back from the server (in one range). Changes with `loads`. */
   const covers = (from: string, to: string) => covered.current.some(([a, b]) => a <= from && b >= to);
-  return { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving: inFlight > 0, waiting, trouble, loads, covers };
+  /** Why the days from `from` to `to` couldn't be loaded the last time they were asked for (null: they could, or are on their way). */
+  const missing = (from: string, to: string) => failed.get(`${from}|${to}`) ?? null;
+  return { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving: inFlight > 0, waiting, trouble, loads, covers, missing };
 }

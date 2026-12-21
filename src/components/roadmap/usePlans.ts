@@ -1,15 +1,17 @@
 "use client";
 
 /*
- * Claude's steps for where a goal's plan runs out ("Plan next steps" in the panel). They are only offered: nothing is
- * kept until the person adds them, and an offer lasts while the Roadmap is open.
+ * Claude's steps for where a goal has nothing planned ("Plan next steps"). They are only offered: nothing is kept until
+ * the person adds them. An offer lasts while the app is open: leaving the Roadmap and coming back finds it where it was,
+ * and an answer that comes while another page is open waits here.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { m } from "@/lib/i18n";
-import { dayKey, type Ahead, type Idea } from "./world";
+import { dayKey, daysToPlan, type Ahead, type Idea } from "./world";
 
-/** Asking (`think`), the steps on offer, or why there are none (in English: the key for tr()). */
-export type Plan = { phase: "think" } | { phase: "offer"; ideas: Idea[] } | { phase: "error"; problem: string };
+/** Asking (`think`), the steps on offer, or why there are none (in English: the key for tr()). `spent`: the day whose AI
+ *  tokens are all used, so there is nothing to try again before the next one. */
+export type Plan = { phase: "think" } | { phase: "offer"; ideas: Idea[] } | { phase: "error"; problem: string; spent?: string };
 
 const PROBLEMS: Record<string, string> = {
   limit: m("That’s all of today’s AI tokens. More tomorrow."),
@@ -18,52 +20,68 @@ const PROBLEMS: Record<string, string> = {
   offline: m("You’re offline. Try again when you’re back."),
 };
 
-export function usePlans(todayKey: string) {
-  const [plans, setPlans] = useState<ReadonlyMap<string, Plan>>(() => new Map());
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  const set = useCallback((id: string, p: Plan | null) => {
-    if (!alive.current) return;
-    setPlans((old) => {
-      const next = new Map(old);
-      if (p) next.set(id, p);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
+/** By goal (their ids are nobody else's, so another account in the same tab never meets them). */
+let kept: ReadonlyMap<string, Plan> = new Map();
+const NONE: ReadonlyMap<string, Plan> = new Map();
+const watchers = new Set<() => void>();
+function set(id: string, p: Plan | null) {
+  const next = new Map(kept);
+  if (p) next.set(id, p);
+  else next.delete(id);
+  kept = next;
+  for (const w of watchers) w();
+}
+const watch = (w: () => void) => {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+};
 
-  /** Asks Claude for a few steps for the stretch of a goal with nothing planned, from the day after its last step. */
-  const ask = useCallback(
-    async (g: Ahead) => {
-      if (g.gapFrom === null) return;
-      set(g.id, { phase: "think" });
-      try {
-        const res = await fetch(`/api/goals/${g.id}/plan`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ today: todayKey, from: dayKey(g.gapFrom + 1), to: dayKey(g.tip - 1) }),
-        });
-        if (res.status === 401) {
-          // Signed out: back to the sign-in screen.
-          window.location.reload();
-          return;
-        }
-        const body = (await res.json().catch(() => null)) as { steps?: Idea[]; error?: string } | null;
-        if (res.ok && body?.steps?.length) set(g.id, { phase: "offer", ideas: body.steps });
-        else set(g.id, { phase: "error", problem: PROBLEMS[res.ok ? "failed" : (body?.error ?? "failed")] ?? PROBLEMS.failed });
-      } catch {
-        set(g.id, { phase: "error", problem: PROBLEMS.offline });
-      }
-    },
-    [todayKey, set],
+/** Asks Claude for a few steps for the first days of a goal's way with nothing planned. */
+async function askFor(g: Ahead, todayKey: string, waiting: () => Set<string>) {
+  const days = daysToPlan(g);
+  if (!days || kept.get(g.id)?.phase === "think") return;
+  const asked: Plan = { phase: "think" };
+  set(g.id, asked);
+  /** (Nobody waits for the answer once an earlier offer is back: an Undo while Claude was thinking.) */
+  const answer = (p: Plan) => kept.get(g.id) === asked && set(g.id, p);
+  try {
+    // Steps added a moment ago are saved first, so Claude is told of them.
+    for (let i = 0; i < 30 && waiting().size; i++) await new Promise((done) => setTimeout(done, 100));
+    const res = await fetch(`/api/goals/${g.id}/plan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ today: todayKey, from: dayKey(days.from), to: dayKey(days.to) }),
+    });
+    if (res.status === 401) {
+      // Signed out: back to the sign-in screen.
+      window.location.reload();
+      return;
+    }
+    const body = (await res.json().catch(() => null)) as { steps?: Idea[]; error?: string } | null;
+    if (res.ok && body?.steps?.length) answer({ phase: "offer", ideas: body.steps });
+    else {
+      const why = res.ok ? "failed" : (body?.error ?? "failed");
+      answer({ phase: "error", problem: PROBLEMS[why] ?? PROBLEMS.failed, ...(why === "limit" ? { spent: todayKey } : {}) });
+    }
+  } catch {
+    answer({ phase: "error", problem: PROBLEMS.offline });
+  }
+}
+
+/** `waiting`: the tasks with changes the server hasn't heard of yet. */
+export function usePlans(todayKey: string, waiting: () => Set<string>) {
+  const all = useSyncExternalStore(
+    watch,
+    () => kept,
+    () => NONE,
   );
+  // (A new day has tokens of its own.)
+  const plans = useMemo(() => new Map([...all].filter(([, p]) => p.phase !== "error" || !p.spent || p.spent === todayKey)), [all, todayKey]);
+  const ask = useCallback((g: Ahead) => void askFor(g, todayKey, waiting), [todayKey, waiting]);
   /** The offer taken (its steps are tasks now) or waved away. */
-  const drop = useCallback((id: string) => set(id, null), [set]);
+  const drop = useCallback((id: string) => set(id, null), []);
+  /** On offer again (the steps taken were taken back). */
+  const offer = useCallback((id: string, ideas: Idea[]) => set(id, { phase: "offer", ideas }), []);
 
   /** The steps on offer, by goal, for the map. */
   const ideas = useMemo(() => {
@@ -72,5 +90,5 @@ export function usePlans(todayKey: string) {
     return out;
   }, [plans]);
 
-  return { plans, ideas, ask, drop };
+  return { plans, ideas, ask, drop, offer };
 }

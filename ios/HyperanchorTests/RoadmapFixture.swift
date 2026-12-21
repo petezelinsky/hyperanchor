@@ -2,10 +2,10 @@ import CoreGraphics
 import XCTest
 @testable import Hyperanchor
 
-// The expected values in the Roadmap tests come from the web's own Roadmap (src/components/roadmap/world.ts,
-// geometry.ts, words.ts, panelWords.ts and draw.ts): `node scripts/ios-fixtures.mjs` runs it in node on the data in
-// Fixtures/web-roadmap.json and writes what the web makes of that data next to it. Re-run it after changing the web's
-// Roadmap.
+// The expected values in the Roadmap tests come from the web's own Roadmap as it was until 21 December 2026, the map this
+// app's Roadmap (switched off: `Features.roadmap`) is a port of: Fixtures/web-roadmap.json has the data and what that map
+// said, placed and drew. The web has a new Roadmap since, so nothing writes this file any more; the port of the new one
+// brings its own.
 
 /// The data the Roadmap tests share, read from Fixtures/web-roadmap.json: ten weeks of done tasks and two hundred days
 /// of planned ones around Monday, December 7, 2026, with six goals (one reached, one overdue, one with no date),
@@ -15,14 +15,14 @@ enum RoadmapFixture {
 
     private static let json: Data = {
         guard let url = Bundle(for: Marker.self).url(forResource: "web-roadmap", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { fatalError("No Fixtures/web-roadmap.json: run node scripts/ios-fixtures.mjs") }
+              let data = try? Data(contentsOf: url) else { fatalError("No Fixtures/web-roadmap.json: it is in git") }
         return data
     }()
 
     /// The parts of the file a test reads (JSON keys it doesn't name are passed over).
     static func read<Part: Decodable>(_: Part.Type) -> Part {
         do { return try JSONDecoder().decode(Part.self, from: json) } catch {
-            fatalError("Fixtures/web-roadmap.json doesn't read as the tests expect (run node scripts/ios-fixtures.mjs): \(error)")
+            fatalError("Fixtures/web-roadmap.json doesn't read as the tests expect: \(error)")
         }
     }
 
