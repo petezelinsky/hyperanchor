@@ -392,10 +392,12 @@ final class TaskStore {
         await syncTask?.value
     }
 
-    /// …and lets it go on, when the erasing didn't work out.
+    /// …and lets it go on, when the erasing didn't work out. Everything is read again: a try that came due meanwhile was
+    /// skipped, and the server may have erased it all with only its answer lost.
     func release() {
         held = false
-        sync()
+        resume()
+        Task { await refresh() }
     }
 
     /// Cancels what is under way.

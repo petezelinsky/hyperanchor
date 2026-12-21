@@ -248,9 +248,15 @@ final class AppModel {
             guard session.accountID == account else { throw APIError.unauthorized }
             try await session.backend.eraseData()
         } catch {
-            store.release()
-            goals.release()
-            if case APIError.unauthorized = error, session.accountID == account { sessionEnded() }
+            // (Stores of an account that is no longer signed in stay still.)
+            if session.accountID == account {
+                if case APIError.unauthorized = error {
+                    sessionEnded()
+                } else {
+                    store.release()
+                    goals.release()
+                }
+            }
             throw error
         }
         guard session.accountID == account else { return }

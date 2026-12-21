@@ -312,10 +312,11 @@ final class GoalStore {
         await syncTask?.value
     }
 
-    /// …and lets it go on, when the erasing didn't work out.
+    /// …and lets it go on, when the erasing didn't work out, with everything read again (as `TaskStore.release`).
     func release() {
         held = false
-        sync()
+        resume()
+        readAgain()
     }
 
     /// Cancels what is under way.

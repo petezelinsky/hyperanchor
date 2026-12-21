@@ -31,7 +31,10 @@ private actor RealisticBackend: Backend {
     }
     func has(_ t: TaskItem) { tasks[t.id] = t }
     func has(_ g: Goal) { goals[g.id] = g }
-    func forget(_ id: String) { tasks[id] = nil }
+    func forget(_ id: String) {
+        tasks[id] = nil
+        goals[id] = nil
+    }
 
     private func change(_ id: String, _ make: () throws -> Void) async throws {
         going.append(id)
@@ -520,6 +523,46 @@ final class NothingIsLostTests: XCTestCase {
         }
         XCTAssertNotNil(model.store?.task(t.id))
         XCTAssertEqual(model.store?.pendingCount, 1)
+    }
+
+    func testATryThatCameDueDuringAFailedErasingIsMadeAfterIt() async {
+        await backend.fail(with: APIError.offline)
+        let store = makeStore(), goals = makeGoals()
+        await store.load(day...day)
+        await goals.load(today: day, weekStart: 1, aiOffered: false)
+        XCTAssertEqual(store.trouble, .offline)
+        XCTAssertEqual(goals.trouble, .offline)
+        await store.hold()
+        await goals.hold()
+        // (The first try comes two seconds after the failure.)
+        try? await Task.sleep(for: .milliseconds(2300))
+        await backend.fail(with: nil)
+        let before = await backend.reads.count
+        XCTAssertEqual(before, 1, "nothing is tried while everything is held")
+        store.release()
+        goals.release()
+        await wait("to be back online") { store.isOnline && goals.trouble == nil }
+        XCTAssertTrue(goals.ready)
+        let after = await backend.reads.count
+        XCTAssertEqual(after, 2, "read again, once")
+    }
+
+    func testAnErasingWhoseAnswerWasLostShowsWhatTheServerHas() async {
+        let t = item("Erased"), g = Goal(title: "Erased too")
+        await backend.has(t)
+        await backend.has(g)
+        let store = makeStore(), goals = makeGoals()
+        await store.load(day...day)
+        await goals.load(today: day, weekStart: 1, aiOffered: false)
+        XCTAssertEqual(store.tasks.count, 1)
+        XCTAssertEqual(goals.goals.count, 1)
+        await store.hold()
+        await goals.hold()
+        await backend.forget(t.id)
+        await backend.forget(g.id)
+        store.release()
+        goals.release()
+        await wait("for what the server has") { store.tasks.isEmpty && goals.goals.isEmpty }
     }
 
     func testSigningOutSendsWhatWaitsFirst() async {
