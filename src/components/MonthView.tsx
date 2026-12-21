@@ -181,7 +181,7 @@ function NewTaskLine({ label, onCreate, autoFocus = false, className = "" }: { l
         setTitle("");
       }}
     >
-      <span className="flex size-[18px] flex-none items-center justify-center rounded-[6px] bg-surface-2 text-ink-2 shadow-ring-line">
+      <span className="flex size-[18px] flex-none items-center justify-center rounded-full bg-surface-2 text-ink-2 shadow-ring-line">
         <PlusIcon size={12} />
       </span>
       <input

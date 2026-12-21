@@ -20,6 +20,9 @@ const ABOUT = 3000;
 /** Each period's state, kept while the page is open: coming back to a period shows its summary at once. */
 const known = new Map<string, SummaryState>();
 
+/** All data was erased: what was known of the summaries is over. */
+export const forgetSummaries = () => known.clear();
+
 /**
  * Asks for several periods' states at once (the week, month and year on screen), so switching between them finds each
  * summary already there instead of opening a moment later.

@@ -4,10 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { addDays, dayName, formatShort, parseYmd, startOfWeek, ymd } from "@/lib/dates";
 import { DEFAULT_SORT, type Sort } from "@/lib/tasks";
 import { PARTS_MAX } from "@/lib/parts";
+import { SIZES, SIZE_TIMES, SIZE_WORDS, sizeOf } from "@/lib/sizes";
 import type { Goal, Task } from "@/lib/types";
 import { m, num, tr } from "@/lib/i18n";
 import { ChevronRight, PlusIcon } from "../icons";
 import { motion } from "../motion";
+import { SIZE_TAG } from "../sizeTagStyle";
 import { SpeakChip } from "../Toolbar";
 import { Accordion, Kbd, Menu, type Anchor, type MenuEntry } from "../ui";
 import { useDrag } from "../drag";
@@ -23,8 +25,13 @@ export function taskMenu(task: Task, todayKey: string, actions: TableActions, go
   const nextWeek = ymd(addDays(startOfWeek(today), 7));
   // A task can be a step of one of the open goals (the one it already belongs to stays listed, reached or not).
   const open = goals.filter((g) => !g.reachedAt || g.id === task.goalId);
-  const short = (title: string) => (title.length > 32 ? `${title.slice(0, 31)}…` : title);
+  const goal = open.find((g) => g.id === task.goalId);
+  const size = sizeOf(task);
   return [
+    { label: tr("Move to today"), disabled: task.date === todayKey, onSelect: () => actions.move(task, todayKey) },
+    { label: tr("Move to tomorrow"), disabled: task.date === tomorrow, onSelect: () => actions.move(task, tomorrow) },
+    { label: tr("Move to next week"), disabled: task.date === nextWeek, onSelect: () => actions.move(task, nextWeek) },
+    { separator: true },
     { label: task.done ? tr("Mark as open") : tr("Mark as done"), shortcut: tr("Space"), onSelect: () => actions.toggle(task) },
     { label: tr("Edit"), shortcut: "↩", onSelect: () => actions.startEdit(task.id, "title") },
     // By hand any open task can be split: the line for its first part (or the next one) opens inside it.
@@ -41,14 +48,34 @@ export function taskMenu(task: Task, todayKey: string, actions: TableActions, go
           },
         ]),
     { separator: true },
-    { label: tr("Move to today"), disabled: task.date === todayKey, onSelect: () => actions.move(task, todayKey) },
-    { label: tr("Move to tomorrow"), disabled: task.date === tomorrow, onSelect: () => actions.move(task, tomorrow) },
-    { label: tr("Move to next week"), disabled: task.date === nextWeek, onSelect: () => actions.move(task, nextWeek) },
+    // The two choices open on the menu's second page.
+    {
+      label: tr("Size"),
+      hint: size === null ? undefined : SIZES[size],
+      opens: {
+        title: tr("How big is it?"),
+        entries: SIZES.map((name, i) => ({
+          icon: <span className={`${SIZE_TAG} text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)]`}>{name}</span>,
+          label: tr(SIZE_WORDS[i]),
+          hint: tr(SIZE_TIMES[i]),
+          checked: size === i,
+          onSelect: () => actions.size(task, i),
+        })),
+      },
+    },
     ...(open.length
       ? [
-          { separator: true } as const,
-          { heading: tr("A step towards") },
-          ...open.map((g) => ({ label: short(g.title), checked: task.goalId === g.id, onSelect: () => actions.goal(task, task.goalId === g.id ? null : g.id) })),
+          {
+            label: tr("Goal"),
+            hint: goal?.title,
+            opens: {
+              title: tr("A step towards"),
+              entries: [
+                { label: tr("No goal"), checked: !goal, onSelect: () => actions.goal(task, null) },
+                ...open.map((g) => ({ label: g.title, checked: g === goal, onSelect: () => actions.goal(task, g.id) })),
+              ],
+            },
+          },
         ]
       : []),
     { separator: true },
@@ -85,7 +112,7 @@ function ComposerRow({ composer, actions, sizing }: { composer: Composer; action
       className="relative z-[2] grid min-h-[50px] grid-cols-[30px_minmax(0,1fr)_auto] items-center rounded-[10px] bg-surface pr-1.5 pl-3 shadow-[0_0_0_1px_var(--ink-4),var(--shadow-write)] md:min-h-12 md:pr-2"
     >
       <div className="flex h-[50px] items-center md:h-12">
-        <span className="size-[18px] rounded-[6px] border-[1.5px] border-check-ring bg-surface" />
+        <span className="size-[18px] rounded-full border-[1.5px] border-check-ring bg-surface" />
       </div>
       <input
         ref={titleRef}
@@ -151,7 +178,7 @@ export function NewTaskRow({
         className="flex h-full min-w-0 flex-1 items-center text-left text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink"
       >
         <span className="flex w-[30px] flex-none">
-          <span className="flex size-[18px] items-center justify-center rounded-[6px] bg-surface-2 text-ink-2 shadow-ring-line">
+          <span className="flex size-[18px] items-center justify-center rounded-full bg-surface-2 text-ink-2 shadow-ring-line">
             <PlusIcon size={12} />
           </span>
         </span>

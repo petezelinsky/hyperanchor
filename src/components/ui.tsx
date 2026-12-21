@@ -3,6 +3,7 @@
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { tr } from "@/lib/i18n";
+import { ChevronLeft, ChevronRight } from "./icons";
 import { exitCopy, motion as motionTokens, reducedMotion as reduced } from "./motion";
 
 // ── Buttons ──────────────────────────────────────────────────────────────────
@@ -319,9 +320,13 @@ export function Burst({ active, children }: { active: boolean; children: React.R
 
 export type Anchor = DOMRect | { x: number; y: number };
 
-/** Positions a floating panel next to an anchor rect (or at a point), flipped and clamped into the viewport. */
-export function useFloating(anchor: Anchor, align: "start" | "end") {
+/**
+ * Positions a floating panel next to an anchor rect (or at a point), flipped and clamped into the viewport. When what it
+ * holds changes (`page`), it is measured again and stays on the side it opened to.
+ */
+export function useFloating(anchor: Anchor, align: "start" | "end", page?: unknown) {
   const ref = useRef<HTMLDivElement>(null);
+  const opened = useRef<{ anchor: Anchor; below: boolean; before: boolean } | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number; origin: string } | null>(null);
 
   useLayoutEffect(() => {
@@ -333,29 +338,26 @@ export function useFloating(anchor: Anchor, align: "start" | "end") {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const m = 8;
+    const was = opened.current?.anchor === anchor ? opened.current : null;
     let left: number;
     let top: number;
-    let below = true;
+    let below: boolean;
+    let before = false;
     if ("width" in anchor) {
+      below = was?.below ?? (anchor.bottom + 6 + h <= vh - m || anchor.top - h - 6 <= m);
       left = align === "end" ? anchor.right - w : anchor.left;
-      top = anchor.bottom + 6;
-      if (top + h > vh - m && anchor.top - h - 6 > m) {
-        top = anchor.top - h - 6;
-        below = false;
-      }
+      top = below ? anchor.bottom + 6 : anchor.top - h - 6;
     } else {
-      left = anchor.x;
-      top = anchor.y;
-      if (left + w > vw - m) left = anchor.x - w;
-      if (top + h > vh - m) {
-        top = anchor.y - h;
-        below = false;
-      }
+      below = was?.below ?? anchor.y + h <= vh - m;
+      before = was?.before ?? anchor.x + w > vw - m;
+      left = before ? anchor.x - w : anchor.x;
+      top = below ? anchor.y : anchor.y - h;
     }
+    opened.current = { anchor, below, before };
     const x = Math.min(Math.max(m, left), vw - w - m);
     const y = Math.min(Math.max(m, top), vh - h - m);
     setPos({ left: x, top: y, origin: `${align === "end" ? "right" : "left"} ${below ? "top" : "bottom"}` });
-  }, [anchor, align]);
+  }, [anchor, align, page]);
 
   return {
     ref,
@@ -372,7 +374,7 @@ const layers: object[] = [];
  * Closes on Escape and on pointer down outside `ref` (and outside `ignore`, usually the trigger that toggles it).
  * Layers close one at a time, the top one first: a menu opened from a window takes the Escape (or the click outside)
  * and the window stays. Anchored panels (menus, popovers) also close on resize and when the page scrolls under them;
- * modals don't.
+ * modals don't. `onEscape`: what Escape does instead, for a panel that has somewhere to go back to.
  */
 export function useDismiss(
   ref: React.RefObject<HTMLElement | null>,
@@ -380,6 +382,7 @@ export function useDismiss(
   enabled = true,
   ignore?: HTMLElement | null,
   anchored = true,
+  onEscape = onClose,
 ) {
   // Its place among the layers is taken once, when it opens (not again whenever a handler changes).
   const self = useRef({});
@@ -400,7 +403,7 @@ export function useDismiss(
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && onTop()) {
         e.stopPropagation();
-        onClose();
+        onEscape();
       }
     };
     // Ignore the scroll that opening may cause (keeping a selected row in view) and scrolling inside the panel.
@@ -420,7 +423,7 @@ export function useDismiss(
       window.removeEventListener("resize", onClose);
       window.removeEventListener("scroll", onScroll, true);
     };
-  }, [ref, onClose, enabled, ignore, anchored]);
+  }, [ref, onClose, onEscape, enabled, ignore, anchored]);
 }
 
 /** A menu or popover leaving: a copy of it fades out in its place (motion.ts) as React removes it. */
@@ -473,11 +476,13 @@ export function Popover({
 export type MenuEntry =
   /** `checked` makes the item one of a set of choices (a tick marks the current one). */
   | { label: string; onSelect: () => void; destructive?: boolean; disabled?: boolean; shortcut?: string; hint?: string; icon?: React.ReactNode; checked?: boolean }
+  /** Opens the menu's second page: a set of choices under its own name, with a way back. `hint`: the one it has now. */
+  | { label: string; hint?: string; opens: { title: string; entries: MenuEntry[] } }
   | { separator: true }
   /** Names the items under it, up to the next separator: a screen reader meets them as a group of that name. */
   | { heading: string };
 
-type MenuItem = Extract<MenuEntry, { onSelect: () => void }>;
+type MenuItem = Extract<MenuEntry, { label: string }>;
 /** An item and its place among the entries. */
 type ItemAt = { at: number; item: MenuItem };
 /** What a menu holds, in order: items, separators, and groups (a heading and the items under it). */
@@ -498,6 +503,9 @@ function menuParts(entries: MenuEntry[]): MenuPart[] {
   }
   return parts;
 }
+
+/** The place of the way back among a second page's items (its own entries count from 0). */
+const BACK = -2;
 
 /** The items the keys go through: the ones that can be picked, in order. */
 const menuItems = (menu: HTMLElement | null) => [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
@@ -520,6 +528,9 @@ function reach(menu: HTMLElement | null, item: HTMLElement | undefined) {
  * on from that button. Opened from the keyboard it starts on its first item; opened with a pointer, on itself, with
  * nothing lit. An item under the pointer is lit and takes the focus, so the keys go on from there. The menu holds only
  * its items, groups and separators: a heading names the group under it, and `note` is read as the menu's description.
+ *
+ * An item that `opens` a page turns the menu to it, in the same place: → opens it too, and ← or Escape comes back, with
+ * the light on the item that opened it. The page's names take the width they need, up to two lines.
  */
 export function Menu({
   anchor,
@@ -541,15 +552,42 @@ export function Menu({
   note?: string;
   className?: string;
 }) {
-  const { ref, style, ready } = useFloating(anchor, align);
+  // The page the menu is on: the entry that opened it (null: its first page).
+  const [page, setPage] = useState<number | null>(null);
+  const opener = page === null ? undefined : entries[page];
+  const second = opener && "opens" in opener ? opener.opens : null;
+  const { ref, style, ready } = useFloating(anchor, align, page);
   const [active, setActive] = useState(-1);
   // The keys lead until the pointer really moves. A menu the keyboard opens, or the keys scroll, can come or slide under
   // a pointer resting there, and the browser then reports the pointer as coming onto that row: that mustn't take the
   // light from the keys.
   const keysLead = useRef(false);
   const id = useId();
-  useDismiss(ref, onClose, true, trigger);
+  // Where the light goes once the page has turned (from the keyboard): the choice it has now, or the item it came from.
+  const turned = useRef<{ from: number | null; keys: boolean } | null>(null);
+  const turn = (to: number | null, keys: boolean) => {
+    turned.current = { from: page, keys };
+    setActive(-1);
+    setPage(to);
+  };
+  useDismiss(ref, onClose, true, trigger, true, second ? () => turn(null, true) : onClose);
   useLeaveGently(ref);
+  useLayoutEffect(() => {
+    const t = turned.current;
+    const menu = ref.current;
+    if (!t || !menu) return;
+    turned.current = null;
+    menu.scrollTop = 0;
+    const item = !t.keys
+      ? undefined
+      : page === null
+        ? menu.querySelector<HTMLElement>(`[data-at="${t.from}"]`)
+        : (menu.querySelector<HTMLElement>('[aria-checked="true"]') ?? menuItems(menu)[1]);
+    if (item) {
+      keysLead.current = true;
+      reach(menu, item);
+    } else menu.focus({ preventScroll: true });
+  }, [page, ref]);
 
   // Take the focus once visible, so the keys work right away: the first item when the keyboard opened the menu (its
   // button has the keyboard's ring and no pointer on it), else the menu itself. On close, hand it back to that button
@@ -579,13 +617,39 @@ export function Menu({
     } else if (ev.key === "Enter" || ev.key === " ") {
       // The focused item answers them itself (a button: one click). With nothing lit there's nothing to pick.
       if (at < 0) ev.preventDefault();
+    } else if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      if (ev.key === "ArrowLeft") second && turn(null, true);
+      else if (list[at]?.hasAttribute("aria-haspopup")) list[at].click();
     } else return;
     // While the menu is open its keys are its own: the page under it doesn't act on them too.
     ev.stopPropagation();
   };
 
+  /** The light follows the focus, and the focus the pointer. */
+  const lit = (at: number) => ({
+    onFocus: () => setActive(at),
+    onMouseEnter: (ev: React.MouseEvent<HTMLElement>) => {
+      if (!keysLead.current) ev.currentTarget.focus({ preventScroll: true });
+    },
+    onMouseLeave: () => {
+      if (keysLead.current) return;
+      setActive(-1);
+      ref.current?.focus({ preventScroll: true });
+    },
+  });
+  const rowClass = `flex w-full items-center gap-2.5 rounded-sm px-2.5 text-left outline-none disabled:opacity-35 pointer-coarse:min-h-11 ${second ? "min-h-8 py-1.5" : "h-8 whitespace-nowrap"}`;
+
   const item = ({ at, item: e }: ItemAt) => {
     const on = at === active;
+    if ("opens" in e)
+      return (
+        <button key={at} type="button" role="menuitem" aria-haspopup="menu" data-at={at} tabIndex={-1} {...lit(at)} onClick={(ev) => turn(at, ev.detail === 0)} className={`${rowClass} ${on ? "bg-surface-3" : ""}`}>
+          <span className="flex-1">{e.label}</span>
+          {e.hint && <span className="max-w-[160px] truncate pl-6 text-caption text-ink-3">{e.hint}</span>}
+          <ChevronRight size={12} className={`flex-none text-ink-3 ${e.hint ? "-ml-1" : ""}`} />
+        </button>
+      );
     return (
       <button
         key={at}
@@ -594,31 +658,25 @@ export function Menu({
         aria-checked={e.checked}
         disabled={e.disabled}
         tabIndex={-1}
-        onFocus={() => setActive(at)}
-        onMouseEnter={(ev) => {
-          if (!keysLead.current) ev.currentTarget.focus({ preventScroll: true });
-        }}
-        onMouseLeave={() => {
-          if (keysLead.current) return;
-          setActive(-1);
-          ref.current?.focus({ preventScroll: true });
-        }}
+        {...lit(at)}
         onClick={() => {
           onClose();
           e.onSelect();
         }}
-        className={`flex h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-left whitespace-nowrap outline-none disabled:opacity-35 pointer-coarse:h-11 ${
+        className={`${rowClass} ${
           e.destructive ? `text-red-ink ${on ? "bg-red-soft" : ""}` : `text-ink ${on ? "bg-surface-3" : ""}`
         }`}
       >
         {e.icon && <span className={e.destructive ? "text-red-ink" : "text-ink-3"}>{e.icon}</span>}
-        <span className="flex-1">{e.label}</span>
+        <span dir={second ? "auto" : undefined} className={second ? "line-clamp-2 min-w-0 flex-1 break-words" : "flex-1"}>
+          {e.label}
+        </span>
         {e.checked ? (
-          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="ml-6 text-ink-2">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="ml-6 flex-none text-ink-2">
             <path d="M2.5 6.2 4.9 8.6 9.5 3.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         ) : e.hint ? (
-          <span className="pl-6 text-caption text-ink-3">{e.hint}</span>
+          <span className="flex-none pl-6 text-caption text-ink-3">{e.hint}</span>
         ) : (
           // (for the eye: the item's name is its words; the keys are listed in Settings → Shortcuts)
           e.shortcut && (
@@ -638,7 +696,7 @@ export function Menu({
     <div
       ref={ref}
       role="menu"
-      aria-label={label}
+      aria-label={second?.title ?? label}
       aria-describedby={note ? `${id}-note` : undefined}
       tabIndex={-1}
       data-floating=""
@@ -650,9 +708,28 @@ export function Menu({
         (ev.target as Element).closest<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
       }}
       style={style}
-      className={`fixed z-[140] animate-pop-in scroll-py-1 rounded-lg bg-elevated p-1 text-footnote shadow-float outline-none ${className}`}
+      className={`fixed z-[140] animate-pop-in scroll-py-1 rounded-lg bg-elevated p-1 text-footnote shadow-float outline-none ${
+        second ? "max-h-[min(70dvh,440px)] w-[320px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain" : className
+      }`}
     >
-      {menuParts(entries).map((p) =>
+      {second && (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            aria-label={`${tr("Back")}: ${second.title}`}
+            tabIndex={-1}
+            {...lit(BACK)}
+            onClick={(ev) => turn(null, ev.detail === 0)}
+            className={`${rowClass} pl-1.5! ${active === BACK ? "bg-surface-3 text-ink" : "text-ink-2"}`}
+          >
+            <ChevronLeft size={12} className="flex-none" />
+            <span className="flex-1 font-semibold">{second.title}</span>
+          </button>
+          <div role="separator" className="mx-2 my-1 h-px bg-line" />
+        </>
+      )}
+      {menuParts(second?.entries ?? entries).map((p) =>
         "item" in p ? (
           item(p)
         ) : "separator" in p ? (

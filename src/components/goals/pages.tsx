@@ -217,7 +217,7 @@ export function GoalFoot({
               checked={draft.ai}
               onChange={(e) => (e.target.checked && !gate.allowed ? gate.ask(() => onDraft({ ai: true })) : onDraft({ ai: e.target.checked }))}
             />
-            <span className="gl-box flex size-[18px] flex-none items-center justify-center rounded-[6px] border-[1.5px] border-check-ring text-transparent transition-[background-color,border-color,color] duration-(--duration-fast)">
+            <span className="gl-box flex size-[18px] flex-none items-center justify-center rounded-full border-[1.5px] border-check-ring text-transparent transition-[background-color,border-color,color] duration-(--duration-fast)">
               <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
                 <path d="M2.5 6.2 5 8.6l4.5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -568,7 +568,7 @@ export function NextPage({
             setTitle("");
           }}
         >
-          <span aria-hidden="true" className="flex size-[18px] flex-none items-center justify-center rounded-[6px] bg-elevated text-ink-2 shadow-ring-line-2">
+          <span aria-hidden="true" className="flex size-[18px] flex-none items-center justify-center rounded-full bg-elevated text-ink-2 shadow-ring-line-2">
             <PlusIcon size={12} />
           </span>
           <input

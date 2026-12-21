@@ -298,6 +298,8 @@ function Carried({ tasks, todayKey, actions, onMoveAll }: { tasks: Task[]; today
 
 /** Whether "Suggested" is open is remembered here: folded once, it stays folded on every day. */
 const SUGGESTED_KEY = "hyperanchor:suggested";
+/** The circle an offer's + and × both stand in: two answers, one button. */
+const OFFER_SIGN = "flex size-[18px] items-center justify-center rounded-full bg-surface-2 text-ink-2 shadow-ring-line transition-colors duration-(--duration-fast)";
 
 /**
  * What the day could also hold, as one quiet group of lines, each only its words: a step the AI wrote for a goal
@@ -387,7 +389,7 @@ function Suggested({
                     className="flex h-full min-w-0 flex-1 items-center rounded-[inherit] pl-3 text-left focus-visible:-outline-offset-2"
                   >
                     <span className="flex w-[30px] flex-none">
-                      <span className="flex size-[18px] items-center justify-center rounded-full bg-surface-2 text-ink-2 shadow-ring-line transition-colors duration-(--duration-fast) group-hover/offer:bg-surface group-hover/offer:text-ink">
+                      <span className={`${OFFER_SIGN} group-hover/offer:bg-surface group-hover/offer:text-ink`}>
                         <PlusIcon size={12} />
                       </span>
                     </span>
@@ -414,9 +416,12 @@ function Suggested({
                       onPass(o);
                       if (e.detail === 0) stay(i, "pass");
                     }}
-                    className="opacity-0 group-hover/offer:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                    className="group/pass hover:bg-transparent!"
                   >
-                    <XIcon size={14} />
+                    {/* The same circle as the + at the line's other end. */}
+                    <span className={`${OFFER_SIGN} group-hover/pass:bg-surface group-hover/pass:text-ink`}>
+                      <XIcon size={12} />
+                    </span>
                   </IconButton>
                 </li>
               );

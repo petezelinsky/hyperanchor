@@ -128,7 +128,7 @@ function Head({ page, name }: { page: Page; name: string }) {
  * four plain numbers (pace, active days, effort, left open) in one block; then, sharing the rest of the screen half and
  * half, the chart (a bar a day, a month for a year: done in ink, left open in gray, planned paler, the
  * average dashed, today named) and, under it, the effort of the period by size beside the rhythm of the last sixteen
- * weeks, a star a day. Pointing at a bar says what it held; a click opens that day (that month, from a year). Another
+ * weeks, a star a day. Pointing at a bar says what it held; nothing here leads away to a day or a week. Another
  * period arrives as one page, softly; until its tasks have come from the server, the page shows its shape. The page's
  * name, its dates, the period switch and the arrows are in the bar above; so is the button that opens the AI summary, a
  * sidebar on the right (AiSummary).
@@ -143,9 +143,6 @@ export function AnalyticsView({
   account,
   byDate,
   onOffset,
-  onDrill,
-  onOpenDay,
-  onPlan,
   dock,
 }: {
   period: Period;
@@ -161,13 +158,6 @@ export function AnalyticsView({
   account: string;
   byDate: (key: string) => Task[];
   onOffset: (o: number) => void;
-  onDrill: (p: Period, offset: number) => void;
-  onOpenDay: (key: string) => void;
-  /** Not used here any more (the page lists no tasks); kept so the app's call stays the same. */
-  onToggle?: (t: Task) => void;
-  onMove?: (t: Task, date: string) => void;
-  /** Goes to where this period gets planned (Week or Month). */
-  onPlan: () => void;
   /** Where the AI summary is shown, and whether it is open (the app's sidebar on the right, or a sheet on a phone). */
   dock: Dock;
 }) {
@@ -221,8 +211,6 @@ export function AnalyticsView({
     };
   }, [view, offset, start, end, label, current, todayKey, firstDay, byDate]);
 
-  const monthOffset = (d: Date) => (d.getFullYear() - today.getFullYear()) * 12 + (d.getMonth() - today.getMonth());
-
   return (
     // White, like the task pages, edge to edge of the work area. The layout follows the width of this area, not of the
     // window: a sidebar on either side or a narrow window folds it the same way.
@@ -239,8 +227,6 @@ export function AnalyticsView({
             todayKey={todayKey}
             label={label}
             empty={empty}
-            onOpen={(u) => (view === "year" ? onDrill("month", monthOffset(u.start)) : onOpenDay(u.key))}
-            onPlan={onPlan}
             onBack={() => onOffset(0)}
           />
           <div className="an-two">

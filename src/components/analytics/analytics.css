@@ -710,7 +710,6 @@
   flex: 1 1 0;
   min-width: 0;
   height: 100%;
-  cursor: pointer;
   outline: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -867,7 +866,7 @@
     transform: none;
   }
 }
-/* Nothing in the period yet: a sentence over the empty chart, with the way to plan it. */
+/* Nothing in the period yet: a sentence over the empty chart. */
 .an-none {
   position: absolute;
   inset: 0;
