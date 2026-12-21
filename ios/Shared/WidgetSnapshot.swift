@@ -22,6 +22,12 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?.appending(path: "widget-today.json")
     }
 
+    /// `date`'s day as `day` is written, in the Gregorian calendar whatever the device counts in (`DayKey.calendar`).
+    static func day(of date: Date, calendar: Calendar = Calendar(identifier: .gregorian)) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+    }
+
     static func load() -> WidgetSnapshot? {
         guard let url, let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)

@@ -50,10 +50,7 @@ struct TodayWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var scheme
 
-    private var today: String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: entry.date)
-        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
-    }
+    private var today: String { WidgetSnapshot.day(of: entry.date) }
 
     var body: some View {
         if let s = entry.snapshot, s.signedIn {

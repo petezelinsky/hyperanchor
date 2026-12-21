@@ -16,6 +16,8 @@ struct GoalOperation: Codable, Sendable, Identifiable {
     /// What the change is about, for a message if the server won't take it.
     var title: String
     var kind: Kind
+    /// The step itself, for one brought back: until the server has heard, it is put back on the list from here.
+    var step: GoalStep?
 }
 
 /// A `GoalPatch` as it is kept on disk.
@@ -72,8 +74,13 @@ final class GoalStore {
     /// Shown to the person (as a toast), with a way to try again when there is one.
     @ObservationIgnored var onError: ((String, (@MainActor () -> Void)?) -> Void)?
     @ObservationIgnored var onUnauthorized: (() -> Void)?
-    /// The tasks tied to goals, as the server has them: the task store takes them in.
-    @ObservationIgnored var onLinked: (([TaskItem]) -> Void)?
+    /// The tasks tied to goals from a day on, as the server had them when it was asked (at the task store's `mark`): the
+    /// task store takes them in.
+    @ObservationIgnored var onLinked: ((_ tasks: [TaskItem], _ from: DayKey, _ mark: Int) -> Void)?
+    /// How many changes to tasks the server has confirmed so far.
+    @ObservationIgnored var tasksMark: () -> Int = { 0 }
+    /// The steps whose tasks still wait to be saved (`TaskStore.stepsTaken`).
+    @ObservationIgnored var stepsTaken: () -> Set<String> = { [] }
     /// A goal was deleted here: its tasks let go of it.
     @ObservationIgnored var onGone: ((String) -> Void)?
     /// Whether the weekly steps may be asked for: the server plans and the person allowed the AI (`AppModel.plansSteps`).
@@ -89,7 +96,15 @@ final class GoalStore {
     @ObservationIgnored private var retryDelay: Duration = .seconds(2)
     /// Saving has stopped until the next try.
     @ObservationIgnored private var paused = false
-    @ObservationIgnored private var loading = false
+    /// Nothing goes out and nothing is tried again while everything is being erased.
+    @ObservationIgnored private var held = false
+    /// The read on its way (true: it got through). It is the store's own: a page that goes away doesn't stop it, and
+    /// whoever asks meanwhile waits for it.
+    @ObservationIgnored private var reading: Task<Bool, Never>?
+    /// How many changes the server has confirmed: a read that was on its way meanwhile may miss them.
+    @ObservationIgnored private var confirmed = 0
+    /// What was under way before everything was forgotten (`stop`) has no say any more.
+    @ObservationIgnored private var epoch = 0
     @ObservationIgnored private var planningNow = false
     /// Planning waits until then after a try that didn't work out (a used-up allowance waits longer).
     @ObservationIgnored private var heldUntil = Date.distantPast
@@ -106,7 +121,7 @@ final class GoalStore {
         if let saved = cache?.load() {
             goals = saved.goals
             outbox = saved.outbox
-            ready = !saved.goals.isEmpty
+            ready = saved.ready ?? !saved.goals.isEmpty
         }
     }
 
@@ -127,26 +142,50 @@ final class GoalStore {
     func load(today: DayKey, weekStart: Int, aiOffered: Bool) async {
         self.today = today
         self.weekStart = weekStart
-        guard !loading else { return }
-        loading = true
-        defer { loading = false }
+        let asked = epoch
+        let read = reading ?? Task { [weak self] in await self?.read() ?? false }
+        reading = read
+        guard await read.value, asked == epoch, aiOffered else { return }
+        await planIfDue()
+    }
+
+    /// Asks the server until the answer holds: a change saved while it was on its way may be missing from it (and no
+    /// longer waits, to be put on top), so it is asked again a moment later rather than shown.
+    private func read() async -> Bool {
+        let started = epoch
+        defer { if started == epoch { reading = nil } }
         do {
-            let snapshot = try await backend.fetchGoals(from: GoalMath.from(today: today), week: today.startOfWeek)
-            goals = settle(snapshot.goals)
-            steps = settleSteps(snapshot.steps)
-            onLinked?(snapshot.tasks)
-            loadError = nil
-            ready = true
-            gotThrough()
-            saveSoon()
-            if aiOffered { await planIfDue() }
-        } catch APIError.unauthorized {
-            onUnauthorized?()
-        } catch APIError.offline {
-            if !ready { loadError = .offline }
-            fail(.offline)
+            while true {
+                let mark = confirmed, tasks = tasksMark(), day = today
+                let from = GoalMath.from(today: day)
+                let snapshot = try await backend.fetchGoals(from: from, week: day.startOfWeek)
+                guard started == epoch else { return false }
+                guard confirmed == mark, today == day else {
+                    try await Task.sleep(for: .milliseconds(250))
+                    continue
+                }
+                goals = settle(snapshot.goals)
+                steps = settleSteps(snapshot.steps)
+                onLinked?(snapshot.tasks, from, tasks)
+                loadError = nil
+                ready = true
+                gotThrough()
+                saveSoon()
+                // (Changes from an earlier run may still wait for their first try.)
+                sync()
+                return true
+            }
         } catch {
-            if !ready { loadError = .failed }
+            guard started == epoch else { return false }
+            switch error {
+            case APIError.unauthorized: refused()
+            case APIError.offline:
+                if !ready { loadError = .offline }
+                fail(.offline)
+            case _ where error.isCancellation: break
+            default: if !ready { loadError = .failed }
+            }
+            return false
         }
     }
 
@@ -165,7 +204,8 @@ final class GoalStore {
     }
 
     private func settleSteps(_ list: [GoalStep]) -> [GoalStep] {
-        var next = list.filter { !taken.contains($0.id) }
+        let saving = stepsTaken()
+        var next = list.filter { !taken.contains($0.id) && !saving.contains($0.id) }
         for (id, step) in returned {
             if list.contains(where: { $0.id == id }) { returned[id] = nil } else { next.append(step) }
         }
@@ -173,6 +213,7 @@ final class GoalStore {
             switch op.kind {
             case .delete: next.removeAll { $0.goalId == op.target }
             case .step(.dismissed): next.removeAll { $0.id == op.target }
+            case .step(.new): if let step = op.step, !next.contains(where: { $0.id == step.id }) { next.append(step) }
             default: break
             }
         }
@@ -218,7 +259,7 @@ final class GoalStore {
     /// …and brought back (Undo).
     func offer(_ step: GoalStep) {
         if !steps.contains(where: { $0.id == step.id }) { steps = (steps + [step]).sorted { $0.day < $1.day } }
-        push(GoalOperation(target: step.id, title: step.title, kind: .step(.new)))
+        push(GoalOperation(target: step.id, title: step.title, kind: .step(.new), step: step))
     }
 
     /// A suggested step became a task: off the list here (the task's own save tells the server).
@@ -235,20 +276,62 @@ final class GoalStore {
         if !steps.contains(where: { $0.id == step.id }) { steps = (steps + [step]).sorted { $0.day < $1.day } }
     }
 
-    /// Forgets everything (signing out).
-    func reset() {
-        syncTask?.cancel()
-        retryTask?.cancel()
-        syncTask = nil
-        retryTask = nil
+    /// Forgets everything, here and on disk (as `TaskStore.reset`). `keepingUnsent`: the changes still waiting stay on
+    /// disk with their goals, for this account's next visit.
+    func reset(keepingUnsent: Bool = false) {
+        if keepingUnsent, !outbox.isEmpty {
+            let waiting = Set(outbox.map(\.target))
+            cache?.save(KeptGoals(goals: goals.filter { waiting.contains($0.id) }, outbox: outbox, ready: false))
+        } else {
+            cache?.clear()
+        }
+        stop()
         goals = []
         steps = []
         outbox = []
-        ready = false
+        taken = []
+        returned = [:]
         trouble = nil
         paused = false
+        held = false
+        planning = .idle
+        heldUntil = .distantPast
+        cache?.finish()
+    }
+
+    /// The session is over: everything is written to disk and nothing goes out any more (as `TaskStore.close`).
+    func close() {
+        paused = true
+        saveAll()
+        stop()
+    }
+
+    /// Holds saving back while everything is being erased, and waits for the requests on their way.
+    func hold() async {
+        held = true
+        await syncTask?.value
+    }
+
+    /// …and lets it go on, when the erasing didn't work out, with everything read again (as `TaskStore.release`).
+    func release() {
+        held = false
+        resume()
+        readAgain()
+    }
+
+    /// Cancels what is under way.
+    private func stop() {
+        epoch += 1
+        syncTask?.cancel()
+        retryTask?.cancel()
+        saveTask?.cancel()
+        reading?.cancel()
+        syncTask = nil
+        retryTask = nil
+        saveTask = nil
+        reading = nil
+        planningNow = false
         retryDelay = .seconds(2)
-        cache?.clear()
     }
 
     // MARK: Planning
@@ -257,7 +340,8 @@ final class GoalStore {
     /// "Plan with AI" on hasn't been planned this week, nothing is waiting to be saved, and the last try isn't too recent.
     func planIfDue() async {
         let week = today.startOfWeek
-        guard !planningNow, outbox.isEmpty, ready else { return }
+        let started = epoch
+        guard !planningNow, !held, outbox.isEmpty, ready else { return }
         guard mayPlan(), goals.contains(where: { $0.ai && !$0.reached && GoalMath.needsPlan($0.plannedWeek, week: week) }) else {
             if planning != .idle { planning = .idle }
             return
@@ -265,9 +349,12 @@ final class GoalStore {
         guard Date.now >= heldUntil else { return }
         planningNow = true
         planning = .busy
-        defer { planningNow = false }
+        defer { if started == epoch { planningNow = false } }
         do {
             let plan = try await backend.planSteps(today: today, weekStart: weekStart)
+            guard started == epoch else { return }
+            // (A read on its way may not have the plan yet.)
+            confirmed += 1
             for id in plan.planned { if let i = goals.firstIndex(where: { $0.id == id }) { goals[i].plannedWeek = plan.week } }
             steps = settleSteps(plan.steps)
             planning = .idle
@@ -284,6 +371,8 @@ final class GoalStore {
                 heldUntil = .now.addingTimeInterval(60)
                 readAgain()
             }
+        } catch where started != epoch || error.isCancellation {
+            if started == epoch { planning = .idle }
         } catch AIFailure.limit {
             heldUntil = .now.addingTimeInterval(3600)
             planning = .limit
@@ -296,11 +385,10 @@ final class GoalStore {
         }
     }
 
-    /// Reads the goals again once what's running now is over (a load that's still going would turn it away).
     private func readAgain() {
         Task { [weak self] in
             guard let self else { return }
-            await self.load(today: self.today, weekStart: self.weekStart, aiOffered: true)
+            await self.load(today: self.today, weekStart: self.weekStart, aiOffered: self.mayPlan())
         }
     }
 
@@ -308,69 +396,87 @@ final class GoalStore {
 
     private func push(_ op: GoalOperation) {
         outbox.append(op)
-        saveSoon()
+        saveSoon(atOnce: true)
         sync()
     }
 
     func sync() {
-        guard syncTask == nil, !paused, !outbox.isEmpty else { return }
-        syncTask = Task { [weak self] in
-            await self?.drain()
-            self?.syncTask = nil
+        guard syncTask == nil, !paused, !held, !outbox.isEmpty else { return }
+        syncTask = Task { [weak self, epoch] in
+            await self?.drain(started: epoch)
+            guard let self, self.epoch == epoch else { return }
+            self.syncTask = nil
+            self.sync()
+            if self.outbox.isEmpty { await self.planIfDue() }
         }
     }
 
-    private func drain() async {
-        while !paused, let op = outbox.first, !Task.isCancelled {
+    /// Whether changes are going out now.
+    var isSending: Bool { syncTask != nil }
+
+    private func drain(started: Int) async {
+        while started == epoch, !paused, !held, let op = outbox.first {
             do {
+                var saved: Goal?
                 switch op.kind {
-                case .create(let g):
-                    let saved = try await backend.createGoal(g)
-                    replace(saved)
-                case .update(let p):
-                    let saved = try await backend.updateGoal(id: op.target, patch: p.patch)
-                    replace(saved)
-                case .delete:
-                    try await backend.deleteGoal(id: op.target)
-                case .step(let state):
-                    try await backend.setStepState(id: op.target, state: state)
+                case .create(let g): saved = try await backend.createGoal(g)
+                case .update(let p): saved = try await backend.updateGoal(id: op.target, patch: p.patch)
+                case .delete: try await backend.deleteGoal(id: op.target)
+                case .step(let state): try await backend.setStepState(id: op.target, state: state)
                 }
-                outbox.removeAll { $0.id == op.id }
+                guard started == epoch else { return }
+                if let saved { replace(saved) }
+                finished(op)
                 gotThrough()
-                saveSoon()
-            } catch APIError.offline {
-                fail(.offline)
-                return
-            } catch APIError.unauthorized {
-                onUnauthorized?()
-                return
-            } catch APIError.server(let status, _) {
-                if status == 409, case .create = op.kind {
-                    outbox.removeAll { $0.id == op.id } // already there
-                } else if status == 404, !isCreate(op) {
-                    outbox.removeAll { $0.id == op.id } // already gone
-                } else if status >= 500 || status == 408 || status == 429 {
-                    // The server can't take it just now: it waits, and goes out by itself a little later.
-                    fail(.error, saving: op.title)
-                    return
-                } else {
-                    // The server won't take this change: let it go and show what it has.
-                    outbox.removeAll { $0.id == op.id }
-                    onError?("Couldn’t save “\(op.title)”.", nil)
-                    saveSoon()
-                    Task { await load(today: today, weekStart: weekStart, aiOffered: false) }
-                }
             } catch {
-                outbox.removeAll { $0.id == op.id }
-                saveSoon()
+                guard started == epoch else { return }
+                settle(op, error)
             }
         }
         // Everything went out: whatever the trouble was, it's over.
-        if !paused, outbox.isEmpty, trouble != nil {
+        if started == epoch, !paused, outbox.isEmpty, trouble != nil {
             trouble = nil
             retryDelay = .seconds(2)
         }
-        if outbox.isEmpty { await planIfDue() }
+    }
+
+    /// What becomes of a change that didn't go through: only an answer from the server ends it.
+    private func settle(_ op: GoalOperation, _ error: Error) {
+        switch error {
+        case APIError.unauthorized:
+            refused()
+        case APIError.server(409, _) where isCreate(op), APIError.server(404, _) where !isCreate(op):
+            finished(op) // already there, or already gone
+        case APIError.server(let status, _) where status >= 500 || status == 408 || status == 429:
+            // The server can't take it just now: it waits, and goes out by itself a little later.
+            fail(.error, saving: op.title)
+        case APIError.server:
+            // The server won't take this change: let it go and show what it has.
+            finished(op)
+            onError?("Couldn’t save “\(op.title)”.", nil)
+            readAgain()
+        case is DecodingError:
+            // The server took it and answered in words this app can't read: what it has says the rest.
+            finished(op)
+            readAgain()
+        case _ where error.isCancellation:
+            tryAgainLater()
+        default:
+            fail(.offline)
+        }
+    }
+
+    /// A change leaves the queue.
+    private func finished(_ op: GoalOperation) {
+        outbox.removeAll { $0.id == op.id }
+        confirmed += 1
+        saveSoon()
+    }
+
+    /// The server no longer takes the token: the changes wait for the person to sign in again.
+    private func refused() {
+        paused = true
+        onUnauthorized?()
     }
 
     /// A request got through: the connection is there, and changes that waited for it go out now.
@@ -389,7 +495,6 @@ final class GoalStore {
     /// Saving stops and is tried again by itself, a little later each time (at most every 30 s), at once when the
     /// connection comes back; one message per stretch of trouble (the web's `fail`).
     private func fail(_ kind: SyncTrouble, saving title: String = "") {
-        paused = true
         if trouble != kind {
             trouble = kind
             switch kind {
@@ -397,6 +502,11 @@ final class GoalStore {
             case .error: onError?("Couldn’t save “\(title)”.") { [weak self] in self?.resume() }
             }
         }
+        tryAgainLater()
+    }
+
+    private func tryAgainLater() {
+        paused = true
         guard retryTask == nil else { return }
         let delay = retryDelay
         retryDelay = min(retryDelay * 2, .seconds(30))
@@ -408,8 +518,19 @@ final class GoalStore {
         }
     }
 
-    /// Tries the waiting changes again now.
+    /// Tries the waiting changes again now; back online (or when the goals couldn't be read at first), reads them again.
     func resume() {
+        retryTask?.cancel()
+        retryTask = nil
+        let missed = trouble == .offline || loadError != nil
+        paused = false
+        sync()
+        if missed, !held { readAgain() }
+    }
+
+    /// Sends everything that is waiting now, whatever pause it was in (signing out, leaving the app).
+    func sendNow() {
+        guard !outbox.isEmpty else { return }
         retryTask?.cancel()
         retryTask = nil
         paused = false
@@ -442,47 +563,26 @@ final class GoalStore {
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
-    private func saveSoon() {
+    /// A change of the person's is written at once; what only came from the server, a moment later.
+    private func saveSoon(atOnce: Bool = false) {
+        guard atOnce || saveTask == nil else { return }
         saveTask?.cancel()
         saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled, let self else { return }
-            self.cache?.save(GoalCache.Snapshot(goals: self.goals, outbox: self.outbox))
-        }
-    }
-}
-
-/// The goals and their waiting changes on disk, one file per account.
-final class GoalCache: Sendable {
-    struct Snapshot: Codable, Sendable {
-        var version = 1
-        var goals: [Goal]
-        var outbox: [GoalOperation]
-    }
-
-    let url: URL
-    private let queue = DispatchQueue(label: "app.hyperanchor.goals-cache", qos: .utility)
-
-    init(directory: URL, account: String) {
-        let safe = account.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "default"
-        url = directory.appending(path: "goals-\(safe).json")
-    }
-
-    func load() -> Snapshot? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(Snapshot.self, from: data)
-    }
-
-    func save(_ snapshot: Snapshot) {
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
-        let url = url
-        queue.async {
-            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            if !atOnce { try? await Task.sleep(for: .milliseconds(400)) }
+            guard !Task.isCancelled else { return }
+            self?.saveNow()
         }
     }
 
-    func clear() {
-        let url = url
-        queue.async { try? FileManager.default.removeItem(at: url) }
+    private func saveNow() {
+        saveTask?.cancel()
+        saveTask = nil
+        cache?.save(KeptGoals(goals: goals, outbox: outbox, ready: ready))
+    }
+
+    /// Sees everything written to disk (the app is going to the background).
+    func saveAll() {
+        saveNow()
+        cache?.finish()
     }
 }

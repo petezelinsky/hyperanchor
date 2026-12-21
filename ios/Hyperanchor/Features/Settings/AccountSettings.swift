@@ -30,7 +30,7 @@ struct AccountSettings: View {
                     .accessibilityHidden(true)
                 Button {
                     router.showSettings = false
-                    model.signOut()
+                    model.askSignOut()
                 } label: {
                     SettingsGoRow(title: "Sign out", chevron: false)
                 }

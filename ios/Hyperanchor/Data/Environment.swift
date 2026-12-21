@@ -127,7 +127,10 @@ final class Preferences {
         }
     }
 
-    /// The focus timer's length in minutes (5…60, 25 by default), remembered once chosen.
+    /// The lengths the focus timer takes, in whole minutes (`FOCUS_MIN` and `FOCUS_MAX` on the web).
+    static let focusRange = 1...180
+
+    /// The focus timer's length in minutes (within `focusRange`, 25 by default), remembered once chosen.
     var focusMinutes: Int {
         didSet { defaults.set(focusMinutes, forKey: "focusMinutes") }
     }
@@ -198,7 +201,7 @@ final class Preferences {
         completedExpanded = defaults.object(forKey: "completedExpanded") as? Bool ?? true
         showBadge = defaults.bool(forKey: "showBadge")
         weekStart = defaults.object(forKey: "weekStart") as? Int == 0 ? 0 : 1
-        focusMinutes = min(60, max(5, defaults.object(forKey: "focusMinutes") as? Int ?? 25))
+        focusMinutes = (defaults.object(forKey: "focusMinutes") as? Int).flatMap { Self.focusRange.contains($0) ? $0 : nil } ?? 25
         sounds = defaults.object(forKey: "sounds") as? Bool ?? true
         sizeGuesses = defaults.object(forKey: "sizeGuesses") as? Bool ?? true
         obstacles = defaults.object(forKey: "obstacles") as? Bool ?? true

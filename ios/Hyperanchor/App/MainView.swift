@@ -208,7 +208,7 @@ private struct Upkeep: View {
         let hex = { (c: RGBA) in UInt32((c.red * 255).rounded()) << 16 | UInt32((c.green * 255).rounded()) << 8 | UInt32((c.blue * 255).rounded()) }
         return WidgetSnapshot(
             day: clock.today.description,
-            tasks: tasks.map { WidgetSnapshot.Item(title: $0.title, done: $0.done) },
+            tasks: TaskSorting.inOrder(tasks).map { WidgetSnapshot.Item(title: $0.title, done: $0.done) },
             signedIn: true,
             accent: [hex(palette.accent.light), hex(palette.accent.dark)],
             track: [hex(palette.accentTrack.light), hex(palette.accentTrack.dark)]

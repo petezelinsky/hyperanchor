@@ -176,20 +176,24 @@ final class AppModel {
             }
             goals.onUnauthorized = { [weak self] in self?.sessionEnded() }
             // The tasks tied to goals come along with the goals, and a deleted goal lets its tasks go.
-            goals.onLinked = { [weak self] tasks in self?.store?.absorb(tasks) }
+            goals.onLinked = { [weak self] tasks, from, mark in self?.store?.absorb(tasks, from: from, mark: mark) }
+            goals.tasksMark = { [weak self] in self?.store?.mark ?? 0 }
+            goals.stepsTaken = { [weak self] in self?.store?.stepsTaken ?? [] }
             goals.onGone = { [weak self] id in self?.store?.letGo(of: id) }
             // Nothing goes to the AI to plan before the person allows it: not even after a goal is saved.
             goals.mayPlan = { [weak self] in self?.plansSteps ?? false }
             return goals
         }
-        agent = session.accountID.map { id in
-            let agent = AgentModel(backend: session.backend, account: id, defaults: defaults, toaster: toaster) { [clock] in clock.today }
-            agent.onTask = { [weak self] task in self?.store?.absorb([task]) }
-            agent.onUnauthorized = { [weak self] in self?.sessionEnded() }
-            return agent
-        }
+        agent = session.accountID.map(makeAgent)
         obstacles = session.accountID.map { _ in ObstacleStore(backend: session.backend) }
         router.reset(today: clock.today)
+    }
+
+    private func makeAgent(_ account: String) -> AgentModel {
+        let agent = AgentModel(backend: session.backend, account: account, defaults: defaults, toaster: toaster) { [clock] in clock.today }
+        agent.onTask = { [weak self] task in self?.store?.absorb(task) }
+        agent.onUnauthorized = { [weak self] in self?.sessionEnded() }
+        return agent
     }
 
     /// Claude's size guesses may start (or start again): the setting was turned on, the server said it can, the person
@@ -203,18 +207,83 @@ final class AppModel {
         (AIOffer.shared.usage?.features?.goals ?? true) && AIConsent.shared.granted
     }
 
-    func signOut() {
-        store?.reset()
-        goals?.reset()
+    /// Signs out once every change is on the server, trying for about five seconds to send what still waits. False: some
+    /// couldn't be sent, and the person is still signed in (`signOutAnyway` then).
+    @discardableResult
+    func signOut() async -> Bool {
+        let account = session.accountID
+        guard await sendWaiting(for: .seconds(5)) else { return false }
+        // (The session may have ended meanwhile, or somebody else signed in.)
+        if session.accountID == account { signOutAnyway() }
+        return true
+    }
+
+    /// Signs out whatever still waits: those changes stay on this device and go out when the same account signs in here
+    /// again (as on the web). Nothing else of the account stays.
+    func signOutAnyway() {
+        store?.reset(keepingUnsent: true)
+        goals?.reset(keepingUnsent: true)
         SummaryBook.shared.reset()
         session.signOut()
         accountChanged()
+    }
+
+    /// Signs out, or says that some changes couldn't be sent and lets the person decide.
+    func askSignOut() {
+        Task {
+            guard await !signOut() else { return }
+            toaster.show("Some changes haven’t been saved yet.", action: "Sign out anyway") { self.signOutAnyway() }
+        }
+    }
+
+    /// Settings → Erase all data: every task, goal and summary, on the server first and then here, while the person stays
+    /// signed in and this device's settings stay. It throws when the server couldn't be told, with nothing changed. Changes
+    /// on their way are let finish before, so none of them brings a task back after.
+    func eraseData() async throws {
+        guard let account = session.accountID, let store, let goals else { return }
+        async let tasksHeld: Void = store.hold()
+        await goals.hold()
+        await tasksHeld
+        do {
+            guard session.accountID == account else { throw APIError.unauthorized }
+            try await session.backend.eraseData()
+        } catch {
+            // (Stores of an account that is no longer signed in stay still.)
+            if session.accountID == account {
+                if case APIError.unauthorized = error {
+                    sessionEnded()
+                } else {
+                    store.release()
+                    goals.release()
+                }
+            }
+            throw error
+        }
+        guard session.accountID == account else { return }
+        // A message's Undo mustn't bring back what is gone.
+        toaster.dismiss()
+        store.reset()
+        goals.reset()
+        obstacles?.reset()
+        SummaryBook.shared.reset()
+        forgetWhatWasErased(account)
+        emptyWidget()
+    }
+
+    /// What this device remembers, outside the stores, about tasks and goals that no longer exist. Whatever else comes to
+    /// be remembered about them is forgotten here.
+    private func forgetWhatWasErased(_ account: String) {
+        AgentModel.forget(account: account, defaults: defaults)
+        agent?.onTask = { _ in }
+        agent = makeAgent(account)
     }
 
     /// The server no longer takes the token (anywhere: the tasks, Usage, the export, deleting the account): back to the
     /// sign-in screen with a note. What's on the device stays, so unsent changes go out if the same account signs back in.
     func sessionEnded() {
         router.showSettings = false
+        store?.close()
+        goals?.close()
         session.expired()
         accountChanged()
     }
@@ -242,6 +311,16 @@ final class AppModel {
         AppBadge.set(0)
     }
 
+    /// Everything was erased: today has no tasks.
+    private func emptyWidget() {
+        if var snapshot = WidgetSnapshot.load() {
+            snapshot.tasks = []
+            snapshot.save()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        AppBadge.set(0)
+    }
+
     /// Back in the foreground: a new day may have started, and the server may have news.
     func becameActive() {
         clock.refresh()
@@ -257,6 +336,34 @@ final class AppModel {
 
     func movedToBackground() {
         store?.flushAll()
+        goals?.saveAll()
         sizing?.sleep()
+        // What was changed last still goes out in the seconds iOS leaves the app.
+        if waiting > 0 { Task { await sendWaiting(for: .seconds(20)) } }
+    }
+
+    /// Changes not yet on the server.
+    private var waiting: Int { (store?.pendingCount ?? 0) + (goals?.pendingCount ?? 0) }
+
+    /// Tries to send everything that waits, for at most `limit`, while iOS keeps the app awake; whether it all got through.
+    @discardableResult
+    private func sendWaiting(for limit: Duration) async -> Bool {
+        store?.sendNow()
+        goals?.sendNow()
+        guard waiting > 0 else { return true }
+        let app = UIApplication.shared
+        var awake = UIBackgroundTaskIdentifier.invalid
+        func rest() {
+            guard awake != .invalid else { return }
+            app.endBackgroundTask(awake)
+            awake = .invalid
+        }
+        awake = app.beginBackgroundTask { rest() }
+        defer { rest() }
+        let end = ContinuousClock.now + limit
+        while waiting > 0, store?.isSending == true || goals?.isSending == true, .now < end {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return waiting == 0
     }
 }
