@@ -1,74 +1,62 @@
-import type { Lang } from "./i18n";
-import type { AgentItem, AgentKind, AgentRun } from "./types";
-import { plain } from "./validate";
+import type { WeekStart } from "./dates";
+import type { Task } from "./types";
+import { isDate, isUuid, plain } from "./validate";
 
 /*
- * The agent (the Agent page): every morning it goes through the person's tasks for the day and starts the ones it can.
- * It drafts the letter, suggests parts for a big task, lists what to ask on a call; for a task that needs the web it
- * writes what to ask Claude, which has the web. When it knows too little it asks one question. It never sends, buys or
- * books anything. The rules both sides keep, shared by the server and the page.
+ * The agent (the Agent page): the person writes in their own words what they want planned ("Tasks for Friday, a light
+ * day"), and it writes the tasks, going by everything they have done here. The server reads the history and asks Claude
+ * (agentHistory.ts, agentPlan.ts); the page carries out what comes back the way it saves any other change, so Undo and
+ * working offline are the app's own. What both sides keep to is here.
  */
 
-export const AGENT_KINDS: readonly AgentKind[] = ["ask", "letter", "parts", "questions", "web", "none"];
-export const isAgentKind = (v: unknown): v is AgentKind => typeof v === "string" && (AGENT_KINDS as readonly string[]).includes(v);
-
-/** The kinds where the agent started the task: it made something the person can use. */
-export const started = (kind: AgentKind) => kind === "letter" || kind === "parts" || kind === "questions";
-
-/** What a few words of the person's can change: what the agent started, but not parts already taken (the task's own). */
-export const changeable = (kind: AgentKind, inParts: boolean) => started(kind) && !(kind === "parts" && inParts);
-
-/** What the person writes: what the agent should know, an answer to its question, the change they want. */
+/** The most a wish can say, and the most the agent is told to remember. */
+export const WISH_MAX = 2000;
 export const NOTES_MAX = 300;
-export const ANSWER_MAX = 500;
-export const WORDS_MAX = 300;
-/** A letter or a prompt for Claude, as the agent writes it or the person edits it. */
-export const TEXT_MAX = 4000;
-/** The agent's question, and the things to ask on a call (at most CALL_MAX, each a line). */
-export const QUESTION_MAX = 300;
-export const CALL_MAX = 8;
-export const CALL_LINE_MAX = 200;
+/** How many wishes before this one it is reminded of, for "lighter" or "not the gym" to make sense. */
+export const BEFORE_MAX = 3;
+/** The most tasks one answer writes or changes. */
+export const OPS_MAX = 80;
+/** Its sentence about the plan. */
+export const SAY_MAX = 300;
+
+/** A wish before this one, and what came of it: what the agent said, the tasks it added, and those it moved, with the day each came from. */
+export type Earlier = { words: string; said: string; added: string[]; moved: { id: string; from: string }[] };
+
+/** What the person asks for, on their own day and time (`time` is "HH:MM"; null when not known). */
+export type Wish = { words: string; today: string; time: string | null; weekStart: WeekStart; before: Earlier[] };
+
+/** The Agent page as it opens: whether this server can plan, what it goes by, and what is left of its tokens today. */
+export type AgentPage = {
+  ready: boolean;
+  /** How many tasks and open goals of the person's it reads. */
+  tasks: number;
+  goals: number;
+  /** What the person told it to remember. */
+  notes: string;
+  /** Its tokens left today, and the least a wish takes: with fewer there is no use in asking. */
+  left: number;
+  need: number;
+};
+
+/** A task as the agent writes it. */
+export type NewTask = Pick<Task, "title" | "description" | "date"> & { size: number | null; goalId: string | null };
 
 /**
- * What the agent typically takes, in tokens, for the words that say so (the Agent page, its settings, Usage): a morning
- * of some six tasks, and an answer, a change or a task given to it (a short letter). Before each request the most it can
- * take is set aside, and the page offers only what today's tokens cover (AgentDay's `need`).
+ * What a wish streams back, a line of JSON each: every day it plans, then each task as soon as it is decided (a new one,
+ * with the goal's step it takes, if any; one moved, changed or removed, as the task is right now), then its sentence and
+ * what it now remembers. `done` ends it, with the tokens left today; so does `error` (the words of the other AI requests:
+ * see claude.ts), and what came before it stands.
  */
-export const MORNING_ABOUT = 1100;
-export const REQUEST_ABOUT = 800;
-
-/** The most a link to Claude carries of what it asks, encoded: a longer address may be turned away on the way (414). */
-const LINK_ASK_MAX = 6000;
-
-/**
- * Claude on the web, asked `prompt`: it has the web, and with Hyperanchor connected it can tick the task off. A prompt
- * too long for an address is cut at a whole character (`cut`), and the page offers to copy all of it.
- */
-export function claudeLink(prompt: string): { href: string; cut: boolean } {
-  const whole = plain(prompt);
-  let ask = encodeURIComponent(whole);
-  const cut = ask.length > LINK_ASK_MAX;
-  if (cut) {
-    ask = "";
-    for (const ch of whole) {
-      const one = encodeURIComponent(ch);
-      if (ask.length + one.length > LINK_ASK_MAX) break;
-      ask += one;
-    }
-  }
-  return { href: `https://claude.ai/new?q=${ask}`, cut };
-}
-
-/**
- * What the morning's request streams back, a line of JSON each: the tasks it goes through (in order), what it made for
- * each as soon as it is written, and how it ended: done, with the morning and the tokens left today, or stopped half
- * way (`error`: what went wrong, as the other AI requests say it).
- */
-export type RunEvent =
-  | { type: "start"; tasks: string[] }
-  | { type: "item"; item: AgentItem }
-  | { type: "done"; run: AgentRun; left: number }
-  | { type: "error"; error: string };
+export type AgentEvent =
+  | { type: "day"; day: string }
+  | { type: "add"; task: NewTask; stepId?: string }
+  | { type: "move"; task: Task; date: string }
+  | { type: "change"; task: Task; title?: string; size?: number }
+  | { type: "remove"; task: Task }
+  | { type: "say"; text: string }
+  | { type: "notes"; notes: string }
+  | { type: "done"; left: number }
+  | { type: "error"; error: string; left?: number };
 
 /** A day the person may be on now: their own date is never more than a day from the server's (UTC). */
 export function nearToday(day: string, now = new Date()) {
@@ -76,72 +64,39 @@ export function nearToday(day: string, now = new Date()) {
   return Math.abs(Date.parse(`${day}T00:00:00Z`) - utc) <= 86_400_000;
 }
 
-/** The language the app is in: what the agent writes in when a task's own language is unclear. */
-export const langOf = (v: unknown): Lang => (v === "ru" || v === "pl" || v === "be" ? v : "en");
-
-/** One line of the person's words; "" when there are none, null when there are too many. */
-export function oneLine(v: unknown, max: number) {
-  if (typeof v !== "string") return null;
-  const s = plain(v).replace(/\s+/g, " ").trim();
-  return s.length > max ? null : s;
-}
-
-/** Words that keep their lines (a letter, a prompt, the notes); null when there are too many. */
-export function lines(v: unknown, max: number) {
+/** The person's words, with their lines; null when there are too many (or none were sent at all). */
+export function wordsOf(v: unknown, max: number) {
   if (typeof v !== "string") return null;
   const s = plain(v).replace(/\r\n?/g, "\n").trim();
   return s.length > max ? null : s;
 }
 
-/** The settings as sent: `{ auto?, notes? }`. Returns an error message or the change. */
-export function parseSettings(body: unknown): { change: { auto?: boolean; notes?: string } } | { error: string } {
-  if (!body || typeof body !== "object") return { error: "Invalid body" };
-  const { auto, notes } = body as Record<string, unknown>;
-  const change: { auto?: boolean; notes?: string } = {};
-  if (auto !== undefined) {
-    if (typeof auto !== "boolean") return { error: "Invalid auto" };
-    change.auto = auto;
+/** The wishes before this one, as sent; null when they aren't that. */
+function earlierOf(v: unknown): Earlier[] | null {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.length > BEFORE_MAX) return null;
+  const out: Earlier[] = [];
+  for (const item of v) {
+    const { words, said, added, moved } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    const asked = wordsOf(words, WISH_MAX);
+    const answered = wordsOf(said, SAY_MAX);
+    if (!asked || answered === null) return null;
+    if (!Array.isArray(added) || added.length > OPS_MAX || !added.every(isUuid)) return null;
+    if (!Array.isArray(moved) || moved.length > OPS_MAX || !moved.every((m) => isUuid(m?.id) && isDate(m?.from))) return null;
+    out.push({ words: asked, said: answered, added, moved: moved.map((m) => ({ id: m.id, from: m.from })) });
   }
-  if (notes !== undefined) {
-    const n = lines(notes, NOTES_MAX);
-    if (n === null) return { error: "Invalid notes" };
-    change.notes = n;
-  }
-  if (!Object.keys(change).length) return { error: "Nothing to update" };
-  return { change };
+  return out;
 }
 
-/** What the person did with a result. */
-export type ItemChange = { text?: string; ticks?: string[]; step?: "undo" | "redo"; opened?: true };
-
-/**
- * A change to what the agent made, as sent: `{ text }` (the letter or the prompt, edited), `{ ticks }` (the call's
- * questions ticked off, by their words), `{ step: "undo" | "redo" }`, `{ opened: true }` (the prompt went to Claude).
- */
-export function parseItemChange(body: unknown): { change: ItemChange } | { error: string } {
+/** A wish as sent: `{ words, today, time?, weekStart?, before? }`. Returns an error message or the wish. */
+export function parseWish(body: unknown, now = new Date()): { wish: Wish } | { error: string } {
   if (!body || typeof body !== "object") return { error: "Invalid body" };
-  const { text, ticks, step, opened } = body as Record<string, unknown>;
-  const change: ItemChange = {};
-  if (text !== undefined) {
-    const t = lines(text, TEXT_MAX);
-    if (!t) return { error: "Invalid text" };
-    change.text = t;
-  }
-  if (ticks !== undefined) {
-    // Words ticked in an earlier version stay, so Undo brings its ticks back: a few dozen at most.
-    if (!Array.isArray(ticks) || ticks.length > CALL_MAX * 5) return { error: "Invalid ticks" };
-    const words = ticks.map((x) => oneLine(x, CALL_LINE_MAX));
-    if (words.some((w) => !w)) return { error: "Invalid ticks" };
-    change.ticks = [...new Set(words as string[])];
-  }
-  if (step !== undefined) {
-    if (step !== "undo" && step !== "redo") return { error: "Invalid step" };
-    change.step = step;
-  }
-  if (opened !== undefined) {
-    if (opened !== true) return { error: "Invalid opened" };
-    change.opened = true;
-  }
-  if (!Object.keys(change).length) return { error: "Nothing to update" };
-  return { change };
+  const { words, today, time, weekStart, before } = body as Record<string, unknown>;
+  const asked = wordsOf(words, WISH_MAX);
+  if (!asked) return { error: "Invalid words" };
+  if (!isDate(today) || !nearToday(today, now)) return { error: "Invalid date" };
+  if (time !== undefined && !(typeof time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(time))) return { error: "Invalid time" };
+  const earlier = earlierOf(before);
+  if (!earlier) return { error: "Invalid before" };
+  return { wish: { words: asked, today, time: time ?? null, weekStart: weekStart === 0 ? 0 : 1, before: earlier } };
 }

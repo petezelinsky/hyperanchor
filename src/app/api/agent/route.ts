@@ -1,67 +1,127 @@
-import { NextResponse, type NextRequest } from "next/server";
-import { parseSettings } from "@/lib/agent";
-import { itemsOn, runOf, saveSettings, settingsOf, tasksOn, unseenTasks, waitingAnswers } from "@/lib/agentStore";
-import { agentConfigured, dayNeeds, withNeed } from "@/lib/agentWork";
-import { badRequest, currentUserId, isJson, notFound, unauthorized } from "@/lib/api";
-import { today } from "@/lib/budget";
-import type { AgentDay } from "@/lib/types";
-import { isDate } from "@/lib/validate";
+import { after, NextResponse, type NextRequest } from "next/server";
+import { NOTES_MAX, parseWish, wordsOf, type AgentEvent, type AgentPage } from "@/lib/agent";
+import { knownFor } from "@/lib/agentHistory";
+import { agentConfigured, plan, PLAN_LEAST, planEstimate, type Op } from "@/lib/agentPlan";
+import { aboutOf, historyOf, openTask, saveNotes } from "@/lib/agentStore";
+import { badRequest, currentUserId, errorCode, isJson, notFound, unauthorized } from "@/lib/api";
+import { agentToday, reserveAgent, settleAgent, type Spend } from "@/lib/budget";
+import { AiError, statusOf, type AiFailure } from "@/lib/claude";
 
-/** Answers waiting for tokens that come with the page: the oldest few (the page sends them one by one, as tokens allow). */
-const WAITING_MAX = 5;
+// A plan takes a few seconds; a month of one, half a minute.
+export const maxDuration = 60;
+/** The longest a plan is read: what came by then stands. */
+const PLAN_MS = 50_000;
 
 /**
- * The Agent page for a day (`?day=YYYY-MM-DD`, the person's own date): `{ ready, auto, notes, run, items, left, limit,
- * need, waiting }` (see AgentDay). `ready`: this server can reach Claude; `run`: the day's morning, or null; `items`:
- * what the agent made for the day's tasks, each with the tokens one more request about it needs; `left` and `limit`:
- * today's AI tokens; `need`: the tokens a morning and a task given to the agent need right now; `waiting`: the person's
- * answers kept for when there are tokens, on any day's task, each with what it needs.
+ * The Agent page as it opens: `{ ready, tasks, goals, notes, left, need }` (AgentPage). `ready`: this server can reach
+ * Claude; `tasks` and `goals`: how many of the person's it goes by; `notes`: what it was told to remember; `left`: its own
+ * tokens today, apart from the allowance; `need`: the least a wish takes.
  */
-export async function GET(req: NextRequest) {
+export async function GET() {
   const userId = await currentUserId();
   if (!userId) return unauthorized();
-  const day = req.nextUrl.searchParams.get("day");
-  if (!isDate(day)) return badRequest("Invalid date");
-  const settings = await settingsOf(userId);
-  const person = { today: day, name: settings.name, notes: settings.notes };
-  const run = await runOf(userId, day);
-  const tasks = new Map((await tasksOn(userId, day)).map((t) => [t.id, t]));
-  const items = (await itemsOn(userId, day)).flatMap((i) => {
-    const task = tasks.get(i.taskId);
-    return task ? [withNeed(i, task, person)] : [];
-  });
-  const [next] = await unseenTasks(userId, day, 1);
-  const waiting = (await waitingAnswers(userId, WAITING_MAX)).map(({ item, task }) => ({
-    taskId: item.taskId,
-    answer: item.answer ?? "",
-    need: withNeed(item, task, person).need,
-  }));
-  const { left, limit } = await today(userId);
-  const page: AgentDay = {
-    ready: agentConfigured(),
-    auto: settings.auto,
-    notes: settings.notes,
-    run,
-    items,
-    left,
-    limit,
-    need: dayNeeds(next ?? null, person),
-    waiting,
-  };
+  const [about, { left }] = await Promise.all([aboutOf(userId), agentToday(userId)]);
+  const page: AgentPage = { ready: agentConfigured(), ...about, left, need: PLAN_LEAST };
   return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
 }
 
+/** What the page is told of one thing decided: the task as it is this moment. Null when there is nothing to tell. */
+async function eventOf(userId: string, op: Op): Promise<AgentEvent | null> {
+  if (op.type === "notes") {
+    const notes = await saveNotes(userId, op.notes);
+    return notes === null ? null : { type: "notes", notes };
+  }
+  if (op.type !== "move" && op.type !== "change" && op.type !== "remove") return op;
+  // (done or deleted while the plan was being written: it is left as it is)
+  const task = await openTask(userId, op.id);
+  if (!task) return null;
+  if (op.type === "remove") return { type: "remove", task };
+  if (op.type === "move") return task.date === op.date ? null : { type: "move", task, date: op.date };
+  const { type, title, size } = op;
+  return { type, task, ...(title === undefined ? {} : { title }), ...(size === undefined ? {} : { size }) };
+}
+
 /**
- * The agent's settings: `{ auto?, notes? }` → `{ auto, notes }`. `auto`: it goes through the day every morning, when the
- * person first opens the app; `notes`: what it should know about them (up to 300 characters). 404 when the account is
- * gone (deleted meanwhile).
+ * A wish, in the person's own words, planned: `{ words, today, time?, weekStart?, before? }` (Wish: their own date and
+ * "HH:MM", and the last few wishes with what came of them, so that "lighter" makes sense). Everything they have done here
+ * is read, and Claude answers with a stream, a line of JSON each (AgentEvent): `day` for each day it plans, then `add`,
+ * `move`, `change` and `remove` as soon as each is decided, `say` with its one sentence, `notes` when it was told
+ * something to remember (that is kept here), and `done` with the tokens left today, or `error` (as below; what came
+ * before it stands). Nothing else is written here: the page adds and changes the tasks, as it does with any other. A page
+ * that goes away ends it.
+ *
+ * Errors before it starts: `not_configured` (503), `limit` (429, with `left`: too few of the agent's tokens left today);
+ * in the stream: `refused`, `busy`, `failed`.
  */
+export async function POST(req: NextRequest) {
+  const userId = await currentUserId();
+  if (!userId) return unauthorized();
+  if (!isJson(req)) return badRequest("JSON only");
+  const parsed = parseWish(await req.json().catch(() => null));
+  if ("error" in parsed) return badRequest(parsed.error);
+  if (!agentConfigured()) return NextResponse.json({ error: "not_configured" }, { status: statusOf("not_configured") });
+
+  const history = await historyOf(userId, parsed.wish);
+  const known = knownFor(parsed.wish, history);
+  // Set aside before the call, so the day's tokens hold even when wishes arrive side by side.
+  const hold = await reserveAgent(userId, planEstimate(known));
+  if (!hold) return NextResponse.json({ error: "limit", left: (await agentToday(userId)).left }, { status: statusOf("limit") });
+
+  const encoder = new TextEncoder();
+  const stop = new AbortController();
+  let out: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const send = (event: AgentEvent) => {
+    if (stop.signal.aborted) return;
+    try {
+      out?.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+    } catch {
+      stop.abort();
+    }
+  };
+  const stream = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      out = controller;
+    },
+    // Stopped, or the page went away: nobody would write the rest down.
+    cancel: () => stop.abort(),
+  });
+
+  const work = async () => {
+    const cost: { spend: Spend | null } = { spend: null };
+    let error: AiFailure | null = null;
+    try {
+      for await (const op of plan(known, history.notes, Date.now() + PLAN_MS, stop.signal, (spend) => (cost.spend = spend))) {
+        const event = await eventOf(userId, op);
+        if (event) send(event);
+      }
+    } catch (e) {
+      if (!(e instanceof AiError)) console.error("The agent failed:", errorCode(e));
+      error = e instanceof AiError ? e.kind : "failed";
+    }
+    await settleAgent(hold, cost.spend);
+    const left = Math.max(0, hold.left - (cost.spend ? cost.spend.input + cost.spend.output : 0));
+    send(error ? { type: "error", error, left } : { type: "done", left });
+    try {
+      if (!stop.signal.aborted) out?.close();
+    } catch {
+      // Already closed: the page went away.
+    }
+  };
+  // (counted to the end, even when the page has gone)
+  after(work());
+
+  return new Response(stream, {
+    headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" },
+  });
+}
+
+/** What the agent remembers, as the person rewrote it: `{ notes }` → `{ notes }`. 404 when the account is gone (deleted meanwhile). */
 export async function PATCH(req: NextRequest) {
   const userId = await currentUserId();
   if (!userId) return unauthorized();
   if (!isJson(req)) return badRequest("JSON only");
-  const parsed = parseSettings(await req.json().catch(() => null));
-  if ("error" in parsed) return badRequest(parsed.error);
-  const saved = await saveSettings(userId, parsed.change);
-  return saved ? NextResponse.json(saved) : notFound();
+  const notes = wordsOf((await req.json().catch(() => null))?.notes, NOTES_MAX);
+  if (notes === null) return badRequest("Invalid notes");
+  const saved = await saveNotes(userId, notes);
+  return saved === null ? notFound() : NextResponse.json({ notes: saved });
 }

@@ -74,11 +74,13 @@ export default function PrivacyPage() {
             until you take one off your Roadmap or delete the goal.
           </li>
           <li>
-            <Strong>The Agent.</Strong> Once you allow the AI features, when the Agent goes through your day (once you start it, each
-            morning), the titles and notes of that day’s open tasks are sent to our AI provider, with your name, what you
-            told the Agent about yourself and your answers to its questions; it drafts what it can for each task and asks when it needs
-            to know more. We keep what it made and its questions with the day, until you delete the task or your account. It never sends,
-            buys or books anything.
+            <Strong>The Agent.</Strong> Once you allow the AI features, when you ask the Agent to plan, your request is sent to our AI
+            provider with what it needs to plan the way you do: the titles, dates and sizes of your tasks (those of your last days, the
+            open and planned ones, what you do again and again, and older ones about the same things), your open goals with their notes
+            and deadlines, and what you told the Agent to remember. The tasks it writes are kept like any other task of yours. We keep
+            what it remembers with your account, until you change it or delete your account. Your requests are not kept on our servers;
+            the day’s plans are kept in your browser, so that you can undo them. What an earlier version of the Agent made for your tasks
+            stays with them until you delete the task or your account.
           </li>
           <li>
             <Strong>AI usage.</Strong> We keep a count of how often you use the AI features each day and of what they cost (in tokens), to
@@ -102,8 +104,8 @@ export default function PrivacyPage() {
           <li>
             Once you allow the AI features: to turn what you say or type on the Speak screen into tasks, to guess how big your tasks are
             (unless you turn that off), to suggest steps for the goals you asked the AI to plan, to write the summary in Analytics when you
-            ask for it, to mark where your goals may get hard on the Roadmap (unless you turn that off), and to let the Agent start
-            the tasks of your day.
+            ask for it, to mark where your goals may get hard on the Roadmap (unless you turn that off), and to let the Agent write
+            your tasks for the days you ask it to plan.
           </li>
           <li>To fix problems and keep the service running.</li>
           <li>To tell you about important changes to Hyperanchor or this policy.</li>

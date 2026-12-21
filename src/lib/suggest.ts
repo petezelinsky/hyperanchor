@@ -17,7 +17,8 @@ export const HABIT_MOST = 6;
 /** How far ahead of today a day can be asked about (days). */
 export const HABIT_REACH = 31;
 
-const dayNumber = (key: string) => Math.round(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10))) / 86_400_000);
+/** A day as a number, one more for each day after it (calendar arithmetic only, so no time zone can shift it). */
+export const dayNumber = (key: string) => Math.round(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10))) / 86_400_000);
 
 /**
  * A title as it is compared: its letters, in lower case. Numbers are left out, since they change from one time to the
@@ -25,7 +26,8 @@ const dayNumber = (key: string) => Math.round(Date.UTC(Number(key.slice(0, 4)), 
  */
 export const habitKey = (title: string) => title.toLowerCase().replace(/[^\p{L}]+/gu, " ").trim();
 
-const median = (list: number[]) => {
+/** The middle one of some numbers. */
+export const median = (list: number[]) => {
   const s = [...list].sort((a, b) => a - b);
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;

@@ -4,6 +4,8 @@
  * database) so the page can show it too.
  */
 export const DAILY_TOKENS = 15_000;
+/** The agent's own, apart from it: every wish reads the person's whole history, so about ten wishes a day. */
+export const AGENT_TOKENS = 60_000;
 
 /** When the day's allowance starts over: the next midnight, UTC. */
 export function allowanceResets(now = new Date()) {

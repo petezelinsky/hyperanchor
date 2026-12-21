@@ -159,7 +159,7 @@ export function PartsList({
   );
 }
 
-/** A box drawn dashed: a part that isn't one yet (Claude's offer, the agent's, or the line a new one is written on). */
+/** A box drawn dashed: a part that isn't one yet (Claude's offer, or the line a new one is written on). */
 export function DashedBox({ size, fill, className = "" }: { size: number; fill?: boolean; className?: string }) {
   const s = size - 1.5;
   return (

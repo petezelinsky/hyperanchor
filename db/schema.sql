@@ -74,6 +74,10 @@ alter table ai_usage add column if not exists sized_tokens bigint not null defau
 alter table ai_usage add column if not exists looked integer not null default 0;
 alter table ai_usage add column if not exists looked_tokens bigint not null default 0;
 
+-- And the agent (the Agent page), which reads the person's whole history for each wish: how many wishes, and the tokens.
+alter table ai_usage add column if not exists planned integer not null default 0;
+alter table ai_usage add column if not exists planned_tokens bigint not null default 0;
+
 -- AI summaries (Analytics): what was written about a period, so it can be read again on any device and kept as history,
 -- and how many of the period's tasks were done when it was written: the next one for the same period waits until that
 -- many more are done. Deleting one empties it (summary null) but keeps that count, so deleting never gets round the wait.
@@ -179,59 +183,11 @@ alter table goal_obstacles enable row level security;
 alter table goals add column if not exists looked_for text;
 alter table goals add column if not exists looked_at timestamptz;
 
--- The agent (the Agent page): whether it goes through the day every morning, on from the first time the person asks it
--- to, and what it should know about them (up to 300 characters, read with every task).
-alter table users add column if not exists agent_auto boolean not null default false;
+-- The agent (the Agent page): what the person told it to remember, read with every wish (up to 300 characters). What it
+-- plans are the person's own tasks like any other. (A database from before December 21, 2026 also holds what the first
+-- agent made: users.agent_auto, agent_runs and agent_items. Nothing reads them any more; they go with the tasks and the
+-- account.)
 alter table users add column if not exists agent_notes text not null default '' check (char_length(agent_notes) <= 300);
-
--- The agent's mornings, one a day per person: when it began and finished (`ended_at` is null until then), how many of
--- the day's tasks it went through and started, and what that cost in tokens. `working_at` is set while a request is
--- going through the tasks (`claim` says which one), and again with each task it keeps; a morning that stopped half way
--- (no `ended_at`, nobody working) can be run again, and goes on with the tasks still left.
-create table if not exists agent_runs (
-  user_id    text not null,
-  day        date not null,
-  started_at timestamptz not null default now(),
-  working_at timestamptz,
-  ended_at   timestamptz,
-  seen       integer not null default 0,
-  started    integer not null default 0,
-  tokens     integer not null default 0,
-  primary key (user_id, day)
-);
-
-alter table agent_runs enable row level security;
-
-alter table agent_runs add column if not exists claim uuid;
-
--- What the agent made for a task, one per task, gone with the task: a question for the person ('ask', with their answer
--- once they give it), a letter, parts, things to ask on a call, a prompt for Claude when the task needs the web, or
--- nothing it can do ('none'). The result itself is JSON (`body`): { text } for a letter or the web, { parts: [{ title,
--- size }] } for parts, { items } for a call. `versions` and `redo` keep earlier results for Undo and Redo after a change;
--- `ticks` are the call's questions already asked (by their words); `opened_at` when the web prompt went to Claude.
-create table if not exists agent_items (
-  task_id    uuid primary key references tasks (id) on delete cascade,
-  user_id    text not null,
-  kind       text not null check (kind in ('ask', 'letter', 'parts', 'questions', 'web', 'none')),
-  question   text check (char_length(question) <= 300),
-  body       jsonb not null default '{}',
-  versions   jsonb not null default '[]',
-  redo       jsonb not null default '[]',
-  answer     text check (char_length(answer) <= 500),
-  ticks      jsonb not null default '[]',
-  opened_at  timestamptz,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create index if not exists agent_items_user_idx on agent_items (user_id);
-
-alter table agent_items enable row level security;
-
--- One request about an item at a time (an answer, a change, a task given to the agent): `working_at` is set while one
--- calls Claude for it, and `claim` says which; what it made is kept only while the item is still its own.
-alter table agent_items add column if not exists working_at timestamptz;
-alter table agent_items add column if not exists claim uuid;
 
 -- Apps a person connects to Hyperanchor through the connector (/mcp), such as Claude. OAuth 2.1: an app registers
 -- itself (dynamic client registration) with a name and the addresses it may send the person back to; the person signs

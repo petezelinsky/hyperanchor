@@ -9,9 +9,8 @@ import { offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/pa
 import { minutesToSize } from "@/lib/sizes";
 import { HABIT_REACH, type Dealt, type Habit } from "@/lib/suggest";
 import { initLang, m, num, tr, trn } from "@/lib/i18n";
-import { AgentSheet } from "./agent/AgentSheet";
-import { AgentBarActions, AgentView } from "./agent/AgentView";
-import { asksYou, useAgent } from "./agent/useAgent";
+import { AgentView } from "./agent/AgentView";
+import { useAgent } from "./agent/useAgent";
 import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
 import { AiConsentProvider, useAiGate } from "./AiConsent";
 import { AnalyticsView } from "./analytics/AnalyticsView";
@@ -366,17 +365,6 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   });
   // A goal asked for by name (on a task): the Goals page brings its card to the front.
   const [goalFocus, setGoalFocus] = useState<string | null>(null);
-  // The agent (where the server has the AI): it lives with the app, so the first open of the day can start the morning
-  // from any page, and the sidebar shows it at work. Its settings open from its page's bar.
-  const agent = useAgent({ on: voice, account, todayKey, notify, onTask: (t) => merge([t]), onSpent: askUsage, gate: aiGate });
-  const [agentSheet, setAgentSheet] = useState<HTMLElement | null>(null);
-  // Its questions still waiting for the person, as their rows say (a task done or moved to another day since no longer
-  // asks; an answer kept for later waits for tokens, not for the person, until they start over).
-  const asks = (agent.page?.items ?? []).filter((i) => {
-    const t = tasks[i.taskId];
-    return asksYou(i, agent.page?.left ?? 0) && !agent.busy[i.taskId] && (!t || (!t.done && t.date === todayKey));
-  }).length;
-  const agentMark = voice ? { asks, working: agent.working } : undefined;
 
   // ── Undo ────────────────────────────────────────────────────────────────────
   // The last 20 actions can be taken back: ⌘Z / Ctrl Z takes back the latest, a toast's Undo its own.
@@ -395,14 +383,39 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     for (let u = undos.current.pop(); u; u = undos.current.pop()) if (u.run()) return notify(u.done);
   }, [notify]);
 
+  // The agent (where the server has the AI): it lives with the app, so a plan goes on whatever page is on screen, and the
+  // sidebar shows it at work. It adds and changes tasks as everything else here does.
+  const agent = useAgent({
+    open: voice && view === "agent",
+    account,
+    todayKey,
+    weekStart,
+    gate: aiGate,
+    notify,
+    tasks,
+    store: { create, edit, remove, takeBack, restore, merge },
+    sizes: guessesOn,
+    waiting,
+    trouble,
+    goals: goalStore,
+    rest: (goalId, on) => rest(goalId, on),
+    remember,
+    undoThis,
+    onShow: () => showView("agent"),
+  });
+  const agentMark = voice ? { working: !!agent.doing } : undefined;
+  const planDays = agent.days;
+  // Its page reads from today on: two weeks, and two more at a time for as far ahead as the plan goes.
+  const planAhead = dayDiff(parseYmd(planDays.at(-1) ?? todayKey), parseYmd(todayKey));
+  const planEnd = ymd(addDays(parseYmd(todayKey), (Math.floor(Math.max(0, planAhead) / 14) + 1) * 14 - 1));
+
   // ── Data ────────────────────────────────────────────────────────────────────
   const mainRange = useMemo((): [string, string] => {
     // Analytics: the period, the one before it (to compare) and the sixteen weeks of its rhythm.
     if (view === "analytics") return analyticsRange(stats.period, stats.offset, todayKey);
     // The Roadmap: the way behind (a year of done work) and the way ahead (a year of what's planned).
     if (view === "roadmap") return roadmapRange(todayKey);
-    // The agent works on today.
-    if (view === "agent") return [todayKey, todayKey];
+    if (view === "agent") return [todayKey, planEnd];
     // Goals count by this week's steps, whichever day was last looked at.
     if (view === "goals") {
       const ws = startOfWeek(parseYmd(todayKey));
@@ -414,7 +427,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     }
     const ws = startOfWeek(parseYmd(selected));
     return [ymd(ws), ymd(addDays(ws, 6))];
-  }, [view, stats, cal, selected, todayKey, weekStart]); // weekStart: the date helpers read it
+  }, [view, stats, cal, selected, todayKey, planEnd, weekStart]); // weekStart: the date helpers read it
   const miniRange = useMemo((): [string, string] => {
     const g = monthGrid(mini.y, mini.m);
     return [ymd(g.start), ymd(g.end)];
@@ -461,19 +474,18 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       const completed = tasks.filter((t) => t.done && !settling.includes(t.id));
       return [{ date, tasks: tasks.filter((t) => !completed.includes(t)), completed }];
     }
-    if (view !== "week") return [];
-    // Each day lists what's left first; finished tasks sink below it (after the tick plays).
-    const ws = startOfWeek(parseYmd(selected));
-    const all = Array.from({ length: 7 }, (_, i) => {
-      const { date, tasks } = make(ymd(addDays(ws, i)));
+    // The days of the week, or those the agent planned. Each lists what's left first; finished tasks sink below it (after
+    // the tick plays).
+    const days = view === "week" ? Array.from({ length: 7 }, (_, i) => ymd(addDays(startOfWeek(parseYmd(selected)), i))) : view === "agent" ? planDays : [];
+    return days.map((day) => {
+      const { date, tasks } = make(day);
       const completed = tasks.filter((t) => t.done && !settling.includes(t.id));
       return { date, tasks: tasks.filter((t) => !completed.includes(t)), completed };
     });
-    return all;
-  }, [view, selected, byDate, sort, settling, weekStart]);
-  // In screen order. Week view always shows finished tasks; Day view folds them into a collapsible group.
+  }, [view, selected, planDays, byDate, sort, settling, weekStart]);
+  // In screen order. A list of days always shows finished tasks; Day view folds them into a collapsible group.
   const visibleIds = useMemo(
-    () => sections.flatMap((s) => [...s.tasks, ...(view === "week" || completedOpen ? (s.completed ?? []) : [])].map((t) => t.id)),
+    () => sections.flatMap((s) => [...s.tasks, ...(view !== "day" || completedOpen ? (s.completed ?? []) : [])].map((t) => t.id)),
     [sections, completedOpen, view],
   );
 
@@ -1333,7 +1345,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       const views: Record<string, View> = { d: "day", w: "week", m: "month", g: "goals", r: "roadmap", a: "analytics" };
       // Goals has keys of its own (the arrows go through the cards, Enter opens one): only the app-wide ones act there.
       if (l.view === "goals" && !views[k] && k !== "/" && k !== "[" && k !== "?" && k !== ",") return;
-      const table = l.view === "day" || l.view === "week";
+      const planner = l.view === "day" || l.view === "week";
+      const table = planner || l.view === "agent";
       const i = l.selectedId ? l.visibleIds.indexOf(l.selectedId) : -1;
       const sel = l.selectedId ? l.tasks[l.selectedId] : undefined;
       if (e.altKey) {
@@ -1370,7 +1383,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
         setStats((s) => ({ ...s, offset: 0 }));
         if (l.view === "roadmap") roadmapRef.current?.today();
       } else if (k === "n") {
-        if (!table) setView("day");
+        if (!planner) setView("day");
         actions.openComposer(l.selected);
       } else if (k === "v" && speak) speak();
       else if (k === "ArrowLeft" || k === "ArrowRight") step(k === "ArrowLeft" ? -1 : 1);
@@ -1516,8 +1529,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     const open = goalStore.goals.filter((g) => !g.reachedAt).length;
     head = { title: tr("Goals"), soft: open ? trn(open, "{n} active", "{n} active") : undefined };
   } else if (view === "agent") {
-    // The agent's page is today's.
-    head = { title: tr("Agent"), soft: formatLong(now), softShort: formatMedium(now) };
+    head = { title: tr("Agent") };
   } else if (view === "roadmap") {
     head = { title: tr("Roadmap"), soft: roadmap.span?.label };
     nav = {
@@ -1622,8 +1634,6 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   ) : view === "analytics" && voice && (!summaryOpen || onPhone) ? (
     // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
     <SummaryToggle open={summaryOpen} mark={summaryMark} onOpen={() => toggleSummary(true)} />
-  ) : view === "agent" && voice ? (
-    <AgentBarActions agent={agent} onSettings={setAgentSheet} />
   ) : undefined;
   const phone = typeof window !== "undefined" && !window.matchMedia("(min-width: 768px)").matches;
   const monthPicker = (large: boolean) => (
@@ -1676,7 +1686,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
               accountOpen={!!accountMenu}
             />
             {/* Computers: the work area scrolls inside. Phones: the page scrolls. */}
-            <main ref={scroller} className="min-h-0 flex-1 overflow-x-clip pb-[calc(env(safe-area-inset-bottom)+24px)] md:scroll-pt-4 md:overflow-y-auto md:pb-0">
+            {/* (a row brought into view stops under the agent's field, which stays at the top) */}
+            <main ref={scroller} className={`min-h-0 flex-1 overflow-x-clip pb-[calc(env(safe-area-inset-bottom)+24px)] md:overflow-y-auto md:pb-0 ${view === "agent" ? "md:scroll-pt-24" : "md:scroll-pt-4"}`}>
               {view === "day" && (
                 <DayView
                   selected={selected}
@@ -1774,7 +1785,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
                 />
               )}
               {view === "agent" && voice && (
-                <AgentView agent={agent} tasks={byDate(todayKey)} ready={covers(todayKey, todayKey)} settling={settling} actions={actions} notify={notify} />
+                <AgentView agent={agent} sections={sections} state={tableState} actions={actions} ready={covers(...mainRange)} />
               )}
               {view === "analytics" && (
                 <AnalyticsView
@@ -1860,7 +1871,6 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
           onClose={() => setSheet(null)}
         />
       )}
-      {agentSheet && <AgentSheet agent={agent} opener={agentSheet} onClose={() => setAgentSheet(null)} />}
       {searching && <SearchPalette todayKey={todayKey} onOpen={openFound} onClose={() => setSearching(false)} />}
       {speaking && (
         <VoiceScreen

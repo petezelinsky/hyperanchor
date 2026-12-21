@@ -1,4 +1,4 @@
-import { DAILY_TOKENS } from "./allowance";
+import { AGENT_TOKENS, DAILY_TOKENS } from "./allowance";
 import { sql } from "./db";
 
 export { DAILY_TOKENS };
@@ -53,77 +53,79 @@ export async function settle(hold: Hold, spend: Spend | null) {
   }
 }
 
+/*
+ * Some of the AI doesn't draw on the allowance, so that it never uses up what the person keeps for speaking and summaries.
+ * Each has a budget of its own instead, counted on the same line of the day in two columns of its own: how many things
+ * it was for, and the tokens.
+ */
+type Apart = ["sized", "sized_tokens"] | ["looked", "looked_tokens"] | ["planned", "planned_tokens"];
+
+function apart(columns: Apart, limit: number) {
+  const [things, tokens] = columns.map((c) => sql.unsafe(c));
+  return {
+    /** Sets `estimate` tokens aside from today's before a call for `n` things; null when there aren't that many left. */
+    async reserve(userId: string, estimate: number, n = 1): Promise<Hold | null> {
+      const [row] = await sql<{ used: string; day: string }[]>`
+        insert into ai_usage (user_id, day, ${things}, ${tokens}) values (${userId}, current_date, ${n}, ${estimate})
+        on conflict (user_id, day) do update set
+          ${things} = ai_usage.${things} + excluded.${things},
+          ${tokens} = ai_usage.${tokens} + excluded.${tokens}
+        returning ${tokens}::text as used, day::text as day`;
+      const left = limit - (Number(row.used) - estimate);
+      if (left < estimate) {
+        await sql`
+          update ai_usage set ${things} = greatest(0, ${things} - ${n}), ${tokens} = greatest(0, ${tokens} - ${estimate})
+          where user_id = ${userId} and day = ${row.day}`;
+        return null;
+      }
+      return { userId, day: row.day, estimate, left };
+    },
+    /** Puts what the call really cost in place of what was set aside. */
+    async settle(hold: Hold, spend: Spend | null) {
+      try {
+        await sql`
+          update ai_usage set ${tokens} = greatest(0, ${tokens} - ${hold.estimate} + ${spend ? spend.input + spend.output : 0})
+          where user_id = ${hold.userId} and day = ${hold.day}`;
+      } catch (e) {
+        console.error("Couldn't record the usage", e);
+      }
+    },
+    /** What is left of today's (never below zero), and the whole of it. */
+    async today(userId: string) {
+      const [row] = await sql<{ used: string | null }[]>`
+        select (select ${tokens}::text from ai_usage where user_id = ${userId} and day = current_date) as used`;
+      return { left: Math.max(0, limit - Number(row?.used ?? 0)), limit };
+    },
+  };
+}
+
 /**
- * Size guesses (sizeGuess.ts) don't draw on the allowance: they come without being asked for, as tasks are written, and
- * should never use up what the person keeps for speaking and summaries. They have a small budget of their own instead,
- * this many tokens a day (about forty lists of titles, or a few hundred single titles), counted on the same line.
+ * Size guesses (sizeGuess.ts) come without being asked for, as tasks are written: this many tokens a day (about forty
+ * lists of titles, or a few hundred single titles).
  */
 export const SIZE_TOKENS = 40_000;
-
-/** Sets `estimate` tokens aside from today's size guesses before a call; null when there aren't that many left. */
-export async function reserveSizing(userId: string, estimate: number, titles: number): Promise<Hold | null> {
-  const [row] = await sql<{ used: string; day: string }[]>`
-    insert into ai_usage (user_id, day, sized, sized_tokens) values (${userId}, current_date, ${titles}, ${estimate})
-    on conflict (user_id, day) do update set
-      sized = ai_usage.sized + excluded.sized,
-      sized_tokens = ai_usage.sized_tokens + excluded.sized_tokens
-    returning sized_tokens::text as used, day::text as day`;
-  const left = SIZE_TOKENS - (Number(row.used) - estimate);
-  if (left < estimate) {
-    await sql`
-      update ai_usage set sized = greatest(0, sized - ${titles}), sized_tokens = greatest(0, sized_tokens - ${estimate})
-      where user_id = ${userId} and day = ${row.day}`;
-    return null;
-  }
-  return { userId, day: row.day, estimate, left };
-}
-
-/** Puts what the guesses really cost in place of what was set aside. */
-export async function settleSizing(hold: Hold, spend: Spend | null) {
-  try {
-    await sql`
-      update ai_usage set sized_tokens = greatest(0, sized_tokens - ${hold.estimate} + ${spend ? spend.input + spend.output : 0})
-      where user_id = ${hold.userId} and day = ${hold.day}`;
-  } catch (e) {
-    console.error("Couldn't record the usage", e);
-  }
-}
+const sizes = apart(["sized", "sized_tokens"], SIZE_TOKENS);
+export const reserveSizing = sizes.reserve;
+export const settleSizing = sizes.settle;
 
 /**
- * Claude's looks ahead at goals for obstacles (obstacles.ts) don't draw on the allowance either: they come on their own
- * when the Roadmap opens, about once a month a goal. Their own small budget, this many tokens a day (a look takes some
- * 2,500 with the thinking before it, so a first look at a dozen goals fits), counted on the same line.
+ * Claude's looks ahead at goals for obstacles (obstacles.ts) come on their own when the Roadmap opens, about once a month
+ * a goal: this many tokens a day (a look takes some 2,500 with the thinking before it, so a first look at a dozen goals
+ * fits).
  */
 export const LOOK_TOKENS = 30_000;
+const looks = apart(["looked", "looked_tokens"], LOOK_TOKENS);
+export const reserveLook = looks.reserve;
+export const settleLook = looks.settle;
 
-/** Sets `estimate` tokens aside from today's looks before a call; null when there aren't that many left. */
-export async function reserveLook(userId: string, estimate: number, goals: number): Promise<Hold | null> {
-  const [row] = await sql<{ used: string; day: string }[]>`
-    insert into ai_usage (user_id, day, looked, looked_tokens) values (${userId}, current_date, ${goals}, ${estimate})
-    on conflict (user_id, day) do update set
-      looked = ai_usage.looked + excluded.looked,
-      looked_tokens = ai_usage.looked_tokens + excluded.looked_tokens
-    returning looked_tokens::text as used, day::text as day`;
-  const left = LOOK_TOKENS - (Number(row.used) - estimate);
-  if (left < estimate) {
-    await sql`
-      update ai_usage set looked = greatest(0, looked - ${goals}), looked_tokens = greatest(0, looked_tokens - ${estimate})
-      where user_id = ${userId} and day = ${row.day}`;
-    return null;
-  }
-  return { userId, day: row.day, estimate, left };
-}
-
-/** Puts what a look really cost in place of what was set aside. */
-export async function settleLook(hold: Hold, spend: Spend | null) {
-  try {
-    await sql`
-      update ai_usage set looked_tokens = greatest(0, looked_tokens - ${hold.estimate} + ${spend ? spend.input + spend.output : 0})
-      where user_id = ${hold.userId} and day = ${hold.day}`;
-  } catch (e) {
-    console.error("Couldn't record the usage", e);
-  }
-}
+/**
+ * The agent (agentPlan.ts) reads a person's whole history for every wish, some 5,000 tokens with the plan it writes: on
+ * the common allowance two or three wishes would leave nothing for speaking. AGENT_TOKENS a day, about ten wishes.
+ */
+const plans = apart(["planned", "planned_tokens"], AGENT_TOKENS);
+export const reserveAgent = plans.reserve;
+export const settleAgent = plans.settle;
+export const agentToday = plans.today;
 
 /** Today's allowance: used, left (never below zero) and the whole of it. */
 export async function today(userId: string) {
