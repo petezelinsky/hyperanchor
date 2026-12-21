@@ -43,8 +43,13 @@ actor DemoBackend: Backend {
     nonisolated func setToken(_ token: String?) {}
 
     func roundTrip() async throws {
-        try? await Task.sleep(for: latency)
+        try await Task.sleep(for: latency)
         if offline { throw APIError.offline }
+    }
+
+    /// The same for the calls to the AI, which name their failures themselves.
+    private func aiTrip() async throws {
+        do { try await roundTrip() } catch APIError.offline { throw AIFailure.offline }
     }
 
     func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] {
@@ -89,10 +94,20 @@ actor DemoBackend: Backend {
     }
 
     func deleteAccount(appleAuthorizationCode: String?) async throws {
+        try await eraseData()
+    }
+
+    func eraseData() async throws {
         try await roundTrip()
         tasks.removeAll()
         goals.removeAll()
         steps.removeAll()
+        stepOfTask.removeAll()
+        obstacles.removeAll()
+        obstaclesOff.removeAll()
+        summaries.removeAll()
+        // The agent's settings stay, as on the server.
+        agentDesk = DemoAgentDesk(auto: agentDesk.auto, notes: agentDesk.notes)
     }
 
     /// Settings → Account → Name: the server keeps nothing else of it here.
@@ -164,14 +179,14 @@ actor DemoBackend: Backend {
     }
 
     func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         try? await Task.sleep(for: .milliseconds(700))
         let left = try spend(Int(seconds * 17) + 150)
         return ("Tomorrow call the dentist about the crown and buy oat milk. On Friday book the flights for March, window seat.", left)
     }
 
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         try? await Task.sleep(for: .milliseconds(900))
         let left = try spend(1900 + text.count / 2)
         // The demo has no model: what was said is split into sentences, with "tomorrow" and weekdays understood.
@@ -206,7 +221,7 @@ actor DemoBackend: Backend {
 
     /// As the server: a period's summary waits for its tasks done (counted here), and as many again after each one.
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         let done = tasks.values.count { $0.done && $0.date >= input.start && $0.date <= input.end }
         let since = summaries.last { $0.saved.period == input.period.rawValue && $0.saved.start == input.start }?.saved.done
         if input.period.toUnlock(done: done, since: since) > 0 {
@@ -274,7 +289,7 @@ actor DemoBackend: Backend {
     /// from that; otherwise the demo's own sense of size, likened to the latest task of that size sharing a word with it.
     /// Guesses have their own budget on the server, so the day's allowance isn't touched.
     func guessSize(title: String) async throws -> SizeGuess {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         try? await Task.sleep(for: .milliseconds(250))
         let key = Self.sameTitle(title)
         let same = tasks.values.filter { $0.size != nil && Self.sameTitle($0.title) == key }.sorted { $0.updatedAt > $1.updatedAt }
@@ -292,7 +307,7 @@ actor DemoBackend: Backend {
 
     /// Sizes the tasks that have none yet and keeps each as Claude's guess (a size the person picked is never touched).
     func guessSizes(ids: [String]) async throws -> SizeBatch {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         try? await Task.sleep(for: .milliseconds(300))
         var sizes: [String: TaskSize] = [:]
         var splits: [String: [SplitPart]] = [:]
@@ -351,7 +366,7 @@ actor DemoBackend: Backend {
     }
 
     func planSteps(today: DayKey, weekStart: Int) async throws -> StepPlan {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         let week = today.startOfWeek
         // Four at a time, the soonest first (`PLAN_BATCH` on the server); `more` asks for another call.
         let waiting = goals.values.filter { $0.ai && !$0.reached && GoalMath.needsPlan($0.plannedWeek, week: week) }
@@ -401,7 +416,7 @@ actor DemoBackend: Backend {
     }
 
     func lookForObstacles(today: DayKey) async throws -> (obstacles: [Obstacle], more: Bool) {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         // The demo's Claude has looked already: what it saw is what there is.
         return (openObstacles(), false)
     }
@@ -413,7 +428,7 @@ actor DemoBackend: Backend {
     }
 
     func planStretch(goalId: String, today: DayKey, from: DayKey, to: DayKey) async throws -> [PlanIdea] {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         guard let goal = goals[goalId], !goal.reached else { throw AIFailure.failed }
         try? await Task.sleep(for: .milliseconds(900))
         _ = try spend(320)

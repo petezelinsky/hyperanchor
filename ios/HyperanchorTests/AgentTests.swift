@@ -20,7 +20,7 @@ final class AgentTests: XCTestCase {
         let defaults = UserDefaults(suiteName: "agent-tests")!
         defaults.removePersistentDomain(forName: "agent-tests")
         let agent = AgentModel(backend: backend, account: "test", defaults: defaults, toaster: Toaster()) { [today] in today }
-        agent.onTask = { store.absorb([$0]) }
+        agent.onTask = { store.absorb($0) }
         return (agent, store)
     }
 

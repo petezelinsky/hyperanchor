@@ -470,7 +470,13 @@ final class AgentModel {
         var settings = Settings()
     }
 
-    private var outboxKey: String { "agentOutbox.\(account)" }
+    private static func outboxKey(_ account: String) -> String { "agentOutbox.\(account)" }
+    private var outboxKey: String { Self.outboxKey(account) }
+
+    /// The edits to results that still wait on this device go with the results (everything was erased).
+    static func forget(account: String, defaults: UserDefaults) {
+        defaults.removeObject(forKey: outboxKey(account))
+    }
 
     private var outbox: Outbox {
         get { defaults.data(forKey: outboxKey).flatMap { try? JSONDecoder().decode(Outbox.self, from: $0) } ?? Outbox() }

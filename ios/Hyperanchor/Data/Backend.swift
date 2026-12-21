@@ -45,6 +45,8 @@ protocol Backend: Sendable {
     func signIn(provider: SignInProvider, idToken: String, nonce: String?, name: String?) async throws -> (token: String, user: AppUser)
     /// `DELETE /api/account`
     func deleteAccount(appleAuthorizationCode: String?) async throws
+    /// `DELETE /api/account/data`: every task, goal and summary, for good; the account and the sign-in stay.
+    func eraseData() async throws
     /// `PATCH /api/account`: the name the person gives themselves, shown from now on instead of the one from Google or Apple.
     func rename(to name: String) async throws
     func setToken(_ token: String?)
@@ -145,9 +147,8 @@ final class HTTPBackend: Backend {
     let token = OSAllocatedUnfairLock<String?>(initialState: nil)
     let session: URLSession
 
-    init(baseURL: URL) {
+    init(baseURL: URL, configuration config: URLSessionConfiguration = .default) {
         self.baseURL = baseURL
-        let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 20
         config.waitsForConnectivity = false
         config.httpAdditionalHeaders = ["Accept": "application/json"]
@@ -216,6 +217,10 @@ final class HTTPBackend: Backend {
     func deleteAccount(appleAuthorizationCode: String?) async throws {
         struct Body: Encodable { let authorizationCode: String? }
         _ = try await send(request("api/account", method: "DELETE", body: Body(authorizationCode: appleAuthorizationCode)))
+    }
+
+    func eraseData() async throws {
+        _ = try await send(request("api/account/data", method: "DELETE"))
     }
 
     func rename(to name: String) async throws {
@@ -303,13 +308,12 @@ final class HTTPBackend: Backend {
         r.timeoutInterval = 60
         if let token = token.withLock({ $0 }) { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         let data: Data
-        let response: URLResponse
+        let status: Int
         do {
-            (data, response) = try await session.data(for: r)
-        } catch let e as URLError where e.isConnectivity {
+            (data, status) = try await exchange(r)
+        } catch APIError.offline {
             throw AIFailure.offline
         }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw APIError.unauthorized }
         if (200..<300).contains(status) { return try JSONDecoder().decode(SummaryAnswer.self, from: data) }
         // `locked` carries the server's own count of the period's done tasks, and what it takes.
@@ -468,14 +472,7 @@ final class HTTPBackend: Backend {
         if authorized, let token = token.withLock({ $0 }) {
             r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: r)
-        } catch let e as URLError where e.isConnectivity {
-            throw APIError.offline
-        }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let (data, status) = try await exchange(r)
         if status == 401, authorized { throw APIError.unauthorized }
         guard (200..<300).contains(status) else {
             let message = (try? JSONDecoder().decode(ErrorResponse.self, from: data))?.error ?? "Request failed (\(status))"
@@ -483,18 +480,22 @@ final class HTTPBackend: Backend {
         }
         return data
     }
-}
 
-extension URLError {
-    /// Failures that mean "try again when there's a connection", not "the request was wrong".
-    var isConnectivity: Bool {
-        switch code {
-        case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost, .cannotFindHost,
-             .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed, .callIsActive, .secureConnectionFailed:
-            true
-        default:
-            false
+    /// One request and the server's answer to it. Whatever else happens on the way is `offline`, to be tried again when
+    /// there's a connection: any failure of the network (a certificate that isn't the server's too), and a Wi-Fi's
+    /// sign-in page answering in the server's place (the API never answers with a web page).
+    private func exchange(_ request: URLRequest) async throws -> (data: Data, status: Int) {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let e where !e.isCancellation {
+            throw APIError.offline
         }
+        guard let status = (response as? HTTPURLResponse)?.statusCode, !(300..<400).contains(status), response.mimeType != "text/html" else {
+            throw APIError.offline
+        }
+        return (data, status)
     }
 }
 
@@ -532,6 +533,7 @@ extension Backend {
     func deleteSummary(id: String) async throws {}
     func connections() async throws -> [ConnectedApp] { [] }
     func disconnect(id: String) async throws {}
+    func eraseData() async throws {}
     func rename(to name: String) async throws {}
 }
 

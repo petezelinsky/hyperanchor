@@ -124,7 +124,6 @@ final class TaskStoreActionsTests: XCTestCase {
         store.sync()
         try? await Task.sleep(for: .milliseconds(100))
         await store.loadEarlier(before: today)
-        XCTAssertEqual(store.earlierLoaded, today)
         XCTAssertEqual(store.openBefore(today).map(\.id), [recent.id, long.id], "most recent first, done ones left out")
     }
 

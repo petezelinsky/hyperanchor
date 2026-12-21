@@ -164,7 +164,7 @@ struct AccountPanel: View {
             PanelRow(title: "Settings") { go { router.openSettings() } }
                 .accessibilityIdentifier("settings")
             rule
-            PanelRow(title: "Sign out") { go { model.signOut() } }
+            PanelRow(title: "Sign out") { go { model.askSignOut() } }
                 .accessibilityIdentifier("account.signOut")
         }
         .padding(6)
