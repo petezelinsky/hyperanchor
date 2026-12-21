@@ -6,13 +6,12 @@ import { m, num, tr, trn } from "@/lib/i18n";
 import { fmt1 } from "./format";
 import type { Page, Unit, View } from "./numbers";
 
-/** Nothing in the period yet: what to say, and the way to plan it (or back to now). */
+/** Nothing in the period yet: what to say (for one gone by, the way back to now). */
 const NONE_YET: Record<View, string> = {
   week: m("Nothing planned this week yet."),
   month: m("Nothing planned this month yet."),
   year: m("Nothing planned this year yet."),
 };
-const PLAN: Record<View, string> = { week: m("Plan your week"), month: m("Plan your month"), year: m("Plan your month") };
 const BACK: Record<View, string> = { week: m("Back to this week"), month: m("Back to this month"), year: m("Back to this year") };
 
 /** "avg 5.7", "avg 12". */
@@ -57,16 +56,13 @@ function words(u: Unit, view: View, todayKey: string) {
 /**
  * The period as bars: a bar a day (a month, for a year), done in ink, what was left open in gray, what is planned
  * paler; the average of the days gone by as a dashed line that says its number at its end; today named and bold.
- * Pointing at a bar (a tap, on a phone) says what it held; a click (a second tap) opens that day, or that month of the
- * year.
+ * Pointing at a bar, a tap on it or the keyboard's focus says what it held, and that is all a bar does.
  */
 export function DoneChart({
   page,
   todayKey,
   label,
   empty,
-  onOpen,
-  onPlan,
   onBack,
 }: {
   page: Page;
@@ -75,13 +71,10 @@ export function DoneChart({
   label: string;
   /** Nothing in the period, nor in the one before: a sentence over the empty chart. */
   empty: boolean;
-  onOpen: (u: Unit) => void;
-  onPlan: () => void;
   onBack: () => void;
 }) {
   const { view, units, scale, avg } = page;
   const [picked, setPicked] = useState<number | null>(null);
-  const pointer = useRef("mouse");
   const box = useRef<HTMLDivElement>(null);
   const pc = (v: number) => Math.round((v / scale.top) * 10000) / 100;
 
@@ -141,24 +134,18 @@ export function DoneChart({
               const top = t.planned ? "p" : t.open ? "o" : t.done ? "d" : "";
               const where = (k + 0.5) / units.length;
               return (
-                <button
+                <span
                   key={u.key}
-                  type="button"
+                  role="img"
+                  tabIndex={0}
                   className="an-slot"
                   data-now={u.now}
                   data-minor={view === "year" && u.start.getMonth() % 2 === 1 && !u.now}
                   data-picked={picked === k}
                   aria-label={`${w.name}: ${w.lines.join(", ")}`}
                   style={{ "--i": k } as React.CSSProperties}
-                  onPointerDown={(e) => {
-                    pointer.current = e.pointerType;
-                  }}
-                  onClick={(e) => {
-                    // A touch: the first tap shows what the bar holds, the second opens it.
-                    if (e.detail > 0 && pointer.current !== "mouse" && picked !== k) return setPicked(k);
-                    setPicked(null);
-                    onOpen(u);
-                  }}
+                  // (A mouse has only to point.)
+                  onPointerUp={(e) => e.pointerType !== "mouse" && setPicked((p) => (p === k ? null : k))}
                   onBlur={() => setPicked((p) => (p === k ? null : p))}
                 >
                   <span aria-hidden="true" className="an-stack">
@@ -182,7 +169,7 @@ export function DoneChart({
                       </>
                     )}
                   </span>
-                </button>
+                </span>
               );
             })}
           </div>
@@ -196,10 +183,16 @@ export function DoneChart({
           {empty && (
             <div className="an-none">
               <p>
-                {page.current ? tr(NONE_YET[view]) : tr("Nothing was planned in {period}.", { period: label })}{" "}
-                <button type="button" onClick={page.current ? onPlan : onBack}>
-                  {page.current ? tr(PLAN[view]) : tr(BACK[view])}
-                </button>
+                {page.current ? (
+                  tr(NONE_YET[view])
+                ) : (
+                  <>
+                    {tr("Nothing was planned in {period}.", { period: label })}{" "}
+                    <button type="button" onClick={onBack}>
+                      {tr(BACK[view])}
+                    </button>
+                  </>
+                )}
               </p>
             </div>
           )}

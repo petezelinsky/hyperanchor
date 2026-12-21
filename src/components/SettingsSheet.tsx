@@ -9,6 +9,7 @@ import { LANGS, num, setLang, tr } from "@/lib/i18n";
 import { NAME_MAX } from "@/lib/validate";
 import { Avatar } from "./Avatar";
 import { CheckIcon, ChevronUpDownIcon, DownloadIcon, OpenIcon } from "./icons";
+import { forgetAccount } from "./erase";
 import { useLang } from "./lang";
 import { applyTheme, readObstacles, readSizeGuesses, readSounds, readTheme, saveObstacles, saveSizeGuesses, saveSounds, type Theme } from "./prefs";
 import { Chevron, goRow, Group, Row, SEP, SheetHead } from "./sheet";
@@ -92,19 +93,22 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
 }
 
 /**
- * Settings: one quiet sheet of plain rows under small names, every change applied at once. General (appearance, the
+ * Settings: one quiet sheet of plain rows under small names, every change applied at once. First the account (one level
+ * down: the name, exporting the tasks, erasing them, deleting it) and signing out, then General (appearance, the
  * app's language and the one it listens in, the first day of the week, sounds), Claude (Hyperanchor in Claude, one level
  * down; the AI features, which ask first when turned on (AiConsent.tsx), then the size guesses, the obstacles on the
- * Roadmap and, where the browser can, the words shown while speaking) and the account, one level down too: the name, exporting the
- * tasks, signing out and, last, deleting it. The keyboard shortcuts open from the foot. One margin all round: the
+ * Roadmap and, where the browser can, the words shown while speaking). Privacy, Terms and Support come last, at the foot,
+ * beside the keyboard shortcuts. One margin all round: the
  * cross, the arrows and every control end on the line the text keeps to. Phones get the whole screen.
  */
 export function SettingsSheet({
   tab,
   user,
+  account,
   weekStart,
   onWeekStart,
   onRename,
+  onErase,
   voice,
   usage,
   ai,
@@ -117,10 +121,14 @@ export function SettingsSheet({
 }: {
   tab: SettingsTab;
   user: AppUser;
+  /** Whose data this browser keeps (changes waiting to be sent, what was waved away). */
+  account: string;
   weekStart: WeekStart;
   onWeekStart: (w: WeekStart) => void;
   /** The name the person gave themselves, shown everywhere at once (or the one before, if saving it failed). */
   onRename: (name: string) => void;
+  /** Erases every task, goal and summary; the app then starts afresh and this window goes with it. False: it didn't work. */
+  onErase: () => Promise<boolean>;
   /** Whether the AI is offered (the size guesses, the obstacles and the Speak shortcut are listed only then). */
   voice: boolean;
   /** What's left of today's AI tokens, on the Usage line (null while it loads). */
@@ -148,6 +156,7 @@ export function SettingsSheet({
   const lang = useLang();
   const [connections, setConnections] = useConnections();
   const ids = useId();
+  const [, startSignOut] = useTransition();
 
   // Each page opens at its top, with focus on Back; Back returns to where the first page was left, focus on the row
   // that opened the page.
@@ -187,7 +196,26 @@ export function SettingsSheet({
       >
         {page === "settings" ? (
           <>
-            <Group label={tr("General")} className="mt-1">
+            {/* Who is signed in, and the way out right under it. */}
+            <Group label={tr("Account")} hidden className="">
+              <Go to="account" onClick={() => go("account")} label={tr("{name}: account", { name: user.name })}>
+                <span className="my-1.5 flex-none">
+                  <Avatar name={user.name} image={user.image} size={44} />
+                </span>
+                <span className="-ml-0.5 min-w-0 flex-1">
+                  <span dir="auto" className="block truncate text-callout font-semibold text-ink">
+                    {user.name}
+                  </span>
+                  <span className="block truncate text-footnote text-ink-3">{user.email}</span>
+                </span>
+                <Chevron />
+              </Go>
+              <Go sep onClick={() => startSignOut(() => signOutAction())}>
+                <span className="min-w-0 flex-1 truncate text-body font-medium text-ink">{tr("Sign out")}</span>
+              </Go>
+            </Group>
+
+            <Group label={tr("General")}>
               <Row title={tr("Appearance")}>
                 <SegmentedControl
                   quiet
@@ -318,28 +346,13 @@ export function SettingsSheet({
                 </>
               )}
             </Group>
-
-            <Group label={tr("Account")}>
-              <Go to="account" onClick={() => go("account")} label={tr("{name}: account", { name: user.name })}>
-                <span className="-mr-1 flex-none">
-                  <Avatar name={user.name} image={user.image} size={28} />
-                </span>
-                {/* Phones: the email under the name; computers: at the end of the line. */}
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body font-medium text-ink">{user.name}</span>
-                  <span className="block truncate text-footnote text-ink-3 md:hidden">{user.email}</span>
-                </span>
-                <span className="hidden max-w-[55%] truncate text-body text-ink-3 md:block">{user.email}</span>
-                <Chevron />
-              </Go>
-            </Group>
           </>
         ) : page === "claude" ? (
           <ClaudePage connections={connections} onDisconnected={(id) => setConnections((l) => l?.filter((c) => c.id !== id) ?? null)} />
         ) : page === "usage" ? (
           <UsagePage />
         ) : page === "account" ? (
-          <AccountPage user={user} onRename={onRename} />
+          <AccountPage user={user} account={account} onRename={onRename} onErase={onErase} />
         ) : (
           <Shortcuts voice={voice} />
         )}
@@ -440,32 +453,72 @@ function Shortcuts({ voice }: { voice: boolean }) {
   );
 }
 
-/** The account, one level down: the name (yours to change), the email, the tasks as a file, signing out and, last, deleting it. */
-function AccountPage({ user, onRename }: { user: AppUser; onRename: (name: string) => void }) {
+/**
+ * The account, one level down: who you are at its head; then the name (yours to change), the tasks as a file and signing
+ * out; and, apart, what can't be undone: erasing everything and keeping the account, or deleting it with everything in it.
+ */
+function AccountPage({ user, account, onRename, onErase }: { user: AppUser; account: string; onRename: (name: string) => void; onErase: () => Promise<boolean> }) {
   const [, startSignOut] = useTransition();
+  // One question at a time: the row it was asked from makes room for it.
+  const [asking, setAsking] = useState<"erase" | "delete" | null>(null);
+
+  const deleteAccount = async () => {
+    const res = await fetch("/api/account", { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) return false;
+    // Nothing of the account stays in this browser either.
+    forgetAccount(account);
+    await signOutAction();
+    return true;
+  };
+
   return (
     <>
-      <Group label={tr("Profile")} className="mt-1">
+      <div className="flex flex-col items-center pt-1 pb-6 text-center">
+        <Avatar name={user.name} image={user.image} size={72} />
+        <div dir="auto" className="mt-3 max-w-full truncate font-display text-headline font-semibold text-ink">
+          {user.name}
+        </div>
+        <div className="mt-0.5 max-w-full truncate text-footnote text-ink-3">{user.email}</div>
+      </div>
+      <Group label={tr("Account")} hidden className="">
         <NameRow name={user.name} onRename={onRename} />
-        <Row title={tr("Email")} sep>
-          <span className="max-w-[65%] min-w-0 truncate text-body text-ink-3">{user.email}</span>
-        </Row>
-      </Group>
-      <Group label={tr("Your data")}>
         <ExportRow />
-      </Group>
-      <Group label={tr("Sign out or delete the account")} hidden>
-        <Go onClick={() => startSignOut(() => signOutAction())}>
+        <Go sep onClick={() => startSignOut(() => signOutAction())}>
           <span className="min-w-0 flex-1 truncate text-body font-medium text-ink">{tr("Sign out")}</span>
         </Go>
-        <DeleteAccount />
+      </Group>
+      <Group label={tr("Erase or delete")} hidden>
+        <Danger
+          row={tr("Erase all data…")}
+          title={tr("Erase all data?")}
+          text={tr("Every task, goal and summary is deleted for good. Your account stays, and you stay signed in.")}
+          confirm={tr("Erase everything")}
+          busy={tr("Erasing…")}
+          failed={tr("Couldn’t erase the data. Check the connection and try again.")}
+          asking={asking === "erase"}
+          onAsk={(on) => setAsking(on ? "erase" : null)}
+          run={onErase}
+        />
+        <Danger
+          row={tr("Delete account…")}
+          title={tr("Delete your account?")}
+          text={tr("Every task is erased right away, here and in the iPhone app, and you’re signed out. This can’t be undone, so export your tasks first if you might want them.")}
+          confirm={tr("Delete for good")}
+          busy={tr("Deleting…")}
+          failed={tr("Couldn’t delete your account. Check your connection and try again.")}
+          asking={asking === "delete"}
+          onAsk={(on) => setAsking(on ? "delete" : null)}
+          run={deleteAccount}
+          sep={asking !== "erase"}
+        />
+        <p className="mt-2 mb-3 text-footnote text-pretty text-ink-3">{tr("Erasing keeps your account. Deleting removes it with everything in it.")}</p>
       </Group>
     </>
   );
 }
 
 /**
- * The name shown in the app, yours to change: saved as you leave the field (or press Return), and as the window closes
+ * The name shown in the app, yours to change, written right at the end of its line: saved as you leave the field (or press Return), and as the window closes
  * if it's still in it. It shows everywhere at once; if the server can't keep it, the one before comes back and the
  * field says so. An empty field isn't a name: the name comes back.
  */
@@ -508,7 +561,7 @@ function NameRow({ name, onRename }: { name: string; onRename: (name: string) =>
   return (
     <>
       <div className="relative flex min-h-[52px] items-center gap-4 py-1.5 md:min-h-12">
-        <label htmlFor={id} className="min-w-0 flex-1 text-body font-medium text-ink">
+        <label htmlFor={id} className="flex-none text-body font-medium text-ink">
           {tr("Name")}
         </label>
         <input
@@ -523,7 +576,7 @@ function NameRow({ name, onRename }: { name: string; onRename: (name: string) =>
           onKeyDown={(e) => {
             if (e.key === "Enter") e.currentTarget.blur();
           }}
-          className="h-8 w-[240px] max-w-[65%] min-w-0 flex-none rounded-sm bg-surface-2 px-2.5 text-[16px] text-ink shadow-[inset_0_0_0_1px_var(--line-2)] outline-none transition-[box-shadow,background-color] duration-(--duration-fast) hover:shadow-[inset_0_0_0_1px_var(--ink-4)] focus:bg-elevated focus:shadow-[inset_0_0_0_1.5px_var(--ink)] md:text-body"
+          className="-mr-2.5 h-9 min-w-0 flex-1 text-ellipsis rounded-sm bg-transparent px-2.5 text-right text-[16px] text-ink-2 outline-none transition-[box-shadow,background-color,color] duration-(--duration-fast) hover:bg-surface-3 focus:bg-elevated focus:text-ink focus:shadow-[inset_0_0_0_1.5px_var(--ink)] md:h-8 md:text-body"
         />
       </div>
       {failed && (
@@ -542,6 +595,8 @@ function ExportRow() {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   async function download() {
+    if (state === "busy") return;
+    clearTimeout(timer.current);
     setState("busy");
     const res = await fetch("/api/export").catch(() => null);
     const file = res?.ok ? await res.blob().catch(() => null) : null;
@@ -559,23 +614,19 @@ function ExportRow() {
     timer.current = setTimeout(() => setState("idle"), 1800);
   }
 
+  const said = state === "busy" ? tr("Downloading…") : state === "done" ? tr("Downloaded") : "";
   return (
     <>
-      <Row title={tr("Export tasks")}>
-        <span aria-live="polite" className="flex-none">
-          {state === "done" ? (
-            <span className={`${buttonClass()} pointer-events-none`}>
-              <CheckIcon size={12} className="text-ink-2" />
-              {tr("Downloaded")}
-            </span>
-          ) : (
-            <Button onClick={download} disabled={state === "busy"}>
-              <DownloadIcon size={14} className="text-ink-2" />
-              {tr("Download CSV")}
-            </Button>
-          )}
+      <Go sep onClick={download}>
+        <span className="min-w-0 flex-1 truncate text-body font-medium text-ink">{tr("Export tasks")}</span>
+        <span className="flex flex-none items-center gap-2 text-body text-ink-3">
+          {said || "CSV"}
+          {state === "done" ? <CheckIcon size={12} className="mx-px" /> : <DownloadIcon size={14} />}
         </span>
-      </Row>
+      </Go>
+      <span aria-live="polite" className="sr-only">
+        {said}
+      </span>
       {state === "failed" && (
         <p role="alert" className="pb-2 text-footnote font-medium text-red-ink">
           {tr("The file didn’t download. Check your connection and try again.")}
@@ -585,11 +636,34 @@ function ExportRow() {
   );
 }
 
-/** Deleting the account takes a second, deliberate step; then everything goes and you're signed out. */
-function DeleteAccount() {
-  const [asking, setAsking] = useState(false);
+/** Something that can't be undone takes a second, deliberate step: the row turns into its question, which says it there if it fails. */
+function Danger({
+  row,
+  title,
+  text,
+  confirm,
+  busy: working,
+  failed: problem,
+  asking,
+  onAsk,
+  run,
+  sep = false,
+}: {
+  row: string;
+  title: string;
+  text: string;
+  /** The confirming button, and what it says while it works. */
+  confirm: string;
+  busy: string;
+  failed: string;
+  asking: boolean;
+  onAsk: (on: boolean) => void;
+  /** False: it didn't work. */
+  run: () => Promise<boolean>;
+  sep?: boolean;
+}) {
   const [failed, setFailed] = useState(false);
-  const [busy, startDelete] = useTransition();
+  const [busy, start] = useTransition();
   const ask = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const answered = useRef(false);
@@ -598,39 +672,32 @@ function DeleteAccount() {
   useEffect(() => {
     if (asking) cancel.current?.focus();
     else if (answered.current) ask.current?.focus();
+    answered.current = false;
   }, [asking]);
-
-  const erase = () =>
-    startDelete(async () => {
-      setFailed(false);
-      const res = await fetch("/api/account", { method: "DELETE" }).catch(() => null);
-      if (!res?.ok) return setFailed(true);
-      // Nothing of the account stays in this browser either: changes waiting to be sent (tasks, goals), and summaries
-      // kept here.
-      try {
-        const own = ["hyperanchor:outbox:", "hyperanchor:goals-outbox:", "hyperanchor:goals-plan:", "hyperanchor:summary:"];
-        for (const key of Object.keys(localStorage)) if (own.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
-      } catch {}
-      await signOutAction();
-    });
 
   if (!asking)
     return (
-      <button ref={ask} type="button" onClick={() => setAsking(true)} className={goRow(true)}>
-        <span className="min-w-0 flex-1 truncate text-body font-medium text-red-ink">{tr("Delete account…")}</span>
+      <button
+        ref={ask}
+        type="button"
+        onClick={() => {
+          setFailed(false);
+          onAsk(true);
+        }}
+        className={goRow(sep)}
+      >
+        <span className="min-w-0 flex-1 truncate text-body font-medium text-red-ink">{row}</span>
       </button>
     );
   return (
-    <div role="group" aria-labelledby={titleId} className="mt-2 mb-3 animate-[fade_var(--duration-fast)_var(--ease-out)_both] rounded-lg bg-red-soft p-4">
+    <div role="group" aria-labelledby={titleId} className="my-2 animate-[fade_var(--duration-fast)_var(--ease-out)_both] rounded-lg bg-red-soft p-4">
       <div id={titleId} className="text-body font-semibold text-red-ink">
-        {tr("Delete your account?")}
+        {title}
       </div>
-      <p className="mt-1 text-footnote text-pretty text-ink-2">
-        {tr("Every task is erased right away, here and in the iPhone app, and you’re signed out. This can’t be undone, so export your tasks first if you might want them.")}
-      </p>
+      <p className="mt-1 text-footnote text-pretty text-ink-2">{text}</p>
       {failed && (
         <p role="alert" className="mt-2 text-footnote font-medium text-red-ink">
-          {tr("Couldn’t delete your account. Check your connection and try again.")}
+          {problem}
         </p>
       )}
       <div className="mt-4 flex justify-end gap-2">
@@ -638,14 +705,23 @@ function DeleteAccount() {
           ref={cancel}
           onClick={() => {
             answered.current = true;
-            setAsking(false);
+            onAsk(false);
           }}
           disabled={busy}
         >
           {tr("Cancel")}
         </Button>
-        <Button variant="danger" onClick={erase} disabled={busy}>
-          {busy ? tr("Deleting…") : tr("Delete for good")}
+        <Button
+          variant="danger"
+          onClick={() =>
+            start(async () => {
+              setFailed(false);
+              if (!(await run())) setFailed(true);
+            })
+          }
+          disabled={busy}
+        >
+          {busy ? working : confirm}
         </Button>
       </div>
     </div>

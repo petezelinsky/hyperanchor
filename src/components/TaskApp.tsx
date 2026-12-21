@@ -12,12 +12,13 @@ import { initLang, m, num, tr, trn } from "@/lib/i18n";
 import { AgentSheet } from "./agent/AgentSheet";
 import { AgentBarActions, AgentView } from "./agent/AgentView";
 import { asksYou, useAgent } from "./agent/useAgent";
-import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
+import { forgetSummaries, SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
 import { AiConsentProvider, useAiGate } from "./AiConsent";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
 import { DayView, habitRow, type Focus, type Welcome } from "./DayView";
 import { DragProvider, type DropTarget } from "./drag";
+import { eraseData } from "./erase";
 import { FocusPanel } from "./FocusPanel";
 import { useLang } from "./lang";
 import { GoalsView, type GoalsHandle } from "./goals/GoalsView";
@@ -154,20 +155,66 @@ const PERIOD_WORDS = {
 // The language kept on this device, read before anything is drawn (the app is drawn in the browser only).
 initLang();
 
-/** The app, inside the person's consent to the AI (AiConsent.tsx): nothing goes to Claude or OpenAI until they allow it. */
-export function TaskApp(props: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
+type AppProps = { user: AppUser; account: string; voice: boolean; transcribe: boolean };
+
+/**
+ * The app, inside the person's consent to the AI (AiConsent.tsx): nothing goes to Claude or OpenAI until they allow it.
+ * Once all data is erased it starts afresh, here and in the other tabs: every page, list and Undo of what is gone goes at
+ * once, on the page the person was on.
+ */
+export function TaskApp({ user: signedIn, account, voice, transcribe }: AppProps) {
+  // Who is signed in; the name changes in Settings → Account.
+  const [user, setUser] = useState(signedIn);
+  const [start, setStart] = useState<{ n: number; said?: string }>({ n: 0 });
+  const tabs = useRef<BroadcastChannel>(undefined);
+  const startAfresh = useCallback((said?: string) => {
+    forgetSummaries();
+    setStart(({ n }) => ({ n: n + 1, said }));
+  }, []);
+  useEffect(() => {
+    const channel = new BroadcastChannel(`hyperanchor:erased:${account}`);
+    channel.onmessage = () => startAfresh();
+    tabs.current = channel;
+    return () => channel.close();
+  }, [account, startAfresh]);
+  const erase = useCallback(async () => {
+    if (!(await eraseData(account))) return false;
+    tabs.current?.postMessage(null);
+    startAfresh(tr("All data erased"));
+    return true;
+  }, [account, startAfresh]);
   return (
-    <AiConsentProvider account={props.account} offered={props.voice}>
-      <TaskAppBody {...props} />
+    <AiConsentProvider account={account} offered={voice}>
+      <TaskAppBody
+        key={start.n}
+        user={user}
+        account={account}
+        voice={voice}
+        transcribe={transcribe}
+        said={start.said}
+        onRename={(name) => setUser((u) => ({ ...u, name }))}
+        onErase={erase}
+      />
     </AiConsentProvider>
   );
 }
 
-function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
+function TaskAppBody({
+  user,
+  account,
+  voice,
+  transcribe,
+  said,
+  onRename,
+  onErase,
+}: AppProps & {
+  /** What the app says as it starts (it starts afresh after all data is erased). */
+  said?: string;
+  onRename: (name: string) => void;
+  onErase: () => Promise<boolean>;
+}) {
   // Everything below is drawn again when the language changes.
   const lang = useLang();
-  // Who is signed in; the name changes in Settings → Account.
-  const [user, setUser] = useState(signedIn);
   const todayKey = useTodayKey();
   const [address] = useState(() => fromAddress(voice));
   const [view, setView] = useState<View>(address.view);
@@ -323,6 +370,9 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), action ? 6000 : 4000);
   }, []);
+  useEffect(() => {
+    if (said) notify(said);
+  }, [said, notify]);
 
   const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving, waiting, trouble, loads, covers } =
     useTasks(account, notify);
@@ -1787,11 +1837,6 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
                   account={account}
                   byDate={byDate}
                   onOffset={(offset) => setStats((s) => ({ ...s, offset: Math.min(0, offset) }))}
-                  onDrill={(period, offset) => setStats({ period, offset })}
-                  onOpenDay={openDay}
-                  onToggle={actions.toggle}
-                  onMove={actions.move}
-                  onPlan={() => showView(stats.period === "day" ? "day" : stats.period === "week" ? "week" : "month")}
                   dock={dock}
                 />
               )}
@@ -1848,7 +1893,9 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
           user={user}
           weekStart={weekStart}
           onWeekStart={changeWeekStart}
-          onRename={(name) => setUser((u) => ({ ...u, name }))}
+          account={account}
+          onRename={onRename}
+          onErase={onErase}
           voice={voice}
           usage={usage}
           ai={ai}

@@ -192,7 +192,7 @@ export function PendingRow({ id, title }: { id: string; title: string }) {
     <li data-flip={id} className="ag-card" aria-busy="true">
       <div className="ag-head">
         <span className="ag-tick" aria-hidden="true">
-          <span className="size-[18px] rounded-[6px] border-[1.5px] border-check-ring bg-surface" />
+          <span className="size-[18px] rounded-full border-[1.5px] border-check-ring bg-surface" />
         </span>
         <div className="ag-main">
           <span className="ag-t" dir="auto">

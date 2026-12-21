@@ -398,7 +398,7 @@ function GiveLine({ onGive }: { onGive: (title: string) => Promise<boolean> }) {
   return (
     <div className="ag-new" data-has={title ? "" : undefined} onClick={() => field.current?.focus()}>
       <span className="flex w-[30px] flex-none" aria-hidden="true">
-        <span className="flex size-[18px] items-center justify-center rounded-[6px] bg-surface-2 text-ink-2 shadow-ring-line">
+        <span className="flex size-[18px] items-center justify-center rounded-full bg-surface-2 text-ink-2 shadow-ring-line">
           <PlusIcon size={12} />
         </span>
       </span>

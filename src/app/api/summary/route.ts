@@ -61,11 +61,14 @@ export async function POST(req: NextRequest) {
     let saved: SavedSummary | null = null;
     if (start && end) {
       const id = randomUUID();
+      // Tasks erased while Claude was writing leave nothing to keep: a summary of them isn't saved. The task's lock makes
+      // an erase under way finish first, or wait and take this summary along.
       const [row] = await sql<{ createdAt: Date }[]>`
         insert into ai_summaries (id, user_id, period, start_date, end_date, label, done_count, summary, tokens)
-        values (${id}, ${userId}, ${period}, ${start}, ${end}, ${input.label}, ${input.done}, ${sql.json(summary)}, ${tokens})
+        select ${id}, ${userId}, ${period}, ${start}, ${end}, ${input.label}, ${input.done}, ${sql.json(summary)}, ${tokens}
+        where exists (select 1 from tasks where user_id = ${userId} and date between ${start} and ${end} and done for key share)
         returning created_at as "createdAt"`;
-      saved = { id, period, start, end, label: input.label, done: input.done, summary, tokens, createdAt: row.createdAt.toISOString() };
+      if (row) saved = { id, period, start, end, label: input.label, done: input.done, summary, tokens, createdAt: row.createdAt.toISOString() };
     }
     return NextResponse.json({ summary, saved, tokens, left: Math.max(0, hold.left - tokens) });
   } catch (e) {
