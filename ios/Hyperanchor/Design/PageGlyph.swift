@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The pages' signs, one family on one grid (the web's sidebar icons): a 1.5 line with round ends on a 20-point square.
-/// Tasks is the app's checkbox; Goals a ring with its centre; Roadmap the way from where you are, a dot, to a goal, a
-/// ring; Analytics a line going up on its axes; Agent Claude's spark beside a goal's ring.
+/// Tasks is the app's checkbox; Goals a ring with its centre; Roadmap a navigator's arrow, the one that is you on the
+/// road; Analytics a line going up on its axes; Agent Claude's spark beside a goal's ring.
 struct PageGlyph: View {
     enum Kind: Hashable {
         case tasks, goals, roadmap, analytics, agent
@@ -46,14 +46,10 @@ struct PageGlyph: View {
                 context.stroke(circle(10, 10, 6.75), with: ink, style: stroke)
                 context.fill(circle(10, 10, 2), with: ink)
             case .roadmap:
-                context.fill(circle(5.5, 15.9, 1.75), with: ink)
-                var way = Path()
-                way.move(to: p(5.5, 13.85))
-                way.addLine(to: p(5.5, 12.5))
-                way.addCurve(to: p(10, 9), control1: p(5.5, 10.2), control2: p(7.2, 9))
-                way.addCurve(to: p(14.5, 5.95), control1: p(12.8, 9), control2: p(14.5, 7.8))
-                context.stroke(way, with: ink, style: stroke)
-                context.stroke(circle(14.5, 4.1, 1.85), with: ink, style: stroke)
+                var arrow = Path()
+                arrow.move(to: p(10, 3.25)); arrow.addLine(to: p(15.9, 16.2)); arrow.addLine(to: p(10, 13.35)); arrow.addLine(to: p(4.1, 16.2))
+                arrow.closeSubpath()
+                context.stroke(arrow, with: ink, style: stroke)
             case .analytics:
                 var axes = Path()
                 axes.move(to: p(3.5, 3.5)); axes.addLine(to: p(3.5, 16.5)); axes.addLine(to: p(16.5, 16.5))
