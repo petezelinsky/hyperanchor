@@ -56,7 +56,8 @@ struct DayScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: focus) { old, new in editor.focusChanged(from: old, to: new, store: store, focus: $focus) }
         .onChange(of: day) { _, _ in
-            editor.reset(store: store)
+            editor.reset(store: store, focus: $focus)
+            router.typingPart = false
             earlierOpen = false
             earlierShown = DayEntry.firstEarlier
         }
@@ -108,6 +109,7 @@ struct DayScreen: View {
             }
             // Each day is a list of its own (it starts at the top, and rows never shuffle over from the day before).
             .id(day)
+            .keepsLandingInView(writing: writing, day: day, proxy)
             // iPhone: new tasks are written at the bottom, where the thumb is; the list scrolls under the bar.
             // While a task in the list is being edited the bar steps aside, so the keyboard sits right under the list.
             .bottomBar {
@@ -120,13 +122,12 @@ struct DayScreen: View {
         }
     }
 
-    /// A task's title or notes are being edited in place (or a part's words written).
-    private var editingInList: Bool {
-        switch focus {
-        case .title, .notes: true
-        default: router.typingPart
-        }
-    }
+    /// A task's words are being edited in place, or a part's written. Read from what keeps the edit, never from the
+    /// keyboard's focus: a field that goes with the focus still on it would leave the bar away for good.
+    private var editingInList: Bool { editor.editing != nil || router.writingPart != nil || router.typingPart }
+
+    /// iPhone: a new task is being written in the bar.
+    private var writing: Bool { !wide && focus == .newTitle }
 
     /// The column's width on iPad (the web's 792 less its padding).
     static let column: CGFloat = 744
@@ -158,6 +159,8 @@ struct DayScreen: View {
                 // Any task can be picked up (a long press, then a drag; the menu shows if it stays), so a row keeps its
                 // identity, and the tick playing in it, as it travels into Done. Only what's left takes a new place.
                 .draggable(task.id)
+        case .landing:
+            LandingRoom(open: writing)
         case .cleared(let words):
             DayClearedLine(words: words)
         case .fold(let fold, let count, let open):
@@ -204,6 +207,7 @@ struct DayScreen: View {
             leaving: editor.leaving.values.map(\.task).filter { $0.date == day && !here.contains($0.id) },
             settling: settling,
             newTaskRow: wide,
+            landing: !wide,
             composing: editor.composerDay == day,
             steps: DayEntry.steps(goals.steps, of: goals.goals, on: day, today: today, offered: AIOffer.shared.offered,
                                   rested: RestedGoals.goals(on: today, rested.day == today ? rested.goals : nil, defaults: foldsDefaults)),
@@ -233,19 +237,12 @@ struct DayScreen: View {
     }
 
     /// iPhone: Return in the bar adds the task at the end of the day's open tasks (a run keeps the order it was written
-    /// in), with its size, and brings it into view just above the bar; the field stays open for the next one.
+    /// in), with its size, in the place kept for it just above the bar; the place moves on for the next one.
     private func addAtEnd(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
         let last = store.openInOrder(on: day).last
-        let added = withAnimation(TaskActions.motion(Motion.out())) {
-            store.create(title: title, date: day, position: TaskSorting.placeBetween(last, nil), size: size?.size, sizeBy: size?.by ?? .me,
-                         split: SizeGuesser.shared.takenSplit)
-        }
-        Task {
-            try? await Task.sleep(for: .milliseconds(60))
-            // The field stays with the keyboard for the next one, whatever the list did meanwhile.
-            if focus != .newTitle { focus = .newTitle }
-            withAnimation(TaskActions.motion(Motion.settle)) { proxy.scrollTo(added.id, anchor: .bottom) }
-        }
+        store.create(title: title, date: day, position: TaskSorting.placeBetween(last, nil), size: size?.size, sizeBy: size?.by ?? .me,
+                     split: SizeGuesser.shared.takenSplit)
+        proxy.showLanding()
     }
 
     /// Folds open and close by height, as the web's lists do (240 ms; easing out to open, in to close).
@@ -337,6 +334,8 @@ struct DayEntry: Identifiable {
         case newTask
         /// A task; its place in My order when it can move up or down.
         case task(TaskItem, Order?)
+        /// iPhone: where a task written in the bar at the bottom will land.
+        case landing
         /// One quiet sentence where nothing is left.
         case cleared(String)
         case fold(Fold, count: Int, open: Bool)
@@ -403,6 +402,8 @@ extension DayEntry {
         var settling: Set<String> = []
         /// "New task" at the top (iPad, as the web); iPhone writes new tasks in the bar at the bottom.
         var newTaskRow = true
+        /// The place a new task lands in, after what's left (iPhone).
+        var landing = false
         var composing = false
         /// The steps the goals suggest for the day (`steps(_:of:on:today:offered:)`), and whether they show.
         var steps: [GoalStep] = []
@@ -447,6 +448,7 @@ extension DayEntry {
                 : isToday ? "All done for today." : "Everything on this day is done."
             out.append(DayEntry(id: "cleared", kind: .cleared(words)))
         }
+        if input.landing { out.append(DayEntry(id: LandingRoom.id, kind: .landing)) }
 
         if !input.steps.isEmpty {
             out.append(DayEntry(id: "fold.goals", kind: .fold(.goals, count: input.steps.count, open: input.goalsOpen)))

@@ -36,6 +36,9 @@ final class FlowTests: XCTestCase {
 
     private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
+    /// Where a new task is written: iPhone's bar (a text view), or iPad's row (a text field).
+    private var composer: XCUIElement { app.descendants(matching: .any)["composer.title"].firstMatch }
+
     /// Nothing is written in the field. An empty field reads as its prompt up to iOS 27.1 and as "" from iOS 27.2.
     private func assertEmpty(_ field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let written = field.value as? String
@@ -289,13 +292,13 @@ final class FlowTests: XCTestCase {
         // iPad writes new tasks in the web's row at the top (opened by New task); iPhone in the bar at the bottom.
         let newTask = button("newTask")
         if newTask.waitForExistence(timeout: 2) { newTask.tap() }
-        let title = app.textFields["composer.title"]
+        let title = composer
         waitFor(title)
         if !newTask.exists { title.tap() }
         title.typeText("Buy oat milk\n")
         waitFor(button("Mark “Buy oat milk” as done"))
         // The row stays open, with the keyboard, for the next one.
-        waitFor(app.textFields["composer.title"])
+        waitFor(composer)
         app.typeText("Water the plants\n")
         waitFor(button("Mark “Water the plants” as done"))
 
@@ -314,7 +317,7 @@ final class FlowTests: XCTestCase {
         try XCTSkipIf(pad, "iPad writes new tasks in the row at the top")
         app.launch()
         waitForTitle("Today")
-        let field = app.textFields["composer.title"]
+        let field = composer
         waitFor(field)
         field.tap()
         // While a task is being written, Focus steps aside.
@@ -335,12 +338,105 @@ final class FlowTests: XCTestCase {
         waitFor(button("focus"))
     }
 
+    /// iPhone: ten tasks in a row, each in view right above the bar the moment it is added.
+    func testARunOfTasksStaysAboveTheBar() throws {
+        try XCTSkipIf(pad, "iPad writes new tasks in the row at the top")
+        app.launch()
+        waitForTitle("Today")
+        waitFor(composer)
+        composer.tap()
+        for n in 1...10 {
+            app.typeText("Task number \(n)\n")
+            let added = button("Mark “Task number \(n)” as done")
+            waitFor(added)
+            XCTAssertTrue(added.isHittable, "Task \(n) is out of sight")
+            XCTAssertLessThan(added.frame.maxY, composer.frame.minY)
+            assertEmpty(composer)
+        }
+    }
+
+    /// iPhone: the bar steps aside while a task's words are edited, and is back every time the edit ends.
+    func testTheBarComesBackAfterEveryEdit() throws {
+        try XCTSkipIf(pad, "iPad has no bar at the bottom")
+        app.launch()
+        waitForTitle("Today")
+        let field = app.descendants(matching: .any)["task.title.field"].firstMatch
+        /// Edits the task (twice over, the second edit shows the first one left nothing behind) and ends it by `end`.
+        func edit(_ way: String, _ end: () -> Void) {
+            for _ in 0..<2 {
+                let row = button("task.Call Mom")
+                row.tap()
+                if !field.waitForExistence(timeout: 1) { row.tap() }
+                waitFor(field)
+                waitFor(app.keyboards.firstMatch)
+                XCTAssertTrue(composer.waitForNonExistence(timeout: 3), "The bar stays while editing (\(way))")
+                end()
+                XCTAssertTrue(composer.waitForExistence(timeout: 3), "No bar after \(way)")
+                XCTAssertTrue(field.waitForNonExistence(timeout: 3), "Still editing after \(way)")
+                XCTAssertTrue(composer.isHittable, "The bar can't be reached after \(way)")
+            }
+        }
+        edit("the check") { button("task.editDone").tap() }
+        edit("Return") { app.typeText("\n") }
+        edit("Esc") { app.typeKey(.escape, modifierFlags: []) }
+        edit("another row") { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'task.' AND NOT identifier IN {'task.Call Mom', 'task.editDone', 'task.size'}")).firstMatch.tap() }
+        edit("dragging the list") {
+            let keys = app.keyboards.firstMatch.frame
+            let top = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+            top.withOffset(CGVector(dx: 200, dy: keys.minY - 60)).press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 200, dy: keys.maxY - 20)))
+        }
+        edit("another day") {
+            button("Next day").tap()
+            waitForTitle("Tomorrow")
+            waitFor(composer)
+            button("bar.back").tap()
+            waitForTitle("Today")
+        }
+    }
+
+    /// iPhone: the same after a part is written, and in Week.
+    func testTheBarComesBackAfterAPartAndInWeek() throws {
+        try XCTSkipIf(pad, "iPad has no bar at the bottom")
+        app.launch()
+        waitForTitle("Today")
+        button("task.Call Mom").press(forDuration: 1.0)
+        button("Split into parts").tap()
+        let part = app.textFields["part.new"]
+        waitFor(part)
+        waitFor(app.keyboards.firstMatch)
+        XCTAssertTrue(composer.waitForNonExistence(timeout: 3))
+        app.typeText("Find the number\n")
+        app.typeText("\n")
+        XCTAssertTrue(part.waitForNonExistence(timeout: 3))
+        waitFor(composer)
+        XCTAssertTrue(composer.isHittable)
+
+        segment("Week").tap()
+        waitForTitle("This week")
+        waitFor(composer)
+        composer.tap()
+        app.typeText("Water the plants\n")
+        let added = button("Mark “Water the plants” as done")
+        waitFor(added)
+        XCTAssertTrue(added.isHittable)
+        assertEmpty(composer)
+        app.typeText("\n")
+        waitFor(button("focus"))
+        segment("Month").tap()
+        waitForTitle("October")
+        composer.tap()
+        app.typeText("Post the letter\n")
+        let posted = button("Mark “Post the letter” as done")
+        waitFor(posted)
+        XCTAssertTrue(posted.isHittable)
+    }
+
     /// iPhone: what's written in the bar and not added yet stays in it from page to page.
     func testWhatIsWrittenStaysFromPageToPage() throws {
         try XCTSkipIf(pad, "iPad writes new tasks in the row at the top")
         app.launch()
         waitForTitle("Today")
-        let field = app.textFields["composer.title"]
+        let field = composer
         waitFor(field)
         field.tap()
         field.typeText("Dentist")
@@ -373,7 +469,7 @@ final class FlowTests: XCTestCase {
         // The board (from a thousand points beside the sidebar, as the web's) names the date; the list of days, as an
         // upright iPad has it, only the day.
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New task on Thursday")).firstMatch.tap()
-        let field = app.textFields["composer.title"]
+        let field = composer
         waitFor(field)
         field.typeText("Alpha\n")
         let alpha = app.buttons.matching(NSPredicate(format: "label == %@", "Mark “Alpha” as done"))
@@ -462,7 +558,7 @@ final class FlowTests: XCTestCase {
         waitForTitle("Today")
         let newTask = button("newTask")
         if newTask.waitForExistence(timeout: 2) { newTask.tap() }
-        let title = app.textFields["composer.title"]
+        let title = composer
         waitFor(title)
         if !newTask.exists { title.tap() }
         title.typeText("Water the plants")

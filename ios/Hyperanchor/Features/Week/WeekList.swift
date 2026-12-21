@@ -19,10 +19,11 @@ struct WeekList: View {
 
     var body: some View {
         let phone = work.phone
-        let rows = WeekListRow.rows(days, composerDay: phone ? nil : work.state.composerDay)
         let chosen = phone ? work.router.selected : nil
-        // While a task is edited in place the bar steps aside, so the keyboard sits right under the list.
-        let editing = work.state.editing != nil
+        let rows = WeekListRow.rows(days, composerDay: phone ? nil : work.state.composerDay, landing: chosen)
+        // While a task is edited in place, or a part written, the bar steps aside, so the keyboard sits right under the
+        // list.
+        let editing = work.state.editing != nil || work.router.writingPart != nil || work.router.typingPart
         ScrollViewReader { proxy in
             List {
                 ForEach(rows) { row in
@@ -31,6 +32,8 @@ struct WeekList: View {
                         BandHeader(day: day, chosen: day.day == chosen, work: work)
                     case .composer(let day):
                         BandComposer(day: day, work: work)
+                    case .landing:
+                        LandingRoom(open: work.writing)
                     case .task(let task, let first, let last):
                         BandRow(task: task, first: first, last: last, work: work)
                     }
@@ -53,14 +56,8 @@ struct WeekList: View {
                 guard let day else { return }
                 withAnimation(Motion.choose(Motion.settle, reduceMotion: work.reduceMotion)) { proxy.scrollTo(WeekListRow.composerID(day)) }
             }
-            // The keyboard takes half the screen: where the next task will land comes into view above the bar — as the
-            // keyboard comes up, and again when another day is picked while writing.
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                if phone { reveal(proxy, after: .milliseconds(80)) }
-            }
-            .onChange(of: chosen) { _, _ in
-                if work.writing { reveal(proxy, after: .zero) }
-            }
+            // The keyboard takes half the screen: where the next task will land comes into view above the bar.
+            .keepsLandingInView(writing: work.writing, day: work.router.selected, proxy)
             .bottomBar {
                 if phone, !editing {
                     ComposerBar(focus: work.bar,
@@ -74,20 +71,6 @@ struct WeekList: View {
             .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: work.reduceMotion), value: editing)
         }
     }
-
-    /// Brings the task just written — or else the place the next one will land in: the end of the picked day's open
-    /// tasks, or its head where it has none — into view, moving the list no more than it takes. `wait`: for the
-    /// keyboard to have taken its room.
-    private func reveal(_ proxy: ScrollViewProxy, after wait: Duration) {
-        let work = work
-        let days = days
-        Task {
-            if wait > .zero { try? await Task.sleep(for: wait) }
-            guard work.writing else { return }
-            let id = work.state.justWritten.task ?? WeekListRow.landingID(for: work.router.selected, in: days)
-            withAnimation(Motion.choose(Motion.settle, reduceMotion: work.reduceMotion)) { proxy.scrollTo(id) }
-        }
-    }
 }
 
 /// A line of the list: a day's head, the composer under it, or a task.
@@ -95,6 +78,8 @@ struct WeekListRow: Identifiable {
     enum Kind {
         case header(WeekDay)
         case composer(DayKey)
+        /// iPhone: where a task written in the bar at the bottom will land.
+        case landing
         /// `first` / `last`: the day's first task right under its head (not under the field) and its last.
         case task(TaskItem, first: Bool, last: Bool)
     }
@@ -105,22 +90,20 @@ struct WeekListRow: Identifiable {
     static func composerID(_ day: DayKey) -> String { "composer-\(day.ordinal)" }
     static func bandID(_ day: DayKey) -> String { "day-\(day.ordinal)" }
 
-    /// iPhone: the row a task written in the bar at the bottom will land after — the last of the day's open tasks, or
-    /// its head when nothing is left open there.
-    static func landingID(for day: DayKey, in days: [WeekDay]) -> String {
-        days.first { $0.day == day }?.open.last?.id ?? bandID(day)
-    }
-
-    static func rows(_ days: [WeekDay], composerDay: DayKey?) -> [WeekListRow] {
+    /// `landing`: the day a task written in the bar at the bottom goes to; it lands after the last of that day's open
+    /// tasks (under its head when nothing is left open there).
+    static func rows(_ days: [WeekDay], composerDay: DayKey?, landing: DayKey? = nil) -> [WeekListRow] {
         var rows: [WeekListRow] = []
         for day in days {
             rows.append(WeekListRow(id: bandID(day.day), kind: .header(day)))
             if composerDay == day.day { rows.append(WeekListRow(id: composerID(day.day), kind: .composer(day.day))) }
             let tasks = day.open + day.done
             for (j, task) in tasks.enumerated() {
+                if j == day.open.count, landing == day.day { rows.append(WeekListRow(id: LandingRoom.id, kind: .landing)) }
                 let first = j == 0 && composerDay != day.day
                 rows.append(WeekListRow(id: task.id, kind: .task(task, first: first, last: j == tasks.count - 1)))
             }
+            if day.done.isEmpty, landing == day.day { rows.append(WeekListRow(id: LandingRoom.id, kind: .landing)) }
         }
         return rows
     }
@@ -210,9 +193,7 @@ private struct BandComposer: View {
         @Bindable var state = work.state
         let card = RoundedRectangle(cornerRadius: TaskCard.radius, style: .continuous)
         HStack(alignment: .top, spacing: 0) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(.line2, lineWidth: 1.5)
-                .frame(width: 18, height: 18)
+            CheckCircle(checked: false, size: 18)
                 .frame(width: 30, height: 22, alignment: .leading)
                 .accessibilityHidden(true)
             TitleField("New task", text: $state.composerText) { work.submitComposer() }

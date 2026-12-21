@@ -161,6 +161,14 @@ final class DayEntriesTests: XCTestCase {
         XCTAssertEqual(words(DayEntry.rows(.init(day: today, today: today, stored: [], newTaskRow: false))), "Nothing planned yet.")
     }
 
+    func testOnIPhoneAPlaceIsKeptForTheNextTaskAfterTheOpenOnes() {
+        let stored = [task("a", today), task("b", today, done: true)]
+        XCTAssertEqual(ids(DayEntry.rows(.init(day: today, today: today, stored: stored, newTaskRow: false, landing: true))),
+                       ["a", LandingRoom.id, "fold.done", "b"])
+        XCTAssertEqual(ids(DayEntry.rows(.init(day: today, today: today, stored: [], newTaskRow: false, landing: true))),
+                       ["cleared", LandingRoom.id])
+    }
+
     func testATaskOnItsWayElsewhereStaysWhereItWasForAMoment() {
         let stored = [task("a", today, position: 1), task("c", today, position: 3)]
         let leaving = [task("b", today, position: 2)]

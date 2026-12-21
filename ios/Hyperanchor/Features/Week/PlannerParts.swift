@@ -301,24 +301,6 @@ struct EditDoneButton: View {
     }
 }
 
-/// iPhone: the task just written in the bar at the bottom, to bring into view above the keyboard. Return takes the
-/// on-screen keyboard away for a moment and brings it back; a list asked to show a row in between lines it up with the
-/// room it has just then — where the keyboard is about to be. So the task is shown at once and, when the keyboard comes
-/// back within a moment, again.
-@MainActor
-final class JustWritten {
-    private var id: String?
-    private var at = Date.distantPast
-
-    func note(_ id: String) {
-        self.id = id
-        at = .now
-    }
-
-    /// The task written within the last second, if there is one.
-    var task: String? { Date.now.timeIntervalSince(at) < 1 ? id : nil }
-}
-
 /// iPhone: which day the bar at the bottom writes to, said in its empty field where the page shows more than one day
 /// (Week, Month): "New task · Today", "· Tomorrow", "· Tuesday" for a day of the week on screen, "· Nov 20" otherwise.
 /// The day is the word that matters, so it is never the one cut off: on a narrow phone the weekday is short ("· Tue"),

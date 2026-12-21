@@ -69,8 +69,8 @@ final class TasksTour: XCTestCase {
     private func writing(_ appearance: String) {
         self.appearance = appearance
         launch()
-        if pad { tap(app.buttons["newTask"].firstMatch) } else { tap(app.textFields["composer.title"].firstMatch) }
-        let field = app.textFields["composer.title"].firstMatch
+        if pad { tap(app.buttons["newTask"].firstMatch) } else { tap(app.descendants(matching: .any)["composer.title"].firstMatch) }
+        let field = app.descendants(matching: .any)["composer.title"].firstMatch
         guard field.waitForExistence(timeout: 3) else { return XCTFail("no field") }
         field.typeText("Water the plants on the balcony")
         _ = app.buttons["composer.size"].waitForExistence(timeout: 4)
@@ -127,7 +127,7 @@ final class TasksTour: XCTestCase {
             snap("Week 3 menu")
             launch("-tab", "week")
             tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New task on Tuesday'")).firstMatch)
-            let field = app.textFields["composer.title"].firstMatch
+            let field = app.descendants(matching: .any)["composer.title"].firstMatch
             if field.waitForExistence(timeout: 3) {
                 field.typeText("Call the accountant about taxes")
                 _ = app.buttons["composer.size"].waitForExistence(timeout: 4)
@@ -140,7 +140,7 @@ final class TasksTour: XCTestCase {
             launch("-tab", "week")
             app.swipeUp()
             snap("Week 3 later days")
-            tap(app.textFields["composer.title"].firstMatch)
+            tap(app.descendants(matching: .any)["composer.title"].firstMatch)
             app.typeText("Call the accountant about taxes")
             _ = app.buttons["composer.size"].waitForExistence(timeout: 4)
             sleep(1)

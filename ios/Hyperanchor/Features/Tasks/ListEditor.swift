@@ -113,15 +113,25 @@ final class ListEditor {
         if let before, before.id == id { store.finishedEditing(id, before: before) } else { store.flush(id) }
     }
 
+    /// The check: the keyboard leaves the field, and leaving it ends the edit (`focusChanged`), as Return does. The field
+    /// must not go while it still has the keyboard: the focus would stay on a field that is no longer there, and the next
+    /// edit would fail. Where the keyboard never came to the row, the edit ends here.
+    func endEditing(store: TaskStore, focus: FocusState<TaskField?>.Binding) {
+        guard let id = editing else { return }
+        if focus.wrappedValue == .title(id) || focus.wrappedValue == .notes(id) {
+            focus.wrappedValue = nil
+        } else {
+            finishEditing(store: store)
+        }
+    }
+
     /// Esc: the words go back to what they were when the edit began.
     func cancelEditing(store: TaskStore, focus: FocusState<TaskField?>.Binding) {
         guard let id = editing else { return }
         if let before = snapshot, let t = store.task(id), t.title != before.title || t.notes != before.notes {
             store.edit(id, TaskPatch(title: before.title, notes: before.notes))
         }
-        editing = nil
-        snapshot = nil
-        focus.wrappedValue = nil
+        endEditing(store: store, focus: focus)
     }
 
     // MARK: The new task
@@ -202,7 +212,10 @@ final class ListEditor {
         }
     }
 
-    func reset(store: TaskStore) {
+    /// Another day: whatever was being written in the list is kept, and its field gives up the keyboard. (The bar's
+    /// field stays as it is: it writes to the day on screen.)
+    func reset(store: TaskStore, focus: FocusState<TaskField?>.Binding) {
+        if let editing, focus.wrappedValue == .title(editing) || focus.wrappedValue == .notes(editing) { focus.wrappedValue = nil }
         finishEditing(store: store)
         closeComposer(store: store)
         settling = []

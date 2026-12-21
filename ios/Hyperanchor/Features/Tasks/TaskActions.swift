@@ -200,9 +200,7 @@ struct ComposerRow: View {
     var body: some View {
         let card = RoundedRectangle(cornerRadius: TaskCard.radius, style: .continuous)
         HStack(alignment: .top, spacing: 0) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(.line2, lineWidth: 1.5)
-                .frame(width: 18, height: 18)
+            CheckCircle(checked: false, size: 18)
                 .frame(width: 30, height: firstLine, alignment: .leading)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
