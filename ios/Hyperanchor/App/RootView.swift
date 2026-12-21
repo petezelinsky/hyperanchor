@@ -48,7 +48,9 @@ struct RootView: View {
         }
         .onOpenURL { url in
             // hyperanchor://today (the widget)
-            if url.host() == "today", model.store != nil { model.router.open(model.clock.today) }
+            guard url.host() == "today", model.store != nil else { return }
+            model.router.closeAll()
+            model.router.open(model.clock.today)
         }
         .onChange(of: phase) { _, phase in
             switch phase {

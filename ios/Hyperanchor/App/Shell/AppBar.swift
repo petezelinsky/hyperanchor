@@ -144,29 +144,22 @@ struct PhoneTopBar: View {
 
 }
 
-/// Behind the first row, up under the status bar: the page's white, or the glass.
+/// Behind the first row, up under the status bar: the page's white, or the glass. The glass is there whole before the
+/// white over it fades, so the rows that scroll under it are never seen through a half of each.
 private struct TopRowBackdrop: View {
     let glass: Bool
 
     var body: some View {
-        if #available(iOS 26, *) {
-            if glass {
+        ZStack {
+            if #available(iOS 26, *), glass {
                 Color.clear
                     .glassEffect(.regular, in: .rect)
-                    .ignoresSafeArea(edges: .top)
-                    .transition(.opacity)
-            } else {
-                white
+                    .transition(.identity)
             }
-        } else {
-            white
+            Color.surface
+                .opacity(glass ? 0 : 1)
         }
-    }
-
-    private var white: some View {
-        Color.surface
-            .ignoresSafeArea(edges: .top)
-            .transition(.opacity)
+        .ignoresSafeArea(edges: .top)
     }
 }
 
@@ -295,8 +288,9 @@ struct BarTitle: View {
                 }
             }
         }
-        // Another day or period is named at once: two names never show through each other on the way.
-        .transaction { $0.animation = nil }
+        // Another day or period is named at once: two names never show through each other on the way. (Only a new name:
+        // when the page itself moves, its name moves with it.)
+        .transaction(value: spoken) { $0.animation = nil }
         .padding(.horizontal, 8)
         .frame(minHeight: 32)
     }
@@ -425,6 +419,10 @@ struct BarCount: View {
         if router.tab == .day {
             let list = store.tasks(on: router.selected)
             DayCount(done: list.count { $0.done }, total: list.count)
+                // Each day has a count of its own: a day already finished opens with its ring full, and only the last
+                // task ticked on the day in front is celebrated.
+                .id(router.selected)
+                .transition(.identity)
                 .accessibilityIdentifier("bar.count")
         }
     }

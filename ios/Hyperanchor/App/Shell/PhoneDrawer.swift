@@ -41,10 +41,10 @@ struct MenuButton: View {
 }
 
 /// The side panel, as in the Claude app: it lies under the page, and the page slides off it to the right — full height,
-/// with the screen's round corners, dimming as it goes (no shadow, no edge) — while the panel's rows come in from a
-/// little to the left. It follows the finger when dragged and goes with a tap on the page, a drag to the left, or once
-/// something in it is chosen. MainView puts it under the page and moves the page (`movesAsideForDrawer`). Reduce Motion:
-/// the page stays and the panel fades in over it.
+/// with the screen's round corners and a thin line for an edge, dimming as it goes (no shadow) — while the panel's rows
+/// come in from a little to the left. It follows the finger when dragged (caught in the middle of a move too) and goes
+/// with a tap on the page, a drag to the left, or once something in it is chosen. MainView puts it under the page and
+/// moves the page (`movesAsideForDrawer`). Reduce Motion: the page stays and the panel fades in over it.
 struct DrawerLayer: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -53,8 +53,17 @@ struct DrawerLayer: View {
     /// Four fifths of the screen (400 points at most), leaving a strip of the page to tap back to.
     static func width(in total: CGFloat) -> CGFloat { min(400, (total * 0.8).rounded()) }
 
-    /// Opening and closing: a soft spring without a bounce, as iOS moves its own sheets.
-    static let spring = Animation.spring(duration: 0.42, bounce: 0)
+    /// Opening and closing, by a tap or let go by a finger: one spring without a bounce, as iOS moves its own sheets.
+    static let spring = Animation.spring(duration: response, bounce: 0)
+    private static let response = 0.38
+
+    /// The same spring, going on at the speed the finger had: `speed` in ways a second (all the way across is 1), with
+    /// `left` of the way still to go. Faster than the spring itself it would shoot past its end, so it is held under that.
+    static func spring(speed: CGFloat, left: CGFloat) -> Animation {
+        let most = 2 * Double.pi / response * 0.95
+        let start = abs(left) > 0.001 ? min(max(Double(speed / left), 0), most) : 0
+        return .interpolatingSpring(duration: response, bounce: 0, initialVelocity: start)
+    }
 
     var body: some View {
         GeometryReader { g in
@@ -98,12 +107,15 @@ struct DrawerLayer: View {
             .accessibilityAction(.escape) { router.closeDrawer() }
             .accessibilityHidden(!router.showDrawer)
             .background {
-                PanelDrags(open: router.showDrawer, free: !router.covered, width: width) { shown in
+                PanelDrags(open: router.showDrawer, free: !router.covered, width: width) {
+                    router.drawerPlace
+                } moved: { shown in
                     router.drawerDrag = shown
-                } settled: { open in
-                    withAnimation(Motion.choose(.spring(duration: 0.34, bounce: 0), reduceMotion: reduceMotion)) {
+                } settled: { open, speed in
+                    let left = (open ? 1 : 0) - router.drawerShown
+                    withAnimation(Motion.choose(Self.spring(speed: speed, left: left), reduceMotion: reduceMotion)) {
                         router.drawerDrag = nil
-                        if open { router.showDrawer = true } else { router.showDrawer = false }
+                        router.showDrawer = open
                     }
                 }
             }
@@ -149,40 +161,11 @@ private struct MovesAside: ViewModifier {
     @State private var total: CGFloat = 400
     /// The page's corners: the screen's own (`screenCorner`).
     @State private var corner: CGFloat = 54
-    /// How dark the page gets once it's aside: as iOS dims what one of its sheets covers (measured on its own Settings
-    /// sheet: white goes to 204 in light). In dark the page sinks into the panel's black, as under a sheet.
-    private static let dim = (light: 0.2, dark: 0.5)
-    /// Its edge, drawn over the dim: a line a little darker than the dimmed page in light, a little lighter in dark
-    /// (where the dimmed page and the panel's black are nearly one color), so the page always stands apart.
-    private static let edge = (light: Color.black.opacity(0.12), dark: Color.white.opacity(0.16))
 
-    // Every layer is always there and only its values follow `shown`: a layer put in or taken out while the page moves
-    // would be drawn where the page ends up, not where it is (a second edge and a gray band over the moving page).
     func body(content: Content) -> some View {
-        let shown = enabled && !reduceMotion ? router.drawerShown : 0
-        let shape = RoundedRectangle(cornerRadius: corner * min(1, shown * 6), style: .continuous)
         content
-            // Dimmed, and a tap anywhere on the page that's left closes the panel. No shadow.
-            .overlay {
-                Color.black
-                    .opacity(Double(shown) * (scheme == .dark ? Self.dim.dark : Self.dim.light))
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { router.closeDrawer() }
-                    .allowsHitTesting(router.showDrawer)
-                    .accessibilityHidden(true)
-            }
-            // Its edge: one point, all round the page, in with the first of the move.
-            .overlay {
-                shape
-                    .strokeBorder(scheme == .dark ? Self.edge.dark : Self.edge.light, lineWidth: 1)
-                    .opacity(Double(min(1, shown * 4)))
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            .mask { shape.ignoresSafeArea() }
-            .offset(x: shown * DrawerLayer.width(in: total))
+            .modifier(PageAside(shown: enabled && !reduceMotion ? router.drawerShown : 0, width: DrawerLayer.width(in: total),
+                                corner: corner, dark: scheme == .dark, router: router))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { total = $0 }
             .onAppear { corner = Self.screenCorner() }
     }
@@ -193,6 +176,63 @@ private struct MovesAside: ViewModifier {
     private static func screenCorner() -> CGFloat {
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
         return (window?.safeAreaInsets.bottom ?? 1) > 0 ? 54 : 0
+    }
+}
+
+/// The page while it moves aside: its place, its corners, its dimming and its edge, all worked out from one number on
+/// every frame (`shown`, 0 to 1), so they cannot come apart.
+///
+/// The page moves as one piece (`geometryGroup`). Without it every text, row and glass button in the page is given its
+/// end place at once and each animates there by itself; whatever has an animation of its own, or none (the day's name in
+/// the bar, a list's rows), leaves the others behind. Every layer is always there and only its values change, for the
+/// same reason.
+private struct PageAside: ViewModifier, Animatable {
+    var shown: CGFloat
+    /// How far the page goes: the panel's width.
+    let width: CGFloat
+    let corner: CGFloat
+    let dark: Bool
+    let router: Router
+
+    /// How dark the page gets once it's aside: as iOS dims what one of its sheets covers (measured on its own Settings
+    /// sheet: white goes to 204 in light). In dark the page sinks into the panel's black, as under a sheet.
+    private static let dim = (light: 0.2, dark: 0.5)
+    /// Its edge, drawn over the dim: a line a little darker than the dimmed page in light, a little lighter in dark
+    /// (where the dimmed page and the panel's black are nearly one color), so the page always stands apart.
+    private static let edge = (light: Color.black.opacity(0.12), dark: Color.white.opacity(0.16))
+
+    nonisolated var animatableData: CGFloat {
+        get { shown }
+        set { shown = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        // Where the page is right now, for a finger that catches it on its way.
+        let _ = router.drawerPlace = shown
+        let shape = RoundedRectangle(cornerRadius: corner * min(1, max(0, shown) * 6), style: .continuous)
+        content
+            // Dimmed, and a tap anywhere on the page that's left closes the panel. No shadow.
+            .overlay {
+                Color.black
+                    .opacity(Double(shown) * (dark ? Self.dim.dark : Self.dim.light))
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { router.closeDrawer() }
+                    .allowsHitTesting(router.showDrawer)
+                    .accessibilityHidden(true)
+            }
+            // Its edge: one point, all round the page, in with the first of the move.
+            .overlay {
+                shape
+                    .strokeBorder(dark ? Self.edge.dark : Self.edge.light, lineWidth: 1)
+                    .opacity(Double(min(1, max(0, shown) * 4)))
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .mask { shape.ignoresSafeArea() }
+            .geometryGroup()
+            .offset(x: max(0, shown) * width)
     }
 }
 
@@ -255,16 +295,18 @@ struct PhoneDrawer: View {
     }
 
     /// A page picked in the panel, as the apps with a side panel do it (Claude, Mail, Gmail): the row lights up and the
-    /// page underneath turns into the new one at once, with nothing of its own moving; a moment later, once the new page
-    /// is drawn in place, the panel closes and the page slides back whole. (Changed while the page moves, the new page's
-    /// scrolling rows were drawn where the page would end up and slid inside it.) The same page: the panel just closes.
+    /// page beside it turns into the new one at once, with nothing of its own moving; as soon as that is on screen the
+    /// page slides back. (Drawing a new page can take longer than a frame: a move started together with it would skip its
+    /// beginning.) What was there already: the panel just closes.
     private func choose(_ page: Router.Page) {
+        let tab = router.tab, day = router.selected
         if router.page != page { Haptics.select() }
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) { router.go(to: page, today: clock.today) }
+        guard router.tab != tab || router.selected != day else { return router.closeDrawer() }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(70))
+            await NextFrame.drawn()
             router.closeDrawer()
         }
     }
@@ -353,15 +395,17 @@ extension Router {
 /// The swipe that opens it starts anywhere, as long as it sets off to the right more than up or down — but a task's
 /// row keeps its own swipe (it marks the task done), something that scrolls sideways keeps the swipe while it can
 /// still go back, and so does a place that swipes between months (`drawerSwipeYields()`). From the screen's left edge
-/// it always opens the panel. `moved`: how far out the panel is, 0…1; `settled`: let go, and whether it comes to rest
-/// out.
+/// it always opens the panel. `place`: how far out the panel is as the finger takes it, 0…1 (it may be on its way);
+/// `moved`: where the finger has it; `settled`: let go, whether it comes to rest out, and how fast it was going (all the
+/// way across in a second is 1).
 private struct PanelDrags: UIViewRepresentable {
     let open: Bool
     /// Nothing is open over the page (a sheet, Focus, Speak).
     let free: Bool
     let width: CGFloat
+    let place: () -> CGFloat
     let moved: (CGFloat) -> Void
-    let settled: (Bool) -> Void
+    let settled: (Bool, CGFloat) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -376,6 +420,7 @@ private struct PanelDrags: UIViewRepresentable {
         context.coordinator.open = open
         context.coordinator.free = free
         context.coordinator.width = width
+        context.coordinator.place = place
         context.coordinator.moved = moved
         context.coordinator.settled = settled
     }
@@ -399,8 +444,11 @@ private struct PanelDrags: UIViewRepresentable {
         var open = false
         var free = true
         var width: CGFloat = 320
+        var place: () -> CGFloat = { 0 }
         var moved: (CGFloat) -> Void = { _ in }
-        var settled: (Bool) -> Void = { _ in }
+        var settled: (Bool, CGFloat) -> Void = { _, _ in }
+        /// How far out the panel was when the finger took it.
+        private var from: CGFloat = 0
         private var opening: UIPanGestureRecognizer?
         private var closing: UIPanGestureRecognizer?
 
@@ -429,8 +477,14 @@ private struct PanelDrags: UIViewRepresentable {
 
         @objc private func handle(_ pan: UIPanGestureRecognizer) {
             guard let view = pan.view, width > 0 else { return }
-            // Out all the way when the drag that closes it starts; in when the swipe that opens it does.
-            let from: CGFloat = pan === closing ? 1 : 0
+            if pan.state == .began {
+                // From where the page is, at rest or on its way, and from where the finger is now: the few points it
+                // went before this was a drag would make the page jump.
+                from = place()
+                pan.setTranslation(.zero, in: view)
+                // The keyboard steps aside for the panel, as it does for the button.
+                if pan === opening { view.endEditing(true) }
+            }
             let x = pan.translation(in: view).x
             let shown = max(0, min(1, from + x / width))
             switch pan.state {
@@ -438,11 +492,12 @@ private struct PanelDrags: UIViewRepresentable {
                 moved(shown)
             case .ended:
                 // Where it would come to rest, let go at this speed: past two fifths of the way, it goes on.
-                let rest = from + (x + pan.velocity(in: view).x * 0.15) / width
-                settled(pan === closing ? rest > 0.6 : rest > 0.4)
+                let speed = pan.velocity(in: view).x / width
+                let rest = from + x / width + speed * 0.15
+                settled(pan === closing ? rest > 0.6 : rest > 0.4, speed)
             case .cancelled, .failed:
                 // Called off (a second finger, a call coming in): to whichever side it is nearer.
-                settled(shown > 0.5)
+                settled(shown > 0.5, 0)
             default:
                 break
             }

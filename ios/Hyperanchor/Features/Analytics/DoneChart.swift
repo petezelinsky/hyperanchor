@@ -7,10 +7,10 @@ import SwiftUI
 /// Pointing at a bar — a tap, a finger sliding along the bars, touch and hold then slide, or the iPad's pointer — keeps
 /// it at full strength while the others fade back, draws a hairline through its place and names it under the chart.
 /// What it held is said in the card's heading: its name where the title stands, and a line of what it held where the
-/// legend does, so nothing floats over the bars or hides under the finger. The name opens it, as a second tap on the
-/// bar does (a click, with the pointer): that day, or that month of the year. A touch anywhere else puts it away.
-/// Nothing in the period: a sentence over the empty chart, with the way to plan it.
-/// VoiceOver reads each bar (activating one opens it), and offers the chart as an audio graph.
+/// legend does, so nothing floats over the bars or hides under the finger. A second tap on the bar, or a touch anywhere
+/// else, puts it away. A bar only says what it held: nothing here leads to another page.
+/// Nothing in the period: a sentence over the empty chart (for one gone by, with the way back to the present).
+/// VoiceOver reads each bar, and offers the chart as an audio graph.
 struct DoneChart: View {
     let page: Stats.Page
     let today: DayKey
@@ -20,9 +20,7 @@ struct DoneChart: View {
     var plotHeight: CGFloat?
     /// A short window (the iPad on its side): a little less air, as on the web.
     var tight = false
-    /// A bar opened: its day (a year: its month).
-    let onOpen: (Stats.Unit) -> Void
-    /// The empty chart's way on: plan the period, or back to the current one.
+    /// The empty chart of a period gone by: back to the current one.
     let onEmpty: () -> Void
 
     @Environment(\.analyticsWidth) private var room
@@ -35,8 +33,6 @@ struct DoneChart: View {
     @ScaledMetric(relativeTo: .footnote) private var noteLine: CGFloat = 18
     @State private var pointing = Pointing()
     @State private var grown = false
-    /// Where the heading is on screen: a touch on it (on the name that opens the bar) isn't a touch elsewhere.
-    @State private var heading: CGRect = .zero
 
     var body: some View {
         let bars = page.units.map { AnalyticsWords.bar($0, period: page.period, today: today) }
@@ -47,7 +43,6 @@ struct DoneChart: View {
                 .padding(.leading, phone ? 8 : 4)
                 .padding(.trailing, phone ? 4 : 0)
                 .padding(.bottom, tight ? 10 : 12)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { heading = $0 }
             plot(bars, picked: picked)
         }
         .padding(.leading, phone ? 10 : 20)
@@ -65,12 +60,6 @@ struct DoneChart: View {
 
     /// The heading's two parts one under the other (a phone, or large text); side by side where there is room.
     private var stacked: Bool { phone || typeSize >= .xxLarge }
-
-    private func open(_ index: Int) {
-        guard page.units.indices.contains(index) else { return }
-        pointing.clear()
-        onOpen(page.units[index])
-    }
 
     // MARK: Title and legend, or the bar pointed at
 
@@ -96,7 +85,7 @@ struct DoneChart: View {
         .animation(Motion.choose(Pointed.swap, reduceMotion: reduceMotion), value: picked != nil)
     }
 
-    /// The title; while a bar is pointed at, its name, which opens it.
+    /// The title; while a bar is pointed at, its name.
     private func name(_ bars: [AnalyticsWords.Bar], picked: Int?) -> some View {
         ZStack(alignment: .leading) {
             Text(title)
@@ -105,26 +94,15 @@ struct DoneChart: View {
                 .opacity(picked == nil ? 1 : 0)
                 .accessibilityHidden(picked != nil)
             if let picked {
-                Button { open(picked) } label: {
-                    HStack(spacing: 5) {
-                        Text(bars[picked].name)
-                            .type(Tokens.Typography.callout, weight: .semibold)
-                            .foregroundStyle(.ink)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                        Image(systemName: "chevron.right")
-                            .font(.icon(11))
-                            .foregroundStyle(.ink3)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressDimStyle())
-                .fixedSize()
-                .accessibilityIdentifier("chart.open")
-                // (VoiceOver opens a bar from the bar itself.)
-                .accessibilityHidden(true)
-                .transition(.opacity)
+                Text(bars[picked].name)
+                    .type(Tokens.Typography.callout, weight: .semibold)
+                    .foregroundStyle(.ink)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    // (VoiceOver reads the bar itself.)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
             }
         }
         .frame(height: titleLine, alignment: .leading)
@@ -234,12 +212,7 @@ struct DoneChart: View {
                         .accessibilityHidden(true)
                 }
                 PointerPad(scrubs: true) { event in
-                    // A touch on the heading (the name there opens the bar) isn't a touch elsewhere.
-                    if case .away(let point) = event, heading.insetBy(dx: 0, dy: -12).contains(point) { return }
-                    let open = pointing.apply(event, activates: true) { p in
-                        max(0, min(page.units.count - 1, Int(p.x / slot)))
-                    }
-                    if let open { self.open(open) }
+                    pointing.apply(event) { p in max(0, min(page.units.count - 1, Int(p.x / slot))) }
                 }
                 .frame(width: w, height: h + 10 + 30)
                 .drawerSwipeYields()
@@ -248,15 +221,13 @@ struct DoneChart: View {
                     EmptyLine(sentence: empty.sentence, action: empty.action, act: onEmpty)
                         .frame(width: w, height: h)
                 }
-                // VoiceOver: each bar, in order; activating one opens it.
+                // VoiceOver: each bar, in order.
                 ForEach(Array(page.units.enumerated()), id: \.element.id) { i, unit in
                     Color.clear
                         .frame(width: slot, height: h)
                         .position(x: slot * (CGFloat(i) + 0.5), y: h / 2)
                         .accessibilityElement()
                         .accessibilityLabel(bars[i].spoken)
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { onOpen(unit) }
                 }
             }
         }
@@ -342,15 +313,6 @@ struct DoneChart: View {
     }
 }
 
-/// A quiet press: the label dims while held.
-private struct PressDimStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.5 : 1)
-            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
-    }
-}
-
 /// A bar: planned on top, then open, then done at the bottom, 2 points apart, each at least 3 points tall; the top
 /// one's corners rounded.
 private struct BarStack: View {
@@ -397,26 +359,29 @@ private struct BarStack: View {
     }
 }
 
-/// Nothing in the period: "Nothing planned this week yet. Plan your week" over the empty chart.
+/// Nothing in the period: "Nothing planned this week yet." over the empty chart; for one gone by, with the way back to
+/// the present.
 private struct EmptyLine: View {
     let sentence: String
-    let action: String
+    let action: String?
     let act: () -> Void
 
     var body: some View {
         VStack(spacing: 2) {
             Text(sentence)
                 .foregroundStyle(.ink2)
-            Button(action: act) {
-                Text(action)
-                    .fontWeight(.medium)
-                    .foregroundStyle(.ink)
-                    .underline(color: .ink4)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+            if let action {
+                Button(action: act) {
+                    Text(action)
+                        .fontWeight(.medium)
+                        .foregroundStyle(.ink)
+                        .underline(color: .ink4)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, -10)
             }
-            .buttonStyle(.plain)
-            .padding(.vertical, -10)
         }
         .type(Tokens.Typography.body)
         .multilineTextAlignment(.center)

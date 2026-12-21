@@ -110,6 +110,9 @@ final class Router {
     var showDrawer = false
     /// iPhone: while a finger drags the side panel, how far out it is, 0…1 (nil at rest). The page moves aside with it.
     var drawerDrag: CGFloat?
+    /// iPhone: how far out the side panel is on the frame being drawn, 0…1, on its way too. Nothing is redrawn for it: a
+    /// finger that catches the page on its way asks for it.
+    @ObservationIgnored var drawerPlace: CGFloat = 0
     /// Set to open the new-task row on the Day view (the value changes each time).
     var composeRequest: UUID?
     /// iPhone: what's written in the bar at the bottom and not added yet. Kept here so it stays in the field from
@@ -148,12 +151,20 @@ final class Router {
         roadmapScale = .year
         focus = false
         showSpeak = false
+        closeAll()
+        draft = ""
+    }
+
+    /// Puts away what is open over the page, for the page itself (the widget's tap asks for today). Speak stays: words
+    /// may be coming in.
+    func closeAll() {
+        showSettings = false
         askAI = nil
         showDayPicker = false
         showAccount = false
         showAgentSettings = false
         showDrawer = false
-        draft = ""
+        drawerDrag = nil
     }
 
     /// Opens a page (Tasks: the planner view last on screen).
