@@ -24,7 +24,8 @@ struct Avatar: View {
 
     private var initials: some View {
         Circle()
-            .fill(.line2)
+            // (the ink thinned, not a gray of its own: it shows on every surface, a raised card in the dark too)
+            .fill(Color.ink.opacity(0.12))
             .overlay {
                 Text(verbatim: Self.initials(user.name))
                     .font(.system(size: (size * 0.36).rounded(), weight: .semibold))

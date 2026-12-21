@@ -61,10 +61,8 @@ final class FlowTests: XCTestCase {
         waitFor(app.navigationBars["Settings"])
     }
 
-    /// Settings' last row, the account, one level down. iPad's window opens with that row partly under the foot
-    /// (Privacy · Terms · Support), where a tap at its middle lands on the foot: the list goes to its end first.
+    /// Settings' first row, the account, one level down.
     private func openAccount() {
-        app.scrollViews.containing(.button, identifier: "settings.account").firstMatch.swipeUp()
         button("settings.account").tap()
         waitFor(app.navigationBars["Account"])
     }
@@ -160,9 +158,12 @@ final class FlowTests: XCTestCase {
         openAccount()
         waitFor(app.staticTexts["alex@example.com"])
         button("settings.delete").tap()
-        waitFor(app.staticTexts["Delete your account?"])
-        button("settings.delete.cancel").tap()
-        waitFor(button("settings.delete"))
+        waitFor(app.alerts["Delete your account?"])
+        app.alerts.buttons["Cancel"].tap()
+        button("settings.erase").tap()
+        waitFor(app.alerts["Erase all data?"])
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 3))
 
         app.navigationBars["Account"].buttons.firstMatch.tap()
         waitFor(app.navigationBars["Settings"])
@@ -209,9 +210,18 @@ final class FlowTests: XCTestCase {
         openSettings()
         openAccount()
         button("settings.delete").tap()
-        button("settings.delete.confirm").tap()
+        waitFor(app.alerts["Delete your account?"])
+        app.alerts.buttons["Delete for good"].tap()
         waitFor(button("signin.apple"), 10)
         XCTAssertFalse(app.staticTexts["Your session has ended. Please sign in again."].exists)
+    }
+
+    /// Signing out right from Settings' first page.
+    func testSigningOutFromSettings() {
+        app.launch()
+        openSettings()
+        button("settings.signOut").tap()
+        waitFor(button("signin.apple"), 10)
     }
 
     func testKeyboardShortcutsOpenOnTheirOwn() throws {

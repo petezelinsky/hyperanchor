@@ -137,6 +137,8 @@ enum Tokens {
     static let elevated = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x1C1C1C))
     /// A sheet in the sidebar's gray (the AI summary on phones): canvas in light, raised as every sheet in dark.
     static let sheetGray = ThemeColor(light: RGBA(hex: 0xF5F5F5), dark: RGBA(hex: 0x1C1C1C))
+    /// A card of rows on a gray sheet (Settings): white in light, a step above the sheet in dark.
+    static let sheetCard = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x272727))
     /// A recessed band inside a sheet (a goal's Done and Next): canvas under white in light, a step under the sheet in dark.
     static let sheetBand = ThemeColor(light: RGBA(hex: 0xF5F5F5), dark: RGBA(hex: 0x141414))
     static let glass = ThemeColor(light: RGBA(hex: 0xFFFFFF, opacity: 0.8), dark: RGBA(hex: 0x1C1C1C, opacity: 0.76))

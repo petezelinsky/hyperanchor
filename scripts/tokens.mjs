@@ -19,7 +19,7 @@ const check = process.argv.includes("--check");
 
 // Display order of the theme colors, in groups (blank line between groups in CSS, MARK in Swift).
 const GROUPS = [
-  ["Surfaces", ["canvas", "surface", "surface-2", "surface-3", "elevated", "sheet-gray", "sheet-band", "glass", "scrim"]],
+  ["Surfaces", ["canvas", "surface", "surface-2", "surface-3", "elevated", "sheet-gray", "sheet-card", "sheet-band", "glass", "scrim"]],
   ["Text and lines", ["ink", "ink-2", "ink-3", "ink-4", "line", "line-2", "check-ring"]],
   ["Primary buttons", ["primary", "primary-hover", "on-primary"]],
   ["Controls: a two-way choice and a switch", ["groove", "thumb", "knob"]],
