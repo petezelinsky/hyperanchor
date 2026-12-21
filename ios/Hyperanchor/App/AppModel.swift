@@ -232,7 +232,7 @@ final class AppModel {
     func askSignOut() {
         Task {
             guard await !signOut() else { return }
-            toaster.show("Some changes haven’t been saved yet.", action: "Sign out anyway") { [weak self] in self?.signOutAnyway() }
+            toaster.show("Some changes haven’t been saved yet.", action: "Sign out anyway") { self.signOutAnyway() }
         }
     }
 

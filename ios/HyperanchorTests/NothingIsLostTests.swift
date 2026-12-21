@@ -94,7 +94,7 @@ private actor RealisticBackend: Backend {
     }
 
     func updateGoal(id: String, patch: GoalPatch) async throws -> Goal {
-        try await change(id) { goals[id] = goals[id].map(patch.applied(to:)) }
+        try await change(id) { goals[id] = goals[id].map { patch.applied(to: $0) } }
         return goals[id]!
     }
 
