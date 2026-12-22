@@ -14,14 +14,10 @@ const PRESS = 250;
 const during = (t: number, from: number, ms: number) => t >= from && t < from + ms;
 const reached = (times: readonly number[], t: number) => times.filter((at) => t >= at).length;
 
-// ── 1 · Speak: a day said out loud; at every pause what was said falls out of the stars into today's list ──────────
+// ── 1 · Speak: a day said out loud; once it is, the sky it was said to turns into the tasks in today's list ─────────
 
-/** What is said, a line a phrase. */
-export const SAID = [
-  ["Email", "Dana", "the", "slides", "today,"],
-  ["dentist", "on", "Tuesday,"],
-  ["plan", "next", "week", "on", "Monday."],
-];
+/** What is said, word by word. */
+export const SAID = "Email Dana the slides today, dentist on Tuesday, plan next week on Monday.".split(" ");
 
 /** The task each phrase becomes, and its day (none: today, whose list it is). */
 export const FOUND = [
@@ -47,33 +43,29 @@ export const SPEAK = {
   ],
   /** …and when each of its words is written down. */
   words: [1265, 1527, 1654, 1927, 2204, 3323, 3450, 3744, 4679, 4861, 5054, 5199, 5487],
-  /** The first pause: the sky moves up, smaller, and the list comes into sight under it. */
-  list: 2600,
-  /** At each pause the list keeps a place for what was said, and a moment later the task falls into it. */
-  coming: [2600, 4100, 5850],
-  landed: [3700, 5200, 6900],
-  /** Done is pressed; the last task is still on its way. */
+  /** A moment after each phrase its task is in the list (the line over the buttons says so). */
+  sorted: [3200, 4750],
+  /** Done is pressed: the words make way while the sky takes in what was said last… */
   press: 6000,
   done: 6200,
-  added: 7150,
-  end: 9700,
+  /** …then its stars settle into the list, as the tasks, and it is said how many there are. */
+  land: 7050,
+  added: 8900,
+  end: 11200,
 };
-/** How small the sky gets over the list (it moves up too, see landing.css). */
-export const SKY_SMALL = 0.5;
 
-type SpeakPhase = "listen" | "list" | "done";
+type SpeakPhase = "talk" | "sort" | "list";
 
 export function speakAt(t: number) {
-  const phase: SpeakPhase = t < SPEAK.list ? "listen" : t < SPEAK.done ? "list" : "done";
-  const sky: SkyMode = t >= SPEAK.listen && t < SPEAK.done ? "voice" : "rest";
+  const phase: SpeakPhase = t < SPEAK.done ? "talk" : t < SPEAK.land ? "sort" : "list";
+  const sky: SkyMode = t < SPEAK.listen ? "rest" : phase === "talk" ? "voice" : "think";
   return {
     phase,
     sky,
     /** How many of the words are written under the sky. */
     heard: reached(SPEAK.words, t),
-    /** How many tasks have their place in the list, and how many are in it. */
-    coming: reached(SPEAK.coming, t),
-    landed: reached(SPEAK.landed, t),
+    /** How many of the tasks are in the list already. */
+    sorted: reached(SPEAK.sorted, t),
     talking: SPEAK.phrases.some(([from, to]) => t >= from && t < to),
     press: during(t, SPEAK.press, PRESS),
     added: t >= SPEAK.added,
