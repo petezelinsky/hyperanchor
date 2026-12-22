@@ -36,6 +36,11 @@ enum VoiceCopy {
         }
     }
 
+    /// Nothing came of what was said: it wasn't sorted (`refused`), nothing was heard (`silent`), or there is no task in it.
+    static func nothing(refused: Bool, silent: Bool) -> String {
+        refused ? sorting(.refused) : silent ? nothingHeard : noTasks
+    }
+
     /// Writing down what was said didn't work.
     static func hearing(_ failure: AIFailure) -> String {
         switch failure {

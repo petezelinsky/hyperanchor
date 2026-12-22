@@ -638,9 +638,10 @@ final class TaskStore {
 
     // MARK: Undo
 
-    /// One action that can be taken back: `run` does it (false when it no longer applies); `done` is what to say after.
+    /// One action that can be taken back: `run` does it (false when it no longer applies); `done` is what to say after
+    /// (`run` may word it: only then does Speak know how many tasks were said).
     final class UndoStep {
-        let done: String
+        var done: String
         let run: @MainActor () -> Bool
         init(done: String, run: @escaping @MainActor () -> Bool) {
             self.done = done

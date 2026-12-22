@@ -361,7 +361,7 @@ private actor VoiceBackend: Backend {
 }
 
 @MainActor
-final class SpeakModelTests: XCTestCase {
+final class OldSpeakModelTests: XCTestCase {
     private let today = DayKey("2026-11-13")!
     private var backend: VoiceBackend!
     private var closed = 0
@@ -375,9 +375,9 @@ final class SpeakModelTests: XCTestCase {
     }
 
     /// The screen, opened for typing (so nothing listens).
-    private func typingModel() -> SpeakModel {
-        let model = SpeakModel()
-        model.open(SpeakModel.Context(
+    private func typingModel() -> OldSpeakModel {
+        let model = OldSpeakModel()
+        model.open(OldSpeakModel.Context(
             backend: backend, today: { [today] in today }, weekStart: { 1 }, language: nil, sample: [],
             simulated: true, onDevice: false, unauthorized: {},
             add: { [weak self] in self?.added.append($0) },
@@ -406,7 +406,7 @@ final class SpeakModelTests: XCTestCase {
         XCTAssertEqual(model.text, "")
         XCTAssertEqual(closed, 0, "they are seen first")
 
-        try await Task.sleep(for: SpeakModel.shown(2) + .milliseconds(400))
+        try await Task.sleep(for: OldSpeakModel.shown(2) + .milliseconds(400))
         XCTAssertEqual(closed, 1, "then the screen closes by itself")
         XCTAssertEqual(added.count, 1)
     }
@@ -417,15 +417,15 @@ final class SpeakModelTests: XCTestCase {
         await model.sort("Call the bank")
         model.close()
         XCTAssertEqual(closed, 1)
-        try await Task.sleep(for: SpeakModel.shown(1) + .milliseconds(400))
+        try await Task.sleep(for: OldSpeakModel.shown(1) + .milliseconds(400))
         XCTAssertEqual(closed, 1, "it doesn't close twice")
         XCTAssertEqual(added.count, 1)
     }
 
     func testTheMoreTasksTheLongerTheyShow() {
-        XCTAssertEqual(SpeakModel.shown(1), .milliseconds(1950))
-        XCTAssertEqual(SpeakModel.shown(3), .milliseconds(2450))
-        XCTAssertEqual(SpeakModel.shown(20), .milliseconds(3200), "but never long")
+        XCTAssertEqual(OldSpeakModel.shown(1), .milliseconds(1950))
+        XCTAssertEqual(OldSpeakModel.shown(3), .milliseconds(2450))
+        XCTAssertEqual(OldSpeakModel.shown(20), .milliseconds(3200), "but never long")
     }
 
     func testNothingToSortSaysSo() async {

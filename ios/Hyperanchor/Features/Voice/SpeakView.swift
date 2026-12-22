@@ -13,12 +13,12 @@ import UIKit
 /// listening, and the tasks landing, are felt.
 struct SpeakView: View {
     var body: some View {
-        SpeakScreen()
+        OldSpeakScreen()
             .readsHardwareKeyboard()
     }
 }
 
-private struct SpeakScreen: View {
+private struct OldSpeakScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(TaskStore.self) private var store
     @Environment(TodayClock.self) private var clock
@@ -33,7 +33,7 @@ private struct SpeakScreen: View {
     @Environment(\.showsKeyHints) private var keyHints
     @Environment(\.openURL) private var openURL
 
-    @State private var model = SpeakModel()
+    @State private var model = OldSpeakModel()
     /// What was added, to say once the screen is gone (with its Undo).
     @State private var notice: TaskStore.Notice?
     @State private var started = 0
@@ -90,8 +90,8 @@ private struct SpeakScreen: View {
         .onTapGesture { if model.tasksUp { model.close() } }
     }
 
-    private var context: SpeakModel.Context {
-        SpeakModel.Context(
+    private var context: OldSpeakModel.Context {
+        OldSpeakModel.Context(
             backend: app.session.backend,
             today: { [clock] in clock.today },
             weekStart: { [prefs] in prefs.weekStart },
@@ -278,7 +278,7 @@ private struct SpeakScreen: View {
                 .accessibilityLabel("What you need to do")
                 .accessibilityIdentifier("speak.field")
                 .onChange(of: model.text) { _, text in
-                    if text.count > SpeakModel.textMax { model.text = String(text.prefix(SpeakModel.textMax)) }
+                    if text.count > OldSpeakModel.textMax { model.text = String(text.prefix(OldSpeakModel.textMax)) }
                 }
             // (the screen is short here: what was added is said under the box)
             if model.tasksUp, !model.desk {
@@ -366,7 +366,7 @@ private struct SpeakScreen: View {
 
 /// "Listening · 0:12", "Writing it down…", "Sorting into tasks…": its own view, so the clock ticking redraws only it.
 private struct Caption: View {
-    let model: SpeakModel
+    let model: OldSpeakModel
 
     var body: some View {
         Text(model.caption)

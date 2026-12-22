@@ -72,6 +72,9 @@ final class Listener {
     /// Whether the phrase being said holds a voice already.
     var saying: Bool { pauses?.saying ?? false }
 
+    /// Whether anything has been said at all.
+    var spoke: Bool { pauses?.spoke ?? false }
+
     /// Seconds since listening started.
     var elapsed: TimeInterval { pauses.map { CACurrentMediaTime() - $0.started } ?? 0 }
 

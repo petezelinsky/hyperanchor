@@ -103,6 +103,8 @@ final class AppModel {
     private(set) var agent: AgentModel?
     /// What Claude sees coming on the way to the account's goals (the Roadmap marks it); nil while signed out.
     private(set) var obstacles: ObstacleStore?
+    /// Speak: what is said goes into the account's list; nil while signed out.
+    private(set) var speak: SpeakModel?
 
     @ObservationIgnored private var account: String?
     /// Where this device's settings and answers are kept (fresh ones for UI tests).
@@ -140,6 +142,7 @@ final class AppModel {
             guard self?.launch.demo == false else { return }
             self?.store?.networkChanged(available: available)
             self?.goals?.networkChanged(available: available)
+            self?.speak?.networkChanged(available: available)
             if available, Features.agent, AIOffer.shared.voice == true, let agent = self?.agent { Task { await agent.load() } }
         }
     }
@@ -164,11 +167,20 @@ final class AppModel {
         SizeHold.reset()
         sizing = store.map { store in
             // Where the server can (it has the key speaking uses, as the web asks) and the person allowed the AI, unless
-            // turned off in Settings.
+            // turned off in Settings. While something is being said it waits: the words may still change.
             let sizing = SizeGuessing(backend: session.backend, store: store, today: { [clock] in clock.today },
-                                      allowed: { [prefs] in prefs.sizeGuesses && AIOffer.shared.voice == true && AIConsent.shared.granted })
+                                      allowed: { [prefs, weak self] in
+                                          prefs.sizeGuesses && AIOffer.shared.voice == true && AIConsent.shared.granted && self?.speak?.busy != true
+                                      })
             store.onTasksChanged = { [weak sizing] in sizing?.soon() }
             return sizing
+        }
+        speak?.stop()
+        speak = store.map { store in
+            let speak = SpeakModel(backend: session.backend, store: store, router: router, toaster: toaster, clock: clock, prefs: prefs,
+                                   simulated: launch.uiTest || launch.speak, online: !launch.offline)
+            speak.onQuiet = { [weak sizing] in sizing?.soon() }
+            return speak
         }
         goals = session.accountID.map { id in
             let cache = launch.demo ? nil : GoalCache(directory: TaskCache.defaultDirectory, account: id)
@@ -278,6 +290,7 @@ final class AppModel {
     /// What this device remembers, outside the stores, about tasks and goals that no longer exist. Whatever else comes to
     /// be remembered about them is forgotten here.
     private func forgetWhatWasErased(_ account: String) {
+        speak?.stop()
         habits?.forget()
         AgentModel.forget(account: account, defaults: defaults)
         agent?.onTask = { _ in }
@@ -342,22 +355,24 @@ final class AppModel {
     }
 
     func movedToBackground() {
+        let speaking = speak?.movedToBackground() == true
         store?.flushAll()
         goals?.saveAll()
         sizing?.sleep()
-        // What was changed last still goes out in the seconds iOS leaves the app.
-        if waiting > 0 { Task { await sendWaiting(for: .seconds(20)) } }
+        // What was said or changed last still goes out in the seconds iOS leaves the app.
+        if speaking || waiting > 0 { Task { await sendWaiting(for: .seconds(25)) } }
     }
 
     /// Changes not yet on the server.
     private var waiting: Int { (store?.pendingCount ?? 0) + (goals?.pendingCount ?? 0) }
 
-    /// Tries to send everything that waits, for at most `limit`, while iOS keeps the app awake; whether it all got through.
+    /// Tries to send everything that waits (what was just said too: it becomes tasks first), for at most `limit`, while iOS
+    /// keeps the app awake; whether it all got through.
     @discardableResult
     private func sendWaiting(for limit: Duration) async -> Bool {
         store?.sendNow()
         goals?.sendNow()
-        guard waiting > 0 else { return true }
+        guard waiting > 0 || speak?.unfinished == true else { return true }
         let app = UIApplication.shared
         var awake = UIBackgroundTaskIdentifier.invalid
         func rest() {
@@ -368,7 +383,7 @@ final class AppModel {
         awake = app.beginBackgroundTask { rest() }
         defer { rest() }
         let end = ContinuousClock.now + limit
-        while waiting > 0, store?.isSending == true || goals?.isSending == true, .now < end {
+        while .now < end, speak?.unfinished == true || (waiting > 0 && (store?.isSending == true || goals?.isSending == true)) {
             try? await Task.sleep(for: .milliseconds(50))
         }
         return waiting == 0

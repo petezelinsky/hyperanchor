@@ -30,7 +30,7 @@ enum SpeakLayout {
 /// at a time, in the middle: Cancel and the next step. With today's AI tokens used up the sky dims and New task writes
 /// one by hand.
 struct SpeakDesk: View {
-    @Bindable var model: SpeakModel
+    @Bindable var model: OldSpeakModel
     let today: DayKey
     let typingBox: AnyView
     let newTask: () -> Void

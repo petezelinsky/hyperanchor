@@ -76,15 +76,24 @@ final class Toaster {
     @ObservationIgnored private var hide: Task<Void, Never>?
 
     func show(_ message: String, action: String? = nil, perform: (@MainActor () -> Void)? = nil) {
-        let toast = Toast(message: message, actionLabel: action, action: perform)
-        current = toast
-        UIAccessibility.post(notification: .announcement, argument: action == nil ? message : "\(message). \(action!) available.")
-        hide?.cancel()
+        let toast = present(message, action, perform)
         hide = Task { [weak self] in
             try? await Task.sleep(for: .seconds(perform == nil ? 4 : 6))
-            guard !Task.isCancelled, self?.current?.id == toast.id else { return }
-            self?.current = nil
+            if !Task.isCancelled { self?.dismiss(toast) }
         }
+    }
+
+    /// A message that stays until it is acted on, or taken back with the id this answers (`dismiss`).
+    func keep(_ message: String, action: String, perform: @escaping @MainActor () -> Void) -> UUID {
+        present(message, action, perform)
+    }
+
+    private func present(_ message: String, _ action: String?, _ perform: (@MainActor () -> Void)?) -> UUID {
+        let toast = Toast(message: message, actionLabel: action, action: perform)
+        hide?.cancel()
+        current = toast
+        UIAccessibility.post(notification: .announcement, argument: action == nil ? message : "\(message). \(action!) available.")
+        return toast.id
     }
 
     func runAction() {
@@ -95,6 +104,11 @@ final class Toaster {
     func dismiss() {
         hide?.cancel()
         current = nil
+    }
+
+    /// Takes back one message, if it is still the one shown.
+    func dismiss(_ toast: UUID) {
+        if current?.id == toast { dismiss() }
     }
 }
 
