@@ -4,7 +4,10 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffec
 
 type Props = React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string };
 
-/** Borderless textarea that grows with its content (CSS `field-sizing` where supported, JS fallback elsewhere). */
+/**
+ * Borderless textarea that grows with its content, or with the hint that stands in for it (CSS `field-sizing` where
+ * supported, JS fallback elsewhere).
+ */
 export const AutoTextarea = forwardRef<HTMLTextAreaElement, Props>(function AutoTextarea({ style, ...props }, ref) {
   const inner = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => inner.current as HTMLTextAreaElement);
@@ -16,7 +19,7 @@ export const AutoTextarea = forwardRef<HTMLTextAreaElement, Props>(function Auto
     el.style.height = `${el.scrollHeight}px`;
   }, []);
 
-  useLayoutEffect(grow, [grow, props.value]);
+  useLayoutEffect(grow, [grow, props.value, props.placeholder]);
   useEffect(() => {
     window.addEventListener("resize", grow);
     document.fonts?.ready.then(grow);

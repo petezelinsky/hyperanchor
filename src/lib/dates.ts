@@ -184,11 +184,10 @@ export function relativeDay(key: string, todayKey: string) {
   return diff === 0 ? W.today : diff === 1 ? W.tomorrow : diff === -1 ? W.yesterday : null;
 }
 
-/** A coming day as it stands after "for": "tomorrow", "Friday" ("на пятницу"), and from a week on "Friday, January 1". */
+/** A coming day as it stands after "for": "tomorrow", "Friday" («на пятницу»), and from a week on its date, "January 1". */
 export function dayFor(key: string, todayKey: string) {
   const d = parseYmd(key);
-  const name = W.daysFor[d.getDay()];
-  return relativeDay(key, todayKey)?.toLowerCase() ?? (dayDiff(d, parseYmd(todayKey)) < 7 ? name : `${name}, ${dayOf(d, W.monthsIn)}`);
+  return relativeDay(key, todayKey)?.toLowerCase() ?? (dayDiff(d, parseYmd(todayKey)) < 7 ? W.daysFor[d.getDay()] : dayOf(d, W.monthsIn));
 }
 
 /** "October 20 – 26, 2026", "Sep 29 – Oct 5, 2026" or "Dec 29, 2025 – Jan 4, 2026". */
