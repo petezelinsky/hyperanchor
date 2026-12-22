@@ -69,14 +69,17 @@ struct SpeakLayer: View {
                         .modifier(FadesIn(takes: Takes.foot))
                         .transition(Self.makesWay)
                 } else {
-                    said(room, step).transition(Self.makesWay)
-                    count(room).transition(Self.makesWay)
-                    foot(room, step).transition(Self.makesWay)
+                    ZStack {
+                        talk(room, step)
+                            // (there again after Done, all of it is new at once: nothing of before is left to fade out)
+                            .id(screen.returns)
+                            .transition(.identity)
+                    }
+                    .transition(Self.makesWay)
                 }
                 if screen.hears, step == .type || !screen.out { other(step) }
             }
-            .opacity(there ? 1 : 0)
-            .animation(.easeInOut(duration: Takes.clear), value: there)
+            .animation(.easeInOut(duration: Takes.clear)) { $0.opacity(there ? 1 : 0) }
             .allowsHitTesting(there)
             .outOfReach(!there)
             sorting(room)
@@ -139,6 +142,14 @@ struct SpeakLayer: View {
     }
 
     // MARK: What is said
+
+    private func talk(_ room: SpeakRoom, _ step: SpeakScreen.Step) -> some View {
+        ZStack(alignment: .topLeading) {
+            said(room, step)
+            count(room)
+            foot(room, step)
+        }
+    }
 
     /// The place for what is said, word by word; or for what stands in the way.
     private func said(_ room: SpeakRoom, _ step: SpeakScreen.Step) -> some View {

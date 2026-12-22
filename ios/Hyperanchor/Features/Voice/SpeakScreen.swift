@@ -59,8 +59,9 @@ final class SpeakScreen {
     /// Changes each time listening starts and ends: both are felt.
     private(set) var starts = 0
     private(set) var stops = 0
-    /// The step it stays at while it goes: nothing changes on it then.
+    /// The step it stays at while it goes: nothing changes on it then. And how often it has been there again after that.
     private var kept: Step?
+    private(set) var returns = 0
 
     /// The sky it listens with, hearing what the microphone hears, and where in the window its corner is.
     @ObservationIgnored let sky = SkyEngine()
@@ -110,7 +111,12 @@ final class SpeakScreen {
 
     /// Done: it stays as it is until it is there again.
     func hold(_ on: Bool) {
-        if on { if kept == nil { kept = now } } else if kept != nil { kept = nil }
+        if on {
+            if kept == nil { kept = now }
+        } else if kept != nil {
+            kept = nil
+            returns += 1
+        }
         sky.keeps = on
     }
 
