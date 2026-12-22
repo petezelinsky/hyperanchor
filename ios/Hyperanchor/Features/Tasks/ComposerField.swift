@@ -19,8 +19,6 @@ struct ComposerField: UIViewRepresentable {
     /// Esc on a hardware keyboard.
     let onEscape: () -> Void
 
-    private static let mostLines: CGFloat = 4
-
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> TitleTextView {
@@ -28,10 +26,6 @@ struct ComposerField: UIViewRepresentable {
         view.delegate = context.coordinator
         view.backgroundColor = .clear
         view.textColor = Tokens.ink.uiColor
-        view.textContainerInset = .zero
-        view.textContainer.lineFragmentPadding = 0
-        view.isScrollEnabled = false
-        view.showsVerticalScrollIndicator = false
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.setContentHuggingPriority(.defaultLow, for: .horizontal)
         view.accessibilityIdentifier = identifier
@@ -51,11 +45,7 @@ struct ComposerField: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: TitleTextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0, width.isFinite else { return nil }
-        let whole = view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        let most = (view.font?.lineHeight ?? 0) * Self.mostLines
-        let scrolls = whole > most + 1
-        if view.isScrollEnabled != scrolls { view.isScrollEnabled = scrolls }
-        return CGSize(width: width, height: ceil(min(whole, most)))
+        return CGSize(width: width, height: view.settle(width: width))
     }
 
     @MainActor
@@ -103,9 +93,62 @@ struct ComposerField: UIViewRepresentable {
     }
 }
 
-/// A text view that knows Esc.
+/// The text view inside: as tall as its title up to four lines, then it scrolls and keeps the cursor in view. Knows Esc.
 final class TitleTextView: UITextView {
+    static let mostLines = 4
+
     var onEscape: () -> Void = {}
+    /// Four lines of the font, as the text view lays them out.
+    private var tallest: CGFloat = 0
+    /// The size and the scrolling of the last layout.
+    private var laidOut: (size: CGSize, scrolls: Bool) = (.zero, false)
+
+    override init(frame: CGRect, textContainer: NSTextContainer?) {
+        super.init(frame: frame, textContainer: textContainer)
+        textContainerInset = .zero
+        self.textContainer.lineFragmentPadding = 0
+        isScrollEnabled = false
+        showsVerticalScrollIndicator = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var font: UIFont? {
+        didSet {
+            guard let font else { return }
+            // The space between lines counts too: `lineHeight` leaves it out, and the fourth line would be cut.
+            let lines = Array(repeating: "A", count: Self.mostLines).joined(separator: "\n") as NSString
+            let room = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+            tallest = lines.boundingRect(with: room, options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                         attributes: [.font: font], context: nil).height
+        }
+    }
+
+    /// The height the title takes at this width. Past four lines it scrolls. (Half a line to spare: an emoji makes its
+    /// line a little taller, and four such lines still fit whole.)
+    func settle(width: CGFloat) -> CGFloat {
+        let whole = sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let scrolls = whole > tallest + tallest / CGFloat(Self.mostLines * 2)
+        if isScrollEnabled != scrolls {
+            isScrollEnabled = scrolls
+            setNeedsLayout()
+        }
+        return ceil(scrolls ? tallest : whole)
+    }
+
+    /// The size tag coming in makes the field narrower and the title a line longer: the cursor would be left below the
+    /// edge, as the system follows it only while typing.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard laidOut != (bounds.size, isScrollEnabled) else { return }
+        laidOut = (bounds.size, isScrollEnabled)
+        if !isScrollEnabled {
+            if contentOffset != .zero { contentOffset = .zero }
+        } else if isFirstResponder {
+            UIView.performWithoutAnimation { scrollRangeToVisible(selectedRange) }
+        }
+    }
 
     override var keyCommands: [UIKeyCommand]? {
         let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escaped))
