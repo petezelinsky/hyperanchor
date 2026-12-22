@@ -141,7 +141,7 @@ final class AIConsentTests: XCTestCase {
 private actor CountingPlans: Backend {
     let goal = Goal(title: "Run a half marathon", ai: true)
     private(set) var plans = 0
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) { ([], nil) }
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
     func createTask(_ task: TaskItem, stepId: String?) async throws {}
     func updateTask(id: String, patch: TaskPatch) async throws {}
     func deleteTask(id: String, stepBack: Bool) async throws {}

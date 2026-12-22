@@ -32,8 +32,7 @@ enum APIError: Error, Equatable, LocalizedError {
 
 /// Everything the app asks of the server (the web app's API).
 protocol Backend: Sendable {
-    /// `GET /api/tasks`: the tasks of these days, and the person's first day with a task (nil: they have none yet).
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?)
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem]
     /// `stepId`: the step the AI suggested for a goal that this task takes up (the server marks it added).
     func createTask(_ task: TaskItem, stepId: String?) async throws
     func updateTask(id: String, patch: TaskPatch) async throws
@@ -70,7 +69,7 @@ protocol Backend: Sendable {
     /// Throws `SummaryLocked` while the period hasn't enough done for one, otherwise `AIFailure`.
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer
     /// `GET /api/summaries?period=&start=`: a period's summary as kept, and what the next one waits for.
-    func summaryState(period: Stats.Period, start: DayKey) async throws -> SummaryState
+    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState
     /// `GET /api/summaries?keys=`: several periods' states at once (up to eight), by key ("week:2026-11-30").
     func summaryStates(_ keys: [String]) async throws -> [String: SummaryState]
     /// `GET /api/summaries`: every summary kept, newest first (the history).
@@ -148,15 +147,15 @@ final class HTTPBackend: Backend {
 
     func setToken(_ token: String?) { self.token.withLock { $0 = token } }
 
-    private struct TasksResponse: Decodable { let tasks: [TaskItem]; let first: DayKey? }
+    private struct TasksResponse: Decodable { let tasks: [TaskItem] }
     private struct ErrorResponse: Decodable { let error: String }
     private struct SignInResponse: Decodable { let token: String; let user: AppUser }
 
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) {
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] {
         var c = URLComponents(url: baseURL.appending(path: "api/tasks"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "from", value: from.description), URLQueryItem(name: "to", value: to.description)]
-        let answer = try JSONDecoder().decode(TasksResponse.self, from: try await send(URLRequest(url: c.url!)))
-        return (answer.tasks, answer.first)
+        let data = try await send(URLRequest(url: c.url!))
+        return try JSONDecoder().decode(TasksResponse.self, from: data).tasks
     }
 
     func createTask(_ task: TaskItem, stepId: String?) async throws {
@@ -312,7 +311,7 @@ final class HTTPBackend: Backend {
         throw status == 429 ? AIFailure.limit : status >= 500 ? AIFailure.busy : AIFailure.failed
     }
 
-    func summaryState(period: Stats.Period, start: DayKey) async throws -> SummaryState {
+    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState {
         var c = URLComponents(url: baseURL.appending(path: "api/summaries"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "period", value: period.rawValue), URLQueryItem(name: "start", value: start.description)]
         return try JSONDecoder().decode(SummaryState.self, from: try await send(URLRequest(url: c.url!)))
@@ -518,7 +517,7 @@ extension Backend {
     func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) { throw AIFailure.notConfigured }
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) { throw AIFailure.notConfigured }
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer { throw AIFailure.notConfigured }
-    func summaryState(period: Stats.Period, start: DayKey) async throws -> SummaryState { SummaryState(current: nil, since: nil, total: 0) }
+    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState { SummaryState(current: nil, since: nil, total: 0) }
     func summaryStates(_ keys: [String]) async throws -> [String: SummaryState] { [:] }
     func summaries() async throws -> [SavedSummary] { [] }
     func deleteSummary(id: String) async throws {}

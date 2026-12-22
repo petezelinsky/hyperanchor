@@ -47,10 +47,9 @@ actor DemoBackend: Backend {
         if offline { throw APIError.offline }
     }
 
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) {
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] {
         try await roundTrip()
-        let asked = tasks.values.filter { $0.date >= from && $0.date <= to }.sorted { $0.createdAt < $1.createdAt }
-        return (asked, tasks.values.map(\.date).min())
+        return tasks.values.filter { $0.date >= from && $0.date <= to }.sorted { $0.createdAt < $1.createdAt }
     }
 
     func createTask(_ task: TaskItem, stepId: String?) async throws {
@@ -213,8 +212,7 @@ actor DemoBackend: Backend {
         if input.period.toUnlock(done: done, since: since) > 0 {
             throw SummaryLocked(done: done, need: (since ?? 0) + input.period.unlock)
         }
-        // Long enough to see Claude reading (the unit tests ask with no delay at all).
-        if latency > .zero { try? await Task.sleep(for: .milliseconds(1200)) }
+        try? await Task.sleep(for: .milliseconds(1200))
         let left = try spend(2800)
         let best = input.series.max { $0.done < $1.done }
         let summary = AISummary(
@@ -232,7 +230,7 @@ actor DemoBackend: Backend {
         return SummaryAnswer(summary: summary, saved: saved, tokens: 2800, left: left)
     }
 
-    func summaryState(period: Stats.Period, start: DayKey) async throws -> SummaryState {
+    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState {
         try await roundTrip()
         return summaryState(period.rawValue, start)
     }

@@ -125,8 +125,7 @@ struct KeyboardActions {
 
     func step(_ direction: Int) {
         router.selectedTask = nil
-        let today = model.clock.today
-        router.step(direction, today: today, earliest: model.store?.earliest(today))
+        router.step(direction)
     }
 
     func newTask() {

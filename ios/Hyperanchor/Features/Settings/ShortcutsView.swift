@@ -19,7 +19,6 @@ struct ShortcutsView: View {
             ] + (Features.roadmap ? [("R", "Roadmap")] : []) + [
                 ("A", "Analytics"),
                 ("[", "Show or hide the sidebar"),
-                ("]", "Show or hide the AI summary"),
                 ("⌘ Z", "Undo the last action"),
                 ("?", "Keyboard shortcuts"),
                 (",", "Settings"),
@@ -112,7 +111,7 @@ struct ShortcutsView: View {
     /// How VoiceOver reads the keys.
     private static func spoken(_ keys: String) -> String {
         let names = ["←": "left arrow", "→": "right arrow", "↑": "up arrow", "↓": "down arrow", "⌘": "command", "⌥": "option",
-                     "↵": "return", "⌫": "delete", "Esc": "escape", "/": "slash", "[": "left bracket", "]": "right bracket", "?": "question mark", ",": "comma"]
+                     "↵": "return", "⌫": "delete", "Esc": "escape", "/": "slash", "[": "left bracket", "?": "question mark", ",": "comma"]
         return keys.split(separator: " ").map { names[String($0)] ?? String($0) }.joined(separator: " ")
     }
 }
