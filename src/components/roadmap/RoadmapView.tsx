@@ -3,7 +3,8 @@
 /*
  * The Roadmap: one road that goes straight up from where you stand, and a way of its own to every goal ahead; behind
  * you, what got done. From afar only the main things stand on it; coming nearer, the steps and what is in the way come
- * up (useCamera.ts). Whatever is pointed at says what is known about it, and a click opens it in the panel beside the map.
+ * up (useCamera.ts). Whatever is pointed at says what is known about it, and a click opens it in the panel beside the map
+ * (as wide as the person likes): the map is then that goal's own road, with nothing of the others but their names.
  *
  * The keyboard: + and − come nearer and go further off, 0 shows all of it, up and down go from goal to goal, Enter opens
  * one, Esc closes it, T comes back to where you are.
@@ -17,12 +18,15 @@ import type { LoadError } from "../goals/useGoals";
 import { MinusIcon, PlusIcon } from "../icons";
 import { useLang } from "../lang";
 import { reducedMotion } from "../motion";
+import { readRoadPanel, saveRoadPanel } from "../prefs";
 import { Button } from "../ui";
 import { frameOf, framing, NEAREST, planOf, seenAt, viewAt, youAt, type Plan } from "./layout";
+import { between, mix } from "./road";
 import { Panel, type Draft, type GoalMove } from "./Panel";
 import { useCamera } from "./useCamera";
 import { usePage } from "./usePage";
 import { usePlans } from "./usePlans";
+import { SHIFT, useShift } from "./useShift";
 import { samePoint, Way, type Point } from "./Way";
 import { castOf, leadOf, weekAt, weeksOf } from "./cast";
 import { buildWorld, dayKey, weekOf, type Ahead } from "./world";
@@ -37,14 +41,19 @@ export type RoadmapHandle = {
 export type MapStep = { goalId: string; title: string; date: string; minutes?: number };
 
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
-/** How wide the panel beside the map is. */
-const panelWidth = (W: number) => (W >= 1000 ? 364 : 328);
+/** How wide the panel beside the map is, unless the person has made it wider or narrower: from `LEAST` to `mostOf`, so the
+ *  map keeps room for itself. */
+const panelWidth = (W: number) => (W >= 1000 ? 380 : 328);
+const LEAST = 300;
+const mostOf = (W: number) => Math.round(between(W - 420, LEAST, 680));
 
 export function RoadmapView({
   ref,
   tasks,
   goals,
   obstacles,
+  signs,
+  waved,
   todayKey,
   weekStart,
   ready,
@@ -68,7 +77,10 @@ export function RoadmapView({
   ref?: React.Ref<RoadmapHandle>;
   tasks: Record<string, Task>;
   goals: Goal[];
+  /** What Claude sees in the way; whether what the plan itself says is shown as well, and what of that was waved away. */
   obstacles: Obstacle[];
+  signs: boolean;
+  waved: ReadonlySet<string>;
   todayKey: string;
   weekStart: WeekStart;
   ready: boolean;
@@ -100,7 +112,7 @@ export function RoadmapView({
   const lang = useLang();
   const gate = useAiGate();
   const { plans, ideas, ask, drop, offer } = usePlans(todayKey, waiting);
-  const W = useMemo(() => buildWorld({ tasks, goals, obstacles, ideas, todayKey }), [tasks, goals, obstacles, ideas, todayKey, weekStart, lang]);
+  const W = useMemo(() => buildWorld({ tasks, goals, obstacles, ideas, todayKey, own: signs, hidden: waved }), [tasks, goals, obstacles, ideas, todayKey, signs, waved, weekStart, lang]);
   // Once drawn, a reload in the background never blanks it.
   const [shown, setShown] = useState(ready);
   if (ready && !shown) setShown(true);
@@ -123,56 +135,69 @@ export function RoadmapView({
      room for a toast.) */
   const { box, map, probe, page, top, go, heard } = usePage();
   const sheet = useMemo(() => (opened && page && !page.inner ? { half: Math.round(Math.min(440, page.H * 0.56)), full: Math.round(page.H - 60) } : null), [opened, page]);
-  const side = opened && page?.inner ? panelWidth(page.W) : 0;
+  const [wide, setWide] = useState(readRoadPanel);
+  const side = opened && page?.inner ? Math.round(between(wide ?? panelWidth(page.W), LEAST, mostOf(page.W))) : 0;
+  /** Its edge is being moved: the map goes along with it, and doesn't glide after it. */
+  const sizing = useRef(false);
   const foot = sheet?.half ?? 0;
   const F = useMemo(() => (page?.W && shown ? frameOf(page.W - side - page.bar, page.H) : null), [page, side, shown]);
-  const cast = useMemo(() => castOf(W, weeks.length), [W, weeks]);
+  const openLine = line?.id ?? null;
+  const cast = useMemo(() => castOf(W, weeks.length, openLine), [W, weeks, openLine]);
   const plan = useMemo(() => (F && page ? planOf(F, page.m, cast) : null), [F, page, cast]);
+  // (From one plan to the next everything goes softly: `shown` is the way it stands on the page now.)
+  const { shown: drawn, shifting, was: before0, seen: seenBy, step: along, flying } = useShift(plan, cast);
   const sheetOf = useRef<HTMLDivElement>(null);
   const pageOf = useCallback(() => sheetOf.current, []);
-  const cam = useCamera({ plan, H: page?.H ?? 0, foot, pageOf, top, go });
-  const { z, moving, away, hands, frameWay, reveal, fly, nudge, today, scrolled } = cam;
+  const cam = useCamera({ plan: drawn, goal: plan, step: along, flying, H: page?.H ?? 0, foot, pageOf, top, go });
+  const { z, away, hands, frameWay, reveal, fly, nudge, today, scrolled } = cam;
+  const moving = cam.moving || shifting;
   useEffect(() => {
     heard.current = scrolled;
   }, [heard, scrolled]);
 
   const [point, setPoint] = useState<Point>(null);
   const pointAt = useCallback((to: Point) => void (hush.current || setPoint((was) => (samePoint(was, to) ? was : to))), []);
-  const pointed = point && "key" in point ? W.by.get(point.key) : undefined;
-  const lit = pointed?.id ?? null;
-  const v = useMemo(() => plan && viewAt(plan, z, !moving), [plan, z, moving]);
+  // (Once the map has moved, something else may be under the pointer: nothing comes up until it goes on.)
+  useEffect(() => {
+    if (moving) setPoint(null);
+  }, [moving]);
+  const v = useMemo(() => drawn && viewAt(drawn, z, !moving), [drawn, z, moving]);
   const lead = leadOf(W).goal;
   const only = line?.kind === "goal" ? line.id : null;
-  const seen = useMemo(() => plan && v && seenAt(plan, v, { only, lit: lit ?? only, last: cast.last, still: !moving }), [plan, v, only, lit, cast, moving]);
+  const seen = useMemo(() => drawn && v && seenAt(drawn, v, { lit: only, last: cast.last, still: !moving }), [drawn, v, only, cast, moving]);
+  useLayoutEffect(() => {
+    if (!drawn || !seen) return;
+    seenBy.current = new Map([...drawn.ahead.map((x, i) => [x.key, seen.ahead[i]] as const), ...drawn.behind.map((x, i) => [x.key, seen.behind[i]] as const)]);
+  }, [drawn, seen, seenBy]);
 
   // You stay where you are in the window whatever changes on the page meanwhile: it moves under you. A phone turned on
   // its side, or a window that was at rest, puts you back in your place; and with the way to the open goal just in the
   // window, it stays all in it, also when it gets longer (a step added, what is in the way come in).
-  const last = useRef<{ plan: Plan; inner: boolean; foot: number } | null>(null);
+  const last = useRef<{ drawn: Plan; plan: Plan; cast: typeof cast; inner: boolean; foot: number } | null>(null);
   useLayoutEffect(() => {
-    if (!plan || !page) return;
+    if (!drawn || !plan || !page) return;
     const was = last.current;
-    last.current = { plan, inner: page.inner, foot };
-    const you = youAt(plan, z);
+    last.current = { drawn, plan, cast, inner: page.inner, foot };
+    const you = youAt(drawn, z);
     if (!was || was.inner !== page.inner) return go(you - plan.you);
-    if (was.plan === plan) return;
-    const down = youAt(was.plan, z) - top();
-    const [framed, now] = only ? [framing(was.plan, only, was.foot), framing(plan, only, foot)] : [];
-    if (framed && now && Math.abs(framed.z - z) < 0.001 && Math.abs(framed.down - down) < 2) fly(now.z, cam.you, now.down, 0);
-    go(you - (Math.abs(down - was.plan.you) < 3 && was.plan.F.H !== plan.F.H ? plan.you : down));
-  }, [plan, page, z, foot, only, go, top, fly, cam.you]);
+    const down = youAt(was.drawn, z) - top();
+    if (was.plan !== plan && only) {
+      const [framed, now] = [framing(was.plan, only, was.foot), framing(plan, only, foot)];
+      if (framed && now && Math.abs(framed.z - z) < 0.001 && Math.abs(framed.down - down) < 2) fly(now.z, cam.you, now.down, was.cast === cast ? 0 : SHIFT);
+    }
+    if (was.drawn !== drawn) go(you - (Math.abs(down - was.plan.you) < 3 && was.plan.F.H !== plan.F.H ? plan.you : down));
+  }, [drawn, plan, cast, page, z, foot, only, go, top, fly, cam.you]);
 
   // The panel opens: the map makes room for it and comes near enough for the way to be told, all of it in the window.
   // Closed again, it is looked at from where it was before (unless the person has come nearer or gone further off meanwhile).
   const before = useRef<{ z: number; down: number } | null>(null);
   const was = useRef<{ id: string | null } | null>(null);
-  const openLine = line?.id ?? null;
   useLayoutEffect(() => {
-    if (!plan) return;
+    if (!plan || !drawn) return;
     const old = was.current;
     was.current = { id: openLine };
     if (opened && !before.current) {
-      before.current = { z, down: old ? youAt(plan, z) - top() : plan.you };
+      before.current = { z, down: old ? youAt(drawn, z) - top() : plan.you };
       hands.current = false;
     } else if (!opened && before.current) {
       const { z: z0, down } = before.current;
@@ -183,15 +208,42 @@ export function RoadmapView({
     if (only) frameWay(only, !old);
     else reveal(openLine);
   }, [plan, openLine, opened]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The road glides over to make room.
-  const stood = useRef<{ X: number; side: number } | null>(null);
+  // The road glides over to make room. (Pulled so narrow, or wide again, that it is laid out another way: it fades over.)
+  const stood = useRef<{ X: number; side: number; phone: boolean } | null>(null);
   useLayoutEffect(() => {
     if (!F) return;
     const from = stood.current;
-    stood.current = { X: F.X, side };
-    if (from && from.side !== side && from.X !== F.X && !reducedMotion())
+    stood.current = { X: F.X, side, phone: F.phone };
+    if (!from || from.side === side || reducedMotion()) return;
+    if (sizing.current) {
+      if (from.phone !== F.phone) sheetOf.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
+    } else if (from.X !== F.X)
       sheetOf.current?.animate([{ transform: `translateX(${from.X - F.X}px)` }, { transform: "none" }], { duration: 560, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
   }, [F, side]);
+
+  /* The panel's edge: moved by hand or from the keyboard, it stays where it was left; a double click puts it back. */
+  const back = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(back.current), []);
+  const resize = useCallback((w: number, done = false) => {
+    cancelAnimationFrame(back.current);
+    sizing.current = !done;
+    setWide(w);
+    if (done) saveRoadPanel(w);
+  }, []);
+  const resetSize = useCallback(() => {
+    if (!page) return;
+    const [from, to, start] = [side, panelWidth(page.W), performance.now()];
+    saveRoadPanel(null);
+    if (from === to || reducedMotion()) return setWide(null);
+    sizing.current = true;
+    const tick = (now: number) => {
+      const t = between((now - start) / 240, 0, 1);
+      setWide(t < 1 ? mix(from, to, 1 - (1 - t) ** 3) : null);
+      if (t < 1) back.current = requestAnimationFrame(tick);
+      else sizing.current = false;
+    };
+    back.current = requestAnimationFrame(tick);
+  }, [page, side]);
 
   const openGoal = useCallback(
     (id: string, at: string | null = null, write = false) => {
@@ -297,7 +349,7 @@ export function RoadmapView({
 
   const trouble = loadError ?? tasksError;
   const H = (page?.H ?? 0) - foot;
-  const drawn = plan && v && seen && page;
+  const all = drawn && v && seen && page;
   return (
     <div
       ref={box}
@@ -311,18 +363,18 @@ export function RoadmapView({
         <div ref={map} className="rd-map" data-moving={moving || undefined}>
           {!shown
             ? trouble && <Trouble offline={trouble === "offline"} what={loadError ? tr("Couldn’t load your goals.") : tr("Couldn’t load your tasks.")} onReload={onReload} />
-            : drawn && (
+            : all && (
                 <div ref={sheetOf} className="rd-page" data-phone={v.F.phone} style={{ height: Math.max(Math.ceil(v.height) + foot, page.H), width: v.F.W }}>
                   <Way
                     W={W}
                     m={page.m}
-                    p={plan}
+                    p={drawn}
                     v={v}
                     seen={seen}
+                    was={before0}
                     weeks={weeks}
                     lead={lead}
-                    open={line?.id ?? null}
-                    lit={lit}
+                    open={openLine}
                     openWeek={week?.first ?? null}
                     point={moving ? null : point}
                     onPoint={pointAt}
@@ -340,7 +392,7 @@ export function RoadmapView({
                 </div>
               )}
         </div>
-        {drawn && W.by.size > 0 && (
+        {all && W.by.size > 0 && (
           <div className="rd-tools" data-again="" style={foot ? { bottom: foot + 14 } : undefined}>
             {away !== 0 && (
               <button type="button" className="rd-tool rd-home" aria-label={tr("Back to today")} data-tip={`${tr("Back to today")} (T)`} onClick={today}>
@@ -360,13 +412,15 @@ export function RoadmapView({
           </div>
         )}
       </div>
-      {drawn && opened && (
+      {all && opened && (
         <Panel
           W={W}
           line={line}
           week={week}
           at={clicked}
+          lit={point && "key" in point && !point.from ? point.key : null}
           sheet={sheet}
+          size={{ width: side, least: LEAST, most: mostOf(page.W), onSize: resize, onReset: resetSize }}
           todayKey={todayKey}
           ai={ai}
           asked={line ? plans.get(line.id) : undefined}

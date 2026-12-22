@@ -5,7 +5,7 @@
  * a screen or a trackpad, Ctrl or ⌘ with the wheel, a double click. What is under the pointer stays under it, and every
  * step of it is drawn and scrolled in one go, so nothing jumps.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { reducedMotion } from "../motion";
 import { at, framing, heightAt, heightOf, NEAREST, spotAt, youAt, type Plan, type Spot } from "./layout";
@@ -31,13 +31,21 @@ type GestureEvent = UIEvent & { scale: number; clientY: number };
 
 export function useCamera({
   plan,
+  goal,
+  step,
+  flying: frame,
   H,
   foot,
   pageOf,
   top,
   go,
 }: {
+  /** The plan on the page now, which may be on its way from one to the next (useShift.ts); and the one it goes to. */
   plan: Plan | null;
+  goal: Plan | null;
+  /** Takes that way on by one frame; and the frame asked for while the map moves by itself, so both go in the same one. */
+  step: RefObject<((time: number) => void) | null>;
+  flying: RefObject<number>;
   /** The window's height, and how much of it something at its foot covers. */
   H: number;
   foot: number;
@@ -50,9 +58,9 @@ export function useCamera({
   /** Whether the person has chosen how near it is by hand, since a goal was last opened. */
   const hands = useRef(false);
   /** What a move works with, as it is now. */
-  const live = useRef({ z: look.z, plan, H, foot });
+  const live = useRef({ z: look.z, plan, goal, H, foot });
   useLayoutEffect(() => {
-    Object.assign(live.current, { plan, H, foot });
+    Object.assign(live.current, { plan, goal, H, foot });
   });
 
   const awayAt = useCallback((y: number, z: number): Look["away"] => {
@@ -65,25 +73,31 @@ export function useCamera({
   /** From so near, with a place on the way so far down the window. */
   const show = useCallback(
     (z: number, spot: Spot, w: number, moving: boolean) => {
-      const { plan, H, foot } = live.current;
-      if (!plan) return;
-      const y = between(heightOf(plan, z, spot) - w, 0, Math.max(0, heightAt(plan, z) + foot - H));
+      if (!live.current.plan) return;
+      const place = () => {
+        const { plan, H, foot } = live.current;
+        return between(heightOf(plan!, z, spot) - w, 0, Math.max(0, heightAt(plan!, z) + foot - H));
+      };
       live.current.z = z;
       if (hands.current) kept = z;
-      flushSync(() => setLook({ z, top: y, moving, away: awayAt(y, z) }));
-      go(y);
+      const y = place();
+      flushSync(() => {
+        step.current?.(performance.now());
+        setLook({ z, top: y, moving, away: awayAt(y, z) });
+      });
+      // (The plan may have come a frame further with it.)
+      go(place());
     },
-    [go, awayAt],
+    [go, awayAt, step],
   );
 
-  const frame = useRef(0);
   /** Where it is going, while it goes there by itself. */
   const aim = useRef<number | null>(null);
   const stop = useCallback(() => {
     cancelAnimationFrame(frame.current);
     frame.current = 0;
     aim.current = null;
-  }, []);
+  }, [frame]);
   useEffect(() => stop, [stop]);
 
   /** Goes there: so near, and that place so far down the window. */
@@ -106,7 +120,7 @@ export function useCamera({
       };
       frame.current = requestAnimationFrame(tick);
     },
-    [show, stop, top],
+    [show, stop, top, frame],
   );
 
   /** A step nearer (1) or further off (-1): round you, or round the middle of the window when you are out of sight; or
@@ -142,8 +156,8 @@ export function useCamera({
    *  comes into sight. `still`: at once. */
   const frameWay = useCallback(
     (key: string, still = false) => {
-      const { plan, z, H, foot } = live.current;
-      const all = plan && framing(plan, key, foot);
+      const { plan, goal, z, H, foot } = live.current;
+      const all = plan && goal && framing(goal, key, foot);
       if (!all) return;
       const ms = still ? 0 : MOVE;
       if (z < all.z) return fly(all.z, YOU, all.down, ms);
@@ -332,7 +346,7 @@ export function useCamera({
       map.removeEventListener("pointerup", onUp);
       map.removeEventListener("pointercancel", onUp);
     };
-  }, [ready, pageOf, top, go, show, stop, nudge]);
+  }, [ready, pageOf, top, go, show, stop, nudge, frame]);
 
   /** The page was scrolled by hand: what is far from the window isn't drawn, and the way back shows once you are out of sight. */
   const scrolled = useCallback(
@@ -342,7 +356,7 @@ export function useCamera({
       const away = awayAt(y, z);
       setLook((was) => (was.moving || (was.away === away && Math.abs(was.top - y) < H * 0.35) ? was : { ...was, top: y, away }));
     },
-    [awayAt],
+    [awayAt, frame],
   );
 
   return useMemo(() => ({ ...look, hands, fly, nudge, today, frameWay, reveal, back, scrolled, you: YOU }), [look, fly, nudge, today, frameWay, reveal, back, scrolled]);
