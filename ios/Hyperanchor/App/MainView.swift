@@ -72,6 +72,7 @@ struct MainView: View {
         .sheet(isPresented: Binding(get: { !wide && router.showDayPicker }, set: { router.showDayPicker = $0 })) {
             DayPickerSheet()
         }
+        .taskGoalSheet()
         .fullScreenCover(isPresented: $router.focus) {
             FocusView()
         }

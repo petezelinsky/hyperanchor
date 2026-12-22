@@ -270,7 +270,7 @@ private struct LaneCard: View {
                             .accessibilityValue(task.done ? "Done" : "Open")
                             .accessibilityHint(selected ? "Edits the title" : "Picks the task")
                             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                            .accessibilityActions { menu }
+                            .accessibilityActions { menu.spoken }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -363,6 +363,7 @@ private struct LaneCard: View {
                 .padding(10)
                 .contentShape(Rectangle())
         }
+        .menuOrder(.fixed)
         .menuStyle(.button)
         .buttonStyle(.plain)
         .padding(-10)
@@ -378,18 +379,14 @@ private struct LaneCard: View {
         .accessibilityLabel("More actions")
     }
 
-    @ViewBuilder
-    private var menu: some View {
-        PlannerTaskMenu(task: task, today: work.today,
-                        toggle: { work.toggle(task) },
-                        edit: { work.startEditing(task) },
-                        writePart: { work.writePart(task) },
-                        setSize: { work.setSize(task, $0) },
-                        move: { work.move(task, to: $0) },
-                        goals: goals.goals,
-                        link: { work.link(task, to: $0) },
-                        openGoal: { work.router.openGoal($0) },
-                        delete: { work.delete(task) })
+    private var menu: TaskMenuItems {
+        TaskMenuItems(task: task, today: work.today, router: work.router, goals: goals,
+                      toggle: { work.toggle(task) },
+                      edit: { work.startEditing(task) },
+                      writePart: { work.writePart(task) },
+                      setSize: { work.setSize(task, $0) },
+                      move: { work.move(task, to: $0) },
+                      delete: { work.delete(task) })
     }
 }
 

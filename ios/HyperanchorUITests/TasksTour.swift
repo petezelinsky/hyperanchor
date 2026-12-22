@@ -27,6 +27,10 @@ final class TasksTour: XCTestCase {
     func testWeekDark() { week("dark") }
     func testMonthLight() { month("light") }
     func testMonthDark() { month("dark") }
+    func testMenusLight() { menus("light") }
+    func testMenusDark() { menus("dark") }
+    func testMenusInTheLargestText() { menusIn("AccessibilityXXXL") }
+    func testMenusInTheSmallestText() { menusIn("XS") }
 
     // MARK: Day
 
@@ -40,7 +44,7 @@ final class TasksTour: XCTestCase {
         snap("Day 2 sizes")
         tap(item("XL"))
         snap("Day 3 size picked")
-        // The long press: Size, the moves, A step towards.
+        // The long press: the days, what is done with it, Size and Goal, Delete.
         app.buttons["Call Mom"].firstMatch.press(forDuration: 1)
         snap("Day 4 menu")
         tap(item("Size"))
@@ -173,6 +177,84 @@ final class TasksTour: XCTestCase {
             app.staticTexts["Call Mom"].firstMatch.press(forDuration: 1)
             snap("Month 3 menu")
         }
+    }
+
+    // MARK: The menu, wherever a task has one
+
+    private func menus(_ appearance: String) {
+        self.appearance = appearance
+        launch()
+        hold("Call Mom")
+        snap("Menu 1 day")
+        chooseGoal()
+        snap("Menu 2 goals")
+        tap(app.buttons["taskGoal.Half-marathon in April"].firstMatch)
+        sleep(1)
+        snap("Menu 3 tied")
+        app.buttons["task.Call Mom"].firstMatch.press(forDuration: 1)
+        snap("Menu 4 with a goal")
+        chooseGoal()
+        snap("Menu 5 goal chosen")
+        if pad {
+            launch()
+            tap(app.buttons["task.more"].firstMatch)
+            snap("Menu 6 more")
+        }
+        launch()
+        // The fold up from behind the bar, but not as far as the bar on top.
+        let page = app.windows.firstMatch
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+        sleep(1)
+        tap(app.buttons["fold.earlier"].firstMatch)
+        sleep(1)
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Gym'")).firstMatch.press(forDuration: 1)
+        snap("Menu 7 earlier day")
+        launch("-tab", "week")
+        hold("Call Mom")
+        snap("Menu 8 week")
+        chooseGoal()
+        snap("Menu 9 week goals")
+        launch("-tab", "week")
+        hold("Plan the week")
+        snap("Menu 12 finished")
+        launch("-tab", "month")
+        if pad {
+            tap(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Monday, December 7,'")).firstMatch)
+            sleep(1)
+        } else {
+            app.swipeUp()
+        }
+        (pad ? app.popovers.firstMatch : app).staticTexts["Call Mom"].firstMatch.press(forDuration: 1)
+        snap("Menu 10 month")
+        chooseGoal()
+        snap("Menu 11 month goals")
+    }
+
+    private func menusIn(_ size: String) {
+        launch("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)")
+        snap("Menu \(size) 1 day")
+        hold("Call Mom")
+        snap("Menu \(size) 2")
+        // At the largest sizes the menu scrolls.
+        if size.hasPrefix("Accessibility") {
+            app.swipeUp()
+            snap("Menu \(size) 3 further")
+        }
+        chooseGoal()
+        snap("Menu \(size) 4 goals")
+    }
+
+    private func hold(_ title: String) {
+        let task = app.buttons[title].firstMatch
+        guard task.waitForExistence(timeout: 10) else { return XCTFail("Missing \(title)") }
+        task.press(forDuration: 1)
+    }
+
+    /// "Goal" in the open menu, and its sheet up.
+    private func chooseGoal() {
+        tap(item("Goal"))
+        XCTAssertTrue(app.staticTexts["A step towards"].firstMatch.waitForExistence(timeout: 5), "No goals")
     }
 
     // MARK: Helpers

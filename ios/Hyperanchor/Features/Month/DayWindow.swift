@@ -78,6 +78,7 @@ struct DayWindow: View {
             .hairline(.top)
         }
         .frame(width: 340)
+        .taskGoalSheet(inWindow: true)
         .sheetSurface(.elevated)
         .presentationDetents([.medium, .large])
     }
@@ -166,7 +167,6 @@ struct MonthTaskRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let actions = PlannerActions(store: store, toaster: toaster, today: clock.today)
         HStack(alignment: .top, spacing: 12) {
             TaskCheckbox(task: task, size: 18) { actions.toggle(task) }
                 .padding(-13)
@@ -176,22 +176,26 @@ struct MonthTaskRow: View {
                 .foregroundStyle(task.done ? .ink3 : .ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(Motion.out(Tokens.Motion.base), value: task.done)
+                .accessibilityActions { menu.spoken }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, large ? 14 : 9)
         .frame(minHeight: large ? 50 : nil)
         .contentShape(Rectangle())
-        .contextMenu {
-            PlannerTaskMenu(task: task, today: clock.today,
-                            toggle: { actions.toggle(task) },
-                            setSize: { actions.setSize(task, $0) },
-                            move: { day in withAnimation(motion) { actions.move(task, to: day) } },
-                            goals: goals.goals,
-                            link: { actions.link(task, to: $0) },
-                            openGoal: { router.openGoal($0) },
-                            delete: { withAnimation(motion) { actions.delete(task) } })
-        }
+        .contextMenu { menu }
         .accessibilityElement(children: .contain)
+    }
+
+    private var actions: PlannerActions { PlannerActions(store: store, toaster: toaster, today: clock.today) }
+
+    private var menu: TaskMenuItems {
+        TaskMenuItems(task: task, today: clock.today, router: router, goals: goals,
+                      toggle: { actions.toggle(task) },
+                      setSize: { actions.setSize(task, $0) },
+                      move: { day in withAnimation(motion) { actions.move(task, to: day) } },
+                      delete: { withAnimation(motion) { actions.delete(task) } },
+                      // The window's lines are the small ones.
+                      inWindow: !large)
     }
 
     private var motion: Animation { Motion.choose(Motion.in(Tokens.Motion.base), reduceMotion: reduceMotion) }

@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// Pieces Week and Month share: the store's undoable actions with the web's messages, a task's menu, long words broken
-// calmly, the card a dragged task becomes, the small square controls of the web's rows and headers, and — on iPhone,
+// Pieces Week and Month share: the store's undoable actions with the web's messages, long words broken calmly,
+// the card a dragged task becomes, the small square controls of the web's rows and headers, and — on iPhone,
 // where new tasks are written in the bar at the bottom — the words that say which day they go to.
 
 /// What Week and Month do with a task: the store's actions, each one undoable, with the web's message and Undo.
@@ -70,11 +70,6 @@ struct PlannerActions {
         Haptics.select()
     }
 
-    /// Ties a task to a goal, or lets it go (nil). As on the web there's no toast: ⌘Z takes it back.
-    func link(_ task: TaskItem, to goalId: String?) {
-        store.link(task.id, to: goalId)
-    }
-
     private func announce(_ notice: TaskStore.Notice?) {
         guard let notice else { return }
         if let step = notice.undo {
@@ -82,48 +77,6 @@ struct PlannerActions {
         } else {
             toaster.show(notice.message)
         }
-    }
-}
-
-/// A task's actions, as the web's menu (⋯ and the long press): done or open, edit, its size, three moves, the goal it is
-/// a step towards, delete.
-struct PlannerTaskMenu: View {
-    let task: TaskItem
-    let today: DayKey
-    let toggle: () -> Void
-    var edit: (() -> Void)?
-    /// "Split into parts" (or "Add a part"): the line for its next part opens inside the task. Nil: not offered.
-    var writePart: (() -> Void)?
-    let setSize: (TaskSize) -> Void
-    let move: (DayKey) -> Void
-    /// The goals it can be a step towards, tying it to one (nil lets it go), and the way to one.
-    var goals: [Goal] = []
-    var link: (String?) -> Void = { _ in }
-    var openGoal: (String) -> Void = { _ in }
-    let delete: () -> Void
-
-    var body: some View {
-        let tomorrow = today.adding(days: 1)
-        let nextWeek = today.startOfWeek.adding(days: 7)
-        Button(task.done ? "Mark as open" : "Mark as done", systemImage: task.done ? "square" : "checkmark.square", action: toggle)
-        if let edit {
-            Button("Edit", systemImage: "pencil", action: edit)
-        }
-        if let writePart, !task.done {
-            Button(task.parts == nil ? "Split into parts" : "Add a part", systemImage: "list.bullet.indent", action: writePart)
-                .disabled((task.parts?.count ?? 0) >= Parts.most)
-        }
-        SizeMenu(task: task, pick: setSize)
-        Divider()
-        Button("Move to today", systemImage: "sun.max") { move(today) }
-            .disabled(task.date == today)
-        Button("Move to tomorrow", systemImage: "arrow.right") { move(tomorrow) }
-            .disabled(task.date == tomorrow)
-        Button("Move to next week", systemImage: "calendar") { move(nextWeek) }
-            .disabled(task.date == nextWeek)
-        GoalChoices(task: task, goals: goals, link: link, open: openGoal)
-        Divider()
-        Button(role: .destructive, action: delete) { DestructiveMenuLabel("Delete", systemImage: "trash") }
     }
 }
 

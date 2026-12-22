@@ -2,7 +2,7 @@ import SwiftUI
 
 // The day's rows other than its tasks, as the web's: "New task" (with the order and Speak), the folds, the quiet lines,
 // what is suggested for the day and the tasks from earlier days. Every row lines up with the task cards: its mark where
-// their box is (24 points in on iPhone, 12 on iPad), its words where theirs start (54 and 42).
+// their box is (28 points in on iPhone, 12 on iPad), its words where theirs start (58 and 42).
 
 /// The first row: a new task starts here, at the top; the order of the tasks and speaking them are at its other end.
 struct DayNewTaskRow: View {
@@ -21,8 +21,8 @@ struct DayNewTaskRow: View {
                         .font(.icon(11))
                         .foregroundStyle(.ink2)
                         .frame(width: 18, height: 18)
-                        .background(.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.line, lineWidth: 1))
+                        .background(.surface2, in: Circle())
+                        .overlay(Circle().strokeBorder(.line, lineWidth: 1))
                         .frame(width: 30, alignment: .leading)
                         .accessibilityHidden(true)
                     Text("New task")
@@ -39,7 +39,7 @@ struct DayNewTaskRow: View {
             // At the end of the line: Speak — the web's chip with its word (the round button is the iPhone bar's).
             if speaks { SpeakButton(.full) }
         }
-        .padding(.horizontal, wide ? 12 : 24)
+        .padding(.horizontal, wide ? 12 : TaskCard.mark)
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: TaskCard.gap / 2, trailing: 0))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -83,7 +83,7 @@ struct DayFoldRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
-                .padding(.trailing, narrow ? 14 : 2)
+                .padding(.trailing, narrow ? TaskCard.mark - 10 : 2)
                 .accessibilityIdentifier("offers.addAll")
                 .transition(.opacity)
             }
@@ -120,8 +120,8 @@ struct DayFoldRow: View {
                         .transition(.opacity)
                 }
             }
-            .padding(.leading, narrow ? 24 : 12)
-            .padding(.trailing, addAll != nil ? 0 : narrow ? 24 : 12)
+            .padding(.leading, narrow ? TaskCard.mark : 12)
+            .padding(.trailing, addAll != nil ? 0 : narrow ? TaskCard.mark : 12)
             .frame(minHeight: max(44, (narrow ? 42 : 40) * scale))
             .contentShape(Rectangle())
         }
@@ -177,7 +177,7 @@ struct DayClearedLine: View {
             .font(.token(Tokens.Typography.body))
             .foregroundStyle(.ink3)
             .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-            .padding(.leading, narrow ? 54 : 42)
+            .padding(.leading, narrow ? TaskCard.words : 42)
             .padding(.trailing, 16)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
@@ -207,8 +207,8 @@ struct DayEarlierHead: View {
                 .accessibilityIdentifier("moveToToday")
         }
         .frame(minHeight: 36)
-        .padding(.leading, wide ? 12 : 24)
-        .padding(.trailing, wide ? 2 : 14)
+        .padding(.leading, wide ? 12 : TaskCard.mark)
+        .padding(.trailing, wide ? 2 : TaskCard.mark - 10)
         .padding(.top, 4)
         .padding(.bottom, 4 - TaskCard.gap / 2)
         .listRowInsets(EdgeInsets())
@@ -260,6 +260,7 @@ struct DayEarlierRow: View {
         .frame(minHeight: 50)
         .background { TaskCardFace(done: task.done, picked: false) }
         .cardShape()
+        .modifier(EarlierTaskMenu(task: task, today: today, toggle: toggle, delete: delete))
         .cardRow(wide: wide, bottom: foot ? 12 : TaskCard.gap / 2)
     }
 
@@ -323,7 +324,7 @@ struct DayShowMore: View {
         }
         .buttonStyle(PressableStyle())
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, narrow ? 24 : 12)
+        .padding(.leading, narrow ? TaskCard.mark : 12)
         .padding(.top, 4)
         .padding(.bottom, 12)
         .listRowInsets(EdgeInsets())

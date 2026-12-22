@@ -269,6 +269,8 @@ extension View {
 
 private struct FittedSheet: ViewModifier {
     let height: CGFloat
+    /// The sheet stands at the screen's foot; in a wide iPad window it floats in the middle, with no foot under it.
+    @Environment(\.narrowWindow) private var narrow
     /// The home indicator's room the sheet keeps at its foot (before iOS 26).
     @State private var inset: CGFloat = 0
 
@@ -287,7 +289,7 @@ private struct FittedSheet: ViewModifier {
             // its top under the glass's edge.)
             content
                 .ignoresSafeArea(.container, edges: .bottom)
-                .presentationDetents([.height(max(100, height - Self.screenFoot))])
+                .presentationDetents([.height(max(100, height - (narrow ? Self.screenFoot : 0)))])
                 .presentationDragIndicator(.hidden)
         } else {
             content
