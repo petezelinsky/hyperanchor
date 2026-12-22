@@ -230,6 +230,8 @@ struct DayEarlierRow: View {
 
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The title's first line, which the box is centred on where the title takes several.
+    @ScaledMetric(relativeTo: .body) private var line: CGFloat = 20
 
     var body: some View {
         let wide = !narrow
@@ -238,7 +240,7 @@ struct DayEarlierRow: View {
                 // Large text: the title gets the width, the buttons a line under it.
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 12) {
-                        box
+                        box.frame(height: line)
                         words
                     }
                     HStack(spacing: 12) {

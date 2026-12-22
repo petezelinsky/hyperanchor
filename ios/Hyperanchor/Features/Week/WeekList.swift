@@ -258,6 +258,8 @@ private struct BandRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The parts are out under the task's words (in the week they wait to be unfolded).
     @State private var unfolded = false
+    /// The box, the tag and what else stands beside the title are centred on its first line, however large the text.
+    @ScaledMetric(relativeTo: .callout) private var line: CGFloat = 22
 
     var body: some View {
         let selected = work.router.selectedTask == task.id
@@ -269,7 +271,7 @@ private struct BandRow: View {
         HStack(alignment: .top, spacing: 0) {
             TaskCheckbox(task: task, size: 18) { work.toggle(task) }
                 .padding(-13)
-                .frame(width: 30, height: 22, alignment: .leading)
+                .frame(width: 30, height: line, alignment: .leading)
             Group {
                 if editing {
                     TitleField("Task title", text: work.titleBinding(task.id)) { work.endEditing() }
@@ -292,17 +294,17 @@ private struct BandRow: View {
                         .accessibilityActions { menu.spoken }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
             .padding(.trailing, 8)
             // The tag (the check while editing) answers in a 44-point column.
             if editing {
                 EditDoneButton { work.endEditing() }
-                    .padding(.vertical, -11)
+                    .frame(height: line)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             } else {
                 if SizeButton.shows(task, picked: selected) {
                     SizeButton(task: task, height: 44) { work.setSize(task, $0) }
-                        .padding(.vertical, -11)
+                        .frame(height: line)
                 }
                 if !work.phone {
                     Menu {
@@ -317,7 +319,7 @@ private struct BandRow: View {
                     .menuOrder(.fixed)
                     .menuStyle(.button)
                     .buttonStyle(.plain)
-                    .padding(.vertical, -11)
+                    .frame(height: line)
                     .accessibilityLabel("More actions")
                     .accessibilityIdentifier("task.more")
                 }

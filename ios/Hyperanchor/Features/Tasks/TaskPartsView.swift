@@ -265,6 +265,8 @@ private struct PartRow: View {
     @State private var words = ""
     /// The words are a field (the keyboard comes to it once it is there).
     @State private var editing = false
+    /// On a card a part's words may take two lines: its box is centred on the first.
+    @ScaledMetric(relativeTo: .footnote) private var line: CGFloat = 18
 
     var body: some View {
         HStack(alignment: card ? .top : .center, spacing: card ? 8 : 6) {
@@ -275,8 +277,7 @@ private struct PartRow: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, card ? -15 : -14)
-            .padding(.vertical, card ? -9 : 0)
-            .padding(.top, card ? 2 : 0)
+            .frame(height: card ? line : nil)
             .accessibilityLabel(part.done ? "Mark “\(part.title)” as open" : "Mark “\(part.title)” as done")
             .accessibilityValue(part.done ? "Done" : "Open")
             .accessibilityIdentifier("part.checkbox")
