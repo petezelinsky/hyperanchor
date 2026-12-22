@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WeekStart } from "@/lib/dates";
 import { num, tr, trn } from "@/lib/i18n";
 import type { Period } from "@/lib/stats";
@@ -15,6 +15,9 @@ import { periodWords } from "./words";
 /** The page before any task has come: nothing done on any day, however long ago. */
 const LONG_AGO = "2000-01-01";
 const NOTHING = (): Task[] => [];
+
+/** The page folds as it gets narrower than each of these (px): what changes there is in analytics.css. */
+const FOLDS = [920, 808, 640, 580];
 
 /**
  * Analytics: one screen on a computer, made to be read at a glance. First the period's result, how it compares, and four
@@ -70,10 +73,23 @@ export function AnalyticsView({
   const area = useRef<HTMLDivElement>(null);
   const stay = () => area.current?.focus({ preventScroll: true });
 
+  // The layout follows the page's own width, not the window's: a sidebar on either side, or a narrow window, folds it the
+  // same way. It is measured here, before the first paint, and not left to a CSS container: every style in one is worked
+  // out anew each time its width changes, which would be each frame while a sidebar moves.
+  const ruler = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const line = ruler.current!;
+    const fold = () => (area.current!.dataset.under = FOLDS.filter((w) => line.clientWidth < w).join(" "));
+    fold();
+    const ro = new ResizeObserver(fold);
+    ro.observe(line);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    // The layout follows the size of this area, not of the window: a sidebar on either side, or a narrow window, folds it
-    // the same way.
     <div ref={area} tabIndex={-1} className="an">
+      {/* (As wide as the page, and of no height: how high the page is doesn't count.) */}
+      <div ref={ruler} className="self-stretch" />
       <div className="an-col" data-state={asked ? "here" : last ? "held" : "blank"} aria-busy={!asked} inert={!asked}>
         <Head page={page} name={name} />
         {/* (Keyed by the kind of period: a week's bars turn into another week's, not into a year's.) */}

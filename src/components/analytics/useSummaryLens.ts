@@ -4,7 +4,7 @@ import { useEffect, useRef, type MouseEvent, type RefObject } from "react";
 import { LiquidLens } from "../lens";
 
 /** What lies over the charts to be pointed at, and what is only read aloud: none of it is seen. */
-const UNSEEN = ".an-cells, .an-band, .an-said, .sr-only";
+const UNSEEN = ".an-cells, .an-over, .sr-only";
 
 /**
  * The ring of liquid glass that the press on the summary's button sends over the page and the sidebar together (on a

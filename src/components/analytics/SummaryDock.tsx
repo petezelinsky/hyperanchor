@@ -19,7 +19,8 @@ export type Place = "beside" | "over" | "sheet";
 /**
  * Where the AI summary is (null: not measured yet), and whether it is open. Beside the page it stays the way it was left
  * on this computer; over the page, and on a phone, it opens only when it is asked for, and closes when Analytics leaves
- * the screen (`on`). `area` goes to the element that holds the page and the sidebar.
+ * the screen (`on`). `area` goes to the element that holds the page and the sidebar (measured on a computer alone: a
+ * phone has the sheet, however wide it is).
  */
 export function useSummaryDock(phone: boolean, on: boolean) {
   const [beside, setBeside] = useState<boolean | null>(null);
@@ -37,25 +38,28 @@ export function useSummaryDock(phone: boolean, on: boolean) {
   const now = useRef({ place, open });
   now.current = { place, open };
 
-  const area = useCallback((el: HTMLElement | null) => {
-    if (!el) return;
-    const measure = () => {
-      const room = el.offsetWidth >= PAGE + WIDTH.min;
-      setBeside(room);
-      if (room) setAsked(false);
-    };
-    measure();
-    // (Drawn before the browser paints the new width: the page is never seen squeezed.)
-    const observer = new ResizeObserver(() => flushSync(measure));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  const area = useCallback(
+    (el: HTMLElement | null) => {
+      if (!el || phone) return;
+      const measure = () => {
+        const room = el.offsetWidth >= PAGE + WIDTH.min;
+        setBeside(room);
+        if (room) setAsked(false);
+      };
+      measure();
+      // (Drawn before the browser paints the new width: the page is never seen squeezed.)
+      const observer = new ResizeObserver(() => flushSync(measure));
+      observer.observe(el);
+      return () => observer.disconnect();
+    },
+    [phone],
+  );
 
   /** Opens or closes it (the other way round, unless told); the keyboard goes along, into it and back to its button. */
   const show = useCallback((next?: boolean) => {
     const panel = () => document.getElementById("ai-summary-panel");
     const to = next ?? !now.current.open;
-    const inside = panel()?.contains(document.activeElement);
+    const inside = document.activeElement?.closest(".an-dock");
     setLeft(to);
     setAsked(to && now.current.place !== "beside");
     if (now.current.place === "sheet") return;
