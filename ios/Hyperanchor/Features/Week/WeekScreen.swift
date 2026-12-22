@@ -100,8 +100,11 @@ private struct WeekKeys: ViewModifier {
                 await NextFrame.drawn()
                 if work.focus.wrappedValue == nil, !writing, !TypingWatch.shared.active { focused = true }
             }
-            .onChange(of: work.focus.wrappedValue) { _, field in if field == nil, !writing { focused = true } }
-            .onChange(of: writing) { _, writing in if !writing, work.focus.wrappedValue == nil { focused = true } }
+            // (Straight from one field to another, a part's words say, the keyboard stays with the field.)
+            .onChange(of: work.focus.wrappedValue) { _, field in if field == nil, !writing, !TypingWatch.shared.active { focused = true } }
+            .onChange(of: writing) { _, writing in
+                if !writing, work.focus.wrappedValue == nil, !TypingWatch.shared.active { focused = true }
+            }
             .onChange(of: work.router.typingPart) { _, typing in if !typing, !TypingWatch.shared.active { focused = true } }
             .onChange(of: ids, initial: true) { _, ids in publish(ids) }
             .onChange(of: work.router.tab) { _, tab in

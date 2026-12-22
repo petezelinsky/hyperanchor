@@ -72,7 +72,7 @@ final class Microphone: @unchecked Sendable {
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.record, mode: .measurement, options: [])
-            // The start and stop of listening are felt as well as seen.
+            // (iOS mutes what the hand feels while the microphone is open, unless asked not to)
             try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try session.setActive(true)
         } catch {

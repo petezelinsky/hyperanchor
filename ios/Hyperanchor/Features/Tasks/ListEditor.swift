@@ -270,7 +270,8 @@ struct ListKeyboard: ViewModifier {
                 await NextFrame.drawn()
                 if focus.wrappedValue == nil, !TypingWatch.shared.active { listFocused = true }
             }
-            .onChange(of: focus.wrappedValue) { _, field in if field == nil { listFocused = true } }
+            // (Straight from one field to another, a part's words say, the keyboard stays with the field.)
+            .onChange(of: focus.wrappedValue) { _, field in if field == nil, !TypingWatch.shared.active { listFocused = true } }
             .onChange(of: router.typingPart) { _, typing in if !typing, !TypingWatch.shared.active { listFocused = true } }
             .onChange(of: router.tab) { _, t in if t == tab { listFocused = true } }
             .onChange(of: ids, initial: true) { _, ids in publish(ids) }

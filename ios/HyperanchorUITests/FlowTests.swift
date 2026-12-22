@@ -241,8 +241,14 @@ final class FlowTests: XCTestCase {
         // task's own title.
         website.tap()
         waitFor(button("Mark “Point the domain” as done"))
+        // From the title straight to another part: the keyboard goes along.
+        app.descendants(matching: .any)["part.Test on a phone"].firstMatch.tap()
+        waitFor(field)
+        field.typeText(" twice")
+        website.tap()
+        waitFor(button("Mark “Test on a phone twice” as done"))
         button("Mark “Point the domain” as done").tap()
-        button("Mark “Test on a phone” as done").tap()
+        button("Mark “Test on a phone twice” as done").tap()
         // The last part done: the task ticked itself.
         waitFor(button("Mark “Launch the new website” as open"))
         // Claude's offer, beside the words of a big task in one piece.

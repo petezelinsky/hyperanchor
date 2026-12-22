@@ -56,9 +56,6 @@ final class SpeakScreen {
     private(set) var lost = false
     /// Today's tokens left, as last heard (nil: not known).
     private(set) var left = AIOffer.shared.left
-    /// Changes each time listening starts and ends: both are felt.
-    private(set) var starts = 0
-    private(set) var stops = 0
     /// The step it stays at while it goes: nothing changes on it then. And how often it has been there again after that.
     private var kept: Step?
     private(set) var returns = 0
@@ -211,7 +208,6 @@ final class SpeakScreen {
         problem = nil
         cap = left.map { max(Speaking.least, Speaking.seconds(left: $0)) } ?? Speaking.longest
         listening = true
-        starts += 1
         run += 1
         let mine = run, records = records, it = speak.start()
         talk = it.talk
@@ -268,7 +264,6 @@ final class SpeakScreen {
     }
 
     private func letGo() {
-        if listener != nil { stops += 1 }
         listener = nil
         clock?.cancel()
         speaking = false

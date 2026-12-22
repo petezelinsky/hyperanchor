@@ -102,8 +102,6 @@ struct SpeakLayer: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
-        .sensoryFeedback(.start, trigger: screen.starts)
-        .sensoryFeedback(.stop, trigger: screen.stops)
         .onChange(of: status(step), initial: true) { _, status in
             if !status.isEmpty { AccessibilityNotification.Announcement(status).post() }
         }

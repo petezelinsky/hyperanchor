@@ -85,10 +85,10 @@ struct MainView: View {
         .onChange(of: firstQuestionDue, initial: true) { _, due in
             if due { router.askAI = .first }
         }
-        // What comes up in front at a touch is felt as it starts to move (Haptics.open); Speak has its own, as listening
-        // starts.
+        // What comes up in front at a touch is felt as it starts to move (Haptics.open).
         .feelsOpening(router.showSettings)
         .feelsOpening(router.focus)
+        .feelsOpening(router.showSpeak)
         .feelsOpening(router.showDayPicker)
         .feelsOpening(router.showDrawer)
         .feelsOpening(router.goalOpen)

@@ -104,6 +104,10 @@ struct PartsChip: View {
     var card = false
     let toggle: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Grows its frame with the words in it (Dynamic Type).
+    @TextScale(relativeTo: .footnote) private var scale: CGFloat
+
     /// Split, the offer goes before the count comes: they stand in one place.
     private static let swap = AnyTransition.asymmetric(insertion: .opacity.animation(Motion.out(Tokens.Motion.fast).delay(0.1)),
                                                        removal: .opacity.animation(Motion.out(0.1)))
@@ -114,14 +118,16 @@ struct PartsChip: View {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(verbatim: "\(got) of \(of)")
                 Image(systemName: "chevron.down")
-                    .font(.icon(card ? 8 : 10))
+                    .font(.icon((card ? 8 : 10) * scale))
                     .rotationEffect(.degrees(open ? 0 : -90))
             }
             .font(.token(card ? Tokens.Typography.caption : Tokens.Typography.footnote))
             .monospacedDigit()
             .foregroundStyle(DayInk.quiet)
             .padding(.horizontal, card ? 4 : 6)
-            .frame(height: card ? 22 : 24)
+            // (under the title, with the largest text, its words start where the title's do)
+            .padding(.leading, !card && typeSize.isAccessibilitySize ? -6 : 0)
+            .frame(height: (card ? 22 : 24) * scale)
             .fixedSize()
             .contentShape(Rectangle().inset(by: -10))
             .onTapGesture(perform: toggle)
@@ -133,7 +139,7 @@ struct PartsChip: View {
         } else if let offer = Parts.offer(task), !card {
             let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
             HStack(spacing: 5) {
-                Spark(size: 12)
+                Spark(size: 12 * scale)
                     .foregroundStyle(.ink)
                 Text("Split into \(offer.count)")
             }
@@ -141,7 +147,7 @@ struct PartsChip: View {
             .foregroundStyle(open ? .ink : .ink2)
             .padding(.leading, 6)
             .padding(.trailing, 9)
-            .frame(height: 24)
+            .frame(height: 24 * scale)
             .background { if open { shape.fill(.surface3) } }
             .overlay { if !open { shape.strokeBorder(.ink4, style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5])) } }
             .fixedSize()
@@ -244,24 +250,42 @@ struct DashedBox: View {
     }
 }
 
+private extension View {
+    /// Beside words set on their first line (`.firstTextBaseline`): centred on that line, however many there are.
+    func onFirstLine() -> some View { modifier(OnFirstLine()) }
+}
+
+private struct OnFirstLine: ViewModifier {
+    /// From the line's foot to the middle of its letters.
+    @ScaledMetric(relativeTo: .body) private var middle: CGFloat = 5.5
+
+    func body(content: Content) -> some View {
+        content.alignmentGuide(.firstTextBaseline) { [middle] in $0[VerticalAlignment.center] + middle }
+    }
+}
+
 /// A part Claude offers: its box dashed (it isn't a part yet), its words and its size, each where the part's own will
 /// be, so Split turns the offer into parts in place.
 private struct OfferRow: View {
     let part: SplitPart
 
     @Environment(\.narrowWindow) private var narrow
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(alignment: typeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 6) {
             DashedBox(size: 16, fill: true)
+                .onFirstLine()
             Text(part.title)
                 .font(.token(Tokens.Typography.body))
                 .foregroundStyle(.ink2)
-                .lineLimit(1)
+                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             SizeTag(size: part.size)
                 .frame(width: 44)
+                .onFirstLine()
         }
+        .padding(.vertical, typeSize.isAccessibilitySize ? 6 : 0)
         .frame(minHeight: 44)
         .padding(.trailing, narrow ? 0 : PartRow.end)
         .accessibilityElement(children: .combine)
@@ -290,9 +314,12 @@ private struct PartRow: View {
     @State private var editing = false
     /// On a card a part's words may take two lines: its box is centred on the first.
     @ScaledMetric(relativeTo: .footnote) private var line: CGFloat = 18
+    /// The largest text wraps them in a list, too.
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: card ? .top : .center, spacing: card ? 8 : 6) {
+        let wraps = !card && typeSize.isAccessibilitySize
+        HStack(alignment: card ? .top : wraps ? .firstTextBaseline : .center, spacing: card ? 8 : 6) {
             Button { work.toggle(task, part) } label: {
                 CheckCircle(checked: part.done, size: card ? 14 : 16)
                     .frame(width: 44, height: card ? 32 : 44)
@@ -301,6 +328,7 @@ private struct PartRow: View {
             .buttonStyle(.plain)
             .padding(.horizontal, card ? -15 : -14)
             .frame(height: card ? line : nil)
+            .onFirstLine()
             .accessibilityLabel(part.done ? "Mark “\(part.title)” as open" : "Mark “\(part.title)” as done")
             .accessibilityValue(part.done ? "Done" : "Open")
             .accessibilityIdentifier("part.checkbox")
@@ -330,7 +358,7 @@ private struct PartRow: View {
                 Text(part.title)
                     .font(.token(card ? Tokens.Typography.footnote : Tokens.Typography.body))
                     .foregroundStyle(part.done ? .ink3 : .ink)
-                    .lineLimit(card ? 2 : 1)
+                    .lineLimit(card ? 2 : wraps ? 3 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture {
@@ -346,6 +374,7 @@ private struct PartRow: View {
             if !card {
                 if part.size != nil || selected {
                     PartSizeButton(part: part) { work.size(task, part, $0) }
+                        .onFirstLine()
                 }
                 if selected {
                     Button { work.remove(task, part) } label: {
@@ -358,6 +387,7 @@ private struct PartRow: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.leading, narrow ? 0 : -6)
+                    .onFirstLine()
                     .accessibilityLabel("Remove “\(part.title)”")
                     .accessibilityIdentifier("part.remove")
                 } else if !narrow {
@@ -365,6 +395,7 @@ private struct PartRow: View {
                 }
             }
         }
+        .padding(.vertical, wraps ? 6 : 0)
         .frame(minHeight: card ? 26 : 44)
         .accessibilityElement(children: .contain)
         .onChange(of: field.wrappedValue) { was, now in

@@ -558,7 +558,6 @@ final class SpeakModelTests: XCTestCase {
         speak.open()
         XCTAssertEqual(speak.stage, .settling, "pressed again, it is done")
         XCTAssertEqual(screen.step, .listen, "it stays as it is while it goes")
-        XCTAssertEqual(screen.stops, 1)
         calls[1].text(SimulatedVoice.phrases[1])
         calls[1].add("Buy oat milk", tomorrow)
         calls[1].done()

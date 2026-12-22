@@ -61,7 +61,8 @@ struct BarModel {
             let offset = router.periodOffset(today)
             let words = AnalyticsWords.period(router.period, offset: offset, today: today)
             let start = Stats.bounds(router.period, offset: offset, today: today).start
-            head = Head(title: "Analytics", titleNarrow: offset < 0 ? words.short : nil, soft: words.dates)
+            // (A phone's bar has no room for the year of this month: "Analytics  December".)
+            head = Head(title: "Analytics", titleNarrow: offset < 0 ? words.short : nil, soft: words.dates, softShort: words.short)
             let name = router.period.rawValue
             nav = Nav(prev: "Previous \(name)", next: "Next \(name)", prevDisabled: earliest().map { start <= $0 } ?? false,
                       nextDisabled: offset == 0, back: offset < 0 ? "Back to this \(name)" : nil)

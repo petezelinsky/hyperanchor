@@ -86,6 +86,10 @@ final class RouterTests: XCTestCase {
         XCTAssertNil(bar(router).head.titleNarrow)
         XCTAssertNil(bar(router).nav?.back)
         XCTAssertEqual(bar(router).nav?.nextDisabled, true)
+        router.period = .month
+        XCTAssertEqual(bar(router).head.soft, "December 2026")
+        XCTAssertEqual(bar(router).head.softShort, "December", "a phone's bar has no room for the year of this month")
+        router.period = .week
 
         router.step(-1, today: today, earliest: nil)
         XCTAssertEqual(bar(router).head.titleNarrow, "Nov 30 – Dec 6", "a phone's bar says the dates alone")

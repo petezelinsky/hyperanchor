@@ -287,7 +287,8 @@ struct SizeMenu: View {
 /// A task's words: its title, its notes quietly beside it, and the name of the goal it leads to, in gray (the web's
 /// row). On iPhone the goal's name has a line of its own under the title, which keeps the room it needs; on iPad it
 /// stands at the line's end beside the size, at most 190 points, and the title gives way first. Notes give way before
-/// either. Picked (`whole`), the title wraps and the notes follow under it.
+/// either. Picked (`whole`), the title wraps and the notes follow under it. The largest text leaves the chip no room beside
+/// the title: it stands under it there.
 struct TaskLine: View {
     let title: String
     var notes = ""
@@ -312,7 +313,7 @@ struct TaskLine: View {
     @ScaledMetric(relativeTo: .callout) private var line: CGFloat = 22
 
     var body: some View {
-        TaskLineLayout(whole: whole, goalBelow: goalBelow, line: line) {
+        TaskLineLayout(whole: whole, goalBelow: goalBelow, chipBelow: typeSize.isAccessibilitySize, line: line) {
             Text(title)
                 .font(.token(Tokens.Typography.callout))
                 .foregroundStyle(done ? DayInk.quiet : DayInk(.ink))
@@ -395,6 +396,8 @@ struct TaskLineLayout: Layout {
 
     var whole = false
     var goalBelow = false
+    /// The chip on a line of its own under the title, rather than right after it.
+    var chipBelow = false
     /// How high the title's first line is: its words stand in the middle of it.
     var line: CGFloat = 0
     var spacing: CGFloat = 10
@@ -447,9 +450,9 @@ struct TaskLineLayout: Layout {
         let index = { (part: Part) in parts.firstIndex(of: part) }
         let ideal = { (part: Part) -> CGFloat in index(part).map { subviews[$0].sizeThatFits(.unspecified).width } ?? 0 }
         let t = ideal(.title), n = ideal(.notes), g = ideal(.goal), c = ideal(.chip)
-        let first = t + (c > 0 ? spacing + c : 0) + (n > 0 ? spacing + n : 0)
+        let first = t + (c > 0 && !chipBelow ? spacing + c : 0) + (n > 0 ? spacing + n : 0)
         let width = proposed.flatMap { $0.isFinite ? $0 : nil } ?? (goalBelow ? max(first, g) : first + (g > 0 ? spacing + g : 0))
-        let w = Self.widths(in: width, title: t, notes: n, goal: g, goalBelow: goalBelow, whole: whole, spacing: spacing, chip: c)
+        let w = Self.widths(in: width, title: t, notes: n, goal: g, goalBelow: goalBelow, whole: whole, spacing: spacing, chip: chipBelow ? 0 : c)
 
         var frames = [CGRect?](repeating: nil, count: subviews.count)
         var height: CGFloat = 0
@@ -469,9 +472,14 @@ struct TaskLineLayout: Layout {
         var chipEnd: CGFloat = titleWidth
         if let i = index(.chip), c > 0 {
             let size = subviews[i].sizeThatFits(.unspecified)
-            let y = baseline - subviews[i].dimensions(in: .unspecified)[.firstTextBaseline]
-            frames[i] = CGRect(origin: CGPoint(x: titleWidth + spacing, y: y), size: size)
-            chipEnd = titleWidth + spacing + size.width
+            if chipBelow {
+                frames[i] = CGRect(origin: CGPoint(x: 0, y: height + 4), size: size)
+                height += 4 + size.height
+            } else {
+                let y = baseline - subviews[i].dimensions(in: .unspecified)[.firstTextBaseline]
+                frames[i] = CGRect(origin: CGPoint(x: titleWidth + spacing, y: y), size: size)
+                chipEnd = titleWidth + spacing + size.width
+            }
         }
         if let i = index(.goal), w.goal > 0 {
             let proposal = ProposedViewSize(width: w.goal, height: nil)
