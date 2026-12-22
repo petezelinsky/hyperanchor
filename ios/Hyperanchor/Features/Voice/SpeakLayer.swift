@@ -25,9 +25,12 @@ struct SpeakLayer: View {
     @Environment(\.openURL) private var openURL
     @ScaledMetric(relativeTo: .title2) private var line = SpeakRoom.line
     @ScaledMetric(relativeTo: .footnote) private var countLine = SpeakRoom.countLine
-    /// How high the buttons are, and the line over them.
+    /// How high the buttons are, the line over them, and the button in the corner.
     @State private var buttons = SpeakRoom.button
     @State private var note: CGFloat = 0
+    @State private var corner: CGFloat = 0
+    /// How much of the window is in sight over the keyboard.
+    @State private var inSight = CGFloat.infinity
     @State private var up = false
     /// VoiceOver goes to the step's next button.
     @AccessibilityFocusState private var onNext: Bool
@@ -47,6 +50,9 @@ struct SpeakLayer: View {
         static let foot = 0.4, footAfter = 0.45
     }
 
+    /// The corner's button is this far under the status bar.
+    private static let cornerTop: CGFloat = 4
+
     /// What gives its place to something else goes out quickly, while that comes in.
     private static let makesWay = AnyTransition.asymmetric(insertion: .identity, removal: .opacity.animation(Motion.in()))
 
@@ -58,7 +64,8 @@ struct SpeakLayer: View {
             sky(room, step)
             Group {
                 if step == .type {
-                    SpeakTyping(screen: screen, room: room)
+                    SpeakTyping(screen: screen, top: max(room.typingTop, window.insets.top + Self.cornerTop + corner + 8),
+                                height: min(inSight, window.size.height))
                         .modifier(FadesIn(takes: Takes.foot))
                         .transition(Self.makesWay)
                 } else {
@@ -75,6 +82,10 @@ struct SpeakLayer: View {
             sorting(room)
         }
         .frame(width: window.size.width, height: window.size.height, alignment: .topLeading)
+        // (it stands in the window's corner, however much of it the keyboard takes)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+        // (after Done the keyboard goes, and what was typed fades out as it stands)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if there { inSight = $0 } }
         .allowsHitTesting(speak.covers)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(speak.covers ? .isModal : [])
@@ -243,10 +254,12 @@ struct SpeakLayer: View {
     private func other(_ step: SpeakScreen.Step) -> some View {
         Button(step == .type ? "Speak instead" : "Type instead") { screen.type(step != .type) }
             .buttonStyle(SecondaryButtonStyle(compact: true))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .accessibilityIdentifier("speak.type")
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { corner = $0 }
             .modifier(FadesIn(takes: Takes.foot, after: voiceOver ? 0 : Takes.footAfter))
             .padding(.trailing, window.insets.trailing + 16)
-            .padding(.top, window.insets.top + 4)
+            .padding(.top, window.insets.top + Self.cornerTop)
             .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
@@ -366,7 +379,8 @@ private struct FadesIn: ViewModifier {
 
 // MARK: - The buttons
 
-/// Speak's buttons in a row, or, where large words don't leave them the room, one under another.
+/// Speak's buttons in a row, or, where large words don't leave them the room, one under another. Like the bar under the
+/// day they grow with the text only so far: the room goes to what is said.
 struct SpeakButtons<Steps: View>: View {
     @ViewBuilder let steps: Steps
 
@@ -375,6 +389,7 @@ struct SpeakButtons<Steps: View>: View {
             HStack(spacing: 10) { steps }
             VStack(spacing: 10) { steps }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
 

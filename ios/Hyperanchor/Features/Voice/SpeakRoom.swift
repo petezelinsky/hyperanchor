@@ -28,7 +28,7 @@ struct SpeakRoom: Equatable {
     /// From the foot of the window: where the count stands, and the buttons.
     let count: CGFloat
     let buttons: CGFloat
-    /// Where the box for typing begins, under the status bar.
+    /// Where the box for typing begins.
     let typingTop: CGFloat
 
     /// `line`, `countLine`: a line of words, and the count's, at the person's text size. `buttons`: how high the buttons are
@@ -47,7 +47,7 @@ struct SpeakRoom: Equatable {
         sky = max(110, min(400, 0.445 * h, (h - skyTop - foot - 3 * line) / 1.07, window.width - 40))
         wordsTop = skyTop + sky * 1.07
         words = max(line, h - wordsTop - foot)
-        typingTop = max(64, skyTop) - insets.top
+        typingTop = max(64, skyTop)
     }
 
     /// How many lines of words there are, over a line above the buttons that is so high: what stands in the way can take
