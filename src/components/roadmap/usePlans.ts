@@ -36,6 +36,9 @@ const watch = (w: () => void) => {
   return () => void watchers.delete(w);
 };
 
+/** Whether Claude is thinking of steps, or some wait for the person's word: they are nowhere but on this page. */
+export const stepsOnOffer = () => [...kept.values()].some((p) => p.phase !== "error");
+
 /** Asks Claude for a few steps for the first days of a goal's way with nothing planned. */
 async function askFor(g: Ahead, todayKey: string, waiting: () => Set<string>) {
   const days = daysToPlan(g);

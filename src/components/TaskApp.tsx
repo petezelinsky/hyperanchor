@@ -9,6 +9,7 @@ import { offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/pa
 import { minutesToSize } from "@/lib/sizes";
 import { HABIT_REACH, type Dealt, type Habit } from "@/lib/suggest";
 import { initLang, num, tr, trn } from "@/lib/i18n";
+import { LATELY } from "@/lib/newVersion";
 import { AgentView } from "./agent/AgentView";
 import { useAgent } from "./agent/useAgent";
 import { AiConsentProvider, useAiGate } from "./AiConsent";
@@ -17,7 +18,7 @@ import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
 import { useSummaryDock } from "./analytics/SummaryDock";
 import { SummaryToggle } from "./analytics/SummaryToggle";
-import { summaryKey } from "./analytics/summaryStore";
+import { summaryKey, writingSummary } from "./analytics/summaryStore";
 import { PERIODS, periodWords } from "./analytics/words";
 import { DayView, habitRow, type Focus, type Welcome } from "./DayView";
 import { DragProvider, type DropTarget } from "./drag";
@@ -26,6 +27,7 @@ import { useLang } from "./lang";
 import { GoalsView, NEW as NEW_GOAL, type GoalsHandle } from "./goals/GoalsView";
 import { RoadmapView, type MapStep, type RoadmapHandle } from "./roadmap/RoadmapView";
 import { useObstacles } from "./roadmap/useObstacles";
+import { stepsOnOffer } from "./roadmap/usePlans";
 import { useGoals } from "./goals/useGoals";
 import { FocusIcon, PlusIcon } from "./icons";
 import { MonthView } from "./MonthView";
@@ -39,6 +41,7 @@ import { AccountPanel, AppBar, DayCount, isPlanner, MiniMonth, Sidebar, type Hea
 import type { Composer, Editing, Section, TableActions } from "./table/types";
 import { Button, Modal, Popover, SegmentedControl } from "./ui";
 import { useHabits } from "./useHabits";
+import { useNewVersion } from "./useNewVersion";
 import { useTasks } from "./useTasks";
 import { primeAudio } from "./voice/meter";
 import { useSpeak, type SpeakApp } from "./voice/useSpeak";
@@ -158,7 +161,7 @@ const WIDE = "(min-width: 1024px)";
 initLang();
 
 /** The app, inside the person's consent to the AI (AiConsent.tsx): nothing goes to Claude or OpenAI until they allow it. */
-export function TaskApp(props: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
+export function TaskApp(props: { user: AppUser; account: string; voice: boolean; transcribe: boolean; version: string }) {
   return (
     <AiConsentProvider account={props.account} offered={props.voice}>
       <TaskAppBody {...props} />
@@ -166,7 +169,7 @@ export function TaskApp(props: { user: AppUser; account: string; voice: boolean;
   );
 }
 
-function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
+function TaskAppBody({ user: signedIn, account, voice, transcribe, version }: Parameters<typeof TaskApp>[0]) {
   // Everything below is drawn again when the language changes.
   const lang = useLang();
   // Who is signed in; the name changes in Settings → Account.
@@ -1621,6 +1624,18 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   useLayoutEffect(() => {
     playFlip();
   });
+
+  // A page left open comes again by itself once the site has a newer version, but never in the middle of something: what is
+  // being saved, said, planned or written by Claude here would be cut short, and words for the agent lost. What was done a
+  // moment ago can still be taken back (⌘Z), and a line that was just opened written on.
+  useNewVersion(
+    version,
+    scroller,
+    (untouched) =>
+      !(saving || waiting || goalStore.saving || goalStore.waiting || settling.length || leaving.current.size) &&
+      !(toast || talking || agent.doing || agent.draft.current.trim() || stepsOnOffer() || writingSummary()) &&
+      (untouched > LATELY || !(editing || composer || writingPart || undos.current.length)),
+  );
 
   // ── Layout ──────────────────────────────────────────────────────────────────
   const sync = { saving: saving || goalStore.saving, waiting: waiting + goalStore.waiting, trouble: trouble ?? goalStore.trouble };

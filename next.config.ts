@@ -1,6 +1,21 @@
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import type { NextConfig } from "next";
 
 const prod = process.env.NODE_ENV === "production";
+
+/**
+ * The site's version: a print of the code it is built from, so the same code always has the same one. The page carries it
+ * and the site gives it at /version: a page left open comes again when there is something new, and only then.
+ */
+const version = (() => {
+  const print = createHash("sha256");
+  const src = existsSync("src") ? readdirSync("src", { recursive: true, encoding: "utf8" }).map((name) => `src/${name}`) : [];
+  for (const file of ["package-lock.json", "next.config.ts", ...src.sort()])
+    if (statSync(file, { throwIfNoEntry: false })?.isFile()) print.update(file).update(readFileSync(file));
+  return print.digest("hex").slice(0, 12);
+})();
+
 /** Where signing in goes after the sign-in form: Google and Apple's own pages. */
 const signIn = "https://accounts.google.com https://appleid.apple.com";
 
@@ -26,6 +41,7 @@ const policy = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  env: { SITE_VERSION: version },
   async headers() {
     return [
       {

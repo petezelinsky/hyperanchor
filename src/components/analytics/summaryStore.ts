@@ -42,6 +42,9 @@ const listen = (heard: () => void) => {
 
 export const summaryKey = (account: string, period: string, start: string) => `${account}:${period}:${start}`;
 
+/** Whether a summary is being written, of whatever period. */
+export const writingSummary = () => [...known.values()].some(({ writing }) => writing);
+
 export const useSummary = (key: string) =>
   useSyncExternalStore(
     listen,

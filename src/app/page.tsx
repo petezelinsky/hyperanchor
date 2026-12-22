@@ -30,6 +30,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   // The AI (speaking tasks, the summary in Analytics) needs the server's Anthropic key: without one the app simply
   // doesn't offer it. Speech is heard on the server when it has an OpenAI key, else by the browser itself.
   return (
-    <TaskAppLoader user={chosen ? { ...user, name: chosen } : user} account={session.user.id} voice={!!process.env.ANTHROPIC_API_KEY} transcribe={!!process.env.ANTHROPIC_API_KEY && !!process.env.OPENAI_API_KEY} />
+    <TaskAppLoader
+      user={chosen ? { ...user, name: chosen } : user}
+      account={session.user.id}
+      voice={!!process.env.ANTHROPIC_API_KEY}
+      transcribe={!!process.env.ANTHROPIC_API_KEY && !!process.env.OPENAI_API_KEY}
+      version={process.env.SITE_VERSION ?? ""}
+    />
   );
 }

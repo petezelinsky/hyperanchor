@@ -53,7 +53,7 @@ npm install
 cp .env.example .env.local   # заполнить переменные
 npm run db:migrate           # создать таблицы tasks и users
 npm run dev                  # http://localhost:3000
-npm test                     # правила частей задачи (src/lib/parts.ts), предложений на день (src/lib/suggest.ts), Speak (src/lib/speak.ts, speakWork.ts, voice/talk.ts), Roadmap (src/components/roadmap), агента (src/lib/agentHistory.ts, agentPlan.ts) и дней Analytics (src/components/analytics/numbers.ts)
+npm test                     # правила частей задачи (src/lib/parts.ts), предложений на день (src/lib/suggest.ts), Speak (src/lib/speak.ts, speakWork.ts, voice/talk.ts), Roadmap (src/components/roadmap), агента (src/lib/agentHistory.ts, agentPlan.ts), дней Analytics (src/components/analytics/numbers.ts) и обновления открытой вкладки (src/lib/newVersion.ts)
 ```
 
 Для локального входа добавьте в Google OAuth-клиент redirect URI `http://localhost:3000/api/auth/callback/google`.
@@ -109,6 +109,14 @@ npm test                     # правила частей задачи (src/lib
    DNS-записи, которые покажет Vercel (A-запись на apex-домен и/или CNAME для `www`).
 
 Подойдёт и любой другой Node-хостинг: `npm run build && npm start` (Node ≥ 20.9).
+
+**Открытая вкладка обновляется сама.** Версия сайта — отпечаток его кода (`next.config.ts`): страница помнит свою, сайт
+отдаёт текущую на `/version` готовым файлом, без функции и базы. Деплой, который код сайта не меняет (README, iOS), никого не
+перезагружает. Страница сверяется, когда человек вернулся к ней, а ещё через минуту после ухода и дальше всё реже; на виду —
+если её не трогали десять минут. Новая версия сначала загружается в фоне, потом встаёт на место старой: тот же раздел, та же
+прокрутка. Она ждёт, пока человек что-то пишет, говорит или держит открытым, пока правка сохраняется, а Claude составляет
+план или сводку, и ещё три минуты после последнего действия, если его можно отменить. Если новая версия не отвечает,
+остаётся старая. Когда смотреть — `src/lib/newVersion.ts`, сама страница — `src/components/useNewVersion.ts`.
 
 ## Пользователи
 
@@ -503,6 +511,9 @@ src/app/oauth            регистрация, страница согласи
 src/app/.well-known      метаданные OAuth для клиентов MCP
 src/app/api/connections  подключённые приложения: список и отключение
 src/app/page.tsx         экран входа или приложение
+src/app/version          версия сайта, готовым файлом: по ней открытая вкладка узнаёт, что вышла новая
+src/lib/newVersion.ts    когда открытой вкладке сверяться с сайтом и когда обновляться; useNewVersion.ts — сама страница: что её
+                         держит, загрузка новой версии заранее, то же место после обновления
 src/components/          UI: TaskApp (состояние, клавиатура), Sidebar, DayView, FocusPanel, WeekView, MonthView, SettingsSheet, SearchPalette, SyncStatus, drag.tsx (перетаскивание), ui.tsx (примитивы)
 src/components/prefs.ts  тема и первый день недели: сохранение и скрипт, применяющий тему до первой отрисовки; длина таймера фокуса, отдых целей и отказы от предложений на день
 src/components/useHabits.ts  привычное для дня на экране: запрос `/api/tasks/habits`, память на время сессии

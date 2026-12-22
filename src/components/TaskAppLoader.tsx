@@ -13,7 +13,8 @@ const TaskApp = dynamic(() => import("./TaskApp").then((m) => m.TaskApp), {
  * `account`: the signed-in account's id; it names this account's waiting changes in the browser.
  * `voice`: whether this server has the AI: it sorts what is said into tasks (the Speak screen) and writes the summary.
  * `transcribe`: whether this server also hears speech itself (else the browser's own recognition is used).
+ * `version`: the site's version this page is (it finds out by itself when there is a newer one).
  */
-export function TaskAppLoader({ user, account, voice, transcribe }: { user: AppUser; account: string; voice: boolean; transcribe: boolean }) {
-  return <TaskApp user={user} account={account} voice={voice} transcribe={transcribe} />;
+export function TaskAppLoader(props: { user: AppUser; account: string; voice: boolean; transcribe: boolean; version: string }) {
+  return <TaskApp {...props} />;
 }
