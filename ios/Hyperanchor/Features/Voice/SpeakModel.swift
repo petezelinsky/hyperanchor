@@ -495,6 +495,7 @@ final class SpeakModel {
         }
         undoable(it)
         announce(it)
+        if !busy { onQuiet() }
     }
 
     // MARK: Leaving the app, and the network
