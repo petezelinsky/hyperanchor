@@ -13,8 +13,9 @@ export const signedInAt = (session: unknown) => {
 
 /**
  * The signed-in user: the iOS app sends `Authorization: Bearer <token>`, the web its Auth.js session cookie. A request
- * that another site started (Fetch Metadata says so) never acts with the cookie, and nothing signed in before the
- * account was deleted counts any more (revocations.ts).
+ * that another site started (Fetch Metadata says so) never acts with the cookie, nor does a page of somebody else's (left
+ * open in this browser since before they signed in: it says whose it is), and nothing signed in before the account was
+ * deleted counts any more (revocations.ts).
  */
 export async function currentUserId(): Promise<string | null> {
   const h = await headers();
@@ -33,6 +34,8 @@ export async function currentUserId(): Promise<string | null> {
     const session = await auth();
     id = session?.user?.id ?? null;
     issued = signedInAt(session);
+    const page = h.get("x-account");
+    if (page && page !== id) return null;
   }
   if (!id) return null;
   // Both clients read and write the newer columns, so the schema is brought up to date first.

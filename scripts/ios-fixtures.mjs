@@ -77,8 +77,7 @@ const matchesQuery = (t, query) => {
   const q = query.trim().toLowerCase();
   return !q || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q);
 };
-const SORTS = { manual: { key: "manual", dir: "asc" }, orderAdded: { key: "added", dir: "asc" }, newestFirst: { key: "added", dir: "desc" }, nameAscending: { key: "title", dir: "asc" }, nameDescending: { key: "title", dir: "desc" } };
-const sorting = Object.fromEntries(Object.entries(SORTS).map(([name, sort]) => [name, tasksLib.sortTasks(sortSample, sort).map((t) => t.id)]));
+const sorting = { manual: tasksLib.sortTasks(sortSample).map((t) => t.id) };
 const matching = ["", "zeb", "MOM", "  apple ", "x"].map((q) => ({ query: q, ids: sortSample.filter((t) => matchesQuery(t, q)).map((t) => t.id) }));
 
 // A big task's parts (src/lib/parts.ts): whether the task is done and its parts go together (`settleParts`), and a change

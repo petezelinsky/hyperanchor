@@ -20,11 +20,22 @@ const isHabit = (h: unknown): h is Habit => {
  * What the person's own history offers for a day (GET /api/tasks/habits; src/lib/suggest.ts): asked for the day on
  * screen (`day`; null when there is none to ask about) and kept while the page is open, so a day looked at again shows
  * at once. Nothing is offered until the answer has come, or when it can't be had (no network, say): the day is whole
- * without it. `usual` is how many tasks a day of theirs usually holds (0: not known).
+ * without it, and it is asked again once the network is back, or the person is. `usual` is how many tasks a day of theirs
+ * usually holds (0: not known).
  */
 export function useHabits(account: string, day: string | null, todayKey: string): { habits: Habit[]; usual: number } {
   const cache = useRef(new Map<string, Found>());
   const [, redraw] = useState(0);
+  const [back, setBack] = useState(0);
+  useEffect(() => {
+    const again = () => document.visibilityState === "visible" && setBack((n) => n + 1);
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, []);
   const id = day ? `${account} ${todayKey} ${day}` : null;
   useEffect(() => {
     if (!id || !day) return;
@@ -41,7 +52,7 @@ export function useHabits(account: string, day: string | null, todayKey: string)
         .catch(() => {});
     }, had ? 0 : PAUSE);
     return () => clearTimeout(timer);
-  }, [id, day, todayKey]);
+  }, [id, day, todayKey, back]);
   const found = id ? cache.current.get(id) : undefined;
   return { habits: found?.habits ?? NOTHING, usual: found?.usual ?? 0 };
 }

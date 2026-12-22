@@ -52,14 +52,16 @@ export function wordsIn(el: Element, scale = 1): Word[] {
   return words;
 }
 
-/** Draws words onto a canvas whose corner is at (x, y) on the page. */
+/** Draws words onto a canvas whose corner is at (x, y) on the page: right over the page's own, letter for letter. */
 export function drawWords(ctx: CanvasRenderingContext2D, words: Word[], x: number, y: number) {
-  ctx.textBaseline = "middle";
+  ctx.textBaseline = "alphabetic";
   for (const w of words) {
     ctx.font = w.font;
     (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = w.spacing;
     ctx.fillStyle = w.color;
-    ctx.fillText(w.text, w.x - x, w.y - y);
+    // (the letters stand as far under the line's middle as the font rises higher over them than it goes down)
+    const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = ctx.measureText(w.text);
+    ctx.fillText(w.text, w.x - x, w.y - y + (up - down) / 2);
   }
 }
 

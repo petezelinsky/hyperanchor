@@ -310,6 +310,9 @@
 /* `dark:` utilities follow the chosen theme, not only the system setting. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* A task's row whose list of sizes is out: the pointer is in the list by then, and the row keeps its light. */
+@custom-variant holding (&:has([aria-haspopup][aria-expanded="true"]));
+
 @theme inline {
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
@@ -352,6 +355,10 @@
 }
 
 @theme {
+  /* A change of color or shade, wherever nothing else is said, is as quick and as soft as the rest of the app's motion. */
+  --default-transition-duration: var(--duration-fast);
+  --default-transition-timing-function: var(--ease-out);
+
   --animate-pop-in: pop-in var(--duration-fast) var(--ease-out) both;
   --animate-rise: rise var(--duration-base) var(--ease-out) both;
 
@@ -372,6 +379,10 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    /* Phones: the page scrolls under the bar's first row (52px), and what is brought into view stands clear of it. */
+    @media (width < 48rem) {
+      scroll-padding-top: 60px;
+    }
   }
   body {
     /* Safety net: nothing may make a phone page scroll sideways (tests still measure real overflow). */
@@ -421,6 +432,24 @@
     animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition: none !important;
+  }
+}
+
+/* On a panel over the page the shade under the pointer is counted from the panel's own ground, so it shows as well in dark. */
+[data-floating] {
+  --surface-3: color-mix(in srgb, var(--elevated) 94%, var(--ink));
+}
+
+/* Where the system picks the colors (Windows' high contrast), fills and shadows are gone: outlines say what they said. */
+@media (forced-colors: active) {
+  [data-task-row],
+  [data-floating] {
+    outline: 1px solid;
+  }
+  [data-task-row][aria-current],
+  [role^="menuitem"]:focus {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 
@@ -506,13 +535,13 @@ svg[data-icon] * {
   user-select: none !important;
 }
 
-/* The dragged card lifts off the list. */
+/* The dragged card lifts off the page and tips a little in the hand (a list's row, as wide as the page, only lifts). */
 @keyframes lift {
   from {
     transform: scale(1) rotate(0deg);
   }
   to {
-    transform: scale(1.03) rotate(-1.5deg);
+    transform: scale(var(--lift, 1.03)) rotate(var(--turn, -1.5deg));
   }
 }
 
@@ -523,10 +552,10 @@ svg[data-icon] * {
   transition-property: transform, translate, scale, rotate, opacity, stroke-dashoffset, clip-path !important;
 }
 
-/* Long words in narrow columns: break only words of 10+ letters, never "li-brary" or "den-tist". */
+/* Long words in narrow columns: only one that may not fit a line by itself (12+ letters) is broken, never "every-thing". */
 @utility hyphens-calm {
   hyphens: auto;
-  hyphenate-limit-chars: 10 4 4;
+  hyphenate-limit-chars: 12 4 4;
   -webkit-hyphenate-limit-before: 4;
   -webkit-hyphenate-limit-after: 4;
 }
@@ -555,13 +584,10 @@ svg[data-icon] * {
   }
 }
 
-/* While a task is dragged, the rows it passes over don't light up as if they were the target. */
-:root[data-dragging] [data-task-row][aria-selected="false"]:hover {
-  background-color: transparent;
-  box-shadow: none;
-}
-:root[data-dragging] [data-task-row][aria-selected="false"]:hover::after {
-  opacity: 1;
+/* While a task is dragged, nothing it passes over lights up under it (only the day it would land in does, or the line),
+   and what the app says in passing doesn't catch it. */
+:root[data-dragging] :is([data-drop-date], [data-toast]) * {
+  pointer-events: none;
 }
 
 /*
@@ -583,6 +609,25 @@ svg[data-icon] * {
   }
 }
 
+/*
+ * A task's words, and the field they are written in: 15px (14 for its parts and the month's short lists), and 16px on
+ * phones and under a finger at any width, as iOS zooms the page into a field any smaller.
+ */
+@utility text-task {
+  font-size: 16px;
+  line-height: 22px;
+  @media (pointer: fine) and (width >= 48rem) {
+    font-size: 15px;
+  }
+}
+@utility text-task-sm {
+  font-size: 16px;
+  line-height: 20px;
+  @media (pointer: fine) and (width >= 48rem) {
+    font-size: 14px;
+  }
+}
+
 /* Numbers that line up in columns (tables, axes, counters) — not for big standalone figures. */
 @utility tabular {
   font-variant-numeric: tabular-nums;
@@ -590,23 +635,18 @@ svg[data-icon] * {
 
 /*
  * A day gone by (Week, Month) steps back: everything in it at 80%. Its quietest text would fall under 4.5:1 that way
- * (ink-3 sits right at it), so it is drawn a tone stronger meanwhile and still reads at 4.5:1 on every surface, light
- * and dark. `day-here` brings the day forward again: under the pointer, with the keys in it.
+ * (ink-3 sits right at it), and its boxes under 3:1, so both are drawn a tone stronger meanwhile and still read on every
+ * surface, light and dark. `day-here` brings the day forward again: under the pointer, with the keys in it.
  */
 @utility day-gone {
   opacity: 0.8;
   --ink-3: color-mix(in srgb, var(--ink-2) 92%, var(--ink));
+  --check-ring: color-mix(in srgb, var(--ink-2) 75%, var(--ink-4));
 }
 @utility day-here {
   opacity: 1;
   --ink-3: inherit;
-}
-
-/* Translucent chrome that floats over content: the phone tab bar, a scrolled header. */
-@utility glass {
-  background-color: var(--glass);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
+  --check-ring: inherit;
 }
 
 /* ── Micro-interactions ─────────────────────────────────────────────────────── */
