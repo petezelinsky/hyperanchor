@@ -132,6 +132,15 @@ final class DayEntriesTests: XCTestCase {
         XCTAssertEqual(ids(rows), ["a", "fold.done", "later"])
     }
 
+    func testAGuestCanBePutAmongTheDaysOwnTasks() {
+        let tomorrow = today.adding(days: 1)
+        let guests = [task("later", tomorrow), task("ticked", tomorrow, done: true)]
+        let rows = DayEntry.rows(.init(day: today, today: today, stored: [task("a", today)], said: ["later", "ticked"], guests: guests, newTaskRow: false))
+        // The day's only task has nothing to trade places with. One for another day can be held and put beside it, until
+        // it is ticked.
+        XCTAssertEqual(rows.filter(\.moves).map(\.id), ["later"])
+    }
+
     func testAGuestsDayIsSaidAsShortAsItCanBe() {
         XCTAssertEqual(DayEntry.words(for: today.adding(days: 1), today: today), "Tomorrow")
         XCTAssertEqual(DayEntry.words(for: today.adding(days: -1), today: today), "Yesterday")
