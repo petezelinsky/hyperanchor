@@ -1,9 +1,10 @@
 // Runs the web's date, sorting, parts and analytics code (src/lib/*.ts) on a fixed set of tasks and writes the
 // results to ios/HyperanchorTests/Fixtures/web-fixtures.json; the Analytics page's numbers
-// (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json; and the Goals page's grid
+// (src/components/analytics/numbers.ts) on a set of sized tasks to web-analytics.json; the Usage page's sums and its
+// chart's scale (src/components/usage.ts) are in web-fixtures.json too; and the Goals page's grid
 // (src/components/goals/grid.ts) and the order of goals reached to web-goals.json. The iOS unit tests check that the
 // Swift ports produce exactly the same numbers and labels. Re-run after changing src/lib/dates.ts, tasks.ts, parts.ts,
-// stats.ts, sizes.ts or goals.ts, the page's numbers.ts or the Goals grid:
+// stats.ts, sizes.ts or goals.ts, the page's numbers.ts, usage.ts or the Goals grid:
 //   node scripts/ios-fixtures.mjs
 //
 // web-roadmap.json is left as it is: the Roadmap in the app (switched off there) is a port of the map the web had until
@@ -26,6 +27,7 @@ const stats = await import("../src/lib/stats.ts");
 const tasksLib = await import("../src/lib/tasks.ts");
 const partsLib = await import("../src/lib/parts.ts");
 const pageNumbers = await import("../src/components/analytics/numbers.ts");
+const usageLib = await import("../src/components/usage.ts");
 
 const { addDays, parseYmd, ymd } = dates;
 
@@ -236,8 +238,22 @@ for (const c of mergeCases) {
 }
 const parts = { settle: settleCases, merge: mergeCases };
 
+// ── Usage: the last days' sums, and the chart's scale (the allowance, or the busiest day once it went past it) ──
+const usage = [
+  { limit: 15000, tokens: [0, 3120, 0, 5400, 2210, 8960, 0, 0, 4300, 1250, 6800, 15000, 2900, 1840] },
+  // A day over the allowance: its bar is the full height and the allowance's line comes down.
+  { limit: 15000, tokens: [0, 3120, 0, 5400, 2210, 8960, 0, 0, 4300, 1250, 6800, 15500, 2900, 1840] },
+  { limit: 15000, tokens: [40, 0, 0, 1, 57, 58, 0, 0, 0, 113, 114, 60000, 0, 14999] },
+  { limit: 10000, tokens: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  { limit: 10000, tokens: [700, 1200, 1200] },
+].map(({ limit, tokens }) => {
+  const days = tokens.map((n, i) => ({ day: ymd(addDays(parseYmd("2026-11-24"), i)), tokens: n, requests: n && Math.floor(n / 1400) + 1 }));
+  const scale = usageLib.chartScale(days, limit);
+  return { limit, days, bars: tokens.map(scale.bar), line: scale.line, figures: usageLib.usageFigures(days) };
+});
+
 await mkdir(new URL("ios/HyperanchorTests/Fixtures/", root), { recursive: true });
-await writeFile(OUT, JSON.stringify({ tasks, scenarios, dates: dateCases, grids, ranges, sortSample, sorting, matching, numbers, parts }));
+await writeFile(OUT, JSON.stringify({ tasks, scenarios, dates: dateCases, grids, ranges, sortSample, sorting, matching, numbers, parts, usage }));
 console.log(`Wrote ${OUT.pathname}: ${tasks.length} tasks, ${scenarios.length} scenarios`);
 
 // ── The Analytics page (numbers.ts): its numbers for weeks, months and years, on tasks with sizes ──

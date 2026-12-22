@@ -77,9 +77,11 @@ struct SecondaryButtonStyle: PrimitiveButtonStyle {
 struct OutlineButtonStyle: PrimitiveButtonStyle {
     enum Tone { case normal, danger, destructive }
     var tone: Tone = .normal
+    /// As wide as the room it's given: two answers side by side, half each.
+    var fill = false
 
     func makeBody(configuration: Configuration) -> some View {
-        AppButton(configuration: configuration, prominent: tone == .destructive, fill: false, size: .small,
+        AppButton(configuration: configuration, prominent: tone == .destructive, fill: fill, size: .small,
                   tint: tone == .normal ? nil : .redInk, words: tone == .danger ? .redInk : nil)
     }
 }
@@ -116,6 +118,22 @@ private struct AppButton: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(CapsuleSurfaceStyle(prominent: prominent, tint: tint ?? .primaryFill, inset: size == .small ? 5 : 0))
+    }
+}
+
+/// A button's words that change for a moment (Copy, then Copied; the web's `Swap`): both are laid out, so the button is
+/// as wide as the longer ones and nothing beside it moves.
+struct Swap<Was: View, Now: View>: View {
+    let on: Bool
+    @ViewBuilder let was: Was
+    @ViewBuilder let now: Now
+
+    var body: some View {
+        ZStack {
+            was.opacity(on ? 0 : 1).accessibilityHidden(on)
+            now.opacity(on ? 1 : 0).accessibilityHidden(!on)
+        }
+        .animation(.easeOut(duration: Tokens.Motion.fast), value: on)
     }
 }
 

@@ -223,7 +223,7 @@ select count(*) from users where last_seen_at > now() - interval '7 days';  -- �
 откладывает оценку его стоимости, чтобы параллельные запросы не перерасходовали лимит (`src/lib/budget.ts`), а после
 ответа записывает настоящую; если на запрос не хватает — 429 и «That’s all of today’s AI tokens. More tomorrow.».
 Экран голоса проверяет остаток уже при открытии: слушает столько, на сколько хватит, а если не хватит даже на 5 секунд — говорит «Today’s AI tokens are used up» (см. «Голос»). Остаток
-виден в меню аккаунта (строка Usage), в окне Usage (с графиком по дням) и в панели AI summary. Ориентиры: минута речи вместе с разбором — около
+виден в Settings (строка Usage и её страница с графиком по дням) и в панели AI summary. Ориентиры: минута речи вместе с разбором — около
 3 000 токенов, сводка — около 3 000, неделя шагов для трёх целей — около 1 000 (раз в неделю).
 
 ### Агент
@@ -306,21 +306,23 @@ Hyperanchor можно подключить к Claude как свой конне
 коннектор добавляет владелец организации: Organization settings → Connectors). Не в Settings → Plugins — там только
 список уже добавленного. Claude откроет страницу входа Hyperanchor; после «Allow» он видит задачи и
 цели человека и может добавлять, менять, закрывать и удалять их. В Claude Code: `claude mcp add --transport http
-hyperanchor https://hyperanchor.app/mcp`, затем `/mcp` → войти. Отключить — Settings → Hyperanchor in Claude → Connected apps → Disconnect (на сайте;
-в iOS-приложении — Settings → Connections → Claude) или в самом Claude; удаление аккаунта отключает все приложения.
+hyperanchor https://hyperanchor.app/mcp`, затем `/mcp` → войти. Отключить — Settings → Hyperanchor in Claude → Connected apps → Disconnect
+(на сайте и в iOS-приложении) или в самом Claude; удаление аккаунта отключает все приложения.
 
-**В Settings — Claude → Hyperanchor in Claude** (`ClaudePage` в `SettingsSheet.tsx`; в iOS-приложении пока прежний
-раздел Connections → Claude с картинкой-мостом между Hyperanchor и Claude, `ClaudeSettings.swift`): строка «Hyperanchor in
-Claude» (справа «Connected», если подключено хоть одно приложение) открывает страницу — только слова, без картинок.
-Наверху «Use Hyperanchor in Claude» / «Hyperanchor is connected» и главная кнопка «Add to Claude ↗»: она открывает в Claude
-окно Add custom connector с уже вписанными названием и адресом
+**В Settings — Claude → Hyperanchor in Claude** (`ClaudePage` в `SettingsSheet.tsx`; в iOS-приложении — та же страница,
+`ClaudeSettings.swift`): строка «Hyperanchor in Claude» (справа «Connected», когда подключён сам Claude: у него в ответе
+`GET /api/connections` стоит `claude: true`; Claude Code, Cursor и другие видны только в списке) открывает страницу —
+только слова, без картинок. Наверху «Use Hyperanchor in Claude» / «Hyperanchor is connected to Claude» и единственная
+чёрная кнопка «Add to Claude ↗»: она открывает в Claude окно Add custom connector с уже вписанными названием и адресом
 (`https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Hyperanchor&connectorUrl=…`) —
-остаётся нажать Add, а потом Allow; после подключения на её месте «Open Claude ↗». Пока ничего не подключено — три шага
-«How to connect»; дальше «Try asking» (три просьбы, каждая открывает с ней новый чат в Claude), «Connected apps» с
-Disconnect и «Connect by hand» (адрес и команда для Claude Code, у каждого Copy; Cursor, VS Code и другие — как удалённый
-MCP-сервер). Список подключений спрашивается снова, когда вкладка или приложение возвращаются на экран: подключил
-в Claude, вернулся — и страница уже говорит, что подключено. Каждая страница настроек открывается сверху, а «Back»
-возвращает туда, где была первая, с фокусом на строке, которая открыла страницу.
+остаётся нажать Add, а потом Allow; после подключения на её месте тихая «Open Claude ↗». Пока ничего не подключено — три
+шага «How to connect»; дальше «Try asking» (три просьбы; когда Claude подключён, каждая открывает с ней новый чат),
+«Connected apps» (когда пользовались: «Last used today at 9:41 AM», «Last used Dec 10»; первые две минуты — «Connected
+just now») с Disconnect и «Connect by hand»: адрес с Copy, а на широком экране сайта ещё и команда для Claude Code и
+строка о Cursor, VS Code и других (на телефоне и в приложении — только адрес: терминала там нет). Список подключений
+спрашивается снова, когда вкладка или приложение возвращаются на экран: подключил в Claude, вернулся — и страница уже
+говорит, что подключено. Каждая страница настроек открывается сверху, а «Back» возвращает туда, где была первая, с
+фокусом на строке, которая открыла страницу.
 
 **MCP-сервер** — `POST /mcp` (`src/app/mcp/route.ts`, инструменты в `src/lib/mcp.ts`): Streamable HTTP без сессий,
 ответы JSON, JSON-RPC: `initialize`, `ping`, `tools/list`, `tools/call`, пачки до 50 сообщений, тело до 1 МБ. Версии
@@ -356,7 +358,7 @@ resource_metadata="…/.well-known/oauth-protected-resource/mcp"`, так кли
 | `POST /oauth/authorize/decide` | ответ на согласие (только со своей страницы) → адрес возврата с `code` или `access_denied` |
 | `POST /oauth/token` | `authorization_code` (PKCE S256) и `refresh_token`, тело form-urlencoded или JSON |
 | `POST /oauth/revoke` | отзыв токена (RFC 7009) |
-| `GET /api/connections`, `DELETE /api/connections/:id` | подключённые приложения в Settings и отключение |
+| `GET /api/connections`, `DELETE /api/connections/:id` | подключённые приложения в Settings (`claude: true` — сам Claude) и отключение |
 
 Таблицы: `oauth_clients` (зарегистрированные клиенты и их адреса возврата), `oauth_grants` (подключение: человек +
 клиент; `revoked_at`, `used_at`), `oauth_codes` и `oauth_refresh` (хэши кодов и refresh-токенов, не сами значения).
@@ -478,13 +480,13 @@ src/components/sky       звёздное небо: engine.ts (сам движо
 src/components/landing   главная для гостей (`SignInScreen.tsx`): Showcase (карусель справа), Scene (сцены отдельным куском кода вместе с landing.css), сцены SpeakScene, TasksScene, RoadScene, WeekScene (их ход по времени — scenes.ts, движение — landing.css), RotatingWord (сменяющееся слово в заголовке)
 src/components/lens.ts   жидкая линза: снимок страницы и шейдер WebGL2 (кнопка AI summary), плавное растворение в конце
 src/components/dust.ts   рассыпание выполненной карточки в фокусе
-src/components/Soon.tsx  пометка «Soon» (тизер Unlimited в окне Usage)
+src/components/Soon.tsx  пометка «Soon» (тизер Unlimited на странице Usage)
 src/components/agent     Agent: AgentView (страница), Days (дни с задачами, заполнение рукой), useAgent (запрос, задачи по мере ответа, Undo), agent.css
 src/components/SizeTag.tsx  тег размера и окно «How big is it?»; его вид — sizeTagStyle.ts (его берут и сцены на экране входа)
 src/components/sizing.ts фоновая разметка размеров (пачками, пока вкладка видна) и догадка для новой задачи
 src/components/SortButton.tsx  порядок задач в строке «New task»
-src/components/UsageSheet.tsx  окно Usage: расход токенов сегодня и по дням; usage.ts — шкала графика и числа под ним
-src/components/sheet.tsx  шапка, группы и строки окон Settings и Usage
+src/components/UsageSheet.tsx  страница Usage в Settings: расход токенов сегодня и по дням; usage.ts — шкала графика и числа под ним
+src/components/sheet.tsx  шапка, группы и строки Settings и её страниц
 src/components/lang.tsx  useLang: язык интерфейса на этом устройстве
 src/lib/i18n.ts          языки (English, Русский, Polski): tr / trn / rich, выбор и хранение языка
 src/lib/locales          русский и польский списки фраз (ключ — английская фраза из кода)

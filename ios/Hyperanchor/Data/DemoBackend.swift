@@ -251,9 +251,26 @@ actor DemoBackend: Backend {
         return summaries.filter { !$0.deleted }.map(\.saved).reversed()
     }
 
-    func connections() async throws -> [ConnectedApp] { [] }
+    /// The apps connected through the connector: none, unless the launch names some (`-connected claude,cursor`).
+    private var connected: [ConnectedApp] = []
 
-    func disconnect(id: String) async throws {}
+    func setConnected(_ apps: [String]) {
+        connected = apps.enumerated().map { i, app in
+            let name = switch app { case "claude": "Claude"; case "code": "Claude Code"; default: app.capitalized }
+            let at = { (hours: Double) in TaskItem.timestamp(Date.now.addingTimeInterval(-hours * 3600)) }
+            return ConnectedApp(id: app, name: name, connectedAt: at(Double(i + 3) * 100), usedAt: at(Double(i) * 48 + 0.2), claude: app == "claude")
+        }
+    }
+
+    func connections() async throws -> [ConnectedApp] {
+        try await roundTrip()
+        return connected
+    }
+
+    func disconnect(id: String) async throws {
+        try await roundTrip()
+        connected.removeAll { $0.id == id }
+    }
 
     func deleteSummary(id: String) async throws {
         try await roundTrip()

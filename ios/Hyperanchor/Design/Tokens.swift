@@ -167,9 +167,11 @@ enum Tokens {
     /// The track of a two-way choice.
     static let groove = ThemeColor(light: RGBA(hex: 0xF2F2F2), dark: RGBA(hex: 0x131313))
     /// What slides in it.
-    static let thumb = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x2E2E2E))
+    static let thumb = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x404040))
     /// A switch that's off (on, it's elevated).
     static let knob = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0xE5E5E5))
+    /// The web's switch that's off: in light 3:1 against the sheet and the knob; in dark the knob stands out by itself.
+    static let trackOff = ThemeColor(light: RGBA(hex: 0x919191), dark: RGBA(hex: 0x3D3D3D))
 
     // MARK: Accent
 
