@@ -66,7 +66,7 @@ struct AnalyticsScreen: View {
                 }
             }
             .frame(maxWidth: phone ? nil : 920)
-            .padding(.horizontal, phone ? 12 : 24)
+            .padding(.horizontal, phone ? TaskCard.margin : 24)
             .padding(.top, top)
             .padding(.bottom, bottom)
             .frame(maxWidth: .infinity)
