@@ -562,9 +562,11 @@ final class FlowTests: XCTestCase {
         let last = app.descendants(matching: .any)["task.Write the about page"].firstMatch
         let suggested = app.buttons["fold.suggested"].firstMatch
         waitInSight(walk)
-        // Along the right side, past the menu that opens under the row: a finger sliding over the menu picks from it.
+        // Along the right side, past the menu that opens under the row: a finger sliding over the menu picks from it. (On
+        // iPad "⋯" stands there, and the menu leaves the middle of the wide row free.)
+        let wide = app.windows.firstMatch.frame.width > 700
         func drag(to row: XCUIElement) {
-            let right = CGVector(dx: 0.97, dy: 0.5)
+            let right = CGVector(dx: wide ? 0.7 : 0.97, dy: 0.5)
             walk.coordinate(withNormalizedOffset: right).press(forDuration: 0.6, thenDragTo: row.coordinate(withNormalizedOffset: right),
                                                                withVelocity: .default, thenHoldForDuration: 0.6)
         }
