@@ -39,7 +39,7 @@ final class Recorder {
         self.simulated = simulated
         self.longest = longest
         self.handlers = handlers
-        live = language.map { LiveWords(language: $0, simulated: simulated, report: handlers.text) }
+        live = language.map { LiveWords(language: $0, simulated: simulated) { handlers.text($0.said, $0.saying) } }
     }
 
     /// Listening ends by itself `seconds` after it started (today's tokens, heard again while listening).
@@ -62,21 +62,19 @@ final class Recorder {
         }
         guard await Microphone.allowed() else { return end(.denied, nil) }
         guard !over else { return }
-        let sink = TapSink(recordingTo: FileManager.default.temporaryDirectory.appending(path: "speech-\(UUID().uuidString).m4a"))
+        let sink = TapSink(recording: true)
         // The words as they are said: the same audio, read on this device (it asks for speech recognition once).
         _ = await live?.prepare(sink)
-        guard !over else { return sink.discard() }
+        guard !over else { return }
         // A call or Siri ends the listening as Done would: what was said so far is kept.
         let microphone = Microphone { [weak self] in self?.stop() }
         self.sink = sink
         self.microphone = microphone
         if let problem = await microphone.open(sink) {
-            sink.discard()
             return end(problem, nil)
         }
         guard !over else {
             await microphone.close()
-            sink.discard()
             return
         }
         begin()
@@ -86,7 +84,7 @@ final class Recorder {
         started = CACurrentMediaTime()
         // Done was pressed while the microphone was still opening.
         if let reason { return stopNow(reason) }
-        live?.begin()
+        if simulated { live?.act() }
         watch = SilenceWatch(started: started, longest: longest)
         looking = Task { [weak self] in
             while !Task.isCancelled {
@@ -100,8 +98,7 @@ final class Recorder {
     /// The voice and the pauses, from the meter: a long silence after words, or no words at all, ends the listening.
     private func look() {
         guard !over, reason == nil, var watch, let source else { return }
-        let meter = source.meter
-        let step = watch.update(level: meter.level, live: meter.live, now: CACurrentMediaTime())
+        let step = watch.update(level: source.levels().last?.level ?? 0, live: source.live, now: CACurrentMediaTime())
         self.watch = watch
         if let speaking = step.speaking { handlers.speaking(speaking) }
         if let stop = step.stop { self.stop(stop) }
@@ -127,9 +124,9 @@ final class Recorder {
             recording = Recording(data: Data(count: 2048), seconds: seconds)
         } else if let microphone, let sink {
             await microphone.close()
-            recording = sink.finish()
+            recording = sink.cut().flatMap { take in take.encoded().map { Recording(data: $0, seconds: take.seconds) } }
         }
-        let live = source?.meter.live ?? false
+        let live = source?.live ?? false
         let worth = recording.map {
             SilenceWatch.worthSending(reason: reason, seconds: $0.seconds, bytes: $0.data.count, live: live, spoke: watch?.spoke ?? false)
         } ?? false
@@ -142,11 +139,10 @@ final class Recorder {
         over = true
         looking?.cancel()
         live?.stop()
-        if let microphone, let sink {
+        if let microphone {
             Task {
                 await microphone.close()
-                sink.discard()
-            }
+                }
         }
     }
 

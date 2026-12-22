@@ -100,7 +100,7 @@ final class Dictation {
         // A recognizer that isn't available right now works on Apple's servers and has no connection.
         guard let recognizer = Self.recognizer(for: language), recognizer.isAvailable else { return finish(.network) }
         self.recognizer = recognizer
-        let sink = TapSink(recordingTo: nil)
+        let sink = TapSink(recording: false)
         let microphone = Microphone { [weak self] in self?.stop() }
         self.sink = sink
         self.microphone = microphone
@@ -249,10 +249,9 @@ final class Dictation {
         task = nil
         request = nil
         sink?.setRequest(nil)
-        if let microphone, let sink {
+        if let microphone {
             Task {
                 await microphone.close()
-                sink.discard()
             }
         }
     }
