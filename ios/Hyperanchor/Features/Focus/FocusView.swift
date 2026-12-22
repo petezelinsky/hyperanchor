@@ -87,6 +87,8 @@ struct FocusView: View {
                 ThoughtLine(text: $thought, capturing: $capturing, kept: kept > 0, regular: regular, submit: jot)
             }
             .padding(.bottom, bottomInset > 80 ? 8 : max(0, (regular ? 32 : 16) - bottomInset))
+            // It keeps its size from the largest text sizes on, as Day's bar does: the room goes to the task's words.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
         }
         .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: capturing)
@@ -489,7 +491,7 @@ private struct ThoughtLine: View {
                           // Esc while typing leaves the line, not focus (as on the web).
                           onEscape: { capturing.wrappedValue = false })
                 .focused(capturing)
-                .overlay(alignment: .topLeading) { prompt }
+                .overlay(alignment: .leading) { prompt }
         }
         .padding(.vertical, 10)
         .padding(.leading, 16)
@@ -523,6 +525,8 @@ private struct ThoughtLine: View {
             .font(regular ? .footnote : .callout)
             .foregroundStyle(kept ? .ink : .ink3)
             .lineLimit(1)
+            // Large text: a little smaller rather than cut off.
+            .minimumScaleFactor(0.7)
             .contentTransition(.opacity)
             .animation(kept ? nil : Motion.out(Tokens.Motion.fast), value: kept)
             .opacity(text.isEmpty ? 1 : 0)
