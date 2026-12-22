@@ -719,7 +719,7 @@ final class FlowTests: XCTestCase {
         button("speak").tap()
         waitFor(button("speak.done"))
         waitFor(speakLine("1 task in your list"), 30)
-        XCTAssertFalse(button("Mark “Call Mom” as done").exists, "the page behind it is out of reach")
+        XCTAssertFalse(button("Mark “Call Mom” as done").isHittable, "the page behind it is out of reach")
         waitFor(speakLine("3 tasks in your list"), 30)
         button("speak.done").tap()
         waitFor(toast("Added 3 tasks for tomorrow"), 30)
