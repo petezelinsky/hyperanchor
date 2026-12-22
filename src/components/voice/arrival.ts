@@ -1,36 +1,57 @@
 "use client";
 
 import { drawWords, wordsIn } from "../dust";
+import { reducedMotion } from "../motion";
+import { SkyGl } from "../sky/gl";
+import { bezier, clamp, smooth } from "../sky/noise";
 
 /*
- * A task that was just said comes into the list out of the stars: a few hundred of them leave the sky over the list as
- * fine dust, drift down in an arc and settle on the letters of its title, first word to last, and the words come up
- * under them. With the sky gone (what lands after Done) they gather from the line of stars that kept the task's place.
- * All of it is drawn on one canvas over the page, which is there only while something is falling. The first word can be
- * read 0.2 s after the task is known, all of them within 0.4 s; with reduced motion the row simply fades in (motion.ts).
+ * What was said comes into the list, once: when the talk is over, the sky itself becomes the new tasks. Its stars, just
+ * as they stood, flow into the list that appears under them and settle on the letters of the titles, and the words come
+ * into focus as they land. The stars keep their order on the way (the upper ones go to the first task, the left ones to
+ * its first letters), so nothing crosses and nothing scatters: it is one soft movement, and no other row moves. It is
+ * drawn on one canvas over the page, which is there only for those two seconds.
+ *
+ * A task that comes later still (a slow connection) has no sky to come from: it quietly comes into focus in its place.
  */
-
-/** The sky's circle on the screen. */
-export type Circle = { x: number; y: number; r: number };
 
 /**
- * One star: where it leaves from (on the screen) and which way, where in the title it lands (from the title's corner)
- * and which way it comes there, when it leaves and how long it is on its way (ms). `rest`: how bright it is until then.
+ * A star on its way: where it stood, its radius and strength there; the title it goes to (-1: none, it goes out where it
+ * is) and its place in it, from the title's corner; how far aside its path bends; its radius in the letter; when it
+ * leaves and how long it takes (ms).
  */
-type Star = { x: number; y: number; ox: number; oy: number; tx: number; ty: number; ix: number; iy: number; at: number; life: number; size: number; light: number; rest: number; phase: number };
-type Fall = { title: HTMLElement; ink: string; stars: Star[]; start: number; over: number };
+type Star = { x: number; y: number; r: number; a: number; to: number; tx: number; ty: number; bend: number; end: number; at: number; life: number };
 
-const PITCH = 8; // px between the sky's stars (sky/engine.ts), and between the ones that keep a task's place
-const MOST = 320; // stars to a title
-const MELT = 200; // ms for a star to go out once it has landed and the letters are there
-const LIGHTS = 8; // how finely strengths are grouped for drawing
-const SIZES = [1.4, 1.9, 2.7]; // px across
-const EDGE = 64; // px over which the words come up, from the first to the last
+/** The points the letters are read at, this far apart (px); at least so strong is a star that is worth moving. */
+const GRAIN = 1;
+const SEEN = 0.03;
+/** The most stars on their way. */
+const MOST = 2800;
+/** Each task's stars leave a little after the ones of the task above it (ms), all of them within so long. */
+const ROW_APART = 80;
+const ROWS_APART = 320;
+/** Between the first letter's stars and the last one's, and how ragged that is (ms). */
+const ACROSS = 170;
+const RAGGED = 90;
+/** How long a star is on its way (ms), and up to how much longer. */
+const FLIGHT = 1080;
+const FLIGHT_MORE = 180;
+/** When, on that way, the letters begin to come up under it, and how long a title takes to come up. */
+const NEAR = 0.6;
+const WORDS_MS = 540;
+/** A star goes out in its letter (ms); the ones no letter needs go out where they are. */
+const MELT = 300;
+const FADE = 560;
+/** px over which the words come up, from the first to the last. */
+const EDGE = 120;
 
-const falls: Fall[] = [];
-let layer: HTMLCanvasElement | null = null;
-let ink: CanvasRenderingContext2D | null = null;
-let ratio = 1;
+/** Off softly, then a long soft landing. */
+const flow = bezier(0.45, 0, 0.2, 1);
+const rnd = Math.random;
+
+type Layer = { canvas: HTMLCanvasElement; gl: SkyGl | null; ctx: CanvasRenderingContext2D | null; ratio: number };
+let layer: Layer | null = null;
+let raf = 0;
 
 /** The title of the task in this row. */
 const titleOf = (row: HTMLElement) => row.querySelector<HTMLElement>("[data-title]");
@@ -49,158 +70,217 @@ function letters(title: HTMLElement, box: DOMRect, scale: number): [number, numb
   drawWords(p, wordsIn(title, scale), box.left, box.top);
   const data = p.getImageData(0, 0, W * 2, H * 2).data;
   const on: [number, number][] = [];
-  for (let y = 0.6; y < H; y += 1.3)
-    for (let x = 0.6; x < W; x += 1.3) if (data[(Math.floor(y * 2) * W * 2 + Math.floor(x * 2)) * 4 + 3] > 110) on.push([x, y]);
-  // Evenly thinned out when there are too many.
-  const keep = Math.min(1, MOST / on.length);
-  return on.filter(() => Math.random() < keep).sort((a, b) => a[0] - b[0]);
+  for (let y = GRAIN / 2; y < H; y += GRAIN)
+    for (let x = GRAIN / 2; x < W; x += GRAIN) if (data[(Math.floor(y * 2) * W * 2 + Math.floor(x * 2)) * 4 + 3] > 110) on.push([x, y]);
+  return on;
+}
+
+/** How light a CSS color is, 0…1 ("rgb(…)", as computed styles give it). */
+function lightness(color: string) {
+  const m = /[\d.]+[,\s]+([\d.]+)/.exec(color);
+  return m ? Number(m[1]) / 255 : 0;
+}
+
+/** Makes the canvas the stars will cross ready (once the talk is over, a moment before it is needed). */
+export function readyArrival() {
+  if (layer || reducedMotion()) return;
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  // Over Speak's screen (90), under dialogs (100).
+  Object.assign(canvas.style, { position: "fixed", inset: "0", width: "100vw", height: "100dvh", pointerEvents: "none", zIndex: "95" });
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const ratio = Math.min(window.devicePixelRatio || 1, 3, Math.sqrt(9e6 / (W * H)));
+  canvas.width = Math.ceil(W * ratio);
+  canvas.height = Math.ceil(H * ratio);
+  document.body.appendChild(canvas);
+  const gl = SkyGl.attach(canvas, () => {});
+  layer = { canvas, gl, ctx: gl ? null : canvas.getContext("2d"), ratio };
+}
+
+/** Takes the canvas away again: the stars have landed, or it isn't needed after all. */
+export function endArrival() {
+  cancelAnimationFrame(raf);
+  raf = 0;
+  layer?.gl?.release();
+  layer?.canvas.remove();
+  layer = null;
 }
 
 /**
- * The task in `row` arrives. `sky`: where the stars come from (null: from the line that kept its place). `placed`: a
- * place was kept for it, so its card is there already.
+ * The sky becomes these rows of the list. `sky`: its stars as they stand (`SkyEngine.dots`); it has to be hidden right
+ * after this, which draws them in its place. Answers how long it all takes (ms; 0: there was nothing to show it on).
  */
-export function fallInto(row: HTMLElement, sky: Circle | null, placed: boolean) {
-  const title = titleOf(row);
-  if (!placed) row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
-  if (!title) return;
-  const box = title.getBoundingClientRect();
-  // (the sign-in page shows its list larger on big screens)
-  const scale = Math.round((box.width / (title.offsetWidth || box.width)) * 50) / 50 || 1;
-  const on = letters(title, box, scale);
-  if (!on.length) return;
-  const rnd = Math.random;
-  const right = on[on.length - 1][0] || 1;
-  const grid = (v: number) => Math.round(v / PITCH) * PITCH;
-  // Where they leave from: all over the sky, more from its lower half; the ones on its left go to the first letters.
-  const from = on.map(([x]): [number, number] => {
-    if (!sky) return [box.left + grid((x / right) * Math.min(right, 232) + (rnd() - 0.5) * 16), box.top + box.height / 2 + grid((rnd() - 0.5) * 20)];
-    const a = rnd() * Math.PI * (rnd() < 0.7 ? 1 : -1);
-    const far = Math.sqrt(rnd()) * 0.8 * sky.r;
-    return [sky.x + grid(Math.cos(a) * far), sky.y + grid(Math.sin(a) * far)];
-  });
-  if (sky) from.sort((a, b) => a[0] - b[0] + (rnd() - 0.5) * 60);
-  const stars = on.map(([tx, ty], i): Star => {
-    const [x, y] = from[i];
-    const dx = box.left + tx - x;
-    const dy = box.top + ty - y;
-    // Down out of the sky first, then over, and down onto the letter.
-    const wide = sky ? 32 : 6;
-    return {
-      x,
-      y,
-      ox: dx * 0.12 + (rnd() - 0.5) * wide,
-      oy: dy * (0.3 + rnd() * 0.2),
-      tx,
-      ty,
-      ix: -dx * 0.16 + (rnd() - 0.5) * wide,
-      iy: -dy * (0.28 + rnd() * 0.2),
-      at: (tx / right) * 80 + rnd() * 50,
-      life: (sky ? 250 : 200) + rnd() * 80,
-      size: rnd() < 0.14 ? 2 : rnd() < 0.42 ? 1 : 0,
-      light: 0.4 + rnd() * 0.5,
-      rest: sky ? 0 : 0.35,
-      phase: rnd() * 6,
+export function skyIntoList(sky: Float32Array, rows: HTMLElement[]): number {
+  if (reducedMotion() || document.hidden || !sky.length) return 0;
+  const seen = rows
+    .map((row) => ({ row, title: titleOf(row) }))
+    .filter((r): r is { row: HTMLElement; title: HTMLElement } => !!r.title)
+    .map(({ row, title }) => {
+      const box = title.getBoundingClientRect();
+      // (the sign-in page shows its list larger on big screens)
+      return { row, title, box, scale: Math.round((box.width / (title.offsetWidth || box.width)) * 50) / 50 || 1 };
+    })
+    .filter(({ box }) => box.bottom > 0 && box.top < window.innerHeight)
+    .map((r) => ({ ...r, on: letters(r.title, r.box, r.scale) }))
+    .filter((r) => r.on.length);
+  if (!seen.length) return 0;
+  readyArrival();
+  if (!layer || !(layer.gl || layer.ctx)) return endArrival(), 0;
+
+  // The stars in the titles' ink: one of another gray becomes as much fainter as it stands out less from the paper.
+  const ink = getComputedStyle(seen[0].title).color;
+  const dark = lightness(ink);
+  const paper = lightness(getComputedStyle(document.body).backgroundColor);
+  const stars: Star[] = [];
+  for (let i = 0; i < sky.length; i += 5) {
+    const a = sky[i + 3] * clamp((sky[i + 4] - paper) / (dark - paper || 1), 0, 1);
+    stars.push({ x: sky[i], y: sky[i + 1], r: sky[i + 2], a, to: -1, tx: 0, ty: 0, bend: 0, end: 0, at: rnd() * 220, life: FADE });
+  }
+
+  // The letters get as many as there are to give, every title as dense as the others.
+  const letterCount = seen.reduce((n, r) => n + r.on.length, 0);
+  const bright = stars.filter((s) => s.a > SEEN).sort((a, b) => b.a - a.a);
+  const share = Math.min(1, Math.max(bright.length, 900) / letterCount, MOST / letterCount);
+  const wanted = seen.map((r) => r.on.filter(() => rnd() < share).sort((a, b) => a[0] - b[0]));
+  const total = wanted.reduce((n, on) => n + on.length, 0);
+  const going = bright.slice(0, total);
+  // (more letters than stars: some come out of a star beside it on the way)
+  for (let i = 0; going.length < total && bright.length; i++) {
+    const twin = { ...bright[i % bright.length], a: 0 };
+    stars.push(twin);
+    going.push(twin);
+  }
+  going.sort((a, b) => a.y - b.y);
+  const wide = Math.max(...seen.map((r) => r.on.reduce((x, p) => Math.max(x, p[0]), 0)));
+  const step = Math.min(ROW_APART, ROWS_APART / Math.max(1, seen.length - 1));
+  let from = 0;
+  let over = 220 + FADE;
+  wanted.forEach((on, k) => {
+    const mine = going.slice(from, (from += on.length)).sort((a, b) => a.x - b.x);
+    const { row, title, box, scale } = seen[k];
+    mine.forEach((s, i) => {
+      const [tx, ty] = on[i];
+      const far = Math.hypot(box.left + tx - s.x, box.top + ty - s.y);
+      Object.assign(s, { to: k, tx, ty, bend: far * 0.09 + (rnd() - 0.5) * 18, end: 0.72 + rnd() * 0.24, at: 60 + k * step + (tx / wide) * ACROSS + rnd() * RAGGED, life: FLIGHT + rnd() * FLIGHT_MORE });
+      over = Math.max(over, s.at + s.life + MELT);
+    });
+    // The words come up under the stars as these come down on them, first to last.
+    const end = (on.at(-1)?.[0] ?? 1) / scale;
+    const shown = `linear-gradient(90deg, #000 ${end}px, transparent ${end + EDGE}px) 0 0 / ${end + EDGE}px 100% no-repeat`;
+    title.style.setProperty("-webkit-mask", shown);
+    title.style.setProperty("mask", shown);
+    const delay = 60 + k * step + FLIGHT * NEAR;
+    const reveal = title.animate([{ maskPosition: `${-end - EDGE}px 0` }, { maskPosition: "0 0" }], { duration: WORDS_MS, delay, easing: "cubic-bezier(.3,.3,.4,1)", fill: "backwards" });
+    reveal.onfinish = reveal.oncancel = () => {
+      title.style.removeProperty("-webkit-mask");
+      title.style.removeProperty("mask");
     };
+    row.querySelector("[data-day]")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, delay: delay + WORDS_MS * 0.6, easing: "ease-out", fill: "backwards" });
   });
-  // The line that kept the place goes out as the others come down on it.
-  if (sky && placed)
-    for (let tx = PITCH / 2; tx < 200; tx += PITCH)
-      for (const dy of [-1, 0, 1]) {
-        const ty = box.height / 2 + dy * PITCH;
-        stars.push({ x: box.left + tx, y: box.top + ty, ox: 0, oy: 0, tx, ty, ix: 0, iy: 0, at: 0, life: 1, size: 0, light: 0.3 * (1 - tx / 260), rest: 1, phase: 0 });
-      }
-  falls.push({ title, ink: getComputedStyle(title).color, stars, start: performance.now(), over: Math.max(...stars.map((s) => s.at + s.life)) + MELT });
-  // The words come up under the stars as these land, first to last.
-  const end = right / scale;
-  const shown = `linear-gradient(90deg, #000 ${end}px, transparent ${end + EDGE}px) 0 0 / ${end + EDGE}px 100% no-repeat`;
-  title.style.setProperty("-webkit-mask", shown);
-  title.style.setProperty("mask", shown);
-  const reveal = title.animate([{ maskPosition: `${-end - EDGE}px 0` }, { maskPosition: "0 0" }], { duration: 230, delay: sky ? 135 : 100, fill: "backwards" });
-  reveal.onfinish = reveal.oncancel = () => {
-    title.style.removeProperty("-webkit-mask");
-    title.style.removeProperty("mask");
+
+  layer.gl?.colors(new Float32Array([dark, dark, dark]));
+  layer.gl?.room(stars.length);
+  cancelAnimationFrame(raf);
+  const titles = seen.map((r) => r.title);
+  draw(titles, stars, ink, 0);
+  let start = 0;
+  const frame = (now: number) => {
+    // (its clock starts with the first frame that is shown, whatever else the page had to do before it)
+    start ||= now;
+    if (!layer || now - start > over) return endArrival();
+    draw(titles, stars, ink, now - start);
+    raf = requestAnimationFrame(frame);
   };
-  row.querySelector("[data-day]")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 200, fill: "backwards" });
-  if (!layer) open();
+  raf = requestAnimationFrame(frame);
+  return over;
+}
+
+/** Without WebGL the stars are drawn a strength and a size at a time. */
+const LIGHTS = 10;
+const SIZES = [0.8, 1.2, 1.7, 2.4];
+
+/** Every star where it is `t` ms after they set off. */
+function draw(titles: HTMLElement[], stars: Star[], ink: string, t: number) {
+  const { gl, ctx, ratio } = layer!;
+  // The page may be scrolled meanwhile: the stars land where the titles are now.
+  const boxes = titles.map((title) => (title.isConnected ? title.getBoundingClientRect() : null));
+  const groups: Path2D[] = [];
+  gl?.begin();
+  for (const s of stars) {
+    const age = t - s.at;
+    const q = clamp(age / s.life, 0, 1);
+    let { x, y, r, a } = s;
+    if (s.to < 0) a *= 1 - smooth(0, 1, q);
+    else {
+      const box = boxes[s.to];
+      if (!box) continue;
+      const e = flow(q);
+      const dx = box.left + s.tx - x;
+      const dy = box.top + s.ty - y;
+      const far = Math.hypot(dx, dy) || 1;
+      const aside = Math.sin(Math.PI * e) * s.bend;
+      x += dx * e - (dy / far) * aside;
+      y += dy * e + (dx / far) * aside;
+      r += (s.end - r) * e;
+      a = (a + (0.85 - a) * e) * (1 - clamp((age - s.life) / MELT, 0, 1));
+    }
+    if (a < 0.01) continue;
+    if (gl) {
+      gl.dot(x, y, r, 0, a);
+      continue;
+    }
+    const group = Math.min(LIGHTS - 1, Math.floor(a * LIGHTS)) * SIZES.length + (r < 1 ? 0 : r < 1.45 ? 1 : r < 2 ? 2 : 3);
+    const path = (groups[group] ??= new Path2D());
+    path.moveTo(x, y);
+    // (a line of no length draws nothing in some browsers, even with round ends)
+    path.lineTo(x + 0.01, y);
+  }
+  gl?.end(ratio);
+  if (!ctx) return;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  ctx.lineCap = "round";
+  ctx.strokeStyle = ink;
+  groups.forEach((path, i) => {
+    ctx.globalAlpha = (Math.floor(i / SIZES.length) + 0.5) / LIGHTS;
+    ctx.lineWidth = SIZES[i % SIZES.length] * 2;
+    ctx.stroke(path);
+  });
+  ctx.globalAlpha = 1;
+}
+
+/** Out of a blur into focus. */
+const focus = (el: HTMLElement | null | undefined, ms: number, delay = 0) =>
+  el?.animate(
+    [
+      { opacity: 0, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0)" },
+    ],
+    { duration: ms, delay, easing: "cubic-bezier(.3,.3,.3,1)", fill: "backwards" },
+  );
+
+/** A task that comes after the others: once its place has opened, it comes into focus there. */
+export function comeIn(row: HTMLElement) {
+  row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: 120, easing: "ease-out", fill: "backwards" });
+  focus(titleOf(row), 560, 200);
+}
+
+/** Tasks taken back go out together where they stand; `done` then, for the list to close up. */
+export function goOut(ids: string[], done: () => void) {
+  const rows = ids.flatMap((id) => document.querySelector<HTMLElement>(`[data-task-row="${id}"]`) ?? []);
+  if (!rows.length) return done();
+  const ms = reducedMotion() ? 120 : 260;
+  for (const row of rows) {
+    row.style.pointerEvents = "none";
+    row.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: "ease-in-out", fill: "forwards" });
+  }
+  // (a tab out of sight doesn't finish animations)
+  setTimeout(done, ms);
 }
 
 /** A task that has just been corrected comes into focus again: its title, or its day. */
 export function freshen(row: HTMLElement, title: boolean, day: boolean) {
-  const parts = [title && titleOf(row), day && row.querySelector<HTMLElement>("[data-day]")];
-  for (const el of parts)
-    if (el)
-      el.animate(
-        [
-          { opacity: 0, filter: "blur(6px)" },
-          { opacity: 1, filter: "blur(0)" },
-        ],
-        { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" },
-      );
-}
-
-function open() {
-  ratio = Math.min(window.devicePixelRatio || 1, 2);
-  layer = document.createElement("canvas");
-  layer.setAttribute("aria-hidden", "true");
-  // Over Speak's screen (90), under dialogs (100).
-  Object.assign(layer.style, { position: "fixed", inset: "0", width: "100vw", height: "100dvh", pointerEvents: "none", zIndex: "95" });
-  layer.width = Math.ceil(window.innerWidth * ratio);
-  layer.height = Math.ceil(window.innerHeight * ratio);
-  document.body.appendChild(layer);
-  ink = layer.getContext("2d");
-  requestAnimationFrame(frame);
-}
-
-function close() {
-  layer?.remove();
-  layer = ink = null;
-}
-
-/** Off softly, and softly down. */
-const ease = (q: number) => (q < 0.5 ? 2 * q * q : 1 - 2 * (1 - q) ** 2);
-/** A point of the curve that leaves `a` towards `a + o` and comes to `b` from `b + i`. */
-const curve = (a: number, o: number, b: number, i: number, q: number) => {
-  const p = 1 - q;
-  return a * p * p * p + 3 * (a + o) * p * p * q + 3 * (b + i) * p * q * q + b * q * q * q;
-};
-
-function frame(now: number) {
-  const g = ink;
-  if (!layer || !g) return close();
-  for (let i = falls.length - 1; i >= 0; i--) if (!falls[i].title.isConnected || now - falls[i].start > falls[i].over) falls.splice(i, 1);
-  if (!falls.length) return close();
-  g.setTransform(ratio, 0, 0, ratio, 0, 0);
-  g.clearRect(0, 0, window.innerWidth, window.innerHeight);
-  g.lineCap = "round";
-  for (const f of falls) {
-    // The row may still be moving, or the page scrolling: the stars land where the title is now.
-    const box = f.title.getBoundingClientRect();
-    const t = now - f.start;
-    const groups: Path2D[] = [];
-    for (const s of f.stars) {
-      const age = t - s.at;
-      if ((age < 0 && !s.rest) || age > s.life + MELT) continue;
-      const q = Math.min(1, Math.max(0, age / s.life));
-      const e = ease(q);
-      const x = curve(s.x, s.ox, box.left + s.tx, s.ix, e);
-      const y = curve(s.y, s.oy, box.top + s.ty, s.iy, e);
-      // It lights up as it leaves, twinkles on its way, is brightest as it lands, and goes out in the letter.
-      const light = (s.rest + (1 - s.rest) * Math.min(1, q * 3)) * (s.light + (1 - s.light) * q ** 3) * (0.86 + 0.14 * Math.sin(t * 0.03 + s.phase)) * (1 - Math.max(0, age - s.life) / MELT);
-      if (light < 0.04) continue;
-      const group = Math.min(LIGHTS - 1, Math.floor(light * LIGHTS)) * SIZES.length + (q > 0.85 ? 0 : s.size);
-      const path = (groups[group] ??= new Path2D());
-      path.moveTo(x, y);
-      // (a line of no length draws nothing in some browsers, even with round ends)
-      path.lineTo(x + 0.01, y);
-    }
-    g.strokeStyle = f.ink;
-    groups.forEach((path, i) => {
-      g.globalAlpha = (Math.floor(i / SIZES.length) + 0.6) / LIGHTS;
-      g.lineWidth = SIZES[i % SIZES.length];
-      g.stroke(path);
-    });
-  }
-  g.globalAlpha = 1;
-  requestAnimationFrame(frame);
+  if (title) focus(titleOf(row), 520);
+  if (day) focus(row.querySelector<HTMLElement>("[data-day]"), 520);
 }

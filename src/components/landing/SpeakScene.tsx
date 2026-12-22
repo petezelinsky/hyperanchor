@@ -1,20 +1,19 @@
 "use client";
 
-import { Fragment, memo, useCallback, useLayoutEffect, useRef, type CSSProperties } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { SIZES } from "@/lib/sizes";
-import { reducedMotion } from "../motion";
 import { SIZE_TAG, sizeTagInk } from "../sizeTagStyle";
 import { SKY_BANDS, type SkyEngine, type SkyListen } from "../sky/engine";
 import { MURMUR_PACE, murmur } from "../sky/murmur";
 import { Sky } from "../sky/Sky";
 import { buttonClass, Checkbox } from "../ui";
-import { fallInto } from "../voice/arrival";
-import { FOUND, SAID, SKY_SMALL, SPEAK, STEP, speakAt, THERE } from "./scenes";
+import { endArrival, skyIntoList } from "../voice/arrival";
+import { Line } from "../voice/Line";
+import { SpokenWords } from "../voice/SpokenWords";
+import { FOUND, SAID, SPEAK, STEP, speakAt, THERE } from "./scenes";
 
 /** Speak's round buttons (VoiceScreen): the black one, and the quiet one beside it. */
 const PILL = "min-w-[112px] gap-2 px-5";
-/** The number of the first word of each line. */
-const FIRST = SAID.map((_, j) => SAID.slice(0, j).reduce((n, line) => n + line.length, 0));
 const keep = () => {};
 
 /** When each syllable of the words is said (ms): a word is written down a moment after its last one. */
@@ -33,11 +32,11 @@ function hear(t: number) {
 }
 
 /**
- * 1 · Speak: the sky opens and hears a day said out loud, lighting up with the words as they are written under it. At
- * the first pause it moves up, smaller, today's list comes into sight, and what was said falls out of the stars into it,
- * a task a phrase, while the talk goes on. The tasks arrive as they do in the app (voice/arrival.ts).
+ * 1 · Speak: the sky opens and hears a day said out loud, lighting up with the words as they are written under it. Done,
+ * and its stars settle into today's list as the new tasks. The words and the landing are the app's own
+ * (voice/SpokenWords.tsx, voice/arrival.ts).
  */
-export function SpeakScene({ t, paused }: { t: number; paused: boolean }) {
+export function SpeakScene({ t, paused, leaving }: { t: number; paused: boolean; leaving: boolean }) {
   // The sky asks once a frame, between the clock's ticks too; a clock that stands still says nothing.
   const clock = useRef({ t, at: 0 });
   useLayoutEffect(() => {
@@ -47,96 +46,63 @@ export function SpeakScene({ t, paused }: { t: number; paused: boolean }) {
     const since = performance.now() - clock.current.at;
     return since > 4 * STEP ? null : hear(clock.current.t + Math.min(STEP, since));
   }, []);
-  return <Speak {...speakAt(t)} listen={listen} paused={paused} />;
+  return <Speak {...speakAt(t)} listen={listen} paused={paused} leaving={leaving} />;
 }
 
-const Speak = memo(function Speak({ phase, sky, hint, heard, coming, landed, press, added, listen, paused }: ReturnType<typeof speakAt> & { listen: SkyListen; paused: boolean }) {
+type SpeakProps = ReturnType<typeof speakAt> & { listen: SkyListen; paused: boolean; leaving: boolean };
+
+const Speak = memo(function Speak({ phase, sky, hint, heard, sorted, press, added, listen, paused, leaving }: SpeakProps) {
   const scene = useRef<HTMLDivElement>(null);
   const engine = useRef<SkyEngine | null>(null);
-  const before = useRef(landed);
-  const runs = useRef<{ left: number; width: number }[]>([]);
+  const before = useRef(phase);
 
-  // A task falls into its place, and the sky flares.
+  // Each task that gets into the list: the sky answers.
+  useLayoutEffect(() => {
+    if (sorted && phase === "talk") engine.current?.flare(0.5);
+  }, [sorted]);
+
+  // The sky turns into the tasks. (The scene leaves before they are there: the stars go with it.)
   useLayoutEffect(() => {
     const was = before.current;
-    before.current = landed;
-    const row = scene.current?.querySelector<HTMLElement>(`[data-new="${landed - 1}"]`);
-    const sky = scene.current?.querySelector(".wl-sky")?.getBoundingClientRect();
-    if (landed <= was || !row || !sky || reducedMotion()) return;
-    fallInto(row, { x: sky.left + sky.width / 2, y: sky.top + sky.height / 2, r: (sky.width * SKY_SMALL) / 2 }, true);
-    engine.current?.flare();
-  }, [landed]);
+    before.current = phase;
+    if (was === "sort" && phase === "list" && engine.current) skyIntoList(engine.current.dots(), [...scene.current!.querySelectorAll<HTMLElement>("[data-new]")]);
+  }, [phase]);
+  useLayoutEffect(() => endArrival, [leaving]);
 
-  // A line stays centred as it grows: when a word lands on it, the line glides over instead of jumping.
-  useLayoutEffect(() => {
-    const lines = scene.current?.querySelectorAll<HTMLElement>("[data-run]");
-    if (!lines) return;
-    const last = runs.current;
-    runs.current = Array.from(lines, (run, i) => {
-      const now = { left: run.offsetLeft, width: run.offsetWidth };
-      const was = last[i];
-      if (was && was.width > 0 && now.width > was.width && !reducedMotion())
-        run.animate([{ transform: `translateX(${(was.left - now.left).toFixed(1)}px)` }, { transform: "none" }], {
-          duration: 420,
-          easing: "cubic-bezier(.2,.8,.2,1)",
-          composite: "add",
-        });
-      return now;
-    });
-  }, [heard]);
+  const words = useMemo(() => SAID.slice(0, heard).map((text, i) => ({ key: `w${i}`, text, sure: true })), [heard]);
 
   return (
     <div ref={scene} className="wl-speak" data-phase={phase}>
       <div className="wl-sky">
-        <Sky mode={sky} size={phase === "listen" ? 1 : SKY_SMALL} paused={paused} listen={listen} engine={engine} className="size-full" />
+        <Sky mode={sky} paused={paused} listen={listen} engine={engine} className="size-full" />
       </div>
-
-      <p className="wl-said">
-        <span className="wl-said-line wl-hint" data-on={hint}>
+      <div className="wl-said">
+        <span className="wl-hint" data-on={hint}>
           Listening…
         </span>
-        {SAID.map((line, j) => {
-          const said = line.slice(0, Math.max(0, heard - FIRST[j]));
-          return (
-            // (a line stays until the next one begins)
-            <span key={j} className="wl-said-line" data-on={said.length > 0 && phase !== "done" && !(heard > FIRST[j + 1])}>
-              <span data-run="" className="wl-said-run">
-                {/* each word comes into focus as it arrives (Speak's word-in) */}
-                {said.map((word, i) => (
-                  <Fragment key={i}>
-                    {i > 0 && " "}
-                    <span className="wl-word">{word}</span>
-                  </Fragment>
-                ))}
-              </span>
-            </span>
-          );
-        })}
-      </p>
+        <SpokenWords words={words} lines={2} />
+      </div>
+      <Line text={sorted ? `${sorted} ${sorted > 1 ? "tasks" : "task"} in your list` : ""} className="wl-count" />
 
       <div className="wl-spoken-list">
         <b className="wl-spoken-head font-display">Today</b>
-        {FOUND.map((task, j) => {
-          const at = landed > j ? "in" : coming > j ? "wait" : "off";
-          return (
-            <div key={task.title} data-new={j} className="wl-spoken" data-st={at} style={{ "--i": j } as CSSProperties}>
-              <span className="wl-box">
-                <Checkbox checked={false} onToggle={keep} label={task.title} size={18} />
+        {FOUND.map((task) => (
+          <div key={task.title} data-new="" className="wl-spoken">
+            <span className="wl-box">
+              <Checkbox checked={false} onToggle={keep} label={task.title} size={18} />
+            </span>
+            <span className="wl-spoken-text">
+              <span data-title="" className="wl-spoken-title">
+                {task.title}
               </span>
-              <span className="wl-spoken-text">
-                <span data-title="" className="wl-spoken-title">
-                  {task.title}
-                </span>
-                {at === "wait" && <span className="star-line" />}
-              </span>
-              <span data-day="" className="wl-spoken-day">
-                {task.day}
-              </span>
-            </div>
-          );
-        })}
-        {THERE.map((task, j) => (
-          <div key={task.title} className="wl-spoken" data-st="in" style={{ "--i": coming + j } as CSSProperties}>
+            </span>
+            <span data-day="" className="wl-spoken-day">
+              {task.day}
+            </span>
+          </div>
+        ))}
+        {THERE.map((task) => (
+          <div key={task.title} className="wl-spoken">
             <span className="wl-box">
               <Checkbox checked={false} onToggle={keep} label={task.title} size={18} />
             </span>
@@ -147,10 +113,8 @@ const Speak = memo(function Speak({ phase, sky, hint, heard, coming, landed, pre
       </div>
 
       <div className="wl-ctl">
-        <span className="wl-cancel">
+        <span className="wl-buttons">
           <span className={`${buttonClass("secondary", "lg")} ${PILL}`}>Cancel</span>
-        </span>
-        <span className="wl-done">
           <span className={`${buttonClass("primary", "lg")} ${PILL} wl-press`} data-press={press}>
             Done
           </span>

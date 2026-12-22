@@ -173,6 +173,12 @@ export class Recorder {
     return this.meter.live && !this.spoke;
   }
 
+  /** How long until this silence ends the listening (ms); null while there is a voice, and before the first word. */
+  get silenceLeft() {
+    if (!this.spoke || this.speaking || !this.meter.live || this.over || this.reason) return null;
+    return Math.max(0, SILENCE_AFTER_WORDS - (performance.now() - this.voiceAt));
+  }
+
   /** Seconds since listening started. */
   get elapsed() {
     return this.started ? (performance.now() - this.started) / 1000 : 0;

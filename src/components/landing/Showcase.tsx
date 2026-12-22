@@ -23,7 +23,7 @@ const SLIDE = "wl-slide flex w-full max-w-[440px] flex-col items-center text-cen
 // Each scene is drawn from its own clock `t` (ms since it began; see scenes.ts), so it can be replayed, frozen where it
 // is, or shown finished (reduced motion) just by choosing `t`. `card`: it stands on the stage's card (.wl-sheet).
 const SLIDES: { scene: SceneName; name: string; title: string; text: string; ms: number; card: boolean }[] = [
-  { scene: "speak", name: "Speak", title: "Say your day out loud", text: "Speak for a minute. Tasks drop into your list while you talk, each one on its own day.", ms: SPEAK.end, card: false },
+  { scene: "speak", name: "Speak", title: "Say your day out loud", text: "Speak for a minute. What you say goes into your list as tasks, each one for its own day.", ms: SPEAK.end, card: false },
   { scene: "sizes", name: "Task sizes", title: "A size on every task", text: "Claude reads a new task and guesses how long it will take. One tap changes it.", ms: SIZING.end, card: true },
   { scene: "road", name: "Roadmap", title: "One road to every goal", text: "Your next step is right in front of you, your goals are up the road. Where the plan runs out, Claude suggests what to do.", ms: ROAD.end, card: true },
   { scene: "week", name: "Analytics", title: "See how the week went", text: "What got done, how much effort it took, and a short summary written by Claude.", ms: WEEK.end, card: true },
@@ -243,7 +243,7 @@ export function Showcase() {
                   scene stays until they can. */}
               {scenesIn || typeof window === "undefined" ? (
                 <div key="scene" inert className={BOX}>
-                  <Scene name={scene} t={shown.t} paused={paused} />
+                  <Scene name={scene} t={shown.t} paused={paused} leaving={leaving} />
                 </div>
               ) : (
                 <div inert className={BOX} dangerouslySetInnerHTML={{ __html: "" }} suppressHydrationWarning />

@@ -254,7 +254,7 @@ function Carried({ tasks, todayKey, actions, onMoveAll }: { tasks: Task[]; today
     return relativeDay(date, todayKey) ?? `${formatMedium(d)}${d.getFullYear() !== thisYear ? yearAfter(d.getFullYear()) : ""}`;
   };
   return (
-    <div>
+    <div data-flip="earlier">
       <FoldRow label={tr("From earlier days")} count={n} open={open} onToggle={() => setOpen(!open)} />
       <Accordion open={open}>
         <div className="px-3 pt-1 pb-3 md:px-0">
@@ -347,7 +347,7 @@ function Suggested({
   // Open, with more than one line: the group's end says what can be done with all of them, not how many they are.
   const lot = open && offers.length > 1;
   return (
-    <div className={bare ? "w-full text-left" : undefined}>
+    <div data-flip={bare ? undefined : "suggested"} className={bare ? "w-full text-left" : undefined}>
       <div className={`flex items-center ${bare ? "h-9 pr-1 pl-3" : "mt-2 h-[42px] pr-5 pl-6 md:h-10 md:pr-2 md:pl-3"}`}>
         <button type="button" aria-expanded={open} onClick={toggle} className="group/fold relative flex h-full min-w-0 flex-1 items-center text-left">
           <span className="flex w-[30px] flex-none">

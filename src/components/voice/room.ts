@@ -3,63 +3,48 @@
 import { useEffect, useState } from "react";
 
 /*
- * Where everything in Speak stands, in px. The screen opens as the whole window: the sky in the middle, the words under
- * it. With the first phrase the sky gets smaller and goes up, and the to-do list comes into sight under it; the app makes
- * room for the two above its work area (`height`: TaskApp.tsx), so both sides measure here.
+ * Where everything on Speak's screen stands, in px: the sky in the middle, the words under it, and at the foot what has
+ * been added so far and the buttons. It stands like this for the whole talk: nothing moves to make room for anything.
  */
 
-/** A window at least this tall has a place for the sky; in a shorter one (a phone on its side) the words come first. */
-export const TALL = 500;
-/** Narrower than this the page has no sidebar and scrolls as a whole (Tailwind's md). */
-const WIDE = 768;
-/** A line of what is said, and the app's own bar on a phone (which the sky covers). */
+/** A window at least this tall has room for all of it; in a shorter one (a phone on its side) it stands closer. */
+const TALL = 500;
+/** A line of what is said. */
 export const WORDS_LINE = 32;
-export const PHONE_BAR = 52;
-/** How far up from the bottom of the window the foot reaches (Done), in a tall window and in a short one. */
-const FOOT = 126;
-const FOOT_SHORT = 84;
-/** The same over the list, where the foot is lower. */
-const FOOT_OVER = 92;
+/** The line under the words that says how many tasks are in the list: how high it is, and how far over the buttons. */
+export const COUNT_LINE = 20;
+/** The buttons: how high they are, and how far their lower edge is from the foot of the window (tall, short). */
+export const BUTTONS = 44;
+const BUTTONS_UP = [66, 22];
+const COUNT_UP = [16, 8];
+/** Between the words and the line under them. */
+const APART = [12, 6];
 
 export type Room = {
   w: number;
   h: number;
-  tall: boolean;
-  phone: boolean;
-  /** The whole window: how large the sky is and where it begins, how many lines of words fit under it, and the foot. */
+  /** How large the sky is, and where it begins. */
   sky: number;
   skyTop: number;
-  wordsUnder: number;
-  most: number;
-  foot: number;
-  /** Over the list: the same of the sky there, where the words begin and how many lines of them there are. */
-  small: number;
-  smallTop: number;
+  /** Where the words begin, and how many lines of them there are. */
   wordsTop: number;
   lines: number;
-  /** How far down the sky and the words reach over the list, the room the app leaves above its work area, the foot. */
-  reach: number;
-  height: number;
-  footOver: number;
+  /** From the foot of the window: where the count stands, and the buttons. */
+  count: number;
+  buttons: number;
 };
 
 export function roomFor(w: number, h: number): Room {
-  const tall = h >= TALL;
-  const phone = w < WIDE;
-  const foot = tall ? FOOT : FOOT_SHORT;
-  const skyTop = tall ? 0.138 * h : 0.06 * h;
-  // As large as leaves room under it for three lines of words above the foot.
-  const sky = Math.max(120, Math.min(400, 0.445 * h, (h - skyTop - foot - 3 * WORDS_LINE) / 1.07, w - 40));
-  const wordsUnder = skyTop + sky * 1.07;
-  const most = Math.max(1, Math.min(4, Math.floor((h - wordsUnder - foot) / WORDS_LINE)));
-  const small = phone ? Math.max(104, Math.min(160, 0.19 * h)) : Math.max(112, Math.min(208, 0.23 * h));
-  const smallTop = phone ? 10 : 14;
-  const lines = h < 640 ? 1 : 2;
-  const wordsTop = smallTop + small + 6;
-  // (a short window keeps the list whole: the words stand at its foot, beside Done)
-  const reach = tall ? wordsTop + lines * WORDS_LINE + 10 : 0;
-  const height = phone ? Math.max(0, reach - PHONE_BAR) : reach;
-  return { w, h, tall, phone, sky, skyTop, wordsUnder, most, foot, small, smallTop, wordsTop, lines, reach, height, footOver: FOOT_OVER };
+  const short = h >= TALL ? 0 : 1;
+  const buttons = BUTTONS_UP[short];
+  const count = buttons + BUTTONS + COUNT_UP[short];
+  const foot = count + COUNT_LINE + APART[short];
+  const skyTop = h * (short ? 0.05 : 0.13);
+  // As large as leaves room under it for three lines of words.
+  const sky = Math.max(110, Math.min(400, 0.445 * h, (h - skyTop - foot - 3 * WORDS_LINE) / 1.07, w - 40));
+  const wordsTop = skyTop + sky * 1.07;
+  const lines = Math.max(1, Math.min(4, Math.floor((h - wordsTop - foot) / WORDS_LINE)));
+  return { w, h, sky, skyTop, wordsTop, lines, count, buttons };
 }
 
 /** The same, kept up to date as the window changes. */

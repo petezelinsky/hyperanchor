@@ -23,6 +23,7 @@
  *   const sky = new SkyEngine(canvas, { mode: "rest" });
  *   sky.listen = () => bands;  // asked once a frame in "voice": SKY_BANDS values 0…1, low to high (~90 Hz…5 kHz), or null
  *   sky.set({ mode: "voice" }); sky.set({ size: 0.54 }); sky.set({ shown: false });
+ *   sky.dots();  // the stars as they stand, for what the sky turns into
  *   sky.destroy();
  * A microphone's AnalyserNode gives the bands (voice/meter.ts); `murmur` (./murmur) acts a voice out. The colors are the
  * canvas's CSS variables --sky-star, --sky-cloud and --sky-hot (design tokens); a light star means a night sky.
@@ -67,7 +68,7 @@ const WEIGHT: Record<SkyMode, number> = { rest: REST, voice: VOICE, think: THINK
 
 /** Quiet dots are drawn in batches, one path per step of strength. */
 const BATCHES = 256;
-const OPEN_S = 0.9;
+const OPEN_S = 1.1;
 const CLOSE_S = 0.42;
 const MOVE_S = 0.72;
 const moveEase = bezier(0.65, 0, 0.15, 1);
@@ -272,6 +273,8 @@ export class SkyEngine {
   private offScreen = false;
   private cleared = true;
   private gone = false;
+  /** While `dots` asks: the frame's dots, as they are drawn. */
+  private taken: number[] | null = null;
   private readonly off: (() => void)[] = [];
 
   constructor(canvas: HTMLCanvasElement, state: Partial<SkyState> = {}) {
@@ -400,6 +403,28 @@ export class SkyEngine {
     this.flash = bright;
     this.restFor = 0;
     this.wake();
+  }
+
+  /**
+   * The stars exactly as they stand now, for what the sky turns into (Speak: the tasks in the list): five numbers each,
+   * where it is in the window (x, y), its radius, its strength (0…1) and how light its color is (0…1).
+   */
+  dots(): Float32Array {
+    const taken: number[] = (this.taken = []);
+    const { dt } = this;
+    // (the same frame again: no time has passed)
+    this.dt = 0;
+    this.draw();
+    this.dt = dt;
+    this.taken = null;
+    const box = this.canvas.getBoundingClientRect();
+    const scale = box.width / (this.w || 1);
+    for (let i = 0; i < taken.length; i += 5) {
+      taken[i] = box.left + taken[i] * scale;
+      taken[i + 1] = box.top + taken[i + 1] * scale;
+      taken[i + 2] *= scale;
+    }
+    return new Float32Array(taken);
   }
 
   private wake() {
@@ -712,6 +737,8 @@ export class SkyEngine {
     const lvs = this.lvs;
     const litA = this.litA;
     const inkA = this.inkA;
+    const taken = this.taken;
+    const rgb = this.rgb;
     // the clouds drift outward: two layers of the same clouds, one coming in small while the other goes out large, so the
     // drift never ends and never jumps
     const fA = this.zc - Math.floor(this.zc);
@@ -950,6 +977,7 @@ export class SkyEngine {
         }
         if (a < 0.004 || r < 0.05) continue;
         if (e < 0.004) {
+          if (taken) taken.push(x, y0, r, a > 1 ? 1 : a, rgb[1]);
           if (gl) {
             gl.dot(x, y0, r, 0, a > 1 ? 1 : a);
             continue;
@@ -971,6 +999,7 @@ export class SkyEngine {
         const ce = e + O.starHot * stars * mg * (0.6 + 0.6 * tq) * smooth(0.03, 0.25, e) + O.glint * hh;
         const row = Math.round((al / (aq * O.take + al)) * (TAKE_STEPS - 1));
         const color = row * HEAT_STEPS + Math.round(smooth(0.05, O.heat, ce) * (HEAT_STEPS - 1));
+        if (taken) taken.push(x, y0, r, a > 1 ? 1 : a, rgb[color * 3 + 1]);
         if (gl) {
           gl.dot(x, y0, r, color, a > 1 ? 1 : a);
           continue;
