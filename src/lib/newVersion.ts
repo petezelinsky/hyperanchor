@@ -20,6 +20,9 @@ const MOMENT = 1_000;
 /** The version the page last came again for, and when. */
 const CAME = "hyperanchor:came";
 
+/** The files a page says it is made of, or one of those files says it needs. (Vercel keeps them in static/immutable/chunks.) */
+export const filesIn = (text: string): string[] => text.match(/static\/(?:\w+\/)?chunks\/[\w.~-]+\.(?:js|css)(?:\?[\w=&.-]+)?/g) ?? [];
+
 export function watchVersion({
   mine,
   ask,

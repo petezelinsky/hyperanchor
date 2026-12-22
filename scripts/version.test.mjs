@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 
 register("./web-modules.mjs", import.meta.url);
-const { watchVersion, LATELY, LEFT, MOST, UNTOUCHED } = await import("../src/lib/newVersion.ts");
+const { filesIn, watchVersion, LATELY, LEFT, MOST, UNTOUCHED } = await import("../src/lib/newVersion.ts");
 
 const NOW = Date.parse("2026-12-22T09:00:00Z");
 beforeEach(() => mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW }));
@@ -208,4 +208,19 @@ test("stopped, it looks no more", async () => {
   page.watch.stop();
   await pass(2 * MOST);
   assert.equal(page.asked, 0);
+});
+
+test("the files of a newer version are found in the page, and in each other", () => {
+  // As the site is built here, and with a deployment's mark on the address…
+  assert.deepEqual(filesIn('<link rel="stylesheet" href="/_next/static/chunks/0jj3gt8i4g9dk.css"/><script src="/_next/static/chunks/turbopack-0h64i-ez.js?dpl=dpl_9x" async="">'), [
+    "static/chunks/0jj3gt8i4g9dk.css",
+    "static/chunks/turbopack-0h64i-ez.js?dpl=dpl_9x",
+  ]);
+  // …and as Vercel lays it out. (What the page says about them is written inside quotes of its own.)
+  assert.deepEqual(filesIn('t.v(c=>Promise.all(["static/immutable/chunks/0r5c~v4z.js","static/immutable/chunks/1cqi_v8klk-rw.js"].map(c=>t.l(c))'), [
+    "static/immutable/chunks/0r5c~v4z.js",
+    "static/immutable/chunks/1cqi_v8klk-rw.js",
+  ]);
+  assert.deepEqual(filesIn('[\\"/_next/static/immutable/chunks/2kejj6tfo7u_y.js\\",\\"/_next/static/immutable/media/449ca871b3feda0d-s.p.woff2\\"]'), ["static/immutable/chunks/2kejj6tfo7u_y.js"]);
+  assert.deepEqual(filesIn("no files here"), []);
 });

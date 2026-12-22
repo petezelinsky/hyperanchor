@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
-import { watchVersion } from "@/lib/newVersion";
+import { filesIn, watchVersion } from "@/lib/newVersion";
 
 /** Where the page was as it went, for the one that comes in its place: its address, and how far down. */
 const PLACE = "hyperanchor:place";
@@ -15,7 +15,7 @@ async function ask() {
 }
 /** Reads the files named in `text`, and those they name in turn, into the browser's cache. Whether they are all there. */
 async function readFiles(text: string, signal: AbortSignal, seen = new Set<string>()): Promise<boolean> {
-  const named = (text.match(/static\/chunks\/[^"'\\\s]+\.(?:js|css)[^"'\\\s]*/g) ?? []).filter((file) => !seen.has(file) && seen.add(file));
+  const named = filesIn(text).filter((file) => !seen.has(file) && seen.add(file));
   const read = named.map(async (file) => {
     const res = await fetch(`/_next/${file}`, { signal });
     return res.ok && readFiles(await res.text(), signal, seen);
