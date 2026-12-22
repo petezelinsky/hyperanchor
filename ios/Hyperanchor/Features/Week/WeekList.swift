@@ -58,7 +58,6 @@ struct WeekList: View {
                 guard let day else { return }
                 withAnimation(Motion.choose(Motion.settle, reduceMotion: work.reduceMotion)) { proxy.scrollTo(WeekListRow.composerID(day)) }
             }
-            .showsOpenedCards(proxy)
             // The keyboard takes half the screen: where the next task will land comes into view above the bar.
             .keepsLandingInView(writing: writing, day: work.router.selected, open: days.first { $0.day == chosen }?.open.count ?? 0, proxy)
             .bottomBar {
@@ -338,7 +337,7 @@ private struct BandRow: View {
         .padding(.trailing, work.phone ? 6 : 2)
         .padding(.vertical, 14)
         .frame(minHeight: 50)
-        .modifier(GrowingCard())
+        .modifier(GrowingCard(task: task.id))
         .background { TaskCardFace(done: task.done, picked: selected || editing) }
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: selected || editing)
         .contentShape(.interaction, Rectangle())

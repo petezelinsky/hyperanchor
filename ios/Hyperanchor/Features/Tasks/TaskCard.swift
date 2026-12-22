@@ -62,23 +62,27 @@ extension View {
 /// A card of a list grows and shrinks around what stands in it: a task picked, its parts unfolded, a goal tied. The
 /// words take their new places at once, from the top, and the card's edge uncovers them or closes over them, with the
 /// rows below moving along (with Reduce Motion the card is its new size at once). A List takes a row's new height in one
-/// step unless the row works it out for every frame.
+/// step unless the row works it out for every frame. A card the person opens (`Router.openedCard`) takes the list along
+/// where it would grow under the bar.
 struct GrowingCard: ViewModifier {
+    let task: String
+
+    @Environment(Router.self) private var router
     /// What stands in the card, as tall as it is.
     @State private var height: CGFloat?
     /// It isn't as tall as it came: the list is told of each new height.
     @State private var grown = false
 
     func body(content: Content) -> some View {
-        Grown(height: height, told: grown, content: content
+        Grown(height: height, told: grown, inView: router.openedCard == task, content: content
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { now in
                 guard height != nil else { return height = now }
                 grown = true
-                if UIAccessibility.isReduceMotionEnabled {
+                withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : Motion.out(Tokens.Motion.base)) {
                     height = now
-                } else {
-                    withAnimation(Motion.out(Tokens.Motion.base)) { height = now }
+                } completion: {
+                    if router.openedCard == task { router.openedCard = nil }
                 }
             })
     }
@@ -86,6 +90,7 @@ struct GrowingCard: ViewModifier {
     private struct Grown<Words: View>: View, Animatable {
         var height: CGFloat?
         let told: Bool
+        let inView: Bool
         let content: Words
 
         nonisolated var animatableData: CGFloat {
@@ -97,7 +102,7 @@ struct GrowingCard: ViewModifier {
             content
                 .frame(height: height, alignment: .top)
                 .clipped()
-                .background { if told, let height { RowMeasure(height: height) } }
+                .background { if told, let height { RowMeasure(height: height, inView: inView) } }
         }
     }
 }
@@ -106,12 +111,22 @@ struct GrowingCard: ViewModifier {
 /// at the rows it opened with: one that came in by scrolling it would leave as it was until the row had done growing.
 struct RowMeasure: UIViewRepresentable {
     let height: CGFloat
+    /// The list moves along as the row grows, so its end stays in view: a card opened near the bottom would lie half
+    /// under the bar, Split with it. It stays clear of the fade over the bar, and its top never leaves the screen.
+    var inView = false
 
     func makeUIView(context: Context) -> Probe { Probe() }
 
-    func updateUIView(_ probe: Probe, context: Context) { probe.height = height }
+    func updateUIView(_ probe: Probe, context: Context) {
+        probe.inView = inView
+        probe.height = height
+    }
 
     final class Probe: UIView {
+        /// What the fade over the bar covers (`ComposerBar`).
+        private static let fade: CGFloat = 24
+
+        var inView = false
         var height: CGFloat = 0 {
             didSet { if height != oldValue { tell() } }
         }
@@ -133,30 +148,17 @@ struct RowMeasure: UIViewRepresentable {
             var above = superview
             while let one = above, !(one is UICollectionViewCell) { above = one.superview }
             guard let row = above else { return }
-            UIView.performWithoutAnimation { row.invalidateIntrinsicContentSize() }
+            UIView.performWithoutAnimation {
+                row.invalidateIntrinsicContentSize()
+                if inView, let list = row.superview as? UICollectionView { follow(row, in: list) }
+            }
         }
-    }
-}
 
-extension View {
-    /// A card opened near the bottom would lie half under the bar (Split with it): once it is open, its list brings the
-    /// whole of it into view.
-    func showsOpenedCards(_ proxy: ScrollViewProxy) -> some View { modifier(ShowsOpenedCards(proxy: proxy)) }
-}
-
-private struct ShowsOpenedCards: ViewModifier {
-    let proxy: ScrollViewProxy
-
-    @Environment(Router.self) private var router
-
-    func body(content: Content) -> some View {
-        content.task(id: router.openedCard) {
-            guard let card = router.openedCard else { return }
-            // (Until it has grown, the list would only look for its old size.)
-            try? await Task.sleep(for: .seconds(Tokens.Motion.base))
-            guard router.openedCard == card else { return }
-            router.openedCard = nil
-            withAnimation(TaskActions.motion(Motion.settle)) { proxy.scrollTo(card) }
+        private func follow(_ row: UIView, in list: UICollectionView) {
+            let inset = list.adjustedContentInset
+            let end = row.frame.minY + height + TaskCard.gap + Self.fade - (list.bounds.height - inset.bottom)
+            let place = min(end, row.frame.minY - inset.top)
+            if place > list.contentOffset.y { list.contentOffset.y = place }
         }
     }
 }

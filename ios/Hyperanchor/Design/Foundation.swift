@@ -153,6 +153,19 @@ enum Icon {
 
 }
 
+/// The bar of a sheet with pages in it (Settings, the summaries): the system's own, with its back button and its swipe.
+@MainActor
+enum SheetBar {
+    /// The way back is drawn with the family's line, as the cross at the bar's other end (the system's chevron is a step
+    /// bolder than its own cross).
+    static func dress() {
+        let chevron = UIImage(systemName: "chevron.backward",
+                              withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular))
+        UINavigationBar.appearance().backIndicatorImage = chevron
+        UINavigationBar.appearance().backIndicatorTransitionMaskImage = chevron
+    }
+}
+
 extension Font {
     /// An SF Symbol `size` points tall, with the family's line (about 1.5 points): regular from 15 points up, medium at
     /// 12 to 14, semibold below.

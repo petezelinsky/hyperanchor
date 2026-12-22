@@ -84,7 +84,7 @@ struct EditableTaskRow: View {
         .padding(.leading, 12)
         .padding(.trailing, wide ? 0 : 6)
         .frame(minHeight: firstLine)
-        .modifier(GrowingCard())
+        .modifier(GrowingCard(task: task.id))
         .background { TaskCardFace(done: task.done, picked: picked) }
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: picked)
         .cardShape()
