@@ -32,8 +32,8 @@ struct FocusView: View {
     @State private var clearing = false
     /// Where the card on top lies on the screen.
     @State private var topFrame: CGRect = .zero
-    /// Tasks finished here, for the word on leaving.
-    @State private var doneHere = 0
+    /// Tasks finished here, for the word on leaving (it counts those that weren't opened again).
+    @State private var doneHere: Set<String> = []
     /// Focus is closing: messages show on the page under it from now on.
     @State private var leaving = false
     @State private var thought = ""
@@ -109,12 +109,15 @@ struct FocusView: View {
                     .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: foot)
             }
         }
+        // Focus covers the page, so it asks for itself.
+        .modifier(ShakeToUndo(free: !timer.dialing))
         .readsHardwareKeyboard(used: keysUsed)
         // Said as focus starts to close, whoever closes it, on the page under it: there it already stands as the page shows.
         .onChange(of: router.focus) { _, open in
             guard !open else { return }
             leaving = true
-            if doneHere > 0 { toaster.show("\(doneHere) done in focus.") }
+            let done = doneHere.count { $0 == finishing || store.task($0)?.done == true }
+            if done > 0 { toaster.show("\(done) done in focus.") }
         }
         .onDisappear { timer.stop() }
         // Space and N from the app's own key commands, for a moment when the screen doesn't hold the keyboard (after a menu).
@@ -241,7 +244,7 @@ struct FocusView: View {
     private func finish(_ task: TaskItem) {
         guard finishing == nil, store.task(task.id)?.done == false, current.first?.id == task.id else { return }
         Haptics.done()
-        doneHere += 1
+        doneHere.insert(task.id)
         finishing = task.id
         UIAccessibility.post(notification: .announcement, argument: "“\(task.title)” is done")
         Task {
