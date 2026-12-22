@@ -34,6 +34,7 @@ struct EditableTaskRow: View {
     @Environment(GoalStore.self) private var goals
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Grows the row's measures with the text (Dynamic Type), from the web's 50-point rows (48 on iPad).
     @TextScale(relativeTo: .callout) private var scale: CGFloat
     /// A big task's parts (or Claude's offer) are out under its words.
@@ -69,13 +70,9 @@ struct EditableTaskRow: View {
                 .frame(height: firstLine)
             words(picked: picked, editing: editing, padding: (wide ? 13 : 14) * scale, wide: wide)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let elsewhere, !editing {
-                Text(elsewhere)
-                    .font(.token(Tokens.Typography.footnote))
-                    .foregroundStyle(.ink3)
-                    .lineLimit(1)
+            if let elsewhere, !editing, !typeSize.isAccessibilitySize {
+                day(elsewhere)
                     .fixedSize()
-                    .arrives(task.id, .day)
                     .padding(.leading, 8)
                     .padding(.trailing, sized || sizeComes ? 0 : 6)
                     .frame(height: firstLine)
@@ -174,9 +171,12 @@ struct EditableTaskRow: View {
         } else {
             // A button rather than a tap gesture: it answers at once in a row that can also be dragged.
             Button(action: tap) {
-                TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
-                         goalBelow: !wide, openGoal: wide || picked ? goal.map { goal in { router.openGoal(goal.id) } } : nil, tap: tap,
-                         chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil, said: task.id)
+                VStack(alignment: .leading, spacing: 2) {
+                    TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
+                             goalBelow: !wide, openGoal: wide || picked ? goal.map { goal in { router.openGoal(goal.id) } } : nil, tap: tap,
+                             chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil, said: task.id)
+                    if let elsewhere, typeSize.isAccessibilitySize { day(elsewhere) }
+                }
                     .padding(.vertical, padding)
                     // The tag keeps 6 points of its own column before it.
                     .padding(.trailing, 2)
@@ -186,11 +186,22 @@ struct EditableTaskRow: View {
             .buttonStyle(RowTapStyle())
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
-            .accessibilityValue(task.done ? "Done" : "Open")
+            .accessibilityValue((task.done ? "Done" : "Open") + (elsewhere.map { ", \($0)" } ?? ""))
             .accessibilityHint(picked ? "Edits the task" : "Shows the task whole")
             .accessibilityActions { voiceOverActions }
             .accessibilityIdentifier("task.\(task.title)")
         }
+    }
+
+    /// The other day the task is for, at the line's end; under the title where the largest text leaves no room beside it.
+    private func day(_ words: String) -> some View {
+        Text(words)
+            .font(.token(Tokens.Typography.footnote))
+            .foregroundStyle(.ink3)
+            .lineLimit(1)
+            .arrives(task.id, .day)
+            // (said with the title)
+            .accessibilityHidden(true)
     }
 
     /// What the task's parts can do here: a task its last part ticks stays a moment, as a ticked one does.
