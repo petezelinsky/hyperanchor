@@ -6,6 +6,7 @@ import { readWish } from "@/lib/agentWords";
 import { dayFor, parseYmd, type WeekStart } from "@/lib/dates";
 import { rich, tr, trn } from "@/lib/i18n";
 import type { Task } from "@/lib/types";
+import { useAiGate } from "../AiConsent";
 import { AutoTextarea } from "../AutoTextarea";
 import { motion, reducedMotion } from "../motion";
 import { TaskTable } from "../table/TaskTable";
@@ -128,10 +129,11 @@ export function AgentView({
     return byDate(day).length ? trn(more, "{n} more task for {day}", "{n} more tasks for {day}", at) : trn(more, "{n} task for {day}", "{n} tasks for {day}", at);
   };
   const ready = () => typesAtOnce() && line.current?.focus({ preventScroll: true });
+  const { allowed } = useAiGate();
   useEffect(() => {
-    // (not over a question that came up with the page)
+    // (not over a question that came up with the page or with the first wish: once the AI is allowed there, the line is ready again)
     if (typesAtOnce() && !document.querySelector("[data-floating]")) line.current?.focus({ preventScroll: true });
-  }, []);
+  }, [allowed]);
   const go = (fill: Fill) => {
     setAim(null);
     agent.send(wish || wordsOf(fill), { fill, byHand: !wish, expected: new Map([[fill.day, fill.more]]) });
