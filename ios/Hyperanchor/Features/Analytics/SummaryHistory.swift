@@ -29,14 +29,7 @@ struct SummaryHistory: View {
                     }
                 }
                 .navigationDestination(for: SavedSummary.self) { saved in
-                    SummaryReading(saved: saved, today: model.clock.today, onClose: { dismiss() }) {
-                        // Back in the list, its row folds away.
-                        path = []
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(420))
-                            await delete(saved)
-                        }
-                    }
+                    SummaryReading(saved: saved, today: model.clock.today, onClose: { dismiss() }) { remove(saved) }
                 }
         }
         .sheetSurface(.elevated)
@@ -126,11 +119,22 @@ struct SummaryHistory: View {
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // (Red, as deleting is: the sheet's ink would make it black.)
-            Button(role: .destructive) { Task { await delete(saved) } } label: { Label("Delete", systemImage: "trash") }
+            Button(role: .destructive) { remove(saved) } label: { Label("Delete", systemImage: "trash") }
                 .tint(.red)
         }
         .contextMenu {
-            Button(role: .destructive) { Task { await delete(saved) } } label: { DestructiveMenuLabel("Delete", systemImage: "trash") }
+            Button(role: .destructive) { remove(saved) } label: { DestructiveMenuLabel("Delete", systemImage: "trash") }
+        }
+    }
+
+    /// From the list, or from its own page: then back in the list first, where its row folds away.
+    private func remove(_ saved: SavedSummary) {
+        Haptics.remove()
+        let reading = !path.isEmpty
+        path = []
+        Task {
+            if reading { try? await Task.sleep(for: .milliseconds(420)) }
+            await delete(saved)
         }
     }
 
@@ -178,13 +182,21 @@ private struct SummaryReading: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { asking = true } label: { Image(systemName: "trash") }
-                    .accessibilityLabel("Delete the summary of \(about)")
-                    .accessibilityIdentifier("summary.delete")
-                    .confirmationDialog("Delete this summary?", isPresented: $asking, titleVisibility: .visible) {
-                        Button("Delete", role: .destructive, action: onDelete)
-                    }
+                Button {
+                    Haptics.warning()
+                    asking = true
+                } label: {
+                    Image(systemName: "trash").font(.icon(Icon.barSize))
+                }
+                .tint(.ink)
+                .accessibilityLabel("Delete the summary of \(about)")
+                .accessibilityIdentifier("summary.delete")
+                .confirmationDialog("Delete this summary?", isPresented: $asking, titleVisibility: .visible) {
+                    Button("Delete", role: .destructive, action: onDelete)
+                }
             }
+            // (Each a button of its own: a finger that means to close never deletes.)
+            if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
             ToolbarItem(placement: .topBarTrailing) { CloseToolbarButton(action: onClose).keyboardShortcut(.cancelAction) }
         }
     }

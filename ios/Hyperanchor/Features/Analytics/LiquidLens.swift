@@ -58,6 +58,12 @@ final class LensDriver {
 
     /// The finger comes down: the picture is taken and dented under the finger while it's held.
     func press(at point: CGPoint) {
+        // While a ring rolls, no other begins. (A quick tap may reach the button first, and only then come here: its ring
+        // has just left the button's middle, and starts from the finger instead.)
+        if let releasedAt, !ringless, picture != nil || drawn {
+            if Date.now.timeIntervalSince(releasedAt) < 0.1 { origin = point }
+            return
+        }
         ending?.cancel()
         if Self.shaderAvailable {
             guard let picture = takePicture() else { return }

@@ -74,8 +74,8 @@ private struct SummarySidebar: ViewModifier {
                 if open {
                     SummaryPanel(onClose: close)
                         .frame(width: width)
+                        // (Over the page as the pages' panel on iPhone: what is under it dims, and no shadow.)
                         .background(over ? .sheetGray : .canvas)
-                        .elevation(over ? Tokens.Shadow.float : ThemeShadow(light: [], dark: []), in: Rectangle())
                         .overlay(alignment: .leading) { edge(width: width, kept: kept, over: over) }
                         .background { if over { escape } }
                         .accessibilityElement(children: .contain)
@@ -140,7 +140,7 @@ private struct SidebarEdge: View {
     var body: some View {
         let lit = held || hovering
         ZStack(alignment: .leading) {
-            Rectangle().fill(held ? .ink3 : hovering ? .ink4 : .line).frame(width: 1)
+            Rectangle().fill(held ? .ink3 : hovering ? .ink4 : .line).frame(width: 1).ignoresSafeArea(edges: .vertical)
             Capsule().fill(lit ? Color.ink : Color.checkRing.opacity(0.55)).frame(width: 3, height: 36).offset(x: over ? 4 : -1)
         }
         .frame(width: 16, alignment: .leading)
