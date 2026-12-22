@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BEFORE_MAX, type AgentEvent, type AgentPage, type Earlier } from "@/lib/agent";
+import { BEFORE_MAX, type AgentEvent, type AgentPage, type Earlier, type Fill } from "@/lib/agent";
 import { allowanceResets } from "@/lib/allowance";
 import { formatTime, ymd, type WeekStart } from "@/lib/dates";
 import { tr } from "@/lib/i18n";
@@ -9,7 +9,6 @@ import type { GoalStep, SizeBy, Task } from "@/lib/types";
 import type { AiGate } from "../AiConsent";
 import { prepareFlip, reducedMotion, unfoldOnRender } from "../motion";
 import type { Notify, Trouble, useTasks } from "../useTasks";
-import type { Cursor } from "./cursor";
 
 /** One of the app's last actions, as its Undo keeps it (TaskApp.tsx). */
 type Undo = { run: () => boolean; done: string; busy?: () => boolean };
@@ -32,14 +31,24 @@ type Step =
   | { did: "remember"; was: string; now: string };
 
 /** A wish carried out: the person's words, the agent's sentence, the days it is about and everything it did. */
-export type Run = { id: number; words: string; said: string; days: string[]; steps: Step[] };
+export type Run = {
+  id: number;
+  words: string;
+  /** The words were put for them: they filled a day by hand and wrote nothing. */
+  byHand?: boolean;
+  said: string;
+  days: string[];
+  steps: Step[];
+};
 
 /** How many wishes are kept to go back through (for the day: tomorrow the page starts afresh). */
 const KEEP = 10;
-/** How long the cursor takes to write a task, in ms: at its ease, and at the quickest, when many wait to be written. */
-const WRITING = { ease: 300, quick: 80 };
+/** How long after one task the next one comes, in ms: at its ease, and at the quickest, when many wait. */
+const PACE = { ease: 170, quick: 45 };
 /** A wish waits for changes made just before it to be saved (the agent reads the days on the server), until none was for this long. */
 const SAVED_MS = 3000;
+
+type Doing = { words: string; days: string[]; coming: ReadonlyMap<string, number>; said: string };
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const storeKey = (account: string) => `hyperanchor:agent:${account}`;
@@ -59,6 +68,12 @@ function saveRuns(account: string, day: string, runs: Run[]) {
     else localStorage.removeItem(storeKey(account));
   } catch {}
 }
+
+/**
+ * What goes with a wish: the day filled by hand, whether the words were put for the person, and how many tasks each day is
+ * to get, as far as one can tell.
+ */
+export type Ask = { fill?: Fill; byHand?: boolean; expected: ReadonlyMap<string, number> };
 
 const onPage = (id: string) => !!document.querySelector(`[data-task-row="${id}"]`);
 const together = (a: string[], b: string[]) => [...new Set([...a, ...b])].sort();
@@ -181,10 +196,13 @@ export function useAgent(given: {
   const { open, account, todayKey, gate } = given;
   const [page, setPage] = useState<AgentPage | null>(null);
   const [runs, setRuns] = useState<Run[]>(() => readRuns(account, todayKey));
-  /** The wish being carried out: its words, the days it has come to so far, and, at the end of it, what the agent says. */
-  const [doing, setDoing] = useState<{ words: string; days: string[]; said: string } | null>(null);
-  /** The cursor of the agent's page, while that is on screen: it writes down what the agent decides. */
-  const hand = useRef<Cursor | null>(null);
+  /**
+   * The wish being carried out: its words, the days it has come to so far, how many tasks are still to come to each (by the
+   * words, until the agent says it itself), and, at the end of it, what the agent says.
+   */
+  const [doing, setDoing] = useState<Doing | null>(null);
+  /** A day the person looks at instead of the plan's. */
+  const [looked, look] = useState<string | null>(null);
   /** What went wrong with the last wish, whether some of it was done by then, and whether the day's tokens were the reason. */
   const [trouble, setTrouble] = useState<{ text: string; halfway: boolean; spent: boolean } | null>(null);
   // The line's words outlive its page; `drafted` is new each time they were changed here (sent, or handed back).
@@ -212,7 +230,7 @@ export function useAgent(given: {
   useEffect(() => {
     if (!open) return;
     let live = true;
-    fetch("/api/agent")
+    fetch(`/api/agent?today=${todayKey}`)
       .then((r) => (r.ok ? (r.json() as Promise<AgentPage>) : null))
       .then((p) => {
         if (!live || !p) return;
@@ -365,7 +383,7 @@ export function useAgent(given: {
       // (with what was only said after it: that was about the plan)
       put((all) => all.filter((r) => r.id !== id && (r.id < id || r.steps.length)));
       setTrouble(null);
-      if (!draft.current.trim()) write(run.words);
+      if (!draft.current.trim() && !run.byHand) write(run.words);
       return any;
     },
     [put, remembers, write],
@@ -382,14 +400,16 @@ export function useAgent(given: {
   }, [takeBack]);
 
   const go = useCallback(
-    async (words: string) => {
+    async (words: string, { fill, byHand, expected }: Ask) => {
       if (control.current) return;
       const stop = new AbortController();
       control.current = stop;
       setTrouble(null);
-      setDoing({ words, days: [], said: "" });
+      look(null);
+      const coming = new Map(expected);
+      const tell = (more: Partial<Doing> = {}) => setDoing({ words, days: [...named], coming: new Map(coming), said: "", ...more });
       const before = latest.current.runs.slice(-BEFORE_MAX).map(earlier);
-      let run: Run = { id: Date.now(), words, said: "", days: [], steps: [] };
+      let run: Run = { id: Date.now(), words, ...(byHand ? { byHand } : {}), said: "", days: [], steps: [] };
       const keep = (next: Run) => {
         run = next;
         put((all) => [...all.filter((r) => r.id !== next.id), next]);
@@ -397,6 +417,7 @@ export function useAgent(given: {
       // The days it has come to, one after another.
       const named: string[] = [];
       const touched = new Set<string>();
+      tell();
       /** What the page shows of them: a day left as it was only if there is something on it. */
       const about = () => {
         const held = new Set(Object.values(latest.current.tasks).map((t) => t.date));
@@ -412,7 +433,7 @@ export function useAgent(given: {
         const res = await fetch("/api/agent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ words, today, time, weekStart, before }),
+          body: JSON.stringify({ words, today, time, weekStart, before, ...(fill ? { fill } : {}) }),
           signal: stop.signal,
         }).catch(() => null);
         // Signed out meanwhile: back to the sign-in screen.
@@ -429,29 +450,28 @@ export function useAgent(given: {
           for (let event = await heard.next(); event && !stop.signal.aborted; event = await heard.next()) {
             if (event.type === "day") {
               named.push(event.day);
-              setDoing({ words, days: [...named], said: "" });
+              coming.set(event.day, event.count);
+              tell();
             } else if (event.type === "done" || event.type === "error") {
               error = event.type === "error" ? event.error : null;
               const { left } = event;
               if (left !== undefined) setPage((p) => p && { ...p, left });
             } else if (event.type === "say") {
               keep({ ...run, days: about(), said: event.text });
-              setDoing({ words, days: [...named], said: event.text });
+              tell({ coming: new Map(), said: event.text });
             } else {
-              // On its page the cursor writes each thing down, the quicker the more of them wait; elsewhere they are just there.
-              const cursor = document.hidden || reducedMotion() ? null : hand.current;
-              const ms = Math.max(WRITING.quick, WRITING.ease / (1 + heard.waiting() / 4));
-              if (event.type === "remove") await cursor?.erase(event.task.id, ms);
-              if (stop.signal.aborted) break;
-              const travels = event.type === "move" && onPage(event.task.id);
               const done = carry(event, Date.now() + run.steps.length);
               if (!done) continue;
               // (a task changed on a day gone by doesn't bring that day to the page)
               if (done.day && done.day >= today) touched.add(done.day);
               keep({ ...run, days: about(), steps: [...run.steps, done.step] });
-              const { step } = done;
-              if (step.did === "add" || (step.did === "move" && !travels) || (step.did === "change" && step.title)) await cursor?.write(step.id, ms);
-              else if (step.did === "move") await cursor?.follow(step.id, ms);
+              if (event.type === "add" || event.type === "move") {
+                const day = event.type === "add" ? event.task.date : event.date;
+                coming.set(day, Math.max(0, (coming.get(day) ?? 0) - 1));
+                tell();
+              }
+              // One after another, so that one sees them come; the quicker, the more of them wait.
+              if (latest.current.open && !document.hidden && !reducedMotion()) await sleep(Math.max(PACE.quick, PACE.ease / (1 + heard.waiting() / 4)));
             }
           }
         }
@@ -472,7 +492,7 @@ export function useAgent(given: {
       const said = error ? troubleText(error) : null;
       setTrouble(said ? { text: said, halfway: did, spent: error === "limit" } : null);
       // Carried out, the line is free for the next wish; else the words are back in it, to send again or put another way.
-      write(error || stop.signal.aborted ? words : "");
+      write((error || stop.signal.aborted) && !byHand ? words : "");
       setDoing(null);
       if (!open && !stop.signal.aborted) notify(said ?? (run.said || tr("The plan is ready.")), { label: tr("Show"), run: onShow });
     },
@@ -480,27 +500,30 @@ export function useAgent(given: {
   );
 
   const send = useCallback(
-    (words: string) => {
+    (words: string, ask: Ask) => {
       const wish = words.trim();
       if (!wish || control.current) return;
-      if (gate.allowed) void go(wish);
-      else gate.ask(() => void go(wish));
+      if (gate.allowed) void go(wish, ask);
+      else gate.ask(() => void go(wish, ask));
     },
     [gate, go],
   );
   const stop = useCallback(() => control.current?.abort(), []);
 
+  const planned = useMemo(() => daysOf(runs), [runs]);
   return {
     page,
-    /** The last wish carried out (or being carried out), the last one that did something, and the days its page shows. */
+    /** The last wish carried out (or being carried out), the last one that did something, the days planned, and the days the page shows. */
     run: runs.at(-1) ?? null,
     done: lastDone(runs),
-    days: useMemo(() => daysOf(runs), [runs]),
+    planned,
+    days: useMemo(() => (looked ? [looked] : planned), [looked, planned]),
+    looked,
+    look,
     doing,
     trouble,
     draft,
     drafted,
-    hand,
     send,
     stop,
     undo,

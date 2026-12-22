@@ -9,6 +9,8 @@ type DateWords = {
   days: string[];
   daysShort: string[];
   daysLetter: string[];
+  /** After "for": "на пятницу". */
+  daysFor: string[];
   months: string[];
   monthsIn: string[];
   /** Short, inside a date ("11 мая") and on its own (an axis: "май"). */
@@ -29,6 +31,7 @@ const EN: DateWords = {
   days: EN_DAYS,
   daysShort: EN_DAYS.map((d) => d.slice(0, 3)),
   daysLetter: EN_DAYS.map((d) => d[0]),
+  daysFor: EN_DAYS,
   months: EN_MONTHS,
   monthsIn: EN_MONTHS,
   monthsShort: EN_MONTHS.map((m) => m.slice(0, 3)),
@@ -44,6 +47,7 @@ const RU: DateWords = {
   days: ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"],
   daysShort: ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"],
   daysLetter: ["В", "П", "В", "С", "Ч", "П", "С"],
+  daysFor: ["воскресенье", "понедельник", "вторник", "среду", "четверг", "пятницу", "субботу"],
   months: ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"],
   monthsIn: ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"],
   monthsShort: RU_SHORT,
@@ -59,6 +63,7 @@ const PL: DateWords = {
   days: ["Niedziela", "Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota"],
   daysShort: ["Niedz", "Pon", "Wt", "Śr", "Czw", "Pt", "Sob"],
   daysLetter: ["N", "P", "W", "Ś", "C", "P", "S"],
+  daysFor: ["niedzielę", "poniedziałek", "wtorek", "środę", "czwartek", "piątek", "sobotę"],
   months: ["Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec", "Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień"],
   monthsIn: ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"],
   monthsShort: PL_SHORT,
@@ -74,6 +79,7 @@ const BE: DateWords = {
   days: ["Нядзеля", "Панядзелак", "Аўторак", "Серада", "Чацвер", "Пятніца", "Субота"],
   daysShort: ["Нд", "Пн", "Аў", "Ср", "Чц", "Пт", "Сб"],
   daysLetter: ["Н", "П", "А", "С", "Ч", "П", "С"],
+  daysFor: ["нядзелю", "панядзелак", "аўторак", "сераду", "чацвер", "пятніцу", "суботу"],
   months: ["Студзень", "Люты", "Сакавік", "Красавік", "Май", "Чэрвень", "Ліпень", "Жнівень", "Верасень", "Кастрычнік", "Лістапад", "Снежань"],
   monthsIn: ["студзеня", "лютага", "сакавіка", "красавіка", "мая", "чэрвеня", "ліпеня", "жніўня", "верасня", "кастрычніка", "лістапада", "снежня"],
   monthsShort: BE_SHORT,
@@ -176,6 +182,13 @@ export const yearAfter = (y: number) => (W.dayFirst ? ` ${y}` : `, ${y}`);
 export function relativeDay(key: string, todayKey: string) {
   const diff = dayDiff(parseYmd(key), parseYmd(todayKey));
   return diff === 0 ? W.today : diff === 1 ? W.tomorrow : diff === -1 ? W.yesterday : null;
+}
+
+/** A coming day as it stands after "for": "tomorrow", "Friday" ("на пятницу"), and from a week on "Friday, January 1". */
+export function dayFor(key: string, todayKey: string) {
+  const d = parseYmd(key);
+  const name = W.daysFor[d.getDay()];
+  return relativeDay(key, todayKey)?.toLowerCase() ?? (dayDiff(d, parseYmd(todayKey)) < 7 ? name : `${name}, ${dayOf(d, W.monthsIn)}`);
 }
 
 /** "October 20 – 26, 2026", "Sep 29 – Oct 5, 2026" or "Dec 29, 2025 – Jan 4, 2026". */

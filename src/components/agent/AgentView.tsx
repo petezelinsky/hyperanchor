@@ -1,78 +1,64 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { NOTES_MAX } from "@/lib/agent";
-import { addDays, dayDiff, formatMedium, midSentence, parseYmd, relativeDay, startOfWeek, ymd } from "@/lib/dates";
+import { EVENING, NOTES_MAX, roomOn, WISH_MAX, type Fill } from "@/lib/agent";
+import { readWish } from "@/lib/agentWords";
+import { dayFor, parseYmd, type WeekStart } from "@/lib/dates";
 import { rich, tr, trn } from "@/lib/i18n";
+import type { Task } from "@/lib/types";
 import { AutoTextarea } from "../AutoTextarea";
 import { motion, reducedMotion } from "../motion";
 import { TaskTable } from "../table/TaskTable";
 import type { Section, TableActions, TableState } from "../table/types";
-import { cursorOn, thick, type Cursor, type Spot } from "./cursor";
-import { Line, type LineHandle } from "./Line";
+import { Kbd } from "../ui";
+import { Days, type Coming } from "./Days";
 import { spentText, type Agent } from "./useAgent";
 
 /** Fewer tasks than this say little about a person: a day alone wouldn't tell the agent what to put on it. */
 const LITTLE = 15;
-/** How long the line waits to know whom it asks. */
-const KNOWN_MS = 700;
+/** Once the person types, the days wait for the pointer to be moved this far (px): a hand that only rests on the mouse means none of them. */
+const MOVED = 12;
 
 /** On a computer the line is ready for typing by itself; on a phone the keyboard would come up over the page. */
 const typesAtOnce = () => window.matchMedia("(pointer: fine)").matches;
 
-/**
- * Days to plan, a word each, as the day stands: what is left of today, tomorrow, and the week (this one while there is some
- * left of it). Over a plan, the next one that isn't in it.
- */
-function daysOn(todayKey: string, planned: string[]) {
-  const today = parseYmd(todayKey);
-  const left = dayDiff(addDays(startOfWeek(today), 6), today);
-  const week = left >= 2;
-  const last = planned.at(-1);
-  if (!last) return [...(new Date().getHours() < 18 ? [tr("Today")] : []), tr("Tomorrow"), week ? tr("The rest of the week") : tr("Next week")];
-  const ahead = dayDiff(parseYmd(last), today);
-  return ahead < 1 ? [tr("Tomorrow")] : week && ahead < left ? [tr("The rest of the week")] : ahead < left + 7 ? [tr("Next week")] : [];
-}
-
 /** What it is doing: reading, then the day it is at. */
 function doingText(days: string[], todayKey: string, tasks: number, goals: number) {
   const at = days.at(-1);
-  if (at) return tr("Planning {day}", { day: relativeDay(at, todayKey)?.toLowerCase() ?? midSentence(formatMedium(parseYmd(at))) });
+  if (at) return tr("Planning {day}", { day: dayFor(at, todayKey) });
   if (!tasks) return tr("One moment");
   const all = trn(tasks, "{n} task", "{n} tasks");
   return goals ? tr("Reading {tasks} and {goals}", { tasks: all, goals: trn(goals, "{n} goal", "{n} goals") }) : tr("Reading {tasks}", { tasks: all });
 }
 
 /**
- * The agent's page: a sheet with one line at its top. The agent asks there which day to plan, in gray; the person writes over
- * it, in their own words, and Enter sends it. Then the cursor itself goes down the page and writes the tasks into their
- * rows, ordinary tasks of the app that can be ticked, edited and moved right here, and what it has to say of them into the
- * line, where it can be answered. Under the line stand a few words, the likeliest next steps: a click says one of them.
+ * The agent's page: a line to write in, and the coming days under it (Days.tsx). The person says in their own words what
+ * they want planned, or fills a day by hand, to as many tasks as they like. The two say the same thing: the days a wish
+ * speaks of show at once what is about to come there, and a day pointed at puts its words in the line. Then the tasks
+ * land on the days as the agent writes them, and stand below in full: ordinary tasks of the app, to tick, edit and move.
  */
 export function AgentView({
   agent,
   sections,
   state,
   actions,
-  ready,
+  weeks,
+  byDate,
+  weekStart,
 }: {
   agent: Agent;
   /** The days of the plan, with everything on them. */
   sections: Section[];
   state: TableState;
   actions: TableActions;
-  /** Their tasks have come from the server. */
-  ready: boolean;
+  /** The weeks it shows. */
+  weeks: string[][];
+  byDate: (key: string) => Task[];
+  weekStart: WeekStart;
 }) {
-  const { page, run, done, doing, trouble, draft, drafted, hand } = agent;
+  const { page, run, done, doing, trouble, draft, drafted, planned, looked } = agent;
   const { todayKey } = state;
-  const sheet = useRef<HTMLDivElement>(null);
-  const bar = useRef<HTMLSpanElement>(null);
-  const line = useRef<LineHandle>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
-  const under = useRef<HTMLDivElement>(null);
-  const plan = useRef<HTMLDivElement>(null);
-  const busyWith = useRef<HTMLSpanElement>(null);
+  const line = useRef<HTMLTextAreaElement>(null);
 
   const [text, setText] = useState(draft.current);
   /** Whether anything was written here since: ⌘Z is about that then; before, it takes back the plan, as outside the line. */
@@ -85,249 +71,192 @@ export function AgentView({
     setTyped(false);
   }
 
-  // No day on the page yet: the line is all there is, and its type is big.
-  const blank = !agent.days.length;
-  useLayoutEffect(() => {
-    if (!blank) plan.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: reducedMotion() ? motion().reduced : motion().move, easing: motion().out });
-  }, [blank]);
-  // (once shown, the days stay while more of them are read)
-  const [shown, setShown] = useState(false);
-  if (!shown && (ready || doing)) setShown(true);
-
-  // ── What the agent says in the line ──
-  // Somebody it knows picks a day; somebody new says what they would like to do. So it waits a moment to know which it is.
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setLate(true), KNOWN_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  const stranger = !!page && page.tasks < LITTLE;
+  // ── What is about to come, and where ──
   const spent = !!page && page.left < page.need;
-  const told = doing ? doing.said : run?.said;
-  const says = doing ? told || null : told || (page || late ? (stranger ? tr("What would you like to get done?") : tr("Which day shall we plan?")) : null);
-  const words = doing && !doing.said ? doing.words : doing ? "" : text;
-
-  // ── The words under the line ──
-  // What went wrong, or that it was stopped, with Undo for what was done by then. Else the likeliest next steps: the days to
-  // plan; over a plan a lighter one, the next day, and Undo.
-  const own = done === run && (!trouble || trouble.halfway);
-  const undo = !done || !shown || (blank && !own) ? null : own ? tr("Undo") : tr("Undo the plan");
-  const note = trouble?.text ?? (run && !run.said ? tr("Stopped halfway.") : spent ? spentText() : null);
-  const asked = !!told?.trimEnd().endsWith("?");
-  const added = own && !trouble ? (run?.steps.filter((s) => s.did === "add").length ?? 0) : 0;
-  const next = note || stranger || asked || !says ? [] : [...(added > 2 ? [tr("Lighter")] : []), ...daysOn(todayKey, agent.days)];
-
-  // ── The cursor ──
-  const cursor = useRef<Cursor | null>(null);
-  /** The word the pointer is on, or the keyboard. */
-  const word = useRef<HTMLElement | null>(null);
-  const rest = useRef<() => Spot | null>(() => null);
-  rest.current = () => {
-    if (word.current?.isConnected) {
-      const r = word.current.getBoundingClientRect();
-      return { x: r.left - thick(r.height * 0.7) - 4, mid: r.top + r.height / 2, tall: Math.min(22, r.height * 0.7) };
+  const stranger = !!page && page.tasks < LITTLE;
+  const late = new Date().getHours() >= EVENING;
+  const usual = page?.usual;
+  const busy = page?.busy ?? 0;
+  const often = useCallback((day: string) => usual?.[parseYmd(day).getDay()] ?? null, [usual]);
+  const wish = text.trim();
+  const read = useMemo(() => (wish ? readWish(wish, { today: todayKey, weekStart, late, last: planned }) : null), [wish, todayKey, weekStart, late, planned]);
+  /** What the words ask for, day by day, as far as they say it. */
+  const asked = useMemo(() => {
+    const out = new Map<string, number>();
+    if (!read || read.ask === null) return out;
+    for (const day of read.days) {
+      const have = byDate(day).length;
+      const holds = often(day) ?? 4;
+      // (over several days, one that has as many as usual gets no more of them, nor one that is left empty as a rule; and a
+      // day that holds something already isn't lighter for more)
+      const enough = (read.ask === "light" && have * 2 >= holds) || (read.days.length > 1 && read.ask !== "more" && have >= holds);
+      const n = typeof read.ask === "number" ? read.ask : enough ? 0 : roomOn(have, often(day), busy, late && day === todayKey)[read.ask];
+      if (n) out.set(day, n);
     }
-    if (doing && busyWith.current) {
-      const r = busyWith.current.getBoundingClientRect();
-      return { x: r.right + 4, mid: r.top + r.height / 2, tall: Math.min(22, r.height * 0.7) };
-    }
-    return line.current?.spot() ?? null;
+    return out;
+  }, [read, byDate, often, busy, late, todayKey]);
+  /** With nothing written and nothing planned yet, what Enter does: the first day that is still light gets as many as a usual one has. */
+  const first = useMemo((): Fill | null => {
+    if (!page || stranger || spent || run) return null;
+    const day = weeks.flat().find((d) => d >= todayKey && !(late && d === todayKey) && (often(d) ?? 4) - byDate(d).length >= 2);
+    return day ? { day, more: roomOn(byDate(day).length, often(day), busy).plan } : null;
+  }, [page, stranger, spent, run, weeks, todayKey, late, often, byDate, busy]);
+
+  /** The day the person points at, and how deep. */
+  const [aim, setAim] = useState<Fill | null>(null);
+  const still = useRef<{ x: number; y: number } | "typing" | null>(null);
+  const pointed = (fill: Fill | null, at: { x: number; y: number } | null) => {
+    if (at && still.current === "typing") still.current = at;
+    if (at && still.current && still.current !== "typing" && Math.hypot(at.x - still.current.x, at.y - still.current.y) < MOVED) return;
+    still.current = null;
+    setAim((was) => (was?.day === fill?.day && was?.more === fill?.more ? was : fill));
   };
-  const wake = useCallback((ms?: number) => cursor.current?.wake(ms), []);
-  useLayoutEffect(() => {
-    const it = cursorOn(sheet.current!, bar.current!, () => rest.current());
-    cursor.current = it;
-    // The agent writes with it for as long as its page is on screen (useAgent.ts).
-    hand.current = it;
-    const look = () => it.wake();
-    void document.fonts?.ready.then(look);
-    for (const e of ["resize", "focus", "blur"]) window.addEventListener(e, look);
-    return () => {
-      hand.current = null;
-      cursor.current = null;
-      it.stop();
-      for (const e of ["resize", "focus", "blur"]) window.removeEventListener(e, look);
-    };
-  }, [hand]);
-  useLayoutEffect(() => wake());
-
-  // The agent's words are written by the cursor when they are new: its question as the page opens, its sentence once a wish is
-  // carried out. (Any others are just there: the sentence of a plan come back to, the question after the line was emptied.)
-  const opened = useRef(!blank);
-  const worked = useRef(false);
-  useLayoutEffect(() => {
-    const el = line.current?.said();
-    if (doing && !doing.said) worked.current = true;
-    else if (words) {
-      worked.current = false;
-      cursor.current?.back();
-    } else if (says && el && (worked.current || !opened.current)) {
-      worked.current = false;
-      opened.current = true;
-      if (reducedMotion() || document.hidden) cursor.current?.back();
-      else void cursor.current?.say(el);
-    }
-  }, [doing, says, words]);
-
-  // What is under the line goes along when that grows or shrinks.
-  const top = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    const el = under.current;
-    if (!el) return;
-    const was = top.current;
-    top.current = el.offsetTop;
-    if (was === null || Math.abs(was - top.current) < 2 || reducedMotion()) return;
-    const { move, out } = motion();
-    el.animate([{ transform: `translateY(${was - top.current}px)` }, { transform: "none" }], { duration: move, easing: out });
-    wake(move + 60);
-  });
+  const coming = useMemo(() => {
+    const out = new Map<string, Coming>();
+    if (doing) for (const [day, more] of doing.coming) out.set(day, { more, go: false });
+    else if (aim) out.set(aim.day, { more: aim.more, go: true });
+    else if (wish) for (const [day, more] of asked) out.set(day, { more, go: false });
+    else if (first) out.set(first.day, { more: first.more, go: false });
+    return out;
+  }, [doing, aim, wish, asked, first]);
+  const meant = useMemo(() => new Set(doing ? doing.days : aim ? [] : (read?.days ?? [])), [doing, aim, read]);
+  const fresh = useMemo(() => new Set(done?.steps.flatMap((s) => (s.did === "add" || s.did === "move" ? [s.id] : []))), [done]);
 
   // ── What the person does ──
-  // Whatever was pressed, the keyboard is in the line for the next words (a letter typed outside it is one of the app's
-  // shortcuts). On a phone it goes away as a wish is sent.
-  const typing = () => typesAtOnce() && field.current?.focus({ preventScroll: true });
+  const wordsOf = ({ day, more }: Fill) => {
+    const at = { day: dayFor(day, todayKey) };
+    return byDate(day).length ? trn(more, "{n} more task for {day}", "{n} more tasks for {day}", at) : trn(more, "{n} task for {day}", "{n} tasks for {day}", at);
+  };
+  const ready = () => typesAtOnce() && line.current?.focus({ preventScroll: true });
   useEffect(() => {
     // (not over a question that came up with the page)
-    if (typesAtOnce() && !document.querySelector("[data-floating]")) field.current?.focus({ preventScroll: true });
+    if (typesAtOnce() && !document.querySelector("[data-floating]")) line.current?.focus({ preventScroll: true });
   }, []);
-  const from = useRef<{ rect: DOMRect; size: number } | null>(null);
-  const send = (wish: string, picked?: HTMLElement) => {
-    if (!wish.trim() || doing) return;
-    from.current = picked ? { rect: picked.getBoundingClientRect(), size: parseFloat(getComputedStyle(picked).fontSize) } : null;
-    word.current = null;
-    sheet.current?.closest("main")?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
-    agent.send(wish);
-    if (!typesAtOnce()) field.current?.blur();
-    typing();
+  const go = (fill: Fill) => {
+    setAim(null);
+    agent.send(wish || wordsOf(fill), { fill, byHand: !wish, expected: new Map([[fill.day, fill.more]]) });
+    ready();
   };
-  const stop = () => {
-    agent.stop();
-    typing();
+  /** What Enter does: the day pointed at, the words written, or what is offered. */
+  const next = aim ?? (wish ? null : first);
+  const send = () => {
+    if (next) go(next);
+    else if (wish) agent.send(wish, { expected: asked });
+    if (!typesAtOnce()) line.current?.blur();
   };
-  const point = (el: HTMLElement | null) => {
-    if (word.current === el) return;
-    word.current = el;
-    wake();
-  };
-  /** The keyboard among the words: the arrows go from one to the next and back to the line, and a letter is written there. */
-  const row = useRef<HTMLDivElement>(null);
-  const wordKeys = (e: React.KeyboardEvent) => {
-    const all = [...(row.current?.querySelectorAll("button") ?? [])];
-    const i = all.indexOf(e.target as HTMLButtonElement);
-    if (i < 0 || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") all[i + (e.key === "ArrowRight" ? 1 : -1)]?.focus();
-    else if (e.key === "ArrowUp" || e.key === "Escape") field.current?.focus({ preventScroll: true });
-    else if (e.key === "ArrowDown") return e.stopPropagation();
-    else if (e.key.length === 1 && e.key !== " ") return (field.current?.focus({ preventScroll: true }), e.stopPropagation());
-    else return;
-    e.preventDefault();
-    e.stopPropagation();
-  };
-  const button = (label: string, onClick: (el: HTMLElement) => void) => (
-    <button
-      key={label}
-      type="button"
-      onClick={(e) => onClick(e.currentTarget)}
-      // (not when it comes up under a pointer that rests)
-      onPointerMove={(e) => e.pointerType === "mouse" && point(e.currentTarget)}
-      onPointerLeave={() => point(null)}
-      onFocus={(e) => e.currentTarget.matches(":focus-visible") && point(e.currentTarget)}
-      onBlur={() => point(null)}
-      className="tap relative font-medium text-ink-2 outline-none transition-colors duration-(--duration-fast) hover:text-ink focus-visible:text-ink"
-    >
-      {label}
-    </button>
-  );
 
-  // (a key press in the line draws the line, not the days)
-  const table = useMemo(() => shown && <TaskTable sections={sections} state={state} actions={actions} grouped />, [shown, sections, state, actions]);
-  const big = blank && !doing;
-  const quiet = !!words && !doing && !note;
+  // ── What the agent says ──
+  const own = done === run && (!trouble || trouble.halfway);
+  const note = trouble?.text ?? (run && !run.said ? tr("Stopped halfway.") : spent ? spentText() : null);
+  // (looking at another day, what it said of the plan isn't about what is below)
+  const says = doing ? doing.said || doingText(doing.days, todayKey, page?.tasks ?? 0, page?.goals ?? 0) : looked ? (trouble?.text ?? null) : (note ?? run?.said ?? null);
+  const act = doing ? (doing.said ? null : { word: tr("Stop"), run: agent.stop }) : done && !looked ? { word: own ? tr("Undo") : tr("Undo the plan"), run: agent.undo } : null;
+
+  const listed = agent.days.length > 0;
+  const plan = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (listed) plan.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: reducedMotion() ? motion().reduced : motion().base, easing: motion().out });
+  }, [listed]);
+  // (a key press in the line draws the line, not the days below)
+  const table = useMemo(() => <TaskTable sections={sections} state={state} actions={actions} grouped />, [sections, state, actions]);
 
   return (
-    <div
-      ref={sheet}
-      // A click on the empty sheet is a click on its line.
-      onMouseDown={(e) => {
-        if (e.target !== e.currentTarget || !typesAtOnce()) return;
-        e.preventDefault();
-        typing();
-      }}
-      className={`relative mx-auto flex w-full max-w-[792px] flex-col pb-6 md:px-6 ${blank ? "md:min-h-full md:cursor-text" : "md:pb-16"}`}
-    >
-      <div className="px-6 pt-7 md:px-3 md:pt-12">
-        <Line
+    <div className="mx-auto w-full max-w-[792px] pt-6 pb-6 md:px-6 md:pt-11 md:pb-16">
+      <div className="flex items-start gap-3 px-6 md:px-3">
+        <AutoTextarea
           ref={line}
-          field={field}
-          value={words}
-          says={says}
-          big={big}
-          busy={!!doing}
-          from={from}
-          untouched={!typed && !text}
-          onWrite={(next) => {
-            draft.current = next;
-            setText(next);
+          id="agent-line"
+          value={doing ? doing.words : text}
+          readOnly={!!doing}
+          onChange={(e) => {
+            draft.current = e.target.value;
+            setText(e.target.value);
             setTyped(true);
+            still.current = "typing";
+            setAim(null);
           }}
-          onSend={() => send(text)}
-          onDown={() => {
-            const first = row.current?.querySelector("button");
-            first?.focus();
-            return !!first;
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              if (doing) agent.stop();
+              else line.current?.blur();
+            }
           }}
-          onEscape={() => (doing ? stop() : field.current?.blur())}
-          onTurn={() => wake()}
+          data-untouched={!typed && !text ? "" : undefined}
+          placeholder={aim ? wordsOf(aim) : stranger ? tr("What would you like to get done?") : tr("What shall we plan?")}
+          aria-label={tr("What should be planned?")}
+          maxLength={WISH_MAX}
+          enterKeyHint="send"
+          className={`min-w-0 flex-1 text-title-2 font-medium caret-ink ${aim ? "placeholder:text-ink-2" : "placeholder:text-ink-3"} ${doing ? "text-ink-3" : "text-ink"}`}
+        />
+        {(wish || next) && !doing && (
+          <button
+            type="button"
+            onClick={send}
+            aria-label={tr("Send")}
+            data-tip={wish || !next ? tr("Send") : wordsOf(next)}
+            className="tap relative flex h-7 flex-none animate-pop-in items-center"
+          >
+            <Kbd>↵</Kbd>
+          </button>
+        )}
+      </div>
+
+      <div className="mt-6 md:mt-7">
+        <Days
+          weeks={weeks}
+          todayKey={todayKey}
+          byDate={byDate}
+          busy={busy}
+          fresh={fresh}
+          coming={coming}
+          meant={meant}
+          working={!!doing}
+          reading={!!doing && !doing.days.length && !doing.said}
+          fillable={!spent && (!stranger || !!wish)}
+          open={looked}
+          onAim={pointed}
+          onGo={go}
+          onOpen={(day) => agent.look(looked === day ? null : day)}
         />
       </div>
 
-      <div ref={under}>
-        <div
-          ref={row}
-          key={doing ? "doing" : (note ?? (says ? "next" : "none"))}
-          onKeyDown={wordKeys}
-          inert={quiet}
-          // (what can be done next comes once the sentence before it is nearly there)
-          className={`flex min-h-8 ${doing || note ? "animate-[fade_var(--duration-base)_var(--ease-out)_160ms_both]" : "animate-[fade_var(--duration-base)_var(--ease-out)_420ms_both]"} flex-wrap items-center gap-x-6 gap-y-1.5 px-6 font-display transition-opacity duration-(--duration-fast) md:px-3 ${
-            big ? "mt-5 text-[19px] leading-8 tracking-[-0.012em] md:mt-6 md:text-[21px]" : "mt-3.5 text-[16px] leading-7 tracking-[-0.008em] md:text-[17px]"
-          } ${quiet ? "opacity-0!" : ""}`}
-        >
-          {doing ? (
-            !doing.said && (
-              <>
-                <span ref={busyWith} className="text-ink-3">
-                  {doingText(doing.days, todayKey, page?.tasks ?? 0, page?.goals ?? 0)}
-                </span>
-                {button(tr("Stop"), stop)}
-              </>
-            )
-          ) : (
-            <>
-              {note && <span className="text-pretty text-ink-2">{note}</span>}
-              {next.map((wish) => button(wish, (el) => send(wish, el)))}
-              {undo &&
-                button(undo, () => {
-                  word.current = null;
-                  agent.undo();
-                  typing();
-                })}
-            </>
-          )}
-        </div>
-
-        {!blank && (
-          <div ref={plan} className="mt-1">
-            {table}
-          </div>
+      <p role="status" className={`px-6 text-body text-pretty text-ink-2 md:px-3 ${looked && !says ? "" : "mt-5 min-h-5"}`}>
+        {says ? (
+          <span key={says} className={`animate-[fade_var(--duration-base)_var(--ease-out)_both] ${doing && !doing.said ? "text-ink-3" : ""}`}>
+            {says}
+          </span>
+        ) : (
+          page && !looked && !stranger && <Knows page={page} />
         )}
-        {!!page?.notes && !(blank && doing) && <Memory notes={page.notes} onSave={agent.remembers} className={blank ? "mt-8" : "mt-4"} />}
-      </div>
-
-      <span ref={bar} aria-hidden="true" className="ag-cursor" />
-      <p role="status" className="sr-only">
-        {doing && !doing.said ? doingText(doing.days, todayKey, page?.tasks ?? 0, page?.goals ?? 0) : (note ?? told ?? "")}
+        {act && (
+          <button type="button" onClick={act.run} className="tap relative ml-3 font-medium whitespace-nowrap text-ink underline-offset-3 hover:underline">
+            {act.word}
+          </button>
+        )}
       </p>
+
+      {listed && (
+        <div ref={plan} className="mt-3">
+          {table}
+        </div>
+      )}
+      {!!page?.notes && <Memory notes={page.notes} onSave={agent.remembers} className={listed ? "mt-6" : "mt-1"} />}
     </div>
+  );
+}
+
+/** What it goes by: everything the person has done here. */
+function Knows({ page }: { page: NonNullable<Agent["page"]> }) {
+  const tasks = trn(page.tasks, "{n} task", "{n} tasks");
+  return (
+    <span className="animate-[fade_var(--duration-base)_var(--ease-out)_both] text-ink-3">
+      {page.goals ? tr("It knows all your {tasks} and {goals}", { tasks, goals: trn(page.goals, "{n} goal", "{n} goals") }) : tr("It knows all your {tasks}", { tasks })}
+    </span>
   );
 }
 
@@ -347,7 +276,7 @@ function Memory({ notes, onSave, className }: { notes: string; onSave: (notes: s
     setText(null);
   };
   return (
-    <div className={`w-full max-w-[584px] px-6 text-footnote md:px-3 ${className}`}>
+    <div className={`w-full max-w-[584px] px-6 text-body md:px-3 ${className}`}>
       {editing ? (
         <AutoTextarea
           ref={field}
@@ -367,7 +296,7 @@ function Memory({ notes, onSave, className }: { notes: string; onSave: (notes: s
           aria-label={tr("What it remembers")}
           maxLength={NOTES_MAX}
           enterKeyHint="done"
-          className="text-[16px] leading-[22px] text-ink md:text-footnote"
+          className="text-[16px] leading-[22px] text-ink md:text-body"
         />
       ) : (
         <button type="button" onClick={() => setText(notes)} data-tip={tr("Edit")} className="tap relative animate-rise text-left text-pretty text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink">
