@@ -5,7 +5,6 @@ import { signOutAction } from "@/app/actions";
 import { addDays, formatLong, monthGrid, MONTHS, weekdayNames, ymd } from "@/lib/dates";
 import type { AppUser, Task } from "@/lib/types";
 import { m, num, tr } from "@/lib/i18n";
-import { Dots } from "./agent/Dots";
 import { Avatar } from "./Avatar";
 import { Wordmark } from "./Brand";
 import { useDrag } from "./drag";
@@ -35,10 +34,10 @@ const PAGES: { page: Page; label: string; icon: React.ReactNode }[] = [
 /** The agent, as the pages list shows it: whether it is planning right now. */
 export type AgentMark = { working: boolean };
 
-/** At the end of the Agent row while a plan is being written: three dots, said in words to assistive tech. */
+/** At the end of the Agent row while a plan is being written: its cursor, said in words to assistive tech. */
 const AgentBadge = () => (
-  <span className="flex pr-1">
-    <Dots />
+  <span className="flex pr-1.5">
+    <i aria-hidden="true" className="ag-mark" />
     <span className="sr-only">{tr("The agent is planning")}</span>
   </span>
 );

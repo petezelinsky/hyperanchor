@@ -1846,7 +1846,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
                 stays the same whether there is a scroll bar or not.) */}
             <main
               ref={scroller}
-              className={`min-h-0 flex-1 overflow-x-clip md:overflow-y-auto ${view === "agent" ? "md:scroll-pt-24" : "md:scroll-pt-4"} ${view === "roadmap" ? "md:[scrollbar-gutter:stable]" : ""} ${
+              className={`min-h-0 flex-1 overflow-x-clip md:scroll-pt-4 md:overflow-y-auto ${view === "roadmap" ? "md:[scrollbar-gutter:stable]" : ""} ${
                 speech.stage === "list" ? "pb-[calc(env(safe-area-inset-bottom)+120px)]" : "pb-[calc(env(safe-area-inset-bottom)+24px)] md:pb-0"
               }`}
             >
