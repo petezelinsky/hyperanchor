@@ -27,6 +27,9 @@ struct FocusKeys: UIViewRepresentable {
         var active = true
 
         override var canBecomeFirstResponder: Bool { active }
+        /// No keyboard comes on screen for it: without one attached, the system would bring its own up as a menu opens.
+        override var inputView: UIView? { nothing }
+        private let nothing = UIView()
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
