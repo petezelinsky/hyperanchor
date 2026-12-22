@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The day: nothing but its tasks, as cards in a column in the middle (12 points from the edges on iPhone). A new task
+/// The day: nothing but its tasks, as cards in a column in the middle (16 points from the edges on iPhone). A new task
 /// (or speaking them) starts at the top; what's left follows; what is suggested for the day, earlier days and what's done
 /// fold away under it. The day's name, date, count and Focus live in the bar above (the web's `DayView`).
 struct DayScreen: View {

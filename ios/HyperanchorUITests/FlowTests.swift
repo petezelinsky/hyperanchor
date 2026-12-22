@@ -673,7 +673,9 @@ final class FlowTests: XCTestCase {
         sleep(1)
         XCTAssertGreaterThan(message.frame.minX, 16)
         XCTAssertLessThan(message.frame.maxX, app.frame.maxX - 16)
-        XCTAssertLessThan(message.frame.maxY, button("focus.done").frame.minY)
+        // Above what stands at the foot: the buttons on iPhone, the line for a thought on iPad.
+        let foot = pad ? app.descendants(matching: .any)["focus.capture"].firstMatch : button("focus.done")
+        XCTAssertLessThan(message.frame.maxY, foot.frame.minY)
         wait(for: [expectation(for: NSPredicate(format: "label == %@", first), evaluatedWith: box)], timeout: 5)
         button("focus.exit").tap()
         waitForTitle("Today")
