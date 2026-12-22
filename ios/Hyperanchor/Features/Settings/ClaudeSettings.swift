@@ -74,7 +74,8 @@ struct ClaudeSettings: View {
 
                 SettingsBand(title: "Connect by hand")
                 AddressRow(address: Self.address)
-                SettingsNote(text: "Paste it in Claude: Customize → Connectors → Add → Add custom connector.")
+                // (an arrow stays with the word before it)
+                SettingsNote(text: "Paste it in Claude: Customize\u{00A0}→ Connectors\u{00A0}→ Add\u{00A0}→ Add custom connector.")
                     .padding(.bottom, 28)
             }
             .animation(Motion.choose(Motion.settle, reduceMotion: reduceMotion), value: connections.list)

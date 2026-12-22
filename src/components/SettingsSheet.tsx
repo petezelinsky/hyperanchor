@@ -884,7 +884,8 @@ function ClaudePage({ connections, onDisconnected }: { connections: Connection[]
 
       <Group label={tr("Connect by hand")}>
         <CopyRow title={tr("Address")} text={address} label={tr("Copy the address")}>
-          <span className="block">{tr("Paste it in Claude: Customize → Connectors → Add → Add custom connector.")}</span>
+          {/* (an arrow stays with the word before it) */}
+          <span className="block">{tr("Paste it in Claude: Customize → Connectors → Add → Add custom connector.").replaceAll(" →", "\u00a0→")}</span>
           <span className="block max-md:hidden">{tr("In Cursor, VS Code and others, add it as a remote MCP server.")}</span>
         </CopyRow>
         {/* A phone has neither a terminal nor those apps: the address alone is there, as in the iPhone app. */}
