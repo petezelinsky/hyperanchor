@@ -53,18 +53,9 @@ struct LengthDial: View {
         .minimumScaleFactor(0.6)
     }
 
-    /// − or +: a minute at a press, minute after minute while it is held.
     private func step(_ by: Int, symbol: String) -> some View {
         let last = minutes == (by < 0 ? Preferences.focusRange.lowerBound : Preferences.focusRange.upperBound)
-        return GlassIconButton(label: by < 0 ? "A minute less" : "A minute more") {
-            turn(by: by)
-        } glyph: {
-            Image(systemName: symbol)
-                .font(.icon(Icon.barSize))
-                .foregroundStyle(last ? .ink4 : .ink)
-        }
-        .buttonRepeatBehavior(.enabled)
-        .disabled(last)
+        return StepKey(symbol: symbol, last: last) { turn(by: by) }
     }
 
     private var tape: some View {
@@ -91,6 +82,36 @@ struct LengthDial: View {
         guard next != minutes else { return }
         Haptics.step()
         minutes = next
+    }
+}
+
+/// − or +: a minute as it is touched, and minute after minute while it is held, at the web's pace (the system's own
+/// repeat takes two seconds to get going). At the end of the range its sign goes pale.
+private struct StepKey: View {
+    let symbol: String
+    let last: Bool
+    let step: () -> Void
+    @State private var held = false
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.icon(Icon.barSize))
+            .foregroundStyle(last ? .ink4 : .ink)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+            .glassSurface(Circle())
+            .onLongPressGesture(minimumDuration: .infinity, maximumDistance: 44) {} onPressingChanged: { pressing in
+                held = pressing
+                if pressing { step() }
+            }
+            .task(id: held) {
+                guard held else { return }
+                try? await Task.sleep(for: .milliseconds(380))
+                while !Task.isCancelled {
+                    step()
+                    try? await Task.sleep(for: .milliseconds(70))
+                }
+            }
     }
 }
 
@@ -153,9 +174,9 @@ final class TapeView: UIScrollView, UIScrollViewDelegate {
     let ticks = TapeTicks()
     /// The minute under the needle.
     private(set) var minute: Int
-    /// The tape is telling of a minute: what the page passes back meanwhile may still be the one before.
-    private var telling = false
     private var laidOut: CGSize = .zero
+    /// The touch now down stopped a throw: it isn't a tap on a minute.
+    private var caught = false
 
     init(minute: Int) {
         self.minute = minute
@@ -196,7 +217,7 @@ final class TapeView: UIScrollView, UIScrollViewDelegate {
     /// The minute was set elsewhere (− and +, a key, a tap, VoiceOver): the tape goes there. A throw still on its way
     /// ends where it is.
     func show(_ next: Int, animated: Bool) {
-        guard !telling, next != minute else { return }
+        guard next != minute else { return }
         minute = next
         guard laidOut != .zero else { return }
         if isDecelerating { setContentOffset(contentOffset, animated: false) }
@@ -219,27 +240,31 @@ final class TapeView: UIScrollView, UIScrollViewDelegate {
         guard now != minute else { return }
         minute = now
         Haptics.step()
-        telling = true
         turned(now)
-        telling = false
     }
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset target: UnsafeMutablePointer<CGPoint>) {
         target.pointee.x = Self.offset(of: Self.minute(at: target.pointee.x, width: bounds.width), width: bounds.width)
     }
 
+    /// However it stopped (a throw caught by a touch too), it stands on a whole minute.
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {
+        if !willDecelerate { rest(animated: true) }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { rest(animated: true) }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        caught = isDecelerating
+        return super.hitTest(point, with: event)
+    }
+
     /// A tap brings the minute tapped under the needle.
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         let there = Self.minute(at: tap.location(in: self).x - bounds.width / 2, width: bounds.width)
-        guard there != minute else { return }
+        guard !caught, there != minute else { return }
         Haptics.step()
         turned(there)
-    }
-
-    /// A touch that only stopped a throw leaves the tape between two minutes: it comes to rest on the nearer one.
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesEnded(touches, with: event)
-        if !isDragging, !isDecelerating { rest(animated: true) }
     }
 
     // MARK: The keys

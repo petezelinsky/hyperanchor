@@ -79,8 +79,7 @@ private struct DeckCard: View {
 
     var body: some View {
         let top = index == 0
-        FocusCardFace(task: task, finished: finishing, tick: top ? tick : nil, position: top ? position : nil,
-                      spoken: top ? spoken : nil, later: top ? later : nil)
+        FocusCardFace(task: task, finished: finishing, tick: tick, position: top ? position : nil, spoken: spoken, later: later)
             // The words show on the top card only; a card arriving there shows them a moment after it starts to rise.
             .opacity(top ? 1 : 0)
             .animation(reduceMotion ? Motion.reduced : top ? Motion.out().delay(0.075) : Motion.out(), value: top)
@@ -237,6 +236,7 @@ struct FocusCardFace: View {
                     .lineSpacing(3)
                     .foregroundStyle(finished ? Color.ink3 : Color.ink2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.interpolate)
                     .animation(Motion.out(), value: finished)
             }
         }
@@ -275,6 +275,8 @@ private struct StruckTitle: View {
     var body: some View {
         title
             .foregroundStyle(struck ? Color.ink3 : Color.ink)
+            // (without it words take their new color at once, whatever the animation)
+            .contentTransition(.interpolate)
             .animation(reduceMotion ? Motion.reduced : Motion.out(0.2), value: struck)
             .overlay(alignment: .topLeading) {
                 // The same words, unseen, carrying only the line through them; revealed from the left.
@@ -385,22 +387,16 @@ private struct SpokenFocus: ViewModifier {
     }
 }
 
-/// Done and Later from the card itself, as VoiceOver actions.
+/// Done and Later from the card itself, as VoiceOver actions. They go as it is ticked and the words stay the same ones:
+/// made anew, they would be crossed out at once instead of along the line.
 private struct CardActions: ViewModifier {
     let done: (() -> Void)?
     let later: (() -> Void)?
 
     func body(content: Content) -> some View {
-        if let done {
-            if let later {
-                content
-                    .accessibilityAction(named: "Done", done)
-                    .accessibilityAction(named: "Later", later)
-            } else {
-                content.accessibilityAction(named: "Done", done)
-            }
-        } else {
-            content
+        content.accessibilityActions {
+            if let done { Button("Done", action: done) }
+            if let later { Button("Later", action: later) }
         }
     }
 }

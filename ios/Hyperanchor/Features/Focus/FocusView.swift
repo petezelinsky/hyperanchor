@@ -13,7 +13,6 @@ struct FocusView: View {
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
     @Environment(Toaster.self) private var toaster
-    @Environment(Preferences.self) private var prefs
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -75,8 +74,9 @@ struct FocusView: View {
                             BackButton(fill: true, action: leave)
                                 .transition(arriving)
                         } else {
+                            // (the dial's glass lies right over them: seen through it, they would cloud its figures)
                             FocusActions(canPutOff: queue.count > 1, fill: true, done: finishTop, later: putOffTop)
-                                .opacity(queue.isEmpty ? 0 : 1)
+                                .opacity(queue.isEmpty || timer.dialing ? 0 : 1)
                                 .transition(.asymmetric(insertion: .opacity, removal: .identity))
                         }
                     }
@@ -89,6 +89,7 @@ struct FocusView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
         }
         .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: capturing)
+        .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: timer.dialing)
         .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: queue.isEmpty)
         .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.base), value: finished)
         .background {
@@ -100,7 +101,7 @@ struct FocusView: View {
             FocusKeys(active: !capturing && !timer.dialing, press: key)
                 .accessibilityHidden(true)
         }
-        .overlay { DustLayer(clouds: clouds, crossed: crossed, gone: { cloud in clouds.removeAll { $0.id == cloud.id } }) }
+        .overlay { DustLayer(clouds: clouds, crossed: crossed, gone: settled) }
         // Messages (an error, an undo) show above the foot, and come down with it when the buttons step aside.
         .overlay(alignment: .bottom) {
             if !leaving {
@@ -236,21 +237,18 @@ struct FocusView: View {
     }
 
     /// Ticks the task (Undo can take it back): the tick draws and the words are crossed out, then the card turns to dust
-    /// and the next one rises into its place. The dust is made ready while the tick draws.
+    /// and the next one rises into its place.
     private func finish(_ task: TaskItem) {
         guard finishing == nil, store.task(task.id)?.done == false, current.first?.id == task.id else { return }
         Haptics.done()
         doneHere += 1
-        store.toggle(task.id)
         finishing = task.id
         UIAccessibility.post(notification: .announcement, argument: "“\(task.title)” is done")
-        let ticked = ContinuousClock.now + .seconds(reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.base)
         Task {
-            // (the tick's first frame goes before it)
-            try? await Task.sleep(for: .milliseconds(20))
-            let cloud = await dust(of: task)
-            try? await Task.sleep(until: ticked)
-            turnToDust(task.id, cloud)
+            // The tick draws itself first: the list under focus takes a moment to follow, and so does the card's picture.
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 200))
+            if store.task(task.id)?.done == false { store.toggle(task.id) }
+            turnToDust(task.id, await dust(of: task))
         }
     }
 
@@ -273,6 +271,12 @@ struct FocusView: View {
         guard clearing, clouds.last?.id == cloud.id else { return }
         clearing = false
         speakNext()
+    }
+
+    private func settled(_ cloud: Dust) {
+        // (a card that fades crosses and goes in one frame)
+        crossed(cloud)
+        clouds.removeAll { $0.id == cloud.id }
     }
 
     /// The card as it is when it goes (its face, its box ticked, its words crossed out), as a picture cut into dots. It is
@@ -496,12 +500,14 @@ private struct ThoughtLine: View {
     }
 
     /// What the empty line says: what it is for, or that the thought just written is kept. In its place the moment the
-    /// line is empty: it never fades or slides in.
+    /// line is empty (it never fades or slides in there); the word that it is kept fades back into what it is for.
     private var prompt: some View {
         Text(kept ? "Added for later" : "Jot something down for later")
             .font(regular ? .footnote : .callout)
             .foregroundStyle(kept ? .ink : .ink3)
             .lineLimit(1)
+            .contentTransition(.opacity)
+            .animation(kept ? nil : Motion.out(Tokens.Motion.fast), value: kept)
             .opacity(text.isEmpty ? 1 : 0)
             .transaction { $0.animation = nil }
             .allowsHitTesting(false)

@@ -98,6 +98,7 @@ struct FocusTimer: View {
                 if !bare { FocusTape(running: running, since: clock.started) }
                 TimelineView(FocusSeconds(start: clock.started)) { context in
                     FocusFigures(seconds: seconds(at: context.date), size: prominent ? 17 : 15)
+                        .accessibilityLabel(spoken(at: context.date))
                 }
             }
             .padding(.leading, prominent ? 16 : 12)
@@ -106,7 +107,6 @@ struct FocusTimer: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(timeLabel)
         .accessibilityIdentifier("focus.timer")
     }
 
@@ -174,9 +174,9 @@ struct FocusTimer: View {
     }
 
     /// "Stop the timer, 24 minutes left" / "Start the timer: 25 minutes".
-    private var timeLabel: String {
+    private func spoken(at date: Date) -> String {
         guard clock.running else { return "Start the timer: \(Dates.plural(minutes, "minute"))" }
-        let left = max(1, Int((clock.left(at: .now, picked: minutes) / FocusClock.minute).rounded(.up)))
+        let left = max(1, Int((clock.left(at: date, picked: minutes) / FocusClock.minute).rounded(.up)))
         return "Stop the timer, \(Dates.plural(left, "minute")) left"
     }
 
@@ -234,7 +234,6 @@ private struct FocusFigures: View {
             .foregroundStyle(.ink)
             .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
             .animation(reduceMotion ? nil : Motion.out(Tokens.Motion.base), value: seconds)
-            .accessibilityHidden(true)
     }
 }
 
