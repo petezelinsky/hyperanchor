@@ -33,11 +33,11 @@ struct FocusDeck: View {
             ForEach(Array(cards.enumerated()), id: \.element.id) { index, task in
                 DeckCard(task: task, index: index, finishing: finishing == task.id, height: topHeight, position: position,
                          spoken: spoken, tick: { tick(task) }, later: later.map { act in { act(task) } })
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                        guard index == 0 else { return }
-                        topHeight = frame.height
-                        placed(frame)
-                    }
+                    // The height is the layout's own. Taken from the card's place on the screen it came out a hair
+                    // different each time the page moved by a hair; the cards under it took that, the page moved again,
+                    // and so on without end: focus froze.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if index == 0 { topHeight = $0 } }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if index == 0 { placed($0) } }
                     .zIndex(Double(cards.count - index))
                     // Cards come and go at once: a finished one turns to dust where it lay, a new one arrives at the back.
                     .transition(.identity)

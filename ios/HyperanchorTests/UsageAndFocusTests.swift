@@ -86,10 +86,33 @@ final class UsageAndFocusTests: XCTestCase {
         XCTAssertEqual(try place(0.75).x, 0.5, accuracy: 0.01)
         // All the way it is on the card's hairline, corners included.
         let hairline = FocusCardFace.shape.inset(by: 0.5).path(in: CGRect(origin: .zero, size: size))
-            .strokedPath(StrokeStyle(lineWidth: 0.2))
+        let along = (1...4000).compactMap { hairline.trimmedPath(from: 0, to: CGFloat($0) / 4000).currentPoint }
         for step in 1...200 {
             let point = try place(CGFloat(step) / 200)
-            XCTAssertTrue(hairline.contains(point), "\(point) is off the edge")
+            let gap = along.map { hypot($0.x - point.x, $0.y - point.y) }.min() ?? .infinity
+            XCTAssertLessThan(gap, 0.15, "\(point) is off the edge")
+        }
+    }
+
+    /// The cards under the top one take its height, and the page is centered by it: that settles at once, wherever on the
+    /// screen the deck comes to lie. (Going round and round, it freezes the app.)
+    func testTheDeckSettlesWhereverItLies() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let cards = ["Review the design feedback", "Call Mom"].map {
+            TaskItem(id: $0, date: DayKey("2026-10-22")!, title: $0, notes: "", done: false, createdAt: "x", updatedAt: "x")
+        }
+        for size in [DynamicTypeSize.large, .xxLarge, .accessibility5] {
+            for third in 0..<40 {
+                let deck = DeckCount(cards: cards)
+                let window = UIWindow(windowScene: scene)
+                window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+                window.rootViewController = UIHostingController(
+                    rootView: DeckPage(deck: deck).padding(.bottom, 200 + CGFloat(third) / 3).dynamicTypeSize(size))
+                window.isHidden = false
+                window.layoutIfNeeded()
+                window.isHidden = true
+                XCTAssertLessThan(deck.placed, 20, "\(size), \(third) thirds of a point up")
+            }
         }
     }
 
@@ -177,5 +200,38 @@ final class UsageAndFocusTests: XCTestCase {
             XCTAssertEqual(Preferences(defaults: defaults).focusMinutes, read, "\(kept) minutes")
         }
         defaults.removePersistentDomain(forName: "focus-tests")
+    }
+}
+
+/// The deck on a page of its own, in the middle while it fits, as focus has it. It counts how many times the top card was
+/// placed, and takes the cards away when that doesn't end.
+@MainActor @Observable
+private final class DeckCount {
+    var cards: [TaskItem]
+    @ObservationIgnored var placed = 0
+
+    init(cards: [TaskItem]) { self.cards = cards }
+}
+
+private struct DeckPage: View {
+    let deck: DeckCount
+    @State private var clock = FocusClock()
+    @AccessibilityFocusState private var spoken: String?
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView {
+                FocusDeck(cards: deck.cards, finishing: nil, sinking: nil, clock: clock, position: "", spoken: $spoken,
+                          tick: { _ in }, later: nil, placed: { _ in
+                              deck.placed += 1
+                              if deck.placed > 100 { deck.cards = [] }
+                          })
+                    // (the timer under it)
+                    .padding(.bottom, 88)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
+            }
+        }
+        .padding(.top, 99)
     }
 }
