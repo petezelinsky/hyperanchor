@@ -80,7 +80,7 @@ struct AccountSettings: View {
                 } else {
                     EqualWidthHStack(spacing: 8, fills: true) { answers }
                 }
-                VStack(spacing: 0) { answers }
+                VStack(alignment: .leading, spacing: 0) { answers }
             }
             .disabled(deleting)
             // (a small button's tap reaches 5 points past it on both sides)
