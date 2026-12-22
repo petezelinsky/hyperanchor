@@ -340,7 +340,7 @@ private actor VoiceBackend: Backend {
     func set(failure: AIFailure?) { self.failure = failure }
 
     nonisolated func setToken(_ token: String?) {}
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) { ([], nil) }
     func createTask(_ task: TaskItem, stepId: String?) async throws {}
     func updateTask(id: String, patch: TaskPatch) async throws {}
     func deleteTask(id: String, stepBack: Bool) async throws {}

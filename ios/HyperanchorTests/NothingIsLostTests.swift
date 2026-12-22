@@ -55,9 +55,9 @@ private actor RealisticBackend: Backend {
         return was
     }
 
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] {
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) {
         reads.append(from...to)
-        return try await answer { tasks.values.filter { $0.date >= from && $0.date <= to } }
+        return try await answer { (tasks.values.filter { $0.date >= from && $0.date <= to }, tasks.values.map(\.date).min()) }
     }
 
     func fetchOpenTasks(before: DayKey) async throws -> [TaskItem] {
@@ -573,7 +573,7 @@ final class NothingIsLostTests: XCTestCase {
         XCTAssertTrue(out)
         XCTAssertNil(model.session.user)
         XCTAssertNil(model.store)
-        let there = try? await model.session.backend.fetchTasks(from: day, to: day).first { $0.id == t.id }
+        let there = try? await model.session.backend.fetchTasks(from: day, to: day).tasks.first { $0.id == t.id }
         XCTAssertEqual(there?.notes, "to the end")
     }
 

@@ -275,7 +275,7 @@ final class SizesAndGoalsTests: XCTestCase {
 /// A server that takes its time sizing and, as URLSession does, gives up when the task asking is cancelled.
 private actor SlowSizer: Backend {
     private(set) var asked = 0
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) { ([], nil) }
     func createTask(_ task: TaskItem, stepId: String?) async throws {}
     func updateTask(id: String, patch: TaskPatch) async throws {}
     func deleteTask(id: String, stepBack: Bool) async throws {}
@@ -298,7 +298,7 @@ private actor PlannedElsewhere: Backend {
     private(set) var plans = 0
     private var reads = 0
     init(week: DayKey) { self.week = week }
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) { ([], nil) }
     func createTask(_ task: TaskItem, stepId: String?) async throws {}
     func updateTask(id: String, patch: TaskPatch) async throws {}
     func deleteTask(id: String, stepBack: Bool) async throws {}

@@ -72,11 +72,6 @@ struct AccentPalette: Sendable, Hashable {
     let accentSoft: ThemeColor
     /// The unfilled part of an accent meter or bar.
     let accentTrack: ThemeColor
-    /// Activity heatmap: one hue, more is darker.
-    let heat1: ThemeColor
-    let heat2: ThemeColor
-    let heat3: ThemeColor
-    let heat4: ThemeColor
     /// Text and marks drawn on the accent (white, or dark text on a light accent).
     let onAccent: ThemeColor
 }
@@ -112,10 +107,6 @@ enum AccentChoice: String, CaseIterable, Identifiable, Sendable {
                 accentInk: ThemeColor(light: RGBA(hex: 0x171717), dark: RGBA(hex: 0xEDEDED)),
                 accentSoft: ThemeColor(light: RGBA(hex: 0xF2F2F2), dark: RGBA(hex: 0x242424)),
                 accentTrack: ThemeColor(light: RGBA(hex: 0xE2E2E2), dark: RGBA(hex: 0x2E2E2E)),
-                heat1: ThemeColor(light: RGBA(hex: 0xD4D4D4), dark: RGBA(hex: 0x3A3A3A)),
-                heat2: ThemeColor(light: RGBA(hex: 0xA3A3A3), dark: RGBA(hex: 0x5E5E5E)),
-                heat3: ThemeColor(light: RGBA(hex: 0x6B6B6B), dark: RGBA(hex: 0x9A9A9A)),
-                heat4: ThemeColor(light: RGBA(hex: 0x262626), dark: RGBA(hex: 0xE6E6E6)),
                 onAccent: ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0x141414))
             )
         }
@@ -178,8 +169,6 @@ enum Tokens {
     // MARK: Accent
 
     static let onAccent = ThemeColor(light: RGBA(hex: 0xFFFFFF), dark: RGBA(hex: 0xFFFFFF))
-    /// Activity heatmap: one hue, more is darker.
-    static let heat0 = ThemeColor(light: RGBA(hex: 0xEFEFEF), dark: RGBA(hex: 0x1F1F1F))
 
     // MARK: Rises and drops (analytics), destructive actions
 
@@ -216,22 +205,18 @@ enum Tokens {
     /// The same light at its brightest: the deepest ink on paper, white in the dark.
     static let skyHot = ThemeColor(light: RGBA(hex: 0x141414), dark: RGBA(hex: 0xFFFFFF))
 
-    // MARK: Analytics: the chart's bars and the rhythm's five steps of gray
+    // MARK: Analytics: the rhythm's five steps of gray
 
-    /// A chart's bar: the part left open (what got done is ink).
-    static let chartOpen = ThemeColor(light: RGBA(hex: 0xCDCDCD), dark: RGBA(hex: 0x4B4B4B))
-    /// A chart's bar: the part still planned.
-    static let chartPlanned = ThemeColor(light: RGBA(hex: 0xECECEC), dark: RGBA(hex: 0x2A2A2A))
     /// The rhythm, a star a day: nothing done.
-    static let rhythm0 = ThemeColor(light: RGBA(hex: 0xF0F0F0), dark: RGBA(hex: 0x232323))
+    static let rhythm0 = ThemeColor(light: RGBA(hex: 0xD4D4D4), dark: RGBA(hex: 0x3D3D3D))
     /// 1 or 2 done.
-    static let rhythm1 = ThemeColor(light: RGBA(hex: 0xDADADA), dark: RGBA(hex: 0x3E3E3E))
+    static let rhythm1 = ThemeColor(light: RGBA(hex: 0xC5C5C5), dark: RGBA(hex: 0x525252))
     /// 3 to 4 done.
-    static let rhythm2 = ThemeColor(light: RGBA(hex: 0xB3B3B3), dark: RGBA(hex: 0x6E6E6E))
+    static let rhythm2 = ThemeColor(light: RGBA(hex: 0x878787), dark: RGBA(hex: 0x7D7D7D))
     /// 5 to 7 done.
-    static let rhythm3 = ThemeColor(light: RGBA(hex: 0x787878), dark: RGBA(hex: 0xABABAB))
+    static let rhythm3 = ThemeColor(light: RGBA(hex: 0x505050), dark: RGBA(hex: 0xB4B4B4))
     /// 8 or more done.
-    static let rhythm4 = ThemeColor(light: RGBA(hex: 0x161616), dark: RGBA(hex: 0xF2F2F2))
+    static let rhythm4 = ThemeColor(light: RGBA(hex: 0x171717), dark: RGBA(hex: 0xEDEDED))
 
     // MARK: The Roadmap's roads
 

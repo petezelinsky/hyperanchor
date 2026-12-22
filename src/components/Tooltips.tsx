@@ -11,8 +11,8 @@ const EDGE = 8;
 /**
  * One shared tooltip for every element with `data-tip` (used instead of the native `title`, which pops up under the
  * pointer and covers neighbouring controls). It appears beside the element — above it, below it near the top of the
- * window, or to its right with `data-tip-side="right"` (for vertical lists) — after a short hover, at once on keyboard
- * focus, and never on touch. It is visual only: the element keeps its own accessible name.
+ * window, or to its right with `data-tip-side="right"` (for vertical lists) — after a short hover, at once when the
+ * keyboard moves there, and never on touch. It is visual only: the element keeps its own accessible name.
  */
 export function Tooltips() {
   const [tip, setTip] = useState<Tip | null>(null);
@@ -22,6 +22,9 @@ export function Tooltips() {
     let current: Element | null = null;
     // Where the last click happened: the page may change under a pointer that hasn't moved, which isn't a hover.
     let pressedAt = "";
+    // Whether the last key moves the focus. Any other gives it back to where it was (a window closed with Escape, a
+    // sidebar with its key), and nobody asked what that is.
+    let moving = false;
     const show = (el: Element) => {
       const text = el.getAttribute("data-tip");
       if (!text || !el.isConnected) return;
@@ -37,6 +40,7 @@ export function Tooltips() {
     };
     const onDown = (e: PointerEvent) => {
       hide();
+      moving = false;
       pressedAt = `${e.clientX},${e.clientY}`;
     };
     const onOver = (e: PointerEvent) => {
@@ -48,16 +52,20 @@ export function Tooltips() {
       current = el;
       timer = setTimeout(() => show(el), 450);
     };
+    const onKey = (e: KeyboardEvent) => {
+      hide();
+      moving = /^(Tab|Arrow|Home|End)/.test(e.key);
+    };
     const onFocus = (e: FocusEvent) => {
       const el = (e.target as Element).closest?.("[data-tip]");
-      if (!el || !el.matches(":focus-visible")) return;
+      if (!moving || !el || !el.matches(":focus-visible")) return;
       hide();
       current = el;
       show(el);
     };
     document.addEventListener("pointerover", onOver);
     document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("keydown", hide, true);
+    window.addEventListener("keydown", onKey, true);
     document.addEventListener("focusin", onFocus);
     document.addEventListener("focusout", hide);
     window.addEventListener("scroll", hide, true);
@@ -66,7 +74,7 @@ export function Tooltips() {
       clearTimeout(timer);
       document.removeEventListener("pointerover", onOver);
       document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("keydown", hide, true);
+      window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", hide);
       window.removeEventListener("scroll", hide, true);

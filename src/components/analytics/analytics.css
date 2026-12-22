@@ -1,626 +1,369 @@
-/* Analytics: its own styles, beside the tokens in globals.css.
-   One screen on a computer: the period's result and four numbers in one framed block; then, half and half of what is
-   left, the chart, and the effort by size beside the rhythm of the last sixteen weeks. The AI summary is a sidebar on
-   the right (a sheet on a phone), opened from the bar. Black and white: done is ink, left open a gray, planned paler,
-   the rhythm a star a day in five steps of size and gray. */
+/*
+ * Analytics: its own styles, beside the tokens in globals.css (the AI summary's are in summary.css).
+ * One screen on a computer: the period's result and four numbers in one framed block; then, half and half of what is
+ * left, the chart, and the effort by size beside the rhythm of the last sixteen weeks. Black and white: what got done is
+ * ink, what didn't an empty outline (as a task's box is), the rhythm a star a day in five steps of size and gray.
+ */
 
 .an {
   container: an / inline-size;
-  min-height: 100%;
   background: var(--surface);
+  outline: none;
 }
-
 .an-col {
+  --side: 24px; /* a card's own margins */
+  --head: 18px;
+  --foot: 16px;
+  --gap: 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  width: min(920px, 100% - 48px);
-  margin: 0 auto;
-  padding: 20px 0 24px;
-  animation: page-in var(--duration-base) var(--ease-out) both;
+  gap: var(--gap);
+  padding: 4px 12px 0;
+  animation: page-in var(--duration-base) var(--ease-out) backwards;
 }
-.an-col > * {
-  flex: none;
-}
-.an h2 {
-  margin: 0;
-  font-size: 15px;
-  line-height: 22px;
-  font-weight: 600;
-  color: var(--ink);
+/* (The last period while the next one's tasks are on their way: it steps back, but only if they take a moment.) */
+.an-col[data-state="held"] {
+  opacity: 0.45;
+  transition: opacity var(--duration-base) var(--duration-fast);
 }
 .an-card {
   min-width: 0;
+  padding: var(--head) var(--side) var(--foot);
   border-radius: 18px;
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
 }
+.an-card h2:not(.an-sub) {
+  font-size: var(--text-callout);
+  line-height: var(--text-callout--line-height);
+  font-weight: 600;
+  color: var(--ink);
+}
 .an-sub {
-  margin: 2px 0 0;
-  font-size: 13px;
-  line-height: 19px;
+  font-size: var(--text-footnote);
+  line-height: var(--text-footnote--line-height);
   color: var(--ink-3);
 }
 
-/* ── The AI summary: a sidebar on the right (a sheet on a phone), opened from the bar ──────────────────────────── */
+/* ── The result, and four plain numbers beside it ───────────────────────────────────────────────────────────────── */
 
-/* The sidebar, in the app beside the work area. Closed, it takes no room and isn't seen. Beside the page (a wide work
-   area) it opens by growing from the right edge, the page making room and the summary sliding in with it; over the page
-   (a narrower one) it slides in over the page's right side, lifted by a shadow. */
-.an-dock {
-  --dock-w: 380px;
-  display: none;
-}
-@media (min-width: 768px) {
-  .an-dock {
-    position: relative;
-    display: block;
-    flex: none;
-    width: 0;
-    overflow: hidden;
-    visibility: hidden;
-    transition:
-      width var(--duration-base) var(--ease-out),
-      visibility 0s linear var(--duration-base);
-  }
-  .an-dock[data-open="true"] {
-    width: var(--dock-w);
-    visibility: visible;
-    transition: width var(--duration-base) var(--ease-out);
-  }
-  .an-dock-in {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    display: flex;
-    flex-direction: column;
-    width: var(--dock-w);
-    background: var(--canvas);
-    box-shadow: inset 1px 0 0 var(--line);
-  }
-  .an-dock[data-beside="false"] {
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 60;
-    width: var(--dock-w);
-    overflow: visible;
-    transform: translateX(calc(100% + 32px));
-    transition:
-      transform var(--duration-base) var(--ease-in),
-      visibility 0s linear var(--duration-base);
-  }
-  .an-dock[data-beside="false"][data-open="true"] {
-    transform: none;
-    transition: transform var(--duration-move) var(--ease-out);
-  }
-  .an-dock[data-beside="false"] .an-dock-in {
-    box-shadow: var(--shadow-float);
-  }
-}
-
-/* The button in the bar that opens it, framed like the arrows beside the title, in their colors, with the same outline
-   spark on every period. Under the pointer the spark turns a quarter; while Claude writes, it breathes and a short arc
-   of ink runs round the frame. */
-[data-summary-toggle] svg {
-  transition: transform 0.6s var(--ease-out);
-}
-.an-sum-i[data-lit="true"] svg {
-  fill: currentColor;
-}
-@media (hover: hover) {
-  [data-summary-toggle]:hover svg {
-    transform: rotate(90deg) scale(1.12);
-  }
-}
-[data-summary-toggle][data-mark="writing"] svg,
-.an-sum[aria-busy="true"] .an-sum-i svg {
-  animation: an-spark 1.6s ease-in-out infinite;
-}
-@keyframes an-spark {
-  50% {
-    transform: rotate(90deg) scale(0.78);
-  }
-}
-/* (The arc on the frame: pale at its tail, ink at its head, going round.) */
-@property --an-turn {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-[data-summary-toggle][data-mark="writing"]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  background: conic-gradient(from var(--an-turn), transparent 0deg 190deg, var(--ink-4) 290deg, var(--ink) 352deg, transparent 360deg);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box exclude,
-    linear-gradient(#000 0 0);
-  animation: an-turn 1.8s linear infinite;
-  pointer-events: none;
-}
-@keyframes an-turn {
-  to {
-    --an-turn: 360deg;
-  }
-}
-
-/* The summary itself: its name on top (in line with the bar), then the period, what Claude wrote and the button. */
-.an-sum {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  outline: none;
-}
-.an-sum-h {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 57px;
-  padding: 0 12px 1px 18px;
-  box-shadow: inset 0 -1px 0 var(--line);
-}
-/* (Its sign: Claude's spark, as on the button in the bar.) */
-.an-sum-i {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  margin-right: -2px;
-  color: var(--ink);
-}
-.an-sum-h h2 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: 15px;
-  line-height: 22px;
-  font-weight: 600;
-  color: var(--ink);
-}
-.an-sum-acts {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.an-sum-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 20px 20px 28px;
-}
-.an-sum-k {
-  margin: 0 0 12px;
-  font-size: 12.5px;
-  line-height: 17px;
-  font-weight: 500;
-  color: var(--ink-3);
-}
-.an-sum-in {
-  animation: page-in var(--duration-base) var(--ease-out) both;
-}
-
-/* What Claude wrote, as plain text: the gist, large; what it saw, a line each with a small dot before it; and the one
-   thing to try next, after an arrow, in the darker ink. No cards, no blocks: the size and the weight of the words carry it. */
-.an-sum-told > :first-child {
-  margin-top: 0;
-}
-.an-sum-gist {
-  margin: 0;
-  font-size: 19px;
-  line-height: 27px;
-  font-weight: 600;
-  letter-spacing: -0.014em;
-  color: var(--ink);
-  text-wrap: balance;
-}
-.an-sum-pts {
-  display: grid;
-  gap: 10px;
-  margin: 16px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.an-sum-pts li,
-.an-sum-next {
-  position: relative;
-  margin: 0;
-  padding-left: 22px;
-  font-size: 14.5px;
-  line-height: 22px;
-  text-wrap: pretty;
-}
-.an-sum-pts li {
-  color: var(--ink-2);
-}
-.an-sum-pts li::before {
-  content: "";
-  position: absolute;
-  top: 8.5px;
-  left: 4px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ink-3);
-}
-.an-sum-next {
-  margin-top: 14px;
-  color: var(--ink);
-}
-.an-sum-next svg {
-  position: absolute;
-  top: 4px;
-  left: 0;
-}
-.an-sum-next b {
-  font-weight: 600;
-}
-
-/* Before it is written: what it will be, and how far the period has come towards it. */
-.an-sum-lead {
-  margin: 0;
-  font-size: 15px;
-  line-height: 23px;
-  color: var(--ink-2);
-  text-wrap: pretty;
-}
-.an-sum-meter {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 18px;
-}
-.an-sum-track {
-  position: relative;
-  flex: 1;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 99px;
-  background: var(--line-2);
-}
-.an-sum-track i {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  border-radius: inherit;
-  background: var(--ink);
-  transition: width var(--duration-data) var(--ease-out);
-}
-.an-sum-frac {
-  flex: none;
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.an-sum-sub {
-  margin: 8px 0 0;
-  font-size: 13px;
-  line-height: 19px;
-  color: var(--ink-3);
-  text-wrap: pretty;
-}
-
-/* While Claude reads: the shape of what it will write. */
-.an-sum-reading {
-  margin: 0 0 14px;
-  font-size: 13px;
-  line-height: 19px;
-  color: var(--ink-2);
-}
-.an-sum-skel .skeleton {
-  display: block;
-  height: 11px;
-  border-radius: 99px;
-  background-image: linear-gradient(90deg, var(--line-2) 0%, color-mix(in srgb, var(--line-2) 55%, var(--ink-4)) 45%, var(--line-2) 90%);
-}
-.an-sum-skel-pts {
-  display: grid;
-  gap: 16px;
-  margin-top: 22px;
-  padding-left: 22px;
-}
-.an-sum-skel-pts > div {
-  display: grid;
-  gap: 9px;
-}
-
-/* Under it: what went wrong, when it was written, the button, what it costs. */
-.an-sum-f {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 12px;
-  margin-top: 22px;
-}
-.an-sum[data-view="summary"] .an-sum-f {
-  padding-top: 14px;
-  box-shadow: inset 0 1px 0 var(--line-2);
-}
-.an-sum-f > p {
-  flex: 1 1 100%;
-  margin: 0;
-}
-/* (What went wrong is said in plain words too, in the darker ink.) */
-.an-sum-note {
-  font-size: 13px;
-  line-height: 19px;
-  font-weight: 500;
-  color: var(--ink);
-  text-wrap: pretty;
-}
-.an-sum-f > .an-sum-meta {
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--ink-3);
-}
-.an-sum-why {
-  font-size: 13px;
-  line-height: 19px;
-  color: var(--ink-2);
-}
-.an-sum-f > .an-sum-cost {
-  margin-top: -2px;
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--ink-3);
-}
-.an-sum-btn {
-  flex: 1 1 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 999px;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) ease,
-    opacity var(--duration-fast) ease,
-    transform var(--duration-fast) ease;
-}
-.an-sum-btn:hover {
-  background: var(--primary-hover);
-}
-.an-sum-btn:active {
-  transform: scale(0.98);
-}
-.an-sum-btn:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-/* Once a summary is there, writing it again is the quiet choice, under when it was written. */
-.an-sum-btn[data-again="true"] {
-  flex: none;
-  height: 32px;
-  padding: 0 14px 0 12px;
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  font-size: 13px;
-  gap: 6px;
-}
-.an-sum-btn[data-again="true"]:hover {
-  background: var(--surface-3);
-}
-.an-sum-btn[aria-disabled="true"] {
-  opacity: 0.4;
-  cursor: default;
-}
-.an-sum-btn[aria-disabled="true"]:hover {
-  background: var(--primary);
-}
-.an-sum-btn[aria-disabled="true"]:active {
-  transform: none;
-}
-.an-sum-btn[data-busy="true"] {
-  opacity: 1;
-}
-.an-spin {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
-  border-top-color: currentColor;
-  animation: an-spin 0.8s linear infinite;
-}
-@keyframes an-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* A phone: the summary in a sheet from the bottom, as tall as it needs, the words scrolling under its name. */
-.an-sheet {
-  display: flex;
-  flex-direction: column;
-  max-height: min(88dvh, 760px);
-  overflow: hidden;
-  /* The sidebar's gray in light; in dark a step above the dimmed page, as every sheet. */
-  background: var(--sheet-gray);
-}
-.an-sheet .an-sum-body {
-  padding-bottom: 20px;
-}
-
-/* ── The period: its result and four plain numbers in one block ─────────────────────────────────────────────────── */
-
-/* The result on the left; the four numbers beside it in columns of one width (the widest of them sets it), a short
-   line between each, clear of the frame. The four numbers stand on the line the big one stands on, and the words under
-   them on the line of the comparison: one row of numbers, one row of words. (--big-fs and --big-lh are the big
-   number's size; Inter's baseline sits at half the line plus 0.3633 of the size, which places the four.) */
+/* Two lines across the block: the big number and the four small ones stand on one, their words on the other. The four
+   are equally wide, with a short line before each that touches neither the frame nor another line. */
 .an-head {
-  --pad: 18px;
-  --big-fs: 58px;
-  --big-lh: 60px;
-  --rule: 22px;
+  --inset: 20px;
   display: grid;
-  grid-template-columns: minmax(min-content, 1fr) auto;
-}
-/* (20 on its right, as on each side of the four: a long result keeps that much clear of the first line.) */
-.an-res {
-  min-width: 0;
-  padding: var(--pad) 20px var(--pad) 24px;
-}
-.an-k {
-  margin: 0;
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 500;
-  color: var(--ink-3);
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 580px);
+  align-items: end;
+  column-gap: 24px;
 }
 .an-big {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  margin: 2px 0 0 -3px;
-}
-.an-big b {
-  font-size: var(--big-fs);
-  line-height: var(--big-lh);
-  font-weight: 250;
-  letter-spacing: -0.055em;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-.an-big > span {
-  font-size: 15px;
+  font-size: var(--text-callout);
   line-height: 20px;
   color: var(--ink-2);
   white-space: nowrap;
 }
-.an-vs {
+.an-big b {
+  --line: 60px;
+  margin-left: -3px;
+  font-size: 58px;
+  line-height: var(--line);
+  font-weight: 250;
+  letter-spacing: -0.05em;
+  color: var(--ink);
+}
+.an-versus {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  margin: 4px 0 0;
-  font-size: 14px;
+  min-height: 20px;
+  margin-top: 4px;
+  font-size: var(--text-body);
   line-height: 20px;
   color: var(--ink-2);
   text-wrap: balance;
 }
-.an-vs svg {
+.an-versus svg {
   flex: none;
   margin-top: 4px;
   color: var(--ink);
 }
-.an-vs[data-dir="down"] svg {
-  transform: rotate(180deg);
+.an-versus svg[data-down="true"] {
+  rotate: 180deg;
 }
-.an-stats {
+.an-numbers {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 0;
-  padding-right: 4px;
 }
-/* A number: its name, the number, and the words under it. Its name and number sit above the big number's baseline by
-   as much as they are tall (17 + 6 + the number's own 24 to its baseline). */
-.an-stat {
+.an-numbers > div {
   position: relative;
-  min-width: 0;
-  padding: calc(var(--pad) + 20px + var(--big-lh) / 2 + var(--big-fs) * 0.3633 - 47.05px) 20px var(--pad);
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 7px;
+  padding-left: var(--inset);
+  white-space: nowrap;
 }
-/* The short line on its left: as tall as the block less a margin above and below, so it never meets the frame. */
-.an-stat::before {
+.an-numbers > div::before {
   content: "";
   position: absolute;
-  top: var(--rule);
-  bottom: var(--rule);
+  top: 6px;
+  bottom: 4px;
   left: 0;
   width: 1px;
-  background: var(--line);
+  background: var(--line-2);
 }
-.an-stat dt {
-  font-size: 12.5px;
-  line-height: 17px;
-  font-weight: 500;
+.an-numbers dt {
+  font-size: var(--text-footnote);
+  line-height: 20px;
   color: var(--ink-3);
-  text-wrap: balance;
 }
-.an-stat dd {
-  margin: 6px 0 0;
+.an-numbers dd {
+  font-size: var(--text-footnote);
+  line-height: 32px;
+  color: var(--ink-3);
 }
-.an-stat dd > b {
-  display: block;
+.an-numbers b {
   font-size: 26px;
-  line-height: 30px;
   font-weight: 400;
   letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
-/* (On the comparison's line: under the big number's baseline by the rest of its line, 4px and the comparison's own
-   15.1 to its baseline; the number's line and this one take 18.6 of that.) */
-.an-stat dd > span {
-  display: block;
-  margin-top: calc(var(--big-lh) / 2 - var(--big-fs) * 0.3633 + 0.5px);
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--ink-3);
-  text-wrap: balance;
-}
-/* The widest words any period has under a number (unseen, no height): they set the columns' width, so the lines don't
-   move from period to period. */
-.an-stat dd > .an-stat-w {
-  height: 0;
-  margin: 0;
-  overflow: hidden;
-  visibility: hidden;
-}
-.an-stat-w > span {
-  display: block;
+/* (A new number comes in softly in the last one's place.) */
+.an-head b {
+  animation: fade var(--duration-base) var(--ease-out) backwards;
 }
 
-/* ── The chart: a bar a day (a month, for a year) ──────────────────────────────────────────────────────────────── */
+/* ── The three charts ───────────────────────────────────────────────────────────────────────────────────────────── */
 
-.an-chart {
+/* Every one of them: a heading, and under it a plot as tall as the card allows. */
+.an-done,
+.an-effort,
+.an-rhythm {
   display: flex;
   flex-direction: column;
-  padding: 18px 24px 14px 20px;
 }
-.an-ch-h {
-  flex: none;
+.an-plot {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Pointing at a chart (Pointed.tsx). Its box is what the marks are drawn in; the band and the cells reach over it by
+   --over and under it by --under (the numbers on the bars, the names below them). The band is a thin veil of ink over
+   the marks: ink stays ink under it, and everything around turns the same soft gray. */
+.an-point {
+  --over: 0px;
+  --under: 0px;
+  --room: 0px; /* how far above the plot the card may stand */
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 60px;
+  container-type: size;
+}
+.an-cells {
+  position: absolute;
+  inset: calc(-1 * var(--over)) 0 calc(-1 * var(--under));
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+.an-cells button {
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.an-cells button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.an-band {
+  position: absolute;
+  top: calc(-1 * var(--over));
+  left: 0;
+  width: calc(100% / var(--cols));
+  height: calc((100% + var(--over) + var(--under)) / var(--rows));
+  translate: calc(var(--col) * 100%) calc(var(--row) * 100%);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out);
+  pointer-events: none;
+}
+.an-band::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--slim, 0px);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 5.5%, transparent);
+}
+.an-point[data-by] .an-band {
+  opacity: 1;
+}
+.an-point:has(button:active) .an-band::before {
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+/* What the mark says: a small card over it, kept inside the chart. */
+.an-said {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  display: grid;
+  gap: 1px;
+  padding: 8px 12px 9px;
+  border-radius: var(--radius-lg);
+  background: var(--elevated);
+  box-shadow: var(--shadow-float);
+  font-size: var(--text-caption);
+  line-height: 17px;
+  white-space: nowrap;
+  color: var(--ink-2);
+  translate: clamp(-12px, calc(var(--x) * 1cqw - 50%), calc(100cqw - 100% + 12px)) calc(-1 * min(calc(var(--y) * 1cqh + var(--over) + 4px), calc(100cqh + var(--room) - 100%)));
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out);
+  pointer-events: none;
+}
+.an-said b {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.an-said svg {
+  margin-right: -4px;
+  color: var(--ink-3);
+}
+.an-point[data-by] .an-said {
+  opacity: 1;
+}
+.an-point[data-by="touch"] .an-said {
+  pointer-events: auto;
+}
+.an-point[data-glide="true"] :is(.an-band, .an-said) {
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    translate var(--duration-fast) var(--ease-out);
+}
+@starting-style {
+  .an-point[data-by] .an-said {
+    opacity: 0;
+  }
+}
+
+/* A bar (Bar.tsx): the outline of all there was, and in it, from below, what got done. Both stand on the chart's line. */
+.an-bars {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  box-shadow: 0 1px 0 var(--line-2);
+}
+.an-bar {
+  position: relative;
+  justify-self: center;
+  width: min(44px, 56%);
+  --all: calc((var(--d) + var(--o)) * 1%);
+}
+.an-bar i {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: var(--round, 7px) var(--round, 7px) 0 0;
+  transition:
+    height var(--duration-move) var(--ease-out) calc(var(--at) * 90ms),
+    opacity var(--duration-move) var(--ease-out);
+}
+.an-bar i:first-child {
+  height: var(--all);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 var(--stroke, 1.5px) var(--check-ring);
+}
+.an-bar[data-open="false"] i:first-child {
+  opacity: 0;
+}
+/* (One task among hundreds still shows.) */
+.an-bar i:nth-child(2) {
+  height: max(var(--d) * 1%, min(var(--d) * 99px, 3px));
+  background: var(--ink);
+}
+.an-bar[data-open="true"] i:nth-child(2) {
+  border-radius: 0;
+}
+.an-bar b {
+  position: absolute;
+  bottom: calc(var(--all) + 5px);
+  left: 50%;
+  translate: -50%;
+  padding: 0 3px;
+  background: var(--surface); /* (the average's line stops at a number) */
+  font-size: var(--text-footnote);
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ink);
+  transition: bottom var(--duration-move) var(--ease-out) calc(var(--at) * 90ms);
+}
+.an-bar small {
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+/* (They grow out of the line the first time they are there.) */
+@starting-style {
+  .an-bar i:nth-child(n) {
+    height: 0;
+  }
+  .an-bar b {
+    bottom: 5px;
+    opacity: 0;
+  }
+}
+
+/* The names under the bars. */
+.an-x {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin-top: 9px;
+  font-size: var(--text-caption);
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+.an-x > span {
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+}
+.an-x > [data-now="true"] {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* ── Done per day ───────────────────────────────────────────────────────────────────────────────────────────────── */
+
+.an-h {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 16px;
-  margin: 0 0 14px 4px;
+  gap: 2px 16px;
 }
 .an-legend {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 16px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--ink-2);
+  gap: 14px;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  color: var(--ink-3);
 }
 .an-legend li {
   display: flex;
@@ -633,269 +376,102 @@
   border-radius: 3px;
   background: var(--ink);
 }
-.an-legend i.o {
-  background: var(--chart-open);
+.an-legend [data-as="open"] {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--check-ring);
 }
-.an-legend i.p {
-  background: var(--chart-planned);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.an-plot {
-  position: relative;
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  padding: 8px 50px 34px 38px;
-}
-.an-area {
-  position: relative;
-  height: 220px;
-}
-.an-grid {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.an-tick {
-  position: absolute;
-  left: 0;
-  right: 0;
+.an-legend [data-as="average"] {
+  width: 14px;
   height: 0;
-  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  border-top: 1.5px dashed var(--ink-3);
 }
-.an-tick:first-child {
-  border-top-color: var(--line-2);
+.an-done .an-plot {
+  position: relative;
+  padding-top: 34px;
 }
-.an-tick em {
-  position: absolute;
-  right: calc(100% + 10px);
-  top: -8px;
-  font-style: normal;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.an-done .an-point {
+  --over: 24px;
+  --under: 30px;
+  --room: 28px;
+  --slim: 12%;
 }
 .an-avg {
   position: absolute;
-  left: 0;
   right: 0;
+  bottom: calc(var(--y) * 1%);
+  left: 0;
+  border-top: 1.5px dashed var(--ink-4);
+  transition: bottom var(--duration-move) var(--ease-out);
+}
+/* Too many bars for a number on each (or numbers too long for it): light lines carry the scale, their numbers in the
+   margin. */
+.an-done[data-ruled="true"] .an-plot {
+  --margin: calc(var(--digits) * 1ch + 12px);
+  padding-top: 20px;
+  padding-left: var(--margin);
+  font-size: var(--text-caption-2);
+}
+.an-done[data-ruled="true"] .an-point {
+  --over: 10px;
+  --room: 16px;
+}
+.an-done[data-view="month"] .an-point {
+  --round: 4px;
+  --stroke: 1px;
+}
+.an-done[data-view="month"] .an-band::before {
+  border-radius: 6px;
+}
+.an-done[data-view="year"] .an-point {
+  --slim: 8%;
+}
+.an-line {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--y) * 1%);
+  left: 0;
   height: 0;
-  border-top: 1.5px dashed var(--ink-3);
-  pointer-events: none;
-  z-index: 2;
+  box-shadow: 0 0 0 0.5px var(--line);
+  transition: bottom var(--duration-move) var(--ease-out);
 }
-.an-avg em {
+.an-line > span {
   position: absolute;
-  left: calc(100% + 8px);
-  top: -9px;
-  font-style: normal;
-  font-size: 11.5px;
+  top: -8px;
+  left: calc(-1 * var(--margin));
   line-height: 16px;
-  font-weight: 600;
-  color: var(--ink-2);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.an-bars {
-  position: absolute;
-  inset: 0;
-  display: flex;
-}
-.an-slot {
-  --bw: 44px;
-  --r: 7px;
-  position: relative;
-  flex: 1 1 0;
-  min-width: 0;
-  height: 100%;
-  outline: none;
-  -webkit-tap-highlight-color: transparent;
-}
-.an-plot[data-per="month"] .an-slot {
-  --bw: 15px;
-  --r: 4px;
-}
-.an-plot[data-per="year"] .an-slot {
-  --bw: 30px;
-  --r: 6px;
-}
-.an-slot::before {
-  content: "";
-  position: absolute;
-  left: 12%;
-  right: 12%;
-  top: -10px;
-  bottom: -30px;
-  border-radius: 12px;
-  background: var(--surface-3);
-  opacity: 0;
-  transition: opacity 0.18s ease;
-}
-.an-plot[data-per="month"] .an-slot::before {
-  left: 4%;
-  right: 4%;
-  border-radius: 7px;
-}
-.an-slot:focus-visible::before {
-  box-shadow: inset 0 0 0 1.5px var(--ink-3);
-}
-.an-slot:focus-visible::before,
-.an-slot[data-picked="true"]::before {
-  opacity: 1;
-}
-@media (hover: hover) {
-  .an-slot:hover::before {
-    opacity: 1;
-  }
-}
-.an-stack {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  width: min(var(--bw), 64%);
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 2px;
-  transform-origin: 50% 100%;
-  animation: an-grow 0.62s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 18ms);
-}
-@keyframes an-grow {
-  from {
-    transform: scaleY(0);
-  }
-}
-.an-stack i {
-  display: block;
-  flex: none;
-  width: 100%;
-  min-height: 3px;
-  background: var(--ink);
-  transition: height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.an-stack i.o {
-  background: var(--chart-open);
-}
-.an-stack i.p {
-  background: var(--chart-planned);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.an-stack i[data-top="true"] {
-  border-radius: var(--r) var(--r) 0 0;
-}
-.an-x {
-  position: absolute;
-  left: -20px;
-  right: -20px;
-  top: calc(100% + 10px);
-  text-align: center;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
   color: var(--ink-3);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
 }
-.an-slot[data-now="true"] .an-x {
-  font-weight: 650;
-  color: var(--ink);
-}
-.an-x .s {
-  display: none;
-}
-.an-tip {
-  position: absolute;
-  left: 50%;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 8px 11px 9px;
-  border-radius: 11px;
-  background: var(--ink);
-  color: var(--surface);
-  font-size: 12px;
-  line-height: 17px;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transform: translate(-50%, 4px);
-  transition:
-    opacity 0.16s ease,
-    transform 0.16s ease;
-  box-shadow: var(--shadow-float);
-}
-.an-tip b {
-  font-size: 12.5px;
-  font-weight: 600;
-}
-.an-tip > span {
-  opacity: 0.78;
-}
-.an-tip[data-edge="r"] {
-  left: auto;
-  right: 8%;
-  transform: translate(0, 4px);
-}
-.an-tip[data-edge="l"] {
-  left: 8%;
-  transform: translate(0, 4px);
-}
-.an-slot:focus-visible .an-tip,
-.an-slot[data-picked="true"] .an-tip {
-  opacity: 1;
-  transform: translate(-50%, 0);
-}
-.an-slot:focus-visible .an-tip:is([data-edge="r"], [data-edge="l"]),
-.an-slot[data-picked="true"] .an-tip:is([data-edge="r"], [data-edge="l"]) {
-  transform: none;
-}
-@media (hover: hover) {
-  .an-slot:hover .an-tip {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-  .an-slot:hover .an-tip:is([data-edge="r"], [data-edge="l"]) {
-    transform: none;
-  }
-}
-/* Nothing in the period yet: a sentence over the empty chart. */
+/* Nothing in the period: a sentence over the empty chart, with the way to plan it. */
 .an-none {
   position: absolute;
   inset: 0;
-  z-index: 3;
   display: grid;
-  place-items: center;
-  padding: 0 16px;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
   text-align: center;
-  font-size: 14px;
-  line-height: 21px;
   color: var(--ink-2);
-}
-.an-none p {
-  margin: 0;
-  max-width: 44ch;
-  padding: 10px 16px;
-  border-radius: 12px;
-  background: var(--surface);
+  pointer-events: none;
 }
 .an-none button {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
   font-weight: 500;
   color: var(--ink);
   text-decoration: underline;
   text-decoration-color: var(--ink-4);
   text-underline-offset: 3px;
   transition: text-decoration-color var(--duration-fast);
+  pointer-events: auto;
 }
-.an-none button:hover {
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .an-none button:hover {
+    text-decoration-color: currentColor;
+  }
 }
 
 /* ── Effort, and the rhythm ─────────────────────────────────────────────────────────────────────────────────────── */
@@ -903,555 +479,305 @@
 .an-two {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: var(--gap);
 }
-.an-mix {
-  padding: 18px 24px 14px;
+.an-effort .an-plot {
+  padding-top: 32px;
 }
-/* A column a size, each a lane for its bar over its name; the names line up across the columns (a name on two lines
-   makes room under every lane), so the bars all stand on one line. */
-.an-mix-bars {
+.an-effort .an-point {
+  --over: 24px;
+  --under: 32px;
+  --room: 24px;
+  --slim: 6px;
+}
+.an-effort .an-x {
+  margin-top: 10px;
+}
+/* The stars: a place a day, sixteen weeks by seven days across the whole card. */
+.an-sky {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / 18px minmax(0, 1fr);
+  min-height: 0;
+  margin-top: 12px;
+  font-size: var(--text-caption-2);
+  line-height: 14px;
+  color: var(--ink-3);
+}
+.an-months {
+  grid-area: 1 / 2;
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  height: 18px;
+  white-space: nowrap;
+}
+.an-months > span {
+  padding-left: 4px;
+}
+.an-dow {
+  grid-area: 2 / 1;
+  display: grid;
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  align-items: center;
+}
+.an-dow > :nth-child(even) {
+  visibility: hidden;
+}
+.an-rhythm .an-point {
+  --room: 88px;
+  grid-area: 2 / 2;
+}
+.an-rhythm .an-band::before {
+  border-radius: 7px;
+}
+.an-stars {
+  position: absolute;
+  inset: 0;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  margin: 12px -6px 0;
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  animation: an-wipe var(--duration-data) var(--ease-out) backwards;
 }
-.an-lv {
-  grid-row: span 2;
-  display: grid;
-  grid-template-rows: subgrid;
-  justify-items: center;
-  min-width: 0;
-  outline: none;
-  border-radius: 10px;
+/* (Another sky comes in from the left, softly; one with weeks in common moves along by the weeks between.) */
+[data-drift="true"]:is(.an-stars, .an-months) {
+  animation: an-drift var(--duration-move) var(--ease-out);
 }
-.an-lv:focus-visible {
-  box-shadow: 0 0 0 1.5px var(--ink-3);
+@keyframes an-drift {
+  from {
+    translate: calc(var(--weeks) * 100% / 16);
+    clip-path: inset(0 max(0%, var(--weeks) * 100% / 16) 0 max(0%, var(--weeks) * -100% / 16));
+  }
+  to {
+    clip-path: inset(0);
+  }
 }
-/* A bar's lane: the count on top of the bar, the tallest bar as tall as the lane allows (it measures the lane). */
-.an-lv-col {
-  container-type: size;
-  justify-self: stretch;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px;
-  height: 86px;
+@keyframes an-wipe {
+  from {
+    mask: linear-gradient(90deg, #000 33%, transparent 60%) 100% 0 / 300% 100% no-repeat;
+  }
+  to {
+    mask: linear-gradient(90deg, #000 33%, transparent 60%) 0 0 / 300% 100% no-repeat;
+  }
 }
-.an-lv-col em {
-  font-style: normal;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.an-lv-col i {
-  display: block;
-  width: 30px;
-  height: max(3px, var(--h, 0) * (100cqh - 22px));
-  border-radius: 6px 6px 0 0;
-  background: var(--ink);
-  transform-origin: 50% 100%;
-  animation: an-grow 0.62s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s backwards;
-  transition: height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.an-lv[data-zero="true"] .an-lv-col::after {
-  content: "";
-  display: block;
-  width: 30px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--line-2);
-}
-.an-lv[data-zero="true"] .an-lv-col em {
-  font-weight: 500;
-  color: var(--ink-4);
-}
-.an-lv-l {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  margin-top: 8px;
-  padding-top: 8px;
-  box-shadow: inset 0 1px 0 var(--line-2);
-}
-.an-lv-l > span {
-  max-width: 100%;
-  padding: 0 2px;
-  font-size: 11.5px;
-  line-height: 15px;
-  color: var(--ink-3);
-  text-align: center;
-  text-wrap: balance;
-}
-.an-rh-card {
-  container: an-rh / inline-size;
-  padding: 18px 24px 14px;
-}
-.an-rh-h {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.an-rh-k {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  line-height: 14px;
-  color: var(--ink-3);
-}
-/* (Its five stars, from a quiet point to the fullest day: larger and stronger, as in the rhythm below.) */
-.an-rh-k i {
-  display: block;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--rhythm-0);
-}
-.an-rh-k i:nth-of-type(2) {
-  width: 5px;
-  height: 5px;
-  background: var(--rhythm-1);
-}
-.an-rh-k i:nth-of-type(3) {
-  width: 7px;
-  height: 7px;
-  background: var(--rhythm-2);
-}
-.an-rh-k i:nth-of-type(4) {
-  width: 9px;
-  height: 9px;
-  background: var(--rhythm-3);
-}
-.an-rh-k i:nth-of-type(5) {
-  width: 11px;
-  height: 11px;
-  background: var(--rhythm-4);
-}
-.an-rh-k > span:first-child {
-  margin-right: 2px;
-}
-.an-rh-k > span:last-child {
-  margin-left: 2px;
-}
-/* The stars: a place a day, 18px with a 2px gap, smaller when the card is narrow, so all sixteen weeks always fit. */
-.an-rh {
-  --gap: 2px;
-  --cell: clamp(9px, (100cqw - 18px - 15 * var(--gap)) / 16, 18px);
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-}
-.an-rh-dow {
-  display: grid;
-  grid-template-rows: repeat(7, var(--cell));
-  row-gap: var(--gap);
-  width: 10px;
-  margin-top: 20px;
-  font-size: 10.5px;
-  line-height: var(--cell);
-  color: var(--ink-3);
-}
-.an-rh-dow span:nth-child(even) {
-  visibility: hidden;
-}
-.an-rh-m {
-  display: grid;
-  grid-template-columns: repeat(16, var(--cell));
-  column-gap: var(--gap);
-  height: 14px;
-  margin-bottom: 6px;
-  font-size: 10.5px;
-  line-height: 14px;
-  color: var(--ink-3);
-}
-.an-rh-m > span {
-  white-space: nowrap;
-}
-.an-rh-g {
-  display: grid;
-  grid-template-rows: repeat(7, var(--cell));
-  grid-auto-flow: column;
-  grid-auto-columns: var(--cell);
-  gap: var(--gap);
-}
-/* A day's place, and the star in the middle of it: a quiet point when nothing got done, larger and stronger the more
-   did. A day still ahead, or before the first one, is a small empty ring. The stars come out week by week when the
-   page arrives, and the fullest days twinkle, slowly, each at its own pace. */
-.an-rh-g i {
+/* A star, larger and stronger the more got done: a circle in the middle of its place, a share of the largest one that fits
+   there. It is painted over the place, not laid out in it: a hundred of them, each measured as the page changes its width,
+   were most of what that cost. (Its edge, --edge from the middle, is soft over less than a pixel.) */
+.an-star {
+  --edge: calc(var(--size) * 100%);
   position: relative;
-  display: block;
-  border-radius: 50%;
-  transition: transform 0.15s ease;
+  background: radial-gradient(circle closest-side, var(--light) calc(var(--edge) - 0.4px), transparent calc(var(--edge) + 0.4px));
 }
-.an-rh-g i::before {
+.an-star[data-level="0"] {
+  --size: 0.2;
+  --light: var(--rhythm-0);
+}
+.an-star[data-level="1"] {
+  --size: 0.36;
+  --light: var(--rhythm-1);
+}
+.an-star[data-level="2"] {
+  --size: 0.5;
+  --light: var(--rhythm-2);
+}
+.an-star[data-level="3"] {
+  --size: 0.64;
+  --light: var(--rhythm-3);
+}
+.an-star[data-level="4"] {
+  --size: 0.8;
+  --light: var(--rhythm-4);
+}
+/* A ring: a small pale one is not a day of theirs yet (still ahead, or before the first one); the one round a star is today. */
+.an-star[data-level="none"],
+.an-star[data-now="true"]::after {
+  --in: calc(var(--edge) - var(--line-width));
+  background: radial-gradient(circle closest-side, transparent calc(var(--in) - 0.4px), var(--light) calc(var(--in) + 0.4px) calc(var(--edge) - 0.4px), transparent calc(var(--edge) + 0.4px));
+}
+.an-star[data-level="none"] {
+  --size: 0.24;
+  --line-width: 1px;
+  --light: var(--line-2);
+}
+.an-star[data-now="true"]::after {
   content: "";
+  --edge: 98%;
+  --line-width: 1.5px;
+  --light: var(--ink);
   position: absolute;
   inset: 0;
-  width: var(--star, 24%);
-  height: var(--star, 24%);
-  margin: auto;
-  border-radius: 50%;
-  background: var(--rhythm-0);
-  animation: an-star 0.52s var(--ease-out) calc(120ms + var(--w, 0) * 26ms + var(--r, 0) * 9ms) backwards;
 }
-.an-rh-g i[data-s="1"]::before {
-  --star: 42%;
-  background: var(--rhythm-1);
-}
-.an-rh-g i[data-s="2"]::before {
-  --star: 58%;
-  background: var(--rhythm-2);
-}
-.an-rh-g i[data-s="3"]::before {
-  --star: 74%;
-  background: var(--rhythm-3);
-}
-.an-rh-g i[data-s="4"]::before {
-  --star: 90%;
-  background: var(--rhythm-4);
-  animation:
-    an-twinkle var(--tw, 5s) ease-in-out var(--td, 0s) infinite,
-    an-star 0.52s var(--ease-out) calc(120ms + var(--w, 0) * 26ms + var(--r, 0) * 9ms) backwards;
-}
-.an-rh-g i[data-s="x"]::before {
-  --star: 30%;
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--line-2);
-}
-@keyframes an-star {
-  from {
-    opacity: 0;
-    transform: scale(0);
-  }
-  55% {
-    opacity: 1;
-    transform: scale(1.3);
-  }
+.an-star[data-twinkle="true"] {
+  animation: an-twinkle var(--pace) ease-in-out var(--begin) infinite;
 }
 @keyframes an-twinkle {
   50% {
     opacity: 0.7;
-    transform: scale(0.9);
-  }
-}
-/* Today: a ring round its place, a little clear of the star. */
-.an-rh-g i[data-now="true"] {
-  box-shadow:
-    0 0 0 1px var(--surface),
-    0 0 0 2.5px var(--ink);
-}
-@media (hover: hover) {
-  .an-rh-g i:hover {
-    transform: scale(1.18);
+    scale: 0.88;
   }
 }
 
-/* A computer: one screen, no scrolling. The column is as tall as the work area; under the block of numbers, the chart
-   takes what is left (and shares it with the cards under it, below). Should it all need more on a short window, the
-   column grows and the area scrolls. */
-@media (min-width: 1024px) and (min-height: 700px) {
-  .an {
-    height: 100%;
+/* ── The page before any task has come ──────────────────────────────────────────────────────────────────────────── */
+
+/* The same page with nothing on it, its numbers a soft band of light: they fill in, nothing moves. */
+.an-col[data-state="blank"] {
+  .an-head b {
+    border-radius: var(--radius-sm);
+    background: linear-gradient(90deg, var(--surface-3) 0%, var(--line-2) 45%, var(--surface-3) 90%) 0 0 / 220% 100%;
+    color: transparent;
+    animation: skeleton 1.3s ease-in-out infinite;
   }
-  .an-col {
+  .an-big b {
+    margin: 8px 0;
+    padding: 0 18px;
+    line-height: calc(var(--line) - 16px);
+  }
+  .an-numbers b {
+    padding: 0 8px;
+  }
+  .an-versus,
+  .an-numbers dd > span,
+  .an-none {
+    visibility: hidden;
+  }
+  .an-stars {
+    animation: none;
+  }
+}
+
+/* ── How it lies ────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/* A phone or a narrow window: each card has a height of its own, and the page scrolls. */
+.an-done {
+  height: 300px;
+}
+.an-two {
+  grid-auto-rows: 270px;
+}
+/* A computer: the page is as tall as the work area, its column in the middle. The chart and the two cards under it are
+   equally tall and share what the block of numbers leaves. A lower window takes the air out first, a little at a time;
+   when that isn't enough, the work area scrolls. */
+@media (min-width: 768px) {
+  .an {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     min-height: 100%;
   }
-  /* (The same basis as the cards below, larger than the card's padding: the two grow alike from the same size.) */
-  .an-col > .an-chart {
-    flex: 1 1 100px;
-  }
-  .an-area {
-    flex: 1;
-    height: auto;
-    min-height: 90px;
-  }
-}
-/* A short window (a laptop): a little less air everywhere, so the chart keeps its room. */
-@media (min-width: 1024px) and (min-height: 700px) and (max-height: 820px) {
   .an-col {
-    gap: 12px;
-    padding: 14px 0 16px;
-  }
-  .an-head {
-    --pad: 14px;
-    --big-fs: 50px;
-    --big-lh: 52px;
-    --rule: 18px;
-  }
-  .an-chart {
-    padding-top: 14px;
-    padding-bottom: 10px;
-  }
-  .an-ch-h {
-    margin-bottom: 10px;
-  }
-  .an-plot {
-    padding-bottom: 30px;
-  }
-  .an-mix,
-  .an-rh-card {
-    padding-top: 14px;
-    padding-bottom: 12px;
-  }
-  .an-mix-bars {
-    margin-top: 8px;
-  }
-  .an-lv-col {
-    height: 70px;
-  }
-  .an-rh {
-    --cell: clamp(9px, (100cqw - 18px - 15 * var(--gap)) / 16, 14px);
-    margin-top: 10px;
-  }
-}
-/* The two cards side by side (a work area wide enough): the chart and the two are one height, and what is in the cards
-   grows with them: the effort's bars reach up their lanes, the rhythm's stars grow as large as the card allows (its
-   width, or its height), standing at its foot. On a page that scrolls (a tablet, a narrow window) all three are the
-   chart's own height; on a computer they share what is left of the screen, below. */
-@container an (min-width: 721px) {
-  .an-col > .an-chart,
-  .an-col > .an-two {
-    height: 330px;
-  }
-  .an-col > .an-chart .an-area {
-    flex: 1;
-    height: auto;
-    min-height: 90px;
-  }
-  .an-two {
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .an-mix {
-    display: flex;
-    flex-direction: column;
-  }
-  .an-mix-bars {
+    --low: calc(100dvh - 657px);
+    --head: clamp(13px, 13px + var(--low) * 0.02, 18px);
+    --foot: clamp(11px, 11px + var(--low) * 0.02, 16px);
+    --gap: clamp(10px, 10px + var(--low) * 0.016, 14px);
     flex: 1 1 auto;
-    min-height: 0;
-    grid-template-rows: minmax(52px, 1fr) auto;
+    width: min(100% - 48px, clamp(920px, 108vh, 1180px));
+    padding: clamp(12px, 12px + var(--low) * 0.033, 20px) 0 clamp(14px, 14px + var(--low) * 0.04, 24px);
   }
-  .an-lv-col {
-    height: auto;
-  }
-  .an-rh-card {
-    container: an-rh / size;
-    display: flex;
-    flex-direction: column;
-  }
-  .an-rh {
-    --cell: clamp(9px, min((100cqw - 18px - 15 * var(--gap)) / 16, (100cqh - 75px - 6 * var(--gap)) / 7), 24px);
-    margin-top: auto;
-    padding-top: 12px;
-  }
-  .an-shape .an-mix,
-  .an-shape .an-rh-card {
-    min-height: 0;
-  }
-}
-/* (One floor for the three, so a short window keeps them one height too: the column grows and the area scrolls.) */
-@media (min-width: 1024px) and (min-height: 700px) {
-  @container an (min-width: 721px) {
-    .an-col > .an-chart,
-    .an-col > .an-two {
+  @container an (min-width: 640px) {
+    .an-done,
+    .an-two {
       flex: 1 1 100px;
       height: auto;
-      min-height: 200px;
+      min-height: 204px;
+      max-height: 460px;
+    }
+    .an-two {
+      grid-auto-rows: auto;
     }
   }
 }
-
-/* ── Before the tasks have come: the page's shape ───────────────────────────────────────────────────────────────── */
-
-.an-shape .an-card {
-  pointer-events: none;
-}
-.an-shape .skeleton {
-  display: block;
-  border-radius: 99px;
-}
-.an-shape .an-mix,
-.an-shape .an-rh-card {
-  min-height: 229px;
-}
-
-/* ── Narrower work areas ────────────────────────────────────────────────────────────────────────────────────────── */
-
-/* A little less air in the block of numbers and the cards. */
-@container an (max-width: 940px) {
-  .an-mix,
-  .an-rh-card {
-    padding-left: 20px;
-    padding-right: 20px;
+/* The result and the four numbers beside it, in the longest words (Belarusian): smaller and closer first, and then the
+   numbers go under it, after a line. */
+@container an (min-width: 808px) and (max-width: 919px) {
+  .an-head {
+    --inset: 14px;
+    column-gap: 16px;
   }
-  .an-lv-l > span {
-    padding: 0;
-    font-size: 11px;
+  .an-numbers :is(dt, dd) {
+    font-size: var(--text-caption);
+  }
+  .an-numbers b {
+    font-size: 24px;
   }
 }
-/* Too narrow for the result and four columns side by side (in every language): the numbers go under the result, four
-   columns across the whole block, a short line above them and between them. */
-@container an (max-width: 939px) {
+@container an (max-width: 807px) {
   .an-head {
     grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
   }
-  .an-res {
-    padding-bottom: 16px;
+  .an-numbers {
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
   }
-  .an-stats {
-    position: relative;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    padding: 0 8px;
+  .an-numbers > :first-child {
+    padding-left: 0;
   }
-  .an-stats::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 24px;
-    right: 24px;
-    height: 1px;
-    background: var(--line);
-  }
-  .an-stat {
-    padding: 15px 16px 17px;
-  }
-  .an-stat::before {
-    top: 16px;
-    bottom: 16px;
-  }
-  .an-stat:first-child::before {
+  .an-numbers > :first-child::before {
     display: none;
   }
-  .an-stat dd > span {
-    margin-top: 2px;
-  }
 }
-/* Tablets and phones: the page scrolls; the chart keeps a height of its own, effort and rhythm one under the other. */
-@container an (max-width: 720px) {
+/* Too narrow for two cards side by side: one under the other. */
+@container an (max-width: 639px) {
   .an-two {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@container an (max-width: 600px) {
+/* A phone. */
+@container an (max-width: 579px) {
   .an-col {
-    width: calc(100% - 24px);
-    gap: 12px;
-    padding: 12px 0 28px;
+    --side: 18px;
+    --head: 16px;
+    --foot: 14px;
+    --gap: 12px;
+    width: auto;
+    align-self: stretch;
+    padding: 4px 12px 0;
   }
-  .an-head {
-    --big-fs: 48px;
-    --big-lh: 52px;
+  .an-big b {
+    --line: 52px;
+    font-size: 50px;
   }
-  .an-res {
-    padding: 16px 18px 14px;
-  }
-  /* Two by two: a short line between the columns and one between the rows, crossing without meeting. */
-  .an-stats {
+  /* Two by two: a short line between the two, and one between the rows that doesn't meet it. */
+  .an-numbers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 0;
+    row-gap: 14px;
   }
-  .an-stats::before {
-    left: 18px;
-    right: 18px;
+  .an-numbers > div {
+    gap: 2px;
   }
-  .an-stat {
-    padding: 14px 18px 15px;
+  .an-numbers > :nth-child(odd) {
+    padding-left: 0;
   }
-  .an-stat:nth-child(odd)::before {
+  .an-numbers > :nth-child(odd)::before {
     display: none;
   }
-  .an-stat:nth-child(n + 3)::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 18px;
-    right: 18px;
-    height: 1px;
-    background: var(--line);
+  .an-done[data-view="year"] .an-point {
+    --round: 4px;
   }
-  .an-stat:nth-child(3)::after {
-    right: 12px;
+  .an-x > [data-short]::after {
+    content: attr(data-short);
   }
-  .an-stat:nth-child(4)::after {
-    left: 12px;
-  }
-  .an-chart {
-    padding: 16px 14px 10px 10px;
-  }
-  .an-ch-h {
-    margin-left: 6px;
-  }
-  .an-plot {
-    padding: 8px 40px 30px 30px;
-  }
-  .an-x .l {
+  .an-x > [data-short] > span {
     display: none;
-  }
-  .an-x .s {
-    display: inline;
-  }
-  .an-slot[data-minor="true"] .an-x {
-    display: none;
-  }
-  .an-mix,
-  .an-rh-card {
-    padding: 16px 18px 12px;
-  }
-  /* (Here the card has the whole width to itself: the stars fill it.) */
-  .an-rh {
-    --cell: clamp(9px, (100cqw - 18px - 15 * var(--gap)) / 16, 24px);
-  }
-}
-/* On a phone the bars' lane is narrow: the hover band fills it. */
-@container an (max-width: 480px) {
-  .an-slot::before {
-    left: 2%;
-    right: 2%;
-    border-radius: 8px;
-  }
-  .an-plot[data-per="month"] .an-slot::before {
-    left: 0;
-    right: 0;
-    border-radius: 4px;
-  }
-  .an-legend {
-    gap: 4px 12px;
-  }
-}
-@container an (max-width: 600px) {
-  .an-area {
-    height: 190px;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .an-col,
-  .an-stack,
-  .an-lv-col i,
-  .an-rh-g i::before,
-  .an-rh-g i[data-s="4"]::before,
-  .an-sum-in,
-  .an-sum[aria-busy="true"] .an-sum-i svg,
-  [data-summary-toggle][data-mark="writing"] svg,
-  [data-summary-toggle][data-mark="writing"]::before {
-    animation: none;
-  }
-  [data-summary-toggle] svg {
-    transition: none;
-  }
-  .an-stack i,
-  .an-lv-col i,
-  .an-tip,
-  .an-slot::before,
-  .an-sum-track i,
-  .an-dock[data-open][data-beside] {
-    transition: none;
+/* A system in high contrast paints over every background, and one of its own under every word: the marks keep theirs, in
+   its two colors, and the big number does without (it would cover the words above it). */
+@media (forced-colors: active) {
+  .an-big b,
+  .an-star,
+  .an-bar i,
+  .an-legend i {
+    --ink: CanvasText;
+    --surface: Canvas;
+    --check-ring: CanvasText;
+    --line-2: GrayText;
+    --rhythm-0: GrayText;
+    --rhythm-1: CanvasText;
+    --rhythm-2: CanvasText;
+    --rhythm-3: CanvasText;
+    --rhythm-4: CanvasText;
+    forced-color-adjust: none;
   }
 }
