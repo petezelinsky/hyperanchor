@@ -61,6 +61,6 @@ enum VoiceCopy {
     /// When the day's tokens start over (midnight UTC) on this device's clock, and whether that's tomorrow here.
     private static func backAgain() -> (time: String, tomorrow: Bool) {
         let at = Speaking.resets()
-        return (at.formatted(date: .omitted, time: .shortened), !Calendar.current.isDateInToday(at))
+        return (Dates.time(at), !Calendar.current.isDateInToday(at))
     }
 }
