@@ -1,11 +1,9 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { memo, type CSSProperties } from "react";
 import { SparkIcon } from "../icons";
-import { BARS, RHYTHM, WEEK_DONE, weekAt } from "./scenes";
+import { BARS, RHYTHM, RISE, WEEK_DONE, weekAt } from "./scenes";
 
-/** A task's height in the week's chart (px); the tallest day, 8, fills it. */
-const BAR = 11;
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /**
@@ -13,7 +11,10 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
  * as bars, and Claude writes a line about the week.
  */
 export function WeekScene({ t }: { t: number }) {
-  const s = weekAt(t);
+  return <Week {...weekAt(t)} />;
+}
+
+const Week = memo(function Week(s: ReturnType<typeof weekAt>) {
   return (
     <div className="wl-card wl-week" data-on={s.shown}>
       <div className="wl-week-top">
@@ -23,7 +24,7 @@ export function WeekScene({ t }: { t: number }) {
             <b className="font-display">{s.count}</b>
             <span>tasks done</span>
           </div>
-          <span className="wl-week-delta">
+          <span className="wl-week-delta" data-on={s.compared}>
             {/* Analytics' arrow beside a comparison */}
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M6 10V2M2.5 5.5 6 2l3.5 3.5" />
@@ -33,26 +34,19 @@ export function WeekScene({ t }: { t: number }) {
         </div>
         <div className="wl-rhythm">
           <span className="wl-week-label">16 weeks, a star a day</span>
-          <div className="an-rh-g wl-stars">
-            {s.stars &&
-              RHYTHM.flatMap((week, w) =>
-                [...week].map((level, r) => (
-                  <i
-                    key={`${w}-${r}`}
-                    data-s={level}
-                    style={{ "--w": w, "--r": r, ...(level === "4" ? { "--tw": `${4.2 + ((w * 7 + r) % 5) * 0.7}s`, "--td": `${-((w * 13 + r * 5) % 11) * 0.6}s` } : null) } as CSSProperties}
-                  />
-                )),
-              )}
+          <div className="an-rh-g wl-stars" data-on={s.stars}>
+            <Stars />
           </div>
         </div>
       </div>
 
       <div className="wl-chart">
         {BARS.map(([done, open], c) => (
-          <div key={c} className="wl-bar" style={{ "--c": c } as CSSProperties}>
-            {open > 0 && <i className="wl-open" style={{ height: open * BAR - 2 }} />}
-            <i style={{ height: done * BAR }} />
+          <div key={c} className="wl-bar">
+            <div style={{ transitionDuration: `${RISE.ms}ms`, transitionDelay: `${c * RISE.next}ms` }}>
+              {open > 0 && <i className="wl-open" style={{ "--n": open } as CSSProperties} />}
+              <i style={{ "--n": done } as CSSProperties} />
+            </div>
           </div>
         ))}
         <div className="wl-avg">
@@ -72,9 +66,11 @@ export function WeekScene({ t }: { t: number }) {
         </span>
         <div className="wl-summary-text">
           <p className="wl-summary-idle">
-            <b>AI summary</b> · a few words about your week
+            <b>AI summary</b>
+            <span className="wl-summary-dot"> · </span>a few words about your week
           </p>
           <div className="wl-summary-wait">
+            <i data-motion="" className="skeleton" />
             <i data-motion="" className="skeleton" />
             <i data-motion="" className="skeleton" />
           </div>
@@ -83,4 +79,17 @@ export function WeekScene({ t }: { t: number }) {
       </div>
     </div>
   );
-}
+});
+
+/** A star a day, a week a column; the fullest days twinkle, each at its own pace. */
+const Stars = memo(function Stars() {
+  return RHYTHM.flatMap((week, w) =>
+    [...week].map((level, r) => (
+      <i
+        key={`${w}-${r}`}
+        data-s={level}
+        style={{ "--w": w, "--r": r, ...(level === "4" ? { "--tw": `${4.2 + ((w * 7 + r) % 5) * 0.7}s`, "--td": `${-((w * 13 + r * 5) % 11) * 0.6}s` } : null) } as CSSProperties}
+      />
+    )),
+  );
+});

@@ -1,6 +1,6 @@
 /*
- * The Roadmap's words are set by hand, as on a sign: how big each is depends on how near it is, so the page has to know
- * how wide they come out before it can place anything. Everything here works from one question, "how wide is this?"
+ * The Roadmap's words are set by hand, as on a sign: the page has to know how wide they come out, and in how many lines,
+ * before it can place anything. Everything here works from one question, "how wide is this?"
  * (`Measure`), which the page answers with the fonts it really has and a test may guess at.
  */
 
@@ -16,7 +16,9 @@ export type Measure = {
 /** From one line of a wrapped text to the next, by its size. */
 export const LEAD = 1.12;
 
-/** Big type is set a little closer than small type, in em. */
+/** From this size on, words are set in the font of the app's headings. */
+export const BIG = 20;
+/** Big type is set a little closer than small type, in em. (The biggest is in the sign-in page's Roadmap.) */
 export const tracking = (size: number) => (size >= 22 ? -(0.006 + ((Math.min(size, 72) - 22) / 50) * 0.015) : size >= 17 ? -0.011 : size >= 15 ? -0.005 : 0);
 
 /** A text at a size, in the lines it takes. */
@@ -90,27 +92,12 @@ export function wrap(text: string, size: number, weight: number, max: number, mo
   return at(b);
 }
 
-/** One line, as big as `size` when it fits in `max` px, else smaller, down to `least`. */
-export function fit(text: string, size: number, weight: number, max: number, m: Measure, least = 13): number {
-  let s = size;
-  while (s > least && m.wide(text, s, weight) > max) s -= 0.5;
-  return Math.max(s, Math.min(size, least));
-}
-
-/** The biggest setting there is room for, going through the choices: this big at most, this small at least, in so many lines. */
-export function loudest(text: string, weight: number, max: number, choices: { from: number; to: number; lines: number }[], m: Measure): Setting {
-  for (const c of choices)
-    for (let s = c.from; s >= c.to; s -= 1) if (fill(text, s, weight, max, m, c.lines).length <= c.lines) return { text, size: s, weight, lines: wrap(text, s, weight, max, c.lines, m) };
-  const last = choices[choices.length - 1];
-  return { text, size: last.to, weight, lines: wrap(text, last.to, weight, max, last.lines, m) };
-}
-
 /** Measures with a page's own fonts. `family` is the one big type and small type are set in, as the page computes it;
  *  `at`: something out of sight on the page, to set a line in. */
 export function measureWith(family: { big: string; small: string }, at: HTMLElement): Measure {
   const pen = document.createElement("canvas").getContext("2d")!;
   const known = new Map<string, number>();
-  const fontOf = (size: number, weight: number, lead = "") => `${weight} ${size}px${lead} ${size >= 22 ? family.big : family.small}`;
+  const fontOf = (size: number, weight: number, lead = "") => `${weight} ${size}px${lead} ${size >= BIG ? family.big : family.small}`;
   const set = (size: number, weight: number) => {
     const font = fontOf(size, weight);
     if (pen.font !== font) pen.font = font;
@@ -127,7 +114,7 @@ export function measureWith(family: { big: string; small: string }, at: HTMLElem
       return w;
     },
     bearing: (text, size, weight) => {
-      if (size < 20 || !text) return 0;
+      if (size < BIG || !text) return 0;
       const key = `b${size}|${weight}|${text[0]}`;
       const was = known.get(key);
       if (was !== undefined) return was;

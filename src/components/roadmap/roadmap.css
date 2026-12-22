@@ -1,8 +1,10 @@
 /*
- * The Roadmap: big type and flat roads on the bare page, black, white and gray. Where everything stands comes from
- * layout.ts (inline, in px); here is only how it looks. No shadows, and nothing moves.
+ * The Roadmap: flat roads on the bare page, small type, black, white and gray. Where everything on the map stands comes
+ * from layout.ts (inline, in px); here is how it looks. No shadows. What moves: the map, when it is zoomed (by itself,
+ * frame by frame) or makes room for the panel; and what comes up when it is pointed at fades in.
  */
 .rd {
+  --rd-soft: color-mix(in srgb, var(--ink) 80%, var(--surface));
   position: relative;
   background: var(--surface);
 }
@@ -15,6 +17,12 @@
   font-family: var(--font-display);
   visibility: hidden;
 }
+/* Two fingers zoom the map, not the page (one still scrolls it). */
+.rd-map {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
 @media (max-width: 767.98px) {
   /* The page reaches the window's foot: the room every other page leaves there is its own here. */
   .rd {
@@ -26,8 +34,25 @@
   }
 }
 @media (min-width: 768px) {
+  .rd {
+    overflow: hidden;
+  }
   .rd-probe {
     height: 0;
+  }
+  .rd-stage {
+    position: absolute;
+    inset: 0 var(--rd-side, 0) 0 0;
+  }
+  .rd-map {
+    height: 100%;
+    overflow: hidden auto;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    cursor: grab;
+  }
+  .rd-map[data-held] {
+    cursor: grabbing;
   }
 }
 .rd-page {
@@ -42,6 +67,14 @@
 }
 
 /* ── Words ── */
+.rd-at {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0;
+}
 .rd-t {
   position: absolute;
   line-height: 1.12;
@@ -57,171 +90,68 @@
 .rd-ink {
   color: var(--ink);
 }
+/* A name that isn't the one you are on the way to: under ink, over the dates beside it. */
 .rd-soft {
   color: var(--rd-soft);
 }
 .rd-quiet {
   color: var(--ink-3);
 }
-/* A name that isn't the one you are on the way to: under ink, over the dates beside it. */
-.rd {
-  --rd-soft: color-mix(in srgb, var(--ink) 78%, var(--surface));
+.rd-mute {
+  pointer-events: none;
 }
 .rd-small {
   position: absolute;
-  font-size: 15px;
-  line-height: 21px;
-  letter-spacing: -0.005em;
+  font-size: 13px;
+  line-height: 18px;
   white-space: pre;
   color: var(--ink-3);
 }
 .rd-small > span {
   display: block;
 }
-.rd-small b {
-  font-weight: 400;
-  color: var(--ink);
-}
-.rd-small i {
-  font-style: normal;
-}
-/* (A space stands between two of them as well, about 4 px of it.) */
-.rd-small i + i {
-  margin-left: 12px;
-}
-.rd-due {
-  position: relative;
-  color: var(--ink);
+/* Come to rest, words are there or they aren't. */
+.rd-map:not([data-moving]) :is(.rd-fade, .rd-at > .rd-small) {
+  transition: opacity 160ms;
 }
 
-/* Words that open what they name. */
+/* Words that open what they name, and a goal's line. */
 .rd-b,
-.rd-row,
-.rd-other,
-.rd-won,
-.rd-new,
-.rd-ring {
+.rd-link {
   cursor: pointer;
-}
-.rd-b {
   text-decoration: underline transparent;
-  text-decoration-thickness: max(1px, 0.035em);
-  text-underline-offset: 0.17em;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
 }
-.rd-b::before,
-.rd-new::before {
+.rd-b::before {
   position: absolute;
-  inset: -7px -10px;
+  inset: -9px -10px;
   content: "";
 }
-.rd h2 {
-  outline: none;
+.rd-goal {
+  position: absolute;
+  z-index: 0;
+  cursor: pointer;
 }
 
-/* A goal's line at rest, as wide as the page. */
-.rd-row,
-.rd-other {
-  position: absolute;
-  left: 0;
-  width: 100%;
-}
-.rd-other {
-  height: 26px;
-}
-/* A goal reached: from the road on. */
-.rd-won {
-  position: absolute;
-}
-.rd-meta {
-  position: absolute;
-  overflow: hidden;
-  font-size: 14px;
-  line-height: 18px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--ink-3);
-}
-.rd-meta > span + span {
-  margin-left: 12px;
-}
-.rd-meta > [data-warn="true"] {
-  font-weight: 500;
-  color: var(--rd-soft);
-}
-.rd-under {
-  font-size: 16px;
-  line-height: 22px;
-}
-/* (It opens the goal's way: a thumb's height.) */
-button.rd-under {
-  margin: -11px 0;
-  padding: 11px 0;
-  text-align: left;
-}
-.rd-page[data-look="true"] .rd-when {
-  visibility: hidden;
-}
-/* (The week's days come up under the pointer, which is to stay on the week.) */
-.rd-looked {
-  pointer-events: none;
-}
-
-/* What there is to know about a goal, while it is pointed at (`data-up`: standing on its line, the other way up). */
-.rd-say {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  font-size: 15px;
-  line-height: 21px;
-  letter-spacing: -0.005em;
-  color: var(--ink-3);
-  text-wrap: pretty;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-}
-.rd-say[data-up="true"] {
-  flex-direction: column-reverse;
-}
-.rd-say li {
-  position: relative;
-}
-.rd-say [hidden] {
-  display: none;
-}
-/* A step, or something in the way, behind its sign. */
-.rd-say li[data-sign] {
-  padding-left: 26px;
-}
-/* How far the goal is, as big as its line has it. */
-.rd-far {
-  line-height: 1.12;
-  color: var(--ink);
-}
-/* A week behind you: closer together, under one another. */
-.rd-week {
-  gap: 1px;
-}
-.rd-say b {
-  font-weight: 400;
-  color: var(--ink);
-}
-.rd-say li > span {
-  display: block;
-}
-.rd-say svg {
+/* ── On the road ── */
+.rd-on {
   position: absolute;
   top: 0;
-  left: 0;
-  color: var(--ink);
+  width: 0;
+  height: 0;
 }
-
-/* ── Marks ── */
+.rd-sign {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  overflow: visible;
+}
 .rd-ring {
   position: absolute;
   display: grid;
   place-items: center;
   border-radius: 50%;
+  cursor: pointer;
 }
 .rd-ring > i {
   display: grid;
@@ -246,178 +176,621 @@ button.rd-under {
   background: var(--ink);
   color: var(--surface);
 }
-/* Several steps left behind, in one: a click unfolds them. */
+.rd-hold {
+  position: absolute;
+  inset: -15px;
+  cursor: pointer;
+}
+.rd-hold > .rd-sign {
+  top: 50%;
+  left: 50%;
+}
+/* Small still: something to see, not to click. */
+.rd-at[data-live="false"] :is(.rd-ring, .rd-hold) {
+  pointer-events: none;
+}
+/* Several steps left behind, in one. */
 .rd-fold {
   position: absolute;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
+  margin: -8.5px;
   border-radius: 50%;
   background: var(--road-done);
   color: var(--surface);
   cursor: pointer;
-}
-.rd-fold[data-open="true"] > svg {
-  transform: scaleY(-1);
-}
-.rd-idea {
-  fill: none;
-  stroke: var(--check-ring);
 }
 .rd-weeks {
   position: absolute;
   cursor: pointer;
 }
 
-/* ── Controls ── */
-.rd-pill {
+/* ── Comes up when it is pointed at ── */
+.rd-card {
   position: absolute;
-  padding: 0 16px;
-  font-size: 14px;
-}
-.rd-round {
-  padding: 0;
-}
-.rd-act {
-  padding: 0 16px;
-  font-size: 14px;
-}
-.rd-new {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  height: 44px;
+  z-index: 3;
+  width: max-content;
+  max-width: 292px;
+  padding: 11px 14px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--elevated);
+  font-size: 13px;
+  line-height: 18px;
   color: var(--ink-3);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  animation: rd-in 180ms var(--ease-out) both;
 }
-.rd-write {
-  position: absolute;
-  z-index: 1;
+.rd-card ul {
   display: flex;
-  align-items: center;
-  gap: 16px;
-  height: 44px;
+  flex-direction: column;
+  gap: 4px;
+}
+.rd-card li {
+  position: relative;
+}
+.rd-card b,
+.rd-list b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.rd-card li[data-sign] {
+  padding-left: 21px;
+}
+.rd-card svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--ink);
+}
+@keyframes rd-in {
+  from {
+    opacity: 0;
+  }
+}
+.rd-catch {
+  position: absolute;
+  top: -15px;
+}
+.rd-pill {
+  height: 30px;
+  padding: 0 13px;
+  font-size: 13px;
+}
+.rd-page[data-phone="true"] .rd-pill {
+  height: 32px;
+}
+.rd-page[data-phone="true"] .rd-pill::before {
+  position: absolute;
+  inset: -7px;
+  content: "";
+}
+
+/* ── Beside the map: nearer, further off, back to you ── */
+.rd-tools {
+  position: absolute;
+  z-index: 4;
+  right: 22px;
+  bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rd-tool {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color var(--duration-fast), color var(--duration-fast);
+}
+.rd-tool[aria-disabled="true"] {
+  color: var(--ink-4);
+  cursor: default;
+}
+.rd-zoom,
+.rd-home {
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.rd-zoom {
   background: var(--surface);
 }
-.rd-write input {
+.rd-zoom > .rd-tool {
+  background: none;
+}
+.rd-zoom > :first-child {
+  border-radius: 18px 18px 0 0;
+}
+.rd-zoom > :last-child {
+  border-radius: 0 0 18px 18px;
+  box-shadow: inset 0 1px 0 var(--line-2);
+}
+.rd-home {
+  animation: rd-in 180ms var(--ease-out) both;
+}
+@media (max-width: 767.98px) {
+  .rd-tools {
+    position: fixed;
+    right: 16px;
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    transition: bottom var(--duration-base) var(--ease-out);
+  }
+  .rd-tools {
+    align-items: flex-end;
+  }
+  .rd-tool {
+    width: 42px;
+    height: 42px;
+  }
+  /* (Side by side, to stay out of the way of the lines.) */
+  .rd-zoom {
+    display: flex;
+    flex-direction: row-reverse;
+  }
+  .rd-zoom > :first-child {
+    border-radius: 0 21px 21px 0;
+    box-shadow: inset 1px 0 0 var(--line-2);
+  }
+  .rd-zoom > :last-child {
+    border-radius: 21px 0 0 21px;
+    box-shadow: none;
+  }
+}
+
+/* ── The panel: at the right of the map behind a hairline; on a phone, a sheet from below ── */
+.rd-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  font-size: 14px;
+  line-height: 20px;
+}
+.rd-side {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--rd-side);
+  border-left: 1px solid var(--line);
+  animation: rd-side 360ms var(--ease-out) both;
+}
+@keyframes rd-side {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+.rd-sheet {
+  --surface: var(--elevated);
+  position: fixed;
+  z-index: 30;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 0 0 1px var(--line-2);
+  transition: height var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out);
+  animation: rd-sheet 360ms var(--ease-out) both;
+}
+.rd-sheet[data-held] {
+  transition: none;
+}
+@keyframes rd-sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+.rd-head {
+  flex: none;
+  padding: 14px 20px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.rd-sheet .rd-head {
+  position: relative;
+  padding-top: 18px;
+  touch-action: none;
+}
+.rd-grab {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--ink-4);
+}
+.rd-head-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rd-head-bar > p {
   flex: 1;
   min-width: 0;
-  height: 100%;
-  /* (Its words on the line of the ones beside it.) */
-  padding-top: 3px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.rd-title {
+  margin-top: 10px;
+  outline: none;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 25px;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.rd-title > button {
+  text-align: left;
+}
+.rd-sum {
+  margin-top: 4px;
+  color: var(--ink-2);
+}
+.rd-facts,
+.rd-note {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.rd-note {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 6px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.rd-sheet .rd-note {
+  -webkit-line-clamp: 1;
+}
+
+/* A goal week by week. */
+.rd-strip {
+  margin-top: 14px;
+}
+.rd-sheet .rd-strip {
+  margin-top: 10px;
+}
+.rd-bars {
+  display: flex;
+  justify-content: space-between;
+  height: 28px;
+}
+.rd-bars > span {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  width: 4px;
+}
+.rd-bars i {
+  display: block;
+  border-radius: 2px;
+}
+.rd-did {
+  background: var(--ink);
+}
+.rd-plan {
+  background: var(--check-ring);
+}
+.rd-bars .rd-none {
+  height: 4px;
+  background: var(--line-2);
+}
+.rd-strip > p {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-3);
+}
+
+/* The list. */
+.rd-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 12px 28px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.rd-sheet .rd-list {
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+}
+.rd-part {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 20px 8px 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.rd-part > :first-child {
+  font-weight: 600;
+  color: var(--ink);
+}
+.rd-li {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 0 8px 0 2px;
+  border-radius: 10px;
+}
+.rd-li[data-on="true"] {
+  background: var(--surface-3);
+}
+.rd-tick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 36px;
+  cursor: pointer;
+}
+.rd-tick > i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.6px solid var(--ink);
+  border-radius: 50%;
+  color: transparent;
+}
+.rd-tick[data-kind="late"] > i {
+  border-color: var(--check-ring);
+}
+.rd-tick[data-kind="idea"] {
+  cursor: default;
+}
+.rd-tick[data-kind="idea"] > i {
+  border: 1.6px dashed var(--check-ring);
+}
+.rd-tick[data-kind="done"] > i {
+  border: 0;
+  background: var(--road-done);
+  color: var(--surface);
+}
+.rd-li-t {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  text-align: left;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+button.rd-li-t {
+  cursor: pointer;
+}
+.rd-li[data-kind="done"] .rd-li-t {
+  color: var(--ink-3);
+}
+.rd-li-d {
+  flex: none;
+  padding: 8px 0 8px 10px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+button.rd-li-d {
+  cursor: pointer;
+}
+.rd-li-way {
+  padding: 8px 8px 10px 9px;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--ink-3);
+}
+.rd-li-way > svg {
+  flex: none;
+}
+.rd-li-way > div {
+  flex: 1;
+  min-width: 0;
+  padding-left: 7px;
+  overflow-wrap: anywhere;
+}
+.rd-way-t {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 2px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink);
+}
+.rd-way-t > .rd-li-d {
+  padding-block: 0;
+}
+.rd-li-way > div > p + p + p {
+  margin-top: 4px;
+}
+.rd-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+.rd-acts > .rd-pill + .rd-pill {
+  margin-left: -4px;
+}
+.rd-gap {
+  margin: 14px 8px 0;
+  color: var(--ink-2);
+}
+.rd-gap > .rd-pill {
+  margin-top: 10px;
+}
+.rd-gap > ul {
+  margin: 4px -8px 0;
+}
+.rd-new {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.rd-new > span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  margin-right: 2px;
+}
+.rd-write {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0 8px 8px;
+}
+.rd-write input {
+  width: 100%;
+  height: 34px;
   border-bottom: 1px solid var(--ink-4);
   outline: none;
-  font-size: 18px;
-  letter-spacing: -0.011em;
+  color: var(--ink);
 }
 .rd-write input:focus {
   border-color: var(--ink);
 }
-.rd-write > span {
-  display: flex;
-  flex: none;
-  gap: 8px;
+.rd-more {
+  display: block;
+  height: 36px;
+  margin-left: 34px;
+  font-size: 13px;
+  color: var(--ink-3);
+  cursor: pointer;
 }
-/* Set for a phone (as the layout has it, whatever the window). */
-.rd-page[data-phone="true"] .rd-pill:not(.rd-round),
-.rd-page[data-phone="true"] .rd-act {
-  padding: 0 18px;
+.rd-none-yet {
+  margin: 20px 8px 0;
+  color: var(--ink-3);
 }
-/* The words have a line of their own, the day and the button one under it. */
-.rd-page[data-phone="true"] .rd-write {
-  flex-wrap: wrap;
-  gap: 8px;
-  height: auto;
-  padding-bottom: 8px;
-}
-.rd-page[data-phone="true"] .rd-write input {
-  flex: 1 0 100%;
+/* A thumb's height, and type a phone doesn't zoom into. */
+.rd-sheet .rd-tick,
+.rd-sheet .rd-new,
+.rd-sheet .rd-more {
   height: 44px;
 }
-/* A thumb's height. */
-.rd-page[data-phone="true"] .rd-day::before {
-  inset: -14px -10px;
+.rd-sheet .rd-li-t,
+.rd-sheet .rd-li-d {
+  padding-block: 12px;
 }
-
-/* A tablet has the computer's page, and fingers. */
-@media (pointer: coarse) {
-  .rd-ring:not([data-kind="done"])::before,
-  .rd-fold::before {
-    position: absolute;
-    inset: -5px;
-    content: "";
-  }
-  .rd-fold::before {
-    inset: -13px;
-  }
+.rd-sheet .rd-way-t > .rd-li-d {
+  padding-block: 0;
+}
+.rd-sheet .rd-write input {
+  height: 42px;
+  font-size: 16px;
+}
+.rd-sheet .rd-pill {
+  height: 40px;
+  padding: 0 17px;
 }
 
 /* ── Pointed at, and reached from the keyboard ── */
 @media (hover: hover) {
-  .rd-b:hover {
+  /* (Beside steps left behind: only for whoever comes to them.) */
+  .rd-catch {
+    opacity: 0;
+    transition: opacity var(--duration-fast);
+  }
+  .rd-at:hover > .rd-catch,
+  .rd-at:hover > .rd-fade > .rd-catch,
+  .rd-at:focus-within > .rd-catch,
+  .rd-at:focus-within > .rd-fade > .rd-catch {
+    opacity: 1;
+  }
+  .rd-b:hover,
+  .rd-link:hover {
     text-decoration-color: currentColor;
   }
-  /* A line under the biggest words would shout: they only step back a little. */
   .rd-b.rd-big:hover {
     text-decoration-color: transparent;
   }
-  .rd-b.rd-big.rd-ink:hover {
-    color: color-mix(in srgb, var(--ink) 86%, var(--surface));
-  }
-  .rd-day:hover,
-  .rd-fold:hover + .rd-t + .rd-t,
-  .rd-other:hover .rd-t,
-  .rd-new:hover,
-  .rd-new:hover .rd-t {
-    color: var(--ink);
-  }
   .rd-ring[data-kind="tick"][data-still="false"]:not(:active):hover > i,
-  .rd-ring[data-kind="late"][data-still="false"]:not(:active):hover > i {
+  .rd-ring[data-kind="late"][data-still="false"]:not(:active):hover > i,
+  .rd-tick:is([data-kind="tick"], [data-kind="late"]):hover > i {
     color: var(--road-done);
   }
-  .rd-ring[data-kind="done"]:not(:active):hover > i {
+  .rd-ring[data-kind="done"]:not(:active):hover > i,
+  .rd-fold:hover {
     background: var(--ink-3);
   }
+  .rd-li:not([data-kind="idea"], .rd-li-new):hover,
+  .rd-tool:not([aria-disabled="true"]):hover {
+    background: var(--surface-3);
+  }
+  .rd-new:hover,
+  .rd-more:hover,
+  button.rd-li-d:hover {
+    color: var(--ink);
+  }
 }
-.rd-row:focus-visible,
-.rd-other:focus-visible,
-.rd-won:focus-visible,
+.rd-goal:focus-visible,
 .rd-b:focus-visible {
   outline: none;
 }
-.rd-row:focus-visible .rd-name,
-.rd-won:focus-visible .rd-name,
-.rd-other:focus-visible .rd-t + .rd-t,
+.rd-goal:focus-visible .rd-name,
 .rd-b:focus-visible {
   color: var(--ink);
   text-decoration: underline currentColor;
-  text-decoration-thickness: max(1px, 0.035em);
-  text-underline-offset: 0.17em;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
 }
 .rd-ring:focus-visible,
 .rd-new:focus-visible,
+.rd-more:focus-visible,
 .rd-pill:focus-visible,
-.rd-act:focus-visible {
+.rd-link:focus-visible,
+.rd-tool:focus-visible,
+.rd-tick:focus-visible,
+.rd-li button:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
+  border-radius: 8px;
+}
+.rd-ring:focus-visible,
+.rd-pill:focus-visible,
+.rd-tool:focus-visible {
+  border-radius: 999px;
 }
 
-/* The system's own few colors (Windows' contrast themes): nothing see-through, so what is done is told by its disc, and
-   words by a line under them only when the keyboard is on them. */
+@media (prefers-reduced-motion: reduce) {
+  /* (The app gives everything a transition of an instant then. Here the page has its new height at once: it is scrolled on it.) */
+  .rd-page,
+  .rd-page * {
+    transition: none !important;
+  }
+  .rd-card,
+  .rd-home,
+  .rd-side,
+  .rd-sheet {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* The system's own few colors (Windows' contrast themes): nothing see-through, so what is done is told by its disc. */
 @media (forced-colors: active) {
-  .rd-ring:is([data-kind="tick"], [data-kind="late"]) > i > svg {
+  .rd-ring:is([data-kind="tick"], [data-kind="late"]) > i > svg,
+  .rd-tick:is([data-kind="tick"], [data-kind="late"]) > i > svg {
     visibility: hidden;
   }
   .rd-ring[data-kind="done"] > i,
+  .rd-tick[data-kind="done"] > i,
   .rd-fold {
     forced-color-adjust: none;
-  }
-  .rd-b {
-    text-decoration-line: none;
-  }
-  .rd-b:focus-visible {
-    text-decoration-line: underline;
-    outline: 2px solid;
-    outline-offset: 2px;
   }
 }

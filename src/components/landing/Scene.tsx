@@ -7,7 +7,8 @@ import { SpeakScene } from "./SpeakScene";
 import { TasksScene } from "./TasksScene";
 import { WeekScene } from "./WeekScene";
 
-type SceneProps = { t: number; paused: boolean };
+/** `t`: its moment. `paused`: everything on the page stands still (the showcase's button). `leaving`: another scene takes its place. */
+type SceneProps = { t: number; paused: boolean; leaving: boolean };
 const SCENES = { speak: SpeakScene, sizes: TasksScene, road: RoadScene, week: WeekScene } satisfies Record<string, ComponentType<SceneProps>>;
 export type SceneName = keyof typeof SCENES;
 
@@ -15,7 +16,7 @@ export type SceneName = keyof typeof SCENES;
  * A slide's scene at its moment `t`. The showcase loads this module, the scenes and their styles (landing.css) in a
  * chunk of their own.
  */
-export function Scene({ name, t, paused }: SceneProps & { name: SceneName }) {
+export function Scene({ name, ...at }: SceneProps & { name: SceneName }) {
   const Shown: ComponentType<SceneProps> = SCENES[name];
-  return <Shown t={t} paused={paused} />;
+  return <Shown {...at} />;
 }

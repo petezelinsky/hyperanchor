@@ -113,10 +113,10 @@ export const SpokenWords = memo(function SpokenWords({ words, lines }: { words: 
           </span>
         ))}
       </p>
-      {/* The oldest line in sight goes out softly at the top. */}
+      {/* The oldest line in sight goes out softly at the top (into the ground it stands on: `--ground`, else the page's). */}
       <span
         aria-hidden="true"
-        className={`absolute inset-x-0 top-0 h-9 bg-linear-to-b from-surface to-transparent transition-opacity duration-[600ms] ${deep && lines > 1 ? "" : "opacity-0"}`}
+        className={`absolute inset-x-0 top-0 h-9 bg-linear-to-b from-(--ground,var(--surface)) to-transparent transition-opacity duration-[600ms] ${deep && lines > 1 ? "" : "opacity-0"}`}
       />
     </div>
   );

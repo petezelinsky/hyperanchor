@@ -5,7 +5,6 @@ import { signOutAction } from "@/app/actions";
 import { addDays, formatLong, monthGrid, MONTHS, weekdayNames, ymd } from "@/lib/dates";
 import type { AppUser, Task } from "@/lib/types";
 import { m, num, tr } from "@/lib/i18n";
-import { Dots } from "./agent/Dots";
 import { Avatar } from "./Avatar";
 import { Wordmark } from "./Brand";
 import { useDrag } from "./drag";
@@ -35,10 +34,10 @@ const PAGES: { page: Page; label: string; icon: React.ReactNode }[] = [
 /** The agent, as the pages list shows it: whether it is planning right now. */
 export type AgentMark = { working: boolean };
 
-/** At the end of the Agent row while a plan is being written: three dots, said in words to assistive tech. */
+/** At the end of the Agent row while a plan is being written: its cursor, said in words to assistive tech. */
 const AgentBadge = () => (
-  <span className="flex pr-1">
-    <Dots />
+  <span className="flex pr-1.5">
+    <i aria-hidden="true" className="ag-mark" />
     <span className="sr-only">{tr("The agent is planning")}</span>
   </span>
 );
@@ -336,9 +335,6 @@ export type Head = {
   soft?: string;
   /** The same, shorter, for a bar without the room ("Wed, Nov 11"). */
   softShort?: string;
-  /** What is open on the page (a goal on the Roadmap): it takes the quiet part's place, and on a phone the title's; a long
-   *  name is cut where it has to be. */
-  inside?: string;
   /** Makes the title a button (Day and Week: it opens the month to pick a day from). */
   onTitle?: (button: HTMLElement) => void;
   titleOpen?: boolean;
@@ -409,12 +405,7 @@ export function AppBar({
 
   // The name and the date share one baseline, on a line that holds only what fits: the date wraps out of sight whole
   // when there's no room for it. The button around them (when there is one) is a quiet tile.
-  const words = head.inside ? (
-    <span className="flex h-6 min-w-0 items-baseline gap-x-2">
-      <h1 className="flex-none font-display text-[17px] leading-6 font-semibold tracking-[-0.014em]">{head.title}</h1>
-      <span className="min-w-0 truncate text-body text-ink-3">{head.inside}</span>
-    </span>
-  ) : (
+  const words = (
     <span className="flex h-6 min-w-0 flex-wrap items-baseline gap-x-2 gap-y-3 overflow-hidden">
       <h1 className="flex-none font-display text-[17px] leading-6 font-semibold tracking-[-0.014em] whitespace-nowrap">
         {head.titleNarrow ? (
@@ -493,7 +484,7 @@ export function AppBar({
           scrolled ? "shadow-[0_1px_0_var(--line)]" : ""
         }`}
       >
-        <span className={oneRow ? (head.inside ? "flex flex-none" : "flex flex-1 basis-0") : "contents"}>
+        <span className={oneRow ? "flex flex-1 basis-0" : "contents"}>
           <button
             type="button"
             aria-haspopup="menu"
@@ -512,12 +503,8 @@ export function AppBar({
         </span>
         {oneRow ? (
           <>
-            {head.inside ? (
-              <h1 className="min-w-0 flex-1 truncate font-display text-[17px] leading-6 font-semibold tracking-[-0.014em]">{head.inside}</h1>
-            ) : (
-              <div className="flex min-w-0 justify-center">{title}</div>
-            )}
-            <div className={`flex items-center justify-end gap-2.5 ${head.inside ? "flex-none" : "flex-1 basis-0"}`}>
+            <div className="flex min-w-0 flex-none justify-center">{title}</div>
+            <div className="flex flex-1 basis-0 items-center justify-end gap-2.5">
               <SyncStatus sync={sync} className="empty:hidden" />
               {actions}
             </div>

@@ -2,34 +2,37 @@
 
 /*
  * The Roadmap's page in its window: how much room it has, what its type measures, and where it is scrolled to. On a
- * computer the work area scrolls; on a phone, the page itself.
+ * computer the map scrolls in its own box, beside the panel; on a phone, the page itself.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { measureWith, type Measure } from "./type";
 
-/** (`inner`: the work area scrolls, not the window.) */
-export type Page = { W: number; H: number; inner: boolean; m: Measure };
+/** The room for the map and the panel together; how much of the map's own box its scroll bar takes. (`inner`: the map
+ *  scrolls, not the window.) */
+export type Page = { W: number; H: number; bar: number; inner: boolean; m: Measure };
 
-export function usePage(scroller: React.RefObject<HTMLElement | null>) {
-  /** The page; and a mark with the height of the window's part under the app's bar (phones) in the big type's font. */
+export function usePage() {
+  /** All of it; the map's box; and a mark with the height of the window's part under the app's bar (phones) in the big type's font. */
   const box = useRef<HTMLDivElement>(null);
+  const map = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLElement>(null);
   const [size, setSize] = useState<Omit<Page, "m"> | null>(null);
   const [m, setMeasure] = useState<Measure | null>(null);
 
   useLayoutEffect(() => {
-    const [el, mark] = [box.current, probe.current];
+    // (The app's work area is asked for here: opened right at the Roadmap, a ref to it would still be empty now.)
+    const [el, mark, out] = [box.current, probe.current, box.current?.closest("main")];
     if (!el || !mark) return;
     const read = () => {
-      const inner = scrolls(scroller.current);
-      const [W, H] = [el.clientWidth, inner ? scroller.current!.clientHeight : mark.offsetHeight];
-      setSize((was) => (was && was.W === W && was.H === H && was.inner === inner ? was : { W, H, inner }));
+      const inner = scrolls(map.current);
+      const [W, H, bar] = [el.clientWidth, inner && out ? out.clientHeight : mark.offsetHeight, inner ? map.current!.offsetWidth - map.current!.clientWidth : 0];
+      setSize((was) => (was && was.W === W && was.H === H && was.bar === bar && was.inner === inner ? was : { W, H, bar, inner }));
     };
     read();
     const seen = new ResizeObserver(read);
-    for (const x of [el, mark, scroller.current]) if (x) seen.observe(x);
+    for (const x of [el, mark, out]) if (x) seen.observe(x);
     return () => seen.disconnect();
-  }, [scroller]);
+  }, []);
 
   // Words are measured with the fonts the page really has: again when one more comes in.
   useLayoutEffect(() => {
@@ -45,36 +48,38 @@ export function usePage(scroller: React.RefObject<HTMLElement | null>) {
   // Where it is scrolled to, as last seen: a page that has just grown shorter is pulled back by the browser before
   // anyone can ask where it was.
   const seen = useRef(0);
-  const read = useCallback(() => (seen.current = scrolls(scroller.current) ? scroller.current!.scrollTop : window.scrollY), [scroller]);
+  const heard = useRef<((y: number) => void) | null>(null);
+  const read = useCallback(() => (seen.current = scrolls(map.current) ? map.current!.scrollTop : window.scrollY), []);
   useEffect(() => {
-    const el = scroller.current;
-    el?.addEventListener("scroll", read, { passive: true });
-    window.addEventListener("scroll", read, { passive: true });
+    const el = map.current;
+    const hear = () => heard.current?.(read());
+    el?.addEventListener("scroll", hear, { passive: true });
+    window.addEventListener("scroll", hear, { passive: true });
     return () => {
-      el?.removeEventListener("scroll", read);
-      window.removeEventListener("scroll", read);
+      el?.removeEventListener("scroll", hear);
+      window.removeEventListener("scroll", hear);
     };
-  }, [scroller, read]);
+  }, [read]);
   const top = useCallback(() => seen.current, []);
   const go = useCallback(
     (y: number) => {
-      if (scrolls(scroller.current)) scroller.current!.scrollTop = y;
+      if (scrolls(map.current)) map.current!.scrollTop = y;
       else window.scrollTo(0, y);
       read();
     },
-    [scroller, read],
+    [read],
   );
   // Left scrolled, a phone's page would open the next one half way down.
-  useEffect(
-    () => () => {
-      if (!scrolls(scroller.current)) window.scrollTo(0, 0);
-    },
-    [scroller],
-  );
+  useEffect(() => {
+    const el = map.current;
+    return () => {
+      if (!scrolls(el)) window.scrollTo(0, 0);
+    };
+  }, []);
 
   const page = useMemo<Page | null>(() => (size && m ? { ...size, m } : null), [size, m]);
-  return { box, probe, page, top, go };
+  return { box, map, probe, page, top, go, heard };
 }
 
-/** Whether the work area scrolls (computers) rather than the page (phones). */
+/** Whether the map's box scrolls (computers) rather than the page (phones). */
 const scrolls = (el: HTMLElement | null) => !!el && getComputedStyle(el).overflowY === "auto";
