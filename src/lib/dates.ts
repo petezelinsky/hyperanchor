@@ -125,15 +125,12 @@ export function setWeekStart(w: WeekStart) {
 
 /** The first day of the week containing `d`. */
 export function startOfWeek(d: Date) {
-  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  x.setDate(x.getDate() - dowIndex(x));
-  return x;
+  return addDays(d, -dowIndex(d));
 }
 
+/** The day `n` days on, from where it begins (in some places not at midnight on the night the clocks change). */
 export function addDays(d: Date, n: number) {
-  const x = new Date(d);
-  x.setDate(x.getDate() + n);
-  return x;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 }
 
 /** Position of `d` in its week, 0..6, counting from the first day of the week. */

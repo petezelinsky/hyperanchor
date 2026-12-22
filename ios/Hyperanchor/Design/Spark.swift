@@ -16,35 +16,38 @@ struct SparkGlyph: Shape {
     }
 }
 
-/// The AI's sign, one everywhere: a slender four-pointed spark drawn as a line, never filled (as on the web). It takes
-/// the size it is given. Breathing while Claude works (a quarter turn in and smaller, and back, every 1.6 seconds); a
-/// quarter turn, a little larger, under the pointer.
+/// The AI's sign, one everywhere: a slender four-pointed spark drawn as a line, and filled only where what it writes is
+/// there already (Analytics' summary of the period, as on the web). It takes the size it is given. Breathing while Claude
+/// works (a quarter turn in and smaller, and back, every 1.6 seconds); a quarter turn, a little larger, under the pointer.
+/// Still with Reduce Motion.
 struct SparkMark: View {
+    var filled = false
     var breathing = false
     var turned = false
+    /// Its line; the family's at its size, unless the signs beside it are drawn with another.
+    var line: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
-            if breathing {
-                TimelineView(.animation) { timeline in
-                    let p = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
-                    let half = p < 0.5 ? p * 2 : (1 - p) * 2
-                    let f = half * half * (3 - 2 * half)
-                    glyph.rotationEffect(.degrees(90 * f)).scaleEffect(1 - 0.22 * f)
-                }
-            } else {
-                glyph
-                    .rotationEffect(.degrees(turned ? 90 : 0))
-                    .scaleEffect(turned ? 1.12 : 1)
-                    .animation(Motion.out(0.6), value: turned)
-            }
+        TimelineView(.animation(paused: !breathing || reduceMotion)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
+            let breath = breathing && !reduceMotion ? (1 - cos(2 * .pi * t)) / 2 : 0
+            glyph
+                .rotationEffect(.degrees(90 * breath))
+                .scaleEffect(1 - 0.22 * breath)
         }
+        .rotationEffect(.degrees(turned && !reduceMotion ? 90 : 0))
+        .scaleEffect(turned && !reduceMotion ? 1.12 : 1)
+        .animation(Motion.out(Tokens.Motion.data), value: turned)
         .accessibilityHidden(true)
     }
 
     private var glyph: some View {
         GeometryReader { g in
-            SparkGlyph().stroke(.foreground, style: StrokeStyle(lineWidth: Icon.line(g.size.width), lineCap: .round, lineJoin: .round))
+            ZStack {
+                if filled { SparkGlyph().fill(.foreground) }
+                SparkGlyph().stroke(.foreground, style: StrokeStyle(lineWidth: line ?? Icon.line(g.size.width), lineCap: .round, lineJoin: .round))
+            }
         }
     }
 }

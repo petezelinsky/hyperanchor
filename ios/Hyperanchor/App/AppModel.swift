@@ -228,6 +228,12 @@ final class AppModel {
         sizing?.soon()
     }
 
+    /// What Analytics shows, and its AI summary is about.
+    var analytics: AnalyticsPeriod {
+        AnalyticsPeriod(account: session.accountID ?? "", period: router.period, offset: router.periodOffset(clock.today),
+                        today: clock.today, weekStart: prefs.weekStart)
+    }
+
     /// Whether the goals' weekly steps may be asked for: the server plans (it says so) and the person allowed the AI.
     var plansSteps: Bool {
         (AIOffer.shared.usage?.features?.goals ?? true) && AIConsent.shared.granted
@@ -294,6 +300,8 @@ final class AppModel {
         SummaryBook.shared.reset()
         forgetWhatWasErased(account)
         emptyWidget()
+        // (The page on screen asks anew: until it hears that there is nothing, it wouldn't say so.)
+        Task { await store.refresh() }
     }
 
     /// What this device remembers, outside the stores, about tasks and goals that no longer exist. Whatever else comes to

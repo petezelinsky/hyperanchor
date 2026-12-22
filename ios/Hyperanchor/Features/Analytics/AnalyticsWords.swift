@@ -1,236 +1,199 @@
 import Foundation
 
-/// The words of the Analytics page, as the web's blocks write them from the page's numbers (AnalyticsView's Head,
-/// DoneChart, Effort, Rhythm, AiSummary and SummaryHistory in src/components/analytics), word for word.
-/// AnalyticsPageTests checks them against what those blocks render.
+/// The words of Analytics, as the web writes them (src/components/analytics: words.ts, and what its blocks say
+/// themselves), word for word. AnalyticsPageTests checks them, those of words.ts against what the web's own code gives.
 enum AnalyticsWords {
     // MARK: The period
 
-    /// "Dec 7 – 13", "December 2026", "2026".
-    static func label(_ page: Stats.Page, today: DayKey) -> String {
-        switch page.period {
-        case .week: Dates.shortRange(page.start, page.end, thisYear: today.year)
-        case .month: "\(Dates.months[page.start.month - 1]) \(page.start.year)"
-        case .year: String(page.start.year)
-        }
+    /// A period's dates; the same without their year, for a phone's bar; and its name: "This week", "Last month", or its
+    /// dates (`periodWords`).
+    static func period(_ period: Stats.Period, offset: Int, today: DayKey) -> (dates: String, short: String, name: String) {
+        let b = Stats.bounds(period, offset: offset, today: today)
+        let dates = Dates.period(period, b.start, b.end, thisYear: today.year)
+        let short = period == .month ? Dates.months[b.start.month - 1] : Dates.period(period, b.start, b.end, thisYear: b.end.year)
+        return (dates, short, offset == 0 ? "This \(period.rawValue)" : offset == -1 ? "Last \(period.rawValue)" : dates)
     }
 
-    /// Over the result: "This week", "Last month", or the period's own name further back.
-    static func name(_ page: Stats.Page, offset: Int, today: DayKey) -> String {
-        let w = page.period.rawValue
-        return page.current ? "This \(w)" : offset == -1 ? "Last \(w)" : label(page, today: today)
+    /// So many a day or a month: to a tenth, and from a hundred on, whole ("3.5", "1,152"). Hardly any is still some
+    /// ("<0.1").
+    static func often(_ n: Double) -> String {
+        if n > 0 && n < 0.05 { return "<0.1" }
+        if n >= 100 { return Stats.num(Int(n.rounded())) }
+        let tenths = Int((n * 10).rounded())
+        return tenths % 10 == 0 ? Stats.num(tenths / 10) : "\(tenths / 10).\(tenths % 10)"
     }
+
+    /// "1 task", "1,152 tasks"
+    private static func tasks(_ n: Int) -> String { "\(Stats.num(n)) \(n == 1 ? "task" : "tasks")" }
+
+    // MARK: The result
 
     /// "task done", "tasks done", after the number.
-    static func noun(_ done: Int) -> String { done == 1 ? "task done" : "tasks done" }
+    static func done(_ n: Int) -> String { n == 1 ? "task done" : "tasks done" }
 
-    /// Which way the comparison's arrow points (none: the same, the first period, before the start).
-    enum Direction: Sendable { case up, down }
-
-    /// The one comparison under the result.
-    static func comparison(_ page: Stats.Page) -> (text: String, direction: Direction?) {
-        let w = page.period.rawValue
-        let diff: Int
-        let tail: String
+    /// The one comparison under the result, and whether its arrow points up (nil: it has none); nothing while the period
+    /// has only just begun.
+    static func versus(_ page: Stats.Page) -> (text: String, up: Bool?)? {
+        let period = page.period.rawValue
+        let (diff, than): (Int, String)
         switch page.versus {
+        case .new: return nil
         case .early: return ("Before you started", nil)
-        case .first: return ("The first \(w) here", nil)
-        case .now(let d):
-            diff = d
-            tail = "this time last \(w)"
-        case .before(let d):
-            diff = d
-            tail = "the \(w) before"
+        case .first: return ("Your first \(period)", nil)
+        case .whole: return ("Your first full \(period)", nil)
+        case .now(let d): (diff, than) = (d, "a \(period) ago")
+        case .before(let d): (diff, than) = (d, "the \(period) before")
         }
-        let n = Stats.num(abs(diff))
-        return diff > 0 ? ("\(n) more than \(tail)", .up) : diff < 0 ? ("\(n) fewer than \(tail)", .down) : ("The same as \(tail)", nil)
+        if diff == 0 { return ("The same as \(than)", nil) }
+        return ("\(Stats.num(abs(diff))) \(diff > 0 ? "more" : "fewer") than \(than)", diff > 0)
     }
 
     /// One of the four plain numbers beside the result.
     struct Figure: Hashable, Sendable {
-        let name: String
+        /// "–": there is nothing to count it from yet.
         let value: String
-        let note: String
+        /// "of 5", quieter, after the number.
+        var of: String?
+        let name: String
+        /// What exactly it counts, for the pointer and VoiceOver.
+        let tip: String
+
+        /// "3 of 5"
+        var spoken: String { value == "–" ? "None yet" : [value, of].compactMap(\.self).joined(separator: " ") }
     }
 
-    /// Pace, active days, effort, left open.
     static func figures(_ page: Stats.Page) -> [Figure] {
         let t = page.total
-        let current = page.current
-        let pace = page.period == .year
-            ? Figure(name: "Per week", value: page.pace.map { Stats.num(Int(JS.round($0))) } ?? "–", note: current ? "so far" : "on average")
-            : Figure(name: "Per day", value: page.pace.map { Stats.fmt1($0) } ?? "–", note: current ? "through yesterday" : "on average")
+        let year = page.period == .year
         return [
-            pace,
-            Figure(name: "Active days", value: Stats.num(t.active), note: current ? "of \(Stats.num(t.days)) so far" : "of \(Stats.num(t.days))"),
-            Figure(
-                name: "Effort",
-                value: t.sized > 0 ? Stats.num(t.effort) : t.done > 0 ? "–" : "0",
-                note: t.done == 0 ? "nothing done" : t.sized == 0 ? "no sizes yet" : "\(Stats.fmt1(Double(t.effort) / Double(t.sized))) of 5 per task"
-            ),
-            Figure(name: "Left open", value: Stats.num(page.leftOpen), note: "on days gone by"),
+            Figure(value: page.pace.map(often) ?? "–", name: year ? "per month" : "per day",
+                   tip: "On average, over the \(year ? "months" : "days") gone by"),
+            Figure(value: Stats.num(t.active), of: t.days > 0 ? "of \(Stats.num(t.days))" : nil,
+                   name: t.active == 1 ? "active day" : "active days", tip: "Days with something done, of the days gone by"),
+            Figure(value: t.done > 0 && t.sized == 0 ? "–" : Stats.num(t.effort), name: "effort",
+                   tip: "The sizes of the tasks done, added up: XS is 0, XXL is 5"),
+            Figure(value: Stats.num(page.leftOpen), name: "left open", tip: "Not done on the days gone by"),
         ]
     }
 
-    // MARK: The chart
+    // MARK: Pointing at a chart
 
-    /// "Done per day", "Done per month".
-    static func chartTitle(_ period: Stats.Period) -> String { period == .year ? "Done per month" : "Done per day" }
-
-    /// The legend over the chart: Done, then Open and Planned where the chart shows them (the average's dashed line
-    /// says its own name at its end: "avg 6.5").
-    static func legend(_ page: Stats.Page) -> [String] {
-        ["Done"]
-            + (page.units.contains { $0.tally.open > 0 } ? ["Open"] : [])
-            + (page.units.contains { $0.tally.planned > 0 } ? ["Planned"] : [])
-    }
-
-    /// "avg 5.7", "avg 12".
-    static func average(_ avg: Double) -> String { avg >= 10 ? Stats.num(Int(JS.round(avg))) : Stats.fmt1(avg) }
-
-    /// The chart for VoiceOver: "Tasks done per day, Nov 30 – Dec 6. Average 5.7."
-    static func chartSummary(_ page: Stats.Page, label: String) -> String {
-        "\(page.period == .year ? "Tasks done per month" : "Tasks done per day"), \(label)."
-            + (page.avg > 0 ? " Average \(average(page.avg))." : "")
-    }
-
-    /// A line of the scale: how far up, in percent of the chart's height (to the hundredth), and its number.
-    static func ticks(_ scale: Stats.Scale) -> [(position: Double, label: String)] {
-        stride(from: 0, through: scale.top, by: scale.step).map { (percent(Double($0), of: scale), Stats.num($0)) }
-    }
-
-    /// `pc` in DoneChart: a value in percent of the scale's top, to the hundredth.
-    static func percent(_ v: Double, of scale: Stats.Scale) -> Double { JS.round(v / Double(scale.top) * 10000) / 100 }
-
-    /// A bar's words: its name, what it held (a line or three), and its label under the chart, wide and on a phone.
-    struct Bar: Hashable, Sendable {
+    /// What a mark says when it is pointed at: its name, and what it holds, a line each.
+    struct Told: Hashable, Sendable {
         let name: String
         let lines: [String]
-        let wide: String
-        let short: String
-        /// A year's every other month (February, April…), whose label a phone leaves out, unless it's this one.
-        let minor: Bool
 
-        /// For VoiceOver: "Wednesday, Dec 2: 4 done · 2 left open, Effort 6 · 1.5 a task".
+        /// For VoiceOver: "Wednesday, Dec 2: 4 tasks done, 2 left open".
         var spoken: String { "\(name): \(lines.joined(separator: ", "))" }
     }
 
-    static func bar(_ u: Stats.Unit, period: Stats.Period, today: DayKey) -> Bar {
-        let t = u.tally
-        let day = u.start
-        let name = period == .year
-            ? (u.now ? "\(Dates.months[day.month - 1]), so far" : Dates.months[day.month - 1])
-            : (u.now ? "Today" : "\(Dates.dayName(day)), \(Dates.short(day))")
+    /// A bar or a star: its day (or, in a year, its month), and what that holds.
+    static func told(_ unit: Stats.Unit, today: DayKey, month: Bool = false) -> Told {
+        let (day, t) = (unit.start, unit.tally)
+        let now = unit.when == .now
+        let name = month
+            ? Dates.months[day.month - 1] + (now ? ", so far" : "")
+            : Dates.relative(day, today: today) ?? "\(Dates.dayName(day)), \(Dates.short(day))"
+        if unit.when == .before { return Told(name: name, lines: ["Before you started"]) }
+
         var lines: [String] = []
-        if u.future {
-            lines.append(t.planned > 0 ? "\(Stats.num(t.planned)) \(t.planned == 1 ? "task" : "tasks") planned" : "Nothing planned yet")
-        } else if u.before {
-            lines.append("Before you started")
+        if now && !month && t.open > 0 {
+            lines.append("\(Stats.num(t.done)) of \(Stats.num(t.done + t.open)) done")
         } else {
-            if u.now && period != .year {
-                lines.append("\(Stats.num(t.done)) of \(Stats.num(t.done + t.open)) done")
-            } else if t.done > 0 {
-                let open = t.open > 0 ? "\(Stats.num(t.open)) \(u.past ? "left open" : "open")" : ""
-                lines.append(["\(Stats.num(t.done)) done", open].filter { !$0.isEmpty }.joined(separator: " · "))
-            } else {
-                lines.append(u.past ? (period == .year ? "Nothing done" : "A day off") : "Nothing done yet")
-            }
-            if t.sized > 0 { lines.append("Effort \(Stats.num(t.effort)) · \(Stats.fmt1(Double(t.effort) / Double(t.sized))) a task") }
-            if t.planned > 0 { lines.append("\(Stats.num(t.planned)) planned") }
+            if t.done > 0 { lines.append("\(tasks(t.done)) done") }
+            if t.open > 0 { lines.append("\(Stats.num(t.open)) \(now ? "open" : "left open")") }
         }
-        let wide: String
-        let short: String
+        if t.planned > 0 { lines.append("\(tasks(t.planned)) planned") }
+        if lines.isEmpty { lines.append(unit.when != .past ? "Nothing planned yet" : month ? "Nothing done" : "A day off") }
+        return Told(name: name, lines: lines)
+    }
+
+    /// A size's bar in Effort: "Some effort", "3 tasks done".
+    static func told(_ size: TaskSize, count: Int) -> Told { Told(name: size.word, lines: ["\(tasks(count)) done"]) }
+
+    // MARK: The chart
+
+    static func chartTitle(_ period: Stats.Period) -> String { period == .year ? "Done per month" : "Done per day" }
+
+    /// What the chart's legend explains: only what the chart shows.
+    enum Key: String, Sendable { case done = "Done", open = "Open", average = "Average" }
+
+    static func legend(_ page: Stats.Page) -> [Key] {
+        let left = page.total.open + page.total.planned > 0
+        let paced = (page.pace ?? 0) > 0
+        return (left || paced ? [.done] : []) + (left ? [.open] : []) + (paced ? [.average] : [])
+    }
+
+    /// The chart for VoiceOver: "Tasks done per day, Nov 30 – Dec 6. Average 5.7."
+    static func chartSummary(_ page: Stats.Page, today: DayKey) -> String {
+        let dates = Dates.period(page.period, page.start, page.end, thisYear: today.year)
+        let average = page.pace.flatMap { $0 > 0 ? " Average \(often($0))." : nil } ?? ""
+        return "Tasks done per \(page.period == .year ? "month" : "day"), \(dates).\(average)"
+    }
+
+    /// Too many bars for a number on each (a month), or numbers too long for it: light lines carry the scale then, at these
+    /// counts. None: the bars have their own numbers.
+    static func lines(_ page: Stats.Page) -> [Int] {
+        page.period == .month || page.scale.top >= 1000 ? Array(stride(from: 0, through: page.scale.top, by: page.scale.step)) : []
+    }
+
+    /// The number on a bar, and the quieter part of it: a week says how much of the day it was ("5", "/8"); a year, only
+    /// what got done; ahead, what is planned.
+    static func number(_ unit: Stats.Unit, _ period: Stats.Period) -> (done: String, all: String)? {
+        let t = unit.tally
+        guard t.all > 0 else { return nil }
+        if unit.when == .ahead && t.done == 0 { return ("", Stats.num(t.all)) }
+        if period == .year || t.done == t.all { return t.done > 0 ? (Stats.num(t.done), "") : nil }
+        return (Stats.num(t.done), "/\(Stats.num(t.all))")
+    }
+
+    /// A bar's name under the chart, and the shorter one a phone has room for: "Mon 7" ("Mon"), "Dec" ("D"); in a month, a
+    /// date every week, clear of today's name (further from it on a phone, where the days stand closer).
+    static func axis(_ unit: Stats.Unit, _ period: Stats.Period, today: DayKey) -> (wide: String, short: String) {
+        let day = unit.start
         switch period {
         case .year:
-            wide = Dates.monthsShort[day.month - 1]
-            short = wide
+            let name = Dates.monthsShort[day.month - 1]
+            return (name, String(name.prefix(1)))
+        case _ where unit.when == .now:
+            return ("Today", "Today")
         case .week:
-            wide = u.now ? name : "\(Dates.dayShort(day)) \(day.day)"
-            short = Dates.dayShort(day)
+            return ("\(Dates.dayShort(day)) \(day.day)", Dates.dayShort(day))
         case .month:
-            // The first day and every seventh after it, unless today's label is too close.
-            let near = abs(day.days(since: today)) <= 2
-            wide = u.now ? name : (day.day == 1 || day.day % 7 == 1) && !near ? String(day.day) : ""
-            short = wide
+            let date = day.day % 7 == 1 ? String(day.day) : ""
+            let apart = abs(day.days(since: today))
+            return (apart > 1 ? date : "", apart > 3 ? date : "")
         }
-        return Bar(name: name, lines: lines, wide: wide, short: short, minor: period == .year && day.month % 2 == 0 && !u.now)
     }
 
-    /// Nothing in the period (nothing done, open or planned): a sentence over the empty chart; for one gone by, with the
-    /// way back to the present.
-    static func empty(_ page: Stats.Page, label: String) -> (sentence: String, action: String?)? {
-        let t = page.total
-        guard t.done == 0 && t.open == 0 && t.planned == 0 else { return nil }
-        let w = page.period.rawValue
-        if page.current { return ("Nothing planned this \(w) yet.", nil) }
-        return ("Nothing was planned in \(label).", "Back to this \(w)")
+    /// Nothing in the period: a sentence over the empty chart; for one gone by, with the way back to now. (The web also
+    /// leads from here to where the running one gets planned; in the app nothing on Analytics leads to another page.)
+    static func empty(_ page: Stats.Page) -> (sentence: String, action: String?)? {
+        guard page.total.all == 0 else { return nil }
+        let period = page.period.rawValue
+        return page.current ? ("Nothing planned this \(period) yet.", nil) : ("Nothing was planned then.", "Back to this \(period)")
     }
 
-    // MARK: Effort
+    // MARK: Effort and Rhythm
 
-    /// The line under "Effort", short enough for one line: how many of the done tasks have a size, and who sized them.
-    static func effortNote(_ t: Stats.Tally, current: Bool) -> String {
-        let n = Stats.num(t.done)
-        if t.done == 0 { return current ? "Nothing done yet" : "Nothing done then" }
-        if t.sized == 0 { return t.done == 1 ? "The task done has no size yet" : "None of the \(n) tasks done has a size yet" }
-        if t.sized < t.done {
-            let s = Stats.num(t.sized)
-            return t.sized == 1 ? "\(s) of \(n) tasks done has a size" : "\(s) of \(n) tasks done have a size"
-        }
-        let tasks = t.done == 1 ? "\(n) task done" : "\(n) tasks done"
-        if t.byAi == t.sized { return "\(tasks), sized by Claude" }
-        if t.byAi == 0 { return "\(tasks), sized by you" }
-        return "\(tasks), sized by you and Claude"
+    static func effortNote(_ total: Stats.Tally) -> String {
+        total.done > 0 && total.sized == 0 ? "The tasks done have no sizes yet" : "Done tasks by size"
     }
 
-    /// A size's column: "A minute · under 5 min · 3 tasks" when pointed at, and for VoiceOver
-    /// "Size: XS, A minute · under 5 min: 3 tasks".
-    static func level(_ size: TaskSize, count: Int) -> (tip: String, spoken: String) {
-        let what = "\(size.word) · \(size.time)"
-        let tasks = "\(Stats.num(count)) \(count == 1 ? "task" : "tasks")"
-        return ("\(what) · \(tasks)", "Size: \(size.tag), \(what): \(tasks)")
+    /// Effort for VoiceOver, in one go: "Done tasks by size: XS – 3 tasks done, …"
+    static func effortSummary(_ total: Stats.Tally) -> String {
+        let sizes = TaskSize.allCases.map { "\($0.tag) – \(tasks(total.levels[$0.rawValue])) done" }
+        return "\(effortNote(total)): \(sizes.joined(separator: ", "))"
+    }
+
+    static func rhythmNote(_ page: Stats.Page) -> String {
+        page.current ? "The last 16 weeks" : "16 weeks up to \(Dates.short(page.end))"
     }
 
     // MARK: The AI summary
 
-    /// About what a summary costs (the server sets this much aside, and counts what it really cost).
-    static let summaryCost = 3000
-
-    /// A period in a sentence about itself: "this week", "that month".
-    static func when(_ period: Stats.Period, current: Bool) -> String {
-        "\(current ? "this" : "that") \(period.rawValue)"
-    }
-
-    /// While Claude reads: "Claude is reading your week…".
-    static func summaryReading(_ period: Stats.Period) -> String { "Claude is reading your \(period.rawValue)…" }
-
-    /// Before a summary is written, what it will be: "How this week is going, in a few lines, written by Claude."
-    static func summaryLead(_ period: Stats.Period, current: Bool) -> String {
-        current ? "How this \(period.rawValue) is going, in a few lines, written by Claude."
-            : "How that \(period.rawValue) went, in a few lines, written by Claude."
-    }
-
-    /// How far the period has come towards its (next) summary, under the meter: "Unlocks once 8 tasks are done this
-    /// week: 3 to go.", "The next summary unlocks after 1 more task done that week."
-    static func summaryUnlock(_ period: Stats.Period, current: Bool, since: Int?, remaining: Int) -> String {
-        let when = when(period, current: current)
-        if since != nil {
-            return "The next summary unlocks after \(Stats.num(remaining)) more \(remaining == 1 ? "task" : "tasks") done \(when)."
-        }
-        let unlock = SummaryInput.Period(rawValue: period.rawValue)?.unlock ?? 0
-        return "Unlocks once \(Stats.num(unlock)) \(unlock == 1 ? "task is" : "tasks are") done \(when): \(Stats.num(remaining)) to go."
-    }
-
-    /// Under a summary: "Written today at 9:05 PM · 2,800 tokens".
-    static func summaryMeta(_ saved: SavedSummary, today: DayKey) -> String {
-        "Written \(writtenAt(saved.createdAt, today: today)) · \(Stats.num(saved.tokens)) \(saved.tokens == 1 ? "token" : "tokens")"
-    }
-
-    /// The period the summary is about: its name, and its dates when the name isn't them ("This week · Dec 7 – 13").
-    static func summaryAbout(name: String, label: String) -> String { name == label ? name : "\(name) · \(label)" }
-
     /// The button in the bar, for VoiceOver: whether the period on screen has a summary, or one being written.
-    static func summaryToggle(_ mark: SummaryMark) -> String {
+    static func summary(_ mark: SummaryMark) -> String {
         switch mark {
         case .written: "AI summary: one is written for this period"
         case .writing: "AI summary: Claude is writing it"
@@ -238,61 +201,35 @@ enum AnalyticsWords {
         }
     }
 
-    /// Why the button is off, said on a tap (and to the pointer): nil when it isn't. `left` is today's tokens left
-    /// (nil: not known yet).
-    static func summaryWhy(_ period: Stats.Period, current: Bool, state: SummaryState?, remaining: Int, left: Int?) -> String? {
-        guard let state else { return nil }
-        let when = when(period, current: current)
-        let n = "\(Stats.num(remaining)) more \(remaining == 1 ? "task" : "tasks")"
-        if remaining > 0 {
-            return state.current != nil || state.since != nil
-                ? "Write again after \(n) done \(when)"
-                : "Finish \(n) \(when) to unlock the summary"
-        }
-        if let left, left < summaryCost { return "Not enough AI tokens left today. More tomorrow." }
-        return nil
-    }
+    static let reading = "Claude is reading your tasks…"
+    static let ready = "The summary is ready."
 
-    /// What a summary costs, said to the pointer over the button: "About 3,000 tokens of your 41,200 left today."
-    static func summaryPrice(left: Int?) -> String {
-        guard let left else { return "About \(Stats.num(summaryCost)) tokens." }
-        return "About \(Stats.num(summaryCost)) tokens of your \(Stats.num(left)) left today."
-    }
+    /// Before a summary is written, what it will be.
+    static func lead(current: Bool) -> String { "How it\(current ? "’s going" : " went"), in a few lines from Claude." }
 
-    /// The server's own count says the summary waits (its numbers stand): "3 more tasks to finish this week before the
-    /// next summary."
-    static func summaryLocked(_ period: Stats.Period, current: Bool, written: Bool, need: Int, done: Int) -> String {
-        let n = need - done
-        let tasks = "\(Stats.num(n)) more \(n == 1 ? "task" : "tasks")"
-        return "\(tasks) to finish \(when(period, current: current)) before the \(written ? "next summary" : "summary")."
-    }
+    /// How many tasks the period's first summary still waits for, or its next one.
+    static func unlocks(after n: Int) -> String { "Unlocks after \(Stats.num(n)) more \(n == 1 ? "task" : "tasks") done" }
+    static func another(after n: Int) -> String { "A new one after \(Stats.num(n)) more \(n == 1 ? "task" : "tasks") done" }
 
-    /// What the one thing to try is for: "Next week:".
-    static func next(_ period: String) -> String {
-        ["day", "week", "month", "year"].contains(period) ? "Next \(period):" : "Next week:"
-    }
+    /// Why a period gone by has no summary, and won't have one.
+    static func none(deleted: Bool) -> String { deleted ? "Its summary was deleted." : "Too few tasks done for a summary." }
 
-    /// When a summary was written: "today at 9:05 PM", "Nov 3, 9:05 PM", "Dec 30, 2025, 6:12 PM".
-    static func writtenAt(_ iso: String, today: DayKey, locale: Locale = .current) -> String {
-        let millis = TaskSorting.milliseconds(iso)
-        let date = Date(timeIntervalSince1970: millis / 1000)
+    static let spent = "That’s all of today’s AI tokens. More tomorrow."
+
+    /// What a summary's one thing to try is for: "Next week:".
+    static func next(_ saved: SavedSummary) -> String { "Next \(saved.period):" }
+
+    /// "Written today at 9:05 PM", "Written Nov 3, 9:05 PM", "Written Dec 30, 2025, 6:12 PM"; the time as the device writes
+    /// it ("21:05").
+    static func written(_ saved: SavedSummary, today: DayKey, locale: Locale = .current) -> String {
+        let date = Date(timeIntervalSince1970: TaskSorting.milliseconds(saved.createdAt) / 1000)
         let day = DayKey(date)
         let time = Dates.time(date, locale: locale)
-        if day == today { return "today at \(time)" }
-        return "\(Dates.short(day))\(day.year != today.year ? ", \(day.year)" : ""), \(time)"
+        return day == today ? "Written today at \(time)" : "Written \(Dates.period(nil, day, day, thisYear: today.year)), \(time)"
     }
 
-    /// A period's name in the history: "Week".
-    static func periodName(_ period: String) -> String { period.prefix(1).uppercased() + period.dropFirst() }
-
-    // MARK: Rhythm
-
-    /// A day of Rhythm, pointed at: "Fri, Dec 4 · 1 done", "Today · nothing done", "Tue, Dec 8" (ahead),
-    /// "Mon, Oct 5 · before you started".
-    static func tip(_ c: Stats.Cell, today: DayKey) -> String {
-        let name = c.today ? "Today" : Dates.medium(c.day)
-        if c.day > today { return name }
-        if c.ahead { return "\(name) · before you started" }
-        return "\(name) · \(c.done > 0 ? "\(Stats.num(c.done)) done" : "nothing done")"
+    /// The period a summary in the history is about: "Dec 7 – 13", "November 2026", "Nov 3, 2025".
+    static func about(_ saved: SavedSummary, today: DayKey) -> String {
+        Dates.period(Stats.Period(rawValue: saved.period), saved.start, saved.end, thisYear: today.year)
     }
 }

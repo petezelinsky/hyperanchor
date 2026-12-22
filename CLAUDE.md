@@ -42,7 +42,7 @@ npm run i18n                              # every sentence in the code has its R
 ```
 
 Xcode is installed in `/Applications` and selected with `xcode-select`, so Xcode commands need no prefix. The
-Progress page's shader (`LiquidLens.metal`) needs Xcode's Metal Toolchain: after installing Xcode, run
+Analytics page's shader (`LiquidLens.metal`) needs Xcode's Metal Toolchain: after installing Xcode, run
 `xcodebuild -downloadComponent MetalToolchain` once.
 
 ```bash

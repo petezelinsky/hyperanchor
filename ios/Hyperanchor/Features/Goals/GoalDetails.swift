@@ -134,7 +134,7 @@ struct GoalDueSlider: View {
             PointerPad(scrubs: true, holds: false) { event in
                 switch event {
                 case .tap(let point): pick(at: point.x, of: travel)
-                case .hold(let point), .move(let point):
+                case .hold(let point):
                     held = true
                     pick(at: point.x, of: travel)
                 case .lift: held = false

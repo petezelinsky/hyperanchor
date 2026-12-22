@@ -86,9 +86,10 @@ final class Router {
     var selected: DayKey
     /// The first day of the month Month shows.
     var month: DayKey
+    /// Analytics' kind of period, and the day whose week, month or year it shows (nil: the one running now). Another kind
+    /// keeps the day: from a week of March to March, and on to its year.
     var period: Stats.Period = .week
-    /// 0 = the current period; never positive.
-    var periodOffset = 0
+    var periodDay: DayKey?
 
     /// The old in-list filter (the web has none). Kept until Day and Week drop it.
     var query = ""
@@ -157,7 +158,7 @@ final class Router {
         selected = today
         month = today.startOfMonth
         period = .week
-        periodOffset = 0
+        periodDay = nil
         roadmapScale = .year
         focus = false
         showSpeak = false
@@ -223,8 +224,30 @@ final class Router {
     func goToToday(_ today: DayKey) {
         selected = today
         month = today.startOfMonth
-        periodOffset = 0
+        periodDay = nil
         if tab == .roadmap { roadmapRequest = .today(UUID()) }
+    }
+
+    // MARK: Analytics
+
+    /// How many periods back from now the one on screen is: 0 is now, never ahead of it.
+    func periodOffset(_ today: DayKey) -> Int {
+        periodDay.map { min(0, Stats.offset(of: $0, period, today: today)) } ?? 0
+    }
+
+    /// The period before or after: never past the one running now, nor back past the person's first one (`earliest`: nil
+    /// while nobody knows which that is).
+    private func stepPeriod(_ direction: Int, today: DayKey, earliest: DayKey?) {
+        let day = Stats.shift(periodDay ?? today, by: direction, period)
+        let offset = Stats.offset(of: day, period, today: today)
+        if direction < 0, let earliest, Stats.bounds(period, offset: offset, today: today).end < earliest { return }
+        periodDay = offset < 0 ? day : nil
+    }
+
+    /// A month of Analytics' year, gone by or running, on the page of its own (looked at from its middle).
+    func openMonth(_ start: DayKey, today: DayKey) {
+        period = .month
+        periodDay = start == today.startOfMonth ? nil : start.adding(days: 14)
     }
 
     // MARK: Roadmap
@@ -259,19 +282,19 @@ final class Router {
         case .day: selected == today
         case .week: selected.startOfWeek == today.startOfWeek
         case .month: month == today.startOfMonth
-        case .analytics: periodOffset == 0
+        case .analytics: periodOffset(today) == 0
         case .roadmap: !roadmapAway
         case .goals, .agent: true
         }
     }
 
-    /// ← / →: the previous or next day, week, month or Progress period.
-    func step(_ direction: Int) {
+    /// ← / →: the previous or next day, week, month or period of Analytics (`earliest`: the first day it goes back to).
+    func step(_ direction: Int, today: DayKey, earliest: DayKey?) {
         switch tab {
         case .day: selected = selected.adding(days: direction)
         case .week: selected = selected.adding(days: 7 * direction)
         case .month: month = month.addingMonths(direction)
-        case .analytics: periodOffset = min(0, periodOffset + direction)
+        case .analytics: stepPeriod(direction, today: today, earliest: earliest)
         case .roadmap: roadmapRequest = .step(direction, UUID())
         case .goals, .agent: break
         }

@@ -1,85 +1,58 @@
 import SwiftUI
 
-/// The period's result in one framed block (`Head` in AnalyticsView.tsx): "This week" and the tasks done, large, with
-/// one comparison under them, and beside it four plain numbers (pace, active days, effort, left open), a hairline
-/// between each. As on the web, the block folds by the page's width: the numbers go under the result, four in a row,
-/// then two by two; larger text folds it sooner.
+/// The period's result, how it compares, and four plain numbers beside it (Head.tsx): one block, with short lines between
+/// the numbers that touch neither its frame nor each other. Where the page is narrower, or the text larger, the numbers go
+/// under the result, four in a row or two by two.
 struct ResultCard: View {
     let page: Stats.Page
     /// "This week", "Last month", "Nov 2 – 8".
     let name: String
-    /// A short window (the iPad on its side): a little less air, as on the web.
-    var tight = false
-    @Environment(\.analyticsWidth) private var room
+    /// The period's tasks are still on their way: a soft band of light stands for every number.
+    var blank = false
+    @Environment(\.measures) private var measures
 
     var body: some View {
         let figures = AnalyticsWords.figures(page)
-        Group {
-            if room <= Fold.phone {
-                stacked(figures, columns: 2)
-            } else if room <= Fold.head {
-                ViewThatFits(in: .horizontal) {
-                    stacked(figures, columns: 4)
-                    stacked(figures, columns: 2)
-                }
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    side(figures)
-                    stacked(figures, columns: 4)
-                    stacked(figures, columns: 2)
-                }
-            }
+        ViewThatFits(in: .horizontal) {
+            if measures.beside { beside(figures) }
+            if !measures.phone { under(figures, columns: 4) }
+            under(figures, columns: 2)
         }
+        .padding(.top, measures.head)
+        .padding(.horizontal, measures.side)
+        .padding(.bottom, measures.foot)
         .frame(maxWidth: .infinity, alignment: .leading)
         .analyticsCard()
         .accessibilityElement(children: .contain)
     }
 
-    /// The number done: 58 points, 52 on a narrower page (50 on a short window), 48 on a phone.
-    private var big: CGFloat { room <= Fold.phone ? 48 : room <= Fold.snug ? 52 : tight ? 50 : 58 }
+    private var result: some View { Result(page: page, name: name, blank: blank, big: measures.phone ? 50 : 58) }
 
-    private var result: some View {
-        Result(page: page, name: name, big: big)
-            .padding(.horizontal, room <= Fold.phone ? 18 : room <= Fold.snug ? 20 : 24)
-            .padding(.vertical, room <= Fold.phone ? 16 : tight ? 14 : 18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// The row: the result, then the four numbers, as tall as the result.
-    private func side(_ figures: [AnalyticsWords.Figure]) -> some View {
+    /// Two lines across the block: the big number and the small ones stand on one, their words on the other.
+    private func beside(_ figures: [AnalyticsWords.Figure]) -> some View {
         HStack(alignment: .bottom, spacing: 0) {
-            result
-            ForEach(figures, id: \.name) { figure in
-                FigureView(figure: figure)
-                    .padding(.leading, room <= Fold.close ? 14 : room <= Fold.snug ? 18 : 22)
-                    .padding(.trailing, room <= Fold.close ? 14 : room <= Fold.snug ? 18 : 24)
-                    .padding(.top, tight ? 14 : 18)
-                    .padding(.bottom, tight ? 16 : 20)
-                    .frame(maxHeight: .infinity, alignment: .bottomLeading)
-                    .overlay(alignment: .leading) { Rectangle().fill(.line).frame(width: 1) }
+            result.fixedSize()
+            Spacer(minLength: measures.snug ? 16 : 24)
+            EqualColumns {
+                ForEach(figures, id: \.tip) { figure in
+                    FigureView(figure: figure, blank: blank, small: measures.snug, gap: 7)
+                        .modifier(ShortLine(inset: measures.snug ? 14 : 20))
+                }
             }
+            .frame(maxWidth: 580)
+            .layoutPriority(1)
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The result on top, the numbers under it in `columns` columns.
-    private func stacked(_ figures: [AnalyticsWords.Figure], columns: Int) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func under(_ figures: [AnalyticsWords.Figure], columns: Int) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
             result
-            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                ForEach(Array(stride(from: 0, to: figures.count, by: columns)), id: \.self) { row in
-                    GridRow {
-                        ForEach(row..<min(row + columns, figures.count), id: \.self) { i in
-                            FigureView(figure: figures[i], wraps: true)
-                                .padding(.horizontal, 18)
-                                .padding(.top, 14)
-                                .padding(.bottom, 16)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                                .overlay(alignment: .leading) {
-                                    if i % columns > 0 { Rectangle().fill(.line).frame(width: 1) }
-                                }
-                                .overlay(alignment: .top) { Rectangle().fill(.line).frame(height: 1) }
-                        }
+            Rectangle().fill(.line).frame(height: 1)
+            ForEach(Array(stride(from: 0, to: figures.count, by: columns)), id: \.self) { row in
+                EqualColumns {
+                    ForEach(row..<min(row + columns, figures.count), id: \.self) { i in
+                        FigureView(figure: figures[i], blank: blank, gap: columns == 2 ? 2 : 7)
+                            .modifier(ShortLine(inset: i > row ? 20 : 0))
                     }
                 }
             }
@@ -87,94 +60,129 @@ struct ResultCard: View {
     }
 }
 
-/// "This week", the number done, large, and the one comparison.
+/// "This week", the tasks done, large, and the one comparison.
 private struct Result: View {
     let page: Stats.Page
     let name: String
-    /// The number's size, growing with the text (set by `big`).
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 52
-    @ScaledMetric(relativeTo: .subheadline) private var arrow: CGFloat = 12
+    let blank: Bool
+    let big: CGFloat
+    @TextScale(relativeTo: .largeTitle) private var scale: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    init(page: Stats.Page, name: String, big: CGFloat) {
-        self.page = page
-        self.name = name
-        _size = ScaledMetric(wrappedValue: big, relativeTo: .largeTitle)
-    }
 
     var body: some View {
         let done = page.total.done
-        let noun = AnalyticsWords.noun(done)
-        let vs = AnalyticsWords.comparison(page)
+        let versus = blank ? nil : AnalyticsWords.versus(page)
+        let size = big * scale
         VStack(alignment: .leading, spacing: 0) {
-            Text(name)
-                .type(Tokens.Typography.footnote, weight: .medium)
-                .foregroundStyle(.ink3)
+            Text(name).analyticsNote()
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(Stats.num(done))
                     .font(.system(size: size, weight: .light))
-                    .tracking(-0.055 * size)
+                    .tracking(-0.05 * size)
                     .monospacedDigit()
                     .foregroundStyle(.ink)
                     .contentTransition(.numericText(value: Double(done)))
-                    .animation(Motion.choose(Motion.out(0.45), reduceMotion: reduceMotion), value: done)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text(noun)
+                    .animation(Motion.choose(Motion.out(Tokens.Motion.move), reduceMotion: reduceMotion), value: done)
+                    .stillComing(blank, room: 18, inset: size * 0.18)
+                Text(AnalyticsWords.done(done))
                     .type(Tokens.Typography.callout)
                     .foregroundStyle(.ink2)
-                    .lineLimit(1)
-                    .fixedSize()
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
             .padding(.leading, -3)
-            .padding(.top, 2)
+            .padding(.vertical, -size * 0.08)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if let direction = vs.direction {
+                if let up = versus?.up {
                     TrendArrow()
                         .stroke(.ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                        .frame(width: arrow, height: arrow)
-                        .rotationEffect(.degrees(direction == .down ? 180 : 0))
+                        .frame(width: 12, height: 12)
+                        .rotationEffect(.degrees(up ? 0 : 180))
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
                 }
-                Text(vs.text)
+                // (A space keeps its line when there is nothing to compare.)
+                Text(versus?.text ?? " ")
                     .type(Tokens.Typography.body)
                     .foregroundStyle(.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 4)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name): \(Stats.num(done)) \(noun). \(vs.text).")
+        .accessibilityLabel("\(name): \(Stats.num(done)) \(AnalyticsWords.done(done))")
+        .accessibilityValue(versus?.text ?? "")
         .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// One of the four numbers: what it is, the number, a few words under it. In the row, each keeps to one line; under
-/// the result (`wraps`), the words may take a second line when the text is large.
+/// One of the four numbers, and what it is.
 private struct FigureView: View {
     let figure: AnalyticsWords.Figure
-    var wraps = false
-    @ScaledMetric(relativeTo: .title) private var size: CGFloat = 26
+    let blank: Bool
+    var small = false
+    let gap: CGFloat
+    @TextScale(relativeTo: .title) private var scale: CGFloat
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(figure.name)
-                .type(Tokens.Typography.caption, weight: .medium)
-                .foregroundStyle(.ink3)
-            Text(figure.value)
-                .font(.system(size: size))
-                .tracking(-0.02 * size)
-                .monospacedDigit()
-                .foregroundStyle(.ink)
-                .padding(.top, 6)
-            Text(figure.note)
-                .type(Tokens.Typography.caption)
-                .foregroundStyle(.ink3)
-                .padding(.top, 2)
+        let words = small ? Tokens.Typography.caption : Tokens.Typography.footnote
+        let size = (small ? 24 : 26) * scale
+        VStack(alignment: .leading, spacing: gap) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(figure.value)
+                    .font(.system(size: size))
+                    .tracking(-0.02 * size)
+                    .foregroundStyle(.ink)
+                    .contentTransition(.numericText())
+                    .stillComing(blank, room: 8, inset: 2)
+                if let of = figure.of, !blank { Text(of).type(words) }
+            }
+            Text(figure.name).type(words)
         }
-        .lineLimit(wraps ? 2 : 1)
-        .fixedSize(horizontal: !wraps, vertical: wraps)
+        .monospacedDigit()
+        .foregroundStyle(.ink3)
+        .lineLimit(1)
+        .animation(Motion.out(), value: figure)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(figure.name): \(figure.value), \(figure.note)")
+        .accessibilityLabel(figure.name)
+        .accessibilityValue(figure.spoken)
+        .help(figure.tip)
+    }
+}
+
+/// The short line before a number that has another on its left, clear of the frame and of the lines around it.
+private struct ShortLine: ViewModifier {
+    /// From the line to the number; 0: the first in its row, without a line.
+    let inset: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.leading, inset)
+            .overlay(alignment: .leading) {
+                if inset > 0 { Rectangle().fill(.line2).frame(width: 1).padding(.top, 6).padding(.bottom, 4) }
+            }
+    }
+}
+
+/// Its views side by side in columns of one width: as wide as it is offered, and never too narrow for the widest of them.
+private struct EqualColumns: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let least = (sizes.map(\.width).max() ?? 0) * CGFloat(subviews.count)
+        return CGSize(width: max(least, proposal.width ?? 0), height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let column = bounds.width / CGFloat(max(1, subviews.count))
+        for (i, view) in subviews.enumerated() {
+            view.place(at: CGPoint(x: bounds.minX + CGFloat(i) * column, y: bounds.minY), proposal: ProposedViewSize(width: column, height: bounds.height))
+        }
+    }
+}
+
+private extension View {
+    /// A number still on its way: a soft band of light in its place, `room` wider on each side than the number would be.
+    func stillComing(_ blank: Bool, room: CGFloat, inset: CGFloat) -> some View {
+        opacity(blank ? 0 : 1)
+            .padding(.horizontal, blank ? room : 0)
+            .overlay { if blank { Skeleton(radius: Tokens.Radius.sm).padding(.vertical, inset) } }
     }
 }
