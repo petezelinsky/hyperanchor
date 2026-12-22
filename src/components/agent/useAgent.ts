@@ -7,8 +7,9 @@ import { formatTime, ymd, type WeekStart } from "@/lib/dates";
 import { tr } from "@/lib/i18n";
 import type { GoalStep, SizeBy, Task } from "@/lib/types";
 import type { AiGate } from "../AiConsent";
-import { arriveOnRender, prepareFlip, reducedMotion, unfoldOnRender } from "../motion";
+import { prepareFlip, reducedMotion, unfoldOnRender } from "../motion";
 import type { Notify, Trouble, useTasks } from "../useTasks";
+import type { Cursor } from "./cursor";
 
 /** One of the app's last actions, as its Undo keeps it (TaskApp.tsx). */
 type Undo = { run: () => boolean; done: string; busy?: () => boolean };
@@ -25,7 +26,7 @@ type Step =
       /** …which put the goal to rest for today. */
       rested?: boolean;
     }
-  | { did: "move"; id: string; from: string; to: string; /** What they said of it, where it had no note. */ note?: string }
+  | { did: "move"; id: string; from: string; to: string }
   | { did: "change"; id: string; title?: { was: string; now: string }; size?: { was: number | null; by: SizeBy | null; now: number } }
   | { did: "remove"; task: Task }
   | { did: "remember"; was: string; now: string };
@@ -35,22 +36,10 @@ export type Run = { id: number; words: string; said: string; days: string[]; ste
 
 /** How many wishes are kept to go back through (for the day: tomorrow the page starts afresh). */
 const KEEP = 10;
-/** The least time between two tasks that arrive together, so that each is seen landing. */
-const PACE = 80;
-/** A row the agent writes comes into focus where it arrives. */
-const comeIn = (row: HTMLElement) =>
-  void row.animate(
-    [
-      { opacity: 0, filter: "blur(8px)", transform: "translateY(8px)" },
-      { opacity: 1, filter: "blur(0)", transform: "none" },
-    ],
-    { duration: 620, delay: 60, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" },
-  );
-
-/** The longest a wish waits for changes made just before it to be saved: the agent reads the days on the server. */
+/** How long the cursor takes to write a task, in ms: at its ease, and at the quickest, when many wait to be written. */
+const WRITING = { ease: 300, quick: 80 };
+/** A wish waits for changes made just before it to be saved (the agent reads the days on the server), until none was for this long. */
 const SAVED_MS = 3000;
-/** The field, for motion.ts: it glides between the middle of the empty page and the top of a plan. */
-export const FIELD = "agent-field";
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const storeKey = (account: string) => `hyperanchor:agent:${account}`;
@@ -71,6 +60,7 @@ function saveRuns(account: string, day: string, runs: Run[]) {
   } catch {}
 }
 
+const onPage = (id: string) => !!document.querySelector(`[data-task-row="${id}"]`);
 const together = (a: string[], b: string[]) => [...new Set([...a, ...b])].sort();
 /** The days on the page: the last wish's, with those of the wishes before it that it came back to ("lighter on Friday"). */
 const daysOf = (runs: Run[]) =>
@@ -131,6 +121,34 @@ async function* eventsOf(body: ReadableStream<Uint8Array>): AsyncGenerator<Agent
   }
 }
 
+/** Reads on while what came before is being written down: `waiting` says how much there is. */
+function readAhead<T>(source: AsyncGenerator<T>) {
+  const read: T[] = [];
+  let over = false;
+  let failed: unknown = null;
+  let ring = () => {};
+  void (async () => {
+    try {
+      for await (const it of source) {
+        read.push(it);
+        ring();
+      }
+    } catch (e) {
+      failed = e ?? new Error("broke off");
+    }
+    over = true;
+    ring();
+  })();
+  return {
+    waiting: () => read.length,
+    async next(): Promise<T | null> {
+      while (!read.length && !over) await new Promise<void>((heard) => (ring = heard));
+      if (!read.length && failed) throw failed;
+      return read.shift() ?? null;
+    },
+  };
+}
+
 /**
  * The agent: the person says what they want planned, and the tasks land on their days as it writes them. The page adds
  * and changes them itself, through the same store as anything done by hand, so they are there offline, on every page and
@@ -163,26 +181,26 @@ export function useAgent(given: {
   const { open, account, todayKey, gate } = given;
   const [page, setPage] = useState<AgentPage | null>(null);
   const [runs, setRuns] = useState<Run[]>(() => readRuns(account, todayKey));
-  /** The wish being carried out: its words, and the days it has come to so far. */
-  const [doing, setDoing] = useState<{ words: string; days: string[] } | null>(null);
+  /** The wish being carried out: its words, the days it has come to so far, and, at the end of it, what the agent says. */
+  const [doing, setDoing] = useState<{ words: string; days: string[]; said: string } | null>(null);
+  /** The cursor of the agent's page, while that is on screen: it writes down what the agent decides. */
+  const hand = useRef<Cursor | null>(null);
   /** What went wrong with the last wish, whether some of it was done by then, and whether the day's tokens were the reason. */
   const [trouble, setTrouble] = useState<{ text: string; halfway: boolean; spent: boolean } | null>(null);
-  // The field's words outlive its page; `drafted` tells the field that they were changed here (sent, or handed back).
+  // The line's words outlive its page; `drafted` is new each time they were changed here (sent, or handed back).
   const draft = useRef("");
-  const [drafted, setDrafted] = useState(0);
+  const [drafted, setDrafted] = useState({ words: "" });
   const latest = useRef({ ...given, page, runs });
   latest.current = { ...given, page, runs };
 
   const write = useCallback((words: string) => {
     draft.current = words;
-    setDrafted((n) => n + 1);
+    setDrafted({ words });
   }, []);
   /** The wishes, changed: shown, known at once to what runs next, and kept (with those of another tab, which it doesn't show). */
   const put = useCallback((change: (runs: Run[]) => Run[]) => {
     const l = latest.current;
     const next = change(l.runs).slice(-KEEP);
-    // The field goes up as the first day comes to the page, and back to the middle once the last one is gone.
-    if (!daysOf(next).length !== !daysOf(l.runs).length) prepareFlip(FIELD);
     latest.current = { ...l, runs: next };
     setRuns(next);
     saveRuns(l.account, l.todayKey, change(readRuns(l.account, l.todayKey)).slice(-KEEP));
@@ -243,23 +261,17 @@ export function useAgent(given: {
       const rested = !!step && task.date === today;
       if (rested) rest(step.goalId, true);
       unfoldOnRender(id);
-      arriveOnRender(id, comeIn);
       const as = { title: task.title, date: task.date, description: task.description };
       return { step: { did: "add", id, as, ...(step ? { step } : {}), ...(rested ? { rested } : {}) }, day: task.date };
     }
     if (event.type === "move") {
       const { task, date } = event;
-      const note = event.note && !task.description.trim() ? { note: event.note } : {};
-      // On the page already, it travels to its new day; else it arrives there.
-      const here = !!document.querySelector(`[data-task-row="${task.id}"]`);
-      if (here) prepareFlip(task.id);
-      else {
-        unfoldOnRender(task.id);
-        arriveOnRender(task.id, comeIn);
-      }
+      // On the page already, it travels to its new day; else it is written there.
+      if (onPage(task.id)) prepareFlip(task.id);
+      else unfoldOnRender(task.id);
       store.merge([task]);
-      store.edit(task.id, { date, ...(note.note ? { description: note.note } : {}) });
-      return { step: { did: "move", id: task.id, from: task.date, to: date, ...note }, day: date };
+      store.edit(task.id, { date });
+      return { step: { did: "move", id: task.id, from: task.date, to: date }, day: date };
     }
     if (event.type === "change") {
       const { task, title, size } = event;
@@ -301,7 +313,7 @@ export function useAgent(given: {
 
   /**
    * Takes back all a wish did, the last thing first. What the person has done since stands: a task they finished, moved on or
-   * reworded by hand stays as they left it, and so does what it remembers. The words go back to the field, to be put another
+   * reworded by hand stays as they left it, and so does what it remembers. The words go back to the line, to be put another
    * way.
    */
   const takeBack = useCallback(
@@ -339,7 +351,7 @@ export function useAgent(given: {
         } else if (s.did === "move") {
           if (t.date !== s.to) continue;
           any = true;
-          store.edit(s.id, { date: s.from, ...(s.note && t.description === s.note ? { description: "" } : {}) });
+          store.edit(s.id, { date: s.from });
         } else {
           const back = {
             ...(s.title && t.title === s.title.now ? { title: s.title.was } : {}),
@@ -375,7 +387,7 @@ export function useAgent(given: {
       const stop = new AbortController();
       control.current = stop;
       setTrouble(null);
-      setDoing({ words, days: [] });
+      setDoing({ words, days: [], said: "" });
       const before = latest.current.runs.slice(-BEFORE_MAX).map(earlier);
       let run: Run = { id: Date.now(), words, said: "", days: [], steps: [] };
       const keep = (next: Run) => {
@@ -392,7 +404,8 @@ export function useAgent(given: {
       };
       let error: string | null = null;
       try {
-        for (const end = Date.now() + SAVED_MS; latest.current.waiting && !latest.current.trouble && Date.now() < end && !stop.signal.aborted; ) await sleep(50);
+        for (let left = 0, since = Date.now(); latest.current.waiting && !latest.current.trouble && Date.now() - since < SAVED_MS && !stop.signal.aborted; await sleep(50))
+          if (left !== latest.current.waiting) [left, since] = [latest.current.waiting, Date.now()];
         const { todayKey: today, weekStart } = latest.current;
         const now = new Date();
         const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -412,26 +425,33 @@ export function useAgent(given: {
         } else {
           error = "failed"; // unless it says it is done
           const today = latest.current.todayKey;
-          let last = 0;
-          for await (const event of eventsOf(res.body)) {
-            if (stop.signal.aborted) break;
+          const heard = readAhead(eventsOf(res.body));
+          for (let event = await heard.next(); event && !stop.signal.aborted; event = await heard.next()) {
             if (event.type === "day") {
               named.push(event.day);
-              setDoing({ words, days: [...named] });
+              setDoing({ words, days: [...named], said: "" });
             } else if (event.type === "done" || event.type === "error") {
               error = event.type === "error" ? event.error : null;
-              if (event.left !== undefined) setPage((p) => p && { ...p, left: event.left! });
-            } else if (event.type === "say") keep({ ...run, days: about(), said: event.text });
-            else {
-              const wait = last + PACE - performance.now();
-              if (wait > 0 && !document.hidden && !reducedMotion()) await sleep(wait);
+              const { left } = event;
+              if (left !== undefined) setPage((p) => p && { ...p, left });
+            } else if (event.type === "say") {
+              keep({ ...run, days: about(), said: event.text });
+              setDoing({ words, days: [...named], said: event.text });
+            } else {
+              // On its page the cursor writes each thing down, the quicker the more of them wait; elsewhere they are just there.
+              const cursor = document.hidden || reducedMotion() ? null : hand.current;
+              const ms = Math.max(WRITING.quick, WRITING.ease / (1 + heard.waiting() / 4));
+              if (event.type === "remove") await cursor?.erase(event.task.id, ms);
               if (stop.signal.aborted) break;
-              last = performance.now();
+              const travels = event.type === "move" && onPage(event.task.id);
               const done = carry(event, Date.now() + run.steps.length);
               if (!done) continue;
               // (a task changed on a day gone by doesn't bring that day to the page)
               if (done.day && done.day >= today) touched.add(done.day);
               keep({ ...run, days: about(), steps: [...run.steps, done.step] });
+              const { step } = done;
+              if (step.did === "add" || (step.did === "move" && !travels) || (step.did === "change" && step.title)) await cursor?.write(step.id, ms);
+              else if (step.did === "move") await cursor?.follow(step.id, ms);
             }
           }
         }
@@ -451,7 +471,7 @@ export function useAgent(given: {
       } else put((all) => all.filter((r) => r.id !== run.id));
       const said = error ? troubleText(error) : null;
       setTrouble(said ? { text: said, halfway: did, spent: error === "limit" } : null);
-      // Carried out, the field is free for the next wish; else the words are back in it, to send again or put another way.
+      // Carried out, the line is free for the next wish; else the words are back in it, to send again or put another way.
       write(error || stop.signal.aborted ? words : "");
       setDoing(null);
       if (!open && !stop.signal.aborted) notify(said ?? (run.said || tr("The plan is ready.")), { label: tr("Show"), run: onShow });
@@ -480,6 +500,7 @@ export function useAgent(given: {
     trouble,
     draft,
     drafted,
+    hand,
     send,
     stop,
     undo,

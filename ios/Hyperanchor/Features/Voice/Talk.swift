@@ -1,7 +1,7 @@
 import Foundation
 
 /// A task this talk has put in the list.
-struct Made: Equatable {
+struct MadeTask: Equatable {
     let id: String
     var draft: TaskDraft
 }
@@ -12,7 +12,7 @@ protocol TalkHost: AnyObject {
     /// What goes with every request: the person's date, the day of a task said without one, their latest task titles.
     func about() -> SpeakAsk
     /// The tasks of this talk that are in the list now, in the order they were said.
-    func list() -> [Made]
+    func list() -> [MadeTask]
     func add(_ task: TaskDraft)
     func change(_ id: String, to task: TaskDraft)
     func remove(_ id: String)

@@ -363,7 +363,7 @@ private struct DrawerRow<Icon: View>: View {
 
 extension Router {
     /// Something is open over the page (a sheet, a goal, Focus, Speak): the side panel and a shake stay out of the way.
-    var covered: Bool { showSettings || showDayPicker || showSpeak || showAccount || showAgentSettings || goalOpen || focus }
+    var covered: Bool { sheetOpen || focus }
 
     func openDrawer() {
         // The keyboard steps aside for the panel.
@@ -533,6 +533,13 @@ private struct PanelDrags: UIViewRepresentable {
                 view = v.superview
             }
             return false
+        }
+
+        /// A task's row left swiped open closes at the first touch anywhere else, and the system counts that touch as done
+        /// the moment it lands: it would take the whole drag away from the panel and leave it to the row under the finger
+        /// (in from the screen's edge, that row's task was marked done). The two go together.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other.state == .ended
         }
 
         /// Other drags (scrolling, a row's swipe) wait until ours has let the touch go — at once, when it isn't ours.

@@ -870,9 +870,9 @@ private struct HeadStyle: ButtonStyle {
     }
 }
 
-/// The summary's button. Summarize: black (white in dark mode), across the panel, 40 points tall. Write again: the quiet
-/// choice, white with a gray edge, 32 points tall with taps that reach 44. Dimmed while the summary waits (a tap then
-/// says why); "Writing…" stays at full strength.
+/// The summary's button. Summarize: black (white in dark mode), across the panel, 50 points tall. Write again: the quiet
+/// choice, a glass capsule 34 points tall with taps that reach 44. Dimmed while the summary waits (a tap then says why);
+/// "Writing…" stays at full strength.
 private struct SummaryButtonStyle: ButtonStyle {
     let quiet: Bool
     let off: Bool

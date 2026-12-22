@@ -126,15 +126,18 @@ private struct TaskGoalRow: View {
     let pick: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// How high the name's capitals stand.
+    @ScaledMetric(relativeTo: .callout) private var capitals: CGFloat = 11.5
 
     var body: some View {
         Button(action: pick) {
-            // Large text: the ring and the check stay by the name's first line.
+            // Large text: the ring and the check stand in the middle of the name's first line.
             HStack(alignment: typeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 14) {
                 Image(systemName: mark)
                     .font(.icon(20))
                     .foregroundStyle(mark == "circle" ? .ink4 : .ink2)
                     .frame(width: 22)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capitals / 2 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
                         .type(Tokens.Typography.callout)
@@ -152,6 +155,9 @@ private struct TaskGoalRow: View {
                     .font(.icon(15))
                     .foregroundStyle(.ink)
                     .opacity(chosen ? 1 : 0)
+                    // The tap's answer: the check is on its new line at once, not fading in with the row's release.
+                    .animation(nil, value: chosen)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capitals / 2 }
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 8)

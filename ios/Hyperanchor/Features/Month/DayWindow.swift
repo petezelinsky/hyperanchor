@@ -165,12 +165,14 @@ struct MonthTaskRow: View {
     @Environment(Router.self) private var router
     @Environment(GoalStore.self) private var goals
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The box is centred on the title's first line, however large the text.
+    @ScaledMetric(relativeTo: .callout) private var line: CGFloat = 20
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             TaskCheckbox(task: task, size: 18) { actions.toggle(task) }
                 .padding(-13)
-                .padding(.top, 1)
+                .frame(height: line)
             Text(task.title)
                 .font(.token(large ? Tokens.Typography.callout : Tokens.Typography.body))
                 .foregroundStyle(task.done ? .ink3 : .ink)

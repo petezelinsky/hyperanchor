@@ -29,30 +29,32 @@ struct ComposerBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The field and the round button are one height, growing with the text size.
     @ScaledMetric(relativeTo: .callout) private var height: CGFloat = 50
-    /// Counts the tasks added from here: each one is felt under the finger.
-    @State private var added = 0
     /// The field has the keyboard. Kept here, beside the field, and passed on to the page's own focus (`focus`), which
     /// the page also uses to ask for the keyboard (N, a "+", the welcome note).
     @FocusState private var fieldFocused: Bool
+
+    /// Between the field and the round buttons.
+    private let gap: CGFloat = 10
 
     private var writing: Bool { fieldFocused }
     private var words: String { router.draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var hasWords: Bool { !words.isEmpty }
 
     var body: some View {
-        Group {
+        // The round buttons stay level with the field's last line when a long title wraps.
+        HStack(alignment: .bottom, spacing: 0) {
+            // (Outside the glass the field and Speak share: a container draws what is in it by itself, and Focus could
+            // not fade in there. The gap after it is its own, so it goes with it and the field starts at the page's edge.)
+            focusButton
             if #available(iOS 26.0, *), !reduceTransparency {
-                GlassEffectContainer(spacing: 10) {
-                    // The round buttons stay level with the field's last line when a long title wraps.
-                    HStack(alignment: .bottom, spacing: 10) {
-                        if !writing { focusButton }
+                GlassEffectContainer(spacing: gap) {
+                    HStack(alignment: .bottom, spacing: gap) {
                         field.glassEffect(.regular.interactive(), in: shape)
                         trailing
                     }
                 }
             } else {
-                HStack(alignment: .bottom, spacing: 10) {
-                    if !writing { focusButton }
+                HStack(alignment: .bottom, spacing: gap) {
                     field.background {
                         if reduceTransparency {
                             shape.fill(.surface).strokeBorder(.line2, lineWidth: 1)
@@ -88,7 +90,8 @@ struct ComposerBar: View {
             .ignoresSafeArea(edges: .bottom)
         }
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: writing)
-        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.7), trigger: added)
+        // Riding on the keyboard the bar moves as one piece; what changes inside it is measured from the bar.
+        .geometryGroup()
         .onChange(of: fieldFocused) { _, has in
             if has {
                 if focus.wrappedValue != .newTitle { focus.wrappedValue = .newTitle }
@@ -166,7 +169,7 @@ struct ComposerBar: View {
     /// the next one. One change, one motion: the field empties, the row is there and the list makes room for it in the
     /// same frame. With nothing written, Return puts the keyboard away.
     private func submit() {
-        let title = String(words.prefix(TaskItem.titleMax))
+        let title = words.cut(to: TaskItem.titleMax)
         guard !title.isEmpty else {
             router.draft = ""
             fieldFocused = false
@@ -178,7 +181,7 @@ struct ComposerBar: View {
             router.draft = ""
             guesser.clear()
         }
-        added += 1
+        Haptics.add()
         // The arrow adds with the keyboard away too, and then brings it up for the next one.
         if !fieldFocused { fieldFocused = true }
     }
@@ -192,7 +195,9 @@ struct ComposerBar: View {
 
     // MARK: Focus
 
-    /// Focus: one task at a time, on the day picked. Dimmed when that day has nothing left to do.
+    /// Focus: one task at a time, on the day picked. Dimmed when that day has nothing left to do. While writing it steps
+    /// aside and the field grows over its place, in one move with the keyboard. (It stays in the row, shrunk to nothing:
+    /// a glass button taken out of it would be gone in the first frame, long before the field sets off.)
     private var focusButton: some View {
         let hasOpen = store.tasks(on: router.selected).contains { !$0.done }
         return Button {
@@ -211,7 +216,12 @@ struct ComposerBar: View {
         .accessibilityHint("One task at a time")
         .accessibilityShowsLargeContentViewer { Label("Focus", systemImage: Icon.focus) }
         .accessibilityIdentifier("focus")
-        .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+        .scaleEffect(writing && !reduceMotion ? 0.6 : 1)
+        .opacity(writing ? 0 : 1)
+        .frame(width: writing ? 0 : height)
+        .padding(.trailing, writing ? 0 : gap)
+        .allowsHitTesting(!writing)
+        .accessibilityHidden(writing)
     }
 
     // MARK: The round button: Speak, or the arrow that adds

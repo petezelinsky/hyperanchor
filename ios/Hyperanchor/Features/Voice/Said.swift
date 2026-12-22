@@ -132,12 +132,12 @@ extension Said: TalkHost {
         SpeakAsk(today: speak?.today ?? day, weekStart: speak?.prefs.weekStart ?? 1, day: day, context: context)
     }
 
-    func list() -> [Made] {
+    func list() -> [MadeTask] {
         entries.indices.compactMap { i in
             guard !entries[i].gone, let task = store.task(entries[i].id) else { return nil }
             // (a title being written right now may be empty for a moment)
             entries[i].asked = TaskDraft(title: task.title.isEmpty ? entries[i].asked.title : task.title, notes: task.notes, date: task.date)
-            return Made(id: task.id, draft: entries[i].asked)
+            return MadeTask(id: task.id, draft: entries[i].asked)
         }
     }
 

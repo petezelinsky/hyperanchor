@@ -3,9 +3,9 @@ import SwiftUI
 /// Analytics (AnalyticsView.tsx), on a white page: first the period's result, how it compares, and
 /// four plain numbers in one block; then the chart, a bar a day (a month, for a year); under it the effort of the
 /// period by size, and the rhythm of the last sixteen weeks, a star a day. Pointing at a bar, a column or a star says
-/// what it held in its card's heading (`Pointed`); a bar's name there, or a second tap on the bar, opens that day (that
-/// month, from a year). Another period arrives as one page, softly, the one before gone at once; while a period with
-/// nothing on this device is on its way from the server, the page shows its shape.
+/// what it held in its card's heading (`Pointed`); nothing here leads to another page. Another period arrives as one page,
+/// softly, the one before gone at once; while a period with nothing on this device is on its way from the server, the
+/// page shows its shape.
 ///
 /// As on the web, the blocks fold by the width of the work area, and a window the size of a computer's (1024 × 700
 /// points and more: the iPad on its side) shows it all on one screen, the chart taking what the rest leaves; elsewhere
@@ -66,7 +66,7 @@ struct AnalyticsScreen: View {
                 }
             }
             .frame(maxWidth: phone ? nil : 920)
-            .padding(.horizontal, phone ? 12 : 24)
+            .padding(.horizontal, phone ? TaskCard.margin : 24)
             .padding(.top, top)
             .padding(.bottom, bottom)
             .frame(maxWidth: .infinity)

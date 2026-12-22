@@ -17,6 +17,7 @@ struct TaskActions {
     /// Ticks a task or opens it again. As on the web there's no toast: ⌘Z takes it back.
     func toggle(_ task: TaskItem) {
         store.toggle(task.id)
+        Haptics.ticked(!task.done)
     }
 
     /// To another day: "Moved to tomorrow", with Undo.
@@ -46,7 +47,9 @@ struct TaskActions {
 
     /// A task dragged to `index` among `date`'s open tasks (the list has already moved it there).
     func place(_ task: TaskItem, on date: DayKey, at index: Int) {
-        show(store.place(task.id, on: date, at: index, today: today))
+        let notice = store.place(task.id, on: date, at: index, today: today)
+        Haptics.move()
+        show(notice)
     }
 
     /// A size picked from the tag or the menu, felt lightly. As on the web there's no toast: ⌘Z (or a shake) takes it
@@ -150,29 +153,6 @@ struct TaskMenuItems: View {
     private func pickGoal() { router.goalPick = GoalPick(task: task.id, inWindow: inWindow) }
 }
 
-/// The same menu on a task left open on an earlier day, as far as it applies: its words and parts aren't changed there.
-struct EarlierTaskMenu: ViewModifier {
-    let task: TaskItem
-    let today: DayKey
-    let toggle: () -> Void
-    let delete: () -> Void
-
-    @Environment(TaskStore.self) private var store
-    @Environment(Toaster.self) private var toaster
-    @Environment(Router.self) private var router
-    @Environment(GoalStore.self) private var goals
-
-    func body(content: Content) -> some View {
-        let actions = TaskActions(store: store, toaster: toaster, today: today)
-        content.contextMenu {
-            TaskMenuItems(task: task, today: today, router: router, goals: goals, toggle: toggle,
-                          setSize: { actions.setSize(task, $0) },
-                          move: { actions.move(task, to: $0) },
-                          delete: delete)
-        }
-    }
-}
-
 /// Which text field has the keyboard.
 enum TaskField: Hashable {
     case title(String)
@@ -245,7 +225,6 @@ struct ComposerRow: View {
         .frame(minHeight: firstLine)
         .background {
             card.fill(.surface)
-                .elevation(Self.raised, in: card)
                 .overlay { card.strokeBorder(.ink4, lineWidth: 1) }
         }
         .opacity(shown)
@@ -261,17 +240,11 @@ struct ComposerRow: View {
         .sizeGuesses()
         .onAppear { SizeGuesser.shared.write(title) }
         .onChange(of: title) { _, t in
-            if t.count > TaskItem.titleMax { title = String(t.prefix(TaskItem.titleMax)) }
+            if t.isLonger(than: TaskItem.titleMax) { title = t.cut(to: TaskItem.titleMax) }
             SizeGuesser.shared.write(title)
         }
-        .onChange(of: notes) { _, n in if n.count > TaskItem.notesMax { notes = String(n.prefix(TaskItem.notesMax)) } }
+        .onChange(of: notes) { _, n in if n.isLonger(than: TaskItem.notesMax) { notes = n.cut(to: TaskItem.notesMax) } }
     }
-
-    /// The card stands a little off the page while it's written in (`.hx-new` on the web).
-    private static let raised = ThemeShadow(
-        light: [ShadowLayer(x: 0, y: 8, blur: 22, spread: -12, color: RGBA(hex: 0x000000, opacity: 0.22))],
-        dark: [ShadowLayer(x: 0, y: 8, blur: 22, spread: -12, color: RGBA(hex: 0x000000, opacity: 0.7))]
-    )
 
     private func escape() -> KeyPress.Result {
         guard let cancel else { return .ignored }

@@ -2,10 +2,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The week as seven lanes that run the height of the screen, split by hairlines; today's lane is shaded (`WeekBoard` on
-/// the web). Each day's head is centred: its name over its date (today's on a soft ring of the accent, nothing heavier),
+/// the web). Each day's head is centred: its name over its date (today's in the accent and semibold, nothing heavier),
 /// how much is done on the left and + on the right (not on days gone by), and a thin line under it that fills as tasks
-/// get done. Then what's left as small cards, and what's finished below as quiet ones. A new task starts at the top of
-/// its day. A task can be dragged to another day, or to another place in its own.
+/// get done. Then what's left as small cards, and what's finished below as quiet ones. Days gone by step back a little
+/// (`dayGone`) and come forward under the pointer. A new task starts at the top of its day. A task can be dragged to
+/// another day, or to another place in its own.
 struct WeekBoard: View {
     /// Narrower than this the lanes get too tight for titles, and the week becomes a list of days (the web's `BOARD_MIN`:
     /// a thousand points beside the sidebar, about 143 a lane).
@@ -50,6 +51,7 @@ private struct WeekLane: View {
     let travel: Namespace.ID
 
     @Environment(\.palette) private var palette
+    @State private var hovering = false
 
     var body: some View {
         let state = work.state
@@ -80,6 +82,8 @@ private struct WeekLane: View {
                 .padding(.top, day.open.isEmpty && !composing ? 0 : 12)
             }
         }
+        // The lane's hairline keeps its weight; what's in the lane steps back.
+        .dayGone(!hovering && work.stepsBack(day))
         .padding(.horizontal, tight ? 4 : 8)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -103,6 +107,7 @@ private struct WeekLane: View {
         // A double tap on a lane's free space starts a task there; a single tap lets go of the picked one.
         .onTapGesture(count: 2) { work.openComposer(on: day.day) }
         .onTapGesture { work.clearSelection() }
+        .onHover { hovering = $0 }
         .coordinateSpace(.named(day.id))
         .onDrop(of: [.plainText], delegate: LaneDrop(day: day, work: work))
         .accessibilityElement(children: .contain)
@@ -131,8 +136,8 @@ private struct Leaving: ViewModifier {
 }
 
 /// A lane's head (the web's): how much is done on the left ("2/4"), the day's name over its date in the middle — today's
-/// in the accent, on a soft ring of it — and + on the right for today and the days ahead; under it a thin line that
-/// fills as the day's tasks get done (today's in the accent).
+/// in the accent — and + on the right for today and the days ahead; under it a thin line that fills as the day's tasks
+/// get done (today's in the accent).
 private struct LaneHeader: View {
     let day: WeekDay
     let today: DayKey
@@ -150,7 +155,7 @@ private struct LaneHeader: View {
                 Text(verbatim: day.total > 0 ? "\(day.finished)/\(day.total)" : "")
                     .font(.token(Tokens.Typography.caption))
                     .monospacedDigit()
-                    .foregroundStyle(.ink3)
+                    .foregroundStyle(DayInk.quiet)
                     .lineLimit(1)
                     .contentTransition(.numericText())
                     .padding(.leading, 4)
@@ -160,19 +165,13 @@ private struct LaneHeader: View {
                 VStack(spacing: 2) {
                     Text(Dates.dayShort(day.day))
                         .font(.token(Tokens.Typography.caption, weight: .medium))
-                        .foregroundStyle(isToday ? palette.accentInk : .ink3)
+                        .foregroundStyle(isToday ? DayInk(palette.accentInk) : .quiet)
                     Text(verbatim: "\(day.day.day)")
                         .font(.system(size: 19, weight: isToday ? .semibold : .medium))
                         .tracking(-0.38)
                         .monospacedDigit()
-                        .foregroundStyle(isToday ? palette.accentInk : past ? .ink3 : .ink)
-                        .frame(width: 32, height: 32)
-                        .background {
-                            if isToday {
-                                Circle().fill(palette.accentSoft)
-                                    .overlay(Circle().strokeBorder(palette.accentTrack, lineWidth: 1))
-                            }
-                        }
+                        .foregroundStyle(isToday ? DayInk(palette.accentInk) : past ? .quiet : DayInk(.ink))
+                        .frame(minWidth: 32, minHeight: 32)
                 }
                 .lineLimit(1)
                 .fixedSize()
@@ -262,9 +261,10 @@ private struct LaneCard: View {
                     } else {
                         Text(CalmHyphens.apply(task.title))
                             .font(.token(Tokens.Typography.footnote))
-                            .foregroundStyle(task.done ? .ink3 : .ink)
+                            .foregroundStyle(task.done ? DayInk.quiet : DayInk(.ink))
                             .lineLimit(selected ? nil : compact ? 1 : 2)
                             .truncationMode(.tail)
+                            .modifier(OwnTap { work.tap(task) })
                             .animation(Motion.out(Tokens.Motion.base), value: task.done)
                             .accessibilityLabel(task.title)
                             .accessibilityValue(task.done ? "Done" : "Open")
@@ -327,7 +327,7 @@ private struct LaneCard: View {
             if let goal = goals.goal(task.goalId) {
                 Text(goal.title)
                     .font(.token(Tokens.Typography.caption))
-                    .foregroundStyle(.ink3)
+                    .foregroundStyle(DayInk.quiet)
                     .lineLimit(1)
                     .contentShape(GoalReach())
                     .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: -4))

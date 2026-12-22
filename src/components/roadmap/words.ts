@@ -94,8 +94,10 @@ export function weekWords(first: number, NOW: number) {
   const back = Math.round((weekOf(NOW) - first) / 7);
   if (back === 0) return tr("This week");
   if (back === 1) return tr("Last week");
-  return daysWords(first, first + 6, NOW);
+  return weekDays(first, NOW);
 }
+/** Its days: "Dec 7 – 13". */
+export const weekDays = (first: number, NOW: number) => daysWords(first, first + 6, NOW);
 
 /** What to do about a goal with no step ahead. */
 export const addWords = (g: Ahead) => (g.count || g.missed.length ? tr("Add the next step") : tr("Add the first step"));

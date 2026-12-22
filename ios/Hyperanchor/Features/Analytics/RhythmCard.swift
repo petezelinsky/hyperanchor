@@ -29,11 +29,11 @@ struct RhythmCard: View {
 
     private let gap: CGFloat = 2
 
-    /// A day's place: as the card's width allows, 9 to 18 points (14 on a short window), so all sixteen weeks always
-    /// fit beside the weekdays' letters.
+    /// A day's place: as the card's width allows, 9 to 18 points (14 on a short window; 24 on a phone, where the card has
+    /// the whole width to itself), so all sixteen weeks always fit beside the weekdays' letters.
     private var size: CGFloat {
         let fit = (inner - 18 - gap * CGFloat(Stats.rhythmWeeks - 1)) / CGFloat(Stats.rhythmWeeks)
-        return min(tight ? 14 : 18, max(9, fit.rounded(.down)))
+        return min(tight ? 14 : room <= Fold.phone ? 24 : 18, max(9, fit.rounded(.down)))
     }
 
     var body: some View {

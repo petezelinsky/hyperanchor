@@ -104,7 +104,7 @@ struct KeyboardActions {
 
     /// Something covers the page: a sheet (Settings, the month to pick a day from, a goal) or Speak.
     /// Focus is not counted: it takes its own keys (Space, N, F, Esc).
-    var covered: Bool { router.showSettings || router.showDayPicker || router.showSpeak || router.showAccount || router.showDrawer || router.goalOpen || router.goalPick != nil }
+    var covered: Bool { router.sheetOpen || router.showDrawer }
     /// The page itself has the keyboard: nothing over it, not even focus.
     var onPage: Bool { !covered && !router.focus }
     var speakOffered: Bool { AIOffer.shared.voice == true }

@@ -486,7 +486,7 @@ svg[data-icon] * {
 :root[data-switching] *,
 :root[data-switching] *::before,
 :root[data-switching] *::after {
-  transition-property: transform, translate, scale, rotate, opacity !important;
+  transition-property: transform, translate, scale, rotate, opacity, stroke-dashoffset, clip-path !important;
 }
 
 /* Long words in narrow columns: break only words of 10+ letters, never "li-brary" or "den-tist". */
@@ -795,58 +795,60 @@ svg[data-icon] * {
   }
 }
 
-/* A task on its way (Speak): a line of the sky's stars keeps its place in the list, and a soft light goes over them. */
-.star-line {
-  position: relative;
-  width: min(232px, 62%);
-  height: 24px;
-  color: var(--sky-star);
-  mask: linear-gradient(90deg, black 50%, transparent);
-}
-.star-line::before,
-.star-line::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle, currentColor 0.8px, transparent 1.4px) 0 0 / 8px 8px;
-}
-.star-line::before {
-  opacity: 0.24;
-}
-.star-line::after {
-  background:
-    radial-gradient(circle at 12px 4px, currentColor 1.4px, transparent 2px) 0 0 / 40px 24px,
-    radial-gradient(circle at 28px 20px, currentColor 1.3px, transparent 1.9px) 0 0 / 56px 24px,
-    radial-gradient(circle, currentColor 1px, transparent 1.6px) 0 0 / 8px 8px;
-  mask: linear-gradient(90deg, transparent 28%, black 50%, transparent 72%) 50% 0 / 200% 100% no-repeat;
-  animation: star-line 1.3s linear infinite;
-}
-@keyframes star-line {
-  from {
-    mask-position: 140% 0;
-  }
-  to {
-    mask-position: -40% 0;
-  }
-}
-
 /* ── Landing ────────────────────────────────────────────────────────────────── */
 
-@keyframes word-cycle {
-  0%,
-  28% {
-    transform: translateY(0);
+/* The headline's word (RotatingWord): three take turns, 2.6 s each. One leaves upward as the next comes into focus from
+   below; the first is there from the start. */
+.word-turn > span {
+  grid-area: 1 / 1;
+}
+.word-turn > span + span {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .word-turn > span {
+    animation: word-turn 7.8s calc(var(--i) * 2.6s - 0.55s) infinite both;
   }
-  33%,
-  61% {
-    transform: translateY(-1.2em);
+}
+@keyframes word-turn {
+  0% {
+    opacity: 0;
+    transform: translateY(0.42em);
+    filter: blur(6px);
   }
-  66%,
-  94% {
-    transform: translateY(-2.4em);
+  7% {
+    opacity: 1;
+    transform: none;
+    filter: none;
   }
+  32% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); /* so the place is never empty, nor holds two words */
+  }
+  35.4%,
   100% {
-    transform: translateY(-3.6em);
+    opacity: 0;
+    transform: translateY(-0.36em);
+    filter: blur(5px);
+  }
+}
+/* The page arriving: each part comes into focus in turn, the way an AI summary does; what is there to be pressed only
+   rises, sharp from the start. */
+@media (prefers-reduced-motion: no-preference) {
+  .arrive {
+    animation: summary-in 700ms var(--ease-out) var(--at, 0ms) both;
+  }
+  .arrive-sharp {
+    animation: rise 600ms var(--ease-out) var(--at, 0ms) both;
+  }
+}
+/* The showcase's first dot stays unfilled until its scene plays. (Here, not with the scenes' own styles: by a link from
+   another page the dots come before those.) */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  [data-stand-in] .wl-time {
+    --p: 0 !important;
   }
 }
 @keyframes caret {
@@ -860,7 +862,8 @@ svg[data-icon] * {
   }
 }
 
-/* The showcase's pause button stops every looping animation on the page (marked data-motion), the headline included. */
+/* The showcase's pause button stops every looping animation on the page (marked data-motion); the headline's word ends its
+   turn first (RotatingWord.tsx). */
 :root[data-motion="paused"] [data-motion] {
   animation-play-state: paused !important;
 }

@@ -554,7 +554,7 @@ final class TalkServer {
 @MainActor
 private final class TalkList: TalkHost {
     private let today: DayKey
-    private(set) var made: [Made] = []
+    private(set) var made: [MadeTask] = []
     private(set) var tokens: [Int] = []
     private(set) var waits: [Bool] = []
     private(set) var fails: [AIFailure?] = []
@@ -567,8 +567,8 @@ private final class TalkList: TalkHost {
     init(today: DayKey) { self.today = today }
 
     func about() -> SpeakAsk { SpeakAsk(today: today, weekStart: 1, day: today) }
-    func list() -> [Made] { made }
-    func add(_ task: TaskDraft) { made.append(Made(id: UUID().uuidString, draft: task)) }
+    func list() -> [MadeTask] { made }
+    func add(_ task: TaskDraft) { made.append(MadeTask(id: UUID().uuidString, draft: task)) }
     func change(_ id: String, to task: TaskDraft) { made[made.firstIndex { $0.id == id }!].draft = task }
     func remove(_ id: String) { made.removeAll { $0.id == id } }
     func left(_ tokens: Int) { self.tokens.append(tokens) }

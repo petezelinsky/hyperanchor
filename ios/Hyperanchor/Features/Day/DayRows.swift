@@ -228,8 +228,14 @@ struct DayEarlierRow: View {
     let bring: () -> Void
     let delete: () -> Void
 
+    @Environment(TaskStore.self) private var store
+    @Environment(Toaster.self) private var toaster
+    @Environment(Router.self) private var router
+    @Environment(GoalStore.self) private var goals
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The title's first line, which the box is centred on where the title takes several.
+    @ScaledMetric(relativeTo: .body) private var line: CGFloat = 20
 
     var body: some View {
         let wide = !narrow
@@ -238,7 +244,7 @@ struct DayEarlierRow: View {
                 // Large text: the title gets the width, the buttons a line under it.
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 12) {
-                        box
+                        box.frame(height: line)
                         words
                     }
                     HStack(spacing: 12) {
@@ -260,7 +266,7 @@ struct DayEarlierRow: View {
         .frame(minHeight: 50)
         .background { TaskCardFace(done: task.done, picked: false) }
         .cardShape()
-        .modifier(EarlierTaskMenu(task: task, today: today, toggle: toggle, delete: delete))
+        .contextMenu { menu }
         .cardRow(wide: wide, bottom: foot ? 12 : TaskCard.gap / 2)
     }
 
@@ -281,6 +287,16 @@ struct DayEarlierRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+        .accessibilityActions { menu.spoken }
+    }
+
+    /// The tasks' menu, as far as it applies: a task's words and parts aren't changed here.
+    private var menu: TaskMenuItems {
+        let actions = TaskActions(store: store, toaster: toaster, today: today)
+        return TaskMenuItems(task: task, today: today, router: router, goals: goals, toggle: toggle,
+                             setSize: { actions.setSize(task, $0) },
+                             move: { actions.move(task, to: $0) },
+                             delete: delete)
     }
 
     @ViewBuilder

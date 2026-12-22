@@ -135,9 +135,9 @@ final class AppModel {
         if let a = launch.appearance { prefs.appearance = a }
         if launch.newcomer { prefs.welcomed = false }
         router = Router(today: clock.today, tab: launch.tab ?? .day)
-        if let page = launch.settings { router.openSettings(page) }
 
         accountChanged()
+        if let page = launch.settings { router.openSettings(page) }
         network = NetworkMonitor { [weak self] available in
             guard self?.launch.demo == false else { return }
             self?.store?.networkChanged(available: available)

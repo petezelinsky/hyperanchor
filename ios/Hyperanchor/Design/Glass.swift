@@ -139,7 +139,6 @@ struct GlassSegments<Value: Hashable>: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
-        .sensoryFeedback(.selection, trigger: selection)
     }
 
     private func segment(_ value: Value, _ text: String) -> some View {
@@ -147,6 +146,7 @@ struct GlassSegments<Value: Hashable>: View {
         let step = compact ? Tokens.Typography.footnote : Tokens.Typography.callout
         return Button {
             guard !on else { return }
+            Haptics.select()
             withAnimation(slide) { selection = value }
         } label: {
             // (every label keeps the room of its heavier, picked self: the capsule never changes width as the choice moves)

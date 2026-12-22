@@ -3,7 +3,7 @@ import SwiftUI
 /// iPhone: the place the next task will land in, a row of the list right after the open tasks. While the bar at the
 /// bottom has the keyboard it is one card high and kept in view just above the bar (`keepsLandingInView`): a task added
 /// from the bar takes that very place in the same frame, and the list moves up by one card with it. Otherwise it takes
-/// no room at all.
+/// no room at all; it opens and closes with the keyboard, and what is under it moves along.
 struct LandingRoom: View {
     nonisolated static let id = "landing"
 
@@ -13,12 +13,29 @@ struct LandingRoom: View {
     @TextScale(relativeTo: .callout) private var scale: CGFloat
 
     var body: some View {
-        Color.clear
-            .frame(height: open ? 50 * scale + TaskCard.gap : 0)
+        Room(height: open ? 50 * scale + TaskCard.gap : 0)
+            .animation(TaskActions.motion(Motion.settle), value: open)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
             .accessibilityHidden(true)
+    }
+}
+
+/// The empty place itself. Its height is worked out for every frame of the way (`Animatable`): a row of a list that only
+/// says where it ends up is given its new height at once, and the page jumps by a card.
+private struct Room: View, Animatable {
+    var height: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { height }
+        set { height = newValue }
+    }
+
+    var body: some View {
+        Color.clear
+            .frame(height: max(0, height))
+            .background { RowMeasure(height: max(0, height)) }
     }
 }
 

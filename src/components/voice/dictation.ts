@@ -70,6 +70,8 @@ export class Dictation {
   private giveUp: ReturnType<typeof setTimeout> | undefined;
   private limit: ReturnType<typeof setTimeout> | undefined;
   private started = 0;
+  /** When the silence going on now began, once something has been said (0: nothing has). */
+  private quietFrom = 0;
 
   /**
    * `longest`: seconds before listening ends by itself and what was heard is sorted (see `limitTo`). `follows`: it runs
@@ -95,6 +97,13 @@ export class Dictation {
   /** Seconds since listening started. */
   get elapsed() {
     return this.started ? (performance.now() - this.started) / 1000 : 0;
+  }
+
+  /** How long until this silence ends the listening (ms); null while words are coming, and before the first one. */
+  get silenceLeft() {
+    if (!this.wanted || !this.quietFrom) return null;
+    const quiet = performance.now() - this.quietFrom;
+    return quiet < SPEAKING_HOLD ? null : Math.max(0, SILENCE_AFTER_WORDS - quiet);
   }
 
   /** Listening ends by itself `seconds` after it started (sooner than planned, when the day's tokens run low). */
@@ -194,6 +203,7 @@ export class Dictation {
     clearTimeout(this.silence);
     if (!this.wanted || this.follows) return;
     const heard = !!join(this.kept, this.said, this.saying);
+    this.quietFrom = heard ? performance.now() : 0;
     this.silence = setTimeout(() => this.end("silence"), heard ? SILENCE_AFTER_WORDS : SILENCE_AT_START);
   }
 

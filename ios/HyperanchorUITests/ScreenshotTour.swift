@@ -111,14 +111,14 @@ final class ScreenshotTour: XCTestCase {
         sleep(1)
         snap("24 Usage")
 
-        // Speaking (the simulated voice): listening, the words coming in; then the tasks, added, under the sky; then
-        // typing instead.
+        // Speaking (the simulated voice): listening, with the first tasks in the list behind it; then the list, all of
+        // them at its top; then typing instead.
         launch()
         app.buttons["speak"].firstMatch.tap()
-        sleep(3)
+        _ = app.staticTexts["2 tasks in your list"].waitForExistence(timeout: 20)
         snap("25 Speak, listening")
         app.buttons["speak.done"].firstMatch.tap()
-        _ = app.descendants(matching: .any)["speak.added"].waitForExistence(timeout: 20)
+        _ = app.buttons["toast.action"].waitForExistence(timeout: 20)
         snap("26 Speak, tasks added")
         launch()
         app.buttons["speak"].firstMatch.tap()

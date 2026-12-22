@@ -31,23 +31,20 @@ struct TopRow: View {
     }
 }
 
-/// The second row, on its way up under the first as the page scrolls. Where the first turns to glass (iOS 26) it fades as
-/// it goes, so only the page shows through.
+/// The second row, on its way up under the first as the page scrolls; it fades as it goes.
 struct SlidingDateBar: View {
     let scroll: PageScroll
     /// The second row's height, as it comes out at this text size.
     @Binding var height: CGFloat
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        let glass = PhoneTopBar.usesGlass(reduceTransparency: reduceTransparency)
         PhoneDateBar()
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                 height = $0
                 scroll.height = $0
             }
             .offset(y: -scroll.slide)
-            .opacity(glass ? 1 - scroll.slide / max(height, 1) : 1)
+            .opacity(1 - scroll.slide / max(height, 1))
             // Tucked away under the first row, it is out of the finger's way too.
             .allowsHitTesting(scroll.slide < height - 1)
     }

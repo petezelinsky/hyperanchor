@@ -194,20 +194,10 @@ export function NewTaskRow({
   );
 }
 
-/** A task on its way (Speak): its place in the list, kept by a line of stars until its words are known. */
-function ComingRow() {
-  return (
-    <div aria-hidden="true" data-flip="coming" className={`${COLS} min-h-[50px] animate-[fade_var(--duration-base)_var(--ease-out)_both] items-center md:min-h-12 ${CARD}`}>
-      <span className="size-[18px] rounded-full border-[1.5px] border-check-ring" />
-      <span className="star-line" />
-    </div>
-  );
-}
-
 /** A folded group under the list (earlier days, done): a square with a chevron, the name, how many. */
-export function FoldRow({ label, count, open, onToggle }: { label: string; count: number; open: boolean; onToggle: () => void }) {
+export function FoldRow({ label, count, open, onToggle, name }: { label: string; count: number; open: boolean; onToggle: () => void; /** It moves with the list by itself (motion.ts), under this name. */ name?: string }) {
   return (
-    <button type="button" aria-expanded={open} onClick={onToggle} className="group/fold relative mt-2 flex h-[42px] w-full items-center pr-6 pl-6 text-left md:h-10 md:pr-3 md:pl-3">
+    <button type="button" aria-expanded={open} onClick={onToggle} data-flip={name} className="group/fold relative mt-2 flex h-[42px] w-full items-center pr-6 pl-6 text-left md:h-10 md:pr-3 md:pl-3">
       <span className="flex w-[30px] flex-none">
         <span className="flex size-[18px] items-center justify-center rounded-[6px] bg-surface-2 text-ink-2 shadow-ring-line transition-colors duration-(--duration-fast) group-hover/fold:text-ink">
           <ChevronRight size={12} className={`transition-transform duration-(--duration-fast) ${open ? "rotate-90" : ""}`} />
@@ -286,12 +276,6 @@ export function TaskTable({
       onMenu={openMenu}
     />
   );
-  /** The open tasks of a day. What has just been said leads them, and the next one's place comes right after it. */
-  const openRows = (s: Section) => {
-    const rows = s.tasks.map((t) => row(t, s.date));
-    if (s.spoken?.waiting) rows.splice(s.spoken.count, 0, <ComingRow key="coming" />);
-    return rows;
-  };
   return (
     <div ref={root}>
       <div role="grid" aria-label={tr("Tasks")}>
@@ -351,15 +335,15 @@ export function TaskTable({
               ) : placeholderRow ? (
                 <NewTaskRow onClick={() => actions.openComposer(s.date)} onSpeak={onSpeak} tools={s.tasks.length + (s.completed?.length ?? 0) > 1 ? tools : undefined} />
               ) : null}
-              <div data-list="open" className={`flex flex-col gap-1.5 px-3 md:px-0 ${grouped ? (s.tasks.length ? "pt-1 pb-2" : "") : s.tasks.length || s.spoken?.waiting ? "pt-1" : ""}`}>
-                {openRows(s)}
+              <div data-list="open" className={`flex flex-col gap-1.5 px-3 md:px-0 ${grouped ? (s.tasks.length ? "pt-1 pb-2" : "") : s.tasks.length ? "pt-1" : ""}`}>
+                {s.tasks.map((t) => row(t, s.date))}
                 {!s.tasks.length && !composing && !s.spoken && cleared}
               </div>
               {grouped && !!s.completed?.length && <div data-list="done" className="flex flex-col gap-1.5 px-3 pb-2 md:px-0">{s.completed.map((t) => row(t, s.date))}</div>}
               {!grouped && between}
               {!grouped && !!s.completed?.length && (
                 <>
-                  <FoldRow label={tr("Done")} count={s.completed.length} open={completedOpen} onToggle={() => onCompletedOpen?.(!completedOpen)} />
+                  <FoldRow name="done" label={tr("Done")} count={s.completed.length} open={completedOpen} onToggle={() => onCompletedOpen?.(!completedOpen)} />
                   <Accordion open={completedOpen}>
                     <div data-list="done" className="flex flex-col gap-1.5 px-3 pb-1 md:px-0">
                       {s.completed.map((t) => row(t, s.date))}

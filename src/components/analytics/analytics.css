@@ -1404,6 +1404,10 @@
   .an-rh-card {
     padding: 16px 18px 12px;
   }
+  /* (Here the card has the whole width to itself: the stars fill it.) */
+  .an-rh {
+    --cell: clamp(9px, (100cqw - 18px - 15 * var(--gap)) / 16, 24px);
+  }
 }
 /* On a phone the bars' lane is narrow: the hover band fills it. */
 @container an (max-width: 480px) {

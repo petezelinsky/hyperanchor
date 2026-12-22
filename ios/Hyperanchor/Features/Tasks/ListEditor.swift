@@ -154,7 +154,7 @@ final class ListEditor {
             let notes = newNotes.trimmingCharacters(in: .whitespacesAndNewlines)
             let size = guesser.taken
             let added = withAnimation(TaskActions.motion(Motion.out(Tokens.Motion.base))) {
-                store.createAtTop(title: String(title.prefix(TaskItem.titleMax)), notes: String(notes.prefix(TaskItem.notesMax)),
+                store.createAtTop(title: title.cut(to: TaskItem.titleMax), notes: notes.cut(to: TaskItem.notesMax),
                                   date: day, after: lastAdded, size: size?.size, sizeBy: size?.by ?? .me, split: guesser.takenSplit)
             }
             lastAdded = added.id
@@ -245,7 +245,8 @@ struct ListKeyboard: ViewModifier {
             .focusEffectDisabled()
             .focused($listFocused)
             .onKeyPress(keys: [.upArrow, .downArrow, .space, .return, .delete, .escape]) { press in
-                guard focus.wrappedValue == nil, router.tab == tab else { return .ignored }
+                // A key typed into any field (a part's words too) is the field's own.
+                guard focus.wrappedValue == nil, !TypingWatch.shared.active, router.tab == tab else { return .ignored }
                 if press.modifiers.contains(.option) {
                     guard press.key == .upArrow || press.key == .downArrow, let id = router.selectedTask else { return .ignored }
                     nudge(id, press.key == .upArrow ? -1 : 1)
@@ -266,6 +267,7 @@ struct ListKeyboard: ViewModifier {
             }
             .onAppear { listFocused = true }
             .onChange(of: focus.wrappedValue) { _, field in if field == nil { listFocused = true } }
+            .onChange(of: router.typingPart) { _, typing in if !typing, !TypingWatch.shared.active { listFocused = true } }
             .onChange(of: router.tab) { _, t in if t == tab { listFocused = true } }
             .onChange(of: ids, initial: true) { _, ids in publish(ids) }
             .onChange(of: router.tab) { _, _ in publish(ids) }

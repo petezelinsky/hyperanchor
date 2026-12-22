@@ -37,8 +37,8 @@ struct MainView: View {
                 if wide {
                     AppBar()
                 }
-                // iPhone: both rows sit on the page, so it scrolls on under them. The second slides up under the first;
-                // where the first turns to glass (iOS 26), the second fades as it goes, so only the page shows through.
+                // iPhone: both rows sit on the page, so it scrolls on under them. The second slides up under the first and
+                // fades as it goes.
                 // The second row lies over the top of the page, which leaves it room as a margin of what scrolls
                 // (`pageTopMargin`): were that room a safe-area inset, the rows that scroll into it would stop
                 // answering taps (iOS 26 and 27 keep what is under a top inset out of reach).
@@ -209,8 +209,11 @@ private struct Upkeep: View {
     }
 }
 
-/// Shaking the iPhone takes back the last action, after asking (as iOS does everywhere).
-private struct ShakeToUndo: ViewModifier {
+/// Shaking the iPhone takes back the last action, after asking (as iOS does everywhere): on the page, and in an open goal,
+/// which covers the page and has its own.
+struct ShakeToUndo: ViewModifier {
+    /// In an open goal: whether nothing is open over it. Nil: on the page.
+    var free: Bool?
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
     @Environment(AppModel.self) private var model
@@ -223,10 +226,12 @@ private struct ShakeToUndo: ViewModifier {
                 Button("Undo") { model.keyboard.undo() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-                guard store.undoCount > 0, router.askAI == nil, !router.showDrawer, !router.covered else { return }
+                guard store.undoCount > 0, answers else { return }
                 asking = true
             }
     }
+
+    private var answers: Bool { free ?? (router.askAI == nil && !router.showDrawer && !router.covered) }
 }
 
 /// iPhone: the month to pick a day from, in a glass sheet as tall as it is.

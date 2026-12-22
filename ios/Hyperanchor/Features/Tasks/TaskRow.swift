@@ -12,7 +12,7 @@ private struct MoreTile: Shape {
 }
 
 /// A task in a list, as the web's card: its box, its title with its notes quietly beside it, the goal it leads
-/// to as a gray word (under the title on iPhone, at the end on iPad; a tap on it opens the goal) and its size as a small
+/// to as a gray word (under the title on iPhone, at the end on iPad; it opens the goal) and its size as a small
 /// tag at its right end (a tap on the tag changes it; a task nobody has sized shows its tag once picked). A tap picks it
 /// and shows it whole (the title wraps, the notes show in full); a tap on the picked task edits it, the title in a field
 /// that grows. Swipe right: done (or open again); swipe left: tomorrow. Long press: the menu — and, where the list
@@ -27,6 +27,8 @@ struct EditableTaskRow: View {
     var order: (up: Bool, down: Bool)?
     /// Its day, in another day's list: what was just said for other days shows there for a moment (Speak).
     var elsewhere: String?
+    /// It was just said, and its size is being guessed: the tag has its room already, so nothing moves when it comes.
+    var sizeComes = false
 
     @Environment(Router.self) private var router
     @Environment(GoalStore.self) private var goals
@@ -38,13 +40,14 @@ struct EditableTaskRow: View {
     @State private var unfolded: Bool
 
     init(task: TaskItem, editor: ListEditor, focus: FocusState<TaskField?>.Binding, actions: TaskActions,
-         order: (up: Bool, down: Bool)? = nil, elsewhere: String? = nil) {
+         order: (up: Bool, down: Bool)? = nil, elsewhere: String? = nil, sizeComes: Bool = false) {
         self.task = task
         self.editor = editor
         self.focus = focus
         self.actions = actions
         self.order = order
         self.elsewhere = elsewhere
+        self.sizeComes = sizeComes
         _unfolded = State(initialValue: PartsFold.starts(task, card: false))
     }
 
@@ -53,6 +56,7 @@ struct EditableTaskRow: View {
         let editing = editor.editing == task.id
         let picked = editing || router.selectedTask == task.id
         let leaving = editor.leaving[task.id]
+        let sized = SizeButton.shows(task, picked: picked)
         // The box, the tag and "…" center on the first line of the title.
         let firstLine = (wide ? 48 : 50) * scale
         let partsOut = PartsFold.shows(task, unfolded: unfolded, writing: router.writingPart == task.id, card: false)
@@ -73,14 +77,16 @@ struct EditableTaskRow: View {
                     .fixedSize()
                     .arrives(task.id, .day)
                     .padding(.leading, 8)
-                    .padding(.trailing, SizeButton.shows(task, picked: picked) ? 0 : 6)
+                    .padding(.trailing, sized || sizeComes ? 0 : 6)
                     .frame(height: firstLine)
             }
             Group {
                 if editing {
                     finish
-                } else if SizeButton.shows(task, picked: picked) {
+                } else if sized {
                     SizeButton(task: task, height: firstLine) { actions.setSize(task, $0) }
+                } else if sizeComes {
+                    Color.clear.frame(width: 44)
                 }
             }
             .frame(height: firstLine)
@@ -98,6 +104,7 @@ struct EditableTaskRow: View {
         .padding(.leading, 12)
         .padding(.trailing, wide ? 0 : 6)
         .frame(minHeight: firstLine)
+        .modifier(GrowingCard(task: task.id))
         .background { TaskCardFace(done: task.done, picked: picked) }
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: picked)
         .cardShape()
@@ -125,8 +132,8 @@ struct EditableTaskRow: View {
     // MARK: Pieces
 
     /// The title, and the notes: beside it on one quiet line; in full under it once picked; fields while edited. The
-    /// goal's name under the title on iPhone, at the end on iPad (a tap on it opens the goal). `padding` is the space
-    /// above and below them (part of what answers a tap).
+    /// goal's name under the title on iPhone, at the end on iPad (it opens the goal: on iPhone once the task is picked).
+    /// `padding` is the space above and below them (part of what answers a tap).
     @ViewBuilder
     private func words(picked: Bool, editing: Bool, padding: CGFloat, wide: Bool) -> some View {
         let title = Font.token(Tokens.Typography.callout)
@@ -143,6 +150,7 @@ struct EditableTaskRow: View {
                         focus.wrappedValue = .notes(task.id)
                         return .handled
                     }
+                    .padding(.top, TaskCard.lead * scale)
                     .accessibilityLabel("Task title")
                     .accessibilityIdentifier("task.title.field")
                 TextField("Notes", text: notesBinding, prompt: Text("Notes").foregroundStyle(.ink3), axis: .vertical)
@@ -166,7 +174,7 @@ struct EditableTaskRow: View {
             // A button rather than a tap gesture: it answers at once in a row that can also be dragged.
             Button(action: tap) {
                 TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
-                         goalBelow: !wide, openGoal: goal.map { goal in { router.openGoal(goal.id) } },
+                         goalBelow: !wide, openGoal: wide || picked ? goal.map { goal in { router.openGoal(goal.id) } } : nil, tap: tap,
                          chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil, said: task.id)
                     .padding(.vertical, padding)
                     // The tag keeps 6 points of its own column before it.
@@ -191,6 +199,7 @@ struct EditableTaskRow: View {
 
     private func fold() {
         withAnimation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion)) { unfolded.toggle() }
+        if unfolded { PartsFold.opened(task, router) }
     }
 
     /// The goal the task is a step towards, if the app knows it.
@@ -242,8 +251,7 @@ struct EditableTaskRow: View {
     private var menuItems: some View {
         TaskMenuItems(task: task, today: actions.today, router: router, goals: goals, toggle: toggle, edit: edit, writePart: writePart,
                       setSize: { actions.setSize(task, $0) },
-                      // The row slides toward its new day first.
-                      move: { editor.leave(task, to: $0, actions: actions) },
+                      move: move(to:),
                       delete: { actions.delete(task) })
     }
 
@@ -269,10 +277,10 @@ struct EditableTaskRow: View {
             Button("Open goal") { router.openGoal(goal.id) }
         }
         if task.date != actions.today {
-            Button("Move to today") { editor.leave(task, to: actions.today, actions: actions) }
+            Button("Move to today") { move(to: actions.today) }
         }
         if task.date != actions.nextWeek {
-            Button("Move to next week") { editor.leave(task, to: actions.nextWeek, actions: actions) }
+            Button("Move to next week") { move(to: actions.nextWeek) }
         }
         if let order, !task.done {
             if order.up { Button("Move up") { actions.nudge(task, by: -1) } }
@@ -286,6 +294,12 @@ struct EditableTaskRow: View {
     private func toggle() { editor.toggle(task, actions: actions, focus: focus) }
 
     private func edit() { editor.startEditing(task, field: .title(task.id), store: actions.store, focus: focus) }
+
+    /// The row slides toward its new day first. (One for another day, sent to the day it already stands in, takes its
+    /// place there.)
+    private func move(to date: DayKey) {
+        if elsewhere != nil, date == router.selected { actions.move(task, to: date) } else { editor.leave(task, to: date, actions: actions) }
+    }
 
     /// "Split into parts" / "Add a part": the task is picked and the line for its next part opens inside it.
     private func writePart() {
@@ -337,12 +351,12 @@ struct EditableTaskRow: View {
     private var notesBinding: Binding<String> {
         Binding(
             get: { task.notes },
-            set: { actions.store.edit(task.id, TaskPatch(notes: String($0.prefix(TaskItem.notesMax))), debounce: true) }
+            set: { actions.store.edit(task.id, TaskPatch(notes: $0.cut(to: TaskItem.notesMax)), debounce: true) }
         )
     }
 
     private func save(title: String) {
-        actions.store.edit(task.id, TaskPatch(title: String(title.prefix(TaskItem.titleMax))), debounce: true)
+        actions.store.edit(task.id, TaskPatch(title: title.cut(to: TaskItem.titleMax)), debounce: true)
     }
 }
 

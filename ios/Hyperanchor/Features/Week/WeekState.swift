@@ -114,6 +114,15 @@ struct WeekWork {
         withAnimation(Motion.choose(animation, reduceMotion: reduceMotion), change)
     }
 
+    /// A day gone by steps back a little, and comes forward while the person is at work in it: something in it is
+    /// picked, edited or given a part, a task is written there or carried over it.
+    func stepsBack(_ day: WeekDay) -> Bool {
+        guard day.day < today, state.composerDay != day.day, state.dropSpot?.day != day.day,
+              !(phone && router.selected == day.day) else { return false }
+        let held = [router.selectedTask, state.editing, router.writingPart]
+        return !(day.open + day.done).contains { held.contains($0.id) }
+    }
+
     // MARK: Picking and editing
 
     /// The first tap picks a task (its title shows whole and its ⋯ appears); a tap on the picked task edits it.
@@ -149,7 +158,7 @@ struct WeekWork {
         let store = store
         return Binding(
             get: { store.task(id)?.title ?? "" },
-            set: { store.edit(id, TaskPatch(title: $0), debounce: true) }
+            set: { store.edit(id, TaskPatch(title: $0.cut(to: TaskItem.titleMax)), debounce: true) }
         )
     }
 
@@ -325,8 +334,8 @@ struct WeekWork {
         let actions = actions
         let leave = Motion.choose(Motion.in(Tokens.Motion.base), reduceMotion: reduceMotion)
         Task {
-            // A frame for the row to learn which way it leaves, then it goes.
-            try? await Task.sleep(for: .milliseconds(20))
+            // Once the row has learned which way it leaves, it goes.
+            await NextFrame.drawn()
             withAnimation(leave) { actions.move(task, to: day) }
             try? await Task.sleep(for: .seconds(Tokens.Motion.move))
             state.exits[task.id] = nil

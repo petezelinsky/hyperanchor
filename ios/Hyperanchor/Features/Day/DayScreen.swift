@@ -30,6 +30,8 @@ struct DayScreen: View {
     /// Speak is offered only where the server can sort speech into tasks (the app's one figure for the AI).
     private var speaks: Bool { AIOffer.shared.offered }
     @State private var width: CGFloat = 0
+    /// A task let go outside the open ones, in the row it landed in.
+    @State private var landed: (row: DayEntry.ID, index: Int)?
     @FocusState private var focus: TaskField?
 
     private var today: DayKey { clock.today }
@@ -95,13 +97,14 @@ struct DayScreen: View {
     // MARK: The list
 
     private var list: some View {
-        let entries = entries()
+        let entries = shown(entries())
         let visible = entries.compactMap(\.visibleTaskID)
         return ScrollViewReader { proxy in
             List {
-                ForEach(entries) { row($0, proxy: proxy) }
-                    // A task dragged within the day takes the place it's dropped in.
-                    .dropDestination(for: String.self) { ids, index in drop(ids, at: index, in: entries) }
+                // An open task held and dragged takes another place among them; the rows make room as it goes. The rest
+                // can't be picked up, but a task may be let go over them.
+                ForEach(entries) { entry in row(entry, proxy: proxy).itemProvider { entry.moves ? NSItemProvider() : nil } }
+                    .onMove { from, to in place(from, before: to, in: entries) }
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 0)
@@ -114,8 +117,8 @@ struct DayScreen: View {
             // A tap anywhere outside what's being written puts the keyboard away (what's written stays).
             .simultaneousGesture(TapGesture().onEnded { if focus == .newTitle { focus = nil } }, including: wide ? .subviews : .all)
             .modifier(ListKeyboard(tab: .day, ids: visible, editor: editor, focus: $focus, actions: actions, proxy: proxy))
-            .onChange(of: router.composeRequest) { _, _ in
-                if router.tab == .day { openComposer(proxy) }
+            .onChange(of: router.composeRequest, initial: true) { _, _ in
+                if router.takesComposeRequest(.day) { openComposer(proxy) }
             }
             // Each day is a list of its own (it starts at the top, and rows never shuffle over from the day before).
             .id(day)
@@ -170,10 +173,8 @@ struct DayScreen: View {
         case .task(let task, let order):
             EditableTaskRow(task: task, editor: editor, focus: $focus, actions: actions,
                             order: order.map { (up: $0.up, down: $0.down) },
-                            elsewhere: task.date == day ? nil : DayEntry.words(for: task.date, today: today))
-                // Any task can be picked up (a long press, then a drag; the menu shows if it stays), so a row keeps its
-                // identity, and the tick playing in it, as it travels into Done. Only what's left takes a new place.
-                .draggable(task.id)
+                            elsewhere: task.date == day ? nil : DayEntry.words(for: task.date, today: today),
+                            sizeComes: prefs.sizeGuesses && spoken?.ids.contains(task.id) == true)
         case .landing(let open):
             LandingRoom(open: open)
         case .cleared(let words):
@@ -314,15 +315,40 @@ struct DayScreen: View {
 
     private static let suggestedFoldedKey = "suggestedFolded"
 
-    /// A drag within the day: the task takes the place it was dropped in among the day's open tasks.
-    private func drop(_ ids: [String], at index: Int, in entries: [DayEntry]) {
-        guard let id = ids.first, let task = store.task(id), !task.done, task.date == day || spoken?.ids.contains(id) == true else { return }
-        let at = entries.prefix(index).reduce(0) { n, entry in
-            guard case .task(let t, _) = entry.kind, !t.done, t.id != id, t.date == day else { return n }
-            return n + 1
+    /// A drag within the day: the task takes the place it was let go in among the day's open tasks (the last one, let go
+    /// anywhere below them). Back where it was, nothing happened. Among what was just said, it stands where it was put.
+    private func place(_ from: IndexSet, before index: Int, in entries: [DayEntry]) {
+        guard let row = from.first, case .task(let moved, _) = entries[row].kind,
+              let task = store.task(moved.id), !task.done else { return }
+        func open(before end: Int) -> Int {
+            entries.prefix(end).count { entry in
+                guard case .task(let other, _) = entry.kind else { return false }
+                return !other.done && other.id != task.id && other.date == day
+            }
         }
-        speak.moved(id, before: entries.dropFirst(index).lazy.compactMap(\.visibleTaskID).first { $0 != id })
-        actions.place(task, on: day, at: at)
+        speak.moved(task.id, before: entries.dropFirst(index).lazy.compactMap(\.visibleTaskID).first { $0 != task.id })
+        let at = open(before: index)
+        if at != open(before: row) || task.date != day { actions.place(task, on: day, at: at) }
+        // The list sets the row down where it made room. Outside the open tasks (under a head, say) it lies there until
+        // that is over, and then goes to its own place.
+        let down = index > row ? index - 1 : index
+        guard self.entries().firstIndex(where: { $0.id == entries[row].id }) != down else { return }
+        landed = (entries[row].id, down)
+        Task {
+            try? await Task.sleep(for: .seconds(Self.settingDown))
+            withAnimation(TaskActions.motion(Motion.settle)) { landed = nil }
+        }
+    }
+
+    /// How long the system takes to set a dragged row down.
+    private static let settingDown: TimeInterval = 1
+
+    private func shown(_ entries: [DayEntry]) -> [DayEntry] {
+        guard let landed, let at = entries.firstIndex(where: { $0.id == landed.row }) else { return entries }
+        var rows = entries
+        let row = rows.remove(at: at)
+        rows.insert(row, at: min(landed.index, rows.count))
+        return rows
     }
 
     /// The welcome's examples, on today (for a touch screen: tap, swipe, focus).
@@ -416,10 +442,17 @@ struct DayEntry: Identifiable {
     let kind: Kind
     /// The last card of the earlier days' list: the fold's space under it.
     var foot = false
+    /// Said just now for another day (Speak): put among this day's own tasks, it becomes one of them.
+    var guest = false
 
     /// A task the keyboard's ↑ ↓ go through (the list's own rows, not the earlier days').
     var visibleTaskID: String? {
         if case .task(let task, _) = kind { task.id } else { nil }
+    }
+
+    /// An open task with others to trade places with: it can be held and dragged.
+    var moves: Bool {
+        if case .task(_, let order?) = kind { order.up || order.down } else { guest }
     }
 }
 
@@ -480,7 +513,8 @@ extension DayEntry {
         let reorderable = own.filter { !$0.done && !leavingIDs.contains($0.id) }
         out += open.map { task in
             let at = reorderable.firstIndex { $0.id == task.id }
-            return DayEntry(id: task.id, kind: .task(task, at.map { Order(up: $0 > 0, down: $0 < reorderable.count - 1) }))
+            return DayEntry(id: task.id, kind: .task(task, at.map { Order(up: $0 > 0, down: $0 < reorderable.count - 1) }),
+                            guest: task.date != day && !task.done)
         }
 
         if open.isEmpty, !input.composing, !input.talking {

@@ -5,8 +5,8 @@ import UIKit
 // words, dashed like every suggestion, with the spark that marks what Claude did. A tap shows the parts inside the task,
 // each with its size; Split makes them the task's parts, Not now takes the offer away for good. Once split, each part has
 // its own box and size, the task's box is drawn round as they get done, and the count beside the words folds them away
-// and back. On the week's cards the parts fold out under the card's words, one short line each (the offer waits for the
-// day's list, where there is room for it).
+// and back. In the week they wait to be unfolded, and the offer waits for the day: the week's list then shows them as Day
+// does, the board's narrow cards as one short line each, without sizes.
 
 /// What a task's parts can do, wherever it is listed: the store's changes, with the web's toasts and Undo, and the way
 /// the list lets a task that ticks itself (its last part done) stay a moment before it goes down to what's done.
@@ -18,9 +18,11 @@ struct PartsWork {
     var hold: (String) -> Void = { _ in }
 
     func toggle(_ task: TaskItem, _ part: TaskPart) {
-        run(task, next: task.parts?.map { $0.id == part.id ? TaskPart(id: $0.id, title: $0.title, size: $0.size, done: !$0.done) : $0 }) {
+        let finished = run(task, next: task.parts?.map { $0.id == part.id ? TaskPart(id: $0.id, title: $0.title, size: $0.size, done: !$0.done) : $0 }) {
             store.togglePart(task.id, part: part.id)
         }
+        // (The part that finishes the task is felt as the task done.)
+        if !finished { Haptics.ticked(!part.done) }
     }
 
     func rename(_ task: TaskItem, _ part: TaskPart, to words: String) {
@@ -55,11 +57,14 @@ struct PartsWork {
     }
 
     /// A change to the parts. Where it finishes the task (`next` all done) the task stays a moment, then goes down.
-    private func run(_ task: TaskItem, next: [TaskPart]?, _ change: () -> TaskStore.PartsOutcome) {
+    /// Whether it did.
+    @discardableResult
+    private func run(_ task: TaskItem, next: [TaskPart]?, _ change: () -> TaskStore.PartsOutcome) -> Bool {
         if !task.done, let next, !next.isEmpty, next.allSatisfy(\.done) { hold(task.id) }
         let outcome = withAnimation(TaskActions.motion(Motion.settle)) { change() }
         if outcome.finished { Haptics.done() }
         show(outcome.notice)
+        return outcome.finished
     }
 
     private func show(_ notice: TaskStore.Notice?) {
@@ -72,9 +77,15 @@ struct PartsWork {
 }
 
 /// Whether a task's parts start out unfolded: in the day's list a task under way shows them and a finished one folds them
-/// away; on the week's cards they wait to be unfolded (the web's `useParts`).
+/// away; in the week they wait to be unfolded (`card`).
 enum PartsFold {
     static func starts(_ task: TaskItem, card: Bool) -> Bool { !card && task.parts != nil && !task.done }
+
+    /// Opened by the person, the card comes wholly into view, unless it is as tall as the page.
+    @MainActor
+    static func opened(_ task: TaskItem, _ router: Router) {
+        if (task.parts?.count ?? Parts.offer(task)?.count ?? 0) <= 8 { router.openedCard = task.id }
+    }
 
     /// The list is out: unfolded (or a part being written) and there is something to show.
     static func shows(_ task: TaskItem, unfolded: Bool, writing: Bool, card: Bool) -> Bool {
@@ -93,6 +104,10 @@ struct PartsChip: View {
     var card = false
     let toggle: () -> Void
 
+    /// Split, the offer goes before the count comes: they stand in one place.
+    private static let swap = AnyTransition.asymmetric(insertion: .opacity.animation(Motion.out(Tokens.Motion.fast).delay(0.1)),
+                                                       removal: .opacity.animation(Motion.out(0.1)))
+
     var body: some View {
         if let parts = task.parts {
             let (got, of) = Parts.tally(parts)
@@ -104,15 +119,17 @@ struct PartsChip: View {
             }
             .font(.token(card ? Tokens.Typography.caption : Tokens.Typography.footnote))
             .monospacedDigit()
-            .foregroundStyle(.ink3)
+            .foregroundStyle(DayInk.quiet)
             .padding(.horizontal, card ? 4 : 6)
             .frame(height: card ? 22 : 24)
             .fixedSize()
             .contentShape(Rectangle().inset(by: -10))
             .onTapGesture(perform: toggle)
             .help(open ? "Hide the parts" : "Show the parts")
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(of == 1 ? "\(got) of \(of) part done" : "\(got) of \(of) parts done")
             .accessibilityIdentifier("task.partsCount")
+            .transition(Self.swap)
         } else if let offer = Parts.offer(task), !card {
             let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
             HStack(spacing: 5) {
@@ -130,9 +147,11 @@ struct PartsChip: View {
             .fixedSize()
             .contentShape(Rectangle().inset(by: -10))
             .onTapGesture(perform: toggle)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(offer.count == 1 ? "Claude suggests splitting “\(task.title)” into \(offer.count) part"
                                                  : "Claude suggests splitting “\(task.title)” into \(offer.count) parts")
             .accessibilityIdentifier("task.splitOffer")
+            .transition(Self.swap)
         }
     }
 
@@ -147,7 +166,10 @@ struct PartsChip: View {
 struct PartsList: View {
     let task: TaskItem
     let selected: Bool
+    /// A narrow card of the week's board: small lines, without sizes.
     var card = false
+    /// Claude's offer shows here, until the task has parts.
+    var offers = true
     /// From the card's leading edge to the parts' boxes.
     var inset: CGFloat = 48
     let work: PartsWork
@@ -163,7 +185,7 @@ struct PartsList: View {
     }
 
     var body: some View {
-        let offer = card ? nil : Parts.offer(task)
+        let offer = card || !offers ? nil : Parts.offer(task)
         let writing = router.writingPart == task.id
         VStack(alignment: .leading, spacing: 0) {
             if let parts = task.parts {
@@ -222,9 +244,12 @@ struct DashedBox: View {
     }
 }
 
-/// A part Claude offers: its box dashed (it isn't a part yet), its words and its size.
+/// A part Claude offers: its box dashed (it isn't a part yet), its words and its size, each where the part's own will
+/// be, so Split turns the offer into parts in place.
 private struct OfferRow: View {
     let part: SplitPart
+
+    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
         HStack(spacing: 6) {
@@ -237,8 +262,8 @@ private struct OfferRow: View {
             SizeTag(size: part.size)
                 .frame(width: 44)
         }
-        .frame(minHeight: 36)
-        .padding(.trailing, PartRow.trailing)
+        .frame(minHeight: 44)
+        .padding(.trailing, narrow ? 0 : PartRow.end)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(part.title), \(SizeTag.spoken(part.size))")
     }
@@ -254,12 +279,17 @@ private struct PartRow: View {
     var field: FocusState<PartsList.Field?>.Binding
     let work: PartsWork
 
-    /// Room kept at the row's end, under the task's own end (iPhone: none; the × stands there).
-    static let trailing: CGFloat = 0
+    /// iPad: the row's last column, where the task itself has its "…". The × stands there, and the sizes keep to one
+    /// column with the task's own. (On iPhone the tag ends the row, and the × comes in after it.)
+    static let end: CGFloat = 40
+
+    @Environment(\.narrowWindow) private var narrow
 
     @State private var words = ""
     /// The words are a field (the keyboard comes to it once it is there).
     @State private var editing = false
+    /// On a card a part's words may take two lines: its box is centred on the first.
+    @ScaledMetric(relativeTo: .footnote) private var line: CGFloat = 18
 
     var body: some View {
         HStack(alignment: card ? .top : .center, spacing: card ? 8 : 6) {
@@ -270,9 +300,7 @@ private struct PartRow: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, card ? -15 : -14)
-            .padding(.vertical, card ? -9 : 0)
-            .padding(.top, card ? 2 : 0)
-            .sensoryFeedback(trigger: part.done) { _, done in done ? .impact(flexibility: .soft, intensity: 0.6) : .selection }
+            .frame(height: card ? line : nil)
             .accessibilityLabel(part.done ? "Mark “\(part.title)” as open" : "Mark “\(part.title)” as done")
             .accessibilityValue(part.done ? "Done" : "Open")
             .accessibilityIdentifier("part.checkbox")
@@ -281,7 +309,7 @@ private struct PartRow: View {
                     .font(.token(card ? Tokens.Typography.footnote : Tokens.Typography.body))
                     .foregroundStyle(.ink)
                     .focused(field, equals: .part(part.id))
-                    .submitLabel(.done)
+                    .submitLabel(.return)
                     .onSubmit { field.wrappedValue = nil }
                     .onKeyPress(.escape) {
                         words = part.title
@@ -294,7 +322,7 @@ private struct PartRow: View {
                             field.wrappedValue = .part(part.id)
                         }
                     }
-                    .onChange(of: words) { _, w in if w.count > Parts.titleMax { words = String(w.prefix(Parts.titleMax)) } }
+                    .onChange(of: words) { _, w in if w.isLonger(than: Parts.titleMax) { words = w.cut(to: Parts.titleMax) } }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel("Part")
                     .accessibilityIdentifier("part.field")
@@ -324,17 +352,20 @@ private struct PartRow: View {
                         Image(systemName: Icon.close)
                             .font(.icon(12))
                             .foregroundStyle(.ink3)
-                            .frame(width: 36, height: 44)
+                            .frame(width: narrow ? 36 : 28, height: 44)
+                            .padding(.trailing, narrow ? 0 : Self.end - 28)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(.leading, narrow ? 0 : -6)
                     .accessibilityLabel("Remove “\(part.title)”")
                     .accessibilityIdentifier("part.remove")
+                } else if !narrow {
+                    Color.clear.frame(width: Self.end - 6, height: 0)
                 }
             }
         }
         .frame(minHeight: card ? 26 : 44)
-        .padding(.trailing, Self.trailing)
         .accessibilityElement(children: .contain)
         .onChange(of: field.wrappedValue) { was, now in
             // Leaving the field keeps the words, as Return does (Esc has put them back first).
@@ -360,6 +391,7 @@ private struct PartSizeButton: View {
             SizeTag(size: part.size, done: part.done)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .transaction { $0.animation = nil }
         }
         .menuOrder(.fixed)
         .menuIndicator(.hidden)
@@ -391,7 +423,7 @@ private struct NewPartRow: View {
                 .font(.token(card ? Tokens.Typography.footnote : Tokens.Typography.body))
                 .foregroundStyle(.ink)
                 .focused(field, equals: .new)
-                .submitLabel(last ? .done : .next)
+                .submitLabel(last ? .return : .next)
                 .onSubmit {
                     let title = Parts.clean(words)
                     words = ""
@@ -403,7 +435,7 @@ private struct NewPartRow: View {
                     close()
                     return .handled
                 }
-                .onChange(of: words) { _, w in if w.count > Parts.titleMax { words = String(w.prefix(Parts.titleMax)) } }
+                .onChange(of: words) { _, w in if w.isLonger(than: Parts.titleMax) { words = w.cut(to: Parts.titleMax) } }
                 .accessibilityLabel("New part of “\(task.title)”")
                 .accessibilityIdentifier("part.new")
         }

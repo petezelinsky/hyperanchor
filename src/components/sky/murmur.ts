@@ -10,6 +10,9 @@ const bell = (x: number, at: number, width: number) => {
   return Math.exp(-0.5 * d * d);
 };
 
+/** Its syllables a second. */
+export const MURMUR_PACE = 4.3;
+
 /**
  * A voice acted out, for the sky to hear where there is no microphone to read (or a page that plays a script): about
  * four syllables a second, some louder than others, each with low, middle and high sounds of its own and now and then a
@@ -17,7 +20,7 @@ const bell = (x: number, at: number, width: number) => {
  * talks and when it pauses.
  */
 export function murmur(t: number, out: Float32Array) {
-  const x = t * 4.3;
+  const x = t * MURMUR_PACE;
   const n = Math.floor(x);
   const f = x - n;
   const amp = hash(n) < 0.14 ? 0.25 : 0.5 + 0.5 * hash(n + 0.5);
