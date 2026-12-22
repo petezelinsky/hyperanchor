@@ -100,7 +100,8 @@ private struct AppButton: View {
     let size: Size
     /// The prominent capsule's color (ink unless given).
     var tint: Color?
-    /// The words' color (ink, or white on the prominent one, unless given).
+    /// The words' color. Unless given: ink, and on the prominent one, black or red, white in light and near-black in dark,
+    /// where its color is a light one (as on the web).
     var words: Color?
 
     var body: some View {
@@ -108,7 +109,7 @@ private struct AppButton: View {
             configuration.label
                 .font(size == .small ? .token(Tokens.Typography.footnote, weight: .semibold) : .body.weight(.semibold))
                 .labelStyle(OutlineLabelStyle())
-                .foregroundStyle(words ?? (prominent ? (tint == nil ? Color.onPrimary : .white) : .ink))
+                .foregroundStyle(words ?? (prominent ? Color.onPrimary : .ink))
                 .lineLimit(1)
                 .padding(.horizontal, size.inset)
                 .frame(maxWidth: fill ? .infinity : nil)

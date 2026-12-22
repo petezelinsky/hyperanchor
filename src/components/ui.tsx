@@ -778,7 +778,8 @@ export function Modal({
   top?: boolean;
   /** Phones: at the bottom of the screen, where the thumb is. */
   sheet?: boolean;
-  /** Phones: the whole screen (Settings); computers: near the top, as with `top`. */
+  /** Phones: the whole screen (Settings); computers: near the top, as with `top`, but higher up in a low window, so that
+   *  Settings (796px) stands in its middle, down to 16px from its edges. */
   fill?: boolean;
   className?: string;
   children: React.ReactNode;
@@ -839,7 +840,7 @@ export function Modal({
       ref={cover}
       className={`fixed inset-0 z-[110] flex animate-[fade_var(--duration-fast)_var(--ease-out)_both] justify-center bg-[var(--scrim)] ${
         fill
-          ? "items-stretch md:items-start md:px-4 md:pt-[max(1rem,10vh)] md:pb-6"
+          ? "items-stretch md:items-start md:px-4 md:pt-[clamp(1rem,50vh-398px,10vh)] md:pb-4"
           : sheet
             ? `items-end p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:p-4 ${top ? "md:items-start md:pt-[max(1rem,10vh)]" : "md:items-center"}`
             : top
