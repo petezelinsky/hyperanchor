@@ -300,11 +300,11 @@ Hyperanchor можно подключить к Claude как свой конне
 коннектор добавляет владелец организации: Organization settings → Connectors). Не в Settings → Plugins — там только
 список уже добавленного. Claude откроет страницу входа Hyperanchor; после «Allow» он видит задачи и
 цели человека и может добавлять, менять, закрывать и удалять их. В Claude Code: `claude mcp add --transport http
-hyperanchor https://hyperanchor.app/mcp`, затем `/mcp` → войти. Отключить — Settings → Hyperanchor in Claude → Connected apps → Disconnect (на сайте;
-в iOS-приложении — Settings → Connections → Claude) или в самом Claude; удаление аккаунта отключает все приложения.
+hyperanchor https://hyperanchor.app/mcp`, затем `/mcp` → войти. Отключить — Settings → Hyperanchor in Claude →
+Connected apps → Disconnect (на сайте и в iOS-приложении) или в самом Claude; удаление аккаунта отключает все приложения.
 
-**В Settings — Claude → Hyperanchor in Claude** (`ClaudePage` в `SettingsSheet.tsx`; в iOS-приложении пока прежний
-раздел Connections → Claude с картинкой-мостом между Hyperanchor и Claude, `ClaudeSettings.swift`): строка «Hyperanchor in
+**В Settings — Claude → Hyperanchor in Claude** (`ClaudePage` в `SettingsSheet.tsx`; в iOS-приложении такая же страница,
+`ClaudeSettings.swift`): строка «Hyperanchor in
 Claude» (справа «Connected», если подключено хоть одно приложение) открывает страницу — только слова, без картинок.
 Наверху «Use Hyperanchor in Claude» / «Hyperanchor is connected» и главная кнопка «Add to Claude ↗»: она открывает в Claude
 окно Add custom connector с уже вписанными названием и адресом
