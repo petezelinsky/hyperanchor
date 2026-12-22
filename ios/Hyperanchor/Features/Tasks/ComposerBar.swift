@@ -42,9 +42,9 @@ struct ComposerBar: View {
 
     var body: some View {
         // The round buttons stay level with the field's last line when a long title wraps.
-        HStack(alignment: .bottom, spacing: gap) {
+        HStack(alignment: .bottom, spacing: 0) {
             // (Outside the glass the field and Speak share: a container draws what is in it by itself, and Focus could
-            // not fade in there.)
+            // not fade in there. The gap after it is its own, so it goes with it and the field starts at the page's edge.)
             focusButton
             if #available(iOS 26.0, *), !reduceTransparency {
                 GlassEffectContainer(spacing: gap) {
@@ -54,14 +54,16 @@ struct ComposerBar: View {
                     }
                 }
             } else {
-                field.background {
-                    if reduceTransparency {
-                        shape.fill(.surface).strokeBorder(.line2, lineWidth: 1)
-                    } else {
-                        shape.fill(.bar)
+                HStack(alignment: .bottom, spacing: gap) {
+                    field.background {
+                        if reduceTransparency {
+                            shape.fill(.surface).strokeBorder(.line2, lineWidth: 1)
+                        } else {
+                            shape.fill(.bar)
+                        }
                     }
+                    trailing
                 }
-                trailing
             }
         }
         .overlay(alignment: .bottomTrailing) { adding }
@@ -217,7 +219,7 @@ struct ComposerBar: View {
         .scaleEffect(writing && !reduceMotion ? 0.6 : 1)
         .opacity(writing ? 0 : 1)
         .frame(width: writing ? 0 : height)
-        .padding(.trailing, writing ? -gap : 0)
+        .padding(.trailing, writing ? 0 : gap)
         .allowsHitTesting(!writing)
         .accessibilityHidden(writing)
     }
