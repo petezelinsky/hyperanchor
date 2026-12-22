@@ -181,29 +181,6 @@ struct TaskMenuItems: View {
     private func pickGoal() { router.goalPick = GoalPick(task: task.id, inWindow: inWindow) }
 }
 
-/// The same menu on a task left open on an earlier day, as far as it applies: its words and parts aren't changed there.
-struct EarlierTaskMenu: ViewModifier {
-    let task: TaskItem
-    let today: DayKey
-    let toggle: () -> Void
-    let delete: () -> Void
-
-    @Environment(TaskStore.self) private var store
-    @Environment(Toaster.self) private var toaster
-    @Environment(Router.self) private var router
-    @Environment(GoalStore.self) private var goals
-
-    func body(content: Content) -> some View {
-        let actions = TaskActions(store: store, toaster: toaster, today: today)
-        content.contextMenu {
-            TaskMenuItems(task: task, today: today, router: router, goals: goals, toggle: toggle,
-                          setSize: { actions.setSize(task, $0) },
-                          move: { actions.move(task, to: $0) },
-                          delete: delete)
-        }
-    }
-}
-
 /// Which text field has the keyboard.
 enum TaskField: Hashable {
     case title(String)
