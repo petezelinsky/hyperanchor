@@ -47,7 +47,9 @@ struct TaskActions {
 
     /// A task dragged to `index` among `date`'s open tasks (the list has already moved it there).
     func place(_ task: TaskItem, on date: DayKey, at index: Int) {
-        show(store.place(task.id, on: date, at: index, today: today))
+        let notice = store.place(task.id, on: date, at: index, today: today)
+        Haptics.move()
+        show(notice)
     }
 
     /// A size picked from the tag or the menu, felt lightly. As on the web there's no toast: ⌘Z (or a shake) takes it

@@ -30,6 +30,12 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 5), .completed, "Out of sight: \(element)", file: file, line: line)
     }
 
+    /// Waits until `done` is so (rows on their way take a moment).
+    private func wait(for what: String, file: StaticString = #filePath, line: UInt = #line, _ done: @escaping () -> Bool) {
+        let soon = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in done() }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [soon], timeout: 5), .completed, what, file: file, line: line)
+    }
+
     /// The bar's title — the page's name and date ("Today, Thursday, October 22") — once it starts with `title`.
     private func waitForTitle(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
         let match = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.title' AND label BEGINSWITH %@", title)).firstMatch
@@ -546,6 +552,28 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(button("Call Mom").exists)
         button("toast.action").tap()
         waitFor(button("Call Mom"))
+    }
+
+    /// Held and dragged, a task takes another place in its day; let go under the open ones, it is the last of them.
+    func testDraggingATaskGivesItANewPlace() {
+        app.launch()
+        let first = app.descendants(matching: .any)["task.Review the design feedback"].firstMatch
+        let walk = app.descendants(matching: .any)["task.30-minute walk"].firstMatch
+        let last = app.descendants(matching: .any)["task.Write the about page"].firstMatch
+        let suggested = app.buttons["fold.suggested"].firstMatch
+        waitInSight(walk)
+        // Along the right side, past the menu that opens under the row: a finger sliding over the menu picks from it.
+        func drag(to row: XCUIElement) {
+            let right = CGVector(dx: 0.97, dy: 0.5)
+            walk.coordinate(withNormalizedOffset: right).press(forDuration: 0.6, thenDragTo: row.coordinate(withNormalizedOffset: right),
+                                                               withVelocity: .default, thenHoldForDuration: 0.6)
+        }
+        drag(to: first)
+        wait(for: "The walk is the first") { walk.frame.minY < first.frame.minY }
+        drag(to: suggested)
+        wait(for: "The walk is the last, above what is suggested") {
+            walk.frame.minY > last.frame.minY && walk.frame.minY < suggested.frame.minY
+        }
     }
 
     func testMoveToTomorrowFromTheMenu() {
