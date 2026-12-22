@@ -42,16 +42,25 @@ const onScreen = (r: DOMRect) => r.bottom > 0 && r.top < window.innerHeight && r
 
 // ── Rows that change place (FLIP) ────────────────────────────────────────────
 
-/** A task's row anywhere on the page: a list row or card, or a line in the earlier-days and left-open lists. */
+/**
+ * A task's row anywhere on the page: a list row or card, or a line in the earlier-days and left-open lists; and what
+ * stands under the list and moves with it (the head of a group, a group as a whole: `data-flip` with a name of its own).
+ */
 const rowsOnPage = () => document.querySelectorAll<HTMLElement>("[data-task-row], [data-flip]");
+/** The group a row is in, when that moves as a whole: the row goes along with it. */
+const groupOf = (el: HTMLElement) => el.parentElement?.closest<HTMLElement>("[data-flip]") ?? null;
 const idOf = (el: HTMLElement) => el.dataset.taskRow ?? el.dataset.flip ?? "";
 const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-task-row="${id}"], [data-flip="${id}"]`);
 
+/** When `prepareFlip` looked: where a row belongs, how far from there it still was (px), and the group it is in. */
+type Place = { x: number; y: number; ox: number; oy: number; group: Place | null };
+
 // What waits for the next render, with when it was asked for: anything that doesn't get its render within a second is
 // dropped, so it can't play later, out of place.
-let before: Map<string, DOMRect> | null = null;
+let before: Map<string, Place> | null = null;
 let beforeAt = 0;
 let lead: string | null = null;
+let slowly = false;
 const unfold = new Map<string, number>();
 const appear = new Map<string, number>();
 const pulses = new Map<string, number>();
@@ -60,17 +69,54 @@ const STALE = 1000;
 const fresh = (at: number) => performance.now() - at < STALE;
 
 /**
- * Call right before a change that moves rows: remembers where every row on screen is. `leadId` is the row that travels
- * (it lands with a little spring); the others make room.
+ * A row on its way to its place: what takes it there and, when it goes calmly, the spring it is on (how far it had to go
+ * and how fast it moved, in px and px a second, `at` that time). A row that has to go elsewhere meanwhile sets off from
+ * where it is, at the speed it has.
  */
-export function prepareFlip(leadId?: string) {
+type Way = { anim: Animation; spring: { dx: number; dy: number; vx: number; vy: number; at: number } | null };
+const ways = new WeakMap<HTMLElement, Way>();
+const onTheWay = (el: HTMLElement) => {
+  const way = ways.get(el);
+  return way?.anim.playState === "running" ? way : null;
+};
+/** How far a row is from its place just now. */
+function away(el: HTMLElement): [number, number] {
+  const { transform } = getComputedStyle(el);
+  if (transform === "none") return [0, 0];
+  const { m41, m42 } = new DOMMatrix(transform);
+  return [m41, m42];
+}
+
+/** How quickly rows make room for something nobody asked for this very moment (1/s), and by when they have (ms). */
+const PULL = 9;
+const CALM_MS = 800;
+const CALM_STEPS = 40;
+/** On a spring that never overshoots: `t` seconds after it was `d` away and moved at `v`, how far it is and how fast. */
+function spring(d: number, v: number, t: number): [number, number] {
+  const a = v + PULL * d;
+  const k = Math.exp(-PULL * t);
+  return [(d + a * t) * k, (v - PULL * a * t) * k];
+}
+
+/**
+ * Call right before a change that moves rows: remembers where every row on screen is. `leadId` is the row that travels
+ * (it lands with a little spring); the others make room. `calm`: the change comes by itself, not from the person's hand
+ * (Speak: a task that comes late), so the rows set off and stop softly.
+ */
+export function prepareFlip(leadId?: string, calm = false) {
   before = new Map();
   beforeAt = performance.now();
   for (const el of rowsOnPage()) {
     const r = el.getBoundingClientRect();
-    if (onScreen(r)) before.set(idOf(el), r);
+    // (a row close to the edge of the screen may come into sight, or go out of it)
+    if (!r.width || r.bottom < -window.innerHeight || r.top > 2 * window.innerHeight) continue;
+    const [ox, oy] = onTheWay(el) ? away(el) : [0, 0];
+    const box = groupOf(el);
+    const group = (box && before.get(idOf(box))) ?? null;
+    before.set(idOf(el), { x: r.left - ox - (group?.ox ?? 0), y: r.top - oy - (group?.oy ?? 0), ox, oy, group });
   }
   lead = leadId ?? null;
+  slowly = calm;
 }
 
 /**
@@ -104,26 +150,51 @@ export function playFlip() {
   if (before) {
     const was = before;
     before = null;
-    for (const el of rowsOnPage()) {
-      const id = idOf(el);
-      const a = was.get(id);
-      if (!a) continue;
-      const b = el.getBoundingClientRect();
-      const dx = a.left - b.left;
-      const dy = a.top - b.top;
-      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
-      if (still) {
-        if (id === lead) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: m.reduced });
-        continue;
-      }
-      const isLead = id === lead;
-      if (isLead) el.style.zIndex = "1";
-      const anim = el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
-        duration: isLead ? m.move : m.base,
-        easing: isLead ? m.spring : m.out,
-      });
-      if (isLead) anim.finished.catch(() => {}).then(() => (el.style.zIndex = ""));
+    const now = performance.now();
+    // Where each row was seen last, and how fast it moves; then where it belongs from now on.
+    const rows = [...rowsOnPage()].flatMap((el) => {
+      const a = was.get(idOf(el));
+      if (!a) return [];
+      const way = onTheWay(el);
+      const [ox, oy] = way ? away(el) : [a.ox, a.oy];
+      const s = way?.spring;
+      const since = s ? (now - s.at) / 1000 : 0;
+      return { el, a, way, ox, oy, vx: s ? spring(s.dx, s.vx, since)[1] : 0, vy: s ? spring(s.dy, s.vy, since)[1] : 0 };
+    });
+    for (const { el, way } of rows) {
+      if (!way) continue;
+      way.anim.cancel();
+      el.style.zIndex = "";
     }
+    const places = rows.map(({ el }) => el.getBoundingClientRect());
+    // How far each group is from its place: before the change (`ox`, `oy`) and as it sets off from here (`dx`, `dy`).
+    const groups = new Map<HTMLElement, { ox: number; oy: number; dx: number; dy: number }>();
+    rows.forEach(({ el, a, ox, oy, vx, vy }, i) => {
+      const { left, top, bottom, width } = places[i];
+      const box = groupOf(el);
+      const its = box ? groups.get(box) : undefined;
+      const then = box && its && a.group === was.get(idOf(box)) ? its : a.group;
+      const dx = a.x + ox + (then?.ox ?? 0) - left - (its?.dx ?? 0);
+      const dy = a.y + oy + (then?.oy ?? 0) - top - (its?.dy ?? 0);
+      groups.set(el, { ox, oy, dx, dy });
+      if (!width || (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5)) return;
+      // (out of sight, before and after)
+      const off = dy + (its?.dy ?? 0);
+      if (Math.max(bottom, bottom + off) < 0 || Math.min(top, top + off) > window.innerHeight) return;
+      const isLead = idOf(el) === lead;
+      if (still) {
+        if (isLead) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: m.reduced });
+        return;
+      }
+      if (isLead) el.style.zIndex = "1";
+      const calm = slowly && !isLead;
+      const at = (t: number) => ({ transform: `translate(${spring(dx, vx, t)[0].toFixed(2)}px, ${spring(dy, vy, t)[0].toFixed(2)}px)` });
+      const anim = calm
+        ? el.animate([...Array.from({ length: CALM_STEPS }, (_, i) => at(((i / CALM_STEPS) * CALM_MS) / 1000)), { transform: "none" }], { duration: CALM_MS })
+        : el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: isLead ? m.move : m.base, easing: isLead ? m.spring : m.out });
+      ways.set(el, { anim, spring: calm ? { dx, dy, vx, vy, at: now } : null });
+      if (isLead) anim.finished.then(() => (el.style.zIndex = "")).catch(() => {});
+    });
   }
   for (const [id, at] of unfold) {
     const el = rowOf(id);
@@ -174,6 +245,14 @@ export function pulseDay(date: string) {
   }
 }
 
+/** A picture of an element, to move about or to leave with: nothing in it plays its entrance again. */
+function copyOf(node: HTMLElement) {
+  const copy = node.cloneNode(true) as HTMLElement;
+  copy.setAttribute("aria-hidden", "true");
+  for (const el of [copy, ...copy.querySelectorAll<HTMLElement>("*")]) el.style.animation = "none";
+  return copy;
+}
+
 /**
  * A task dropped on a day in the calendar: the card that followed the pointer shrinks into a dot and flies into that
  * day, which answers when it lands.
@@ -184,9 +263,7 @@ export function flyIntoDay(card: HTMLElement | null, date: string) {
   const m = motion();
   const from = card.getBoundingClientRect();
   const to = day.getBoundingClientRect();
-  const copy = card.cloneNode(true) as HTMLElement;
-  copy.setAttribute("aria-hidden", "true");
-  for (const el of [copy, ...copy.querySelectorAll<HTMLElement>("*")]) el.style.animation = "none";
+  const copy = copyOf(card);
   copy.style.transformOrigin = "center";
   document.body.appendChild(copy);
   const at = (x: number, y: number, s: number) => `translate(${x}px, ${y}px) scale(${s})`;
@@ -251,16 +328,14 @@ export function cancelLeaving(id: string) {
 
 /**
  * Lets an element that React is about to remove leave gently: a copy stays in its place for the length of an exit,
- * fading (and settling a little), and is then removed. The copy is scrolled where the element was, and nothing in it
- * plays its entrance again (globals.css, `data-gone`). Call from a layout effect's cleanup.
+ * fading (and settling a little), and is then removed. The copy is scrolled where the element was. Call from a layout
+ * effect's cleanup.
  */
 export function exitCopy(node: HTMLElement | null, settle: "down" | "shrink" | "fade" = "shrink") {
   if (!node || !node.isConnected || reducedMotion()) return;
   const parent = node.parentElement;
   if (!parent) return;
-  const copy = node.cloneNode(true) as HTMLElement;
-  copy.setAttribute("aria-hidden", "true");
-  copy.setAttribute("data-gone", "");
+  const copy = copyOf(node);
   copy.inert = true;
   copy.style.pointerEvents = "none";
   copy.removeAttribute("id");

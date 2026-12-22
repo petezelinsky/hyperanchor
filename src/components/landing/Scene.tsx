@@ -7,8 +7,8 @@ import { SpeakScene } from "./SpeakScene";
 import { TasksScene } from "./TasksScene";
 import { WeekScene } from "./WeekScene";
 
-/** `t`: its moment. `paused`: everything on the page stands still (the showcase's button). */
-type SceneProps = { t: number; paused: boolean };
+/** `t`: its moment. `paused`: everything on the page stands still (the showcase's button). `leaving`: another scene takes its place. */
+type SceneProps = { t: number; paused: boolean; leaving: boolean };
 const SCENES = { speak: SpeakScene, sizes: TasksScene, road: RoadScene, week: WeekScene } satisfies Record<string, ComponentType<SceneProps>>;
 export type SceneName = keyof typeof SCENES;
 

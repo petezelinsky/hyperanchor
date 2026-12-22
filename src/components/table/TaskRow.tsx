@@ -307,7 +307,7 @@ export const TaskRow = memo(function TaskRow({
       by={task.sizeBy}
       done={task.done}
       onPick={(size) => actions.size(task, size)}
-      className={`-mr-1 ${sized || selected || active ? "" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden"}`}
+      className={`-mr-1 transition-opacity duration-(--duration-base) ${sized || selected || active ? "" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden"}`}
     />
   );
 
