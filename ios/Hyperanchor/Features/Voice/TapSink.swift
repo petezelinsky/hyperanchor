@@ -66,7 +66,7 @@ struct Take: Sendable {
             // (a rate that doesn't take it, a headset's 16 kHz, keeps the encoder's own)
             var bits: UInt32 = 48_000
             AudioConverterSetProperty(converter, kAudioConverterEncodeBitRate, 4, &bits)
-            var config: CFArray?
+            var config: OpaquePointer?
             ExtAudioFileSetProperty(file, kExtAudioFileProperty_ConverterConfig, pointer, &config)
         }
         var container: AudioFileID?
