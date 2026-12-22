@@ -5,8 +5,9 @@ import UIKit
 // more of the same size whose edges show as even strips. When the top card goes, the rest move up into its place.
 
 /// The cards of the deck, the first on top. The two under it are the same card a step down and a step smaller each, so
-/// their edges show as even strips; their words don't show. A card put off for later beyond the deck sinks behind it.
-/// With no cards left, the last one's room stays (it is turning to dust there).
+/// their edges show as even strips; their words don't show. A card put off for later beyond the deck sinks behind it
+/// (with Reduce Motion any card put off just fades from over the next one). With no cards left, the last one's room
+/// stays (it is turning to dust there).
 struct FocusDeck: View {
     /// Up to three tasks, the first on top.
     let cards: [TaskItem]
@@ -43,13 +44,8 @@ struct FocusDeck: View {
                     .transition(.identity)
             }
         }
-        .background(alignment: .top) {
-            if let sinking {
-                SinkingCard(task: sinking)
-                    .id(sinking.id)
-                    .transition(.identity)
-            }
-        }
+        .background(alignment: .top) { if !reduceMotion { sinkingCard } }
+        .overlay(alignment: .top) { if reduceMotion { sinkingCard } }
         .frame(maxWidth: .infinity, minHeight: cards.isEmpty ? topHeight : nil)
         // The timer's line goes round the top card; it belongs to the deck, so it carries on as cards come and go.
         .overlay(alignment: .top) {
@@ -61,6 +57,15 @@ struct FocusDeck: View {
         }
         .frame(maxWidth: 560)
         .animation(reduceMotion ? nil : Motion.travel, value: cards.map(\.id))
+    }
+
+    @ViewBuilder
+    private var sinkingCard: some View {
+        if let sinking {
+            SinkingCard(task: sinking)
+                .id(sinking.id)
+                .transition(.identity)
+        }
     }
 }
 
@@ -82,7 +87,7 @@ private struct DeckCard: View {
         FocusCardFace(task: task, finished: finishing, tick: tick, position: top ? position : nil, spoken: spoken, later: later)
             // The words show on the top card only; a card arriving there shows them a moment after it starts to rise.
             .opacity(top ? 1 : 0)
-            .animation(reduceMotion ? Motion.reduced : top ? Motion.out().delay(0.075) : Motion.out(), value: top)
+            .animation(reduceMotion ? nil : top ? Motion.out().delay(0.075) : Motion.out(), value: top)
             .frame(height: top ? nil : height, alignment: .top)
             .background { FocusCardSurface(depth: index) }
             .scaleEffect(1 - 0.05 * CGFloat(index), anchor: .bottom)
@@ -149,22 +154,23 @@ struct FocusCardSurface: View {
 }
 
 /// A card put off for later that no longer fits in the deck: it sinks behind the deck and fades (the web's
-/// `focus-later`), as it last looked.
+/// `focus-later`), as it last looked. With Reduce Motion it only fades.
 private struct SinkingCard: View {
     let task: TaskItem
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sunk = false
 
     var body: some View {
         FocusCardFace(task: task, finished: false)
             .fixedSize(horizontal: false, vertical: true)
             .background { FocusCardSurface(depth: 0) }
-            .scaleEffect(sunk ? 0.9 : 1, anchor: .bottom)
-            .offset(y: sunk ? 22 : 0)
+            .scaleEffect(sunk && !reduceMotion ? 0.9 : 1, anchor: .bottom)
+            .offset(y: sunk && !reduceMotion ? 22 : 0)
             .opacity(sunk ? 0 : 1)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onAppear {
-                withAnimation(Motion.out(Tokens.Motion.move)) { sunk = true }
+                withAnimation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.move)) { sunk = true }
             }
     }
 }

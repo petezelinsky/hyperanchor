@@ -26,7 +26,7 @@ struct FocusView: View {
     @State private var later: [String] = []
     /// Ticked just now: the card stays on top while its tick plays, then turns to dust.
     @State private var finishing: String?
-    /// Put off beyond the deck: sinking behind it.
+    /// Put off beyond the deck: sinking behind it (with Reduce Motion, any card put off: fading).
     @State private var sinking: TaskItem?
     @State private var clouds: [Dust] = []
     /// The last card is turning to dust: its room stays, and the closing words come once its edge has crossed it.
@@ -335,12 +335,12 @@ struct FocusView: View {
         let queue = current
         guard finishing == nil, !task.done, queue.count > 1, queue.first?.id == task.id else { return }
         Haptics.move()
-        let beyond = queue.count > 3 && !reduceMotion
+        let sinks = queue.count > 3 || reduceMotion
         withAnimation(reduceMotion ? nil : Motion.travel) {
             later = later.filter { $0 != task.id } + [task.id]
-            if beyond { sinking = task }
+            if sinks { sinking = task }
         }
-        if beyond {
+        if sinks {
             Task {
                 try? await Task.sleep(for: .milliseconds(420))
                 if sinking?.id == task.id { sinking = nil }
