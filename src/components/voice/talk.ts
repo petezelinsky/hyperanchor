@@ -1,6 +1,7 @@
 import type { WeekStart } from "@/lib/dates";
 import { joinWords, SPEAK_LIST_MAX, type SpeakEvent } from "@/lib/speak";
 import type { TaskDraft } from "@/lib/types";
+import { DRAFT_TEXT_MAX } from "@/lib/validate";
 import type { Piece } from "./recorder";
 
 /*
@@ -12,7 +13,8 @@ import type { Piece } from "./recorder";
  * have made. A phrase that ends while another is being sorted isn't left waiting: it is written down meanwhile, so that
  * only its words are left to sort when its turn comes. Nothing said is lost: a request that fails is sent again, with
  * the words if they were written down already, and what still can't get through is kept until `again`. A phrase that stops
- * in the middle of a thought leaves its last words to the next one; when there is none, they are sorted as they are.
+ * in the middle of a thought leaves its last words to the next one; when there is none, they are sorted as they are. Only
+ * a phrase the server can make nothing of, however often it is asked, is passed over (`refused`): it would hold up the rest.
  */
 
 /** A task this talk has put in the list. */
@@ -51,12 +53,19 @@ export type TalkListener = {
   sorted?(n: number, open: boolean): void;
 };
 
-type Phrase = { audio: Piece | null; guess: string; text: string | null; busy: boolean; done: boolean };
+/** `failed`: how many times the server could make nothing of it. */
+type Phrase = { audio: Piece | null; guess: string; text: string | null; busy: boolean; done: boolean; failed: number };
 
 /** Before a failed request is sent again (ms): a hiccup is over in a moment. After the last, it waits for `again`. */
 const AGAIN_AFTER = [600, 1500, 3000];
-/** No answer in this long (ms) means there will be none: before its first byte, and between two lines of it. */
+/** A phrase the server can make nothing of is asked for this many times, then passed over. */
+const ASKED_MOST = 3;
+/**
+ * No answer in this long (ms) means there will be none: before its first byte (and what sending the recording takes on a
+ * poor line, some 5 KB a second), and between two lines of it.
+ */
 const FIRST_BYTE = 12_000;
+const BYTES_PER_MS = 5;
 const NEXT_LINE = 25_000;
 /** How many phrases are written down side by side. */
 const AT_ONCE = 4;
@@ -94,7 +103,9 @@ export class Talk {
   private wait: ReturnType<typeof setTimeout> | undefined;
   private requests = new Set<AbortController>();
   private listener: TalkListener = {};
-  /** Some of what was said couldn't be sorted at all (Claude won't): it was passed over. */
+  /** What an answer that was cut off had added already: the same words, sent again, don't add it a second time. */
+  private landed = new Set<string>();
+  /** Some of what was said couldn't be sorted at all (Claude won't, or the server can't): it was passed over. */
   refused = false;
 
   constructor(
@@ -138,7 +149,7 @@ export class Talk {
    */
   hear(audio: Piece, guess = "", last = false) {
     this.ended = last;
-    this.push({ audio, guess, text: null, busy: false, done: false });
+    this.push({ audio, guess, text: null, busy: false, done: false, failed: 0 });
   }
 
   /** Words written down already: typed, or heard by the browser itself. `last`: as in `hear`. */
@@ -146,7 +157,7 @@ export class Talk {
     const text = words.trim();
     if (!text) return;
     this.ended = last;
-    this.push({ audio: null, guess: "", text, busy: false, done: false });
+    this.push({ audio: null, guess: "", text, busy: false, done: false, failed: 0 });
   }
 
   /** The person has finished: once everything said is in the list, the talk is over. */
@@ -203,10 +214,11 @@ export class Talk {
     const left = this.phrases.filter((p) => !p.done);
     if (!left.length) return void (this.ended && !this.sorting && this.close());
     if (!this.sorting) {
-      // What is written down already, up to the first phrase that isn't, is sorted together; or that phrase is heard and
-      // sorted in one go.
+      // What is written down already, up to the first phrase that isn't (and as much as one request takes), is sorted
+      // together; or that phrase is heard and sorted in one go.
       const at = left.findIndex((p) => p.text === null);
-      const ready = at < 0 ? left : left.slice(0, at);
+      let size = 0;
+      const ready = (at < 0 ? left : left.slice(0, at)).filter((p, i) => (size += p.text!.length + 1) <= DRAFT_TEXT_MAX || !i);
       if (ready.length) void this.sort(ready);
       else if (!left[0].busy) void this.sort([left[0]]);
     }
@@ -248,7 +260,7 @@ export class Talk {
       recorded?.audio ?? null,
       (event) => {
         if (event.type === "text" && recorded) this.written(recorded, event.text);
-        else if (event.type === "add") this.host.add(event.task);
+        else if (event.type === "add") this.land(event.task);
         else if (event.type === "change" && list[event.n - 1]) this.host.change(list[event.n - 1].id, event.task);
         else if (event.type === "remove" && list[event.n - 1]) this.host.remove(list[event.n - 1].id);
         else if (event.type === "done") open = event.open;
@@ -264,11 +276,47 @@ export class Talk {
         p.text ??= "";
       }
       this.unfinished = last ? "" : open;
+      this.landed.clear();
       this.tries = 0;
       this.through();
       this.listener.sorted?.(upTo, !!this.unfinished);
+    } else if (why === "failed" && this.passOver(phrases)) {
+      if (phrases.every((p) => p.done)) this.landed.clear();
     } else this.trouble(why);
     this.pump();
+  }
+
+  /** A new task, unless an answer cut off before had added it (the person may have renamed or deleted it since). */
+  private land(task: TaskDraft) {
+    const key = `${task.date}|${task.title.toLowerCase()}`;
+    if (this.landed.has(key)) return;
+    this.landed.add(key);
+    this.host.add(task);
+  }
+
+  /**
+   * The server had an answer for these, but could make nothing of them (unlike `busy` and `offline`, waiting is no use).
+   * For a recording, the words the browser heard meanwhile will do; what has been asked for often enough is passed over.
+   * Answers whether that lets the talk go on.
+   */
+  private passOver(phrases: Phrase[]) {
+    const [first] = phrases;
+    if (first?.text === null && first.guess) {
+      this.written(first, first.guess);
+      return true;
+    }
+    const hopeless = phrases.filter((p) => ++p.failed >= ASKED_MOST);
+    if (phrases.length ? !hopeless.length : this.tries < ASKED_MOST - 1) return false;
+    // (a thought left in the middle was sorted with their words; after a recording nobody could hear, it waits on)
+    if (hopeless.every((p) => p.text !== null)) this.unfinished = "";
+    for (const p of hopeless) {
+      p.done = true;
+      p.text ??= "";
+      this.listener.sorted?.(this.phrases.indexOf(p), false);
+    }
+    this.refused = true;
+    this.tries = 0;
+    return true;
   }
 
   /** Writes a phrase down while others are being sorted. */
@@ -280,7 +328,10 @@ export class Talk {
     });
     phrase.busy = false;
     if (this.over) return;
-    if (why && phrase.text === null) this.trouble(why === "refused" ? "failed" : why);
+    if (why && phrase.text === null) {
+      const kind = why === "refused" ? "failed" : why;
+      if (kind !== "failed" || !this.passOver([phrase])) this.trouble(kind);
+    }
     this.pump();
   }
 
@@ -297,22 +348,28 @@ export class Talk {
   private trouble(why: TalkFailure) {
     if (this.held || this.wait !== undefined) return;
     const cut = why === "offline" && typeof navigator !== "undefined" && navigator.onLine === false;
-    if (why === "limit" || why === "not_configured" || cut || this.tries >= AGAIN_AFTER.length) {
+    const final = why === "limit" || why === "not_configured";
+    // (What the server is still working on comes first: its tasks are kept, and it may leave enough tokens for the rest.)
+    const others = final && this.requests.size > 0;
+    if ((final && !others) || cut || this.tries >= AGAIN_AFTER.length) {
       this.held = true;
       this.failed = why;
       return this.host.fail(why);
     }
-    this.wait = setTimeout(() => {
-      this.wait = undefined;
-      this.pump();
-    }, AGAIN_AFTER[this.tries++]);
+    this.wait = setTimeout(
+      () => {
+        this.wait = undefined;
+        this.pump();
+      },
+      others ? AGAIN_AFTER[0] : AGAIN_AFTER[this.tries++],
+    );
   }
 
   /** One request. `on` hears each line of the answer. Answers null when all went well, or what went wrong. */
   private async ask(body: Body, audio: Piece | null, on: (event: SpeakEvent) => void): Promise<TalkFailure | "refused" | null> {
     const run = new AbortController();
     this.requests.add(run);
-    let timer = setTimeout(() => run.abort(), FIRST_BYTE);
+    let timer = setTimeout(() => run.abort(), FIRST_BYTE + (audio ? audio.blob.size / BYTES_PER_MS : 0));
     const heardFrom = () => {
       clearTimeout(timer);
       timer = setTimeout(() => run.abort(), NEXT_LINE);
@@ -330,8 +387,8 @@ export class Talk {
       }
       if (!res.ok || !res.body) {
         const code = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
-        // (429 without our own word for it is the site's firewall: a moment, and again)
-        return code === "limit" || code === "not_configured" ? code : res.status >= 500 || res.status === 429 ? "busy" : "failed";
+        // (429 or 403 without a word of our own is the site's firewall: a moment, and again)
+        return code === "limit" || code === "not_configured" ? code : code && res.status < 500 ? "failed" : "busy";
       }
       for await (const event of lines(res.body)) {
         heardFrom();

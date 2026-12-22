@@ -12,16 +12,14 @@ export const STEP = 50;
 const PRESS = 250;
 
 const during = (t: number, from: number, ms: number) => t >= from && t < from + ms;
+/** How far along something is that began at `from` and takes `ms`: 0 before it, 1 after it. */
+const along = (t: number, from: number, ms: number) => Math.min(1, Math.max(0, (t - from) / ms));
 const reached = (times: readonly number[], t: number) => times.filter((at) => t >= at).length;
 
-// ── 1 · Speak: a day said out loud; at every pause what was said falls out of the stars into today's list ──────────
+// ── 1 · Speak: a day said out loud; once it is, the sky it was said to turns into the tasks in today's list ─────────
 
-/** What is said, a line a phrase. */
-export const SAID = [
-  ["Email", "Dana", "the", "slides", "today,"],
-  ["dentist", "on", "Tuesday,"],
-  ["plan", "next", "week", "on", "Monday."],
-];
+/** What is said, word by word. */
+export const SAID = "Email Dana the slides today, dentist on Tuesday, plan next week on Monday.".split(" ");
 
 /** The task each phrase becomes, and its day (none: today, whose list it is). */
 export const FOUND = [
@@ -30,51 +28,42 @@ export const FOUND = [
   { title: "Plan next week", day: "Monday" },
 ];
 
-/** What is on the list already (sizes index SIZES). */
+/** What is on the list already: the next scene's tasks (sizes index SIZES). */
 export const THERE = [
-  { title: "Call the bank", size: 0 },
   { title: "Gym, 45 minutes", size: 2 },
+  { title: "Call the bank", size: 0 },
 ];
 
 export const SPEAK = {
   /** The sky listens a moment before the voice begins. */
   listen: 400,
-  /** When the voice is heard, a phrase at a time… */
-  phrases: [
-    [910, 2110],
-    [2950, 3650],
-    [4450, 5390],
-  ],
-  /** …and when each of its words is written down. */
+  /** When each word is written down: three phrases, and a pause after each. */
   words: [1265, 1527, 1654, 1927, 2204, 3323, 3450, 3744, 4679, 4861, 5054, 5199, 5487],
-  /** The first pause: the sky moves up, smaller, and the list comes into sight under it. */
-  list: 2600,
-  /** At each pause the list keeps a place for what was said, and a moment later the task falls into it. */
-  coming: [2600, 4100, 5850],
-  landed: [3700, 5200, 6900],
-  /** Done is pressed; the last task is still on its way. */
+  /** A moment after each phrase its task is in the list (the line over the buttons says so). */
+  sorted: [3200, 4750],
+  /** Done is pressed: the words make way while the sky takes in what was said last… */
   press: 6000,
   done: 6200,
-  added: 7150,
-  end: 9700,
+  /** …then its stars settle into the list, as the tasks, and it is said how many there are. */
+  land: 7050,
+  added: 8900,
+  end: 11200,
 };
-/** How small the sky gets over the list (it moves up too, see landing.css). */
-export const SKY_SMALL = 0.5;
 
-type SpeakPhase = "listen" | "list" | "done";
+type SpeakPhase = "talk" | "sort" | "list";
 
 export function speakAt(t: number) {
-  const phase: SpeakPhase = t < SPEAK.list ? "listen" : t < SPEAK.done ? "list" : "done";
-  const sky: SkyMode = t >= SPEAK.listen && t < SPEAK.done ? "voice" : "rest";
+  const phase: SpeakPhase = t < SPEAK.done ? "talk" : t < SPEAK.land ? "sort" : "list";
+  const sky: SkyMode = t < SPEAK.listen ? "rest" : phase === "talk" ? "voice" : "think";
   return {
     phase,
     sky,
+    /** What it is doing shows until the first word is about to come. */
+    hint: t < SPEAK.words[0] - 150,
     /** How many of the words are written under the sky. */
     heard: reached(SPEAK.words, t),
-    /** How many tasks have their place in the list, and how many are in it. */
-    coming: reached(SPEAK.coming, t),
-    landed: reached(SPEAK.landed, t),
-    talking: SPEAK.phrases.some(([from, to]) => t >= from && t < to),
+    /** How many of the tasks are in the list already. */
+    sorted: reached(SPEAK.sorted, t),
     press: during(t, SPEAK.press, PRESS),
     added: t >= SPEAK.added,
   };
@@ -85,43 +74,66 @@ export function speakAt(t: number) {
 export const TYPED = "Write the About page";
 /** Its size as Claude guesses it (an index of SIZES: XL, "Hard"). */
 export const GUESS = 4;
+
+export const SIZING = {
+  /** The list is there to be read a moment; then a new task's line opens, its caret waiting. */
+  open: 850,
+  type: 1200,
+  /** Claude reads the words, and guesses. */
+  think: 2750,
+  guess: 3800,
+  /** Enter: the line goes onto the list as the task it has become. */
+  added: 5300,
+  tick: 6700,
+  end: 8300,
+};
+
 /** When each letter is typed: unevenly, the way a person types. */
 const KEYS: number[] = [];
-for (let k = 0, at = 650; k < TYPED.length; k++) KEYS.push((at += 45 + (k % 4) * 18));
+for (let k = 0, at = SIZING.type; k < TYPED.length; k++) KEYS.push((at += 45 + (k % 4) * 18));
 
-export const SIZING = { think: 2240, guess: 3540, added: 4940, tick: 6290, end: 7800 };
-
-/** Today's list under it (sizes index SIZES); `TICKED` gets done. */
+/** Today's list under it (sizes index SIZES), the task just said out loud at its top; `TICKED` gets done. */
 export const LIST = [
-  { title: "Send the proposal to Dana", goal: "Studio site", size: 1 },
-  { title: "Gym, 45 minutes", goal: "Half marathon", size: 2 },
+  { title: "Email Dana the slides", goal: "", size: 0 },
+  { title: "Gym, 45 minutes", goal: "Half-marathon", size: 2 },
   { title: "Call the bank", goal: "", size: 0 },
-  { title: "Pick up flowers for Sam", goal: "", size: 0 },
+  { title: "Pick up flowers for Sam", goal: "", size: 1 },
   { title: "Reply to Marta", goal: "", size: 1 },
 ];
 export const TICKED = 2;
 
 export function tasksAt(t: number) {
-  const typed = reached(KEYS, t);
   const added = t >= SIZING.added;
-  const typing = typed > 0 && !added;
   const ticked = t >= SIZING.tick;
   return {
-    typed: typing ? TYPED.slice(0, typed) : "",
-    typing,
-    guess: !typing || t < SIZING.think ? "off" : t < SIZING.guess ? "wait" : "on",
-    added,
-    /** The new task stands out for a moment once it is on the list. */
-    lit: added && t < SIZING.added + 1500,
+    /** The new task's line: not there yet, being written, on the list. */
+    line: added ? "added" : t >= SIZING.open ? "writing" : "off",
+    typed: TYPED.slice(0, reached(KEYS, t)),
+    guess: t < SIZING.think ? "off" : t < SIZING.guess ? "wait" : "on",
+    /** The new task stands out for a moment as it lands on the list, and Today counts it. */
+    lit: t >= SIZING.added + 200 && t < SIZING.added + 900,
+    total: t >= SIZING.added + 300 ? 8 : 7,
     ticked,
     done: ticked ? 3 : 2,
-    total: added ? 8 : 7,
   };
 }
 
 // ── 3 · The Roadmap: the roads draw themselves, the next step is ticked off, Claude plans the part with no steps yet ──
 
-export const ROAD = { draw: 250, tick: 2400, next: 2950, think: 3900, found: 5100, press: 6300, fill: 6500, end: 8800 };
+export const ROAD = {
+  /** The roads draw themselves (all of them stand within `drawn` ms). */
+  draw: 300,
+  drawn: 1500,
+  tick: 2400,
+  next: 2950,
+  think: 3900,
+  found: 5100,
+  press: 6300,
+  /** The three steps are added: the way fills up to the goal within `filled` ms. */
+  fill: 6550,
+  filled: 900,
+  end: 8900,
+};
 
 /** The goals ahead, the nearest first (it is the one you are on the way to): the farther off, the smaller its name. */
 export const GOALS = [
@@ -134,13 +146,15 @@ export const STEPS = { before: "Choose a template", now: ["Write the", "About pa
 
 export function roadAt(t: number) {
   return {
-    drawn: t >= ROAD.draw,
+    on: t >= ROAD.draw,
+    drawn: t >= ROAD.draw + ROAD.drawn,
     ticked: t >= ROAD.tick,
     /** The step ticked off passes behind you, and the next one takes its place. */
     next: t >= ROAD.next,
-    tip: t >= ROAD.fill + 150 ? "gone" : t >= ROAD.found ? "on" : t >= ROAD.think ? "wait" : "off",
+    tip: t >= ROAD.fill ? "gone" : t >= ROAD.found ? "on" : t >= ROAD.think ? "wait" : "off",
     press: during(t, ROAD.press, PRESS),
-    filled: t >= ROAD.fill,
+    added: t >= ROAD.fill,
+    filled: t >= ROAD.fill + ROAD.filled,
   };
 }
 
@@ -161,31 +175,47 @@ export function roadMap(width: number) {
     right,
     wide,
     big: wide ? Math.min(33, one) : 28,
-    goals: wide ? [132, 78, 34] : [116, 70, 32],
-    tip: wide ? 184 : 161,
-    next: wide ? 238 : 206,
-    you: wide ? 292 : 284,
-    past: wide ? [326, 350] : [322, 348],
+    goals: wide ? [128, 75, 32] : [113, 68, 31],
+    tip: wide ? 179 : 157,
+    next: wide ? 231 : 201,
+    you: wide ? 284 : 276,
+    past: wide ? [316, 339] : [313, 338],
   };
 }
 
 // ── 4 · Analytics: the week counts up, a star a day comes out, Claude writes a line about it ─────────────────────
 
-export const WEEK = { come: 250, ask: 2700, think: 2900, written: 4400, end: 8400 };
-export const WEEK_DONE = 41;
+export const WEEK = { come: 500, ask: 2700, think: 2900, written: 4500, end: 8400 };
+
+/** This week, a bar a day: the tasks done, and those left open. */
+export const BARS = [
+  [7, 0],
+  [8, 0],
+  [8, 0],
+  [8, 0],
+  [5, 3],
+  [3, 0],
+  [2, 1],
+];
+export const WEEK_DONE = BARS.reduce((n, [done]) => n + done, 0);
+/** The days rise one after another: this much later each, over so long (ms; landing.css). */
+export const RISE = { next: 55, ms: 620 };
 
 export function weekAt(t: number) {
-  const q = Math.min(1, Math.max(0, (t - WEEK.come) / 900));
   return {
     shown: t >= WEEK.come,
-    count: Math.round(WEEK_DONE * (1 - (1 - q) ** 3)),
+    /** What the bars add up to while they rise. */
+    count: Math.round(BARS.reduce((n, [done], c) => n + done * (1 - (1 - along(t, WEEK.come + c * RISE.next, RISE.ms)) ** 4), 0)),
     stars: t >= WEEK.come + 400,
+    /** How it compares, once the week is all but counted. */
+    compared: t >= WEEK.come + 900,
     press: during(t, WEEK.ask, PRESS),
     summary: t >= WEEK.written ? "on" : t >= WEEK.think ? "wait" : "idle",
   };
 }
 
-/** The last sixteen weeks, a star a day from Monday down: 0 (nothing done) to 4 (the fullest days). */
+/** The last sixteen weeks, a star a day from Monday down: 0 (nothing done) to 4 (the fullest days, 8 tasks or more). The
+ *  last one is the week in `BARS`, and the one before it has the 21 tasks that make this one "20 more". */
 export const RHYTHM = [
   "2334000",
   "2213010",
@@ -201,17 +231,6 @@ export const RHYTHM = [
   "1234213",
   "2424121",
   "1333211",
-  "3434234",
-  "4122231",
-];
-
-/** This week, a bar a day: the tasks done, and those left open. */
-export const BARS = [
-  [7, 0],
-  [8, 0],
-  [8, 0],
-  [8, 0],
-  [5, 3],
-  [3, 0],
-  [2, 1],
+  "2332111",
+  "3444321",
 ];

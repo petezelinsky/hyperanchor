@@ -254,13 +254,19 @@ export const TimelineIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** The agent, and anything the AI does: one four-pointed spark with slender points. */
+/** Anything the AI does: one four-pointed spark with slender points. */
 export const SparkIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M8 2.25C8.3 6.3 9.7 7.7 13.75 8 9.7 8.3 8.3 9.7 8 13.75 7.7 9.7 6.3 8.3 2.25 8 6.3 7.7 7.7 6.3 8 2.25Z" />
   </Svg>
 );
-export const AgentIcon = SparkIcon;
+
+/** Enter, after a line of big type: drawn as big and as thick as its letters. */
+export const EnterIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M19.5 5v5.5a3.5 3.5 0 0 1-3.5 3.5H5m4.5-4.5L5 14l4.5 4.5" />
+  </svg>
+);
 
 // ── The sidebar's pages: a slightly fuller line (1.5 on a 20 grid, drawn at 18px), so the five read as one row of signs.
 
@@ -314,11 +320,10 @@ export const NavAnalyticsIcon = (p: IconProps) => (
   </NavSvg>
 );
 
-/** Agent, in the sidebar: a spark and a small ring, the agent and what it's at. */
+/** Agent, in the sidebar: the cursor that writes. */
 export const NavAgentIcon = (p: IconProps) => (
   <NavSvg {...p}>
-    <path d="M9 3.25c.45 3.7 1.8 5.05 5.5 5.5-3.7.45-5.05 1.8-5.5 5.5-.45-3.7-1.8-5.05-5.5-5.5 3.7-.45 5.05-1.8 5.5-5.5Z" />
-    <circle cx="15.25" cy="15.25" r="1.75" />
+    <path d="M10 5.6v8.8M6.9 3.4c1.9 0 3.1.6 3.1 2.2 0-1.6 1.2-2.2 3.1-2.2M6.9 16.6c1.9 0 3.1-.6 3.1-2.2 0 1.6 1.2 2.2 3.1 2.2" />
   </NavSvg>
 );
 

@@ -1,6 +1,6 @@
 // The Roadmap without its page: the days Claude's steps land on (src/lib/goalSteps.ts), what is known about each goal
-// (roadmap/world.ts), how words are wrapped (type.ts), where everything stands (layout.ts) and the roads' shapes
-// (draw.ts, road.ts). Words are as wide as a made-up font says, so nothing here needs a browser. Run with `npm test`.
+// (roadmap/world.ts), what stands on the way (cast.ts), how words are wrapped (type.ts), where everything stands from
+// afar and close by (layout.ts) and the roads' shapes (draw.ts, road.ts). Words are as wide as a made-up font says, so nothing here needs a browser. Run with `npm test`.
 process.env.TZ = "Europe/Warsaw"; // before anything reads a date
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,9 +10,10 @@ register("./web-modules.mjs", import.meta.url);
 const { spread, stretchPrompt, stretchSteps } = await import("../src/lib/goalSteps.ts");
 const { buildWorld, dayKey, dayNum, daysToPlan, justBehind, stretches } = await import("../src/components/roadmap/world.ts");
 const { addWords, forecast, planWords } = await import("../src/components/roadmap/words.ts");
-const { fit, LEAD, loudest, wrap } = await import("../src/components/roadmap/type.ts");
-const { atRest, frameOf, opened, pillHeight, pillsIn, SMALL_LEAD } = await import("../src/components/roadmap/layout.ts");
-const { apart, cameRoad, openRoads, pastRoads, restRoads } = await import("../src/components/roadmap/draw.ts");
+const { LEAD, wrap } = await import("../src/components/roadmap/type.ts");
+const { castOf, weekAt, weeksOf } = await import("../src/components/roadmap/cast.ts");
+const { at, fitting, frameOf, framing, heightAt, heightOf, NEAREST, planOf, seenAt, SMALL_LEAD, spotAt, viewAt, youAt } = await import("../src/components/roadmap/layout.ts");
+const { roadCame, roadsAhead, roadsBehind, weekY, wonAt } = await import("../src/components/roadmap/draw.ts");
 const { ribbon } = await import("../src/components/roadmap/road.ts");
 
 /** The same "random" numbers on every run. */
@@ -451,338 +452,225 @@ test("any words at any width: no line too wide, no word broken, lost or said twi
   }
 });
 
-test("fit: as big as asked when there is room, else just small enough, and never under the least", () => {
-  assert.equal(fit("ten letter", 20, 400, 110, m), 20);
-  assert.equal(fit("ten letter", 30, 400, 110, m), 20);
-  assert.equal(fit("ten letter", 30, 400, 109, m), 19.5);
-  assert.equal(fit("ten letter", 30, 400, 10, m), 13);
-  assert.equal(fit("ten letter", 30, 400, 10, m, 24), 24);
-  // Already under the least: it stays as it is.
-  assert.equal(fit("ten letter", 10, 400, 10, m), 10);
+// ── What stands on the way ──
+
+/** Everything on the way of a world, in order: what kind it is, whose, and its day as it says it. */
+const cast = (W) => castOf(W, weeksOf(W).length);
+const kinds = (list) => list.map((x) => `${x.kind}:${x.key}`).join(" ");
+
+test("ahead of you in order: the steps and what is in the way by their days, every goal after all that leads to it", () => {
+  const W = world({
+    goals: [goal("a", 10), goal("b", 40), goal("c", null)],
+    tasks: [task("1", "a", 0), task("2", "b", 3), task("3", "a", 4), task("4", "b", 20), task("5", "c", 5)],
+    obstacles: [hurdle("h", "b", 30), hurdle("k", "a", 3)],
+  });
+  assert.equal(kinds(cast(W).ahead), "next:1 snag:k step:2 step:3 step:5 goal:a step:4 snag:h goal:b goal:c");
 });
 
-test("loudest: the first choice with room for the words, as big as it goes", () => {
-  const choices = [{ from: 40, to: 30, lines: 1 }, { from: 38, to: 24, lines: 2 }, { from: 26, to: 20, lines: 3 }];
-  const set = (text) => {
-    const s = loudest(text, 600, 200, choices, m);
-    return [s.size, s.lines];
-  };
-  assert.deepEqual(set("Run"), [40, ["Run"]]);
-  assert.deepEqual(set("ten letter"), [36, ["ten letter"]]);
-  assert.deepEqual(set("ten letter ten letter"), [36, ["ten letter", "ten letter"]]);
-  assert.deepEqual(set("ten letter ten letter ten letter"), [26, ["ten letter", "ten letter", "ten letter"]]);
-  // Too much for all of them: the last choice at its smallest, cut short.
-  const [size, lines] = set("ten letter ".repeat(9).trim());
-  assert.deepEqual([size, lines.length, lines[2].endsWith("…")], [20, 3, true]);
+test("a step planned after its goal's date still stands before the goal, on its own day", () => {
+  const c = cast(world({ goals: [goal("a", 5), goal("b", 9)], tasks: [task("1", "a", 1), task("2", "a", 30)] }));
+  assert.equal(kinds(c.ahead), "next:1 step:2 goal:a goal:b");
+  assert.deepEqual([c.ahead[1].days, c.ahead[1].real, c.ahead[1].date], [5, 30, "Jan 19"]);
+});
+
+test("a day is said once: by the first thing on it; today is said by the arrow that is you", () => {
+  const c = cast(world({ goals: [goal("a", 60)], tasks: [task("1", "a", 0), task("2", "a", 0), task("3", "a", 1), task("4", "a", 1), task("5", "a", 9)] }));
+  assert.deepEqual(c.ahead.slice(0, 5).map((x) => x.date), ["", "", "Tomorrow", "", "Dec 29"]);
+});
+
+test("the next step is the nearest thing there is, but for something in the way before it", () => {
+  const goals = [goal("a", 60)];
+  assert.equal(kinds(cast(world({ goals, tasks: [task("1", "a", 12)], obstacles: [hurdle("h", "a", 5), hurdle("k", "a", 20)] })).ahead), "snag:h next:1 snag:k goal:a");
+  // No step yet, or no goal at all: a place for one, right by you.
+  assert.equal(kinds(cast(world({ goals })).ahead), "next:next goal:a");
+  assert.equal(kinds(cast(world({})).ahead), "next:next");
+});
+
+test("behind you, the latest first; several steps left behind are one line from afar, over the first of them", () => {
+  const goals = [goal("a", 60), goal("z", -3, { reachedAt: `${day(-4)}T10:00:00.000Z` })];
+  const done = (id, n) => task(id, "a", n, { done: true, updatedAt: `${day(n)}T12:00:00.000Z` });
+  const c = cast(world({ goals, tasks: [done("1", -1), task("2", "a", -2), task("3", "a", -6), done("4", -9)] }));
+  assert.equal(kinds(c.behind), "done:1 fold:left late:2 won:z late:3 done:4");
+  assert.match(c.behind[1].title, /^2 /);
+  assert.equal(c.last, "1");
+  const one = cast(world({ goals, tasks: [task("2", "a", -2)] }));
+  assert.equal(kinds(one.behind), "late:2 won:z");
+});
+
+test("the weeks behind you: this one first, back to the first with something done, each with its own", () => {
+  const done = (id, n, goalId = "a") => task(id, goalId, n, { done: true, updatedAt: `${day(n)}T12:00:00.000Z` });
+  const W = world({ goals: [goal("a", 60)], tasks: [done("1", 0), done("2", -1), done("3", -16), done("4", -16, null)] });
+  const weeks = weeksOf(W);
+  assert.deepEqual(weeks.map((w) => w.tasks.length), [2, 0, 2]);
+  assert.deepEqual(weeks.map((w) => w.steps), [2, 0, 1]);
+  assert.deepEqual(weekAt(W, weeks[2].first), weeks[2]);
+  assert.deepEqual(weeksOf(world({ goals: [goal("a", 60)] })), []);
 });
 
 // ── Where everything stands ──
 
-const WIDTHS = [320, 390, 699, 700, 800, 1024, 1192, 1672, 2312];
-const HEIGHTS = [500, 640, 800, 1000, 1400];
 const LONG = "Finish the whole translation of the second book about mountains and send it to the publisher before the summer";
-const NAMES = {
-  short: ["Run", "Read", "X"],
-  long: [LONG, `${LONG} ${LONG}`],
-  mixed: ["Run", LONG, "Learn Polish to B2 level", "Donaudampfschifffahrtsgesellschaftskapitänswitwenversicherung"],
-};
-const nameAt = (kind, i) => NAMES[kind][i % NAMES[kind].length];
+const NAMES = ["Run", LONG, "Learn Polish to B2 level", "Donaudampfschifffahrtsgesellschaftskapitänswitwenversicherung", "Read", "Write to Anna about the flat"];
+const SIZES = [[300, 500], [320, 480], [390, 640], [375, 740], [520, 700], [640, 560], [800, 1000], [1024, 700], [1192, 843], [1672, 1023], [2312, 1300]];
+/** From afar, coming nearer, close by. */
+const LOOKS = [0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1, 1.2, 1.4, 1.6, 1.8, 2];
 
-/** Half a line of type over its middle and half under it. */
-const HALF = LEAD / 2;
-/** From a text's first line to its last. */
-const under = (s) => (s.lines.length - 1) * s.size * LEAD;
-const nextHead = (p) => p.yNext - p.big.size * HALF;
-/** The arrow that is you is whole in the window, under the next step's words, and the page reaches to its foot. */
-const checkYou = (p, H, said) => {
-  const y = p.yYou - p.above;
-  assert.ok(p.above >= 0 && y - p.F.ring > 0 && y + p.F.ring < H, `you are out of the window: ${y}, ${said}`);
-  assert.ok(p.yNext + under(p.big) + p.big.size * HALF < p.yYou, `the next step's words reach you, ${said}`);
-  assert.ok(p.height >= p.above + H, `the page is too short to bring you to your place, ${said}`);
-};
-
-const COUNTS = [0, 1, 5, 12, 40];
-/** Goals so many days apart, the last fifth of them with no date. */
-const signsOf = (n, kind, apart) =>
-  Array.from({ length: n }, (_, i) => ({ name: nameAt(kind, i), days: n > 2 && i >= n * 0.8 ? null : i * apart, date: "Tomorrow", far: "Nothing planned" }));
-const PASTS = [
-  { behind: [], left: 0, weeks: 0, won: [] },
-  { behind: ["last", "left"], left: 1, weeks: 3, won: [0, 0, 2] },
-  { behind: ["left"], left: 1, weeks: 0, won: [] },
-  // Several steps left behind, unfolded.
-  { behind: ["left", "last"], left: 14, weeks: 9, won: [1] },
-  { behind: ["last"], left: 0, weeks: 120, won: [0, 1, 1, 1, 60, 119] },
-  // Goals reached later than what stands behind you.
-  { behind: ["won", "won", "last", "won", "left"], left: 1, weeks: 2, won: [0, 0, 0, 1] },
-  { behind: ["won", "last"], left: 0, weeks: 1, won: [0] },
-];
-/** Every page at rest worth looking at: its plan, what it was made of, and words that say which one it is. */
-const RESTS = [];
-function everyRest(heights, see) {
-  if (!RESTS.length) layRests((plan, of, said) => RESTS.push([plan, of, said]));
-  for (const [plan, of, said] of RESTS) if (heights.includes(of.H)) see(plan, of, said);
+/** Worlds of all sorts: so many goals, near and far, with steps, things in the way and a past, or without any of it. */
+const WORLDS = (() => {
+  const roll = dice(11);
+  const n = (most) => Math.floor(roll() * (most + 1));
+  const name = () => NAMES[n(NAMES.length - 1)];
+  return Array.from({ length: 26 }, (_, k) => {
+    const [goals, tasks, obstacles] = [[], [], []];
+    const count = [0, 1, 1, 2, 3, 5, 8, 14][k % 8];
+    for (let g = 0; g < count; g++) {
+      const due = roll() < 0.2 ? null : n([20, 90, 900][k % 3]) - (roll() < 0.15 ? 15 : 0);
+      goals.push(goal(`g${g}`, due, { title: name() }));
+      for (let i = n([0, 3, 9][n(2)]); i > 0; i--) tasks.push(task(`s${g}-${i}`, `g${g}`, n(roll() < 0.5 ? 12 : 120), { title: name() }));
+      for (let i = n(2) && n(2); i > 0; i--) obstacles.push({ ...hurdle(`h${g}-${i}`, `g${g}`, 1 + n(100), roll() < 0.5 ? name() : ""), title: name(), why: roll() < 0.8 ? LONG : "" });
+      for (let i = k % 4 ? n(6) : 0; i > 0; i--) {
+        const at = -n(200);
+        tasks.push(task(`d${g}-${i}`, `g${g}`, at, { title: name(), done: roll() < 0.7 || at === 0, updatedAt: `${day(at)}T12:00:00.000Z` }));
+      }
+    }
+    for (let r = k % 5; r > 0; r--) goals.push(goal(`r${r}`, -n(100), { title: name(), reachedAt: `${day(-n(180))}T10:00:00.000Z` }));
+    return world({ goals, tasks, obstacles });
+  });
+})();
+/** Every way worth looking at: its plan, its world, and words that say which one it is. */
+function everyWay(see) {
+  WORLDS.forEach((W, k) => {
+    const c = cast(W);
+    for (const [w, h] of SIZES) see(planOf(frameOf(w, h), m, c), { W, H: h, last: c.last }, `world ${k}, ${w}×${h}`);
+  });
 }
-function layRests(see) {
-  let turn = 0;
-  for (const W of WIDTHS)
-    for (const H of HEIGHTS)
-      for (const n of COUNTS)
-        for (const kind of Object.keys(NAMES))
-          for (const apart of [0, 9, 200]) {
-            const signs = signsOf(n, kind, apart);
-            const past = PASTS[turn % PASTS.length];
-            const words = ["Run", LONG, "Write to Anna about the flat"][turn++ % 3];
-            const plan = atRest(frameOf(W, H), m, { signs, words, ...past });
-            see(plan, { W, H, kind, signs, past }, `${W}×${H}, ${n} ${kind} goals ${apart} days apart, "${words.slice(0, 12)}", past ${PASTS.indexOf(past)}`);
-          }
-}
+/** What the words of a thing take up over and under its line. */
+const boxOf = (x, y, seen, phone) => {
+  const half = (x.name.size * LEAD) / 2;
+  const foot = (x.name.lines.length - 1) * x.name.size * LEAD;
+  const date = phone && (x.kind === "goal" || x.kind === "won") ? SMALL_LEAD : 0;
+  return { x, top: y - half, foot: y + foot + half + date + (seen.small ? x.small.length * SMALL_LEAD : 0) };
+};
 
-test("the columns stand in order: the dates, the road, the names, how far; and a road ends before the names begin", () => {
-  for (const W of WIDTHS) {
-    const F = frameOf(W, 800);
+test("the columns stand in order: the dates, the road, the names; and a road ends before the names begin", () => {
+  for (const [W, H] of [...SIZES, [619, 800], [620, 800]]) {
+    const F = frameOf(W, H);
     const said = JSON.stringify(F);
-    assert.equal(F.phone, W < 700);
-    if (F.phone) assert.ok(F.M < F.X && F.c3 === F.c2, said);
-    else assert.ok(F.M < F.c1 && F.c1 < F.X && F.c2 < F.c3 && F.c3 < F.right && F.c2 + F.room < F.c3, said);
-    assert.ok(F.X + F.ring < F.c2 && F.X < F.end && F.c2 - F.end >= 10 && F.end < F.c2 && F.c2 < F.right && F.right < W, said);
-    assert.ok(F.room >= 200, said);
+    assert.equal(F.phone, W < 620);
+    if (F.phone) assert.ok(F.X - F.ring > 0, said);
+    else assert.ok(F.M + 84 < F.c1 && F.c1 < F.X - F.ring, said);
+    assert.ok(F.X + F.ring < F.step && F.X < F.end && F.end < F.c2 && F.c2 + 180 < F.right && F.right < F.W, said);
   }
 });
 
-test("at rest: no goal's name runs into the next one, into the next step or off the page", () => {
-  everyRest(HEIGHTS, (p, { signs }, said) => {
-    assert.equal(p.signs.length, signs.length);
-    let floor = nextHead(p);
-    p.signs.forEach((s, i) => {
-      const { size, lines } = s.name;
-      // On a phone its date is one more line under its name.
-      const foot = s.y + under(s.name) + size * HALF + (p.F.phone ? 20 : 0);
-      assert.ok(foot <= floor, `goal ${i} runs ${foot - floor} px into what is under it, ${said}`);
-      floor = s.y - size * HALF;
-      assert.ok(floor > 0, `goal ${i} is off the page, ${said}`);
-      assert.ok(lines.length <= 2 && lines.every((l) => m.wide(l, size) <= p.F.room), `goal ${i} is too wide, ${said}`);
-    });
-  });
-});
-
-test("at rest: every point between the goals belongs to one of them, and each one's name to itself", () => {
-  everyRest([500, 800], (p, _, said) => {
-    p.signs.forEach((s, i) => {
-      assert.ok(s.top <= s.y - s.name.size * 0.55 && s.low >= s.y + under(s.name) + s.name.size * 0.55, `goal ${i}, ${said}`);
-      if (i) assert.ok(Math.abs(p.signs[i - 1].top - s.low) < 0.01, `goal ${i} and the one before it, ${said}`);
-    });
-  });
-});
-
-test("at rest: no goal is set bigger than the next step", () => {
-  everyRest(HEIGHTS, (p, _, said) => p.signs.forEach((s, i) => assert.ok(s.name.size < Math.max(16, p.big.size * 0.8) + 0.5, `goal ${i}, ${said}`)));
-});
-
-test("at rest: a goal further off stands higher, and in smaller type", () => {
-  everyRest([500, 800], (p, { kind }, said) => {
-    // (A name too long for its line is set a little smaller, wherever it stands: only short ones are compared.)
-    p.signs.forEach((s, i) => i && assert.ok(s.y < p.signs[i - 1].y && (kind !== "short" || s.name.size <= p.signs[i - 1].name.size), `goal ${i}, ${said}`));
-  });
-});
-
-test("at rest: you stand in the window, whole, however many goals there are", () => {
-  everyRest(HEIGHTS, (p, { H }, said) => checkYou(p, H, said));
-});
-
-test("at rest: what lies behind you stands apart, and the page reaches over all of it", () => {
-  everyRest(HEIGHTS, (p, { past }, said) => {
-    const pill = pillHeight(p.F) / 2;
-    assert.deepEqual([p.yLast === null, p.left.length, p.won.length], [!past.behind.includes("last"), past.left, past.won.length], said);
-    // Line under line, in the order they were given. (A goal reached is set at 17 px, its check 18 px high.)
-    let lately = 0;
-    const lines = past.behind.flatMap((x) => (x === "last" ? [[p.yLast, 17 * HALF]] : x === "left" ? p.left.map((y) => [y, pill]) : [[p.won[lately++], 10]]));
-    let floor = p.yYou + p.F.ring;
-    for (const [y, half] of lines) {
-      assert.ok(y - half >= floor - 0.01, `a line behind you runs ${floor - y + half} px into the one over it, ${said}`);
-      floor = y + half;
+test("coming nearer, everything stays in its order and only moves apart; nothing leaves the page", () => {
+  everyWay((p, { H }, said) => {
+    for (const list of [p.ahead, p.behind])
+      for (let z = 0; z < 3; z++)
+        for (let i = 1; i < list.length; i++) {
+          const [a, b] = [list[i - 1], list[i]];
+          // (Behind you, from afar, what is done stands by its week, and what has a line of its own right behind you.)
+          if (list === p.behind && !z) continue;
+          assert.ok(b.at[z] - a.at[z] >= (a.kind === "fold" ? 0 : z ? 8 : 0), `${a.key} and ${b.key} at ${z}, ${said}`);
+        }
+    for (const x of [...p.ahead, ...p.behind]) assert.ok(x.at[0] <= x.at[1] && x.at[1] <= x.at[2], `${x.kind} ${x.key} comes back towards you: ${x.at}, ${said}`);
+    for (const z of LOOKS) {
+      const v = viewAt(p, z);
+      assert.ok(v.height >= H - 1, `a page lower than its window, ${said}`);
+      for (const y of [...v.ahead, ...v.behind, v.you - p.F.ring]) assert.ok(y > 0 && y < v.height, `something off the page at ${z}, ${said}`);
     }
-    assert.ok(p.yPast > floor, said);
-    // The others stand by their weeks.
-    p.won.slice(lately).forEach((y, i) => assert.ok(y >= (i ? p.won[lately + i - 1] + 20 : p.yPast), `goal reached ${lately + i}, ${said}`));
-    assert.equal(p.yBack === null, !lines.length && !past.weeks && !past.won.length);
-    assert.ok(p.height >= Math.max(p.yBack ?? 0, p.won.at(-1) ?? 0) + 10, `the page ends too soon, ${said}`);
   });
 });
 
-const WAYS = {
-  steps: () => [],
-  gap: (last) => [{ kind: "gap", days: last + 0.1, title: "Nothing planned after December 24", pills: [160] }],
-  ideas: (last) => [2, 9, 16].map((d, i) => ({ kind: "idea", days: last + d, title: nameAt("mixed", i), date: "Feb 24", pills: i ? [] : [150, 90] })),
-  snags: (last) => [
-    { kind: "gap", days: last + 0.1, title: "Nothing planned after December 24", pills: [160] },
-    { kind: "snag", days: last + 3, title: LONG, date: "Mar 3", why: LONG, idea: `Claude suggests: ${LONG}`, pills: [90, 44] },
-    { kind: "snag", days: last + 5, title: "Holidays", date: "Mar 5", why: "", idea: "", pills: [44] },
-  ],
-};
-const far = (x) => x.days ?? Infinity;
-/** Every way worth looking at: 0 to 60 steps, with a gap, Claude's steps or obstacles on it, and other goals beside it. */
-const OPENS = [];
-function everyWay(heights, see) {
-  if (!OPENS.length) layWays((plan, of, said) => OPENS.push([plan, of, said]));
-  for (const [plan, of, said] of OPENS) if (heights.includes(of.H)) see(plan, of, said);
-}
-function layWays(see) {
-  let turn = 0;
-  for (const W of WIDTHS)
-    for (const H of HEIGHTS)
-      for (const n of [0, 1, 10, 60])
-        for (const [way, more] of Object.entries(WAYS))
-          for (const others of W < 700 ? [false] : [false, true]) {
-            const kind = Object.keys(NAMES)[turn % 3];
-            const words = ["Run", LONG][turn % 2];
-            const F = frameOf(W, H);
-            const end = n * 7 + 30;
-            const marks = Array.from({ length: n }, (_, i) => ({ kind: "step", days: 1 + i * 7, title: nameAt(kind, i), date: "Tomorrow" }));
-            marks.push(...more(n * 7), {
-              kind: "goal",
-              days: turn % 5 ? end : null,
-              title: nameAt(kind, turn),
-              date: "Jan 20",
-              facts: ["Jan 20", "30 days", "On time so far", "3 steps done"],
-              note: turn % 2 ? "" : LONG,
-              // (In Russian the two don't fit side by side on a phone.)
-              pills: [[], [140], [230, 134]][turn % 3],
-            });
-            if (others) for (const days of [0, end - 1, end + 100, null]) marks.push({ kind: "other", days, title: nameAt(kind, 1), date: "No date" });
-            marks.sort((p, q) => (far(p) === far(q) ? 0 : far(p) - far(q)));
-            // The next step may be some way off: what comes before it stands between you and it.
-            const next = turn % 2 ? 8 : 0;
-            const first = marks.filter((x) => far(x) < next).length;
-            // Behind you every third step was left on its day, among those done.
-            const all = [0, 3, 12][turn % 3];
-            const behind = Array.from({ length: all }, (_, i) => ({ title: nameAt(kind, i), date: "Dec 3", missed: i % 3 === turn % 2 }));
-            const most = turn % 5 === 4 ? Infinity : 5;
-            // You were standing where the page at rest had you.
-            const rest = atRest(F, m, { signs: signsOf(4, kind, 20), words, behind: all ? ["last", "left"] : [], left: Math.min(1, all), weeks: 2, won: [] });
-            const plan = opened(F, m, { marks, first, next, words, behind, most, you: rest.yYou - rest.above, lead: !n && way === "ideas" ? [150, 90] : [], foot: F.phone && turn % 4 === 1 ? 52 : 0 });
-            turn++;
-            see(plan, { W, H, marks, first, behind, most, end }, `${W}×${H}, ${n} ${kind} steps, ${way}${others ? ", other goals" : ""}, ${first} before the next step, ${behind.length} behind`);
-          }
-}
-/** From the top of what a line shows to its foot: its words, the small lines under them, and its pills. */
-function extent(x, at, F) {
-  const pill = pillHeight(F);
-  if (x.kind === "other") return [at.y - 13, at.y + 13];
-  let head = at.y - at.title.size * HALF;
-  let foot = at.y + under(at.title) + at.title.size * HALF + (at.why.length + at.idea.length + at.facts.length + at.note.length) * SMALL_LEAD;
-  const pills = "pills" in x && x.pills.length ? pillsIn(x.pills, F.right - F.c2, pill).height : 0;
-  if (x.kind === "goal") foot += pills ? pills + 10 : 0;
-  // On a phone the pills stand under the words (Claude's have a line of their own over them), else in the last column.
-  else if (pills && F.phone) foot += pills + 8 + (x.kind === "idea" ? SMALL_LEAD : 0);
-  else if (pills) [head, foot] = [Math.min(head, at.y - (x.kind === "idea" ? 41 : pill / 2)), Math.max(foot, at.y + pill / 2)];
-  return [head, foot];
-}
+test("from afar all that is ahead of you is in the window, and you in your place, as long as the goals' names have room", () => {
+  everyWay((p, { H, W }, said) => {
+    assert.ok(p.you - p.F.ring > 0 && p.you + p.F.ring < H, `you are out of the window, ${said}`);
+    if (W.goals.length <= 5 && H >= 700) assert.ok(youAt(p, 0) - p.you < 1, `the way ahead doesn't fit, ${said}`);
+  });
+});
 
-test("opened: no line runs into another, into the next step or off the page, whatever is on the way", () => {
-  everyWay(HEIGHTS, (p, { marks, first }, said) => {
-    assert.equal(p.marks.length, marks.length);
-    // (Beside you stands a line of small type.)
-    let floor = p.yYou - 10;
-    const next = () => {
-      assert.ok(p.yNext + under(p.big) + p.big.size * HALF <= floor, `the next step runs into what is under it, ${said}`);
-      floor = nextHead(p);
+test("at rest, from anywhere: words are there or they aren't, and no words run into others", () => {
+  everyWay((p, { last, W }, said) => {
+    for (const z of LOOKS)
+      for (const only of [null, W.goals[0]?.id ?? null]) {
+        const v = viewAt(p, z, true);
+        const s = seenAt(p, v, { only, last, still: true });
+        const boxes = [
+          ...p.ahead.map((x, i) => [x, v.ahead[i], s.ahead[i]]),
+          ...p.behind.map((x, i) => [x, v.behind[i], s.behind[i]]),
+        ];
+        const shown = boxes.filter(([x, , seen]) => {
+          assert.ok(x.kind === "fold" || [0, 1].includes(seen.words), `${x.key} half said at ${z}, ${said}`);
+          assert.ok([0, 1].includes(seen.small) && seen.small <= seen.words, `${x.key}'s small lines at ${z}, ${said}`);
+          assert.ok(seen.dot >= 0 && seen.dot <= 1, said);
+          return seen.words > 0.05;
+        });
+        const lines = shown.map(([x, y, seen]) => boxOf(x, y, seen, p.F.phone)).sort((a, b) => a.top - b.top);
+        for (let i = 1; i < lines.length; i++) {
+          const [a, b] = [lines[i - 1], lines[i]];
+          assert.ok(b.top - a.foot > -1.5, `"${a.x.name.lines[0]}" (${a.x.kind}) runs into "${b.x.name.lines[0]}" (${b.x.kind}) by ${(a.foot - b.top).toFixed(1)} at ${z}, ${said}`);
+        }
+      }
+  });
+});
+
+test("from afar only the main things have words; nearer, every line has them; close by, all there is to know", () => {
+  everyWay((p, { last }, said) => {
+    const look = (z) => {
+      const s = seenAt(p, viewAt(p, z, true), { last, still: true });
+      return [...p.ahead.map((x, i) => [x, s.ahead[i]]), ...p.behind.map((x, i) => [x, s.behind[i]])];
     };
-    p.marks.forEach((at, i) => {
-      if (i === first) next();
-      const [head, foot] = extent(marks[i], at, p.F);
-      assert.ok(foot <= floor + 0.01, `${marks[i].kind} ${i} runs ${foot - floor} px into what is under it, ${said}`);
-      assert.ok(head > 0, `${marks[i].kind} ${i} is off the page, ${said}`);
-      const max = marks[i].kind === "goal" ? p.F.right - p.F.c2 : p.F.room;
-      assert.ok(at.title.lines.every((l) => m.wide(l, at.title.size) <= max), `${marks[i].kind} ${i} is too wide, ${said}`);
-      floor = head;
-    });
-  });
-});
-
-test("pills stand side by side, and under one another where the room is too narrow", () => {
-  assert.deepEqual(pillsIn([], 200, 44), { at: [], height: 0 });
-  assert.deepEqual(pillsIn([120, 72], 200, 44), { at: [{ x: 0, y: 0 }, { x: 128, y: 0 }], height: 44 });
-  assert.deepEqual(pillsIn([120, 73], 200, 44), { at: [{ x: 0, y: 0 }, { x: 0, y: 52 }], height: 96 });
-  // One wider than the room has it to itself.
-  assert.deepEqual(pillsIn([240], 200, 44), { at: [{ x: 0, y: 0 }], height: 44 });
-});
-
-test("every line stands on a whole px, at rest and opened", () => {
-  const whole = (ys, said) => assert.ok(ys.every((y) => y === null || Number.isInteger(y)), `${ys.join(" ")}, ${said}`);
-  everyWay(HEIGHTS, (p, _, said) => whole([p.yYou, p.yNext, p.yMore, ...p.marks.map((x) => x.y), ...p.behind.map((x) => x.y)], said));
-  everyRest(HEIGHTS, (p, _, said) => whole([p.yYou, p.yNext, p.yLast, p.yPast, ...p.signs.map((x) => x.y), ...p.left, ...p.won], said));
-});
-
-test("a window too low for the whole page opens between two lines, not in the middle of one", () => {
-  let cut = 0;
-  everyRest(HEIGHTS, (p, _, said) => {
-    if (p.above) cut++;
-    p.signs.forEach((s, i) => assert.ok(!(p.above && s.y - s.name.size * HALF < p.above && s.y + under(s.name) + s.name.size * HALF > p.above), `goal ${i} is cut by the window's top, ${said}`));
-  });
-  everyWay(HEIGHTS, (p, { marks }, said) => {
-    if (p.above) cut++;
-    marks.forEach((x, i) => {
-      const [head, foot] = extent(x, p.marks[i], p.F);
-      // (Lines that touch may share the px the window begins on.)
-      assert.ok(!(p.above && head < p.above - 1.01 && foot > p.above + 0.01), `${x.kind} ${i} is cut by the window's top, ${said}`);
-    });
-  });
-  assert.ok(cut > 100);
-});
-
-test("opened: a way that fits the window shows all of it, from the goal's name down to you", () => {
-  let whole = 0;
-  everyWay(HEIGHTS, (p, { marks }, said) => {
-    if (!p.fits) return;
-    whole++;
-    const [head] = extent(marks.at(-1), p.marks.at(-1), p.F);
-    assert.ok(head - p.above > 0, `the top is out of the window, ${said}`);
-  });
-  assert.ok(whole > 100);
-});
-
-test("opened: the goal stands above everything that comes before it, in the biggest type of the way ahead", () => {
-  everyWay([500, 800], (p, { marks }, said) => {
-    const g = marks.findIndex((x) => x.kind === "goal");
-    p.marks.forEach((at, i) => {
-      if (i < g) assert.ok(p.marks[g].y < at.y, `line ${i}, ${said}`);
-      if (i !== g) assert.ok(at.title.size < p.marks[g].title.size, `line ${i}, ${said}`);
-    });
-  });
-});
-
-test("opened: you stand in the window, whole, however long the way is; and where you stood at rest when it fits", () => {
-  everyWay(HEIGHTS, (p, { H }, said) => checkYou(p, H, said));
-  const F = frameOf(1192, 900);
-  const marks = [{ kind: "goal", days: 30, title: "Run", date: "Jan 20", facts: [], note: "", pills: [] }];
-  const p = opened(F, m, { marks, words: "Run", behind: [], most: 5, you: 640 });
-  assert.deepEqual([p.yYou, p.above], [640, 0]);
-});
-
-test("opened: the lines behind you stand apart, in their order: every step left there, two of those done at least", () => {
-  everyWay(HEIGHTS, (p, { behind, most }, said) => {
-    const { phone, ring } = p.F;
-    const missed = (i) => behind[i].missed;
-    const done = behind.filter((b) => !b.missed).length;
-    const shown = p.behind.filter((b) => !missed(b.i)).length;
-    assert.equal(p.behind.length - shown, behind.length - done, `a step left behind doesn't show, ${said}`);
-    assert.ok(shown >= Math.min(2, done) && shown <= most && (most !== Infinity || shown === done), `${shown} of ${done} done, ${said}`);
-    // The ones not shown are the oldest, and the page says how many there are.
-    assert.deepEqual(p.behind.filter((b) => !missed(b.i)).map((b) => b.i), behind.flatMap((_, i) => (missed(i) ? [] : [i])).slice(0, shown), said);
-    assert.equal(p.yMore === null, shown === done, said);
-    let floor = p.yYou + ring;
-    p.behind.forEach(({ i, y, title }, at) => {
-      assert.ok(!at || i > p.behind[at - 1].i, said);
-      const pill = missed(i) ? pillHeight(p.F) : 0;
-      const half = Math.max(title.size * HALF, phone ? 0 : pill / 2);
-      assert.ok(y - half >= floor, `line ${at} behind you, ${said}`);
-      floor = phone && pill ? y + under(title) + 16 + pill : y + half;
-    });
-    if (p.yMore !== null) {
-      assert.ok(p.yMore - 17 * HALF >= floor, `the line that says how many more, ${said}`);
-      floor = p.yMore + 17 * HALF;
+    const late = p.behind.filter((x) => x.kind === "late").length;
+    for (const [x, s] of look(0)) {
+      const main = ["next", "goal", "won", "fold"].includes(x.kind) || x.key === last || (x.kind === "late" && late === 1);
+      assert.equal(s.words, main ? 1 : 0, `${x.kind} from afar, ${said}`);
+      assert.equal(s.small, 0, said);
     }
-    assert.ok(floor < p.height, `the page ends too soon, ${said}`);
+    for (const [x, s] of look(1)) assert.ok(x.kind === "fold" ? s.words === 0 : s.words === 1 && s.dot > 0.95, `${x.kind} ${x.key} nearer: ${JSON.stringify(s)}, ${said}`);
+    for (const [x, s] of look(NEAREST)) if (x.kind !== "fold" && x.small.length) assert.equal(s.small, 1, `${x.kind} ${x.key} close by, ${said}`);
+  });
+});
+
+test("a place on the way stays that place from every distance: what is under the pointer stays under it", () => {
+  everyWay((p, _, said) => {
+    for (const z of [0, 0.3, 1, 1.7])
+      for (let y = 0; y <= heightAt(p, z); y += heightAt(p, z) / 13) {
+        const spot = spotAt(p, z, y);
+        assert.ok(Math.abs(heightOf(p, z, spot) - y) < 0.01, `${y} at ${z}, ${said}`);
+        // Seen from elsewhere it is still on the page, between the same two things (but for the bare road past the last one).
+        if (spot.i === p.ahead.length) continue;
+        const there = heightOf(p, 2 - z, spot);
+        assert.ok(there > -1 && there < heightAt(p, 2 - z) + 1, `${there} at ${2 - z}, ${said}`);
+      }
+  });
+});
+
+test("near enough for the way to a goal to fit: as near as there is room, never nearer than a line for everything", () => {
+  everyWay((p, _, said) => {
+    p.ahead.forEach((x, i) => {
+      for (const room of [100, 400, 900]) {
+        const z = fitting(p, i, room);
+        assert.ok(z >= 0 && z <= 1, said);
+        if (x.at[0] === x.at[1]) continue;
+        if (z > 0) assert.ok(at(x.at, z) <= room + 0.01, said);
+        if (z > 0 && z < 1) assert.ok(at(x.at, z) >= room - 0.01, said);
+      }
+    });
+  });
+});
+
+test("a goal opened: its way is in the window from you to its name, over whatever covers the window's foot", () => {
+  everyWay((p, { W, H }, said) => {
+    for (const g of W.goals)
+      for (const foot of p.F.phone ? [0, Math.round(H * 0.56)] : [0]) {
+        const { i, z, down } = framing(p, g.id, foot);
+        assert.equal(p.ahead[i].key, g.id);
+        assert.ok(down + p.F.ring <= H - foot && down <= p.you, `you are at ${down}, ${said}`);
+        // (From afar is as far off as it goes: a way longer than the window begins over it. And one right by you stands where it stands.)
+        const { at: three } = p.ahead[i];
+        if (z > 0 && three[1] > three[0]) assert.ok(down - at(three, z) >= 29.9, `${g.id} ends over the window at ${z}, ${said}`);
+      }
+    assert.equal(framing(p, "none", 0), null);
   });
 });
 
@@ -790,9 +678,6 @@ test("opened: the lines behind you stand apart, in their order: every step left 
 
 /** Path data a browser can draw: letters and plain numbers, nothing else. */
 const sound = (d) => /^[MLAZal\d .-]*$/.test(d);
-const checkRoads = (paths, said) => {
-  for (const d of paths) assert.ok(sound(d), `${/NaN|Infinity|undefined|e/.exec(d)?.[0] ?? "a stray mark"} in a road, ${said}`);
-};
 
 test("a ribbon: a line with a width is one closed shape; a point alone is none", () => {
   assert.equal(ribbon([[0, 0]], () => 10), "");
@@ -801,64 +686,34 @@ test("a ribbon: a line with a width is one closed shape; a point alone is none",
   assert.ok(sound(ribbon([[5, 5], [5, 5]], () => 0)));
 });
 
-test("dots on a road keep apart, from each other and from what stands there; one there is no room for has no place", () => {
-  const roll = dice(11);
-  for (let i = 0; i < 2000; i++) {
-    const end = 60 + roll() * 600;
-    const some = (n, r) => Array.from({ length: Math.floor(roll() * n) }, () => ({ at: roll() * end, r })).sort((p, q) => p.at - q.at);
-    const [dots, fixed] = [some(14, 1.2 + roll() * 2), some(3, 6)];
-    // (Two signs in one place are drawn over each other: only dots move.)
-    const at = apart(dots, fixed, end);
-    const said = JSON.stringify({ dots, fixed, end, at });
-    const stood = at.flatMap((l, j) => (l === null ? [] : [{ l, r: dots[j].r }]));
-    stood.forEach(({ l, r }, j) => {
-      assert.ok(l <= end + 0.01, said);
-      if (j) assert.ok(l - stood[j - 1].l >= r + stood[j - 1].r + 1.99, said);
-    });
-    if (fixed.length < 2) for (const { l, r } of stood) for (const f of fixed) assert.ok(Math.abs(l - f.at) >= f.r + r + 1.99, said);
-  }
-  // With room to spare every one stays where it is.
-  assert.deepEqual(apart([{ at: 10, r: 2 }, { at: 30, r: 2 }], [{ at: 60, r: 5 }], 100), [10, 30]);
-});
-
-test("at rest every road can be drawn: planned or not, lit or not, with no goals at all, and behind you", () => {
-  let turn = 0;
-  everyRest([800], (p, { signs, past }, said) => {
-    const last = signs.length - 1;
-    const lit = [
-      { i: 0, days: 0, next: null, empty: [{ from: 0, to: 0 }], lit: false, stops: [0], snags: [] },
-      { i: last, days: signs[last]?.days ?? null, next: null, empty: [{ from: 1, to: null }], lit: true, stops: [], snags: [3] },
-      { i: last >> 1, days: 60, next: 21, empty: [{ from: 1, to: 20 }, { from: 22, to: 60 }], lit: true, stops: [0, 21, 70], snags: [5, 60] },
-      { i: last, days: 30, next: 1, empty: [], lit: false, stops: [1, 30], snags: [30] },
-    ];
-    // A kind of route for each page in turn: every one of them meets every number of goals.
-    const k = turn++ % 4;
-    const { gray, ink, signs: marks } = restRoads(p, signs.map((_, i) => [false, true, i % 2 === 0, i % 2 === 1][k]), signs.length ? lit[k] : null);
-    assert.ok(ink.length > 0 && (signs.length === 0) === (gray.length === 0), `a road is missing, ${said}`);
-    checkRoads([...gray, ...ink].map((s) => s.d).concat(marks), `route ${k}, ${said}`);
-    const back = pastRoads(p);
-    assert.equal(back.length, p.yBack === null ? 0 : 1);
-    checkRoads(back.map((s) => s.d), `behind you, ${said}`);
-    // The way a goal reached came along: with nothing done for it, in the week it was reached, and long before it.
-    p.won.forEach((_, i) => {
-      const came = cameRoad(p, i, [[], [i], [i, i + 1, i + 6]][(turn + i) % 3], i);
-      assert.ok(came[0].d && came[0].tone === "ink", `goal reached ${i}, ${said}`);
-      checkRoads(came.map((s) => s.d), `goal reached ${i}, ${said}`);
-    });
-    assert.ok(past.won.every((_, i) => [p.road, p.turn, p.back].every((width) => width(p.won[i]) > 0)), said);
-  });
-});
-
-test("opened every road can be drawn: the way itself, its empty stretches, the other goals, what is behind you", () => {
-  let turn = 0;
-  everyWay([800], (p, { marks, behind, end }, said) => {
-    // (One of these for each way in turn.)
-    const empties = [[], [{ from: 1, to: null }], [{ from: 1, to: end }], [{ from: 2, to: 7 }, { from: 16, to: 21 }], [{ from: 0, to: 0 }]];
-    const k = turn++ % empties.length;
-    const planned = new Map(marks.map((_, i) => [i, (i + k) % 2 === 0]));
-    const { gray, ink, signs, ideas } = openRoads(p, marks, { empty: empties[k], next: [null, 0, 8][turn % 3], planned, beyond: turn % 2 === 0, before: p.behind.length < behind.length });
-    assert.ok(ink.length > 0, `the way itself is missing, ${said}`);
-    assert.equal(ideas.length, marks.filter((x) => x.kind === "idea").length);
-    checkRoads([...gray, ...ink].map((s) => s.d).concat(signs), `stretches ${k}, ${said}`);
+test("every road can be drawn from any distance: planned or not, to any goal, with none at all, and behind you", () => {
+  everyWay((p, { W }, said) => {
+    const signs = p.ahead.flatMap((x, i) => (x.kind === "goal" ? [i] : []));
+    for (const z of [0, 0.35, 1, 2]) {
+      const v = viewAt(p, z);
+      const on = W.goals.map((g, i) => ({
+        i,
+        own: p.ahead.flatMap((x, j) => (x.goal === g.id && (x.kind === "step" || (x.kind === "next" && g.ahead.length)) ? [{ days: x.days, y: v.ahead[j] }] : [])),
+        first: p.ahead[p.next].goal === g.id && g.ahead.length > 0,
+        empty: g.empty.map((e) => ({ from: e.from - NOW, to: e.to === null ? null : e.to - NOW })),
+        later: 1,
+      }));
+      const wons = p.behind.flatMap((x, i) => (x.kind === "won" ? [v.behind[i]] : []));
+      const all = [
+        ...(on.length ? on : [null]).flatMap((route) => {
+          const { gray, ink } = roadsAhead(v, signs.map((i, k) => ({ y: v.ahead[i], planned: W.goals[k].ahead.length > 0 })), route);
+          assert.ok(ink.length > 0, `no way in ink, ${said}`);
+          return [...gray, ...ink];
+        }),
+        ...roadsBehind(p, v, wons),
+        ...wons.flatMap((y) => roadCame(v, y, v.behind.filter((b) => b > y))),
+      ];
+      for (const s of all) {
+        assert.ok(sound(s.d), `${/NaN|Infinity|undefined|e/.exec(s.d)?.[0] ?? "a stray mark"} in a road at ${z}, ${said}`);
+        assert.ok(s.o === undefined || (s.o > 0 && s.o <= 1), said);
+      }
+      assert.ok(wonAt(p.F) > p.F.X && wonAt(p.F) < p.F.c2, said);
+      assert.ok(weekY(p, v, 0) > v.you, said);
+    }
   });
 });

@@ -53,6 +53,7 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
       // T comes back to where you are, as it does to today everywhere.
       title: tr("On the Roadmap"),
       items: [
+        ["+ −", tr("Zoom")],
         ["↑ ↓", tr("From goal to goal")],
         ["↵", tr("Open a goal")],
         ["Esc", tr("Close")],

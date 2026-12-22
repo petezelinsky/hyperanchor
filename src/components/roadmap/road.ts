@@ -14,7 +14,7 @@ export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** The turn, in a unit box: from (0, 0) heading up to (1, -1) heading right; a spiral in, an arc, a spiral out. */
 const TURN: Point[] = (() => {
-  const n = 64;
+  const n = 40;
   const ramp = 0.42;
   const k = (t: number) => Math.min(1, t / ramp, (1 - t) / ramp);
   let sum = 0;
@@ -31,10 +31,13 @@ const TURN: Point[] = (() => {
   return pts.map(([px, py]): Point => [px / x, py / -y]);
 })();
 
+/** A straight piece has a point this often: its width changes slowly, and the road is drawn anew at every step of a zoom. */
+const STEP = 24;
+
 /** The way to a goal: up the road at `x` from `from`, then its turn (`r` high and wide), then on to `end` at the height `y`. */
 export function way(x: number, from: number, y: number, end: number, r: number): Point[] {
   const p: Point[] = [];
-  for (let v = from; v > y + r; v -= 3) p.push([x, v]);
+  for (let v = from; v > y + r; v -= STEP) p.push([x, v]);
   for (const [a, b] of TURN) p.push([x + a * r, y + r + b * r]);
   if (end > x + r) p.push([end, y]);
   return p;
@@ -43,7 +46,7 @@ export function way(x: number, from: number, y: number, end: number, r: number):
 /** Straight up, from one height to another. */
 export function straight(x: number, from: number, to: number): Point[] {
   const p: Point[] = [];
-  for (let v = from; v > to; v -= 3) p.push([x, v]);
+  for (let v = from; v > to; v -= STEP) p.push([x, v]);
   p.push([x, to]);
   return p;
 }
