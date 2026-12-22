@@ -86,6 +86,16 @@ final class ScreenshotTour: XCTestCase {
         app.buttons["settings.account"].firstMatch.tap()
         sleep(1)
         snap("19 Settings, account")
+        app.buttons["settings.delete"].firstMatch.tap()
+        snap("19 Settings, deleting the account")
+
+        // Hyperanchor in Claude: how to connect it, then connected.
+        launch()
+        openSettings("claude")
+        snap("20 Settings, Claude")
+        launch("-connected", "claude,code")
+        openSettings("claude")
+        snap("20 Settings, Claude connected")
 
         if pad {
             launch()
@@ -103,12 +113,7 @@ final class ScreenshotTour: XCTestCase {
 
         // The usage of the day's AI allowance: a page of Settings.
         launch()
-        app.buttons[pad ? "account" : "menu"].firstMatch.tap()
-        sleep(1)
-        app.buttons[pad ? "settings" : "menu.settings"].firstMatch.tap()
-        sleep(1)
-        app.buttons["settings.usage"].firstMatch.tap()
-        sleep(1)
+        openSettings("usage")
         snap("24 Usage")
 
         // Speaking (the simulated voice): listening, the words coming in; then the tasks, added, under the sky; then
@@ -125,6 +130,16 @@ final class ScreenshotTour: XCTestCase {
         app.buttons["speak.type"].firstMatch.tap()
         sleep(1)
         snap("27 Speak, typing")
+    }
+
+    /// One of the pages of Settings.
+    private func openSettings(_ page: String) {
+        app.buttons[pad ? "account" : "menu"].firstMatch.tap()
+        sleep(1)
+        app.buttons[pad ? "settings" : "menu.settings"].firstMatch.tap()
+        sleep(1)
+        app.buttons["settings.\(page)"].firstMatch.tap()
+        sleep(1)
     }
 
     private func launch(_ arguments: String...) {

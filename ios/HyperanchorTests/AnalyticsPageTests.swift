@@ -432,7 +432,7 @@ final class AnalyticsPageTests: XCTestCase {
                        "The next summary unlocks after 1 more task done that week.")
         XCTAssertEqual(AnalyticsWords.summaryUnlock(.month, current: true, since: nil, remaining: 31),
                        "Unlocks once 32 tasks are done this month: 31 to go.")
-        XCTAssertEqual(AnalyticsWords.summaryMeta(saved, today: today), "Written today at 9:05\u{202F}PM · 2,800 tokens")
+        XCTAssertEqual(AnalyticsWords.summaryMeta(saved, today: today), "Written \(AnalyticsWords.writtenAt(at, today: today)) · 2,800 tokens")
         XCTAssertEqual(AnalyticsWords.summaryAbout(name: "This week", label: "Dec 7 – 13"), "This week · Dec 7 – 13")
         XCTAssertEqual(AnalyticsWords.summaryAbout(name: "2026", label: "2026"), "2026")
 
@@ -456,8 +456,12 @@ final class AnalyticsPageTests: XCTestCase {
         XCTAssertEqual(AnalyticsWords.next("week"), "Next week:")
         XCTAssertEqual(AnalyticsWords.next("year"), "Next year:")
 
-        XCTAssertEqual(AnalyticsWords.writtenAt(at, today: today.adding(days: 1)), "Dec 7, 9:05\u{202F}PM")
-        XCTAssertEqual(AnalyticsWords.writtenAt(at, today: DayKey("2027-01-02")!), "Dec 7, 2026, 9:05\u{202F}PM")
+        let (us, de) = (Locale(identifier: "en_US"), Locale(identifier: "de_DE"))
+        XCTAssertEqual(AnalyticsWords.writtenAt(at, today: today, locale: us), "today at 9:05\u{202F}PM")
+        XCTAssertEqual(AnalyticsWords.writtenAt(at, today: today.adding(days: 1), locale: us), "Dec 7, 9:05\u{202F}PM")
+        XCTAssertEqual(AnalyticsWords.writtenAt(at, today: DayKey("2027-01-02")!, locale: us), "Dec 7, 2026, 9:05\u{202F}PM")
+        // A device that writes 24 hours.
+        XCTAssertEqual(AnalyticsWords.writtenAt(at, today: today.adding(days: 1), locale: de), "Dec 7, 21:05")
         XCTAssertEqual(AnalyticsWords.periodName("month"), "Month")
     }
 

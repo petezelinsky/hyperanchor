@@ -160,6 +160,10 @@ begin
   if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'goal_obstacles' and column_name = 'removed_at') then
     alter table goal_obstacles add column if not exists removed_at timestamptz;
   end if;
+  -- The step of the plan an obstacle starts with: it goes where the step goes.
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'goal_obstacles' and column_name = 'task_id') then
+    alter table goal_obstacles add column if not exists task_id uuid;
+  end if;
   if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'ai_usage' and column_name = 'looked') then
     alter table ai_usage add column if not exists looked integer not null default 0;
     alter table ai_usage add column if not exists looked_tokens bigint not null default 0;

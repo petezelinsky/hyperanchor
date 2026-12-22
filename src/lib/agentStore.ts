@@ -1,5 +1,5 @@
 import type { AgentPage, Wish } from "./agent";
-import type { GoalRow, History, Row, StepRow } from "./agentHistory";
+import { busyDay, usualWeek, type GoalRow, type History, type Row, type StepRow } from "./agentHistory";
 import { TASK_COLUMNS } from "./api";
 import { sql } from "./db";
 import { shiftDay } from "./drafts";
@@ -14,13 +14,26 @@ import type { Task } from "./types";
 /** The latest tasks it reads, the days ahead included: years of anybody's days. */
 const TASKS_MAX = 10_000;
 
-/** What the Agent page says it goes by: how many tasks and open goals there are, and what it was told to remember. */
-export async function aboutOf(userId: string): Promise<Pick<AgentPage, "tasks" | "goals" | "notes">> {
-  const [row] = await sql<{ tasks: number; goals: number; notes: string }[]>`
-    select (select count(*)::int from tasks where user_id = ${userId}) as tasks,
-      (select count(*)::int from goals where user_id = ${userId} and reached_at is null) as goals,
-      coalesce((select agent_notes from users where id = ${userId}), '') as notes`;
-  return row;
+/** How far back it looks for what a day of theirs usually holds: ten weeks, and as many again they may have been away. */
+const DAYS_BACK = 180;
+
+/**
+ * What the Agent page goes by as it opens: how many tasks and open goals there are, what it was told to remember, and how
+ * much a day of theirs usually holds, and a busy one.
+ */
+export async function aboutOf(userId: string, today: string): Promise<Pick<AgentPage, "tasks" | "goals" | "notes" | "usual" | "busy">> {
+  const [[row], days] = await Promise.all([
+    sql<{ tasks: number; goals: number; notes: string }[]>`
+      select (select count(*)::int from tasks where user_id = ${userId}) as tasks,
+        (select count(*)::int from goals where user_id = ${userId} and reached_at is null) as goals,
+        coalesce((select agent_notes from users where id = ${userId}), '') as notes`,
+    sql<{ date: string }[]>`
+      select date::text as date from tasks
+      where user_id = ${userId} and date >= ${shiftDay(today, -DAYS_BACK)} and date < ${today}
+      order by date desc
+      limit ${TASKS_MAX}`,
+  ]);
+  return { ...row, usual: usualWeek(today, days), busy: busyDay(today, days) };
 }
 
 /** Everything there is to go by for a wish (agentHistory.ts boils it down): the tasks, the open goals, their steps on offer. */

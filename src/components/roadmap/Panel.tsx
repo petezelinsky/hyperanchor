@@ -2,26 +2,29 @@
 
 /*
  * The panel beside the map: everything about the goal that was clicked, a goal reached, or a week behind you. On a
- * computer it stands at the right behind a hairline and the map makes room for it; on a phone it is a sheet from below,
- * and the map stays over it. A goal is planned right here: a ring ticks its step, a day is a button that changes it,
- * Claude's steps are asked for and taken, what is in the way gets a step of its own.
+ * computer it stands at the right behind a hairline, as wide as its edge is pulled, and the map makes room for it; on a
+ * phone it is a sheet from below, and the map stays over it. A goal is planned right here, without leaving the map: the
+ * next step first, then what was left behind, what is in the way, the steps after it; a new one is always one line away.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatLong } from "@/lib/dates";
 import { num, rich, tr, trn } from "@/lib/i18n";
 import type { Goal, Obstacle, Task } from "@/lib/types";
 import { DueCalendar } from "../goals/DueCalendar";
 import { dueLong } from "../goals/words";
-import { PlusIcon, XIcon } from "../icons";
+import { ArrowUpIcon, CalendarIcon, ChevronDown, OpenIcon, PlusIcon, XIcon } from "../icons";
 import { exitCopy } from "../motion";
 import { barCircle, Stepper } from "../Toolbar";
 import { Button, Modal, Popover } from "../ui";
-import type { RingKind } from "./bits";
-import type { MapStep } from "./RoadmapView";
-import type { Plan } from "./usePlans";
+import { Diamond } from "./bits";
 import { reachedFacts, type Week } from "./cast";
-import { farOf, forecast, fullDay, lineDay, planWords, shortDay, stretchToPlan, weekDays, weekWords } from "./words";
-import { dayDate, dayKey, dayNum, weekOf, type Ahead, type Hurdle, type Line, type Reached, type Step, type World } from "./world";
+import { between } from "./road";
+import type { MapStep } from "./RoadmapView";
+import { Head, Lines, StepRow, useInSight, type OnDay, type RowContext } from "./Rows";
+import type { Hurdle } from "./snags";
+import type { Plan } from "./usePlans";
+import { farOf, forecast, fullDay, lineDay, midDay, planWords, remedyWords, shortDay, snagWords, stretchToPlan, weekDays, weekWords } from "./words";
+import { dayDate, dayKey, dayNum, weekOf, type Ahead, type Line, type Step, type World } from "./world";
 
 export type GoalMove = { reached: boolean } | { due: string; dueKind: "day" };
 /** What a step being written says so far, and its day. */
@@ -43,13 +46,10 @@ export type PanelActions = {
   onOpenWeek: (first: number) => void;
 };
 
-/** Steps done, until all of them are asked for. */
-const DONE = 6;
-/** The step round an obstacle comes a week before it. */
-const fixDay = (h: Hurdle, NOW: number) => dayKey(Math.max(NOW, h.n - 7));
-
 /** A day being picked: for a step, for the goal, or for the step being written. */
 type Pick = { el: HTMLElement; at: DOMRect; value: string | null; onPick: (day: string) => void };
+/** How wide it is, and may be; `done`: it was let go there. */
+export type PanelSize = { width: number; least: number; most: number; onSize: (w: number, done?: boolean) => void; onReset: () => void };
 
 export type PanelProps = {
   W: World;
@@ -58,11 +58,15 @@ export type PanelProps = {
   week: Week | null;
   /** What was clicked on the map: the list opens at it. */
   at: string | null;
+  /** What is pointed at on the map: the same line here. */
+  lit: string | null;
   /** A sheet from below (phones): how high, and how high once pulled up. */
   sheet: { half: number; full: number } | null;
+  size: PanelSize;
   todayKey: string;
   ai: boolean;
   asked: Plan | undefined;
+  /** A step is to be written now: its line takes the keyboard. */
   writing: boolean;
   onWriting: (on: boolean) => void;
   /** What was being written for this goal when it was left. */
@@ -79,7 +83,7 @@ export type PanelProps = {
 };
 
 export function Panel(props: PanelProps) {
-  const { W, line, week, at, sheet, todayKey, onStep, after, before, onClose } = props;
+  const { W, line, week, at, lit, sheet, size, todayKey, onStep, after, before, onClose, onPoint, act } = props;
   const { NOW } = W;
   const box = useRef<HTMLElement>(null);
   const name = useRef<HTMLHeadingElement>(null);
@@ -109,6 +113,10 @@ export function Panel(props: PanelProps) {
       name.current?.focus({ preventScroll: true });
     }
   });
+
+  // The line open in the list: the one clicked on the map, then whichever is clicked here.
+  const [open, setOpen] = useState<{ of: string; at: string | null; key: string | null }>({ of: id, at, key: at });
+  if (open.of !== id || open.at !== at) setOpen({ of: id, at, key: at });
 
   // The list opens at what was clicked.
   const list = useRef<HTMLDivElement>(null);
@@ -149,7 +157,8 @@ export function Panel(props: PanelProps) {
 
   const over = week ? weekOver(week, NOW) : line?.kind === "goal" ? tr("Goal {i} of {n}", { i: num(W.goals.indexOf(line) + 1), n: num(W.goals.length) }) : tr("Goal reached");
   const title = week ? weekWords(week.first, NOW) : (line?.goal.title ?? "");
-  const pickDay = (el: HTMLElement, value: string | null, onPick: Pick["onPick"]) => setPick({ el, at: el.getBoundingClientRect(), value, onPick });
+  const pickDay: OnDay = (el, value, onPick) => setPick({ el, at: el.getBoundingClientRect(), value, onPick });
+  const row: RowContext = { NOW, lit, open: open.key, onOpen: (key) => setOpen((was) => ({ ...was, key })), onPoint, onDay: pickDay, onTick: act.onTick, onMove: act.onMove, onTask: act.onTask };
 
   return (
     <section
@@ -157,12 +166,14 @@ export function Panel(props: PanelProps) {
       className={sheet ? "rd-panel rd-sheet" : "rd-panel rd-side"}
       data-sheet={sheet ? "" : undefined}
       data-foot={sheet ? "" : undefined}
+      data-tall={tall || undefined}
       data-held={pull !== null || undefined}
       style={sheet ? { height: Math.max(high!, high! - (pull ?? 0)), transform: pull && pull > 0 ? `translateY(${pull}px)` : undefined } : undefined}
       aria-label={title}
       onFocus={(e) => (held.current = e.target)}
       onBlur={() => (held.current = null)}
     >
+      {!sheet && <Edge {...size} />}
       <header className="rd-head" {...drag}>
         {sheet && <i className="rd-grab" aria-hidden="true" />}
         <div className="rd-head-bar">
@@ -176,34 +187,49 @@ export function Panel(props: PanelProps) {
             prevDisabled={!before}
             nextDisabled={!after}
           />
+          {line && (
+            <button type="button" aria-label={tr("Open in Goals")} data-tip={sheet ? undefined : tr("Open in Goals")} onClick={() => act.onGoal(line.id)} className={barCircle}>
+              <OpenIcon size={15} />
+            </button>
+          )}
           <button type="button" aria-label={tr("Close")} data-tip={sheet ? undefined : `${tr("Close")} (Esc)`} onClick={onClose} className={barCircle}>
             <XIcon size={15} />
           </button>
         </div>
-        <h2 ref={name} tabIndex={-1} className="rd-title">
-          {line ? (
-            <button type="button" className="rd-link" data-tip={tr("Open in Goals")} onClick={() => props.act.onGoal(line.id)}>
-              {title}
-            </button>
-          ) : (
-            title
+        <div key={id} className="rd-in">
+          <h2 ref={name} tabIndex={-1} className="rd-title">
+            {title}
+          </h2>
+          {line?.kind === "goal" && <GoalHead g={line} NOW={NOW} todayKey={todayKey} onDay={pickDay} act={act} />}
+          {line?.kind === "reached" && (
+            <>
+              <p className="rd-sum">{[tr("Reached · {date}", { date: shortDay(line.n, NOW) }), reachedFacts(line)].filter(Boolean).join(" · ")}</p>
+              <Note text={line.goal.description} />
+            </>
           )}
-        </h2>
-        {line?.kind === "goal" && <GoalHead g={line} NOW={NOW} todayKey={todayKey} onDay={pickDay} act={props.act} />}
-        {line?.kind === "reached" && (
-          <>
-            <p className="rd-sum">{[tr("Reached · {date}", { date: shortDay(line.n, NOW) }), reachedFacts(line)].filter(Boolean).join(" · ")}</p>
-            <Note text={line.goal.description} />
-          </>
-        )}
-        {week && <p className="rd-sum">{week.tasks.length ? [trn(week.tasks.length, "{n} task done", "{n} tasks done"), week.steps ? trn(week.steps, "{n} step toward goals", "{n} steps toward goals") : ""].filter(Boolean).join(" · ") : tr("Nothing done")}</p>}
-        {line && <Strip l={line} NOW={NOW} />}
+          {week && <p className="rd-sum">{week.tasks.length ? [trn(week.tasks.length, "{n} task done", "{n} tasks done"), week.steps ? trn(week.steps, "{n} step toward goals", "{n} steps toward goals") : ""].filter(Boolean).join(" · ") : tr("Nothing done")}</p>}
+        </div>
       </header>
-      <div ref={list} className="rd-list" onPointerLeave={() => props.onPoint(null)}>
-        {line?.kind === "goal" && <GoalList key={line.id} {...props} g={line} onDay={pickDay} picking={!!pick} />}
-        {line?.kind === "reached" && <DoneList key={line.id} {...props} l={line} most={20} />}
-        {week && <WeekList {...props} week={week} />}
+      <div ref={list} className="rd-list" onPointerLeave={() => onPoint(null)}>
+        <div key={id} className="rd-in">
+          {line?.kind === "goal" && <GoalList {...props} g={line} c={row} />}
+          {line?.kind === "reached" && <ReachedList {...props} done={line.done} c={row} />}
+          {week && <WeekList {...props} week={week} c={row} />}
+        </div>
       </div>
+      {line?.kind === "goal" && (
+        <Writer
+          key={line.id}
+          NOW={NOW}
+          picking={!!pick}
+          now={props.writing}
+          onNow={() => props.onWriting(false)}
+          draft={props.draft}
+          onDraft={props.onDraft}
+          onDay={pickDay}
+          onAdd={(title, date) => act.onAdd([{ goalId: line.id, title, date }])}
+        />
+      )}
       {pick && (
         <DayPicker
           pick={pick}
@@ -222,13 +248,62 @@ export function Panel(props: PanelProps) {
 /** Its days, unless they are its name already. */
 const weekOver = (w: Week, NOW: number) => (weekWords(w.first, NOW) === weekDays(w.first, NOW) ? tr("Week") : weekDays(w.first, NOW));
 
-type OnDay = (el: HTMLElement, value: string | null, onPick: (day: string) => void) => void;
+/** The panel's edge, to pull it wider or narrower (the arrow keys do it as well; a double click puts it back). */
+function Edge({ width, least, most, onSize, onReset }: PanelSize) {
+  const from = useRef<{ x: number; w: number; to: number } | null>(null);
+  const [held, setHeld] = useState(false);
+  const fit = (w: number) => between(w, least, most);
+  const drop = () => {
+    const f = from.current;
+    from.current = null;
+    setHeld(false);
+    if (f && f.to !== f.w) onSize(f.to, true);
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={tr("Panel width")}
+      aria-valuenow={width}
+      aria-valuemin={least}
+      aria-valuemax={most}
+      tabIndex={0}
+      className="rd-edge"
+      data-held={held || undefined}
+      data-again=""
+      onPointerDown={(e) => {
+        if (e.button) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        from.current = { x: e.clientX, w: width, to: width };
+        setHeld(true);
+      }}
+      onPointerMove={(e) => {
+        const f = from.current;
+        if (!f) return;
+        const to = fit(f.w + f.x - e.clientX);
+        if (to === f.to) return;
+        f.to = to;
+        onSize(to);
+      }}
+      onPointerUp={drop}
+      onPointerCancel={drop}
+      onDoubleClick={onReset}
+      onKeyDown={(e) => {
+        const to = e.key === "ArrowLeft" ? width + 24 : e.key === "ArrowRight" ? width - 24 : e.key === "Home" ? least : e.key === "End" ? most : null;
+        if (to === null) return;
+        e.preventDefault();
+        onSize(fit(to), true);
+      }}
+    />
+  );
+}
 
-/** When it is due and how far that is; when it is likely to be reached; what it is for. */
+/** When it is due and how far that is; how much of it is done, and when it is likely to be reached; what it is for. */
 function GoalHead({ g, NOW, todayKey, onDay, act }: { g: Ahead; NOW: number; todayKey: string; onDay: OnDay; act: PanelActions }) {
   const far = g.due === null ? "" : farOf(g, NOW).text;
   const due = g.due === null ? tr("No date") : dueLong(g.goal, todayKey);
-  const facts = [forecast(g, NOW), g.count > 0 && trn(g.count, "{n} step done", "{n} steps done")].filter(Boolean).join(" · ");
+  const total = g.count + g.ahead.length + g.missed.length;
   // Once there is nothing left to do, or its date has come: it is reached, or it needs another date.
   const passed = g.due !== null && g.due < NOW;
   const come = passed || g.due === NOW;
@@ -238,12 +313,23 @@ function GoalHead({ g, NOW, todayKey, onDay, act }: { g: Ahead; NOW: number; tod
   return (
     <>
       <p className="rd-sum">
-        <button type="button" className="rd-link" data-tip={tr("Change the date")} aria-label={`${tr("Change the date")}: ${due}`} onClick={change}>
+        <button type="button" className="rd-chip" data-tip={tr("Change the date")} aria-label={`${tr("Change the date")}: ${due}`} onClick={change}>
+          <CalendarIcon size={14} />
           {due}
         </button>
-        {far && ` · ${far}`}
+        {far && <span>{far}</span>}
       </p>
-      {facts && <p className="rd-facts">{facts}</p>}
+      {total > 0 && (
+        <div className="rd-prog">
+          <i aria-hidden="true">
+            <b style={{ transform: `scaleX(${g.count / total})` }} />
+          </i>
+          <p>
+            <span>{trn(total, "{done} of {n} step done", "{done} of {n} steps done", { done: num(g.count) })}</span>
+            <span>{forecast(g, NOW)}</span>
+          </p>
+        </div>
+      )}
       <Note text={g.goal.description} />
       {acts && (
         <div className="rd-acts">
@@ -263,128 +349,47 @@ function GoalHead({ g, NOW, todayKey, onDay, act }: { g: Ahead; NOW: number; tod
 
 const Note = ({ text }: { text: string }) => (text.trim() ? <p className="rd-note">{text.trim()}</p> : null);
 
-/** The goal week by week, from the first step (or the day it was set) to its end: done in ink, planned in gray, dots where nothing is. */
-function Strip({ l, NOW }: { l: Line; NOW: number }) {
-  const made = dayNum(l.goal.createdAt.slice(0, 10));
-  const start = weekOf(Math.min(NOW, l.done[0]?.n ?? made, made));
-  const end = l.kind === "reached" ? l.n : (l.eta ?? Math.max(NOW + 27, l.ahead.at(-1)?.n ?? 0));
-  // So many bars at the most: on a long way each is a few weeks.
-  const weeks = Math.floor((end - start) / 7) + 1;
-  const each = 7 * Math.ceil(weeks / 44);
-  if (weeks < 2) return null;
-  const count = (list: Step[], a: number) => list.filter((s) => s.n >= a && s.n < a + each).length;
-  const bars = Array.from({ length: Math.ceil((end - start + 1) / each) }, (_, i) => {
-    const a = start + i * each;
-    return { a, done: count(l.done, a), plan: l.kind === "goal" ? count(l.ahead, a) : 0 };
-  });
-  const most = Math.max(3, ...bars.map((b) => b.done + b.plan));
-  const high = (n: number) => Math.round(6 + (Math.min(n, most) / most) * 20);
-  return (
-    <div className="rd-strip" aria-hidden="true">
-      <div className="rd-bars">
-        {bars.map((b) => (
-          <span key={b.a}>
-            {b.plan > 0 && <i className="rd-plan" style={{ height: high(b.plan) }} />}
-            {b.done > 0 && <i className="rd-did" style={{ height: high(b.done) }} />}
-            {!b.plan && !b.done && <i className="rd-none" />}
-          </span>
-        ))}
-      </div>
-      <p>
-        <span>{shortDay(Math.max(start, Math.min(l.done[0]?.n ?? made, made)), NOW)}</span>
-        <span>{l.kind === "goal" && l.due === null ? tr("No date") : shortDay(end, NOW)}</span>
-      </p>
-    </div>
-  );
-}
+type ListProps = PanelProps & { c: RowContext };
 
-function Tick({ kind, label, onClick }: { kind: RingKind; label: string; onClick: () => void }) {
-  return (
-    <button type="button" role="checkbox" aria-checked={kind === "done"} aria-label={label} className="rd-tick" data-kind={kind} onClick={onClick}>
-      <i>
-        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M3.4 8.4 6.6 11.5 12.6 5" />
-        </svg>
-      </i>
-    </button>
-  );
-}
-
-const Head = ({ children, more }: { children: React.ReactNode; more?: React.ReactNode }) => (
-  <h3 className="rd-part">
-    <span>{children}</span>
-    {more}
-  </h3>
-);
-
-type RowProps = { s: Step; at: string | null; NOW: number; onPoint: (key: string | null) => void; onDay?: OnDay; act: PanelActions };
-/** A step: its ring, its words (they open it in its day), its day. */
-function StepRow({ s, at, NOW, onPoint, onDay, act }: RowProps) {
-  const t = s.task!;
-  const kind = s.done ? "done" : s.n < NOW ? "late" : "tick";
-  return (
-    <li className="rd-li" data-row={s.key} data-on={at === s.key || undefined} data-kind={kind} onPointerEnter={(e) => e.pointerType !== "touch" && onPoint(s.key)}>
-      <Tick kind={kind} label={s.title} onClick={() => act.onTick(t)} />
-      <button type="button" className="rd-li-t" onClick={() => act.onTask(t)}>
-        {s.title || tr("Untitled")}
-      </button>
-      {onDay && !s.done ? (
-        <button
-          type="button"
-          className="rd-li-d"
-          data-tip={tr("Change the day")}
-          aria-label={tr("Change the day: {day}", { day: fullDay(s.n, NOW) })}
-          onClick={(e) => onDay(e.currentTarget, t.date, (day) => day !== t.date && act.onMove([t], day))}
-        >
-          {lineDay(s.n, NOW)}
-        </button>
-      ) : (
-        <span className="rd-li-d">{lineDay(s.n, NOW)}</span>
-      )}
-    </li>
-  );
-}
-
-function GoalList(props: PanelProps & { g: Ahead; onDay: OnDay; picking: boolean }) {
-  const { g, W, at, ai, asked, writing, onWriting, draft, onDraft, onDay, picking, onPoint, act } = props;
+function GoalList(props: ListProps & { g: Ahead }) {
+  const { g, W, at, ai, asked, act, c } = props;
   const { NOW } = W;
-  const row = { at, NOW, onPoint, onDay, act };
-  // Ahead, by its days: the steps, and what stands in the way between them.
-  const list = [...g.ahead.map((s) => ({ n: s.n, s, h: null })), ...g.hurdles.map((h) => ({ n: h.n - 0.1, s: null, h }))].sort((p, q) => p.n - q.n);
+  const [next, ...later] = g.ahead;
+  const past = useMemo(() => [...g.done].reverse(), [g.done]);
+  const snags = g.hurdles;
+  // What is open in it: the steps done, where one of them was clicked on the map; and of what is in the way the one that
+  // was, else the nearest (null: none, it was closed).
+  const from = (was: boolean) => ({ at, done: was || past.some((s) => s.key === at), snag: snags.some((h) => h.id === at) ? at : undefined });
+  const [folds, setFolds] = useState<{ at: string | null; done: boolean; snag: string | null | undefined }>(() => from(false));
+  if (folds.at !== at) setFolds(from(folds.done));
+  const { done } = folds;
+  const snag = folds.snag === undefined ? (snags.find((h) => !h.fix)?.id ?? null) : folds.snag;
+  const [most, setMost] = useState(DONE);
+  const shown = done ? past.slice(0, Math.max(most, past.findIndex((s) => s.key === at) + 1)) : [];
+  const gap = <Gap g={g} NOW={NOW} ai={ai} asked={asked} act={act} />;
+
+  const tasks = useMemo(() => new Set(g.done.map((s) => s.key)), [g.done]);
+  const print = [g.ahead.map((s) => s.key), g.missed.map((s) => s.key), snags.map((h) => `${h.id}${h.fix ? "+" : ""}`), shown.map((s) => s.key), g.ideas.map((s) => s.key), c.open, snag, done, asked?.phase, g.empty[0]?.from].join("|");
   return (
-    <>
-      <Gap g={g} NOW={NOW} ai={ai} asked={asked} act={act} />
-      <Head>{tr("Ahead")}</Head>
-      <ul>
-        {list.map(({ s, h }) => (s ? <StepRow key={s.key} s={s} {...row} /> : h && <InTheWay key={h.id} h={h} g={g} {...row} />))}
-        <li className="rd-li rd-li-new">
-          {writing ? (
-            <Writer
-              NOW={NOW}
-              picking={picking}
-              draft={draft}
-              onDraft={onDraft}
-              onDay={onDay}
-              onAdd={(title, date) => act.onAdd([{ goalId: g.id, title, date }])}
-              onClose={() => onWriting(false)}
-            />
-          ) : (
-            <button type="button" className="rd-new" onClick={() => onWriting(true)}>
-              <span>
-                <PlusIcon size={14} />
-              </span>
-              {tr("Add a step")}
-            </button>
-          )}
-        </li>
-      </ul>
+    <Lines print={print} ticked={(key) => tasks.has(key)}>
+      {next ? (
+        <>
+          <Head id="next">{tr("Next step")}</Head>
+          <ul>
+            <StepRow s={next} c={c} next />
+          </ul>
+        </>
+      ) : (
+        gap
+      )}
       {g.missed.length > 0 && (
         <>
           <Head
+            id="missed"
             more={
               <button
                 type="button"
-                className="rd-link"
+                className="rd-chip"
                 onClick={() =>
                   act.onMove(
                     g.missed.map((s) => s.task!),
@@ -400,15 +405,62 @@ function GoalList(props: PanelProps & { g: Ahead; onDay: OnDay; picking: boolean
           </Head>
           <ul>
             {g.missed.map((s) => (
-              <StepRow key={s.key} s={s} {...row} />
+              <StepRow key={s.key} s={s} c={c} />
             ))}
           </ul>
         </>
       )}
-      <DoneList {...props} l={g} most={DONE} />
-    </>
+      {snags.length > 0 && (
+        <>
+          <Head id="snags">{tr("In the way")}</Head>
+          <ul>
+            {snags.map((h) => (
+              <SnagRow key={h.id} h={h} g={g} open={snag === h.id} onOpen={() => setFolds({ ...folds, snag: snag === h.id ? null : h.id })} c={c} act={act} />
+            ))}
+          </ul>
+        </>
+      )}
+      {later.length > 0 && (
+        <>
+          <Head id="ahead">{tr("Then")}</Head>
+          <ul>
+            {later.map((s) => (
+              <StepRow key={s.key} s={s} c={c} />
+            ))}
+          </ul>
+        </>
+      )}
+      {next && gap}
+      {past.length > 0 && (
+        <>
+          <button type="button" className="rd-part rd-fold-b" data-g="head:done" aria-expanded={done} onClick={() => setFolds({ ...folds, done: !done })}>
+            <span>{tr("Done")}</span>
+            <span>
+              {num(g.count)}
+              <ChevronDown size={14} />
+            </span>
+          </button>
+          {done && (
+            <ul>
+              {shown.map((s) => (
+                <StepRow key={s.key} s={s} c={c} />
+              ))}
+            </ul>
+          )}
+          {done && shown.length < past.length && <More n={past.length - shown.length} onClick={() => setMost(past.length)} />}
+        </>
+      )}
+    </Lines>
   );
 }
+
+/** Steps done, until all of them are asked for. */
+const DONE = 6;
+const More = ({ n, onClick }: { n: number; onClick: () => void }) => (
+  <button type="button" className="rd-chip rd-more" data-g="more" onClick={onClick}>
+    {tr("Show {n} more", { n })}
+  </button>
+);
 
 /** The days with nothing planned, and Claude's steps for them: asked for, on offer, taken or waved away. */
 function Gap({ g, NOW, ai, asked, act }: { g: Ahead; NOW: number; ai: boolean; asked: Plan | undefined; act: PanelActions }) {
@@ -417,7 +469,7 @@ function Gap({ g, NOW, ai, asked, act }: { g: Ahead; NOW: number; ai: boolean; a
   const problem = asked?.phase === "error" ? asked.problem : null;
   if (g.ideas.length)
     return (
-      <div className="rd-gap">
+      <div className="rd-gap" data-g="gap:ideas">
         <p>
           <b>{tr("Claude suggests")}</b>
         </p>
@@ -447,10 +499,10 @@ function Gap({ g, NOW, ai, asked, act }: { g: Ahead; NOW: number; ai: boolean; a
   // (With no date there is no rush: only when the next weeks are open is there something to plan.)
   const can = ai && !spent && !!stretchToPlan(g, NOW);
   return (
-    <div className="rd-gap">
+    <div className="rd-gap" data-g="gap">
       <p role="status">{thinking ? tr("Looking at your weeks…") : problem ? tr(problem) : words}</p>
       {can && (
-        <Button variant="primary" className="rd-pill" disabled={thinking} onClick={() => act.onPlan(g)}>
+        <Button variant={g.ahead.length ? "secondary" : "primary"} className="rd-pill" disabled={thinking} onClick={() => act.onPlan(g)}>
           {problem ? tr("Try again") : tr("Plan next steps")}
         </Button>
       )}
@@ -458,116 +510,123 @@ function Gap({ g, NOW, ai, asked, act }: { g: Ahead; NOW: number; ai: boolean; a
   );
 }
 
-/** Something in the way: what and when, why, and the step round it. */
-function InTheWay({ h, g, at, NOW, onPoint, act }: { h: Hurdle; g: Ahead } & Omit<RowProps, "s">) {
-  const { o } = h;
+/** Something in the way: what and when; opened, why it is there and the one thing to do about it. Once a step is planned
+ *  for it, it has a tick in it, and says which. */
+function SnagRow({ h, g, open, onOpen, c, act }: { h: Hurdle; g: Ahead; open: boolean; onOpen: () => void; c: RowContext; act: PanelActions }) {
+  const { NOW } = c;
+  const { title, why } = snagWords(h, NOW);
+  const line = useInSight<HTMLLIElement>(open);
+  const r = h.remedy;
+  const o: Obstacle = h.what.by === "claude" ? h.what.o : { id: h.id, goalId: g.id, day: dayKey(h.n), title, why, step: "" };
+  const answer = () => {
+    if (r?.do === "add") act.onAdd([{ goalId: g.id, title: r.title, date: dayKey(r.n) }]);
+    else if (r?.do === "move") act.onMove([r.task], dayKey(r.n));
+    else if (r) act.onChange(g.goal, { due: dayKey(r.n), dueKind: "day" });
+  };
   return (
-    <li className="rd-li rd-li-way" data-row={h.id} data-on={at === h.id || undefined} onPointerEnter={(e) => e.pointerType !== "touch" && onPoint(h.fix ? null : h.id)}>
-      <svg width="16" height="20" viewBox="-8 -10 16 20" aria-hidden="true">
-        <path d="M0-5.8 5.8 0 0 5.8-5.8 0Z" fill="none" stroke={h.fix ? "var(--ink-4)" : "var(--ink)"} strokeWidth="1.6" strokeLinejoin="round" />
-      </svg>
-      <div>
-        <p className="rd-way-t">
-          <span>{o.title}</span>
-          <span className="rd-li-d">{shortDay(h.n, NOW)}</span>
-        </p>
-        <p>{o.why}</p>
-        {h.fix ? (
-          <p>{rich("{step} is planned for it", { step: <b>{h.fix.title}</b> })}</p>
-        ) : (
-          <>
-            {o.step && <p>{rich("Claude suggests: {step}", { step: <b>{o.step}</b> })}</p>}
-            <div className="rd-acts">
-              {o.step && (
-                <Button className="rd-pill" onClick={() => act.onAdd([{ goalId: g.id, title: o.step, date: fixDay(h, NOW) }])}>
-                  {tr("Add step")}
-                </Button>
-              )}
-              <button type="button" className="rd-link" onClick={() => act.onRemoveObstacle(o)}>
-                {tr("Not an obstacle")}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
+    <li ref={line} className="rd-snag" data-g={h.id} data-row={h.id} data-open={open || undefined} data-met={!!h.fix || undefined} data-lit={c.lit === h.id || undefined} onPointerEnter={(e) => e.pointerType !== "touch" && c.onPoint(h.fix || h.n <= NOW ? null : h.id)}>
+      <button type="button" className="rd-snag-h" aria-expanded={open} onClick={onOpen}>
+        <span className="rd-snag-i">
+          <Diamond r={9} edge={1.7} met={!!h.fix} />
+        </span>
+        <span className="rd-li-t">{title}</span>
+        <span className="rd-li-d">{h.n > NOW ? shortDay(h.n, NOW) : tr("Now")}</span>
+      </button>
+      {open && (
+        <div className="rd-snag-x">
+          {why && <p>{why}</p>}
+          {h.fix ? (
+            <p>{rich("{step} is planned for it", { step: <b>{h.fix.title}</b> })}</p>
+          ) : (
+            <>
+              {r?.do === "add" && <p>{rich("Claude suggests: {step}", { step: <b>{r.title}</b> })}</p>}
+              {r?.do === "move" && r.n > NOW && <p>{rich("{step} would fit better on {day}", { step: <b>{r.task.title}</b>, day: midDay(r.n, NOW) })}</p>}
+              <div className="rd-acts">
+                {r && (
+                  <Button className="rd-pill" onClick={answer}>
+                    {remedyWords(h, NOW)}
+                  </Button>
+                )}
+                <button type="button" className="rd-plain" onClick={() => act.onRemoveObstacle(o)}>
+                  {tr("Not an obstacle")}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </li>
   );
 }
 
-/** What got done for a goal, the latest first: a few, then all of it. */
-function DoneList({ W, l, most, at, onPoint, act }: PanelProps & { l: Ahead | Reached; most: number }) {
+/** What got done for a goal reached, the latest first. */
+function ReachedList({ done, c }: ListProps & { done: Step[] }) {
   const [all, setAll] = useState(false);
-  const done = [...l.done].reverse();
-  const deep = at ? done.findIndex((s) => s.key === at) : -1;
-  const shown = all ? done : done.slice(0, Math.max(most, deep + 1));
-  if (!done.length) return l.kind === "reached" ? <p className="rd-none-yet">{tr("No steps were tied to it.")}</p> : null;
+  const list = [...done].reverse();
+  const shown = all ? list : list.slice(0, 20);
+  if (!list.length) return <p className="rd-none-yet">{tr("No steps were tied to it.")}</p>;
   return (
-    <>
-      <Head more={<span>{num(l.count)}</span>}>{tr("Done")}</Head>
+    <Lines print={[shown.length, shown[0]?.key, c.open].join("|")} ticked={() => false}>
+      <Head id="done">{tr("Done")}</Head>
       <ul>
         {shown.map((s) => (
-          <StepRow key={s.key} s={s} at={at} NOW={W.NOW} onPoint={onPoint} act={act} />
+          <StepRow key={s.key} s={s} c={c} />
         ))}
       </ul>
-      {shown.length < done.length && (
-        <button type="button" className="rd-more" onClick={() => setAll(true)}>
-          {tr("Show {n} more", { n: done.length - shown.length })}
-        </button>
-      )}
-    </>
+      {shown.length < list.length && <More n={list.length - shown.length} onClick={() => setAll(true)} />}
+    </Lines>
   );
 }
 
 /** A week behind you, day by day. */
-function WeekList({ W, week, act }: PanelProps & { week: Week }) {
+function WeekList({ W, week, act, c }: ListProps & { week: Week }) {
   const days = new Map<number, Task[]>();
   for (let n = Math.min(week.first + 6, W.NOW); n >= week.first; n--) {
     const list = W.doneOn(n);
     if (list.length) days.set(n, list);
   }
   return (
-    <>
+    <Lines print={[...days.values()].flatMap((list) => list.map((t) => t.id)).join("|") + c.open} ticked={() => false}>
       {!days.size && <p className="rd-none-yet">{week.first === weekOf(W.NOW) ? tr("Nothing done yet this week.") : tr("Nothing was done that week.")}</p>}
       {[...days].map(([n, list]) => (
         <div key={n}>
-          <Head>{n === W.NOW ? tr("Today") : formatLong(dayDate(n))}</Head>
+          <Head id={String(n)}>{n === W.NOW ? tr("Today") : formatLong(dayDate(n))}</Head>
           <ul>
             {list.map((t) => (
-              <li key={t.id} className="rd-li" data-kind="done">
-                <Tick kind="done" label={t.title} onClick={() => act.onTick(t)} />
-                <button type="button" className="rd-li-t" onClick={() => act.onTask(t)}>
-                  {t.title || tr("Untitled")}
-                </button>
-              </li>
+              <StepRow key={t.id} s={{ key: t.id, title: t.title, n, done: true, task: t }} c={c} />
             ))}
           </ul>
         </div>
       ))}
-      <button type="button" className="rd-more" onClick={() => act.onOpenWeek(week.first)}>
+      <button type="button" className="rd-chip rd-more" data-g="week" onClick={() => act.onOpenWeek(week.first)}>
         {tr("Open in Tasks")}
       </button>
-    </>
+    </Lines>
   );
 }
 
-/** A step of one's own: its words and its day (today unless another is picked). Enter adds it, and the line waits for the
- *  next one. What is written stays with the goal until it is added, or put away with Esc. */
+/** A step of one's own, always at the panel's foot: its words, and its day once there are any (today unless another is
+ *  picked). Enter adds it, and the line waits for the next one. What is written stays with the goal until it is added, or
+ *  put away with Esc. */
 function Writer({
   NOW,
   picking,
+  now,
+  onNow,
   draft,
   onDraft,
   onDay,
   onAdd,
-  onClose,
 }: {
   NOW: number;
   picking: boolean;
+  /** It takes the keyboard now. */
+  now: boolean;
+  onNow: () => void;
   draft: Draft | undefined;
   onDraft: (d: Draft | null) => void;
   onDay: OnDay;
   onAdd: (title: string, date: string) => void;
-  onClose: () => void;
 }) {
   const [{ text, day }, setState] = useState<Draft>(draft ?? { text: "", day: NOW });
   const change = (to: Partial<Draft>) => {
@@ -575,36 +634,25 @@ function Writer({
     setState(now);
     onDraft(now.text.trim() ? now : null);
   };
-  const form = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  // At first (unless it was left here half written), and again once a day is picked.
-  const kept = useRef(!!draft);
+  const done = useRef(onNow);
+  done.current = onNow;
   useEffect(() => {
-    if (!picking && !kept.current) field.current?.focus();
-    kept.current = false;
+    if (!now) return;
+    field.current?.focus();
+    done.current();
+  }, [now]);
+  // The day picked, the keyboard is back in the line.
+  const picked = useRef(false);
+  useEffect(() => {
+    if (picked.current && !picking) field.current?.focus();
+    if (!picking) picked.current = false;
   }, [picking]);
-  // An empty line goes when it is left. Left by a press on something else, only once that is let go: the lines under this
-  // one move up then, and the press is meant for what stands there now.
-  const pressed = useRef(false);
-  useEffect(() => {
-    const down = () => void (pressed.current = true);
-    const up = () => void (pressed.current = false);
-    window.addEventListener("mousedown", down, true);
-    window.addEventListener("mouseup", up, true);
-    return () => {
-      window.removeEventListener("mousedown", down, true);
-      window.removeEventListener("mouseup", up, true);
-    };
-  }, []);
-  const leave = useCallback(() => {
-    if (pressed.current) window.addEventListener("mouseup", () => setTimeout(onClose), { once: true });
-    else onClose();
-  }, [onClose]);
   const at = Math.max(day, NOW);
   return (
     <form
-      ref={form}
       className="rd-write"
+      data-on={!!text.trim() || undefined}
       onSubmit={(e) => {
         e.preventDefault();
         const title = text.trim();
@@ -614,31 +662,33 @@ function Writer({
         field.current?.focus();
       }}
       onKeyDown={(e) => {
-        // Only the line goes: the panel stays open.
+        // Only the line is let go: the panel stays open.
         if (e.key !== "Escape") return;
         e.preventDefault();
         e.stopPropagation();
-        onDraft(null);
-        onClose();
-      }}
-      onBlur={(e) => {
-        if (!text.trim() && !picking && !form.current?.contains(e.relatedTarget)) leave();
+        change({ text: "", day: NOW });
+        field.current?.blur();
       }}
     >
-      <input ref={field} value={text} onChange={(e) => change({ text: e.target.value })} placeholder={tr("Add a step")} aria-label={tr("Add a step")} maxLength={500} enterKeyHint="done" autoComplete="off" />
-      <div className="rd-acts">
-        <Button
-          className="rd-pill"
-          aria-label={tr("Change the day: {day}", { day: fullDay(at, NOW) })}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => onDay(e.currentTarget, dayKey(at), (d) => change({ day: dayNum(d) }))}
-        >
-          {lineDay(at, NOW)}
-        </Button>
-        <Button type="submit" variant="primary" className="rd-pill" disabled={!text.trim()} onMouseDown={(e) => e.preventDefault()}>
-          {tr("Add")}
-        </Button>
-      </div>
+      <label>
+        <PlusIcon size={16} />
+        <input ref={field} value={text} onChange={(e) => change({ text: e.target.value })} placeholder={tr("Add a step")} aria-label={tr("Add a step")} maxLength={500} enterKeyHint="done" autoComplete="off" />
+      </label>
+      <button
+        type="button"
+        className="rd-chip"
+        aria-label={tr("Change the day: {day}", { day: fullDay(at, NOW) })}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          picked.current = true;
+          onDay(e.currentTarget, dayKey(at), (d) => change({ day: dayNum(d) }));
+        }}
+      >
+        {lineDay(at, NOW)}
+      </button>
+      <button type="submit" className="rd-send" aria-label={tr("Add")} disabled={!text.trim()} onMouseDown={(e) => e.preventDefault()}>
+        <ArrowUpIcon size={16} />
+      </button>
     </form>
   );
 }

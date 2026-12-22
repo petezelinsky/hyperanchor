@@ -33,6 +33,14 @@ enum Dates {
     /// "Oct 23"
     static func short(_ d: DayKey) -> String { "\(monthsShort[d.month - 1]) \(d.day)" }
 
+    /// "9:05 PM", or "21:05" on a device that writes 24 hours (`formatTime`).
+    static func time(_ date: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        var english = Locale.Components(identifier: "en_US")
+        english.hourCycle = locale.hourCycle
+        return date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(components: english),
+                                               calendar: calendar, timeZone: calendar.timeZone))
+    }
+
     /// "Today" / "Tomorrow" / "Yesterday", otherwise nil.
     static func relative(_ key: DayKey, today: DayKey) -> String? {
         switch key.days(since: today) {

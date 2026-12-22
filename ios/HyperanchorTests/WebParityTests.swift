@@ -1,7 +1,8 @@
 import XCTest
 @testable import Hyperanchor
 
-/// The Swift ports of src/lib/dates.ts, tasks.ts and stats.ts must agree with the web exactly.
+/// The Swift ports of src/lib/dates.ts, tasks.ts and stats.ts, and of Usage's sums and scale (src/components/usage.ts),
+/// must agree with the web exactly.
 /// Expected values come from running the web code: `node scripts/ios-fixtures.mjs`.
 final class WebParityTests: XCTestCase {
     struct Fixtures: Decodable {
@@ -44,6 +45,14 @@ final class WebParityTests: XCTestCase {
             var number: Double { if case .number(let d) = self { d } else { .nan } }
             var string: String { if case .string(let s) = self { s } else { "" } }
         }
+        struct UsageCase: Decodable {
+            struct Figures: Decodable { let average: Int, week: Int, busiest: Usage.Day?, active: Int, requests: Int }
+            let limit: Int
+            let days: [Usage.Day]
+            let bars: [Double]
+            let line: Double
+            let figures: Figures
+        }
         let tasks: [TaskItem]
         let scenarios: [Scenario]
         let dates: [DateCase]
@@ -53,6 +62,7 @@ final class WebParityTests: XCTestCase {
         let sorting: [String: [String]]
         let matching: [Match]
         let numbers: Numbers
+        let usage: [UsageCase]
     }
 
     private static let fixtures: Fixtures = {
@@ -137,6 +147,28 @@ final class WebParityTests: XCTestCase {
             }
             XCTAssertEqual(Stats.fmt1(sum.avg), s.labels.avg, name)
             XCTAssertEqual(sum.rate.map(Stats.pct), s.labels.rate, name)
+        }
+    }
+
+    func testUsageMatchesTheWeb() {
+        XCTAssertFalse(Self.fixtures.usage.isEmpty)
+        for c in Self.fixtures.usage {
+            let name = "\(c.limit): \(c.days.map(\.tokens))"
+            let scale = UsageScale(days: c.days, limit: c.limit)
+            XCTAssertEqual(c.days.map { Double(scale.bar($0.tokens)) }, c.bars, name)
+            XCTAssertEqual(Double(scale.line), c.line, name)
+            // Nothing leaves the chart, however much a day used.
+            XCTAssertTrue(c.days.allSatisfy { scale.bar($0.tokens) <= UsageScale.plot }, name)
+            XCTAssertTrue((0...UsageScale.plot).contains(scale.line), name)
+
+            let today = Usage.Today(used: c.days.last?.tokens ?? 0, left: 0, limit: c.limit)
+            let sums = UsageSummary(usage: Usage(today: today, features: nil, history: c.days), days: c.days.count)
+            XCTAssertEqual(sums.limit, c.limit, name)
+            XCTAssertEqual(sums.perDay, c.figures.average, name)
+            XCTAssertEqual(sums.week, c.figures.week, name)
+            XCTAssertEqual(sums.busiest, c.figures.busiest, name)
+            XCTAssertEqual(sums.active, c.figures.active, name)
+            XCTAssertEqual(sums.requests, c.figures.requests, name)
         }
     }
 

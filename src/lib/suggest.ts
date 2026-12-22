@@ -109,7 +109,7 @@ export function habitsFor(day: string, today: string, past: Past[]): Habit[] {
  * How many tasks a day of theirs usually holds: the middle one of the days that had any, over the four weeks before
  * `today`. 0 when there are too few such days to go by.
  */
-export function usualDay(today: string, past: Past[]): number {
+export function usualDay(today: string, past: Pick<Past, "date">[]): number {
   const now = dayNumber(today);
   const per = new Map<number, number>();
   for (const t of past) {

@@ -19,18 +19,19 @@ struct SegmentedSwitch<Value: Hashable>: View {
     }
 }
 
-/// Lays its children out in a row, each as wide as the widest of them (sharing `minWidth` when that is wider). It never
-/// takes less, whatever it is offered, so no child is ever cut.
+/// Lays its children out in a row, each as wide as the widest of them (sharing `minWidth` when that is wider, or with
+/// `fills` all the room there is). It never takes less, whatever it is offered, so no child is ever cut.
 struct EqualWidthHStack: Layout {
     var spacing: CGFloat = 0
     var minWidth: CGFloat = 0
+    var fills = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let n = CGFloat(subviews.count)
         guard n > 0 else { return .zero }
         let gaps = spacing * (n - 1)
         let natural = (subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0) * n + gaps
-        let width = max(natural, minWidth)
+        let width = max(natural, minWidth, fills ? proposal.width ?? 0 : 0)
         let column = max(0, (width - gaps) / n)
         let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }.max() ?? 0
         return CGSize(width: width, height: height)

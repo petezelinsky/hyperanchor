@@ -261,13 +261,6 @@ export const SparkIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Enter, after a line of big type: drawn as big and as thick as its letters. */
-export const EnterIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M19.5 5v5.5a3.5 3.5 0 0 1-3.5 3.5H5m4.5-4.5L5 14l4.5 4.5" />
-  </svg>
-);
-
 // ── The sidebar's pages: a slightly fuller line (1.5 on a 20 grid, drawn at 18px), so the five read as one row of signs.
 
 function NavSvg({ size = 18, className, children }: IconProps & { children: React.ReactNode }) {

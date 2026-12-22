@@ -1,8 +1,9 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import { tr } from "@/lib/i18n";
 import { ChevronLeft, ChevronRight, XIcon } from "./icons";
+import { motion, reducedMotion } from "./motion";
 import { IconButton } from "./ui";
 
 // The plain rows of Settings and Usage: one margin all round (16px on phones, 24px on computers), and the cross, the
@@ -35,11 +36,83 @@ export function SheetHead({
   );
 }
 
-/** Rows that belong together, under a small name (`hidden`: a name for assistive tech only). The first sits closer. */
-export function Group({ label, hidden = false, className = "mt-7", children }: { label: string; hidden?: boolean; className?: string; children: React.ReactNode }) {
+/**
+ * A sheet hugs its page. When another page comes that is taller or shorter, or something on the page comes or goes, the
+ * sheet's lower edge moves there instead of jumping. `body` is the part that scrolls, with one element in it around the
+ * whole page (that one has the page's own height, however tall the sheet is on its way); `page` names the page.
+ */
+export function useHuggingSheet(body: React.RefObject<HTMLElement | null>, page: string) {
+  // How tall the sheet stands, and its way to a new height while it's on it.
+  const height = useRef(0);
+  const run = useRef<Animation | null>(null);
+  useLayoutEffect(() => {
+    const el = body.current;
+    const sheet = el?.closest<HTMLElement>('[role="dialog"]');
+    const inner = el?.firstElementChild as HTMLElement | null | undefined;
+    if (!el || !sheet || !inner) return;
+    let resized = -Infinity;
+    let content = 0;
+    const free = () => {
+      el.style.overflowY = "";
+      el.style.flexGrow = "";
+    };
+    const settle = () => {
+      content = inner.offsetHeight;
+      const from = run.current ? sheet.offsetHeight : height.current;
+      run.current?.cancel();
+      run.current = null;
+      free();
+      const to = (height.current = sheet.offsetHeight);
+      if (!from || Math.abs(from - to) < 1 || reducedMotion() || performance.now() - resized < 100) return;
+      // On the way no scroll bar comes and goes, and the foot stays on the edge.
+      if (el.scrollHeight <= el.clientHeight) el.style.overflowY = "hidden";
+      el.style.flexGrow = "1";
+      const m = motion();
+      const way = (run.current = sheet.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: m.base, easing: m.out }));
+      way.onfinish = () => {
+        if (run.current !== way) return;
+        run.current = null;
+        free();
+      };
+    };
+    settle();
+    const seen = new ResizeObserver(() => {
+      if (inner.offsetHeight !== content) settle();
+    });
+    seen.observe(inner);
+    // The window itself changing size is not something to show: the sheet is where it is.
+    const onResize = () => {
+      resized = performance.now();
+      if (!run.current) height.current = sheet.offsetHeight;
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      seen.disconnect();
+      window.removeEventListener("resize", onResize);
+    };
+  }, [body, page]);
+}
+
+/**
+ * Rows that belong together, under a small name (`hidden`: a name for assistive tech only). The first sits closer. With a
+ * `ref` the group can take the focus (when the control that had it is gone).
+ */
+export function Group({
+  label,
+  hidden = false,
+  className = "mt-7",
+  ref,
+  children,
+}: {
+  label: string;
+  hidden?: boolean;
+  className?: string;
+  ref?: React.Ref<HTMLElement>;
+  children: React.ReactNode;
+}) {
   const id = useId();
   return (
-    <section aria-labelledby={hidden ? undefined : id} aria-label={hidden ? label : undefined} className={className}>
+    <section ref={ref} tabIndex={ref ? -1 : undefined} aria-labelledby={hidden ? undefined : id} aria-label={hidden ? label : undefined} className={`outline-none ${className}`}>
       {!hidden && (
         <h3 id={id} className="mb-1 text-caption font-semibold text-ink-3">
           {label}
@@ -53,13 +126,21 @@ export function Group({ label, hidden = false, className = "mt-7", children }: {
 /** The hairline between two rows of a group, drawn by the lower one. */
 export const SEP = "before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-line";
 
-/** One line of a group: its name, and what goes with it (a control, a value) at the end. `id` lets a switch be named after it. */
-export function Row({ title, id, sep = false, children }: { title: string; id?: string; sep?: boolean; children: React.ReactNode }) {
+/**
+ * One line of a group: its name, and what goes with it (a control, a value) at the end. `control` is the id of a switch
+ * or a list there: the name is its label then (its own id is `${control}-name`), as wide as its words, and a click on it
+ * works the control. The empty middle of the line does nothing.
+ */
+export function Row({ title, control, sep = false, children }: { title: string; control?: string; sep?: boolean; children: React.ReactNode }) {
   return (
     <div className={`relative flex min-h-[52px] items-center gap-4 py-1.5 md:min-h-12 ${sep ? SEP : ""}`}>
-      <span id={id} className="min-w-0 flex-1 text-body font-medium text-pretty text-ink">
-        {title}
-      </span>
+      {control ? (
+        <label id={`${control}-name`} htmlFor={control} className="mr-auto flex min-w-0 flex-initial items-center self-stretch text-body font-medium text-pretty text-ink select-none">
+          {title}
+        </label>
+      ) : (
+        <span className="min-w-0 flex-1 text-body font-medium text-pretty text-ink">{title}</span>
+      )}
       {children}
     </div>
   );
@@ -67,12 +148,17 @@ export function Row({ title, id, sep = false, children }: { title: string; id?: 
 
 /**
  * A line that goes somewhere (a page one level down, a link, an action): it lights up whole, a little wider than the
- * text, and the hairlines around it step aside while it does.
+ * text, and the hairlines around it step aside while it does (or while it has the keyboard's ring).
  */
 export const goRow = (sep: boolean) =>
-  `relative -mx-3 flex min-h-[52px] w-[calc(100%+24px)] items-center gap-4 rounded-[10px] px-3 py-1.5 text-left no-underline transition-colors duration-(--duration-fast) hover:bg-surface-3 md:min-h-12 [&:hover+*]:before:opacity-0 ${
-    sep ? "before:absolute before:inset-x-3 before:top-0 before:h-px before:bg-line hover:before:opacity-0" : ""
+  `group relative -mx-3 flex min-h-[52px] w-[calc(100%+24px)] items-center gap-4 rounded-[10px] px-3 py-1.5 text-left no-underline transition-colors duration-(--duration-fast) hover:bg-surface-3 active:bg-line md:min-h-12 [&:is(:hover,:focus-visible)+*]:before:opacity-0 ${
+    sep ? "before:absolute before:inset-x-3 before:top-0 before:h-px before:bg-line hover:before:opacity-0 focus-visible:before:opacity-0" : ""
   }`;
 
-/** The arrow at the end of a line that opens a page one level down. */
-export const Chevron = () => <ChevronRight size={14} className="-mr-1 flex-none text-ink-3" />;
+/** The end of a line that opens a page one level down: what the page would say first, if anything, and the arrow. */
+export const Trail = ({ children }: { children?: React.ReactNode }) => (
+  <span className="flex min-w-0 flex-initial items-center gap-1.5 text-body text-ink-3 transition-colors duration-(--duration-fast) group-hover:text-ink-2">
+    {children}
+    <ChevronRight size={14} className="-mr-1 flex-none text-ink-3" />
+  </span>
+);

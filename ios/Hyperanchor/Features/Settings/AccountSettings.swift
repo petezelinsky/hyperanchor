@@ -2,8 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Settings → Account, one level down (the web's `AccountPage`): who is signed in, at the top; the name, yours to
-/// change; your tasks as a CSV file; signing out. Then, apart, what can't be taken back: erasing everything in the
-/// account, and deleting the account itself. Both ask first, in the system's own alert.
+/// change; your data, as a CSV file or erased whole while the account stays; signing out and, last, deleting the account
+/// with everything in it. What can't be taken back asks first, in the system's own alert.
 struct AccountSettings: View {
     let user: AppUser
     @Environment(AppModel.self) private var model
@@ -39,14 +39,15 @@ struct AccountSettings: View {
                 AccountHead(user: user)
                 SettingsGroup {
                     NameRow(name: user.name)
+                }
+                SettingsGroup(title: "Your data") {
                     ExportRow()
-                    SignOutRow()
+                    actRow(.erase, "Erase all data…", busy: work.busy == .erase ? "Erasing…" : nil, id: "settings.erase")
                 }
                 SettingsGroup {
-                    actRow(.erase, "Erase all data…", busy: work.busy == .erase ? "Erasing…" : nil, id: "settings.erase")
-                    actRow(.delete, "Delete account…", busy: work.busy == .delete ? "Deleting…" : nil, id: "settings.delete", last: true)
+                    SignOutRow(last: false)
+                    actRow(.delete, "Delete account…", busy: work.busy == .delete ? "Deleting…" : nil, id: "settings.delete")
                 }
-                SettingsNote(text: "Erasing keeps your account. Deleting removes it with everything in it.")
             }
             .padding(.bottom, 24)
         }
@@ -62,14 +63,15 @@ struct AccountSettings: View {
         }
     }
 
-    private func actRow(_ act: Act, _ title: String, busy: String?, id: String, last: Bool = false) -> some View {
+    /// (the last of its card)
+    private func actRow(_ act: Act, _ title: String, busy: String?, id: String) -> some View {
         Button {
             Haptics.warning()
             show(Alert(act: act))
         } label: {
             SettingsGoRow(title: busy ?? title, tone: .redInk, symbol: nil, busy: busy != nil)
         }
-        .buttonStyle(SettingsGoStyle(last: last))
+        .buttonStyle(SettingsGoStyle(last: true))
         .accessibilityIdentifier(id)
     }
 
@@ -178,7 +180,7 @@ private struct NameRow: View {
                 .accessibilityHidden(true)
             field(large: large)
         }
-        .settingsRowPlace(last: false, error: failed ? "Your name wasn’t saved. Check your connection and try again." : nil)
+        .settingsRowPlace(last: true, error: failed ? "Your name wasn’t saved. Check your connection and try again." : nil)
         // The whole row takes the finger to the name.
         .contentShape(Rectangle())
         .onTapGesture { typing = true }

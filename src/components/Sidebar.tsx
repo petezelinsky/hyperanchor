@@ -706,7 +706,7 @@ function Item({
       onPointerMove={(e) => e.pointerType === "mouse" && e.currentTarget.focus({ preventScroll: true })}
       onPointerLeave={(e) => e.pointerType === "mouse" && e.currentTarget.closest<HTMLElement>('[role="menu"]')?.focus({ preventScroll: true })}
       aria-current={current ? "page" : undefined}
-      className={`flex w-full items-center gap-3 rounded-sm px-2.5 text-left text-body font-medium text-ink outline-none focus:bg-surface-3 ${phone ? "h-11" : "h-9 pointer-coarse:h-11"}`}
+      className={`flex w-full items-center gap-3 rounded-sm px-2.5 text-left text-body font-medium text-ink outline-none focus:bg-surface-3 active:bg-line ${phone ? "h-11" : "h-9 pointer-coarse:h-11"}`}
     >
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {note && <span className="tabular text-caption font-normal text-ink-3">{note}</span>}

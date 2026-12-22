@@ -79,6 +79,8 @@ export type Obstacle = {
   title: string;
   why: string;
   step: string;
+  /** The planned step it will hit, when it is about one: it moves with that step's day. */
+  taskId?: string | null;
 };
 
 /** A task understood from what was said or typed: shown for review, and saved only when the person adds it. */
