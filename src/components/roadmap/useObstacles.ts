@@ -7,8 +7,8 @@ import { HttpError, request } from "../useTasks";
 
 /** After a try that found the service away or today's budget for looks used up, the next waits this long. */
 const PAUSE_MS = 5 * 60_000;
-/** Goals changed while the Roadmap is open are looked at once they have settled: a date moved and put back with Undo is no
- *  change at all, and what is in the way doesn't change under one's hands. */
+/** Goals just changed are looked at once they have settled: a date moved and put back with Undo is no change at all, and
+ *  what is in the way doesn't change under one's hands. */
 const SETTLE_MS = 9_000;
 /** A look covers one goal (the server says when more wait): at most this many in a row. */
 const ROUNDS = 12;
@@ -103,12 +103,12 @@ export function useObstacles({ read, look, goals, todayKey, account }: { read: b
     }
   }, []);
 
-  const seen = useRef({ look, print });
+  const changed = useRef({ print, at: 0 });
   useEffect(() => {
-    const changed = look && seen.current.look && seen.current.print !== print;
-    seen.current = { look, print };
+    // (Goals that have only just been loaded aren't a change.)
+    if (changed.current.print !== print) changed.current = { print, at: st.current.read ? Date.now() : 0 };
     if (!read) return;
-    const timer = setTimeout(() => void run(), !st.current.read ? 0 : changed ? SETTLE_MS : 900);
+    const timer = setTimeout(() => void run(), st.current.read ? Math.max(900, changed.current.at + SETTLE_MS - Date.now()) : 0);
     return () => clearTimeout(timer);
   }, [read, look, print, todayKey, run]);
 
