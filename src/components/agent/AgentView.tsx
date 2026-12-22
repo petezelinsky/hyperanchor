@@ -193,7 +193,8 @@ export function AgentView({
           aria-label={tr("What should be planned?")}
           maxLength={WISH_MAX}
           enterKeyHint="send"
-          className={`min-w-0 flex-1 text-title-2 font-medium caret-ink ${aim ? "placeholder:text-ink-2" : "placeholder:text-ink-3"} ${doing ? "text-ink-3" : "text-ink"}`}
+          // (set a little looser than a title, and the hint a little in: the caret stands clear of the letters)
+          className={`min-w-0 flex-1 text-title-2 font-medium tracking-[0.01em] caret-ink placeholder:indent-[2px] ${aim ? "placeholder:text-ink-2" : "placeholder:text-ink-3"} ${doing ? "text-ink-3" : "text-ink"}`}
         />
         {(wish || next) && !doing && (
           <button
