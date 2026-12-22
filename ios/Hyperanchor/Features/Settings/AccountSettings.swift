@@ -8,8 +8,8 @@ struct AccountSettings: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
     @Environment(\.settingsMargin) private var margin
+    @Environment(\.settingsWide) private var wide
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var asking = false
     @State private var deleting = false
     @State private var failed = false
@@ -25,9 +25,8 @@ struct AccountSettings: View {
                 SettingsBand(title: "Your data")
                 ExportRow()
 
-                // Sign out, then deleting the account: a group with no name on screen.
-                Color.clear.frame(height: 28)
-                    .accessibilityHidden(true)
+                // Sign out, then deleting the account: a group with no name on screen, so half the room above it (its first
+                // row brings air of its own).
                 Button {
                     router.showSettings = false
                     model.signOut()
@@ -36,6 +35,7 @@ struct AccountSettings: View {
                 }
                 .buttonStyle(SettingsGoStyle())
                 .accessibilityIdentifier("settings.signOut")
+                .padding(.top, 14)
                 if asking {
                     question
                 } else {
@@ -73,22 +73,19 @@ struct AccountSettings: View {
                     .padding(.top, 4)
                     .accessibilityIdentifier("settings.delete.error")
             }
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                Button("Cancel") {
-                    asking = false
-                    failed = false
+            // iPhone: half the line each; iPad: at its end; under each other where the words need the room.
+            ViewThatFits(in: .horizontal) {
+                if wide {
+                    HStack(spacing: 8) { answers }.frame(maxWidth: .infinity, alignment: .trailing)
+                } else {
+                    EqualWidthHStack(spacing: 8, fills: true) { answers }
                 }
-                .buttonStyle(OutlineButtonStyle())
-                .accessibilityIdentifier("settings.delete.cancel")
-                Button(deleting ? "Deleting…" : "Delete for good") {
-                    Task { await deleteAccount() }
-                }
-                .buttonStyle(OutlineButtonStyle(tone: .destructive))
-                .accessibilityIdentifier("settings.delete.confirm")
+                VStack(spacing: 0) { answers }
             }
             .disabled(deleting)
-            .padding(.top, 10)
+            // (a small button's tap reaches 5 points past it on both sides)
+            .padding(.top, 5)
+            .padding(.bottom, -5)
         }
         .padding(16)
         .background(.redSoft, in: RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous))
@@ -98,6 +95,24 @@ struct AccountSettings: View {
         .accessibilityElement(children: .contain)
         // VoiceOver goes to the question as it appears.
         .onAppear { questionFocused = true }
+    }
+
+    @ViewBuilder
+    private var answers: some View {
+        Button("Cancel") {
+            asking = false
+            failed = false
+        }
+        .buttonStyle(OutlineButtonStyle(fill: !wide))
+        .accessibilityIdentifier("settings.delete.cancel")
+        Button {
+            Task { await deleteAccount() }
+        } label: {
+            Swap(on: deleting) { Text("Delete for good") } now: { Text("Deleting…") }
+        }
+        .buttonStyle(OutlineButtonStyle(tone: .destructive, fill: !wide))
+        .accessibilityLabel(deleting ? "Deleting…" : "Delete for good")
+        .accessibilityIdentifier("settings.delete.confirm")
     }
 
     private func deleteAccount() async {
@@ -166,9 +181,7 @@ private struct NameRow: View {
             }
         }
         .padding(.horizontal, margin)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(.line).frame(height: 1).padding(.horizontal, margin)
-        }
+        .overlay(alignment: .bottom) { SettingsLine() }
         .onAppear { draft = name }
         .onChange(of: typing) { _, now in if !now { save() } }
         .onDisappear(perform: save)
@@ -258,7 +271,7 @@ private struct EmailRow: View {
 }
 
 /// Every task as a CSV file (the web's `ExportRow`): fetched first, then saved where the person picks, so the row can
-/// say when the file is saved, or that it didn't come.
+/// say when the file is saved, or that it didn't come. One button all along, as wide as the longer of its words.
 private struct ExportRow: View {
     @Environment(AppModel.self) private var model
     @Environment(TodayClock.self) private var clock
@@ -271,22 +284,16 @@ private struct ExportRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsRow(title: "Export tasks", last: true) {
-                Group {
-                    if state == .done {
+                Button(action: download) {
+                    Swap(on: state == .done) {
+                        Label("Download CSV", systemImage: "arrow.down.to.line")
+                    } now: {
                         Label("Downloaded", systemImage: "checkmark")
-                            .font(.token(Tokens.Typography.footnote, weight: .medium))
-                            .foregroundStyle(.ink)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .transition(.opacity)
-                    } else {
-                        Button(action: download) {
-                            Label("Download CSV", systemImage: "arrow.down.to.line")
-                        }
-                        .buttonStyle(OutlineButtonStyle())
-                        .disabled(state == .busy)
                     }
                 }
+                .buttonStyle(OutlineButtonStyle())
+                .disabled(state == .busy)
+                .accessibilityLabel(state == .done ? "Downloaded" : "Download CSV")
                 .accessibilityIdentifier("settings.export")
             }
             if state == .failed {
@@ -305,10 +312,7 @@ private struct ExportRow: View {
             switch result {
             case .success:
                 state = .done
-                Task {
-                    try? await Task.sleep(for: .seconds(1.8))
-                    if state == .done { state = .idle }
-                }
+                AccessibilityNotification.Announcement("Downloaded").post()
             case .failure(let error):
                 // Closing the picker isn't a failure.
                 state = (error as NSError).code == NSUserCancelledError ? .idle : .failed
@@ -317,6 +321,12 @@ private struct ExportRow: View {
         .onChange(of: file == nil) { _, gone in
             // The picker went away without an answer (cancelled).
             if gone, state == .busy { state = .idle }
+        }
+        .task(id: state) {
+            // "Downloaded" for a moment, then the button is itself again.
+            guard state == .done else { return }
+            try? await Task.sleep(for: .seconds(1.8))
+            if !Task.isCancelled { state = .idle }
         }
     }
 

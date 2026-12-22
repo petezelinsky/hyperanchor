@@ -16,31 +16,68 @@ extension EnvironmentValues {
 }
 
 extension EnvironmentValues {
+    /// The iPad's window, where the pages keep the web's measures; on iPhone they have the finger's.
+    var settingsWide: Bool { settingsMargin > 16 }
     /// A row's height: 52 points under a finger (iPhone), the web's 48 in the iPad window.
-    var settingsRowHeight: CGFloat { settingsMargin > 16 ? 48 : 52 }
+    var settingsRowHeight: CGFloat { settingsWide ? 48 : 52 }
 }
 
 /// A group's small name (the web's `Group` label): quiet, never painted. The first group of a page sits closer to the
-/// title.
+/// title. `trail` goes with the name at the end of its line (Usage: the average, or the day being read), or under it at
+/// the largest text sizes.
 struct SettingsBand: View {
     let title: String
     var first = false
+    var trail: Text?
+    @Environment(\.settingsMargin) private var margin
+    @Environment(\.settingsWide) private var wide
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let step = wide ? Tokens.Typography.caption : Tokens.Typography.footnote
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
+            Text(title)
+                .font(.token(step, weight: .semibold))
+                .fixedSize(horizontal: !stacked, vertical: false)
+                .accessibilityAddTraits(.isHeader)
+            if let trail {
+                trail
+                    .font(.token(step))
+                    .monospacedDigit()
+                    .lineLimit(stacked ? 2 : 1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
+            }
+        }
+        .foregroundStyle(.ink3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, margin)
+        .padding(.top, first ? (wide ? 4 : 6) : 28)
+        .padding(.bottom, wide ? 4 : 2)
+    }
+}
+
+/// A line or two under a group's rows (the web's note): what to do with them, or how they are counted.
+struct SettingsNote: View {
+    let text: String
     @Environment(\.settingsMargin) private var margin
 
     var body: some View {
-        Text(title)
-            .font(.token(Tokens.Typography.caption, weight: .semibold))
+        Text(text)
+            .font(.token(Tokens.Typography.footnote))
             .foregroundStyle(.ink3)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, margin)
-            .padding(.top, first ? 4 : 28)
-            .padding(.bottom, 4)
-            .accessibilityAddTraits(.isHeader)
+            .padding(.top, 6)
     }
 }
 
 /// The hairline between two rows of a group, on the margins.
-private struct RowLine: View {
+struct SettingsLine: View {
     @Environment(\.settingsMargin) private var margin
 
     var body: some View {
@@ -80,7 +117,7 @@ struct SettingsRow<Control: View>: View {
         .padding(.horizontal, margin)
         .padding(.vertical, 6)
         .frame(minHeight: hint == nil ? height : 62)
-        .overlay(alignment: .bottom) { if !last { RowLine() } }
+        .overlay(alignment: .bottom) { if !last { SettingsLine() } }
         .accessibilityElement(children: .contain)
     }
 
@@ -93,7 +130,7 @@ struct SettingsRow<Control: View>: View {
                 Text(hint)
                     .font(.token(Tokens.Typography.footnote))
                     .foregroundStyle(.ink3)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -125,8 +162,9 @@ extension View {
 }
 
 /// A line that goes somewhere (the web's `goRow`): a page one level down, a link, an action. Its words, something
-/// before them (an avatar), a word of state ("Connected") and the chevron at its end. Pressed, it lights up whole, a
-/// little wider than the text. A hairline under it unless it's the last of its group.
+/// before them (an avatar), a word of state ("Connected") and the chevron at its end (the word goes under the name at the
+/// largest text sizes). Pressed, it lights up whole, a little wider than the text. A hairline under it unless it's the
+/// last of its group.
 struct SettingsGoRow<Lead: View>: View {
     let title: String
     var hint: String?
@@ -145,11 +183,11 @@ struct SettingsGoRow<Lead: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             lead
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.token(Tokens.Typography.body, weight: weight))
                     .foregroundStyle(tone)
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : typeSize > .large ? 2 : 1)
                 if let hint {
                     Text(hint)
                         .font(.token(Tokens.Typography.footnote))
@@ -157,28 +195,39 @@ struct SettingsGoRow<Lead: View>: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                if typeSize.isAccessibilitySize { state }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let trail {
-                Text(trail)
-                    .font(.token(Tokens.Typography.body))
-                    .foregroundStyle(.ink3)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .transition(.opacity)
-            }
-            if chevron {
-                Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.ink3)
-                    .accessibilityHidden(true)
+            if chevron || trail != nil {
+                HStack(spacing: 6) {
+                    if !typeSize.isAccessibilitySize { state }
+                    if chevron {
+                        Image(systemName: symbol)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.ink3)
+                            .accessibilityHidden(true)
+                    }
+                }
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .frame(minHeight: height)
+        .frame(minHeight: hint == nil ? height : 62)
         .contentShape(Rectangle())
         .animation(.easeOut(duration: Tokens.Motion.base), value: trail)
+    }
+
+    @ViewBuilder
+    private var state: some View {
+        if let trail {
+            Text(trail)
+                .font(.token(Tokens.Typography.body))
+                .monospacedDigit()
+                .foregroundStyle(.ink3)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .transition(.opacity)
+        }
     }
 }
 
@@ -198,7 +247,7 @@ struct SettingsGoStyle: ButtonStyle {
         configuration.label
             .background(configuration.isPressed ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .padding(.horizontal, margin - 12)
-            .overlay(alignment: .bottom) { if !last, !configuration.isPressed { RowLine() } }
+            .overlay(alignment: .bottom) { if !last, !configuration.isPressed { SettingsLine() } }
             .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
     }
 }

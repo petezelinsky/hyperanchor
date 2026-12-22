@@ -502,6 +502,22 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Allow AI features?"].exists)
     }
 
+    /// Settings → Hyperanchor in Claude: the apps connected, and Disconnect taking one off at once.
+    func testDisconnectingAppsFromClaude() {
+        app.launchArguments += ["-connected", "claude,cursor"]
+        app.launch()
+        openSettings()
+        button("settings.claude").tap()
+        waitFor(app.staticTexts["Hyperanchor is connected to Claude"])
+        XCTAssertFalse(app.staticTexts["How to connect"].exists)
+        button("Disconnect Cursor").tap()
+        XCTAssertTrue(app.buttons["Disconnect Cursor"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Hyperanchor is connected to Claude"].exists)
+        button("Disconnect Claude").tap()
+        waitFor(app.staticTexts["Use Hyperanchor in Claude"])
+        waitFor(app.staticTexts["How to connect"])
+    }
+
     // MARK: Agent
 
     /// Whether the app shows the Agent (`Features.agent` in the app): off for now, so its checks wait for it.
