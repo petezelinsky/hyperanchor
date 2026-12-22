@@ -12,11 +12,10 @@ export type Editing = { id: string; field: Field; snapshot: Pick<Task, "title" |
 export type Composer = { date: string; nonce: number; after?: string };
 
 /**
- * A day's tasks; in the Day view `tasks` holds what's left and `completed` what's done. While the person speaks (and for
- * a moment after), the first `spoken.count` of `tasks` are what they have just said, some of them perhaps for other
- * days; `spoken.waiting`: one more is on its way.
+ * A day's tasks; in the Day view `tasks` holds what's left and `completed` what's done. `spoken`: the first ones are what
+ * the person has just said (Speak), some of them perhaps for other days, or it is on its way.
  */
-export type Section = { date: string; tasks: Task[]; completed?: Task[]; spoken?: { count: number; waiting: boolean } };
+export type Section = { date: string; tasks: Task[]; completed?: Task[]; spoken?: boolean };
 
 /** Everything a table can ask the app to do. Implemented once in TaskApp. */
 export type TableActions = {

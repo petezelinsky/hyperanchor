@@ -108,16 +108,16 @@
   }
 }
 
-/* ── 1 · Speak: the sky hears the words and writes them under it, and they fall into today's list ── */
+/* ── 1 · Speak: the sky hears the words and writes them under it, then its stars settle into today's list ── */
 
 .wl-speak {
+  --ground: var(--canvas);
   position: relative;
   flex: 1;
   align-self: stretch;
   min-width: 0;
 }
-/* The sky is Speak's own (Sky.tsx): it opens from its middle and gets smaller over the list; here it only moves up, with
-   the words, on Speak's own curve. */
+/* The sky is Speak's own (Sky.tsx). Once its stars have left for the list, another canvas shows them (arrival.ts). */
 .wl-sky {
   position: absolute;
   top: -76px;
@@ -127,84 +127,66 @@
   margin-left: -148px;
   pointer-events: none;
 }
+.wl-speak[data-phase="list"] .wl-sky {
+  visibility: hidden;
+}
 .wl-said {
   position: absolute;
-  top: 232px;
-  right: 0;
-  left: 0;
-  margin: 0;
-  font-size: 21px;
-  line-height: 31px;
-  letter-spacing: -0.011em;
-  text-align: center;
-  color: var(--ink);
-}
-.wl-sky,
-.wl-said,
-.wl-done {
-  transition: transform 0.72s cubic-bezier(0.65, 0, 0.15, 1);
-}
-.wl-speak:not([data-phase="listen"]) .wl-sky {
-  transform: translateY(-60px);
-}
-.wl-speak:not([data-phase="listen"]) .wl-said {
-  transform: translateY(-158px);
-}
-/* One line at a time. One wider than the scene (on a small phone) stays centred: it runs over both its sides alike. */
-.wl-said-line {
-  position: absolute;
-  inset: 0 0 auto;
-  display: flex;
-  justify-content: center;
-  opacity: 0;
-  transition: opacity 0.14s var(--ease-in);
-}
-.wl-said-line[data-on="true"] {
-  opacity: 1;
-  transition: opacity 0.2s ease 0.1s;
+  inset: 230px 0 auto;
 }
 .wl-hint {
+  position: absolute;
+  inset: 0 0 auto;
+  font-size: 22px;
+  line-height: 32px;
+  letter-spacing: -0.011em;
+  text-align: center;
   color: var(--ink-3);
+  transition: opacity 0.26s ease-out;
 }
-.wl-said-run {
-  display: inline-block;
-  white-space: nowrap;
+.wl-hint[data-on="false"] {
+  opacity: 0;
 }
-.wl-word {
-  display: inline-block;
-  animation: word-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+.wl-count {
+  position: absolute;
+  inset: auto 0 56px;
+}
+.wl-buttons {
+  display: flex;
+  gap: 10px;
+}
+/* After Done everything but the sky makes way. */
+.wl-said,
+.wl-count,
+.wl-buttons {
+  transition: opacity 0.34s ease-in-out;
+}
+.wl-speak:not([data-phase="talk"]) :is(.wl-said, .wl-count, .wl-buttons) {
+  opacity: 0;
 }
 
-/* Today's list: it rises into sight once the words have passed, and goes on under the button at the foot. */
+/* Today's list, as it will stay: it comes into sight a little after the stars have set off for it. */
 .wl-spoken-list {
   position: absolute;
-  inset: 118px 0 0;
+  inset: 12px 0 auto;
+  display: grid;
+  gap: 6px;
+  padding: 0 16px;
   opacity: 0;
-  transform: translateY(40px);
-  mask: linear-gradient(black calc(100% - 92px), transparent calc(100% - 48px));
-  transition:
-    opacity 0.32s ease 0.38s,
-    transform 0.5s var(--ease-out) 0.3s;
+  transition: opacity 0.64s ease-in-out 0.3s;
 }
-.wl-speak:not([data-phase="listen"]) .wl-spoken-list {
+.wl-speak[data-phase="list"] .wl-spoken-list {
   opacity: 1;
-  transform: none;
 }
 .wl-spoken-head {
-  position: absolute;
-  top: 0;
-  left: 22px;
+  padding: 0 0 4px 6px;
   font-size: 15px;
   line-height: 22px;
   font-weight: 600;
   letter-spacing: -0.006em;
 }
-/* A row (the list's own, as in the next scene) stands at its number, and moves down when a place is kept above it. */
+/* A row (the list's own, as in the next scene). */
 .wl-spoken {
-  position: absolute;
-  top: 32px;
-  right: 16px;
-  left: 16px;
   display: flex;
   align-items: center;
   height: 46px;
@@ -212,16 +194,8 @@
   border-radius: 10px;
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
-  transform: translateY(calc(var(--i) * 52px));
-  transition:
-    opacity 0.2s ease 0.1s,
-    transform 0.42s var(--ease-out);
-}
-.wl-spoken[data-st="off"] {
-  opacity: 0;
 }
 .wl-spoken-text {
-  position: relative;
   flex: 1;
   min-width: 0;
   font-size: 15px;
@@ -232,10 +206,6 @@
 .wl-spoken-title {
   display: inline-block;
 }
-.wl-spoken .star-line {
-  position: absolute;
-  inset: -1px auto auto 0;
-}
 .wl-spoken-day {
   flex: none;
   margin-left: 16px;
@@ -244,32 +214,15 @@
   white-space: nowrap;
   color: var(--ink-3);
 }
-.wl-spoken:not([data-st="in"]) :is(.wl-spoken-title, .wl-spoken-day) {
-  visibility: hidden;
-}
 
-/* The foot: Cancel goes and Done moves into the middle once the list is there; then it says what was added. */
+/* The foot: the buttons; then it says what was added. */
 .wl-ctl {
   position: absolute;
   inset: auto 0 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
   height: 44px;
-}
-.wl-cancel {
-  transition: opacity 0.16s var(--ease-in);
-}
-.wl-speak:not([data-phase="listen"]) .wl-cancel {
-  opacity: 0;
-}
-.wl-speak:not([data-phase="listen"]) .wl-done {
-  transform: translateX(-61px);
-}
-.wl-speak[data-phase="done"] .wl-done {
-  opacity: 0;
-  transition: opacity 0.16s var(--ease-in);
 }
 .wl-toast {
   position: absolute;
@@ -1134,12 +1087,11 @@
 /* ── A narrow panel (a phone): the scenes are set for it, not shrunk ── */
 
 @container wl-scene (width < 440px) {
-  .wl-spoken-head {
-    left: 8px;
+  .wl-spoken-list {
+    padding: 0;
   }
-  .wl-spoken {
-    right: 0;
-    left: 0;
+  .wl-spoken-head {
+    padding-left: 8px;
   }
   /* no goal names in the rows, and the size's word without "Claude's guess" */
   .wl-task-goal,
@@ -1283,13 +1235,9 @@
   }
 }
 
-/* Narrower still (a folded phone's outer screen), what is said is smaller; the week's days take the whole width, and the
-   average says its number over the low ones at the end. */
+/* Narrower still (a folded phone's outer screen) the week's days take the whole width, and the average says its number
+   over the low ones at the end. */
 @container wl-scene (width < 262px) {
-  .wl-said {
-    font-size: 18px;
-    line-height: 27px;
-  }
   .wl-week {
     padding-inline: 14px;
   }
@@ -1326,8 +1274,7 @@
 
 /* The showcase's pause stops the scenes' loops too (most carry data-motion; these are icons, and the stars' twinkle: a
    star still to come out does). */
-:root[data-motion="paused"] :is(.wl-tip svg, .wl-spark svg, .wl-stars i),
-:root[data-motion="paused"] .wl-spoken .star-line::after {
+:root[data-motion="paused"] :is(.wl-tip svg, .wl-spark svg, .wl-stars i) {
   animation-play-state: paused;
 }
 

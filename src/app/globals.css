@@ -793,41 +793,6 @@ svg[data-icon] * {
   }
 }
 
-/* A task on its way (Speak): a line of the sky's stars keeps its place in the list, and a soft light goes over them. */
-.star-line {
-  position: relative;
-  width: min(232px, 62%);
-  height: 24px;
-  color: var(--sky-star);
-  mask: linear-gradient(90deg, black 50%, transparent);
-}
-.star-line::before,
-.star-line::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle, currentColor 0.8px, transparent 1.4px) 0 0 / 8px 8px;
-}
-.star-line::before {
-  opacity: 0.24;
-}
-.star-line::after {
-  background:
-    radial-gradient(circle at 12px 4px, currentColor 1.4px, transparent 2px) 0 0 / 40px 24px,
-    radial-gradient(circle at 28px 20px, currentColor 1.3px, transparent 1.9px) 0 0 / 56px 24px,
-    radial-gradient(circle, currentColor 1px, transparent 1.6px) 0 0 / 8px 8px;
-  mask: linear-gradient(90deg, transparent 28%, black 50%, transparent 72%) 50% 0 / 200% 100% no-repeat;
-  animation: star-line 1.3s linear infinite;
-}
-@keyframes star-line {
-  from {
-    mask-position: 140% 0;
-  }
-  to {
-    mask-position: -40% 0;
-  }
-}
-
 /* ── Landing ────────────────────────────────────────────────────────────────── */
 
 /* The headline's word (RotatingWord): three take turns, 2.6 s each. One leaves upward as the next comes into focus from
