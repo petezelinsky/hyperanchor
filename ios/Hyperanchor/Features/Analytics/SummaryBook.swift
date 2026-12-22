@@ -60,7 +60,10 @@ final class SummaryBook {
         guard !asked.isEmpty else { return }
         for a in asked { known[a.key, default: Known()].asked = now }
         do {
-            let states = try await backend.summaryStates(asked.map(\.name))
+            // (Read to the end, whatever period is on screen by then: stepped through quickly, none of them is said not to have
+            // come.)
+            let names = asked.map(\.name)
+            let states = try await Task { try await backend.summaryStates(names) }.value
             // One written or deleted here meanwhile knows better than this answer does.
             for a in asked where !self[a.key].writing && self[a.key].state == a.had.state {
                 guard let state = states[a.name] else { continue }

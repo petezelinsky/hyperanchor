@@ -53,6 +53,9 @@ struct Bars: View {
             top(bar.open > 0 ? 0 : round)
                 .fill(.ink)
                 .frame(height: ink)
+        }
+        // (Over the bar, not beside it: a number wider than its bar doesn't make the bar wider.)
+        .overlay(alignment: .bottom) {
             if bar.number + bar.rest != "" {
                 HStack(spacing: 0) {
                     Text(bar.number).fontWeight(.semibold).foregroundStyle(.ink)
@@ -62,10 +65,14 @@ struct Bars: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()
+                // (Another number is there at once, on top of its bar as it moves.)
+                .contentTransition(.identity)
                 // (The average's line stops at a number.)
                 .padding(.horizontal, 3)
                 .background(.surface)
                 .offset(y: -all - 5)
+                // (The first one rises with its bar.)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: all)), removal: .identity))
             }
         }
     }

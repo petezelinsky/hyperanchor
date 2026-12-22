@@ -116,6 +116,17 @@ final class SummaryBookTests: XCTestCase {
 
     // MARK: The book
 
+    /// Stepped past quickly, a period's summary is read to the end all the same: nobody is told that it didn't load.
+    func testAPeriodSteppedPastIsStillRead() async {
+        let backend = DemoBackend(today: today, seed: false, latency: .milliseconds(20))
+        let book = SummaryBook()
+        let reading = Task { await book.read(backend, account: "a", [(.week, today)]) }
+        await Task.yield()
+        reading.cancel()
+        await reading.value
+        XCTAssertNil(book[week].problem)
+        XCTAssertNotNil(book[week].state)
+    }
 
     func testTheBookReadsWhatTheServerKeeps() async throws {
         let (backend, input) = try await server(done: 8)

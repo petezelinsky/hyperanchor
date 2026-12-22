@@ -86,6 +86,9 @@ private struct AnalyticsPage: View {
                 EffortCard(total: shown.page.total)
                 RhythmCard(page: shown.page, today: of.today, blank: blank)
             }
+            // (Another period's words are there at once: the switch in the bar slides, and its motion would mix them with the
+            // last one's. What moves here moves by itself: the bars, the sky, a new number.)
+            .transaction(value: shown) { $0.animation = nil }
             .frame(maxWidth: measures.phone ? nil : min(max(920, height * 1.08), 1180))
             .environment(\.measures, measures)
             .opacity(held ? 0.45 : 1)

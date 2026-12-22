@@ -198,7 +198,9 @@ private struct SaidCard: View {
                         .foregroundStyle(.ink3)
                 }
             }
-            ForEach(told.lines, id: \.self) { Text($0) }
+            // (By their place, not by their words: a line gone by its words would fade where it stood, outside the card that
+            // has moved on.)
+            ForEach(told.lines.indices, id: \.self) { Text(told.lines[$0]).transition(.identity) }
         }
         .type(Tokens.Typography.caption)
         .foregroundStyle(.ink2)
