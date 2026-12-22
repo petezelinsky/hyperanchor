@@ -231,6 +231,8 @@ struct DashedBox: View {
 private struct OfferRow: View {
     let part: SplitPart
 
+    @Environment(\.narrowWindow) private var narrow
+
     var body: some View {
         HStack(spacing: 6) {
             DashedBox(size: 16, fill: true)
@@ -243,7 +245,7 @@ private struct OfferRow: View {
                 .frame(width: 44)
         }
         .frame(minHeight: 36)
-        .padding(.trailing, PartRow.trailing)
+        .padding(.trailing, narrow ? 0 : PartRow.end)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(part.title), \(SizeTag.spoken(part.size))")
     }
@@ -259,8 +261,11 @@ private struct PartRow: View {
     var field: FocusState<PartsList.Field?>.Binding
     let work: PartsWork
 
-    /// Room kept at the row's end, under the task's own end (iPhone: none; the × stands there).
-    static let trailing: CGFloat = 0
+    /// iPad: the row's last column, where the task itself has its "…". The × stands there, and the sizes keep to one
+    /// column with the task's own. (On iPhone the tag ends the row, and the × comes in after it.)
+    static let end: CGFloat = 40
+
+    @Environment(\.narrowWindow) private var narrow
 
     @State private var words = ""
     /// The words are a field (the keyboard comes to it once it is there).
@@ -329,17 +334,20 @@ private struct PartRow: View {
                         Image(systemName: Icon.close)
                             .font(.icon(12))
                             .foregroundStyle(.ink3)
-                            .frame(width: 36, height: 44)
+                            .frame(width: narrow ? 36 : 28, height: 44)
+                            .padding(.trailing, narrow ? 0 : Self.end - 28)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(.leading, narrow ? 0 : -6)
                     .accessibilityLabel("Remove “\(part.title)”")
                     .accessibilityIdentifier("part.remove")
+                } else if !narrow {
+                    Color.clear.frame(width: Self.end - 6, height: 0)
                 }
             }
         }
         .frame(minHeight: card ? 26 : 44)
-        .padding(.trailing, Self.trailing)
         .accessibilityElement(children: .contain)
         .onChange(of: field.wrappedValue) { was, now in
             // Leaving the field keeps the words, as Return does (Esc has put them back first).
