@@ -436,7 +436,7 @@ OpenAI, `statement_timeout` для роли базы, «Enforce SSL» в Supabas
 ```
 design/tokens.json       дизайн-токены (цвета светлой/тёмной темы, три акцента, шкала кеглей, радиусы, тени и кольца) — общие
                          для веба и iOS; `npm run tokens` пишет из них блок переменных и @theme в src/app/globals.css и
-                         ios/…/Design/Tokens.swift
+                         ios/…/Design/Tokens.swift; раздел `ios` — цвета прежней Analytics, они нужны только приложению
 db/schema.sql            схема Postgres
 scripts/migrate.mjs      применяет схему
 vercel.json              настройки Vercel: отменённый запрос к агенту останавливает и функцию
@@ -512,6 +512,7 @@ src/app/goals.css        стили и движение Goals: сетка, по�
 src/lib/stats.ts         расчёты аналитики
 src/app/privacy, terms   юридические страницы
 scripts/tokens.mjs       генератор токенов (CSS + Swift)
-scripts/ios-fixtures.mjs эталоны для iOS-тестов: прогоняет src/lib/*.ts и страницу Analytics (её числа, слова и то, что получает Claude) на тестовых данных
+scripts/ios-fixtures.mjs эталоны для iOS-тестов: прогоняет src/lib/*.ts, Usage и сетку Goals на тестовых данных; Analytics и Roadmap
+                         в приложении пока прежние, и их эталоны остаются какими были
 ios/                     приложение для iPhone и iPad (SwiftUI) — см. ios/README.md
 ```
