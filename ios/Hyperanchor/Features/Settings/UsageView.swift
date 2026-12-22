@@ -228,10 +228,10 @@ private struct DayChart: View {
         let day = { (p: CGPoint) in min(count - 1, max(0, Int(p.x / max(1, slot)))) }
         switch event {
         case .tap(let p): reading.press(day(p))
-        case .hold(let p), .move(let p): reading.slide(to: day(p))
+        case .hold(let p): reading.slide(to: day(p))
         case .hover(let p): reading.point(at: day(p))
         case .leave: reading.leave()
-        case .lift, .away: break
+        case .away: break
         }
     }
 

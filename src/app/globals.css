@@ -48,12 +48,7 @@
   --accent-ink: #1d4ed8; /* accent as text (small labels only) */
   --accent-soft: #eff4ff; /* tinted backgrounds */
   --accent-track: #d5e2fd; /* the unfilled part of an accent meter or bar */
-  --heat-1: #dce7fd; /* activity heatmap: one hue, more is darker */
-  --heat-2: #a6c0fa;
-  --heat-3: #6995f2;
-  --heat-4: #2257d6;
   --on-accent: #ffffff;
-  --heat-0: #efefef; /* activity heatmap: one hue, more is darker */
 
   --green-ink: #15803d;
   --green-soft: #ecf8f0;
@@ -74,13 +69,11 @@
   --sky-cloud: #989898; /* the voice's light as it reaches the stars: a soft gray in both themes (black and white only, owner 2026-12-17: no blue) */
   --sky-hot: #141414; /* the same light at its brightest: the deepest ink on paper, white in the dark */
 
-  --chart-open: #cdcdcd; /* a chart's bar: the part left open (what got done is ink) */
-  --chart-planned: #ececec; /* a chart's bar: the part still planned */
-  --rhythm-0: #f0f0f0; /* the rhythm, a star a day: nothing done */
-  --rhythm-1: #dadada; /* 1 or 2 done */
-  --rhythm-2: #b3b3b3; /* 3 to 4 done */
-  --rhythm-3: #787878; /* 5 to 7 done */
-  --rhythm-4: #161616; /* 8 or more done */
+  --rhythm-0: #d4d4d4; /* the rhythm, a star a day: nothing done */
+  --rhythm-1: #c5c5c5; /* 1 or 2 done */
+  --rhythm-2: #878787; /* 3 to 4 done */
+  --rhythm-3: #505050; /* 5 to 7 done */
+  --rhythm-4: #171717; /* 8 or more done */
 
   --road: #e4e4e4; /* the Roadmap (web): every road but the one you are on, and the way behind you */
   --road-edge: #cacaca; /* the edges of a road with nothing planned on it yet */
@@ -133,10 +126,6 @@
   --accent-ink: #c84a16;
   --accent-soft: #fff2ec;
   --accent-track: #fcdccd;
-  --heat-1: #fde3d6;
-  --heat-2: #f9b291;
-  --heat-3: #f57f50;
-  --heat-4: #e4471a;
 }
 
 :root[data-accent="green"] {
@@ -146,10 +135,6 @@
   --accent-ink: #15803d;
   --accent-soft: #edfaf2;
   --accent-track: #c8eed6;
-  --heat-1: #d9f4e3;
-  --heat-2: #9fdeb6;
-  --heat-3: #58bf80;
-  --heat-4: #138a40;
 }
 
 :root[data-accent="graphite"] {
@@ -159,10 +144,6 @@
   --accent-ink: #171717;
   --accent-soft: #f2f2f2;
   --accent-track: #e2e2e2;
-  --heat-1: #d4d4d4;
-  --heat-2: #a3a3a3;
-  --heat-3: #6b6b6b;
-  --heat-4: #262626;
   --on-accent: #ffffff;
 }
 
@@ -202,12 +183,7 @@
   --accent-ink: #82aefc; /* accent as text (small labels only) */
   --accent-soft: #0f1d38; /* tinted backgrounds */
   --accent-track: #1a3263; /* the unfilled part of an accent meter or bar */
-  --heat-1: #13254a; /* activity heatmap: one hue, more is darker */
-  --heat-2: #1e4080;
-  --heat-3: #2f62c6;
-  --heat-4: #5b98f8;
   --on-accent: #ffffff;
-  --heat-0: #1f1f1f; /* activity heatmap: one hue, more is darker */
 
   --green-ink: #4ade80;
   --green-soft: #10261a;
@@ -228,13 +204,11 @@
   --sky-cloud: #7a7a7a; /* the voice's light as it reaches the stars: a soft gray in both themes (black and white only, owner 2026-12-17: no blue) */
   --sky-hot: #ffffff; /* the same light at its brightest: the deepest ink on paper, white in the dark */
 
-  --chart-open: #4b4b4b; /* a chart's bar: the part left open (what got done is ink) */
-  --chart-planned: #2a2a2a; /* a chart's bar: the part still planned */
-  --rhythm-0: #232323; /* the rhythm, a star a day: nothing done */
-  --rhythm-1: #3e3e3e; /* 1 or 2 done */
-  --rhythm-2: #6e6e6e; /* 3 to 4 done */
-  --rhythm-3: #ababab; /* 5 to 7 done */
-  --rhythm-4: #f2f2f2; /* 8 or more done */
+  --rhythm-0: #3d3d3d; /* the rhythm, a star a day: nothing done */
+  --rhythm-1: #525252; /* 1 or 2 done */
+  --rhythm-2: #7d7d7d; /* 3 to 4 done */
+  --rhythm-3: #b4b4b4; /* 5 to 7 done */
+  --rhythm-4: #ededed; /* 8 or more done */
 
   --road: #2f2f2f; /* the Roadmap (web): every road but the one you are on, and the way behind you */
   --road-edge: #4d4d4d; /* the edges of a road with nothing planned on it yet */
@@ -272,10 +246,6 @@
   --accent-ink: #ff8a52;
   --accent-soft: #2a1610;
   --accent-track: #4a2416;
-  --heat-1: #3a1b10;
-  --heat-2: #6a2b16;
-  --heat-3: #b2441f;
-  --heat-4: #ff7a3d;
 }
 
 :root[data-theme="dark"][data-accent="green"] {
@@ -285,10 +255,6 @@
   --accent-ink: #4ade80;
   --accent-soft: #0d2316;
   --accent-track: #164029;
-  --heat-1: #0f2b1b;
-  --heat-2: #1a4f31;
-  --heat-3: #25854b;
-  --heat-4: #36c46c;
 }
 
 :root[data-theme="dark"][data-accent="graphite"] {
@@ -298,10 +264,6 @@
   --accent-ink: #ededed;
   --accent-soft: #242424;
   --accent-track: #2e2e2e;
-  --heat-1: #3a3a3a;
-  --heat-2: #5e5e5e;
-  --heat-3: #9a9a9a;
-  --heat-4: #e6e6e6;
   --on-accent: #141414;
 }
 
@@ -456,14 +418,85 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }
 
 /* Icons are one family: the same hairline on screen at every size (the stroke doesn't scale with the icon). */
 svg[data-icon] * {
   vector-effect: non-scaling-stroke;
+}
+
+/* The edge a sidebar faces the page with (SidebarEdge.tsx): a strip wide enough to catch, over the sidebar's own line,
+   which darkens under the pointer, the keyboard and the drag. */
+.sidebar-edge {
+  --reach: 4px;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 10;
+  width: calc(2 * var(--reach) + 1px);
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+@media (pointer: coarse) {
+  .sidebar-edge {
+    --reach: 10px;
+  }
+}
+.sidebar-edge::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  transition: background-color var(--duration-fast);
+}
+.sidebar-edge[data-side="right"] {
+  right: calc(-1px - var(--reach));
+}
+.sidebar-edge[data-side="right"]::before {
+  left: var(--reach);
+}
+/* (On the left of a sidebar it keeps to the sidebar: the page's scrollbar is right beside it. A panel that opens there
+   says that it can be pulled, by a small grip, as the Roadmap's does.) */
+.sidebar-edge[data-side="left"] {
+  left: -1px;
+}
+.sidebar-edge[data-side="left"]::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 18px);
+  left: var(--grip, -1px);
+  width: 3px;
+  height: 36px;
+  border-radius: 2px;
+  background: var(--check-ring);
+  opacity: 0.55;
+  transition:
+    background-color var(--duration-fast),
+    opacity var(--duration-fast);
+}
+@media (hover: hover) {
+  .sidebar-edge:hover::before {
+    background: var(--ink-4);
+  }
+  .sidebar-edge:hover::after {
+    background: var(--ink);
+    opacity: 1;
+  }
+}
+.sidebar-edge:is(:focus-visible, [data-dragging])::before {
+  background: var(--ink-3);
+}
+.sidebar-edge:is(:focus-visible, [data-dragging])::after {
+  background: var(--ink);
+  opacity: 1;
 }
 
 /* While a task is dragged: the grabbing hand everywhere, and no text gets selected along the way. */
@@ -689,7 +722,7 @@ svg[data-icon] * {
   background-size: 100% 1.5px;
 }
 
-/* A page of Analytics arriving (another period, another week): it comes up as one, softly. */
+/* Analytics arriving, or another state of its AI summary: it comes up as one, softly. */
 @keyframes page-in {
   from {
     opacity: 0;
@@ -718,9 +751,6 @@ svg[data-icon] * {
     filter: blur(8px);
     transform: translateY(8px);
   }
-}
-.summary-in {
-  animation: summary-in 620ms var(--ease-out) both;
 }
 
 /* Touch: a finger resting on a task lifts it (drag.tsx), so the system's own long-press (selecting text, the callout)

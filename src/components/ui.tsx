@@ -121,7 +121,7 @@ export function SegmentedControl<T extends string>({
     >
       <span
         aria-hidden="true"
-        className={`absolute inset-y-0.5 left-0.5 rounded-full shadow-lift transition-[transform,opacity] duration-(--duration-base) ease-out ${quiet ? "bg-thumb" : "bg-surface"} ${found < 0 ? "opacity-0" : ""}`}
+        className={`absolute inset-y-0.5 left-0.5 rounded-full bg-thumb shadow-lift transition-[transform,opacity] duration-(--duration-base) ease-out ${found < 0 ? "opacity-0" : ""}`}
         style={{ width: `calc((100% - 4px) / ${options.length})`, transform: `translateX(${index * 100}%)` }}
       />
       {options.map((o, i) => {
@@ -429,12 +429,14 @@ export function useDismiss(
     if (!enabled) return;
     const opened = performance.now();
     const itsOwn = (t: Node) => ignore?.contains(t) || [...((ignore as HTMLButtonElement | null | undefined)?.labels ?? [])].some((l) => l.contains(t));
+    // (Speak and focus lie over the whole app, which is inert meanwhile: a layer left open there answers nothing.)
+    const mine = (e: Event) => !ref.current?.closest("[inert]") && takes(self.current, e);
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (ref.current && !ref.current.contains(t) && !itsOwn(t) && takes(self.current, e)) onClose(e);
+      if (ref.current && !ref.current.contains(t) && !itsOwn(t) && mine(e)) onClose(e);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && takes(self.current, e)) {
+      if (e.key === "Escape" && mine(e)) {
         e.stopPropagation();
         onClose(e);
       }
@@ -482,12 +484,12 @@ export function useEscape(onEscape: () => void, enabled: boolean) {
   }, [enabled]);
 }
 
-/** A menu or popover leaving: a copy of it fades out in its place (motion.ts) as React removes it. */
-export function useLeaveGently(ref: React.RefObject<HTMLElement | null>) {
+/** A menu, popover or window leaving: a copy of it goes softly in its place (motion.ts) as React removes it. */
+export function useLeaveGently(ref: React.RefObject<HTMLElement | null>, settle?: "shrink" | "fade") {
   useLayoutEffect(() => {
     const el = ref.current;
-    return () => exitCopy(el);
-  }, [ref]);
+    return () => exitCopy(el, settle);
+  }, [ref, settle]);
 }
 
 export function Popover({
@@ -759,8 +761,8 @@ function tabbable(root: HTMLElement) {
 /**
  * A sheet over a dimmed page; closes on Escape or a click outside, never because something scrolled. The page
  * behind holds still while it's open, and a sheet taller than the screen scrolls inside. `top` pins it near the
- * top of the screen, so a sheet that changes height (Settings' pages) grows downward instead of jumping. As it closes, the
- * focus goes back to what opened it.
+ * top of the screen, so a sheet that changes height (Settings' pages) grows downward instead of jumping. The keyboard
+ * goes into it as it opens and stays in it; as it closes, it fades, and the focus goes back to what opened it.
  */
 export function Modal({
   label,
@@ -776,7 +778,7 @@ export function Modal({
   top?: boolean;
   /** Phones: at the bottom of the screen, where the thumb is. */
   sheet?: boolean;
-  /** Phones: the whole screen (Settings); computers: near the top, as with `top`. It fades as it closes. */
+  /** Phones: the whole screen (Settings); computers: near the top, as with `top`. */
   fill?: boolean;
   className?: string;
   children: React.ReactNode;
@@ -784,12 +786,7 @@ export function Modal({
   const ref = useRef<HTMLDivElement>(null);
   const cover = useRef<HTMLDivElement>(null);
   useDismiss(ref, onClose, true, null, false);
-  useLayoutEffect(() => {
-    const el = cover.current;
-    return () => {
-      if (fill) exitCopy(el, "fade");
-    };
-  }, [fill]);
+  useLeaveGently(cover, "fade");
   // The focus comes into the window, and goes back where it was as the window closes, unless something else has taken it
   // by then. (A menu that opened the window has handed it to its own button by now.) A field doesn't get it back: on a
   // phone the keyboard would come up.
@@ -807,13 +804,16 @@ export function Modal({
     };
   }, [before]);
   useEffect(() => {
-    // The page under it is out of reach (it is modal): Tab and Shift+Tab go round the window's own controls.
+    // The page under it is out of reach (it is modal): Tab and Shift+Tab go round the window's own controls, and come back
+    // in when the control that had the focus is gone. A menu over the window has the keys to itself.
     const onKey = (e: KeyboardEvent) => {
       const root = ref.current;
-      if (e.key !== "Tab" || e.defaultPrevented || !root?.contains(e.target as Node)) return;
-      const all = tabbable(root);
+      if (e.key !== "Tab" || e.defaultPrevented || !root || Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1) !== root) return;
       const at = document.activeElement;
-      if (!all.length || (e.shiftKey ? at === all[0] || at === root : at === all[all.length - 1])) {
+      const lost = at === document.body;
+      if (!lost && !root.contains(at)) return;
+      const all = tabbable(root);
+      if (lost || !all.length || (e.shiftKey ? at === all[0] || at === root : at === all[all.length - 1])) {
         e.preventDefault();
         (e.shiftKey ? all[all.length - 1] : all[0])?.focus();
       }
@@ -887,9 +887,9 @@ type Unfold = { anims: Animation[]; from: number; to: number };
  * once, at its full size, and nothing is laid out again frame by frame, so a long list opens as smoothly as a short one.
  * Its content exists only while open or closing.
  *
- * With `resize`, the space itself opens and closes frame by frame instead. That is for a box above something that takes
- * the rest of the screen (the chart on Analytics): it shrinks and grows with the box in real time, rather than jumping
- * to its new size at the start of an opening or the end of a closing.
+ * With `resize`, the space itself opens and closes frame by frame instead. That is for a list inside a frame of its own (a
+ * task's card, another such list): the frame shrinks and grows with it in real time, rather than jumping to its new size
+ * at the start of an opening or the end of a closing.
  */
 export function Accordion({ open, resize = false, children }: { open: boolean; resize?: boolean; children: React.ReactNode }) {
   const [mounted, setMounted] = useState(open);

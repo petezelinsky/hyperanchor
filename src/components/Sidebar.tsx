@@ -10,6 +10,7 @@ import { Wordmark } from "./Brand";
 import { useDrag } from "./drag";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, EllipsisVerticalIcon, ICON_STROKE, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SidebarIcon } from "./icons";
+import { SidebarEdge, useSidebarWidth } from "./SidebarEdge";
 import { SyncStatus, type Sync } from "./SyncStatus";
 import { ReturnButton, Stepper } from "./Toolbar";
 import { Burst, IconButton, ProgressRing, useDismiss, useFloating, useLeaveGently } from "./ui";
@@ -42,17 +43,8 @@ const AgentBadge = () => (
   </span>
 );
 
+/** How wide its edge can make it, and how wide it is until someone does. */
 const WIDTH = { min: 216, max: 360, normal: 248 };
-const WIDTH_KEY = "hyperanchor:sidebar-width";
-const readWidth = () => {
-  try {
-    const w = Number(localStorage.getItem(WIDTH_KEY));
-    return w >= WIDTH.min && w <= WIDTH.max ? w : WIDTH.normal;
-  } catch {
-    return WIDTH.normal;
-  }
-};
-const clampWidth = (w: number) => Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, w)));
 
 /**
  * Computers: the sidebar, on the left for the whole height. It can be hidden, and made wider or narrower by its right
@@ -68,6 +60,7 @@ export function Sidebar({
   onHide,
   onAccount,
   accountOpen,
+  inert,
 }: {
   user: AppUser;
   sync: Sync;
@@ -78,47 +71,20 @@ export function Sidebar({
   onHide: () => void;
   onAccount: (button: HTMLElement) => void;
   accountOpen: boolean;
+  /** Something lies over the page: out of reach until it goes. */
+  inert: boolean;
 }) {
   const page = pageOf(view);
-  const [width, setWidth] = useState(readWidth);
-  const aside = useRef<HTMLElement>(null);
-  const keep = (w: number) => {
-    setWidth(w);
-    try {
-      localStorage.setItem(WIDTH_KEY, String(w));
-    } catch {}
-  };
-  // Dragging the edge moves it directly (no redraw of the app on every move); the width is kept when it's let go.
-  const resize = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = aside.current;
-    if (!el || e.button > 0) return;
-    e.preventDefault();
-    const handle = e.currentTarget;
-    const x0 = e.clientX;
-    const w0 = el.offsetWidth;
-    handle.setPointerCapture(e.pointerId);
-    const body = document.body.style;
-    const { cursor, userSelect } = body;
-    body.cursor = "col-resize";
-    body.userSelect = "none";
-    const move = (ev: PointerEvent) => {
-      el.style.width = `${clampWidth(w0 + ev.clientX - x0)}px`;
-    };
-    const done = () => {
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", done);
-      handle.removeEventListener("pointercancel", done);
-      body.cursor = cursor;
-      body.userSelect = userSelect;
-      keep(clampWidth(el.offsetWidth));
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", done);
-    handle.addEventListener("pointercancel", done);
-  };
+  const [width, setWidth] = useSidebarWidth("hyperanchor:sidebar-width", WIDTH);
   return (
-    <aside ref={aside} aria-label={tr("Sidebar")} style={{ width }} className="relative hidden flex-none flex-col border-r border-line bg-canvas md:flex">
-      <div className="flex h-14 flex-none items-center justify-between border-b border-line pr-3 pl-5">
+    <aside
+      aria-label={tr("Sidebar")}
+      inert={inert}
+      style={{ "--w": `${width}px` } as React.CSSProperties}
+      className="relative hidden w-(--w) flex-none flex-col border-r border-line bg-canvas md:flex"
+    >
+      {/* (As tall as the bar beside it, line and all.) */}
+      <div className="flex h-[57px] flex-none items-center justify-between border-b border-line pr-3 pl-5">
         <Wordmark size={18} />
         <IconButton label={tr("Hide sidebar")} tip={tr("Hide sidebar ([)")} size="sm" onClick={onHide} className="text-ink-3 hover:bg-line!">
           <SidebarIcon size={16} />
@@ -159,26 +125,7 @@ export function Sidebar({
           </span>
         </button>
       </div>
-      {/* The edge: drag it to make the sidebar wider or narrower; the arrow keys work too, and a double click sets it back. */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={tr("Sidebar width")}
-        aria-valuemin={WIDTH.min}
-        aria-valuemax={WIDTH.max}
-        aria-valuenow={width}
-        tabIndex={0}
-        onPointerDown={resize}
-        onDoubleClick={() => keep(WIDTH.normal)}
-        onKeyDown={(e) => {
-          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-          e.preventDefault();
-          keep(clampWidth(width + (e.key === "ArrowRight" ? 16 : -16)));
-        }}
-        className="group/edge absolute inset-y-0 -right-[4px] z-10 w-[8px] cursor-col-resize touch-none outline-none"
-      >
-        <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 transition-colors duration-(--duration-fast) group-hover/edge:bg-ink-4 group-focus-visible/edge:bg-ink-3 group-active/edge:bg-ink-3" />
-      </div>
+      <SidebarEdge side="right" label={tr("Sidebar width")} limits={WIDTH} width={width} onWidth={setWidth} />
     </aside>
   );
 }
@@ -365,6 +312,9 @@ export type Nav = {
  * - narrow: two rows, the switch across the top.
  * A date that doesn't fit beside its name leaves whole rather than being cut short. Phones have two rows of their own:
  * the name of the app, the switch and the account; then the arrows, the date and the page's actions.
+ *
+ * A page whose width changes under the person's eyes (`gliding`: Analytics, as its sidebar opens or its edge is dragged)
+ * keeps its three parts further down: the switch gives way to the date bit by bit, and never jumps to another place.
  */
 export function AppBar({
   user,
@@ -374,6 +324,7 @@ export function AppBar({
   center,
   meter,
   actions,
+  gliding = false,
   sidebar,
   onShowSidebar,
   onAccount,
@@ -388,6 +339,7 @@ export function AppBar({
   meter?: React.ReactNode;
   /** The page's own actions, at the right end. */
   actions?: React.ReactNode;
+  gliding?: boolean;
   /** Whether the sidebar is shown (computers). */
   sidebar: boolean;
   onShowSidebar: () => void;
@@ -456,7 +408,13 @@ export function AppBar({
     <>
       {/* Computers. */}
       <header className="@container/appbar hidden flex-none border-b border-line bg-surface md:block">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 @min-[560px]/appbar:h-14 @min-[560px]/appbar:grid-cols-[minmax(0,1fr)_auto_auto] @min-[860px]/appbar:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @min-[860px]/appbar:gap-x-4">
+        <div
+          className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 @min-[560px]/appbar:h-14 @min-[560px]/appbar:grid-cols-[minmax(0,1fr)_auto_auto] @min-[860px]/appbar:gap-x-4 ${
+            gliding
+              ? "@min-[660px]/appbar:grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)]"
+              : "@min-[860px]/appbar:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
+          }`}
+        >
           <div className="flex h-12 min-w-0 items-center gap-2 @min-[560px]/appbar:h-auto">
             {!sidebar && (
               <IconButton label={tr("Show sidebar")} tip={tr("Show sidebar ([)")} onClick={onShowSidebar} className="-ml-1 flex-none text-ink-2">
@@ -466,7 +424,11 @@ export function AppBar({
             {left}
             {meter && <span className="ml-auto hidden flex-none pl-1 @min-[560px]/appbar:flex @min-[860px]/appbar:hidden">{meter}</span>}
           </div>
-          <div className="order-first col-span-2 flex justify-center pt-2.5 @max-[560px]/appbar:*:w-full @min-[560px]/appbar:order-none @min-[560px]/appbar:col-span-1 @min-[560px]/appbar:pt-0">
+          {/* (Clicked, the switch lets go of the keyboard: ← and → go on stepping through the days and periods.) */}
+          <div
+            onClick={(e) => e.detail > 0 && (document.activeElement as HTMLElement | null)?.blur()}
+            className="order-first col-span-2 flex justify-center pt-2.5 @max-[560px]/appbar:*:w-full @min-[560px]/appbar:order-none @min-[560px]/appbar:col-span-1 @min-[560px]/appbar:pt-0"
+          >
             {center}
           </div>
           <div className="flex min-w-0 items-center justify-end gap-3">

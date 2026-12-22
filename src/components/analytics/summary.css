@@ -1,0 +1,396 @@
+/*
+ * The AI summary of Analytics: its button in the bar, the sidebar on the right (a sheet on a phone), and the words in it.
+ * Words are all there is to it: no cards and no blocks, their size and weight carry the order they are read in.
+ */
+
+/* ── The button in the bar ──────────────────────────────────────────────────────────────────────────────────────── */
+
+/* The spark is an outline until the period on screen has a summary, and filled once it does. Under the pointer it turns a
+   quarter. While Claude writes, it breathes and a short arc of ink runs round the frame. */
+[data-summary-toggle] svg {
+  transition: transform var(--duration-data) var(--ease-out);
+}
+[data-summary-toggle][data-mark="written"] svg,
+.an-lit {
+  fill: currentColor;
+}
+@media (hover: hover) {
+  [data-summary-toggle]:hover svg {
+    transform: rotate(90deg) scale(1.12);
+  }
+}
+[data-summary-toggle][data-mark="writing"] svg,
+.an-summary[aria-busy="true"] > header > svg {
+  animation: an-spark 1.6s ease-in-out infinite;
+}
+@keyframes an-spark {
+  50% {
+    transform: rotate(90deg) scale(0.78);
+  }
+}
+/* (The arc: pale at its tail, ink at its head, drawn once and turned.) */
+[data-summary-toggle][data-mark="writing"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(transparent 0deg 190deg, var(--ink-4) 290deg, var(--ink) 352deg, transparent 360deg);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  animation: an-turn 1.8s linear infinite;
+  pointer-events: none;
+}
+@keyframes an-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* ── The sidebar ────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/* As wide as the person made it (--w), if the window has the room: beside the page, which keeps 660px to itself
+   (SummaryDock.tsx); over it, up to three fifths. Closed, it is past the window's edge, and once there nothing in it is
+   drawn or moves. Only --shown moves as it opens and closes, so a width that follows the pointer or the window is simply
+   there. */
+@property --shown {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+/* (Its gray is the other sidebar's; lying over the page it is a step lighter in dark, as every sheet.) */
+.an-dock {
+  --back: var(--canvas);
+}
+.an-dock[data-place="over"],
+.an-sheet {
+  --back: var(--sheet-gray);
+}
+@media (min-width: 768px) {
+  .an-dock {
+    --width: clamp(320px, var(--w), min(600px, 100% - 660px));
+    position: relative;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: var(--width);
+    margin-right: calc((var(--shown) - 1) * var(--width));
+    border-left: 1px solid var(--line);
+    background: var(--back);
+    transition: --shown var(--duration-base) var(--ease-out);
+  }
+  .an-dock[data-open="false"] {
+    --shown: 0;
+    visibility: hidden;
+    transition:
+      --shown var(--duration-base) var(--ease-out),
+      visibility 0s var(--duration-base);
+  }
+  .an-dock[data-place="over"] {
+    --width: clamp(320px, var(--w), max(320px, 60%));
+    --grip: 4px;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    margin: 0;
+    transform: translateX(calc((1 - var(--shown)) * (100% + 48px)));
+    box-shadow: var(--shadow-float);
+  }
+  /* (What lies under it steps back, and a click there puts it away.) */
+  .an-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: var(--scrim);
+    transition: opacity var(--duration-base) var(--ease-out);
+  }
+  .an-scrim[data-open="false"] {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+/* ── The summary ────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+.an-summary {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  outline: none;
+}
+/* In line with the bar: the same height, the same words, the same line under them. */
+.an-summary > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 57px;
+  padding: 0 12px 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+.an-summary > header > svg {
+  flex: none;
+}
+.an-summary h2 {
+  flex: none;
+  font-size: var(--text-callout);
+  line-height: var(--text-callout--line-height);
+  font-weight: 600;
+  color: var(--ink);
+}
+.an-summary > header > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  color: var(--ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.an-summary > header > button + button {
+  margin-left: -4px;
+}
+.an-summary-body {
+  flex: 1;
+  min-height: 0;
+  padding: 24px 20px 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.an-summary-body > div {
+  animation: page-in var(--duration-base) var(--ease-out) backwards;
+}
+
+/* What Claude wrote: the gist, large; what it saw, a line each after a small dot; and the one thing to try next, after an
+   arrow, in the darker ink. */
+.an-gist {
+  font-size: var(--text-title-2);
+  line-height: var(--text-title-2--line-height);
+  font-weight: 600;
+  letter-spacing: -0.014em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.an-told ul {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+.an-told li,
+.an-next {
+  position: relative;
+  padding-left: 22px;
+  font-size: var(--text-callout);
+  line-height: var(--text-callout--line-height);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.an-told li::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.an-next {
+  margin-top: 14px;
+  color: var(--ink);
+}
+.an-next svg {
+  position: absolute;
+  top: 4px;
+  left: 0;
+}
+.an-next b {
+  font-weight: 600;
+}
+/* (Just written: its lines come into focus one after another.) */
+.an-told[data-fresh="true"] :is(.an-gist, li, .an-next) {
+  animation: summary-in var(--duration-data) var(--ease-out) calc(var(--i, 0) * 80ms) backwards;
+}
+
+/* When it was written, and the way to have it written again: quiet, under a line. */
+.an-summary footer {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-2);
+}
+.an-fine {
+  font-size: var(--text-footnote);
+  line-height: var(--text-footnote--line-height);
+  color: var(--ink-3);
+  text-wrap: pretty;
+}
+.an-trouble {
+  font-size: var(--text-footnote);
+  line-height: var(--text-footnote--line-height);
+  font-weight: 500;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+/* Before it is written: what it will be, and the button; or how far the period has come towards one. */
+.an-lead {
+  margin-bottom: 18px;
+  font-size: var(--text-callout);
+  line-height: var(--text-callout--line-height);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.an-lead + .an-trouble {
+  margin: -4px 0 16px;
+}
+.an-meter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: var(--text-footnote);
+  line-height: var(--text-footnote--line-height);
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.an-meter i {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--line-2);
+}
+.an-meter i::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--ink);
+  transform: translateX(calc((var(--part) - 1) * 100%));
+  transition: transform var(--duration-data) var(--ease-out);
+}
+.an-write,
+.an-again {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 99px;
+  font-weight: 500;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+.an-write {
+  gap: 8px;
+  height: 40px;
+  padding: 0 20px 0 16px;
+  font-size: var(--text-body);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.an-again {
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px 0 12px;
+  font-size: var(--text-footnote);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+@media (hover: hover) {
+  .an-write:hover {
+    background: var(--primary-hover);
+  }
+  .an-again:hover {
+    background: var(--surface-3);
+  }
+}
+.an-write:active,
+.an-again:active {
+  transform: scale(0.98);
+}
+
+/* While Claude reads: the shape of what it will write, with a light passing over it. */
+.an-reading {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  overflow: hidden;
+}
+.an-reading p {
+  z-index: 1; /* (above the light) */
+  margin-bottom: 4px;
+  font-size: var(--text-callout);
+  line-height: var(--text-callout--line-height);
+  color: var(--ink-2);
+}
+.an-reading i {
+  width: var(--w);
+  height: 12px;
+  border-radius: 6px;
+  background: var(--line-2);
+}
+/* (The gist's two lines are the tall ones; every point's two stand together.) */
+.an-reading i:nth-of-type(-n + 2) {
+  height: 18px;
+}
+.an-reading i:nth-of-type(odd):not(:first-of-type) {
+  margin-top: 8px;
+}
+.an-reading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--back) 70%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: an-pass 1.6s linear infinite;
+}
+@keyframes an-pass {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* A phone: a sheet from the bottom, as tall as its words need, which scroll under its name. The button is as wide as it. */
+.an-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: min(88dvh, 760px);
+  overflow: hidden;
+  background: var(--back);
+}
+.an-sheet .an-summary > header > button + button {
+  margin-left: 4px; /* (a finger apart) */
+}
+.an-sheet .an-write {
+  width: 100%;
+  height: 44px;
+}
+/* (There, reading takes just the room that the button had: the sheet stands still under the press.) */
+.an-sheet .an-reading i:nth-of-type(n + 3) {
+  display: none;
+}
+
+/* A summary deleted from the history: its row folds away. */
+@keyframes an-fold {
+  from {
+    grid-template-rows: 1fr;
+  }
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}

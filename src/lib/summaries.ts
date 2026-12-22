@@ -11,6 +11,9 @@ export type SummaryPeriod = "day" | "week" | "month" | "year";
  */
 export const UNLOCK: Record<SummaryPeriod, number> = { day: 2, week: 8, month: 32, year: 128 };
 
+/** About what a summary costs, in tokens: set aside from the day's allowance before the call (the real cost replaces it). */
+export const SUMMARY_ESTIMATE = 3000;
+
 export type Summary = { headline: string; points: string[]; next: string };
 
 /** A summary as it is kept: the period it is about, when it was written, and how many of its tasks were done then. */

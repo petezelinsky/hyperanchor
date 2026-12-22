@@ -18,9 +18,6 @@ export type { Summary, SummaryPeriod } from "./summaries";
  */
 const MODEL = process.env.ANTHROPIC_SUMMARY_MODEL || "claude-opus-5-5";
 
-/** About what a summary costs, set aside from the day's allowance before the call (the real cost replaces it after). */
-export const SUMMARY_ESTIMATE = 3000;
-
 /** What the page sends: the numbers it shows, and the titles of what was done and what is still open. */
 export type SummaryInput = {
   period: SummaryPeriod;

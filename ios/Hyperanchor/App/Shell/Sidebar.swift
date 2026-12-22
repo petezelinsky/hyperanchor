@@ -245,11 +245,13 @@ extension Router.Page {
 }
 
 extension Router {
-    /// A page from the sidebar or the account panel.
+    /// A page from the sidebar or the account panel (Analytics, from Analytics itself: the period running now).
     func go(to page: Page, today: DayKey) {
         selectedTask = nil
         if page == .tasks {
             goHome(today: today)
+        } else if page == .analytics && self.page == page {
+            goToToday(today)
         } else {
             focus = false
             open(page)

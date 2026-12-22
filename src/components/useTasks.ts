@@ -92,8 +92,10 @@ const QUIET_MS = 600;
  */
 export function useTasks(account: string, notify: Notify) {
   const [tasks, setTasks] = useState<Record<string, Task>>({});
-  // The ranges that have come back from the server at least once (so a page can tell "nothing there" from "not yet").
-  const covered = useRef<[string, string][]>([]);
+  // The ranges that have come back from the server, and when last (so a page can tell "nothing there" from "not yet").
+  const covered = useRef<{ from: string; to: string; at: number }[]>([]);
+  // The person's first day with a task, as the server last said (undefined: not heard yet).
+  const first = useRef<string | null | undefined>(undefined);
   // Requests on the wire (for the "Saving…" hint), changes still waiting, and whether the first load has come back.
   const [inFlight, setInFlight] = useState(0);
   const [waiting, setWaiting] = useState(0);
@@ -110,6 +112,13 @@ export function useTasks(account: string, notify: Notify) {
     const box = outbox<Op>(`hyperanchor:outbox:${account}`);
     // Ranges loaded recently (main view, mini calendar, analytics…); all are re-fetched when the network is back.
     const ranges = new Map<string, [string, string]>();
+    // Those on their way now; the reads that didn't come through, and why; and those of them the server refused, which are
+    // asked again by themselves, a little later each time.
+    const going = new Set<string>();
+    const lost = new Map<string, "offline" | "error">();
+    const refused = new Map<string, () => void>();
+    let askTimer: ReturnType<typeof setTimeout> | undefined;
+    let askDelay = 2000;
     // Typing is batched: a pending patch per task, sent after a pause.
     const pendingPatch = new Map<string, Patch>();
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -188,7 +197,7 @@ export function useTasks(account: string, notify: Notify) {
       paused = false;
       void drain();
       // Back online: catch up with changes made elsewhere in the meantime.
-      if (wasOffline) for (const [from, to] of [...ranges.values()]) void load(from, to);
+      if (wasOffline) for (const [from, to] of [...ranges.values()]) load(from, to);
     }
 
     const send = (op: Op) =>
@@ -220,7 +229,8 @@ export function useTasks(account: string, notify: Notify) {
       }
       // The server won't take this change: let it go and show what the server has.
       notifyRef.current(tr("Couldn’t save “{title}”.", { title: op.title }));
-      for (const [from, to] of [...ranges.values()]) void load(from, to);
+      confirmed++; // (a read on its way is followed by another, as after a change that went through)
+      for (const [from, to] of [...ranges.values()]) load(from, to);
       return true;
     };
 
@@ -321,36 +331,44 @@ export function useTasks(account: string, notify: Notify) {
         for (const t of fetched) if (!newer(t.id) || (!prev[t.id] && !saved.get(t.id)?.gone)) next[t.id] = t;
         return settle(prev, next);
       });
-    /** The ranges that couldn't be loaded, and why. */
-    const lost = new Map<string, "offline" | "error">();
 
-    async function load(from: string, to: string) {
+    /** Everything from `from` to `to`, as the server has it. `within`: not if it came less than that many ms ago. */
+    const load = (from: string, to: string, within = 0) => {
+      if (covered.current.some((c) => c.from <= from && c.to >= to && performance.now() - c.at < within)) return;
       const key = `${from}|${to}`;
       ranges.delete(key);
       ranges.set(key, [from, to]);
       while (ranges.size > 4) ranges.delete(ranges.keys().next().value!);
       toRead.delete(key);
-      const mark = confirmed;
       // (Asked for again: the page waits for it, rather than still saying that it failed.)
       if (lost.delete(key)) setFailed(new Map(lost));
+      void read(key, from, to);
+    };
+
+    async function read(key: string, from: string, to: string) {
+      if (going.has(key)) return;
+      going.add(key);
+      const mark = confirmed;
       try {
-        const { tasks: fetched } = (await request(`/api/tasks?from=${from}&to=${to}`)) as { tasks: Task[] };
-        const stale = confirmed !== mark;
-        back();
-        take(fetched, mark, (t) => t.date >= from && t.date <= to);
-        covered.current = [...covered.current.filter(([a, b]) => !(a >= from && b <= to)), [from, to] as [string, string]].slice(-24);
+        const answer = (await request(`/api/tasks?from=${from}&to=${to}`)) as { tasks: Task[]; first: string | null };
+        first.current = answer.first;
+        back(key);
+        take(answer.tasks, mark, (t) => t.date >= from && t.date <= to);
+        covered.current = [...covered.current.filter((c) => c.from < from || c.to > to), { from, to, at: performance.now() }].slice(-24);
         setLoads((n) => n + 1);
-        if (lost.delete(key)) setFailed(new Map(lost));
-        if (stale) readAgain(key, () => void load(from, to));
       } catch (e) {
-        if (!(e instanceof HttpError && e.status === 401)) setFailed(new Map(lost.set(key, e instanceof HttpError ? "error" : "offline")));
-        // Several ranges may be missing, with one message for them all: another try asks for each of them.
-        failedLoad(e, () => [...lost.keys()].forEach((k) => void load(...(k.split("|") as [string, string]))));
+        return failedLoad(key, e, () => (ranges.has(key) ? void read(key, from, to) : void refused.delete(key)));
+      } finally {
+        going.delete(key);
       }
+      if (confirmed !== mark) readAgain(key, () => void read(key, from, to));
     }
 
-    /** A load got through while changes waited for the network: send them now rather than at the next retry. */
-    const back = () => {
+    /** A read got through. Changes that waited for the network go now rather than at the next retry. */
+    const back = (key: string) => {
+      if (lost.delete(key)) setFailed(new Map(lost));
+      refused.delete(key);
+      if (!refused.size) askDelay = 2000;
       const wasOffline = problem === "offline";
       reached();
       if (wasOffline && paused) {
@@ -361,9 +379,29 @@ export function useTasks(account: string, notify: Notify) {
       }
     };
 
-    const failedLoad = (e: unknown, retry: () => void) => {
-      if (!(e instanceof HttpError)) offline();
-      else if (e.status !== 401) notifyRef.current(tr("Couldn’t load your tasks."), { label: tr("Try again"), run: retry });
+    /** A read didn't get through: `ask` tries it once more. One message per stretch of trouble. */
+    const failedLoad = (key: string, e: unknown, ask: () => void) => {
+      const refusal = e instanceof HttpError;
+      if (refusal && e.status === 401) return; // the page is reloading
+      setFailed(new Map(lost.set(key, refusal ? "error" : "offline")));
+      // (Without a network, `resume` asks again.)
+      if (!refusal) return offline();
+      if (!refused.size) notifyRef.current(tr("Couldn’t load your tasks."), { label: tr("Try again"), run: () => askAgain(true) });
+      refused.set(key, ask);
+      if (e.status >= 500 || e.status === 408 || e.status === 429) askTimer ??= setTimeout(askAgain, askDelay);
+    };
+    /** `asked` by the person: the page waits again, and they hear of it if it fails again. */
+    const askAgain = (asked = false) => {
+      clearTimeout(askTimer);
+      askTimer = undefined;
+      askDelay = Math.min(askDelay * 2, 30_000);
+      const asks = [...refused.values()];
+      if (asked) {
+        refused.clear();
+        lost.clear();
+        setFailed(new Map());
+      }
+      for (const ask of asks) ask();
     };
 
     /**
@@ -375,14 +413,13 @@ export function useTasks(account: string, notify: Notify) {
       const mark = confirmed;
       try {
         const { tasks: fetched, more } = (await request(`/api/tasks/open?before=${before}`)) as { tasks: Task[]; more?: boolean };
-        const stale = confirmed !== mark;
-        back();
+        back("open");
         const last = more ? (fetched.at(-1)?.date ?? "") : "";
         take(fetched, mark, (t) => !t.done && t.date < before && t.date > last);
-        if (stale) readAgain("open", () => void loadOpen(before));
       } catch (e) {
-        failedLoad(e, () => loadOpen(before));
+        return failedLoad("open", e, () => void loadOpen(before));
       }
+      if (confirmed !== mark) readAgain("open", () => void loadOpen(before));
     }
 
     const flush = (id: string) => {
@@ -544,8 +581,8 @@ export function useTasks(account: string, notify: Notify) {
 
   const { load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds } = engine;
   /** Whether every day from `from` to `to` has come back from the server (in one range). Changes with `loads`. */
-  const covers = (from: string, to: string) => covered.current.some(([a, b]) => a <= from && b >= to);
+  const covers = (from: string, to: string) => covered.current.some((c) => c.from <= from && c.to >= to);
   /** Why the days from `from` to `to` couldn't be loaded the last time they were asked for (null: they could, or are on their way). */
   const missing = (from: string, to: string) => failed.get(`${from}|${to}`) ?? null;
-  return { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving: inFlight > 0, waiting, trouble, loads, covers, missing };
+  return { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving: inFlight > 0, waiting, trouble, loads, covers, missing, first: first.current };
 }

@@ -67,7 +67,7 @@ struct MainView: View {
             }
             // iPhone's Day keeps New task and Speak in a bar at the bottom: toasts float above it.
             .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0)
-            // iPad, on Analytics: the AI summary's sidebar on the right of the work area (and the lens over both).
+            // iPad, on Analytics: the AI summary in a sidebar on the right of the work area.
             .summaryDock(active: wide && router.tab == .analytics && AIOffer.shared.summary != false)
         }
         .background(.surface)
@@ -273,7 +273,7 @@ struct PageContent: View {
         case .month: MonthScreen(user: user)
         case .goals: GoalsScreen(user: user)
         case .roadmap: RoadmapScreen(user: user)
-        case .analytics: AnalyticsScreen(user: user)
+        case .analytics: AnalyticsScreen()
         case .agent: AgentScreen(user: user)
         }
     }

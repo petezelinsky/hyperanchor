@@ -2,19 +2,23 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { addDays, dayDiff, dayName, formatDayMonth, formatLong, formatMedium, formatShort, midSentence, monthGrid, MONTHS, parseYmd, relativeDay, setWeekStart, shortRange, startOfWeek, type WeekStart, yearAfter, ymd } from "@/lib/dates";
-import { periodBounds, type Period } from "@/lib/stats";
+import { periodBounds, periodOffset, periodShift, type Period } from "@/lib/stats";
 import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib/tasks";
 import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, SplitPart, Task, Usage } from "@/lib/types";
 import { offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/parts";
 import { minutesToSize } from "@/lib/sizes";
 import { HABIT_REACH, type Dealt, type Habit } from "@/lib/suggest";
-import { initLang, m, num, tr, trn } from "@/lib/i18n";
+import { initLang, num, tr, trn } from "@/lib/i18n";
 import { AgentView } from "./agent/AgentView";
 import { useAgent } from "./agent/useAgent";
-import { SummaryToggle, type Dock, type SummaryMark } from "./analytics/AiSummary";
 import { AiConsentProvider, useAiGate } from "./AiConsent";
+import { AiSummary } from "./analytics/AiSummary";
 import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
+import { useSummaryDock } from "./analytics/SummaryDock";
+import { SummaryToggle } from "./analytics/SummaryToggle";
+import { summaryKey } from "./analytics/summaryStore";
+import { PERIODS, periodWords } from "./analytics/words";
 import { DayView, habitRow, type Focus, type Welcome } from "./DayView";
 import { DragProvider, type DropTarget } from "./drag";
 import { FocusPanel } from "./FocusPanel";
@@ -89,18 +93,16 @@ function useMedia(query: string) {
   return on;
 }
 
-/** Whether an element is at least `px` wide, kept up to date as it changes (measured before it is first seen). */
-function useWide(el: HTMLElement | null, px: number) {
-  const [on, setOn] = useState(false);
-  useLayoutEffect(() => {
-    if (!el) return;
-    setOn(el.getBoundingClientRect().width >= px);
-    const ro = new ResizeObserver(([e]) => setOn(e.contentRect.width >= px));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [el, px]);
-  return on;
-}
+/**
+ * The key a shortcut goes by: its letter in lower case, whatever the keyboard. One with letters of its own (Russian,
+ * Belarusian) goes by the key's place: the letter there on a Latin keyboard.
+ */
+const keyName = ({ key, code }: KeyboardEvent) => {
+  if (key.length !== 1) return key;
+  if (key < "\x80") return key.toLowerCase();
+  const signs: Record<string, string> = { BracketLeft: "[", BracketRight: "]", Comma: "," };
+  return code.startsWith("Key") ? code[3].toLowerCase() : (signs[code] ?? key);
+};
 
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
@@ -112,17 +114,26 @@ const monthOf = (key: string) => {
 
 const VIEW_NAMES: View[] = ["day", "week", "month", "goals", "roadmap", "analytics", "agent"];
 
+/** What Analytics shows: the week, the month or the year with `day` in it (null: the one running now). */
+type Stats = { period: Period; day: string | null };
+
 /**
- * The view and the date in the address (?view=week&date=2026-11-12), and the goal open on the Roadmap. A plain address
- * is Day, today; so is the Agent page's where the server has no AI (`agent` false).
+ * The view and the date in the address (?view=week&date=2026-11-12), for Analytics its period, and the goal open on the
+ * Roadmap. A plain address is Day, today; so is the Agent page's where the server has no AI (`agent` false).
  */
-function fromAddress(agent: boolean): { view: View; date: string | null; goal: string | null } {
+function fromAddress(agent: boolean): { view: View; date: string | null; stats: Stats; goal: string | null } {
   const q = new URLSearchParams(window.location.search);
-  const view = q.get("view") as View | null;
-  const date = q.get("date");
+  const asked = q.get("view") as View | null;
+  const view = asked && VIEW_NAMES.includes(asked) && (agent || asked !== "agent") ? asked : "day";
+  const day = q.get("date");
+  const date = day && /^\d{4}-\d{2}-\d{2}$/.test(day) && ymd(parseYmd(day)) === day ? day : null;
+  const period = q.get("period");
+  // (Analytics has a day of its own: the planner's stays where it is.)
+  const here = view === "analytics";
   return {
-    view: view && VIEW_NAMES.includes(view) && (agent || view !== "agent") ? view : "day",
-    date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) && ymd(parseYmd(date)) === date ? date : null,
+    view,
+    date: here ? null : date,
+    stats: { period: period === "month" || period === "year" ? period : "week", day: here ? date : null },
     goal: view === "roadmap" ? q.get("goal") : null,
   };
 }
@@ -142,19 +153,6 @@ type Undo = { run: () => boolean; done: string; /** It can't be taken back just 
 
 /** Wide enough for the sidebar to sit beside the work by default. */
 const WIDE = "(min-width: 1024px)";
-/**
- * How wide the work area must be for the AI summary's sidebar (380px) to stand beside Analytics, the page keeping room
- * for its two columns; narrower, the sidebar lies over the page's right side.
- */
-const DOCK_BESIDE = 1100;
-
-/** The arrows' names and the way back, for each of Analytics' periods. */
-const PERIOD_WORDS = {
-  day: { prev: m("Previous day"), next: m("Next day"), back: m("Back to today") },
-  week: { prev: m("Previous week"), next: m("Next week"), back: m("Back to this week") },
-  month: { prev: m("Previous month"), next: m("Next month"), back: m("Back to this month") },
-  year: { prev: m("Previous year"), next: m("Next year"), back: m("Back to this year") },
-} as const;
 
 // The language kept on this device, read before anything is drawn (the app is drawn in the browser only).
 initLang();
@@ -179,7 +177,10 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   const [selected, setSelected] = useState(address.date ?? todayKey);
   const [cal, setCal] = useState(() => monthOf(address.date ?? todayKey));
   const [mini, setMini] = useState(() => monthOf(address.date ?? todayKey));
-  const [stats, setStats] = useState<{ period: Period; offset: number }>({ period: "week", offset: 0 });
+  const [stats, setStats] = useState(address.stats);
+  /** How many periods back from now that is, and the first day of it. */
+  const offset = stats.day ? Math.min(0, periodOffset(stats.period, stats.day, todayKey)) : 0;
+  const statsFrom = ymd(periodBounds(stats.period, offset, todayKey).start);
   const roadmapRef = useRef<RoadmapHandle>(null);
   /** The goal open in the panel beside the Roadmap (by its id). */
   const [mapGoal, setMapGoal] = useState<string | null>(address.goal);
@@ -223,14 +224,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   // Computers: the sidebar can be hidden ([), and stays as it was left. A wide window and a narrow one each remember
   // their own answer: wide, it's there unless hidden; narrower than 1024px it stays out of the way unless asked for,
   // so a window pulled narrow gives its room to the work (and gets the sidebar back when pulled wide again).
-  const [wide, setWide] = useState(() => typeof window === "undefined" || window.matchMedia(WIDE).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(WIDE);
-    const update = () => setWide(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
+  const wide = useMedia(WIDE);
   const [sidePref, setSidePref] = useState(() => {
     try {
       return { wide: localStorage.getItem("hyperanchor:sidebar") !== "hidden", narrow: localStorage.getItem("hyperanchor:sidebar-narrow") === "shown" };
@@ -249,51 +243,15 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       return isWide ? { ...p, wide: shown } : { ...p, narrow: shown };
     });
   }, []);
-  // The AI summary of Analytics: a sidebar on the right on a computer (beside the page on a wide window, over its right
-  // side on a narrower one), a sheet on a phone. A computer remembers whether it was left open; a phone opens it when
-  // asked. `summarySlot` is the place in the sidebar the summary is drawn into; `summaryMark`, whether the period on
-  // screen has one written or being written (the button's name says which; its spark breathes while Claude writes).
-  const onPhone = useMedia("(max-width: 767px)");
-  const [workArea, setWorkArea] = useState<HTMLElement | null>(null);
-  const dockBeside = useWide(workArea, DOCK_BESIDE);
-  const besideNow = useRef(dockBeside);
-  besideNow.current = dockBeside;
-  const [summaryOpen, setSummaryOpen] = useState(() => {
-    try {
-      return !window.matchMedia("(max-width: 767px)").matches && localStorage.getItem("hyperanchor:summary") === "open";
-    } catch {
-      return false;
-    }
-  });
-  const summaryNow = useRef(summaryOpen);
-  summaryNow.current = summaryOpen;
-  const [summarySlot, setSummarySlot] = useState<HTMLElement | null>(null);
-  const [summaryMark, setSummaryMark] = useState<SummaryMark>("none");
-  const toggleSummary = useCallback((next?: boolean) => {
-    const open = next ?? !summaryNow.current;
-    const inside = !!document.getElementById("ai-summary-panel")?.contains(document.activeElement);
-    setSummaryOpen(open);
-    if (!window.matchMedia("(max-width: 767px)").matches)
-      try {
-        localStorage.setItem("hyperanchor:summary", open ? "open" : "closed");
-      } catch {}
-    // Opened: reading starts in the sidebar. Closed from inside it: back to the button that opens it again.
-    requestAnimationFrame(() => {
-      if (open) document.getElementById("ai-summary-panel")?.focus({ preventScroll: true });
-      // (The bar is drawn twice, for computers and for phones: the button that can be seen.)
-      else if (inside) Array.from(document.querySelectorAll<HTMLElement>("[data-summary-toggle]")).find((b) => b.offsetParent)?.focus({ preventScroll: true });
-    });
-  }, []);
-  const closeSummary = useCallback(() => toggleSummary(false), [toggleSummary]);
-  // A window narrowed to a phone's width doesn't open the summary's sheet by itself: it opens when asked.
-  useEffect(() => {
-    if (onPhone) setSummaryOpen(false);
-  }, [onPhone]);
-  const dock = useMemo<Dock>(() => ({ open: summaryOpen, slot: summarySlot, phone: onPhone, onClose: closeSummary, onMark: setSummaryMark }), [summaryOpen, summarySlot, onPhone, closeSummary]);
+  const phone = useMedia("(max-width: 767px)");
+  // The AI summary of Analytics: a sidebar on the right on a computer, a sheet on a phone, opened from the bar.
+  const summary = useSummaryDock(phone, view === "analytics");
+  const { show: showSummary } = summary;
   // The account panel, opened from the sidebar's foot (computers) or the avatar in the bar (phones).
   const [accountMenu, setAccountMenu] = useState<HTMLElement | null>(null);
-  // What the AI has used today: asked as the app opens, each time the panel opens and after speaking (the last answer
-  // stays while the next one loads). The voice screen opens knowing whether there's anything left to speak with.
+  // What the AI has used today (the last answer stays while the next one loads): asked as the app opens, on a new day,
+  // after speaking or a summary, and each time Settings (its Usage line says what is left) or the AI summary opens. The
+  // voice screen opens knowing whether there's anything left to speak with.
   const [usage, setUsage] = useState<Usage | null>(null);
   const usageAsked = useRef(0);
   const askUsage = useCallback(() => {
@@ -303,13 +261,10 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       .then((u) => u && asked === usageAsked.current && setUsage(u))
       .catch(() => {});
   }, []);
+  const usageShown = !!sheet || (view === "analytics" && summary.open);
   useEffect(() => {
     if (voice) askUsage();
-  }, [voice, askUsage]);
-  // Settings shows what's left of today on its Usage line: fresh each time it opens.
-  useEffect(() => {
-    if (sheet && voice) askUsage();
-  }, [sheet, voice, askUsage]);
+  }, [voice, usageShown, todayKey, askUsage]);
   // The month to pick a day from, opened from the title in the bar.
   const [picking, setPicking] = useState<HTMLElement | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -333,7 +288,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     return () => setToast((t) => (t === said ? null : t));
   }, []);
 
-  const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving, waiting, trouble, loads, covers, missing } =
+  const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving, waiting, trouble, loads, covers, missing, first } =
     useTasks(account, notify);
   // Speak: say (or type) everything at once, and each thing to do goes straight into the list while the person talks.
   const speakApp = useRef<SpeakApp | null>(null);
@@ -438,7 +393,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   // ── Data ────────────────────────────────────────────────────────────────────
   const mainRange = useMemo((): [string, string] => {
     // Analytics: the period, the one before it (to compare) and the sixteen weeks of its rhythm.
-    if (view === "analytics") return analyticsRange(stats.period, stats.offset, todayKey);
+    if (view === "analytics") return analyticsRange(stats.period, offset, todayKey);
     // The Roadmap: the way behind (a year of done work) and the way ahead (a year of what's planned).
     if (view === "roadmap") return roadmapRange(todayKey);
     if (view === "agent") return [planFrom, planEnd];
@@ -453,14 +408,15 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     }
     const ws = startOfWeek(parseYmd(selected));
     return [ymd(ws), ymd(addDays(ws, 6))];
-  }, [view, stats, cal, selected, todayKey, planFrom, planEnd, weekStart]); // weekStart: the date helpers read it
+  }, [view, stats.period, offset, cal, selected, todayKey, planFrom, planEnd, weekStart]); // weekStart: the date helpers read it
   const miniRange = useMemo((): [string, string] => {
     const g = monthGrid(mini.y, mini.m);
     return [ymd(g.start), ymd(g.end)];
   }, [mini, weekStart]);
+  // (Stepping through Analytics mostly shows what came with the year behind it: see below.)
   useEffect(() => {
-    load(...mainRange);
-  }, [load, mainRange]);
+    load(...mainRange, view === "analytics" ? 60_000 : 0);
+  }, [load, mainRange, view]);
   useEffect(() => {
     load(...miniRange);
   }, [load, miniRange]);
@@ -472,26 +428,28 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   useEffect(() => {
     if (view === "roadmap") load(...roadmapBeyond(todayKey));
   }, [load, view, todayKey]);
-  // The Roadmap and the Agent's plan often stay open while steps are done and planned on the phone. The tab looked at
-  // again, they are read again, as the goals are (not more than every two minutes): so Undo of a plan leaves what was done
-  // of it there, too.
+  // The Roadmap, Analytics and the Agent's plan often stay open while steps are done and planned on the phone. The tab
+  // looked at again, they are read again, as the goals are (not more than every two minutes): so Undo of a plan leaves what
+  // was done of it there, too.
   useEffect(() => {
-    if (view !== "roadmap" && view !== "agent") return;
+    if (view !== "roadmap" && view !== "analytics" && view !== "agent") return;
     let readAt = Date.now();
     const shown = () => {
       if (document.visibilityState !== "visible" || Date.now() - readAt < 120_000) return;
       readAt = Date.now();
-      if (view === "agent") return load(planFrom, planEnd);
-      load(...roadmapRange(todayKey));
+      if (voice) askUsage();
+      load(...mainRange);
+      if (view !== "roadmap") return;
       load(...roadmapBeyond(todayKey));
       loadOpen(todayKey);
     };
     document.addEventListener("visibilitychange", shown);
     return () => document.removeEventListener("visibilitychange", shown);
-  }, [load, loadOpen, view, todayKey, planFrom, planEnd]);
-  // Analytics starts counting on the person's first day, which it finds in the year before today.
+  }, [load, loadOpen, askUsage, voice, view, mainRange, todayKey]);
+  // Behind the period on screen, Analytics loads this year and the last: every other period in them is there before it is
+  // asked for.
   useEffect(() => {
-    if (view === "analytics") load(ymd(addDays(parseYmd(todayKey), -365)), todayKey);
+    if (view === "analytics") load(...analyticsRange("year", 0, todayKey), 60_000);
   }, [load, view, todayKey]);
 
   // Grouped by day first, then each day sorted: far less work than sorting everything, with hundreds of old tasks loaded.
@@ -506,12 +464,14 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     return map;
   }, [tasks]);
   const byDate = useCallback((key: string) => byDateMap.get(key) ?? [], [byDateMap]);
-  // The earliest day with a task (of everything loaded, which reaches a year back): analytics starts counting there.
+  // The person's first day with a task (the server's, or an earlier one written since): Analytics starts counting there.
   const firstDay = useMemo(() => {
-    let first: string | null = null;
-    for (const key of byDateMap.keys()) if (!first || key < first) first = key;
-    return first;
-  }, [byDateMap]);
+    let day = first ?? null;
+    for (const key of byDateMap.keys()) if (!day || key < day) day = key;
+    return day;
+  }, [first, byDateMap]);
+  // Its arrows go back as far as that (today, if there is none; until it is known, any day).
+  const earliest = first === undefined ? "" : (firstDay ?? todayKey);
 
   // (some of what was said may still be on its way into the list)
   const talking = speech.stage !== "off" || speech.pending;
@@ -578,8 +538,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   // Latest state for stable callbacks and global listeners.
   const focusTask = focusQueue[0];
   const focusNext = focusQueue[1];
-  const latest = useRef({ tasks, sections, editing, composer, selectedId, visibleIds, view, selected, todayKey, focusOn, focusTask, focusNext, hasOpen, sort });
-  latest.current = { tasks, sections, editing, composer, selectedId, visibleIds, view, selected, todayKey, focusOn, focusTask, focusNext, hasOpen, sort };
+  const latest = useRef({ tasks, sections, editing, composer, selectedId, visibleIds, view, selected, todayKey, earliest, focusOn, focusTask, focusNext, hasOpen, sort });
+  latest.current = { tasks, sections, editing, composer, selectedId, visibleIds, view, selected, todayKey, earliest, focusOn, focusTask, focusNext, hasOpen, sort };
 
   // A change that waits for its row to finish leaving (folding away, sliding off): Undo in the meantime calls it off.
   const leaving = useRef(new Map<string, () => void>());
@@ -658,6 +618,25 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       setView("day");
     },
     [selectDate],
+  );
+
+  /** The planner's month with the day `key` in it. */
+  const openMonth = (key: string) => {
+    selectDate(key);
+    setCal(monthOf(key));
+    setView("month");
+  };
+  /** Analytics, `n` periods on: never past the one running now, nor back past the person's first one. */
+  const stepStats = useCallback(
+    (n: number) =>
+      setStats((s) => {
+        const { todayKey, earliest } = latest.current;
+        const day = periodShift(s.period, s.day && s.day < todayKey ? s.day : todayKey, n);
+        const offset = periodOffset(s.period, day, todayKey);
+        if (n < 0 && ymd(periodBounds(s.period, offset, todayKey).end) < earliest) return s;
+        return { ...s, day: offset < 0 ? day : null };
+      }),
+    [],
   );
 
   // ── Table actions ───────────────────────────────────────────────────────────
@@ -1474,17 +1453,18 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       const l = latest.current;
       if (l.view === "day" || l.view === "week") selectDate(ymd(addDays(parseYmd(l.selected), dir * (l.view === "day" ? 1 : 7))));
       else if (l.view === "month") setCal(({ y, m }) => monthOf(ymd(new Date(y, m + dir, 1))));
-      else if (l.view === "analytics") setStats((s) => ({ ...s, offset: Math.min(0, s.offset + dir) }));
+      else if (l.view === "analytics") stepStats(dir);
     };
     const onKey = (e: KeyboardEvent) => {
       // ⌘K / Ctrl K searches from anywhere, even mid-typing.
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+      const k = keyName(e);
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && k === "k") {
         e.preventDefault();
         if (!document.querySelector("[data-floating]")) setSearching(true);
         return;
       }
       // ⌘Z / Ctrl Z takes back the last action; text fields keep their own undo (the agent's has none until it is written in).
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "z") {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && k === "z") {
         if ((isTyping(e.target) && !(e.target as HTMLElement).matches("[data-untouched]")) || document.querySelector("[data-floating]")) return;
         e.preventDefault();
         return undoLast();
@@ -1492,7 +1472,6 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || isTyping(e.target)) return;
       if (document.querySelector("[data-floating]")) return; // a menu or popover handles its own keys
       const l = latest.current;
-      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       // A task's own controls answer Space and Enter themselves (a part's box ticks that part, not the picked task), and
       // so does a button reached from the keyboard (Tab to Focus mode's timer: Space opens its menu rather than finishing
       // the task). One just clicked keeps the focus but not the keys (a key makes it :focus-visible too; the pointer is
@@ -1543,7 +1522,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       } else if (k === "t") {
         selectDate(l.todayKey);
         setCal(monthOf(l.todayKey));
-        setStats((s) => ({ ...s, offset: 0 }));
+        setStats((s) => ({ ...s, day: null }));
         if (l.view === "roadmap") roadmapRef.current?.today();
       } else if (k === "n") {
         if (!planner) setView("day");
@@ -1559,13 +1538,11 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       else if (table && sel && (k === "Backspace" || k === "Delete")) actions.remove(sel);
       else if (k === "/") setSearching(true);
       else if (k === "[") toggleSidebar();
-      else if (k === "]" && l.view === "analytics" && voice) toggleSummary();
+      else if (k === "]" && l.view === "analytics" && voice) showSummary();
       else if (k === "?") setSheet("shortcuts");
       else if (k === ",") setSheet("general");
       else if (k === "Escape") {
-        // The summary lying over the page (a narrower window) goes with Esc, as anything over the page does.
-        if (l.view === "analytics" && summaryNow.current && !besideNow.current) toggleSummary(false);
-        // So does the Roadmap's open goal, wherever the keyboard is (a dialog or menu over it went first).
+        // The Roadmap's open goal closes, wherever the keyboard is (a dialog or menu over it went first).
         if (l.view === "roadmap") roadmapRef.current?.close();
         setSelectedId(null);
       } else return;
@@ -1577,31 +1554,37 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [actions, selectDate, showView, setFocus, nudge, undoLast, speak, toggleSidebar, toggleSummary, voice]);
+  }, [actions, selectDate, showView, setFocus, nudge, undoLast, speak, toggleSidebar, showSummary, stepStats, voice]);
 
-  // The address follows the view and the date. A new view is a step in history, so Back returns to the last one; so is a
-  // goal opened on the Roadmap, which Back closes. A new date, or the next goal, only replaces the address. A reload or a
-  // bookmark comes back to the same place.
+  // The address follows the view and the date. A new view is a step in history, so Back returns to the last one; so are
+  // another kind of period in Analytics, and a goal opened on the Roadmap, which Back closes. A new date, or the next
+  // goal, only replaces the address. A reload or a bookmark comes back to the same place.
   const goingBack = useRef(false);
   useEffect(() => {
     const q = new URLSearchParams();
     if (view !== "day") q.set("view", view);
-    const shownMonth = view === "month" && (cal.y !== monthOf(selected).y || cal.m !== monthOf(selected).m);
-    const date = shownMonth ? ymd(new Date(cal.y, cal.m, 1)) : selected;
-    if (isPlanner(view) && date !== todayKey) q.set("date", date);
-    if (view === "roadmap" && mapGoal) q.set("goal", mapGoal);
+    if (view === "analytics") {
+      if (stats.period !== "week") q.set("period", stats.period);
+      if (offset) q.set("date", stats.day!);
+    } else if (isPlanner(view)) {
+      const shownMonth = view === "month" && (cal.y !== monthOf(selected).y || cal.m !== monthOf(selected).m);
+      const date = shownMonth ? ymd(new Date(cal.y, cal.m, 1)) : selected;
+      if (date !== todayKey) q.set("date", date);
+    } else if (view === "roadmap" && mapGoal) q.set("goal", mapGoal);
     const search = q.toString() ? `?${q}` : "";
     if (search === window.location.search || goingBack.current) return;
     const was = fromAddress(voice);
     const to = search || window.location.pathname;
     // `overRoad`: a goal opened from the road itself, one step back. Closed, that is where it goes.
     const { overRoad = false } = (window.history.state ?? {}) as { overRoad?: boolean };
-    if (was.view !== view || (mapGoal && !was.goal)) window.history.pushState({ overRoad: was.view === view }, "", to);
+    const opened = !!mapGoal && !was.goal;
+    if (was.view !== view || opened || (view === "analytics" && was.stats.period !== stats.period))
+      window.history.pushState({ overRoad: opened && was.view === view }, "", to);
     else if (was.goal && !mapGoal && overRoad) {
       goingBack.current = true;
       window.history.back();
     } else window.history.replaceState({ overRoad }, "", to);
-  }, [view, selected, cal, todayKey, voice, mapGoal]);
+  }, [view, selected, cal, stats, offset, todayKey, voice, mapGoal]);
   // (The Roadmap finds your place on the road by itself: the browser isn't to scroll it on the way back.)
   useEffect(() => {
     window.history.scrollRestoration = view === "roadmap" ? "manual" : "auto";
@@ -1609,12 +1592,16 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   useEffect(() => {
     const back = () => {
       goingBack.current = false;
-      const { view: v, date, goal } = fromAddress(voice);
-      const key = date ?? latest.current.todayKey;
+      const { view: v, date, stats, goal } = fromAddress(voice);
       if (v !== "day" && latest.current.focusOn) setFocus(false);
-      setSelected(key);
-      setMini(monthOf(key));
-      setCal(monthOf(key));
+      // (Only the planner's addresses say a day: behind any other page it stays where it was.)
+      if (isPlanner(v)) {
+        const key = date ?? latest.current.todayKey;
+        setSelected(key);
+        setMini(monthOf(key));
+        setCal(monthOf(key));
+      }
+      if (v === "analytics") setStats(stats);
       setSelectedId(null);
       setMapGoal(goal);
       setView(v);
@@ -1643,9 +1630,11 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   const goToday = () => {
     selectDate(todayKey);
     setCal(monthOf(todayKey));
-    setStats((st) => ({ ...st, offset: 0 }));
+    setStats((s) => ({ ...s, day: null }));
   };
   const goPage = (p: Page) => {
+    // (Analytics, from Analytics: back to the period running now.)
+    if (p === "analytics" && view === p) return goToday();
     if (p !== "tasks") return showView(p);
     if (!isPlanner(view)) return showView(lastPlanner.current);
     goToday();
@@ -1714,26 +1703,17 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     const open = goalStore.goals.filter((g) => !g.reachedAt).length;
     head = { title: tr("Roadmap"), soft: open ? trn(open, "{n} goal ahead", "{n} goals ahead") : undefined };
   } else {
-    const b = periodBounds(stats.period, stats.offset, todayKey);
-    head = {
-      title: tr("Analytics"),
-      soft:
-        stats.period === "day"
-          ? `${formatLong(b.start)}${year(b.start)}`
-          : stats.period === "week"
-            ? shortRange(b.start, b.end, now.getFullYear())
-            : stats.period === "month"
-              ? `${MONTHS[b.start.getMonth()]} ${b.start.getFullYear()}`
-              : String(b.start.getFullYear()),
-      softShort: stats.period === "day" ? `${formatMedium(b.start)}${year(b.start)}` : undefined,
-    };
+    const words = PERIODS[stats.period];
+    const { dates, short } = periodWords(stats.period, offset, todayKey);
+    head = { title: tr("Analytics"), titleNarrow: offset ? short : undefined, soft: dates };
     nav = {
-      prev: tr(PERIOD_WORDS[stats.period].prev),
-      next: tr(PERIOD_WORDS[stats.period].next),
-      onPrev: () => setStats((st) => ({ ...st, offset: st.offset - 1 })),
-      onNext: () => setStats((st) => ({ ...st, offset: Math.min(0, st.offset + 1) })),
-      nextDisabled: stats.offset === 0,
-      back: stats.offset !== 0 ? { label: tr(PERIOD_WORDS[stats.period].back), onClick: goToday } : undefined,
+      prev: tr(words.prev),
+      next: tr(words.next),
+      onPrev: () => stepStats(-1),
+      onNext: () => stepStats(1),
+      prevDisabled: statsFrom <= earliest,
+      nextDisabled: !offset,
+      back: offset ? { label: tr(words.back), onClick: goToday } : undefined,
     };
   }
   const center =
@@ -1742,7 +1722,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
         label={tr("Period")}
         className="max-md:w-full max-md:max-w-[264px] max-md:[&>button]:px-1"
         value={stats.period}
-        onChange={(period) => setStats({ period, offset: 0 })}
+        onChange={(period) => setStats((s) => ({ ...s, period }))}
         options={[
           { value: "week", label: tr("Week") },
           { value: "month", label: tr("Month") },
@@ -1786,11 +1766,10 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       <PlusIcon size={15} />
       <span className="@max-[700px]/appbar:hidden">{tr("New goal")}</span>
     </Button>
-  ) : view === "analytics" && voice && (!summaryOpen || onPhone) ? (
+  ) : view === "analytics" && voice && (!summary.open || phone) ? (
     // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
-    <SummaryToggle open={summaryOpen} mark={summaryMark} onOpen={() => toggleSummary(true)} />
+    <SummaryToggle of={summaryKey(account, stats.period, statsFrom)} open={summary.open} onOpen={() => showSummary(true)} />
   ) : undefined;
-  const phone = typeof window !== "undefined" && !window.matchMedia("(min-width: 768px)").matches;
   const monthPicker = (large: boolean) => (
     <MiniMonth
       large={large}
@@ -1807,6 +1786,11 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     />
   );
 
+  // What Analytics and its AI summary are about.
+  const period = { period: stats.period, offset, todayKey, weekStart, firstDay, byDate, ready: view === "analytics" && covers(...mainRange) };
+  /** The summary lies over the page (a window with no room for both): the page is out of reach until it goes. */
+  const covered = summary.place === "over" && summary.open;
+
   return (
     <DragProvider scroller={scroller} onDrop={dropTask}>
       {/* Edge to edge: the sidebar on the left (computers, unless hidden), the work area beside it with its bar on top. */}
@@ -1822,12 +1806,14 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
             onHide={toggleSidebar}
             onAccount={openAccount}
             accountOpen={!!accountMenu}
+            inert={covered}
           />
         )}
-        {/* The work area and, on Analytics, the AI summary beside it: the lens of the summary rolls over the two. */}
-        <div ref={setWorkArea} data-lens="" className="min-w-0 bg-surface md:flex md:flex-1">
-          <div className="flex min-w-0 flex-1 flex-col">
+        {/* The work area and, on Analytics, the AI summary on its right: the lens of the summary rolls over the two. */}
+        <div ref={summary.area} data-lens="" className="relative min-w-0 bg-surface md:flex md:flex-1 md:overflow-x-clip">
+          <div inert={covered} className="flex min-w-0 flex-1 flex-col">
             <AppBar
+              gliding={view === "analytics"}
               user={user}
               sync={sync}
               head={head}
@@ -1965,31 +1951,24 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
               )}
               {view === "analytics" && (
                 <AnalyticsView
-                  period={stats.period}
-                  offset={stats.offset}
-                  todayKey={todayKey}
-                  firstDay={firstDay}
-                  ready={covers(...analyticsRange(stats.period, stats.offset, todayKey))}
-                  ai={voice}
-                  account={account}
-                  byDate={byDate}
-                  onOffset={(offset) => setStats((s) => ({ ...s, offset: Math.min(0, offset) }))}
-                  onDrill={(period, offset) => setStats({ period, offset })}
+                  // (Another language: every word anew, also those kept with the numbers.)
+                  key={lang}
+                  {...period}
                   onOpenDay={openDay}
-                  onToggle={actions.toggle}
-                  onMove={actions.move}
-                  onPlan={() => showView(stats.period === "day" ? "day" : stats.period === "week" ? "week" : "month")}
-                  dock={dock}
+                  // A month has a page of its own here (looked at from its middle); one still ahead, only in the planner.
+                  onOpenMonth={(month, when) => (when === "ahead" ? openMonth(month) : setStats({ period: "month", day: when === "now" ? null : `${month.slice(0, 8)}15` }))}
+                  onPlan={() => {
+                    if (stats.period !== "week") return openMonth(todayKey);
+                    goToday();
+                    showView("week");
+                  }}
+                  onBack={goToday}
                 />
               )}
             </main>
           </div>
-          {view === "analytics" && voice && (
-            // The sidebar on the right: the summary draws itself into it (AiSummary). Closed, it takes no room and can't be
-            // reached; it opens beside the page on a wide window and over its right side on a narrower one.
-            <aside aria-label={tr("AI summary")} data-open={summaryOpen} data-beside={dockBeside} inert={!summaryOpen} className="an-dock">
-              <div ref={setSummarySlot} className="an-dock-in" />
-            </aside>
+          {view === "analytics" && voice && summary.place && (
+            <AiSummary account={account} {...period} left={usage?.today.left ?? null} onSpent={askUsage} place={summary.place} open={summary.open} onClose={() => showSummary(false)} />
           )}
         </div>
       </div>
