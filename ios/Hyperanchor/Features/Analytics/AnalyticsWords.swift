@@ -273,11 +273,11 @@ enum AnalyticsWords {
     }
 
     /// When a summary was written: "today at 9:05 PM", "Nov 3, 9:05 PM", "Dec 30, 2025, 6:12 PM".
-    static func writtenAt(_ iso: String, today: DayKey) -> String {
+    static func writtenAt(_ iso: String, today: DayKey, locale: Locale = .current) -> String {
         let millis = TaskSorting.milliseconds(iso)
         let date = Date(timeIntervalSince1970: millis / 1000)
         let day = DayKey(date)
-        let time = date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_US")).hour(.defaultDigits(amPM: .abbreviated)).minute(.twoDigits))
+        let time = Dates.time(date, locale: locale)
         if day == today { return "today at \(time)" }
         return "\(Dates.short(day))\(day.year != today.year ? ", \(day.year)" : ""), \(time)"
     }

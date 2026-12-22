@@ -14,6 +14,8 @@ extension EnvironmentValues {
         get { self[SettingsMargin.self] }
         set { self[SettingsMargin.self] = newValue }
     }
+    /// The iPad's window, where a page has room beside its words.
+    var settingsWide: Bool { settingsMargin > SettingsMargin.defaultValue }
 }
 
 /// The measures every row and card shares.
@@ -35,27 +37,33 @@ struct SettingsBand: View {
     var first = false
     /// Further in than the page's margin: over a card, on the line its words keep to.
     var inset: CGFloat = 0
-    /// A figure of the whole group, at the end of the line.
-    var trail: String?
+    /// What goes with the name at the end of its line (Usage: the average, or the day being read), or under it at the
+    /// largest text sizes.
+    var trail: Text?
     @Environment(\.settingsMargin) private var margin
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         layout {
             Text(title)
                 .font(.token(Tokens.Typography.footnote, weight: .semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: !stacked, vertical: false)
                 .accessibilityAddTraits(.isHeader)
             if let trail {
-                Text(trail)
+                trail
                     .font(.token(Tokens.Typography.footnote))
                     .monospacedDigit()
+                    .lineLimit(stacked ? 2 : 1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
             }
         }
         .foregroundStyle(.ink3)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, margin + inset)
         .padding(.top, first ? 4 : SettingsMetrics.gap)
         .padding(.bottom, 8)
@@ -65,7 +73,7 @@ struct SettingsBand: View {
 /// A group of rows on its card, under its name where it has one.
 struct SettingsGroup<Rows: View>: View {
     var title: String?
-    var trail: String?
+    var trail: Text?
     var first = false
     @ViewBuilder let rows: Rows
     @Environment(\.settingsMargin) private var margin
@@ -106,7 +114,7 @@ struct SettingsNote: View {
 
 /// The hairline between two rows of a card, from the words to the card's edge: the ink itself, thinned, so it shows on
 /// the card in light and dark alike.
-private struct RowLine: View {
+struct RowLine: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {

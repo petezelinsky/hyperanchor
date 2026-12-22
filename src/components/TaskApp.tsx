@@ -421,6 +421,7 @@ function TaskAppBody({
   }, []);
   const {
     obstacles,
+    waved,
     remove: takeOff,
     restore: putBack,
   } = useObstacles({
@@ -475,9 +476,14 @@ function TaskAppBody({
   });
   const agentMark = voice ? { working: !!agent.doing } : undefined;
   const planDays = agent.days;
-  // Its page reads from today on: two weeks, and two more at a time for as far ahead as the plan goes.
-  const planAhead = dayDiff(parseYmd(planDays.at(-1) ?? todayKey), parseYmd(todayKey));
-  const planEnd = ymd(addDays(parseYmd(todayKey), (Math.floor(Math.max(0, planAhead) / 14) + 1) * 14 - 1));
+  // Its page shows this week and the next, and two more at a time for as far ahead as the plan goes.
+  const planFrom = ymd(startOfWeek(parseYmd(todayKey)));
+  const planPairs = Math.floor(Math.max(0, dayDiff(parseYmd(planDays.at(-1) ?? todayKey), parseYmd(planFrom))) / 14) + 1;
+  const planWeeks = useMemo(
+    () => Array.from({ length: planPairs * 2 }, (_, w) => Array.from({ length: 7 }, (_, i) => ymd(addDays(parseYmd(planFrom), w * 7 + i)))),
+    [planFrom, planPairs],
+  );
+  const planEnd = planWeeks.at(-1)![6];
 
   // ── Data ────────────────────────────────────────────────────────────────────
   const mainRange = useMemo((): [string, string] => {
@@ -485,7 +491,7 @@ function TaskAppBody({
     if (view === "analytics") return analyticsRange(stats.period, stats.offset, todayKey);
     // The Roadmap: the way behind (a year of done work) and the way ahead (a year of what's planned).
     if (view === "roadmap") return roadmapRange(todayKey);
-    if (view === "agent") return [todayKey, planEnd];
+    if (view === "agent") return [planFrom, planEnd];
     // Goals count by this week's steps, whichever day was last looked at.
     if (view === "goals") {
       const ws = startOfWeek(parseYmd(todayKey));
@@ -497,7 +503,7 @@ function TaskAppBody({
     }
     const ws = startOfWeek(parseYmd(selected));
     return [ymd(ws), ymd(addDays(ws, 6))];
-  }, [view, stats, cal, selected, todayKey, planEnd, weekStart]); // weekStart: the date helpers read it
+  }, [view, stats, cal, selected, todayKey, planFrom, planEnd, weekStart]); // weekStart: the date helpers read it
   const miniRange = useMemo((): [string, string] => {
     const g = monthGrid(mini.y, mini.m);
     return [ymd(g.start), ymd(g.end)];
@@ -525,14 +531,14 @@ function TaskAppBody({
     const shown = () => {
       if (document.visibilityState !== "visible" || Date.now() - readAt < 120_000) return;
       readAt = Date.now();
-      if (view === "agent") return load(todayKey, planEnd);
+      if (view === "agent") return load(planFrom, planEnd);
       load(...roadmapRange(todayKey));
       load(...roadmapBeyond(todayKey));
       loadOpen(todayKey);
     };
     document.addEventListener("visibilitychange", shown);
     return () => document.removeEventListener("visibilitychange", shown);
-  }, [load, loadOpen, view, todayKey, planEnd]);
+  }, [load, loadOpen, view, todayKey, planFrom, planEnd]);
   // Analytics starts counting on the person's first day, which it finds in the year before today.
   useEffect(() => {
     if (view === "analytics") load(ymd(addDays(parseYmd(todayKey), -365)), todayKey);
@@ -1975,6 +1981,8 @@ function TaskAppBody({
                   tasks={tasks}
                   goals={goalStore.goals}
                   obstacles={voice && obstaclesOn ? obstacles : NO_OBSTACLES}
+                  signs={obstaclesOn}
+                  waved={waved}
                   todayKey={todayKey}
                   weekStart={weekStart}
                   ready={covers(...roadmapRange(todayKey)) && goalStore.ready}
@@ -2003,7 +2011,7 @@ function TaskAppBody({
                 />
               )}
               {view === "agent" && voice && (
-                <AgentView agent={agent} sections={sections} state={tableState} actions={actions} ready={covers(...mainRange)} />
+                <AgentView agent={agent} sections={sections} state={tableState} actions={actions} weeks={planWeeks} byDate={byDate} weekStart={weekStart} />
               )}
               {view === "analytics" && (
                 <AnalyticsView

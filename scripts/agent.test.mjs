@@ -7,9 +7,10 @@ import { register } from "node:module";
 
 register("./web-modules.mjs", import.meta.url);
 process.env.ANTHROPIC_API_KEY = "test";
-const { parseWish, OPS_MAX } = await import("../src/lib/agent.ts");
-const { asksOnly, keepsDoing, knownFor, likeWish, topicsOf, usualWeek, dayKey } = await import("../src/lib/agentHistory.ts");
+const { parseWish, roomOn, MORE_MAX, OPS_MAX } = await import("../src/lib/agent.ts");
+const { asksOnly, busyDay, keepsDoing, knownFor, likeWish, topicsOf, usualWeek, dayKey } = await import("../src/lib/agentHistory.ts");
 const { checker, plan, planEstimate, reader } = await import("../src/lib/agentPlan.ts");
+const { readWish } = await import("../src/lib/agentWords.ts");
 const { dayNumber } = await import("../src/lib/suggest.ts");
 
 const TODAY = "2026-12-21"; // a Monday
@@ -48,6 +49,9 @@ test("a wish is taken as sent, and turned away when it isn't one", () => {
   const id = uuid();
   const earlier = { words: "Plan it", said: "", added: [id], moved: [{ id, from: day(-1) }] };
   assert.deepEqual(parseWish({ words: "x", today: TODAY, before: [earlier] }, now).wish.before, [earlier]);
+  // with a day set by hand: from today on, and a number that makes sense
+  for (const fill of [{ day: TODAY, more: 1 }, { day: day(30), more: MORE_MAX }]) assert.deepEqual(parseWish({ words: "x", today: TODAY, fill }, now).wish.fill, fill);
+  assert.ok(!("fill" in ok.wish));
   for (const bad of [
     null,
     { words: "", today: TODAY },
@@ -58,6 +62,10 @@ test("a wish is taken as sent, and turned away when it isn't one", () => {
     { words: "x", today: TODAY, before: [earlier, earlier, earlier, earlier] },
     { words: "x", today: TODAY, before: [{ ...earlier, added: ["1"] }] },
     { words: "x", today: TODAY, before: [{ ...earlier, moved: [{ id, from: "Monday" }] }] },
+    { words: "x", today: TODAY, fill: null },
+    { words: "x", today: TODAY, fill: { day: day(-1), more: 3 } },
+    { words: "x", today: TODAY, fill: { day: day(400), more: 3 } },
+    ...[0, MORE_MAX + 1, 1.5, "3", undefined].map((more) => ({ words: "x", today: TODAY, fill: { day: day(1), more } })),
   ])
     assert.ok("error" in parseWish(bad, now), JSON.stringify(bad)?.slice(0, 60));
 });
@@ -80,7 +88,8 @@ test("a weekday they leave empty is told from one there is too little of", () =>
   const working = weeks(-7, 10).flatMap((mon) => [0, 1, 2, 3, 4].flatMap((k) => [t("a", mon + k), t("b", mon + k), t("c", mon + k)]));
   assert.deepEqual(usualWeek(TODAY, working), [0, 3, 3, 3, 3, 3, 0]);
   const ahead = aheadOf(knownFor(wish("Plan the week"), history(working)).text);
-  assert.equal(ahead[5], `Sat ${day(5)} (usually nothing): nothing yet`);
+  // (named by itself, it gets a few all the same)
+  assert.equal(ahead[5], `Sat ${day(5)} (usually nothing, plan 3, more 4, light 1): nothing yet`);
   // for someone newer, a few weeks of working days tell the weekend, too
   assert.deepEqual(usualWeek(TODAY, working.filter((x) => x.date >= day(-21))), [0, 3, 3, 3, 3, 3, 0]);
   // someone with a gym on Tuesdays and whatever else on any day has no days off to keep free
@@ -250,10 +259,10 @@ test("the page: each day with what it holds and what is due, the open tasks numb
     ),
   );
   const ahead = aheadOf(known.text);
-  assert.equal(ahead[0], `Mon ${TODAY} (today, usually 1, full): done already: Coffee with Ann`);
+  assert.equal(ahead[0], `Mon ${TODAY} (today, usually 1, has as many, plan 2, more 4, light 1): done already: Coffee with Ann`);
   // (the wish only asks for a plan: what stands there has no number to touch it by)
-  assert.equal(ahead[1], `Tue ${day(1)} (tomorrow, usually 1, full): Slides for the demo (L) | due, not there yet: Gym`);
-  assert.equal(ahead[2], `Wed ${day(2)} (usually 1, room for 1, light 1): nothing yet`);
+  assert.equal(ahead[1], `Tue ${day(1)} (tomorrow, usually 1, has as many, plan 2, more 4, light 1): Slides for the demo (L) | due, not there yet: Gym`);
+  assert.equal(ahead[2], `Wed ${day(2)} (usually 1, plan 2, more 4, light 1): nothing yet`);
   // left open: once each, and not what was done since
   assert.deepEqual(section(known.text, "open_from_earlier_days"), [`[1] Call the bank, since Wed ${day(-5)}`]);
   assert.deepEqual(section(known.text, "goals"), [
@@ -265,7 +274,34 @@ test("the page: each day with what it holds and what is due, the open tasks numb
   assert.equal(section(known.text, "just_before"), null);
 });
 
-test("the room of a day, usual or light, and how many such days one plan holds", () => {
+test("no day is ever full: asked for more, there is more", () => {
+  for (const have of [0, 1, 5, 12, 40])
+    for (const often of [null, 0, 1, 6, 15])
+      for (const busy of [0, 3, 12, 60]) {
+        const { plan, more, light } = roomOn(have, often, busy);
+        assert.ok(more >= 4 && more <= MORE_MAX && plan >= (often === 1 ? 2 : 3) && plan <= MORE_MAX && light >= 1 && light <= plan && plan <= more, JSON.stringify({ have, often, busy, plan, more, light }));
+      }
+  // a plan makes it a usual day of theirs; "more", as busy a one as they have had
+  assert.deepEqual([roomOn(0, 6, 12), roomOn(4, 6, 12), roomOn(6, 6, 12), roomOn(12, 6, 12)], [
+    { plan: 6, more: 12, light: 3 },
+    { plan: 3, more: 8, light: 1 },
+    { plan: 3, more: 6, light: 1 },
+    { plan: 3, more: 4, light: 1 },
+  ]);
+  assert.deepEqual([roomOn(0, null, 0), roomOn(0, 0, 0)], [{ plan: 4, more: 7, light: 2 }, { plan: 3, more: 4, light: 1 }]);
+  // (what is left of an evening is short)
+  assert.deepEqual([roomOn(0, 6, 12, true), roomOn(9, 6, 12, true)], Array(2).fill({ plan: 2, more: 4, light: 1 }));
+});
+
+test("a busy day of theirs is the one but the busiest of late", () => {
+  const list = (per) => per.flatMap(([n, many]) => Array.from({ length: many }, (_, i) => t(`x${i}`, n)));
+  assert.equal(busyDay(TODAY, list([[-1, 3], [-2, 5], [-3, 4], [-4, 11], [-5, 9], [-6, 2]])), 9);
+  // what they had long ago, or have ahead, isn't it; nor is there one with only a few days to go by
+  assert.equal(busyDay(TODAY, list([[-1, 3], [-2, 5], [-3, 4], [-4, 6], [-5, 2], [-200, 30], [-201, 30], [0, 20], [3, 20]])), 5);
+  assert.equal(busyDay(TODAY, list([[-1, 3], [-2, 5], [-3, 4]])), 0);
+});
+
+test("how many more a day takes, for a plan, for a full or a light one; and how many such days one plan holds", () => {
   /** Someone with `many` tasks a day for the last eight weeks, and these on the days ahead. */
   const page = (many, ...ahead) => {
     const past = Array.from({ length: 56 }, (_, d) => Array.from({ length: many }, (_, i) => t(`Thing ${"abcdefgh"[i]}`, d - 56))).flat();
@@ -273,19 +309,19 @@ test("the room of a day, usual or light, and how many such days one plan holds",
     return { of: aheadOf(text).map((l) => l.match(/\((.*?)\)/)[1]), holds: Number(text.match(/One plan holds up to (\d+) days/)[1]) };
   };
   const six = page(6, t("Slides", 1), t("Dentist", 1), t("Lunch", 2), ...Array.from({ length: 6 }, (_, i) => t(`Errand ${i}`, 3)), ...["One", "Two", "Three", "Four"].map((x) => t(x, 4)));
-  assert.deepEqual(six.of.slice(0, 5), ["today, usually 6, room for 6, light 3", "tomorrow, usually 6, room for 4, light 1", "usually 6, room for 5, light 2", "usually 6, full", "usually 6, room for 2, light 0"]);
+  assert.deepEqual(six.of.slice(0, 5), ["today, usually 6, plan 6, more 9, light 3", "tomorrow, usually 6, plan 4, more 7, light 1", "usually 6, plan 5, more 8, light 2", "usually 6, has as many, plan 3, more 4, light 1", "usually 6, plan 3, more 5, light 1"]);
   assert.equal(six.holds, 15);
   assert.equal(page(2).holds, 45);
-  assert.equal(page(1).of[2], "usually 1, room for 1, light 1");
+  assert.equal(page(1).of[2], "usually 1, plan 2, more 4, light 1");
   assert.equal(page(1).holds, 62);
 });
 
 test("in the evening today is nearly over, unless it is asked for", () => {
   const past = Array.from({ length: 56 }, (_, d) => ["a", "b", "c", "d"].map((x) => t(`Thing ${x}`, d - 56))).flat();
   const today = (words, time) => aheadOf(knownFor(wish(words, { time }), history([...past, t("Tea", 0)])).text)[0];
-  assert.equal(today("Plan the rest of the week", "17:59"), `Mon ${TODAY} (today, usually 4, room for 3, light 1): done already: Tea | due, not there yet: Thing a; Thing b; Thing c; Thing d`);
+  assert.equal(today("Plan the rest of the week", "17:59"), `Mon ${TODAY} (today, usually 4, plan 3, more 6, light 1): done already: Tea | due, not there yet: Thing a; Thing b; Thing c; Thing d`);
   assert.equal(today("Plan the rest of the week", "18:00"), `Mon ${TODAY} (today, usually 4, nearly over): done already: Tea`);
-  for (const words of ["What can I still do today?", "Plan the evening", "Спланируй вечер"]) assert.match(today(words, "20:30"), /\(today, usually 4, room for 2, light 1\).* \| due, not there yet: /);
+  for (const words of ["What can I still do today?", "Plan the evening", "Спланируй вечер"]) assert.match(today(words, "20:30"), /\(today, usually 4, plan 2, more 4, light 1\).* \| due, not there yet: /);
   // (the evening of another day is that day's)
   assert.match(today("Plan tomorrow evening", "20:30"), /nearly over/);
 });
@@ -324,11 +360,30 @@ test("what stands ahead can be touched only when the wish may be about it", asyn
   const answers = (words, said) => page("Friday", [{ words, said, added: [], moved: [] }]).tasks.length;
   assert.deepEqual([answers("Move the slides", "To which day?"), answers("Move the slides", "Moved."), answers("Plan a day", "Which one?")], [3, 0, 0]);
 
-  // the words that stand ready on the page, in every language
+  // the words the page puts for a day set by hand, in every language
   const [{ ru }, { pl }, { be }] = await Promise.all(["ru", "pl", "be"].map((of) => import(`../src/lib/locales/${of}.ts`)));
-  const every = (words) => [words, ru[words], pl[words], be[words]];
-  for (const words of ["Today", "Tomorrow", "The rest of the week", "Next week"].flatMap(every)) assert.ok(asksOnly(words), words);
-  for (const words of every("Lighter")) assert.ok(!asksOnly(words), words);
+  const names = { en: ["today", "tomorrow", "Friday", "Friday, January 1"], ru: ["сегодня", "среду", "пятницу, 1 января"], pl: ["jutro", "środę", "piątek, 1 stycznia"], be: ["заўтра", "сераду", "пятніцу, 1 студзеня"] };
+  for (const [lang, words] of Object.entries({ en: null, ru, pl, be }))
+    for (const key of ["{n} task for {day}", "{n} more task for {day}"])
+      for (const form of words ? words[key] : [key, key.replace("task", "tasks")])
+        for (const name of names[lang]) assert.ok(asksOnly(form.replace("{n}", "3").replace("{day}", name)), form.replace("{day}", name));
+});
+
+test("a day set by hand stands with the words, and is the one that gets the tasks, that many", () => {
+  const fill = { day: day(2), more: 3 };
+  const page = known([t("Slides", 1), t("Lunch", 2)], {}, { words: "for the talk", fill });
+  assert.deepEqual(section(page.text, "request"), ["for the talk", `[Set by hand: 3 new tasks, on Wed ${day(2)}]`]);
+  assert.match(known([], {}, { fill: { day: day(1), more: 1 } }).text, /\[Set by hand: 1 new task, on Tue /);
+  assert.ok(!known([t("Slides", 1)]).text.includes("Set by hand"));
+  // whatever day and number the answer names
+  const check = checker(page, "");
+  check("day", day(5));
+  assert.deepEqual(check("count", 9), { type: "day", day: day(2), count: 3 });
+  const got = ["One", "Two", "lunch!", "Three", "Four"].map((title) => check("put", { goal: 0, title, size: "S" })?.task.date ?? null);
+  assert.deepEqual(got, [day(2), day(2), null, day(2), null]);
+  // (asked for this evening by hand, today isn't over)
+  const tonight = knownFor(wish("x", { time: "21:00", fill: { day: TODAY, more: 2 } }), history([t("Tea", 0)]));
+  assert.ok(!tonight.text.includes("nearly over"));
 });
 
 test("a wish that only names days is told from one about what stands on them", () => {
@@ -396,6 +451,78 @@ test("a wish after another: what was added and moved, by number, and where from"
     `You moved [2] from Wed ${day(-5)}`,
   ]);
   assert.equal(known.from.get(moved.id), day(-5));
+});
+
+// ── What the page reads out of a wish by itself, while it is written ──
+
+/** Days from today (a Monday), and how many: "7..13" is a stretch of them. */
+const readAs = (words, o = {}) => {
+  const { days, ask } = readWish(words, { today: TODAY, weekStart: 1, late: false, last: [], ...o });
+  const n = days.map((d) => dayNumber(d) - dayNumber(TODAY));
+  const row = n.length > 2 && n.at(-1) - n[0] === n.length - 1 ? `${n[0]}..${n.at(-1)}` : n.join(" ");
+  return `${row} ${ask}`.trim();
+};
+const reads = (table, o) => assert.deepEqual(Object.fromEntries(Object.keys(table).map((words) => [words, readAs(words, o)])), table);
+
+test("the days a wish names, in every language", () => {
+  reads({
+    "Tomorrow": "1 plan", "Tasks for Friday": "4 plan", "the day after tomorrow": "2 plan", "Plan the rest of the week": "0..6 plan", "next week": "7..13 plan", "Friday next week": "11 plan",
+    "Next Friday": "11 plan", "Thursday to Saturday": "3..5 plan", "Mon–Wed": "0..2 plan", "until Friday": "0..4 plan", "weekend tasks": "5 6 plan", "the next 3 days": "0..2 plan",
+    "накидай задач на завтра": "1 plan", "Слушай, сгенерируй мне, например, задачи на пятницу": "4 plan", "послезавтра": "2 plan", "план на неделю": "0..6 plan", "на следующую неделю": "7..13 plan",
+    "до пятницы распиши": "0..4 plan", "с пятницы по понедельник": "4..7 plan", "задачи на выходные": "5 6 plan", "спланируй вечер": "0 plan", "задачи на рабочие дни": "0..4 plan",
+    "zaplanuj jutro": "1 plan", "zadania na piątek": "4 plan", "przyszły tydzień": "7..13 plan", "od środy do piątku": "2..4 plan",
+    "накідай задач на заўтра": "1 plan", "задачы на наступны тыдзень": "7..13 plan", "план на сераду": "2 plan",
+  });
+  // by their dates, and the dates of a stretch
+  reads({
+    "25 декабря": "4 plan", "на 25-е": "4 plan", "December 25th": "4 plan", "25.12": "4 plan", "25.12.2026": "4 plan", "12/25": "4 plan", "the 1st": "11 plan", "Friday, January 1": "11 plan", "5 stycznia": "15 plan",
+    "25-27 декабря": "4..6 plan", "с 25 по 27 декабря": "4..6 plan", "December 25-27": "4..6 plan", "25.12–28.12": "4..7 plan", "план на январь": "11..41 plan",
+  });
+  // a day named again and again is that day this week and the next; a time far off is no stretch until then
+  reads({ "every Monday": "0 7 plan", "по понедельникам зал": "0 7 null", "w piątki": "4 11 plan", "через 2 дня": "null", "in a week": "null" });
+});
+
+test("how many tasks a wish asks for", () => {
+  reads({
+    "добавь ещё 5 задач на завтра": "1 5", "ещё 3 на четверг": "3 3", "5 на завтра": "1 5", "seven tasks for Friday": "4 7", "a couple of tasks for Sunday": "6 2", "dodaj 4 zadania na piątek": "4 4", "яшчэ 3 на пятніцу": "4 3",
+    "5-6 задач на завтра": "1 6", "на завтра 1 задачу": "1 1", "add a task for tomorrow: buy bread, milk": "1 1", "задачи на завтра: купить хлеб, позвонить маме": "1 2", "Завтра\n- купить хлеб\n- позвонить маме\n- почта": "1 3",
+  });
+  // as many as a full day takes, or a light one
+  reads({
+    "добавь побольше задач на сегодня": "0 more", "Заполни четверг": "3 more", "Можешь добавить побольше задач на завтра?": "1 more", "Hey, can you add more tasks for tomorrow?": "1 more", "więcej zadań na jutro": "1 more",
+    "что-нибудь лёгкое на завтра": "1 light", "сделай завтра полегче": "1 light", "next week, a light one": "7..13 light", "zadania na weekend, coś lekkiego": "5 6 light",
+  });
+  // one number for several days is each day's only when it says so
+  reads({ "с четверга по субботу по 4 задачи": "3..5 4", "every day next week, 3 tasks": "7..13 3", "3 tasks a day next week": "7..13 3", "20 задач на неделю": "0..6 null", "3 задачи на завтра и 2 на пятницу": "1 4 null" });
+  // the day it goes light is one of them, not all
+  reads({ "на следующую неделю, в пятницу полегче": "7..13 null" });
+});
+
+test("it says nothing of what it can't tell", () => {
+  // about the tasks that are there, or something of its own on a day
+  reads({
+    "перенеси всё с пятницы на субботу": "4 5 null", "move Friday's tasks to Monday": "0 4 null", "что у меня в пятницу?": "4 null", "What do I have on Friday?": "4 null", "воскресенье без задач": "6 null", "не больше 3 задач на завтра": "1 null",
+    "в пятницу позвонить Марте в 10:00": "4 null", "Call Marta on Friday at 10": "4 null", "Write 2 pages tomorrow": "1 null", "в 5 завтра созвон": "1 null",
+  });
+  // a time it doesn't know is not today
+  reads({ "распиши мне всё до нового года": "null", "план на праздники": "null", "задачи на 1.5 часа": "null", "созвон в 10.30": "null", "": "null", "a": "null", "на": "null" });
+  // words that begin like a month or a day
+  reads({ "list 5 tasks for Friday": "4 5", "You may add 5 tasks for Friday": "4 5", "5 задач про Марту на завтра": "1 5" });
+});
+
+test("no day named: today, or tomorrow in the evening, or more of what was just planned", () => {
+  reads({ "добавь больше задач": "0 more", "I want more tasks": "0 more", "5 задач по релизу": "0 5", "полегче": "0 light" });
+  reads({ "добавь задач": "1 plan", "сегодня": "0 plan", "Plan the evening": "0 plan", "план на неделю": "1..6 plan" }, { late: true });
+  reads({ "ещё": "4 more", "ещё 3": "4 3", "a few more": "4 3", "Полегче": "null", "5 задач": "0 5", "накидай на завтра": "1 plan" }, { last: [day(4)] });
+  reads({ "ещё": "2..4 2", "ещё 3": "2..4 null" }, { last: [2, 3, 4].map(day) });
+  // (on a Saturday "the week" is the one to come, unless they say this one)
+  reads({ "план на неделю": "7..13 plan", "до конца недели": "5 6 plan" }, { today: day(5) });
+});
+
+test("while a day is being typed it is already that day, and nothing else for a moment", () => {
+  for (const [words, from, as] of [["Monday", 3, "0"], ["friday", 3, "4"], ["среда", 2, "2"], ["понедельник", 3, "0"], ["czwartek", 3, "3"], ["25 декабря", 6, "4"]])
+    for (let i = from; i <= words.length; i++) assert.equal(readAs(words.slice(0, i)).split(" ")[0], as, words.slice(0, i));
+  for (let i = 1; i < "на завтра".length; i++) assert.equal(readAs(`5 задач ${"на завтра".slice(0, i)}`), i < 4 ? "0 5" : "null", String(i));
 });
 
 // ── What it lets through ──
@@ -474,8 +601,14 @@ test("the days one after another, each taking what is written under it", () => {
   const got = [["day", day(1)], ["count", 2], ["put", { task: 2 }], ["put", { title: "Walk", size: "S" }], ["day", day(2)], ["put", { title: "Walk", size: "S" }], ["day", "someday"], ["put", { title: "Read", size: "S" }]];
   assert.deepEqual(
     got.map(([key, value]) => check(key, value)).map((op) => op && [op.type, op.task?.date ?? op.date ?? op.day]),
-    [["day", day(1)], null, ["move", day(1)], ["add", day(1)], ["day", day(2)], ["add", day(2)], null, null],
+    [null, ["day", day(1)], ["move", day(1)], ["add", day(1)], null, ["add", day(2)], null, null],
   );
+  // how many are to come is told with the day; no number, or one for no day at all, is told to nobody
+  check("day", day(3));
+  assert.deepEqual([6, 0, 500, -2].map((n) => check("count", n)?.count), [6, 0, MORE_MAX * 2, 0]);
+  assert.deepEqual([1.5, "3", null].map((n) => check("count", n)), [null, null, null]);
+  check("day", "someday");
+  assert.equal(check("count", 3), null);
   // nothing is written before the first day is named; a day gone by is none of its business
   assert.equal(checker(known([]), "")("put", { title: "Walk", size: "S" }), null);
   assert.equal(check("day", day(-1)), null);
@@ -483,10 +616,10 @@ test("the days one after another, each taking what is written under it", () => {
 
 test("around a new year a day written with the wrong year is still the one that is meant", () => {
   const check = checker(known([], {}, { today: "2026-12-21" }), "");
-  const days = ["2026-12-30", "2025-12-31", "2026-01-02", "2028-01-03", "2027-01-04"].map((d) => check("day", d)?.day ?? null);
+  const days = ["2026-12-30", "2025-12-31", "2026-01-02", "2028-01-03", "2027-01-04"].map((d) => (check("day", d), check("count", 1)?.day ?? null));
   assert.deepEqual(days, ["2026-12-30", "2026-12-31", "2027-01-02", "2027-01-03", "2027-01-04"]);
   // a day just gone by is no such slip, and what lands on it is dropped, not put a year on
-  for (const gone of ["2026-12-20", "2026-11-02", "2025-06-01"]) assert.equal(check("day", gone), null);
+  for (const gone of ["2026-12-20", "2026-11-02", "2025-06-01"]) assert.equal((check("day", gone), check("count", 1)), null);
   assert.equal(check("put", { goal: 0, title: "Walk", size: "S" }), null);
 });
 

@@ -22,7 +22,7 @@ const GROUPS = [
   ["Surfaces", ["canvas", "surface", "surface-2", "surface-3", "elevated", "sheet-gray", "sheet-card", "sheet-band", "glass", "scrim"]],
   ["Text and lines", ["ink", "ink-2", "ink-3", "ink-4", "line", "line-2", "check-ring"]],
   ["Primary buttons", ["primary", "primary-hover", "on-primary"]],
-  ["Controls: a two-way choice and a switch", ["groove", "thumb", "knob"]],
+  ["Controls: a two-way choice and a switch", ["groove", "thumb", "knob", "track-off"]],
   ["Accent", ["on-accent", "heat-0"]],
   ["Rises and drops (analytics), destructive actions", ["green-ink", "green-soft", "red-ink", "red-soft"]],
   ["A goal reached: the material", ["material", "material-top", "material-bottom", "material-light", "material-ink", "material-ink-2", "material-ink-3", "material-well", "material-soft"]],

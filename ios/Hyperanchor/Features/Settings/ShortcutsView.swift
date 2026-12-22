@@ -1,7 +1,11 @@
 import SwiftUI
 
-/// The keyboard shortcuts (iPad, or any device with a keyboard), as Settings → Keyboard shortcuts lists them on the web.
+/// The keyboard shortcuts (iPad, or any device with a keyboard), as Settings → Keyboard shortcuts lists them on the web:
+/// in two columns under the groups' small names, in one where the page is narrow or the text very large.
 struct ShortcutsView: View {
+    @Environment(\.settingsMargin) private var margin
+    @Environment(\.settingsWide) private var wide
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let offer = AIOffer.shared
 
     private var groups: [(title: String, items: [(keys: String, what: String)])] {
@@ -46,26 +50,63 @@ struct ShortcutsView: View {
     }
 
     var body: some View {
+        let beside = wide && !typeSize.isAccessibilitySize
+        let layout = beside ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(spacing: SettingsMetrics.gap))
         ScrollView {
-            VStack(spacing: 0) {
-                ForEach(Array(groups.enumerated()), id: \.element.title) { n, group in
-                    SettingsGroup(title: group.title, first: n == 0) {
-                        ForEach(Array(group.items.enumerated()), id: \.offset) { i, item in
-                            SettingsRow(title: item.what, last: i == group.items.count - 1) {
-                                HStack(spacing: 4) {
-                                    ForEach(item.keys.split(separator: " ").map(String.init), id: \.self) { Kbd(text: $0) }
-                                }
-                            }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(item.what): \(Self.spoken(item.keys))")
-                        }
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                layout {
+                    column(Array(groups.prefix(2)))
+                    column(Array(groups.dropFirst(2)))
                 }
+                .padding(.horizontal, margin)
+                .padding(.top, 4)
                 SettingsNote(text: "Hold ⌘ to see them anytime.")
             }
             .padding(.bottom, 24)
         }
         .settingsChrome("Keyboard shortcuts")
+    }
+
+    private func column(_ groups: [(title: String, items: [(keys: String, what: String)])]) -> some View {
+        VStack(alignment: .leading, spacing: SettingsMetrics.gap) {
+            ForEach(groups, id: \.title) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(group.title)
+                        .font(.token(Tokens.Typography.footnote, weight: .semibold))
+                        .foregroundStyle(.ink3)
+                        .padding(.horizontal, SettingsMetrics.inset)
+                        .accessibilityAddTraits(.isHeader)
+                    VStack(spacing: 0) {
+                        ForEach(Array(group.items.enumerated()), id: \.offset) { i, item in
+                            row(item.keys, item.what, last: i == group.items.count - 1)
+                        }
+                    }
+                    .background(.sheetCard, in: SettingsMetrics.card)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// (lower than a setting's row: there is nothing here to press, only to read)
+    private func row(_ keys: String, _ what: String, last: Bool) -> some View {
+        HStack(spacing: 12) {
+            Text(what)
+                .font(.token(Tokens.Typography.footnote))
+                .foregroundStyle(.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 4) {
+                ForEach(keys.split(separator: " ").map(String.init), id: \.self) { Kbd(text: $0) }
+            }
+            .fixedSize()
+        }
+        .padding(.vertical, 7)
+        .frame(minHeight: 38)
+        .padding(.horizontal, SettingsMetrics.inset)
+        .overlay(alignment: .bottom) { if !last { RowLine() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(what): \(Self.spoken(keys))")
     }
 
     /// How VoiceOver reads the keys.

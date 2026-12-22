@@ -187,7 +187,7 @@ private struct GeneralSettings: View {
                 .accessibilityIdentifier("settings.usage")
             }
             NavigationLink(value: Router.SettingsPage.claude) {
-                SettingsGoRow(title: "Hyperanchor in Claude", trail: connections.connected ? "Connected" : nil)
+                SettingsGoRow(title: "Hyperanchor in Claude", trail: connections.inClaude ? "Connected" : nil)
             }
             .buttonStyle(SettingsGoStyle(last: !ai))
             .accessibilityIdentifier("settings.claude")
@@ -341,6 +341,7 @@ private struct BadgeRow: View {
 /// Signing out, on Settings' first page and on the account's. What hasn't been saved yet is sent first (the row shows a
 /// spinner); when that can't be done, it asks whether to leave without it.
 struct SignOutRow: View {
+    var last = true
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
     @Environment(SettingsWork.self) private var work
@@ -350,7 +351,7 @@ struct SignOutRow: View {
         Button(action: leave) {
             SettingsGoRow(title: "Sign out", symbol: nil, busy: work.busy == .signOut)
         }
-        .buttonStyle(SettingsGoStyle(last: true))
+        .buttonStyle(SettingsGoStyle(last: last))
         .accessibilityIdentifier("settings.signOut")
         .alert("Sign out anyway?", isPresented: $asking) {
             Button("Cancel", role: .cancel) {}

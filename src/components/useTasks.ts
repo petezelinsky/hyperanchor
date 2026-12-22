@@ -81,6 +81,9 @@ export function outbox<Op>(key: string) {
   return { key, read, write };
 }
 
+/** How long no change has been made, before the lists are read once more after a row of them (ms). */
+const QUIET_MS = 600;
+
 /**
  * Client-side task cache. Local state is authoritative while editing: every change shows at once and joins a queue of
  * changes waiting for the server. The queue goes out oldest first — a task's own changes one after another, different
@@ -123,6 +126,22 @@ export function useTasks(account: string, notify: Notify) {
     let confirmed = 0;
     // …and the count at each task's last one, to tell which tasks such a read doesn't have right.
     const saved = new Map<string, { at: number; gone: boolean }>();
+    // The reads that follow, by their list: they wait until no change has been made for a moment, so that many in a row (a
+    // plan being written) are followed by one read, and not by one each.
+    const toRead = new Map<string, () => void>();
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const whenQuiet = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => {
+        const reads = [...toRead.values()];
+        toRead.clear();
+        for (const read of reads) read();
+      }, QUIET_MS);
+    };
+    const readAgain = (list: string, read: () => void) => {
+      toRead.set(list, read);
+      whenQuiet();
+    };
 
     const counted = () => setWaiting(box.read().length);
 
@@ -284,6 +303,7 @@ export function useTasks(account: string, notify: Notify) {
     const push = (change: Change) => {
       box.write([...box.read(), { ...change, n: `${tab}.${++seq}` }]);
       counted();
+      if (toRead.size) whenQuiet();
       void drain();
     };
 
@@ -309,6 +329,7 @@ export function useTasks(account: string, notify: Notify) {
       ranges.delete(key);
       ranges.set(key, [from, to]);
       while (ranges.size > 4) ranges.delete(ranges.keys().next().value!);
+      toRead.delete(key);
       const mark = confirmed;
       // (Asked for again: the page waits for it, rather than still saying that it failed.)
       if (lost.delete(key)) setFailed(new Map(lost));
@@ -320,7 +341,7 @@ export function useTasks(account: string, notify: Notify) {
         covered.current = [...covered.current.filter(([a, b]) => !(a >= from && b <= to)), [from, to] as [string, string]].slice(-24);
         setLoads((n) => n + 1);
         if (lost.delete(key)) setFailed(new Map(lost));
-        if (stale) void load(from, to);
+        if (stale) readAgain(key, () => void load(from, to));
       } catch (e) {
         if (!(e instanceof HttpError && e.status === 401)) setFailed(new Map(lost.set(key, e instanceof HttpError ? "error" : "offline")));
         // Several ranges may be missing, with one message for them all: another try asks for each of them.
@@ -358,7 +379,7 @@ export function useTasks(account: string, notify: Notify) {
         back();
         const last = more ? (fetched.at(-1)?.date ?? "") : "";
         take(fetched, mark, (t) => !t.done && t.date < before && t.date > last);
-        if (stale) void loadOpen(before);
+        if (stale) readAgain("open", () => void loadOpen(before));
       } catch (e) {
         failedLoad(e, () => loadOpen(before));
       }

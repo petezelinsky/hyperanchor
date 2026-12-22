@@ -1,11 +1,12 @@
 import { after, NextResponse, type NextRequest } from "next/server";
-import { NOTES_MAX, parseWish, wordsOf, type AgentEvent, type AgentPage } from "@/lib/agent";
+import { NOTES_MAX, nearToday, parseWish, wordsOf, type AgentEvent, type AgentPage } from "@/lib/agent";
 import { knownFor } from "@/lib/agentHistory";
 import { agentConfigured, plan, PLAN_LEAST, planEstimate, type Op } from "@/lib/agentPlan";
 import { aboutOf, historyOf, openTask, saveNotes } from "@/lib/agentStore";
 import { badRequest, currentUserId, errorCode, isJson, notFound, unauthorized } from "@/lib/api";
 import { agentToday, reserveAgent, settleAgent, type Spend } from "@/lib/budget";
 import { AiError, statusOf, type AiFailure } from "@/lib/claude";
+import { isDate } from "@/lib/validate";
 
 // A plan takes a few seconds; a month of one, half a minute.
 export const maxDuration = 60;
@@ -13,14 +14,17 @@ export const maxDuration = 60;
 const PLAN_MS = 50_000;
 
 /**
- * The Agent page as it opens: `{ ready, tasks, goals, notes, left, need }` (AgentPage). `ready`: this server can reach
- * Claude; `tasks` and `goals`: how many of the person's it goes by; `notes`: what it was told to remember; `left`: its own
- * tokens today, apart from the allowance; `need`: the least a wish takes.
+ * The Agent page as it opens: `?today=` (the person's own date) → `{ ready, tasks, goals, notes, usual, busy, left, need }`
+ * (AgentPage). `ready`: this server can reach Claude; `tasks` and `goals`: how many of the person's it goes by; `notes`:
+ * what it was told to remember; `usual` and `busy`: how much a day of theirs holds; `left`: its own tokens today, apart from
+ * the allowance; `need`: the least a wish takes.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   const userId = await currentUserId();
   if (!userId) return unauthorized();
-  const [about, { left }] = await Promise.all([aboutOf(userId), agentToday(userId)]);
+  const asked = req.nextUrl.searchParams.get("today");
+  const today = isDate(asked) && nearToday(asked) ? asked : new Date().toISOString().slice(0, 10);
+  const [about, { left }] = await Promise.all([aboutOf(userId, today), agentToday(userId)]);
   const page: AgentPage = { ready: agentConfigured(), ...about, left, need: PLAN_LEAST };
   return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
 }
@@ -42,13 +46,13 @@ async function eventOf(userId: string, op: Op): Promise<AgentEvent | null> {
 }
 
 /**
- * A wish, in the person's own words, planned: `{ words, today, time?, weekStart?, before? }` (Wish: their own date and
- * "HH:MM", and the last few wishes with what came of them, so that "lighter" makes sense). Everything they have done here
- * is read, and Claude answers with a stream, a line of JSON each (AgentEvent): `day` as each day is begun, with `add` and
- * `move` as soon as each task of it is decided, `change` and `remove` for what stands already, `say` with its one
- * sentence, `notes` when it was told something to remember (that is kept here), and `done` with the tokens left today, or
- * `error` (as below; what came before it stands). Nothing else is written here: the page adds and changes the tasks, as it
- * does with any other. A page that goes away ends it.
+ * A wish, in the person's own words, planned: `{ words, today, time?, weekStart?, before?, fill? }` (Wish: their own date
+ * and "HH:MM", the last few wishes with what came of them, so that "lighter" makes sense, and the day they filled by hand,
+ * if they did). Everything they have done here is read, and Claude answers with a stream, a line of JSON each (AgentEvent):
+ * `day` as each day is begun, with how many tasks it is to get, `add` and `move` as soon as each of them is decided,
+ * `change` and `remove` for what stands already, `say` with its one sentence, `notes` when it was told something to remember
+ * (that is kept here), and `done` with the tokens left today, or `error` (as below; what came before it stands). Nothing
+ * else is written here: the page adds and changes the tasks, as it does with any other. A page that goes away ends it.
  *
  * Errors before it starts: `not_configured` (503), `limit` (429, with `left`: too few of the agent's tokens left today);
  * in the stream: `refused`, `busy`, `failed`.

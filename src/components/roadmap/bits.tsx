@@ -53,9 +53,10 @@ export const WordButton = forwardRef<HTMLButtonElement, WordsProps & Omit<React.
 const TICK = "M3.4 8.4 6.6 11.5 12.6 5";
 const PLUS = "M8 3v10M3 8h10";
 
-export type RingKind = "tick" | "late" | "plus" | "done";
-/** The ring of a step: a click ticks it off. `plus`: there is no step yet, a click makes one. Ticked, it may hold the next
- *  step at once: that one doesn't look ticked too while the pointer is still on it. */
+export type RingKind = "tick" | "late" | "plus" | "done" | "ticked";
+/** The ring of a step: a click ticks it off. `plus`: there is no step yet, a click makes one; `ticked`: just done, on its
+ *  way behind you. Ticked, it may hold the next step at once: that one doesn't look ticked too while the pointer is
+ *  still on it. */
 export function Ring({
   r,
   edge,
@@ -72,7 +73,7 @@ export function Ring({
   label: string;
   kind?: RingKind;
   className?: string;
-  onClick: () => void;
+  onClick?: () => void;
 }) {
   const size = Math.max(r * 2, hit);
   // (The tick of something done is the one the goals reached have: Drawing.tsx, Passed.)
@@ -81,7 +82,7 @@ export function Ring({
   return (
     <button
       type="button"
-      {...(kind === "plus" ? {} : { role: "checkbox", "aria-checked": kind === "done" })}
+      {...(kind === "plus" ? {} : { role: "checkbox", "aria-checked": kind === "done" || kind === "ticked" })}
       aria-label={label}
       className={`rd-ring ${className}`}
       data-kind={kind}
@@ -89,7 +90,7 @@ export function Ring({
       style={{ width: size, height: size, margin: -size / 2 }}
       onClick={() => {
         setStill(true);
-        onClick();
+        onClick?.();
       }}
       onPointerLeave={() => setStill(false)}
     >
@@ -102,10 +103,11 @@ export function Ring({
   );
 }
 
-/** Something in the way: a diamond. */
-export const Diamond = ({ r, edge = 2 }: { r: number; edge?: number }) => (
-  <svg className="rd-sign" width={r * 2 + 4} height={r * 2 + 4} viewBox={`${-r - 2} ${-r - 2} ${r * 2 + 4} ${r * 2 + 4}`} aria-hidden="true">
-    <path d={`M0 ${-r}L${r} 0 0 ${r} ${-r} 0Z`} fill="var(--surface)" stroke="var(--ink)" strokeWidth={edge} strokeLinejoin="round" />
+/** Something in the way: a road sign, a diamond with a mark in it. (`met`: with a tick, there is a step for it.) */
+export const Diamond = ({ r, edge = 1.8, met = false }: { r: number; edge?: number; met?: boolean }) => (
+  <svg className="rd-sign" width={r * 2 + 4} height={r * 2 + 4} viewBox={`${-r - 2} ${-r - 2} ${r * 2 + 4} ${r * 2 + 4}`} fill="none" strokeWidth={edge} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={`M0 ${-r}L${r} 0 0 ${r} ${-r} 0Z`} fill="var(--surface)" stroke={met ? "var(--check-ring)" : "var(--ink)"} />
+    {met ? <path d="M-3.1.3-.9 2.5 3.2-2.2" stroke="var(--ink-3)" /> : <path d="M0-3.9V.7M0 3.7v.1" stroke="var(--ink)" />}
   </svg>
 );
 

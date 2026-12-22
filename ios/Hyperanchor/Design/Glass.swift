@@ -244,8 +244,13 @@ private struct InkSwitch: UIViewRepresentable {
         init(isOn: Binding<Bool>) { self.isOn = isOn }
 
         @objc func changed(_ control: UISwitch) {
+            let asked = control.isOn
             UIView.transition(with: control, duration: 0.2, options: .transitionCrossDissolve) { InkSwitch.paint(control) }
-            isOn.wrappedValue = control.isOn
+            isOn.wrappedValue = asked
+            // Not taken (a question comes first, as before the AI): it goes back, whether or not the page is drawn again.
+            guard isOn.wrappedValue != asked else { return }
+            control.setOn(!asked, animated: true)
+            InkSwitch.paint(control)
         }
     }
 }

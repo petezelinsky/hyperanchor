@@ -3,7 +3,8 @@ import SwiftUI
 import XCTest
 @testable import Hyperanchor
 
-/// The focus timer's arithmetic and the bar's rules (FocusPanel.tsx), and the Usage window's figures (UsageSheet.tsx).
+/// The focus timer's arithmetic and the bar's rules (FocusPanel.tsx), and the Usage page's figures and the day it reads
+/// (UsageSheet.tsx).
 @MainActor
 final class UsageAndFocusTests: XCTestCase {
     // MARK: Focus
@@ -175,6 +176,50 @@ final class UsageAndFocusTests: XCTestCase {
         XCTAssertEqual(s.requests, days.reduce(0) { $0 + $1.requests })
         XCTAssertEqual(UsageSummary.count(13_160), "13,160")
         XCTAssertEqual(UsageSummary.dayLabel("2026-11-30"), "Nov 30")
+        XCTAssertEqual([UsageSummary.tokens(1), UsageSummary.tokens(5400)], ["1 token", "5,400 tokens"])
+        XCTAssertEqual([UsageSummary.requests(1), UsageSummary.requests(4)], ["1 request", "4 requests"])
+    }
+
+    func testATappedDayStaysUntilItsTappedAgain() {
+        var reading = DayReading()
+        XCTAssertNil(reading.day)
+        reading.press(3)
+        XCTAssertEqual(reading.day, 3)
+        reading.press(9)
+        XCTAssertEqual(reading.day, 9)
+        reading.press(9)
+        XCTAssertNil(reading.day)
+        // A finger held on the chart takes the reading along, and leaves it where it stopped.
+        reading.slide(to: 5)
+        reading.slide(to: 6)
+        XCTAssertEqual(reading.day, 6)
+        reading.press(6)
+        XCTAssertNil(reading.day)
+    }
+
+    func testThePointerReadsADayAndGivesTheTappedOneBack() {
+        var reading = DayReading()
+        reading.point(at: 2)
+        XCTAssertEqual(reading.day, 2)
+        reading.leave()
+        XCTAssertNil(reading.day)
+        // A click keeps the day; others are read over it, and it comes back.
+        reading.point(at: 4)
+        reading.press(4)
+        reading.point(at: 4)
+        XCTAssertEqual(reading.day, 4)
+        reading.point(at: 7)
+        XCTAssertEqual(reading.day, 7)
+        reading.leave()
+        XCTAssertEqual(reading.day, 4)
+        // Let go with the pointer still on it: it isn't read again until the pointer comes back to it.
+        reading.point(at: 4)
+        reading.press(4)
+        reading.point(at: 4)
+        XCTAssertNil(reading.day)
+        reading.point(at: 5)
+        reading.point(at: 4)
+        XCTAssertEqual(reading.day, 4)
     }
 
     func testUsageBeforeItLoads() {

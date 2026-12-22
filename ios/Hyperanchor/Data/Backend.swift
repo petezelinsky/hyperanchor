@@ -135,15 +135,6 @@ protocol Backend: Sendable {
     func agentEdit(taskId: String, change: AgentEdit) async throws -> AgentItem
 }
 
-/// An app connected to Hyperanchor through its connector (`/mcp`), as Settings lists it.
-struct ConnectedApp: Codable, Identifiable, Hashable, Sendable {
-    let id: String
-    let name: String
-    /// ISO 8601 timestamps.
-    let connectedAt: String
-    let usedAt: String?
-}
-
 /// The real server, over HTTPS with a bearer token.
 final class HTTPBackend: Backend {
     let baseURL: URL

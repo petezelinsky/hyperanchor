@@ -140,6 +140,9 @@ export function destinationOf(redirectUri: string) {
 /** Sites whose apps may call themselves what they like: a code sent there can only reach that company's own app. */
 const KNOWN_HOSTS = new Set(["claude.ai", "claude.com"]);
 
+/** Whether the answer goes to Claude itself: its site, and with it its apps. (Claude Code answers on this computer.) */
+const toClaude = (u: URL) => u.protocol === "https:" && KNOWN_HOSTS.has(u.hostname);
+
 /**
  * Whether the answer goes somewhere Hyperanchor knows: Claude's own sites, or an app on this computer (Claude Code).
  * Anyone can register an app and call it anything, so for every other destination the consent page says the app is
@@ -147,7 +150,7 @@ const KNOWN_HOSTS = new Set(["claude.ai", "claude.com"]);
  */
 export function knownDestination(redirectUri: string) {
   const u = new URL(redirectUri);
-  return (u.protocol === "https:" && KNOWN_HOSTS.has(u.hostname)) || (u.protocol === "http:" && LOOPBACK.has(u.hostname));
+  return toClaude(u) || (u.protocol === "http:" && LOOPBACK.has(u.hostname));
 }
 
 /** The address an authorization sends the person back to, with the answer added to it (and any query it had kept). */
@@ -385,17 +388,19 @@ export async function connectorUser(authorization: string | null, origin: string
 
 // ── Settings ──
 
-export type Connection = { id: string; name: string; connectedAt: string; usedAt: string | null };
+/** `claude`: it is Claude itself, and not another app that uses the connector (Claude Code, Cursor). */
+export type Connection = { id: string; name: string; claude: boolean; connectedAt: string; usedAt: string | null };
 
 /** The apps a person has connected and not disconnected (one whose refresh token ran out has ended by itself). */
 export async function connectionsOf(userId: string): Promise<Connection[]> {
   await ensureSchema();
-  return sql<Connection[]>`
-    select g.id, c.name, g.created_at as "connectedAt", g.used_at as "usedAt"
+  const rows = await sql<(Omit<Connection, "claude"> & Pick<Client, "redirectUris">)[]>`
+    select g.id, c.name, c.redirect_uris as "redirectUris", g.created_at as "connectedAt", g.used_at as "usedAt"
     from oauth_grants g join oauth_clients c on c.id = g.client_id
     where g.user_id = ${userId} and g.revoked_at is null
       and exists (select 1 from oauth_refresh r where r.grant_id = g.id and r.replaced_at is null and r.expires_at > now())
     order by g.created_at desc`;
+  return rows.map(({ redirectUris, ...c }) => ({ ...c, claude: redirectUris.some((r) => toClaude(new URL(r))) }));
 }
 
 /** Disconnects an app: its tokens stop working at once. False when there was no such connection. */

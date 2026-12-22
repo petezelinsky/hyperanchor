@@ -368,8 +368,9 @@ final class FlowTests: XCTestCase {
         let field = composer
         waitFor(field)
         field.tap()
-        // While a task is being written, Focus steps aside.
-        XCTAssertTrue(button("focus").waitForNonExistence(timeout: Self.patience))
+        // While a task is being written, Focus steps aside. (A test still finds it: it sees what VoiceOver is told to skip.)
+        let focus = button("focus")
+        wait(for: "Focus steps aside") { !focus.isHittable }
         field.typeText("Buy oat milk")
         // The cursor goes in among the words: Return still adds them whole.
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
@@ -383,7 +384,7 @@ final class FlowTests: XCTestCase {
         assertEmpty(field)
         // Return with nothing written: the keyboard goes, and Focus is back.
         app.typeText("\n")
-        waitFor(button("focus"))
+        waitInSight(focus)
     }
 
     /// iPhone: ten tasks in a row, each in view right above the bar the moment it is added.
@@ -481,7 +482,7 @@ final class FlowTests: XCTestCase {
         waitInSight(added)
         assertEmpty(composer)
         app.typeText("\n")
-        waitFor(button("focus"))
+        waitInSight(button("focus"))
         segment("Month").tap()
         waitForTitle("October")
         composer.tap()
@@ -673,7 +674,9 @@ final class FlowTests: XCTestCase {
         sleep(1)
         XCTAssertGreaterThan(message.frame.minX, 16)
         XCTAssertLessThan(message.frame.maxX, app.frame.maxX - 16)
-        XCTAssertLessThan(message.frame.maxY, button("focus.done").frame.minY)
+        // Above what stands at the foot: the buttons on iPhone, the line for a thought on iPad.
+        let foot = pad ? app.descendants(matching: .any)["focus.capture"].firstMatch : button("focus.done")
+        XCTAssertLessThan(message.frame.maxY, foot.frame.minY)
         wait(for: [expectation(for: NSPredicate(format: "label == %@", first), evaluatedWith: box)], timeout: 5)
         button("focus.exit").tap()
         waitForTitle("Today")
@@ -825,6 +828,22 @@ final class FlowTests: XCTestCase {
         ai.tap()
         XCTAssertTrue(sizes.waitForNonExistence(timeout: Self.patience))
         XCTAssertFalse(app.staticTexts["Allow AI features?"].exists)
+    }
+
+    /// Settings → Hyperanchor in Claude: the apps connected, and Disconnect taking one off at once.
+    func testDisconnectingAppsFromClaude() {
+        app.launchArguments += ["-connected", "claude,cursor"]
+        app.launch()
+        openSettings()
+        button("settings.claude").tap()
+        waitFor(app.staticTexts["Hyperanchor is connected to Claude"])
+        XCTAssertFalse(app.staticTexts["How to connect"].exists)
+        button("Disconnect Cursor").tap()
+        XCTAssertTrue(app.buttons["Disconnect Cursor"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Hyperanchor is connected to Claude"].exists)
+        button("Disconnect Claude").tap()
+        waitFor(app.staticTexts["Use Hyperanchor in Claude"])
+        waitFor(app.staticTexts["How to connect"])
     }
 
     // MARK: Agent

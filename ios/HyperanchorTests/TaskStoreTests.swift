@@ -78,6 +78,14 @@ final class TaskStoreTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(ms))
     }
 
+    /// Waits until something has happened, five seconds at most: a busy machine takes its time.
+    private func wait(until happened: () async -> Bool) async {
+        for _ in 0..<100 {
+            if await happened() { return }
+            await settle(50)
+        }
+    }
+
     func testCreateShowsAtOnceAndReachesTheServer() async {
         let store = makeStore()
         let t = store.create(title: "Write", date: day)
@@ -130,19 +138,20 @@ final class TaskStoreTests: XCTestCase {
 
     func testQueueSurvivesARelaunch() async {
         await backend.setOffline(true)
-        var store: TaskStore? = makeStore()
+        let cache = TaskCache(directory: cacheDir, account: "google:1")
+        var store: TaskStore? = TaskStore(backend: backend, cache: cache)
         let t = store!.create(title: "Offline", date: day)
         await settle()
         store!.saveNow()
         store = nil
-        await settle(100) // the cache writes in the background
+        cache.finish() // it writes in the background; the app waits for it before it is suspended
 
         let relaunched = makeStore()
         XCTAssertEqual(relaunched.task(t.id)?.title, "Offline", "shown from disk at launch")
         XCTAssertEqual(relaunched.pendingCount, 1)
         await backend.setOffline(false)
         relaunched.sync()
-        await settle()
+        await wait { await self.backend.serverTasks[t.id] != nil }
         let server = await backend.serverTasks
         XCTAssertNotNil(server[t.id])
     }
