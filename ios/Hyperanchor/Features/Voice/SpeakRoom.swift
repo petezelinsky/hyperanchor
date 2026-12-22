@@ -77,9 +77,9 @@ struct SpeakRoom: Equatable {
         parked = tall ? h + Self.soft - top : 0
     }
 
-    /// The sky's circle over the list: where the tasks fall from.
-    var stars: (center: CGPoint, radius: CGFloat) {
-        (CGPoint(x: middle(over: true), y: smallTop + small / 2), small / 2)
+    /// The sky over the list: where the tasks fall from.
+    var stars: SkyCircle {
+        SkyCircle(center: CGPoint(x: middle(over: true), y: smallTop + small / 2), radius: small / 2)
     }
 
     /// The middle of what the screen stands in: the window, then the work area.
@@ -90,5 +90,25 @@ struct SpeakRoom: Equatable {
     /// How wide the words can be.
     func width(over: Bool) -> CGFloat {
         min(688, over ? column.upperBound - column.lowerBound : window.width)
+    }
+}
+
+/// Where the window and the work area in it are, as they are now (`speaksOver` measures them). Read only while Speak is on
+/// the screen.
+@MainActor
+@Observable
+final class SpeakPlace {
+    var window = CGSize.zero
+    /// What the system keeps nothing of its own in (the keyboard doesn't count).
+    var safe = CGRect.zero
+    var column = CGRect.zero
+    var phone = true
+    /// A line of what is said, at the person's text size.
+    var line = SpeakRoom.line
+
+    var room: SpeakRoom {
+        SpeakRoom(window: window, insets: EdgeInsets(top: safe.minY, leading: safe.minX, bottom: window.height - safe.maxY, trailing: window.width - safe.maxX),
+                  column: phone || column.width <= 0 ? 0...window.width : column.minX...column.maxX,
+                  phone: phone, bar: phone ? PhoneTopBar.height : 0, line: line)
     }
 }

@@ -15,6 +15,8 @@ struct SpokenWords: View {
     /// More was said than shows: the top line fades.
     @State private var deep = false
 
+    private var slide: Animation { Motion.choose(Motion.out(Tokens.Motion.move), reduceMotion: reduceMotion) }
+
     var body: some View {
         let room = CGFloat(lines) * lineHeight
         WordFlow(space: space, lineHeight: lineHeight) {
@@ -23,14 +25,16 @@ struct SpokenWords: View {
                     .foregroundStyle(word.sure ? .ink : .ink3)
                     .animation(Motion.out(), value: word.sure)
                     .modifier(WordArrives(order: word.order))
-                    .transition(GoesOutOfFocus(reduceMotion: reduceMotion).animation(Motion.in(Tokens.Motion.base)))
+                    .transition(GoesOutOfFocus(reduceMotion: reduceMotion).animation(Motion.out(Tokens.Motion.fast)))
             }
         }
         .font(.title2)
         .tracking(-0.2)
         .multilineTextAlignment(.center)
-        // (the words move over as the line they are on fills, and up as a new line starts)
-        .animation(Motion.choose(Motion.out(Tokens.Motion.move), reduceMotion: reduceMotion), value: words.map(\.id))
+        // The words move over as the line they are on fills, and up as a new line starts. (Where words before them have
+        // gone, a moment later: their place is clear by then.)
+        .animation(slide.delay(0.1), value: words.first?.id)
+        .animation(slide, value: words.map(\.id))
         .onGeometryChange(for: Bool.self) { $0.size.height > room + 1 } action: { deep = $0 }
         // As tall as what was said, up to so many lines: then the newest stay in sight.
         .frame(maxWidth: .infinity, maxHeight: room, alignment: .bottom)

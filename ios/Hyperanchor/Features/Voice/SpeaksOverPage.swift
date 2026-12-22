@@ -14,33 +14,14 @@ extension View {
     func givesWayToSpeak() -> some View { modifier(GivesWay()) }
 }
 
-/// Where the window and the work area in it are. Read only while Speak is on the screen.
-@MainActor
-@Observable
-final class SpeakPlace {
-    fileprivate(set) var window = CGSize.zero
-    /// What the system keeps nothing of its own in (the keyboard doesn't count).
-    fileprivate(set) var safe = CGRect.zero
-    fileprivate(set) var column = CGRect.zero
-    fileprivate(set) var phone = true
-    fileprivate(set) var line = SpeakRoom.line
-
-    var room: SpeakRoom {
-        SpeakRoom(window: window, insets: EdgeInsets(top: safe.minY, leading: safe.minX, bottom: window.height - safe.maxY, trailing: window.width - safe.maxX),
-                  column: phone || column.width <= 0 ? 0...window.width : column.minX...column.maxX,
-                  phone: phone, bar: phone ? PhoneTopBar.height : 0, line: line)
-    }
-}
-
 private struct SpeaksOver: ViewModifier {
     let phone: Bool
     @Environment(SpeakModel.self) private var speak
     @ScaledMetric(relativeTo: .title2) private var line = SpeakRoom.line
-    @State private var place = SpeakPlace()
 
     func body(content: Content) -> some View {
+        let place = speak.place
         content
-            .environment(place)
             .background {
                 ZStack {
                     Color.clear
@@ -65,18 +46,19 @@ private struct SpeaksOver: ViewModifier {
                         .transition(.opacity)
                 }
             }
+            .overlay { ArrivalLayer(arrivals: speak.arrivals) }
     }
 }
 
 private struct MakesRoom: ViewModifier {
     @Environment(SpeakModel.self) private var speak
-    @Environment(SpeakPlace.self) private var place
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Reduce Motion: the page doesn't glide back, it fades in where it belongs.
     @State private var faded = false
 
     func body(content: Content) -> some View {
+        let place = speak.place
         let room = speak.stage == .off ? nil : place.room
         let down = speak.stage == .list || (speak.rising && reduceMotion) ? room?.gap ?? 0 : speak.rising ? room?.parked ?? 0 : 0
         content

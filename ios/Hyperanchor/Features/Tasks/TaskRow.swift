@@ -72,6 +72,7 @@ struct EditableTaskRow: View {
                     .foregroundStyle(.ink3)
                     .lineLimit(1)
                     .fixedSize()
+                    .arrivesAfterTitle(task.id)
                     .padding(.leading, 8)
                     .padding(.trailing, SizeButton.shows(task, picked: picked) ? 0 : 6)
                     .frame(height: firstLine)
@@ -167,7 +168,7 @@ struct EditableTaskRow: View {
             Button(action: tap) {
                 TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
                          goalBelow: !wide, openGoal: goal.map { goal in { router.openGoal(goal.id) } },
-                         chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil)
+                         chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil, said: task.id)
                     .padding(.vertical, padding)
                     // The tag keeps 6 points of its own column before it.
                     .padding(.trailing, 2)

@@ -81,6 +81,10 @@ final class SpeakModel {
         var focus: Bool
     }
 
+    /// Where it all stands, and the tasks coming into their rows.
+    @ObservationIgnored let place = SpeakPlace()
+    @ObservationIgnored let arrivals = Arrivals()
+
     @ObservationIgnored let backend: Backend
     @ObservationIgnored let prefs: Preferences
     /// UI tests and `-speak`: a voice made up instead of the microphone.
@@ -256,11 +260,15 @@ final class SpeakModel {
         over = false
         screen = nil
         back()
-        if !busy { onQuiet() }
+        quiet()
     }
 
-    /// Whether something is being said, or is on its way into the list.
-    var busy: Bool { stage != .off || spoken?.waiting == true }
+    /// Whether something is being said, or what was said still leads the list.
+    var busy: Bool { stage != .off || spoken != nil }
+
+    private func quiet() {
+        if !busy { onQuiet() }
+    }
 
     // MARK: The way back
 
@@ -284,6 +292,7 @@ final class SpeakModel {
         stay()
         from = nil
         self.spoken = nil
+        quiet()
     }
 
     // MARK: Leaving the app, and the network
@@ -343,10 +352,19 @@ final class SpeakModel {
     }
 
     /// The next place on a day: its top for the first task, right under the one before for the rest.
-    private func place(on date: DayKey) -> Double {
-        let place = places[date].map { $0 + 1 } ?? TaskSorting.placeBetween(nil, store.openInOrder(on: date).first)
-        places[date] = place
-        return place
+    private func position(on date: DayKey) -> Double {
+        let position = places[date].map { $0 + 1 } ?? TaskSorting.placeBetween(nil, store.openInOrder(on: date).first)
+        places[date] = position
+        return position
+    }
+
+    /// It comes out of the stars. (Under the whole screen, opened again over the last tasks, it lands out of sight.)
+    private func arrive(_ id: String, placed: Bool) {
+        guard stage != .sky else { return }
+        guard !UIAccessibility.isReduceMotionEnabled else { return arrivals.begin(id, .focuses(title: true, day: true)) }
+        let room = place.room
+        arrivals.begin(id, .falls(from: stage == .list && room.tall ? room.stars : nil, placed: placed))
+        screen?.sky.flare()
     }
 
     /// One Undo takes back everything said in one go, however much of it there is by then, and what is still coming.
@@ -371,7 +389,7 @@ final class SpeakModel {
             screen?.startOver()
         } else {
             made = []
-            if !busy { onQuiet() }
+            quiet()
         }
         return !left.isEmpty
     }
@@ -394,7 +412,7 @@ final class SpeakModel {
         } else {
             release()
         }
-        if !busy { onQuiet() }
+        quiet()
     }
 
     /// Everything has landed: a moment later the tasks of other days leave the list for them, one after another, and what
@@ -432,11 +450,10 @@ final class SpeakModel {
         withAnimation(Motion.in(Tokens.Motion.base)) { leaving[task.id] = task.date > spoken.day ? 1 : -1 }
     }
 
+    /// (Their rows stay out of sight as the list closes up over them.)
     private func settle() {
-        list {
-            spoken = nil
-            leaving = [:]
-        }
+        list { spoken = nil }
+        quiet()
     }
 
     /// The tasks of other days stay a while longer.
@@ -482,13 +499,14 @@ extension SpeakModel: TalkHost {
     }
 
     func add(_ task: TaskDraft) {
-        let position = place(on: task.date)
+        let position = position(on: task.date)
         // It takes the place kept for it: nothing moves. Where none was, the list makes room.
         let placed = spoken?.waiting == true
         let id = withAnimation(placed ? nil : TaskActions.motion(Motion.settle)) {
             let id = store.create(title: task.title, notes: task.notes, date: task.date, position: position).id
             spoken?.ids.append(id)
             spoken?.waiting = false
+            arrive(id, placed: placed)
             return id
         }
         made.append(Entry(id: id, task))
@@ -512,7 +530,8 @@ extension SpeakModel: TalkHost {
         made[i].date = task.date
         list {
             store.edit(id, TaskPatch(title: task.title, notes: task.notes, date: task.date,
-                                     position: task.date == now.date ? nil : place(on: task.date)))
+                                     position: task.date == now.date ? nil : position(on: task.date)))
+            if stage != .sky { arrivals.begin(id, .focuses(title: task.title != now.title, day: task.date != now.date)) }
         }
     }
 

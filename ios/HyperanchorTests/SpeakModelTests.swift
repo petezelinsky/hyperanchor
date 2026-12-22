@@ -263,6 +263,8 @@ final class SpeakModelTests: XCTestCase {
         XCTAssertEqual(speak.spoken?.ids.last, bread, "it can be seen first")
         await until { speak.leaving[bread] == 1 }
         await until { speak.spoken == nil }
+        XCTAssertEqual(speak.leaving[bread], 1, "its row doesn't come back as the list closes up")
+        speak.open()
         XCTAssertTrue(speak.leaving.isEmpty)
     }
 

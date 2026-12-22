@@ -6,15 +6,21 @@ struct ComingRow: View {
     @TextScale(relativeTo: .callout) private var scale: CGFloat
 
     var body: some View {
-        HStack(spacing: 0) {
+        let firstLine = (narrow ? 50 : 48) * scale
+        HStack(alignment: .top, spacing: 0) {
             Circle()
                 .strokeBorder(.checkRing, lineWidth: 1.5)
                 .frame(width: 18, height: 18)
-                .frame(width: 30, alignment: .leading)
-            StarLine()
+                .frame(width: 30, height: firstLine, alignment: .leading)
+            // (the line of stars right where the title will stand)
+            Text(verbatim: " ")
+                .font(.token(Tokens.Typography.callout))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) { StarLine() }
+                .padding(.vertical, (narrow ? 14 : 13) * scale)
         }
         .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: (narrow ? 50 : 48) * scale, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: firstLine, alignment: .top)
         .background { TaskCardFace(done: false, picked: false) }
         .cardRow(wide: !narrow)
         .accessibilityHidden(true)
@@ -24,7 +30,7 @@ struct ComingRow: View {
 /// A line of the sky's stars, a soft light going over them (the web's `.star-line`): three rows of dots on the sky's grid,
 /// going out toward the right.
 struct StarLine: View {
-    static let most: CGFloat = 232
+    nonisolated static let most: CGFloat = 232
     static let height: CGFloat = 24
     private static let pitch: CGFloat = 8
     /// How long the light takes from one end to the other.
