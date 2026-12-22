@@ -74,7 +74,9 @@ export async function transcribe(
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
     });
   } catch (e) {
-    if (!signal?.aborted) console.error("Speech-to-text is unreachable:", e instanceof Error ? e.message : e);
+    // Given up on: the service has the recording all the same, so it counts.
+    if (signal?.aborted) onUsage({ input: hearingEstimate(seconds) - 150, output: 0 }, 0);
+    else console.error("Speech-to-text is unreachable:", e instanceof Error ? e.message : e);
     throw new TranscribeError("busy");
   }
   if (!res.ok) {
