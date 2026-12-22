@@ -13,6 +13,7 @@ struct FocusView: View {
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
     @Environment(Toaster.self) private var toaster
+    @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -217,6 +218,7 @@ struct FocusView: View {
         case .done: finishTop()
         case .later: putOffTop()
         case .jot: capturing = true
+        case .undo: undo()
         case .leave: leave()
         }
     }
@@ -250,8 +252,20 @@ struct FocusView: View {
         Task {
             // The tick draws itself first: the list under focus takes a moment to follow, and so does the card's picture.
             try? await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 200))
+            guard finishing == task.id else { return }
             if store.task(task.id)?.done == false { store.toggle(task.id) }
             turnToDust(task.id, await dust(of: task))
+        }
+    }
+
+    /// ⌘Z takes the last action back, as on the page. A tick still being drawn, which the list hasn't heard of yet, just
+    /// comes off again.
+    private func undo() {
+        if let id = finishing, store.task(id)?.done == false {
+            finishing = nil
+            doneHere.remove(id)
+        } else {
+            model.keyboard.undo()
         }
     }
 

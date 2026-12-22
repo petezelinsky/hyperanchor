@@ -585,13 +585,43 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(length.value as? String, "46 minutes")
         let needle = length.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
         needle.press(forDuration: 0.05, thenDragTo: needle.withOffset(CGVector(dx: 100, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.3)
-        XCTAssertEqual(length.value as? String, "36 minutes")
+        // Ten points a minute, less the little way a finger goes before it counts as a drag.
+        let minutes = Int((length.value as? String ?? "").prefix { $0.isNumber }) ?? 0
+        XCTAssertTrue((35...38).contains(minutes), "the tape follows the finger: \(minutes)")
         button("focus.length.start").tap()
-        waitFor(timer("Stop the timer, 36 minutes left"))
-        timer("Stop the timer, 36 minutes left").tap()
-        waitFor(timer("Start the timer: 36 minutes"))
+        waitFor(timer("Stop the timer, \(minutes) minutes left"))
+        timer("Stop the timer, \(minutes) minutes left").tap()
+        waitFor(timer("Start the timer: \(minutes) minutes"))
         button("focus.timerLength").tap()
-        waitFor(button("Custom: 36 min"))
+        waitFor(button("Custom: \(minutes) min"))
+    }
+
+    /// A task ticked by mistake comes back without leaving: the last action is undone in focus as on the page. The message
+    /// that says so (in large text, so its words wrap) lies within the screen, above Later and Done.
+    func testFocusTakesATickBack() {
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
+        app.launch()
+        button("focus").tap()
+        let box = button("focus.checkbox")
+        waitFor(box)
+        let first = box.label
+        button("focus.done").tap()
+        wait(for: [expectation(for: NSPredicate(format: "label != %@ AND label BEGINSWITH 'Mark'", first), evaluatedWith: box)], timeout: 5)
+        let message = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'is open again'")).firstMatch
+        // (the simulator can lose the first key it is given: then once more)
+        for _ in 0..<3 where !message.exists {
+            app.typeKey("z", modifierFlags: .command)
+            _ = message.waitForExistence(timeout: 2)
+        }
+        waitFor(message)
+        sleep(1)
+        XCTAssertGreaterThan(message.frame.minX, 16)
+        XCTAssertLessThan(message.frame.maxX, app.frame.maxX - 16)
+        XCTAssertLessThan(message.frame.maxY, button("focus.done").frame.minY)
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", first), evaluatedWith: box)], timeout: 5)
+        button("focus.exit").tap()
+        waitForTitle("Today")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'done in focus.'")).firstMatch.exists, "nothing stayed done")
     }
 
     /// The last task done: the closing words, the way back at the foot, and how many were done said on the page.
