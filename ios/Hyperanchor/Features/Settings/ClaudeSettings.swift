@@ -38,13 +38,13 @@ final class Connections {
         guard !Task.isCancelled else { return }
         if let fresh {
             // The first answer is simply there; a change made meanwhile (added in Claude) is seen to happen.
-            withAnimation(list == nil ? nil : Self.change) { keep(fresh) }
+            animated(list == nil ? nil : Self.change) { keep(fresh) }
         }
-        withAnimation(Self.change) { failed = fresh == nil }
+        animated(Self.change) { failed = fresh == nil }
     }
 
     func remove(_ id: String) {
-        withAnimation(Self.change) { keep((list ?? []).filter { $0.id != id }) }
+        animated(Self.change) { keep((list ?? []).filter { $0.id != id }) }
     }
 
     private func keep(_ apps: [ConnectedApp]) {

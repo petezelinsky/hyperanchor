@@ -46,6 +46,7 @@ struct RootView: View {
         .environment(model.prefs)
         .environment(model.toaster)
         .tint(.ink)
+        .takesChanges()
         .onChange(of: model.prefs.appearance, initial: true) { _, appearance in
             WindowAppearance.apply(appearance)
         }

@@ -98,7 +98,7 @@ struct WeekWork {
             state.settling.insert(id)
             Task {
                 try? await Task.sleep(for: .seconds(wait))
-                withAnimation(travel) { _ = state.settling.remove(id) }
+                animated(travel) { _ = state.settling.remove(id) }
             }
         }
     }
@@ -106,12 +106,14 @@ struct WeekWork {
     /// "Split into parts" / "Add a part": the task is picked and the line for its next part opens inside it.
     func writePart(_ task: TaskItem) {
         if focus.wrappedValue != nil { focus.wrappedValue = nil }
-        router.selectedTask = task.id
-        animate(Motion.out(Tokens.Motion.base)) { router.writingPart = task.id }
+        animate(Motion.out(Tokens.Motion.base)) {
+            router.selectedTask = task.id
+            router.writingPart = task.id
+        }
     }
 
     private func animate(_ animation: Animation, _ change: () -> Void) {
-        withAnimation(Motion.choose(animation, reduceMotion: reduceMotion), change)
+        animated(Motion.choose(animation, reduceMotion: reduceMotion), change)
     }
 
     /// A day gone by steps back a little, and comes forward while the person is at work in it: something in it is
@@ -317,7 +319,7 @@ struct WeekWork {
         let travel = Motion.choose(Motion.travel, reduceMotion: reduceMotion)
         Task {
             try? await Task.sleep(for: .seconds(wait))
-            withAnimation(travel) { _ = state.settling.remove(task.id) }
+            animated(travel) { _ = state.settling.remove(task.id) }
         }
     }
 
@@ -336,7 +338,7 @@ struct WeekWork {
         Task {
             // Once the row has learned which way it leaves, it goes.
             await NextFrame.drawn()
-            withAnimation(leave) { actions.move(task, to: day) }
+            animated(leave) { actions.move(task, to: day) }
             try? await Task.sleep(for: .seconds(Tokens.Motion.move))
             state.exits[task.id] = nil
         }

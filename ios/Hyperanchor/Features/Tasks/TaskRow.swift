@@ -316,8 +316,8 @@ struct EditableTaskRow: View {
     /// "Split into parts" / "Add a part": the task is picked and the line for its next part opens inside it.
     private func writePart() {
         if focus.wrappedValue != nil { focus.wrappedValue = nil }
-        router.selectedTask = task.id
-        withAnimation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion)) {
+        animated(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion)) {
+            router.selectedTask = task.id
             unfolded = true
             router.writingPart = task.id
         }

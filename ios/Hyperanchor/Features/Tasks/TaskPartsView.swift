@@ -47,12 +47,12 @@ struct PartsWork {
     }
 
     func split(_ task: TaskItem) {
-        withAnimation(TaskActions.motion(Motion.settle)) { store.split(task.id) }
+        animated(TaskActions.motion(Motion.settle)) { store.split(task.id) }
         Haptics.add()
     }
 
     func keepWhole(_ task: TaskItem) {
-        let notice = withAnimation(TaskActions.motion(Motion.settle)) { store.keepWhole(task.id) }
+        let notice = animated(TaskActions.motion(Motion.settle)) { store.keepWhole(task.id) }
         show(notice)
     }
 
@@ -61,7 +61,7 @@ struct PartsWork {
     @discardableResult
     private func run(_ task: TaskItem, next: [TaskPart]?, _ change: () -> TaskStore.PartsOutcome) -> Bool {
         if !task.done, let next, !next.isEmpty, next.allSatisfy(\.done) { hold(task.id) }
-        let outcome = withAnimation(TaskActions.motion(Motion.settle)) { change() }
+        let outcome = animated(TaskActions.motion(Motion.settle)) { change() }
         if outcome.finished { Haptics.done() }
         show(outcome.notice)
         return outcome.finished
@@ -71,7 +71,7 @@ struct PartsWork {
         guard let notice else { return }
         guard let step = notice.undo else { return toaster.show(notice.message) }
         toaster.show(notice.message, action: "Undo") { [store] in
-            withAnimation(TaskActions.motion(Motion.settle)) { _ = store.undo(step) }
+            animated(TaskActions.motion(Motion.settle)) { _ = store.undo(step) }
         }
     }
 }
@@ -346,7 +346,7 @@ private struct PartRow: View {
                     }
                     .onAppear {
                         Task {
-                            try? await Task.sleep(for: .milliseconds(50))
+                            await NextFrame.drawn()
                             field.wrappedValue = .part(part.id)
                         }
                     }
@@ -443,46 +443,41 @@ private struct NewPartRow: View {
 
     @Environment(Router.self) private var router
     @State private var words = ""
+    @State private var shown = 1.0
 
     var body: some View {
         let last = (task.parts?.count ?? 0) >= Parts.most - 1
         HStack(alignment: card ? .top : .center, spacing: card ? 8 : 6) {
             DashedBox(size: card ? 14 : 16)
                 .padding(.top, card ? 3 : 0)
-            TextField(task.parts == nil ? "First part" : "Next part", text: $words,
-                      prompt: Text(task.parts == nil ? "First part" : "Next part").foregroundStyle(.ink3))
-                .font(.token(card ? Tokens.Typography.footnote : Tokens.Typography.body))
-                .foregroundStyle(.ink)
-                .focused(field, equals: .new)
-                .submitLabel(last ? .return : .next)
-                .onSubmit {
-                    let title = Parts.clean(words)
-                    words = ""
-                    if !title.isEmpty { work.add(task, words: title) }
-                    if title.isEmpty || last { close() } else { field.wrappedValue = .new }
+            LineField(text: $words, prompt: task.parts == nil ? "First part" : "Next part", style: card ? .footnote : .subheadline,
+                      most: Parts.titleMax, returnKey: last ? .default : .next,
+                      spoken: "New part of “\(task.title)”", identifier: "part.new") {
+                let title = Parts.clean(words)
+                words = ""
+                if !title.isEmpty {
+                    work.add(task, words: title)
+                    comeIn()
                 }
-                .onKeyPress(.escape) {
-                    words = ""
-                    close()
-                    return .handled
-                }
-                .onChange(of: words) { _, w in if w.isLonger(than: Parts.titleMax) { words = w.cut(to: Parts.titleMax) } }
-                .accessibilityLabel("New part of “\(task.title)”")
-                .accessibilityIdentifier("part.new")
+                if title.isEmpty || last { close() }
+            } onEscape: {
+                words = ""
+                close()
+            }
+            .focused(field, equals: .new)
         }
         .frame(minHeight: card ? 26 : 44)
+        .opacity(shown)
         .onAppear {
             Task {
-                try? await Task.sleep(for: .milliseconds(80))
+                await NextFrame.drawn()
                 field.wrappedValue = .new
             }
         }
         .onChange(of: field.wrappedValue) { was, now in
-            // The keyboard went elsewhere: what was written is kept, and the line closes. Return can let go of the
-            // keyboard for a moment before the line takes it back for the next part: only a lasting leave counts.
+            // The keyboard went elsewhere: what was written is kept, and the line closes.
             guard was == .new, now != .new else { return }
             Task {
-                if now == nil { try? await Task.sleep(for: .milliseconds(250)) }
                 guard field.wrappedValue != .new else { return }
                 let title = Parts.clean(words)
                 words = ""
@@ -495,5 +490,15 @@ private struct NewPartRow: View {
     private func close() {
         field.wrappedValue = nil
         router.writingPart = nil
+    }
+
+    /// What was written here has just become a part in this very place: the empty line sets off from under its words, and
+    /// comes in once it is clear of them.
+    private func comeIn() {
+        shown = 0
+        Task {
+            await NextFrame.drawn()
+            withAnimation(Motion.out(Tokens.Motion.fast).delay(0.06)) { shown = 1 }
+        }
     }
 }

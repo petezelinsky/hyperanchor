@@ -44,14 +44,14 @@ final class ListEditor {
         let reduce = UIAccessibility.isReduceMotionEnabled
         let travel = Motion.choose(Motion.travel, reduceMotion: reduce)
         if task.done {
-            withAnimation(travel) { actions.toggle(task) }
+            animated(travel) { actions.toggle(task) }
             return
         }
         settling.insert(task.id)
         actions.toggle(task)
         Task {
             try? await Task.sleep(for: .seconds(reduce ? Tokens.Motion.reduced : Tokens.Motion.base))
-            withAnimation(travel) { _ = settling.remove(task.id) }
+            animated(travel) { _ = settling.remove(task.id) }
         }
     }
 
@@ -62,7 +62,7 @@ final class ListEditor {
         settling.insert(id)
         Task {
             try? await Task.sleep(for: .seconds(reduce ? Tokens.Motion.reduced : Tokens.Motion.base))
-            withAnimation(Motion.choose(Motion.travel, reduceMotion: reduce)) { _ = settling.remove(id) }
+            animated(Motion.choose(Motion.travel, reduceMotion: reduce)) { _ = settling.remove(id) }
         }
     }
 
@@ -74,13 +74,13 @@ final class ListEditor {
         guard task.date != date else { return }
         let reduce = UIAccessibility.isReduceMotionEnabled
         if editing == task.id { editing = nil }
-        withAnimation(reduce ? Motion.reduced : Motion.in(Tokens.Motion.base)) {
+        animated(reduce ? Motion.reduced : Motion.in(Tokens.Motion.base)) {
             leaving[task.id] = Leaving(task: task, direction: date > task.date ? 1 : -1)
         }
         actions.move(task, to: date)
         Task {
             try? await Task.sleep(for: .seconds(reduce ? Tokens.Motion.reduced : Tokens.Motion.base))
-            withAnimation(Motion.choose(Motion.settle, reduceMotion: reduce)) { _ = leaving.removeValue(forKey: task.id) }
+            animated(Motion.choose(Motion.settle, reduceMotion: reduce)) { _ = leaving.removeValue(forKey: task.id) }
         }
     }
 
@@ -153,7 +153,7 @@ final class ListEditor {
         if !title.isEmpty {
             let notes = newNotes.trimmingCharacters(in: .whitespacesAndNewlines)
             let size = guesser.taken
-            let added = withAnimation(TaskActions.motion(Motion.out(Tokens.Motion.base))) {
+            let added = animated(TaskActions.motion(Motion.out(Tokens.Motion.base))) {
                 store.createAtTop(title: title.cut(to: TaskItem.titleMax), notes: notes.cut(to: TaskItem.notesMax),
                                   date: day, after: lastAdded, size: size?.size, sizeBy: size?.by ?? .me, split: guesser.takenSplit)
             }
@@ -165,10 +165,12 @@ final class ListEditor {
         if keepOpen, !title.isEmpty, let focus {
             composerRun += 1
             Task {
-                try? await Task.sleep(for: .milliseconds(60))
+                await NextFrame.drawn()
                 focus.wrappedValue = .newTitle
             }
         } else {
+            // (Return on an empty line: the keyboard leaves the field before the field goes.)
+            if keepOpen { focus?.wrappedValue = nil }
             composerDay = nil
             lastAdded = nil
         }

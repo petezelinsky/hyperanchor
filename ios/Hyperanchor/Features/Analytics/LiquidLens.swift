@@ -117,7 +117,7 @@ final class LensDriver {
         // (The ring rolls on in what fades: stopped, the picture would be whole again for a moment.)
         if !fade { releasedAt = nil }
         guard picture != nil || drawn else { return }
-        withAnimation(fade ? .easeOut(duration: Tokens.Motion.base) : nil) {
+        animated(fade ? .easeOut(duration: Tokens.Motion.base) : nil) {
             picture = nil
             drawn = false
         }

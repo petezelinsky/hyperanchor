@@ -129,7 +129,7 @@ struct MonthNewTaskLine: View {
 
     private func add() {
         let actions = PlannerActions(store: store, toaster: toaster, today: clock.today)
-        withAnimation(Motion.choose(Motion.travel, reduceMotion: reduceMotion)) {
+        animated(Motion.choose(Motion.travel, reduceMotion: reduceMotion)) {
             if let task = actions.create(title, on: day, after: after) { after = task.id }
         }
         title = ""
@@ -194,8 +194,8 @@ struct MonthTaskRow: View {
         TaskMenuItems(task: task, today: clock.today, router: router, goals: goals,
                       toggle: { actions.toggle(task) },
                       setSize: { actions.setSize(task, $0) },
-                      move: { day in withAnimation(motion) { actions.move(task, to: day) } },
-                      delete: { withAnimation(motion) { actions.delete(task) } },
+                      move: { day in animated(motion) { actions.move(task, to: day) } },
+                      delete: { animated(motion) { actions.delete(task) } },
                       // The window's lines are the small ones.
                       inWindow: !large)
     }

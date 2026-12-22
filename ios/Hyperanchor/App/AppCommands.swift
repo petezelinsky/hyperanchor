@@ -145,7 +145,7 @@ struct KeyboardActions {
     }
 
     func toggleSidebar() {
-        withAnimation(Motion.choose(Motion.out(), reduceMotion: UIAccessibility.isReduceMotionEnabled)) { model.prefs.sidebarHidden.toggle() }
+        animated(Motion.choose(Motion.out(), reduceMotion: UIAccessibility.isReduceMotionEnabled)) { model.prefs.sidebarHidden.toggle() }
     }
 
     func settings() { router.openSettings() }

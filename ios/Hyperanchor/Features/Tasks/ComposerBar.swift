@@ -176,7 +176,7 @@ struct ComposerBar: View {
             return
         }
         let size = guesser.taken
-        withAnimation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion)) {
+        animated(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion)) {
             add(title, size)
             router.draft = ""
             guesser.clear()

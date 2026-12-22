@@ -426,13 +426,13 @@ final class SpeakModel {
 
     /// A change in the list. Behind the screen it is simply there; in sight the rows make room for it, softly.
     private func list(_ change: () -> Void) {
-        if covers { still(change) } else { withAnimation(TaskActions.motion(Self.room), change) }
+        if covers { still(change) } else { animated(TaskActions.motion(Self.room), change) }
     }
 
     private func still(_ change: () -> Void) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
-        withTransaction(transaction, change)
+        AsEvent.run { withTransaction(transaction, change) }
     }
 
     private func lead(_ it: Said?, _ spoken: Spoken?) {
@@ -479,7 +479,7 @@ final class SpeakModel {
         changed()
         unsay(it)
         it.undo?.done = tasks.count == 1 ? "Task removed" : "\(tasks.count) tasks removed"
-        withAnimation(TaskActions.motion(Motion.settle)) {
+        animated(TaskActions.motion(Motion.settle)) {
             it.takeOut(tasks.map(\.id))
             if leading === it { lead(nil, nil) }
         }

@@ -98,7 +98,7 @@ struct MonthGrid: View {
             DayWindow(day: day) { open = nil }
         }
         .onDrop(of: [.plainText], delegate: MonthCellDrop(day: day, drag: drag, store: store) { id in
-            withAnimation(Motion.choose(Motion.travel, reduceMotion: reduceMotion)) {
+            animated(Motion.choose(Motion.travel, reduceMotion: reduceMotion)) {
                 PlannerActions(store: store, toaster: toaster, today: today).place(id, on: day, at: nil)
             }
         })

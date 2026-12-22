@@ -195,7 +195,7 @@ extension TaskActions {
     /// the tasks come in one motion; one Undo takes them all back, and they are on offer again.
     func add(_ offers: [DayOffer], to day: DayKey, goals: GoalStore, habits: HabitStore) {
         guard !offers.isEmpty else { return }
-        let made = withAnimation(Self.motion(Motion.settle)) {
+        let made = animated(Self.motion(Motion.settle)) {
             var last: String?
             return offers.map { offer in
                 let task: TaskItem
@@ -239,7 +239,7 @@ extension TaskActions {
     /// "Not now": the line goes, with Undo. A step's goal rests until tomorrow (on today's page); a habit isn't offered
     /// for that day again.
     func pass(_ offer: DayOffer, on day: DayKey, goals: GoalStore, habits: HabitStore) {
-        withAnimation(Self.motion(Motion.settle)) {
+        animated(Self.motion(Motion.settle)) {
             switch offer {
             case .step(let step):
                 goals.dismiss(step)

@@ -202,7 +202,7 @@ struct BarLeading: View {
                 .layoutPriority(1)
             if let back = bar.nav?.back {
                 ReturnButton(label: back) {
-                    withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { router.goToToday(clock.today) }
+                    animated(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { router.goToToday(clock.today) }
                 }
                 // It pops in (just fades with Reduce Motion) and leaves in 110 ms.
                 .transition(.asymmetric(insertion: reduceMotion ? .opacity.animation(Motion.reduced)
@@ -470,7 +470,7 @@ struct SidebarButton: View {
     }
 
     private func toggle() {
-        withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.sidebarHidden.toggle() }
+        animated(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.sidebarHidden.toggle() }
     }
 }
 

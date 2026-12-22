@@ -169,7 +169,7 @@ private struct MonthNumbers: View {
                     let dx = g.translation.width
                     guard abs(dx) > 60, abs(dx) > abs(g.translation.height) * 1.5 else { return }
                     Haptics.select()
-                    withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) {
+                    animated(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) {
                         router.month = router.month.addingMonths(dx < 0 ? 1 : -1)
                     }
                 }

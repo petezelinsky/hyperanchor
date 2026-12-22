@@ -21,7 +21,7 @@ final class SummaryDock {
     func open(_ prefs: Preferences) -> Bool { place == .beside ? prefs.summaryOpen : asked }
 
     func show(_ open: Bool, _ prefs: Preferences) {
-        withAnimation(Motion.choose(Motion.out(), reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
+        animated(Motion.choose(Motion.out(), reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
             asked = open && place != .beside
             if place != .sheet { prefs.summaryOpen = open }
         }
@@ -114,7 +114,7 @@ private struct SummarySidebar: ViewModifier {
             )
             // (Beside the drag: a finger moves a little as it taps.)
             .simultaneousGesture(TapGesture(count: 2).onEnded {
-                withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.summaryWidth = SummaryWidth.usual }
+                animated(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.summaryWidth = SummaryWidth.usual }
             })
             .accessibilityElement()
             .accessibilityLabel("AI summary width")

@@ -113,7 +113,7 @@ struct DrawerLayer: View {
                     router.drawerDrag = shown
                 } settled: { open, speed in
                     let left = (open ? 1 : 0) - router.drawerShown
-                    withAnimation(Motion.choose(Self.spring(speed: speed, left: left), reduceMotion: reduceMotion)) {
+                    animated(Motion.choose(Self.spring(speed: speed, left: left), reduceMotion: reduceMotion)) {
                         router.drawerDrag = nil
                         router.showDrawer = open
                     }
@@ -368,13 +368,13 @@ extension Router {
     func openDrawer() {
         // The keyboard steps aside for the panel.
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        withAnimation(Self.drawerMotion) { showDrawer = true }
+        animated(Self.drawerMotion) { showDrawer = true }
     }
 
     /// Only the panel and the page's place move with it: what the page shows next (a page picked in the panel) comes
     /// without animation.
     func closeDrawer() {
-        withAnimation(Self.drawerMotion) { showDrawer = false }
+        animated(Self.drawerMotion) { showDrawer = false }
     }
 
     private static var drawerMotion: Animation? {

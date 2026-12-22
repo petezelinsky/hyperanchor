@@ -22,27 +22,27 @@ struct TaskActions {
 
     /// To another day: "Moved to tomorrow", with Undo.
     func move(_ task: TaskItem, to date: DayKey) {
-        let notice = withAnimation(Self.motion(Motion.settle)) { store.moveTo(task.id, date, today: today) }
+        let notice = animated(Self.motion(Motion.settle)) { store.moveTo(task.id, date, today: today) }
         show(notice)
     }
 
     /// "Deleted “Call Mom”", with Undo; the row folds away.
     func delete(_ task: TaskItem) {
-        guard let notice = withAnimation(Self.motion(Motion.in(Tokens.Motion.base)), { store.delete(task.id) }) else { return }
+        guard let notice = animated(Self.motion(Motion.in(Tokens.Motion.base)), { store.delete(task.id) }) else { return }
         Haptics.remove()
         show(notice)
     }
 
     /// Tasks left open on earlier days, to today: "Moved 4 tasks to today", with Undo.
     func moveToToday(_ tasks: [TaskItem]) {
-        let notice = withAnimation(Self.motion(Motion.travel)) { store.moveAllToToday(tasks.map(\.id), today: today) }
+        let notice = animated(Self.motion(Motion.travel)) { store.moveAllToToday(tasks.map(\.id), today: today) }
         show(notice)
     }
 
     /// One place up (-1) or down (+1) its day, in the person's own order. As on the web there's no toast: ⌘Z takes it
     /// back.
     func nudge(_ task: TaskItem, by direction: Int) {
-        withAnimation(Self.motion(Motion.settle)) { store.nudge(task.id, by: direction) }
+        animated(Self.motion(Motion.settle)) { store.nudge(task.id, by: direction) }
     }
 
     /// A task dragged to `index` among `date`'s open tasks (the list has already moved it there).
@@ -65,7 +65,7 @@ struct TaskActions {
         guard let notice else { return }
         guard let step = notice.undo else { return toaster.show(notice.message) }
         toaster.show(notice.message, action: "Undo") { [store] in
-            withAnimation(Self.motion(Motion.settle)) { _ = store.undo(step) }
+            animated(Self.motion(Motion.settle)) { _ = store.undo(step) }
         }
     }
 
@@ -196,24 +196,12 @@ struct ComposerRow: View {
                 .frame(width: 30, height: firstLine, alignment: .leading)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                TextField("New task", text: $title, prompt: Text("New task").foregroundStyle(.ink3))
-                    .font(.token(Tokens.Typography.callout))
-                    .foregroundStyle(.ink)
+                LineField(text: $title, prompt: "New task", style: .callout, most: TaskItem.titleMax, returnKey: .next,
+                          spoken: "New task title", identifier: "composer.title", onReturn: submit) { cancel?() }
                     .focused(focus, equals: .newTitle)
-                    .submitLabel(.next)
-                    .onSubmit(submit)
-                    .onKeyPress(.escape) { escape() }
-                    .accessibilityLabel("New task title")
-                    .accessibilityIdentifier("composer.title")
-                TextField("Notes", text: $notes, prompt: Text("Notes").foregroundStyle(.ink3))
-                    .font(.token(Tokens.Typography.body))
-                    .foregroundStyle(.ink2)
+                LineField(text: $notes, prompt: "Notes", style: .subheadline, ink: Tokens.ink2, most: TaskItem.notesMax, returnKey: .next,
+                          spoken: "New task notes", identifier: "composer.notes", onReturn: submit) { cancel?() }
                     .focused(focus, equals: .newNotes)
-                    .submitLabel(.next)
-                    .onSubmit(submit)
-                    .onKeyPress(.escape) { escape() }
-                    .accessibilityLabel("New task notes")
-                    .accessibilityIdentifier("composer.notes")
             }
             .padding(.vertical, padding - 1)
             .padding(.trailing, 8)
@@ -232,23 +220,13 @@ struct ComposerRow: View {
             // The field that was here just became a task; a new one appears in its place.
             shown = 0
             Task {
-                try? await Task.sleep(for: .milliseconds(16))
+                await NextFrame.drawn()
                 withAnimation(Motion.out(Tokens.Motion.fast)) { shown = 1 }
             }
         }
         .cardRow(wide: !narrow)
         .sizeGuesses()
         .onAppear { SizeGuesser.shared.write(title) }
-        .onChange(of: title) { _, t in
-            if t.isLonger(than: TaskItem.titleMax) { title = t.cut(to: TaskItem.titleMax) }
-            SizeGuesser.shared.write(title)
-        }
-        .onChange(of: notes) { _, n in if n.isLonger(than: TaskItem.notesMax) { notes = n.cut(to: TaskItem.notesMax) } }
-    }
-
-    private func escape() -> KeyPress.Result {
-        guard let cancel else { return .ignored }
-        cancel()
-        return .handled
+        .onChange(of: title) { _, t in SizeGuesser.shared.write(t) }
     }
 }

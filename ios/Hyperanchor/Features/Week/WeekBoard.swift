@@ -486,7 +486,7 @@ private struct LaneDrop: DropDelegate {
         guard let id = work.state.dragging else { return }
         let next = spot(at: info.location.y, dragging: id)
         if work.state.dropSpot != next {
-            withAnimation(Motion.out(Tokens.Motion.fast)) { work.state.dropSpot = next }
+            animated(Motion.out(Tokens.Motion.fast)) { work.state.dropSpot = next }
         }
     }
 

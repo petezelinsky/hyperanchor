@@ -290,7 +290,7 @@ struct DayScreen: View {
             }
         case .done:
             let opening = !prefs.completedExpanded
-            withAnimation(TaskActions.motion(opening ? Motion.out() : Motion.in(Tokens.Motion.base))) {
+            animated(TaskActions.motion(opening ? Motion.out() : Motion.in(Tokens.Motion.base))) {
                 prefs.completedExpanded = opening
             }
         case .suggested:
@@ -340,7 +340,7 @@ struct DayScreen: View {
     private func stay(_ task: TaskItem) {
         let entries = entries()
         guard let at = entries.firstIndex(where: { $0.id == task.id }) else { return }
-        withAnimation(TaskActions.motion(Motion.settle)) { place(IndexSet(integer: at), before: at, in: entries) }
+        animated(TaskActions.motion(Motion.settle)) { place(IndexSet(integer: at), before: at, in: entries) }
     }
 
     /// How long the system takes to set a dragged row down.
@@ -362,7 +362,7 @@ struct DayScreen: View {
             "Tap the focus button to do one thing at a time",
         ]
         let now = (Date.now.timeIntervalSince1970 * 1000).rounded()
-        withAnimation(TaskActions.motion(Motion.out())) {
+        animated(TaskActions.motion(Motion.out())) {
             for (i, title) in titles.enumerated() { store.create(title: title, date: today, position: now + Double(i)) }
             prefs.welcomed = true
         }
