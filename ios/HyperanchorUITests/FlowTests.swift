@@ -564,6 +564,55 @@ final class FlowTests: XCTestCase {
         waitForTitle("Today")
     }
 
+    /// The timer shows the length picked at once; "Custom…" opens the dial, where + is a minute and the tape turns by the
+    /// finger, and Start begins the round.
+    func testFocusTimerOfAnyLength() {
+        func timer(_ label: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "identifier == 'focus.timer' AND label == %@", label)).firstMatch
+        }
+        app.launch()
+        button("focus").tap()
+        waitFor(timer("Start the timer: 25 minutes"))
+        button("focus.timerLength").tap()
+        button("45 min").tap()
+        waitFor(timer("Start the timer: 45 minutes"))
+        button("focus.timerLength").tap()
+        button("Custom…").tap()
+        let length = app.descendants(matching: .any)["focus.length"].firstMatch
+        waitFor(length)
+        XCTAssertEqual(length.value as? String, "45 minutes")
+        length.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.25)).tap()
+        XCTAssertEqual(length.value as? String, "46 minutes")
+        let needle = length.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+        needle.press(forDuration: 0.05, thenDragTo: needle.withOffset(CGVector(dx: 100, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertEqual(length.value as? String, "36 minutes")
+        button("focus.length.start").tap()
+        waitFor(timer("Stop the timer, 36 minutes left"))
+        timer("Stop the timer, 36 minutes left").tap()
+        waitFor(timer("Start the timer: 36 minutes"))
+        button("focus.timerLength").tap()
+        waitFor(button("Custom: 36 min"))
+    }
+
+    /// The last task done: the closing words, the way back at the foot, and how many were done said on the page.
+    func testFocusToTheLastOne() {
+        app.launch()
+        button("focus").tap()
+        let done = button("focus.done")
+        let back = button("focus.back")
+        waitFor(done)
+        for _ in 0..<12 where !back.exists {
+            if done.exists, done.isHittable { done.tap() }
+            _ = back.waitForExistence(timeout: 1.5)
+        }
+        waitFor(app.staticTexts["That was the last one."])
+        // It takes its first moment to answer: a second tap meant for Done stays here.
+        sleep(1)
+        back.tap()
+        waitForTitle("Today")
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'done in focus.'")).firstMatch)
+    }
+
     // MARK: Voice
 
     /// Speaking, with the simulated voice of `-uitest`: the words show as they are said, Done ends the listening, and
