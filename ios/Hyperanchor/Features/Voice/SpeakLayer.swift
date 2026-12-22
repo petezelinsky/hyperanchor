@@ -25,8 +25,9 @@ struct SpeakLayer: View {
     @Environment(\.openURL) private var openURL
     @ScaledMetric(relativeTo: .title2) private var line = SpeakRoom.line
     @ScaledMetric(relativeTo: .footnote) private var countLine = SpeakRoom.countLine
-    /// How high the buttons are.
+    /// How high the buttons are, and the line over them.
     @State private var buttons = SpeakRoom.button
+    @State private var note: CGFloat = 0
     @State private var up = false
     /// VoiceOver goes to the step's next button.
     @AccessibilityFocusState private var onNext: Bool
@@ -46,6 +47,9 @@ struct SpeakLayer: View {
         static let foot = 0.4, footAfter = 0.45
     }
 
+    /// What gives its place to something else goes out quickly, while that comes in.
+    private static let makesWay = AnyTransition.asymmetric(insertion: .identity, removal: .opacity.animation(Motion.in()))
+
     var body: some View {
         let room = SpeakRoom(window: window.size, insets: window.insets, line: line, countLine: countLine, buttons: buttons)
         let step = screen.step
@@ -54,11 +58,13 @@ struct SpeakLayer: View {
             sky(room, step)
             Group {
                 if step == .type {
-                    SpeakTyping(screen: screen, room: room).modifier(FadesIn(takes: Takes.foot))
+                    SpeakTyping(screen: screen, room: room)
+                        .modifier(FadesIn(takes: Takes.foot))
+                        .transition(Self.makesWay)
                 } else {
-                    said(room, step)
-                    count(room)
-                    foot(room, step)
+                    said(room, step).transition(Self.makesWay)
+                    count(room).transition(Self.makesWay)
+                    foot(room, step).transition(Self.makesWay)
                 }
                 if screen.hears, step == .type || !screen.out { other(step) }
             }
@@ -127,11 +133,14 @@ struct SpeakLayer: View {
     private func said(_ room: SpeakRoom, _ step: SpeakScreen.Step) -> some View {
         ZStack(alignment: .top) {
             if step == .listen {
-                ListeningNote(lost: screen.lost, line: room.line)
-                    .opacity(screen.words.isEmpty ? 1 : 0)
-                    .animation(.easeOut(duration: 0.26), value: screen.words.isEmpty)
-                    .accessibilityHidden(!screen.words.isEmpty)
-                SpokenWords(words: screen.words, lines: room.lines, line: room.line)
+                ZStack(alignment: .top) {
+                    ListeningNote(lost: screen.lost, line: room.line)
+                        .opacity(screen.words.isEmpty ? 1 : 0)
+                        .animation(.easeOut(duration: 0.26), value: screen.words.isEmpty)
+                        .accessibilityHidden(!screen.words.isEmpty)
+                    SpokenWords(words: screen.words, lines: room.lines(over: note), line: room.line)
+                }
+                .transition(Self.makesWay)
             } else if step == .rest, speak.trouble != .notConfigured {
                 VStack(spacing: 6) {
                     Text(VoiceCopy.usedUp)
@@ -142,12 +151,14 @@ struct SpeakLayer: View {
                         .foregroundStyle(.ink3)
                 }
                 .modifier(FadesIn())
+                .transition(Self.makesWay)
             } else if let message = screen.message {
                 Text(message)
                     .font(.token(Tokens.Typography.headline))
                     .foregroundStyle(.ink2)
                     .modifier(FadesIn())
                     .id(message)
+                    .transition(Self.makesWay)
             }
         }
         .multilineTextAlignment(.center)
@@ -163,6 +174,7 @@ struct SpeakLayer: View {
 
     private func count(_ room: SpeakRoom) -> some View {
         SpeakLine(text: screen.line, strong: speak.trouble != nil)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { note = $0 }
             .padding(.horizontal, 24)
             .frame(width: room.window.width, height: room.window.height - room.count, alignment: .bottom)
             .allowsHitTesting(false)
@@ -186,41 +198,45 @@ struct SpeakLayer: View {
 
     /// Cancel, and the next step, in the middle, within the thumb's reach.
     private func foot(_ room: SpeakRoom, _ step: SpeakScreen.Step) -> some View {
-        SpeakButtons {
-            SpeakStep("Cancel", key: "Esc", identifier: "speak.cancel", action: speak.cancel)
-            Group {
-                switch step {
-                case .listen, .type:
-                    SpeakStep("Done", key: "↵", primary: true, identifier: "speak.done", action: screen.done)
-                        .accessibilityLabel("Done speaking")
-                        .overlay { Filling(over: screen.ending) }
-                case .rest:
-                    // Speaking is over for today: a task written by hand is the way on.
-                    SpeakStep("New task", key: "↵", primary: true, identifier: "speak.newTask", action: writeInstead) {
-                        Image(systemName: Icon.plus).font(.icon(14))
-                    }
-                case .held:
-                    // What was said couldn't get through: it is kept.
-                    SpeakStep("Try again", key: "↵", primary: true, identifier: "speak.retry", action: speak.again)
-                case .idle:
-                    if screen.problem?.settings == true {
-                        SpeakStep("Open Settings", key: "↵", primary: true, identifier: "speak.settings", action: openSettings)
-                    } else {
-                        SpeakStep("Speak again", key: "↵", primary: true, identifier: "speak.again", action: screen.listen) {
-                            SkyMark()
-                        }
-                        .wakesSkyMark()
-                    }
-                }
+        ZStack(alignment: .bottom) {
+            SpeakButtons {
+                SpeakStep("Cancel", key: "Esc", identifier: "speak.cancel", action: speak.cancel)
+                next(for: step).accessibilityFocused($onNext)
             }
-            .accessibilityFocused($onNext)
+            .padding(.horizontal, 24)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttons = max(SpeakRoom.button, $0) }
+            .modifier(FadesIn(takes: Takes.foot, after: step != .listen || reduceMotion || voiceOver ? 0 : Takes.footAfter))
+            .id(step)
+            .transition(Self.makesWay)
         }
-        .padding(.horizontal, 24)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttons = max(SpeakRoom.button, $0) }
-        .modifier(FadesIn(takes: Takes.foot, after: step != .listen || reduceMotion || voiceOver ? 0 : Takes.footAfter))
-        .id(step)
-        .transition(.identity)
         .frame(width: room.window.width, height: room.window.height - room.buttons, alignment: .bottom)
+    }
+
+    @ViewBuilder
+    private func next(for step: SpeakScreen.Step) -> some View {
+        switch step {
+        case .listen, .type:
+            SpeakStep("Done", key: "↵", primary: true, identifier: "speak.done", action: screen.done)
+                .accessibilityLabel("Done speaking")
+                .overlay { Filling(over: screen.ending) }
+        case .rest:
+            // Speaking is over for today: a task written by hand is the way on.
+            SpeakStep("New task", key: "↵", primary: true, identifier: "speak.newTask", action: writeInstead) {
+                Image(systemName: Icon.plus).font(.icon(14))
+            }
+        case .held:
+            // What was said couldn't get through: it is kept.
+            SpeakStep("Try again", key: "↵", primary: true, identifier: "speak.retry", action: speak.again)
+        case .idle:
+            if screen.problem?.settings == true {
+                SpeakStep("Open Settings", key: "↵", primary: true, identifier: "speak.settings", action: openSettings)
+            } else {
+                SpeakStep("Speak again", key: "↵", primary: true, identifier: "speak.again", action: screen.listen) {
+                    SkyMark()
+                }
+                .wakesSkyMark()
+            }
+        }
     }
 
     /// The other way of putting tasks in, in the corner: typing, or back to speaking.

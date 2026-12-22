@@ -20,11 +20,11 @@ struct SpeakRoom: Equatable {
     /// How large the sky is, and where it begins.
     let sky: CGFloat
     let skyTop: CGFloat
-    /// Where the words begin, how much room they have, how many lines of them there are, and how high one is.
+    /// Where the words begin, how much room they have, and how high a line of them is.
     let wordsTop: CGFloat
     let words: CGFloat
-    let lines: Int
     let line: CGFloat
+    private let countLine: CGFloat
     /// From the foot of the window: where the count stands, and the buttons.
     let count: CGFloat
     let buttons: CGFloat
@@ -36,6 +36,7 @@ struct SpeakRoom: Equatable {
     init(window: CGSize, insets: EdgeInsets, line: CGFloat = SpeakRoom.line, countLine: CGFloat = SpeakRoom.countLine, buttons height: CGFloat = SpeakRoom.button) {
         self.window = window
         self.line = line
+        self.countLine = countLine
         let h = window.height
         let short = h >= Self.tallest ? 0 : 1
         buttons = max(Self.buttonsUp[short], insets.bottom + 12)
@@ -46,8 +47,13 @@ struct SpeakRoom: Equatable {
         sky = max(110, min(400, 0.445 * h, (h - skyTop - foot - 3 * line) / 1.07, window.width - 40))
         wordsTop = skyTop + sky * 1.07
         words = max(line, h - wordsTop - foot)
-        lines = max(1, min(4, Int(words / line)))
         typingTop = max(64, skyTop) - insets.top
+    }
+
+    /// How many lines of words there are, over a line above the buttons that is so high: what stands in the way can take
+    /// two, and where there is no room to spare the oldest words make way for it.
+    func lines(over note: CGFloat = 0) -> Int {
+        max(1, min(4, Int((words - max(0, note - countLine)) / line)))
     }
 }
 

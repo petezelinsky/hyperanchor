@@ -334,6 +334,7 @@ final class SpeakModel {
         screen = nil
         arrivals.landed()
         go(.off)
+        if let it, it.made, holds(it) { typed = "" }
         // (one message at a time: this talk's own comes last, and stays)
         for other in talks where other.untold && other !== it { tell(other) }
         if let it { tell(it) }
@@ -553,7 +554,8 @@ final class SpeakModel {
             if !covers { arrivals.come(id) } else if leading === it { arrivals.wait(for: id) }
         }
         undoable(it)
-        if holds(it) { typed = "" }
+        // (what stands on the screen stays as it is until that has gone)
+        if holds(it), !covers { typed = "" }
         if it === current {
             count = it.alive.count
             if covers { screen?.sky.flare(Self.answer) }

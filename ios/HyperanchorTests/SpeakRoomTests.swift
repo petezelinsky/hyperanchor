@@ -21,8 +21,8 @@ final class SpeakRoomTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(r.skyTop, top + 16)
             XCTAssertLessThanOrEqual(r.sky, width - 40)
             XCTAssertGreaterThan(r.wordsTop, r.skyTop + r.sky, "the words are under the sky")
-            XCTAssertGreaterThanOrEqual(r.lines, 3, "a sentence has room")
-            XCTAssertLessThanOrEqual(r.wordsTop + CGFloat(r.lines) * r.line, height - r.count - SpeakRoom.countLine, "and end above the count")
+            XCTAssertGreaterThanOrEqual(r.lines(), 3, "a sentence has room")
+            XCTAssertLessThanOrEqual(r.wordsTop + CGFloat(r.lines()) * r.line, height - r.count - SpeakRoom.countLine, "and end above the count")
             XCTAssertGreaterThanOrEqual(r.count, r.buttons + SpeakRoom.button, "which is over the buttons")
             XCTAssertGreaterThanOrEqual(r.buttons, bottom + 12)
         }
@@ -34,18 +34,25 @@ final class SpeakRoomTests: XCTestCase {
         XCTAssertEqual(r.skyTop, 109.7, accuracy: 0.1)
         XCTAssertEqual(r.sky, 350)
         XCTAssertEqual(r.wordsTop, 484.2, accuracy: 0.1)
-        XCTAssertEqual(r.lines, 4)
+        XCTAssertEqual(r.lines(), 4)
         XCTAssertEqual(r.buttons, 66)
         XCTAssertEqual(r.count, 132)
         XCTAssertEqual(room(1180, 820, top: 24, bottom: 20).sky, 364.9, accuracy: 0.1)
+    }
+
+    /// What stands in the way takes two lines on a phone: there the oldest words make way for it only where they have to.
+    func testAMessageOfTwoLinesHasItsRoom() {
+        XCTAssertEqual(room(375, 667, top: 20, bottom: 0).lines(), 3)
+        XCTAssertEqual(room(375, 667, top: 20, bottom: 0).lines(over: 36), 2)
+        XCTAssertEqual(room(390, 844, top: 47, bottom: 34).lines(over: 36), 4)
     }
 
     func testOnAnIPhoneOnItsSideItStandsCloser() {
         let r = room(844, 390, top: 0, bottom: 21)
         XCTAssertEqual(r.buttons, 33)
         XCTAssertGreaterThanOrEqual(r.sky, 110)
-        XCTAssertGreaterThanOrEqual(r.lines, 2)
-        XCTAssertLessThanOrEqual(r.wordsTop + CGFloat(r.lines) * r.line, 390 - r.count - SpeakRoom.countLine)
+        XCTAssertGreaterThanOrEqual(r.lines(), 2)
+        XCTAssertLessThanOrEqual(r.wordsTop + CGFloat(r.lines()) * r.line, 390 - r.count - SpeakRoom.countLine)
     }
 
     func testLargeWordsTakeTheirRoomFromTheSky() {
@@ -53,7 +60,7 @@ final class SpeakRoomTests: XCTestCase {
             // (one button under the other)
             let r = room(width, height, top: top, bottom: bottom, line: 68, buttons: 110)
             XCTAssertGreaterThanOrEqual(r.sky, 110)
-            XCTAssertGreaterThanOrEqual(r.lines, 1)
+            XCTAssertGreaterThanOrEqual(r.lines(), 1)
             XCTAssertLessThanOrEqual(r.wordsTop + r.words, height - r.count - 42, "they end above the count all the same")
         }
     }

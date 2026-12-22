@@ -29,8 +29,8 @@ private struct SpeaksOver: ViewModifier {
                 if here, let screen = speak.screen {
                     SpeakLayer(screen: screen, window: window)
                         .readsHardwareKeyboard()
-                        // (from the window's corner; only the keyboard still makes itself room)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        // (from the window's corner, however much of it the keyboard takes)
+                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                         .ignoresSafeArea(.container)
                         .id(ObjectIdentifier(screen))
                         .transition(.identity)
