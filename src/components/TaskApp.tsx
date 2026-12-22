@@ -1,14 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { addDays, dayDiff, dayName, formatDayMonth, formatLong, formatMedium, formatShort, midSentence, monthGrid, MONTHS, parseYmd, relativeDay, setWeekStart, shortRange, startOfWeek, type WeekStart, yearAfter, ymd } from "@/lib/dates";
+import { flushSync } from "react-dom";
+import { addDays, dayDiff, dayName, formatDayMonth, formatLong, formatMedium, formatShort, midSentence, monthGrid, MONTHS, MONTHS_SHORT, otherYear, parseYmd, relativeDay, setWeekStart, shortRange, startOfWeek, type WeekStart, ymd } from "@/lib/dates";
 import { periodBounds, periodOffset, periodShift, type Period } from "@/lib/stats";
-import { DEFAULT_SORT, placeBetween, placeOf, sortTasks, type Sort } from "@/lib/tasks";
-import type { AppUser, Goal, GoalStep, Obstacle, SizeBy, SplitPart, Task, Usage } from "@/lib/types";
-import { offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/parts";
+import { placeBetween, placeOf, sortTasks } from "@/lib/tasks";
+import type { AppUser, Goal, GoalStep, Obstacle, Part, Task, Usage } from "@/lib/types";
+import { mergeParts, offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/parts";
 import { minutesToSize } from "@/lib/sizes";
 import { HABIT_REACH, type Dealt, type Habit } from "@/lib/suggest";
 import { initLang, num, tr, trn } from "@/lib/i18n";
+import { LATELY } from "@/lib/newVersion";
+import { keepAddress, pushAddress, replaceAddress } from "./address";
 import { AgentView } from "./agent/AgentView";
 import { useAgent } from "./agent/useAgent";
 import { AiConsentProvider, useAiGate } from "./AiConsent";
@@ -17,7 +20,7 @@ import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
 import { useSummaryDock } from "./analytics/SummaryDock";
 import { SummaryToggle } from "./analytics/SummaryToggle";
-import { forgetSummaries, summaryKey } from "./analytics/summaryStore";
+import { forgetSummaries, summaryKey, writingSummary } from "./analytics/summaryStore";
 import { PERIODS, periodWords } from "./analytics/words";
 import { DayView, habitRow, type Focus, type Welcome } from "./DayView";
 import { DragProvider, type DropTarget } from "./drag";
@@ -27,19 +30,24 @@ import { useLang } from "./lang";
 import { GoalsView, NEW as NEW_GOAL, type GoalsHandle } from "./goals/GoalsView";
 import { RoadmapView, type MapStep, type RoadmapHandle } from "./roadmap/RoadmapView";
 import { useObstacles } from "./roadmap/useObstacles";
+import { stepsOnOffer } from "./roadmap/usePlans";
 import { useGoals } from "./goals/useGoals";
 import { FocusIcon, PlusIcon } from "./icons";
+import { matches, PHONE, TOUCH, useMedia } from "./media";
 import { MonthView } from "./MonthView";
-import { appearOnRender, cancelLeaving, carryFlip, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
-import { readObstacles, readPassed, readRested, readSizeGuesses, readSort, readWeekStart, savePassed, saveRested, saveSort, saveWeekStart, withoutPasses, withPass, type Passed } from "./prefs";
+import { appearOnRender, cancelLeaving, carryFlip, foldAway, followOnRender, playFlip, prepareFlip, pulseDayOnRender, slideAway, unfoldOnRender } from "./motion";
+import { readObstacles, readPassed, readRested, readSizeGuesses, readWeekStart, savePassed, saveRested, saveWeekStart, withoutPasses, withPass, type Passed } from "./prefs";
+import { afterPress, watchPresses } from "./press";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsSheet, type SettingsTab } from "./SettingsSheet";
 import { useSizeGuesses } from "./sizing";
-import { SortButton } from "./SortButton";
-import { AccountPanel, AppBar, DayCount, isPlanner, MiniMonth, Sidebar, type Head, type Nav, type Page, type View } from "./Sidebar";
+import { NotLoaded } from "./SyncStatus";
+import { AccountPanel, AppBar, DayCount, isPlanner, MiniMonth, Sidebar, type Head, type Nav, type Page, type View, type Way } from "./Sidebar";
 import type { Composer, Editing, Section, TableActions } from "./table/types";
-import { Button, Modal, Popover, SegmentedControl } from "./ui";
+import { quoted, ToastPlace, useToast } from "./Toast";
+import { Button, isLayered, Modal, Popover, SegmentedControl } from "./ui";
 import { useHabits } from "./useHabits";
+import { useNewVersion } from "./useNewVersion";
 import { useTasks } from "./useTasks";
 import { primeAudio } from "./voice/meter";
 import { useSpeak, type SpeakApp } from "./voice/useSpeak";
@@ -47,15 +55,13 @@ import { canShowWords, VoiceScreen } from "./voice/VoiceScreen";
 import { WeekView } from "./WeekView";
 
 const SAVE_DELAY = 600; // ms of typing inactivity before a PATCH
+/** How long tasks just finished stay in their places (ms) before they go down to Done together: each new tick starts it over. */
+const SETTLE = 800;
 /** Each composer gets its own number: a new one starts afresh (a counter, so two in the same millisecond still differ). */
 let composerNonce = 0;
+/** A new task being written on a day, right after the one written just before it (if any). */
+const newComposer = (date: string, after?: string): Composer => ({ date, nonce: ++composerNonce, after, draft: { title: "", size: null, sizeBy: null, split: null } });
 
-/**
- * A new task as it is written: its words, its size (the person's pick, or Claude's guess for these words), and the parts
- * Claude offers for these words, which it keeps if it is big.
- */
-type Draft = { title: string; description: string; size: number | null; sizeBy: SizeBy | null; split: SplitPart[] | null };
-const EMPTY_DRAFT: Draft = { title: "", description: "", size: null, sizeBy: null, split: null };
 /** No obstacles on the Roadmap (looks turned off): one list, so the map isn't built again on every render. */
 const NO_OBSTACLES: Obstacle[] = [];
 /** No goal rests yet today (see `rested`). */
@@ -64,7 +70,6 @@ const NO_GOALS: ReadonlySet<string> = new Set();
 const NO_PASSES: Passed = {};
 /** Nothing offered was taken or waved away since the page was opened (see `dealt`). */
 const NOTHING_DEALT: Dealt[] = [];
-type Toast = { id: number; message: string; action?: { label: string; run: () => void }; stay?: boolean };
 
 /** Today's local date key; refreshes periodically and when the tab regains focus (e.g. after midnight). */
 function useTodayKey() {
@@ -81,30 +86,6 @@ function useTodayKey() {
   return key;
 }
 
-/** Whether a media query matches, kept up to date as the window changes. */
-function useMedia(query: string) {
-  const [on, setOn] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const update = () => setOn(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, [query]);
-  return on;
-}
-
-/**
- * The key a shortcut goes by: its letter in lower case, whatever the keyboard. One with letters of its own (Russian,
- * Belarusian) goes by the key's place: the letter there on a Latin keyboard.
- */
-const keyName = ({ key, code }: KeyboardEvent) => {
-  if (key.length !== 1) return key;
-  if (key < "\x80") return key.toLowerCase();
-  const signs: Record<string, string> = { BracketLeft: "[", BracketRight: "]", Comma: "," };
-  return code.startsWith("Key") ? code[3].toLowerCase() : (signs[code] ?? key);
-};
-
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
 
@@ -112,6 +93,24 @@ const monthOf = (key: string) => {
   const d = parseYmd(key);
   return { y: d.getFullYear(), m: d.getMonth() };
 };
+
+/** Signs that share a key with a letter of another alphabet ("[" is х on a Russian keyboard). */
+const SIGNS: Record<string, string> = { BracketLeft: "[", BracketRight: "]", Comma: ",", Slash: "/" };
+/**
+ * A key as the shortcuts name it: what it types, in lower case; with the keyboard set to another alphabet (Russian, Greek),
+ * the Latin letter or the sign that stands on the same key.
+ */
+function keyOf(e: KeyboardEvent) {
+  if (e.key.length !== 1 || e.key < "\u0080") return e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  return e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : (SIGNS[e.code] ?? e.key);
+}
+
+/** The tasks on the page, as rows, from the top down (the ones in a group folding away don't count). */
+const rowsShown = () => [...document.querySelectorAll<HTMLElement>("main [data-task-row]")].filter((row) => !row.closest("main [inert]"));
+/** Whether a day's list is on the page: then a task moving there travels to its place. */
+const dayShown = (date: string) => !!document.querySelector(`main [data-drop-list][data-drop-date="${date}"]`);
+/** Whether a task stands in a day's own list, and not in the group of the earlier days under it. */
+const inDay = (id: string) => !!document.querySelector(`main [data-list] [data-task-row="${id}"]`);
 
 const VIEW_NAMES: View[] = ["day", "week", "month", "goals", "roadmap", "analytics", "agent"];
 
@@ -150,22 +149,22 @@ const roadmapBeyond = (todayKey: string): [string, string] => {
 };
 
 /** One step that can be taken back: `run` says whether there was still something to take back. */
-type Undo = { run: () => boolean; done: string; /** It can't be taken back just now: it keeps its turn. */ busy?: () => boolean };
+type Undo = { run: () => boolean; done: string };
 
 /** Wide enough for the sidebar to sit beside the work by default. */
-const WIDE = "(min-width: 1024px)";
+const WIDE = "(width >= 64rem)";
 
 // The language kept on this device, read before anything is drawn (the app is drawn in the browser only).
 initLang();
 
-type AppProps = { user: AppUser; account: string; voice: boolean; transcribe: boolean };
+type AppProps = { user: AppUser; account: string; voice: boolean; transcribe: boolean; version: string };
 
 /**
  * The app, inside the person's consent to the AI (AiConsent.tsx): nothing goes to Claude or OpenAI until they allow it.
  * Once all data is erased it starts afresh, here and in the other tabs: every page, list and Undo of what is gone goes at
  * once, on the page the person was on.
  */
-export function TaskApp({ user: signedIn, account, voice, transcribe }: AppProps) {
+export function TaskApp({ user: signedIn, account, voice, transcribe, version }: AppProps) {
   // Who is signed in; the name changes in Settings → Account.
   const [user, setUser] = useState(signedIn);
   const [start, setStart] = useState<{ n: number; word?: string }>({ n: 0 });
@@ -194,6 +193,7 @@ export function TaskApp({ user: signedIn, account, voice, transcribe }: AppProps
         account={account}
         voice={voice}
         transcribe={transcribe}
+        version={version}
         word={start.word}
         onRename={(name) => setUser((u) => ({ ...u, name }))}
         onErase={erase}
@@ -207,6 +207,7 @@ function TaskAppBody({
   account,
   voice,
   transcribe,
+  version,
   word,
   onRename,
   onErase,
@@ -237,12 +238,6 @@ function TaskAppBody({
   const [composer, setComposer] = useState<Composer | null>(null);
   // The task whose line for a new part is open (its menu's "Split into parts", or "Add a part").
   const [writingPart, setWritingPart] = useState<string | null>(null);
-  // The order of tasks is a setting, remembered on this device.
-  const [sort, setSortState] = useState<Sort>(readSort);
-  const setSort = useCallback((s: Sort) => {
-    setSortState(s);
-    saveSort(s);
-  }, []);
   // Just-completed tasks stay where they are for a moment (the tick plays) before moving to Completed.
   const [settling, setSettling] = useState<string[]>([]);
   const [completedOpen, setCompletedOpen] = useState(() => {
@@ -252,6 +247,12 @@ function TaskAppBody({
       return true;
     }
   });
+  const showCompleted = useCallback((open: boolean) => {
+    setCompletedOpen(open);
+    try {
+      localStorage.setItem("hyperanchor:completed", open ? "shown" : "hidden");
+    } catch {}
+  }, []);
   const [sheet, setSheet] = useState<SettingsTab | null>(null);
   // The first day of the week lives in lib/dates (every date helper reads it); this state re-renders on a change.
   const [weekStart, setWeekStartState] = useState<WeekStart>(() => {
@@ -281,7 +282,7 @@ function TaskAppBody({
   });
   const sidebar = wide ? sidePref.wide : sidePref.narrow;
   const toggleSidebar = useCallback(() => {
-    const isWide = window.matchMedia(WIDE).matches;
+    const isWide = matches(WIDE);
     setSidePref((p) => {
       const shown = !(isWide ? p.wide : p.narrow);
       try {
@@ -290,19 +291,19 @@ function TaskAppBody({
       return isWide ? { ...p, wide: shown } : { ...p, narrow: shown };
     });
   }, []);
-  const phone = useMedia("(max-width: 767px)");
+  const onPhone = useMedia(PHONE);
   // The AI summary of Analytics: a sidebar on the right on a computer, a sheet on a phone, opened from the bar.
-  const summary = useSummaryDock(phone, view === "analytics");
+  const summary = useSummaryDock(onPhone, view === "analytics");
   const { show: showSummary } = summary;
-  // The account panel, opened from the sidebar's foot (computers) or the avatar in the bar (phones).
+  // The account panel, opened from the sidebar's foot (computers) or the menu button in the bar (phones).
   const [accountMenu, setAccountMenu] = useState<HTMLElement | null>(null);
   // What the AI has used today (the last answer stays while the next one loads): asked as the app opens, on a new day,
-  // after speaking or a summary, and each time Settings (its Usage line says what is left) or the AI summary opens. The
-  // voice screen opens knowing whether there's anything left to speak with.
+  // after speaking or a summary, each time Settings (its Usage line says what is left) or the AI summary opens, and on
+  // coming back to the page after a while. The voice screen opens knowing whether there's anything left to speak with.
   const [usage, setUsage] = useState<Usage | null>(null);
   const usageAsked = useRef(0);
   const askUsage = useCallback(() => {
-    const asked = ++usageAsked.current;
+    const asked = (usageAsked.current = Date.now());
     fetch("/api/usage")
       .then((r) => (r.ok ? (r.json() as Promise<Usage>) : null))
       .then((u) => u && asked === usageAsked.current && setUsage(u))
@@ -312,38 +313,63 @@ function TaskAppBody({
   useEffect(() => {
     if (voice) askUsage();
   }, [voice, usageShown, todayKey, askUsage]);
+  useEffect(() => {
+    if (!voice) return;
+    const back = () => {
+      if (document.visibilityState === "visible" && Date.now() - usageAsked.current > 120_000) askUsage();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [voice, askUsage]);
   // The month to pick a day from, opened from the title in the bar.
   const [picking, setPicking] = useState<HTMLElement | null>(null);
-  const [toast, setToast] = useState<Toast | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const scroller = useRef<HTMLElement>(null);
-
-  // Set when a toast takes another's place, so the old one doesn't linger behind it.
-  const toastReplaced = useRef(false);
-  /**
-   * Says something at the foot of the window for a few seconds (`stay`: until it is acted on, or something else is said).
-   * What it answers takes it back, if it is still there.
-   */
-  const notify = useCallback((message: string, action?: Toast["action"], stay = false) => {
-    const said: Toast = { id: Date.now(), message, action, stay };
-    setToast((t) => {
-      toastReplaced.current = !!t;
-      return said;
-    });
-    clearTimeout(toastTimer.current);
-    if (!stay) toastTimer.current = setTimeout(() => setToast(null), action ? 6000 : 4000);
-    return () => setToast((t) => (t === said ? null : t));
-  }, []);
+  // Laid out for a phone or for a computer, these stand in different places: a window that changes over closes them.
+  useEffect(() => {
+    setPicking(null);
+    setAccountMenu(null);
+  }, [onPhone]);
+  const { toast, notify, hush, gone: toastGone, said, say } = useToast();
   useEffect(() => {
     if (word) notify(word);
   }, [word, notify]);
+  const scroller = useRef<HTMLElement>(null);
+  // The page with its bar (without the AI summary beside it): what the app says stands at the foot of it.
+  const [column, setColumn] = useState<HTMLElement | null>(null);
 
-  const { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving, waiting, trouble, loads, covers, missing, first } =
-    useTasks(account, notify);
+  /** Puts in what the page still holds back, as it goes out of sight (said below, once all of that is known). */
+  const holding = useRef<(closed: boolean) => void>(() => {});
+  const {
+    tasks,
+    load,
+    loadOpen,
+    reload,
+    openLoaded,
+    create,
+    edit,
+    typed,
+    keepWords,
+    remove,
+    takeBack,
+    restore,
+    merge,
+    linked,
+    mark,
+    stepsTaken,
+    untie,
+    sized,
+    waitingIds,
+    saving,
+    waiting,
+    trouble,
+    covers,
+    missing,
+    openMissing,
+    first,
+  } = useTasks(account, notify, holding);
   // Speak: say (or type) everything at once, and each thing to do goes straight into the list while the person talks.
   const speakApp = useRef<SpeakApp | null>(null);
   const speech = useSpeak(speakApp, tasks);
-  const said = speech.spoken;
+  const { spoken } = speech;
   // Its screen has the whole window.
   const speaking = speech.stage === "sky" || speech.stage === "settling";
   // The AI features work only once the person has allowed them (AiConsent.tsx); the server has to offer them too (`voice`).
@@ -392,8 +418,8 @@ function TaskAppBody({
   // ── Undo ────────────────────────────────────────────────────────────────────
   // The last 20 actions can be taken back: ⌘Z / Ctrl Z takes back the latest, a toast's Undo its own.
   const undos = useRef<Undo[]>([]);
-  const remember = useCallback((run: () => boolean, done: string, busy?: () => boolean) => {
-    const u: Undo = { run, done, busy };
+  const remember = useCallback((run: () => boolean, done: string) => {
+    const u: Undo = { run, done };
     undos.current = [...undos.current.slice(-19), u];
     return u;
   }, []);
@@ -403,9 +429,8 @@ function TaskAppBody({
   }, []);
   const undoLast = useCallback(() => {
     // Skips steps that no longer apply (their task was deleted since, say).
-    for (let u = undos.current.at(-1); u && !u.busy?.(); u = undos.current.at(-1)) {
-      undos.current.pop();
-      if (u.run()) return notify(u.done);
+    for (let u = undos.current.pop(); u; u = undos.current.pop()) {
+      if (u.run()) return notify(u.done, undefined, "instead");
     }
   }, [notify]);
 
@@ -463,13 +488,16 @@ function TaskAppBody({
     const g = monthGrid(mini.y, mini.m);
     return [ymd(g.start), ymd(g.end)];
   }, [mini, weekStart]);
-  // (Stepping through Analytics mostly shows what came with the year behind it: see below.)
+  // (The small month first: the days of the page are read with it when they are in it. Every step to another day or
+  // period says that they are looked at, so what was read a while ago is read again.)
+  const [from, to] = mainRange;
+  const [miniFrom, miniTo] = miniRange;
   useEffect(() => {
-    load(...mainRange, view === "analytics" ? 60_000 : 0);
-  }, [load, mainRange, view]);
+    load(miniFrom, miniTo);
+  }, [load, miniFrom, miniTo]);
   useEffect(() => {
-    load(...miniRange);
-  }, [load, miniRange]);
+    load(from, to);
+  }, [load, view, selected, from, to, miniFrom, miniTo]);
   // Today gathers every task left open on an earlier day, however long ago, so nothing quietly slips away; the Roadmap
   // shows the goals' steps among them.
   useEffect(() => {
@@ -478,28 +506,10 @@ function TaskAppBody({
   useEffect(() => {
     if (view === "roadmap") load(...roadmapBeyond(todayKey));
   }, [load, view, todayKey]);
-  // The Roadmap, Analytics and the Agent's plan often stay open while steps are done and planned on the phone. The tab
-  // looked at again, they are read again, as the goals are (not more than every two minutes): so Undo of a plan leaves what
-  // was done of it there, too.
-  useEffect(() => {
-    if (view !== "roadmap" && view !== "analytics" && view !== "agent") return;
-    let readAt = Date.now();
-    const shown = () => {
-      if (document.visibilityState !== "visible" || Date.now() - readAt < 120_000) return;
-      readAt = Date.now();
-      if (voice) askUsage();
-      load(...mainRange);
-      if (view !== "roadmap") return;
-      load(...roadmapBeyond(todayKey));
-      loadOpen(todayKey);
-    };
-    document.addEventListener("visibilitychange", shown);
-    return () => document.removeEventListener("visibilitychange", shown);
-  }, [load, loadOpen, askUsage, voice, view, mainRange, todayKey]);
-  // Behind the period on screen, Analytics loads this year and the last: every other period in them is there before it is
+  // Behind the period on screen, Analytics reads this year and the last: every other period in them is there before it is
   // asked for.
   useEffect(() => {
-    if (view === "analytics") load(...analyticsRange("year", 0, todayKey), 60_000);
+    if (view === "analytics") load(...analyticsRange("year", 0, todayKey));
   }, [load, view, todayKey]);
 
   // Grouped by day first, then each day sorted: far less work than sorting everything, with hundreds of old tasks loaded.
@@ -510,7 +520,7 @@ function TaskAppBody({
       if (list) list.push(t);
       else map.set(t.date, [t]);
     }
-    for (const [key, list] of map) if (list.length > 1) map.set(key, sortTasks(list, DEFAULT_SORT));
+    for (const [key, list] of map) if (list.length > 1) map.set(key, sortTasks(list));
     return map;
   }, [tasks]);
   const byDate = useCallback((key: string) => byDateMap.get(key) ?? [], [byDateMap]);
@@ -525,71 +535,73 @@ function TaskAppBody({
 
   // (some of what was said may still be on its way into the list)
   const talking = speech.stage !== "off" || speech.pending;
+  // The days on the page, each with what's left first and what's done after it (a task just finished stays where it is
+  // until it has settled). A day's tasks come in the person's own order: there is no other.
   const sections = useMemo((): Section[] => {
-    const make = (date: string) => ({ date, tasks: sortTasks(byDate(date), sort) });
-    if (view === "day") {
-      // What's left first; finished tasks gather in a Completed group below.
-      const day = make(selected);
-      const completed = day.tasks.filter((t) => t.done && !settling.includes(t.id));
-      const open = day.tasks.filter((t) => !completed.includes(t));
-      // What has just been said leads the list, in the order it was said, whatever day it is for (useSpeak.ts).
-      const all = said?.day === selected ? said.ids.map((id) => tasks[id]).filter(Boolean) : [];
-      if (!all.length && (said?.day !== selected || !talking)) return [{ date: selected, tasks: open, completed }];
-      const first = all.filter((t) => !t.done || settling.includes(t.id));
-      return [
-        {
-          date: selected,
-          tasks: [...first, ...open.filter((t) => !all.includes(t))],
-          // (one for another day that is ticked meanwhile is in sight here, too)
-          completed: [...completed, ...all.filter((t) => t.date !== selected && !first.includes(t))],
-          spoken: true,
-        },
-      ];
+    const down = (t: Task) => t.done && !settling.includes(t.id);
+    const dayOf = (date: string): Section => {
+      const all = byDate(date);
+      return { date, tasks: all.filter((t) => !down(t)), completed: all.filter(down) };
+    };
+    if (view === "agent") return planDays.map(dayOf);
+    if (view === "week") {
+      const ws = startOfWeek(parseYmd(selected));
+      return Array.from({ length: 7 }, (_, i) => dayOf(ymd(addDays(ws, i))));
     }
-    // The days of the week, or those the agent planned. Each lists what's left first; finished tasks sink below it (after
-    // the tick plays).
-    const days = view === "week" ? Array.from({ length: 7 }, (_, i) => ymd(addDays(startOfWeek(parseYmd(selected)), i))) : view === "agent" ? planDays : [];
-    return days.map((day) => {
-      const { date, tasks } = make(day);
-      const completed = tasks.filter((t) => t.done && !settling.includes(t.id));
-      return { date, tasks: tasks.filter((t) => !completed.includes(t)), completed };
-    });
-  }, [view, selected, planDays, byDate, sort, settling, weekStart, said, talking, tasks]);
-  // In screen order. A list of days always shows finished tasks; Day view folds them into a collapsible group.
-  const visibleIds = useMemo(
-    () => sections.flatMap((s) => [...s.tasks, ...(view !== "day" || completedOpen ? (s.completed ?? []) : [])].map((t) => t.id)),
-    [sections, completedOpen, view],
-  );
-
-  // A selection that scrolled out of the list (filtered, collapsed into Completed, …) is dropped, so keys never act unseen.
-  useEffect(() => {
-    if (selectedId && !visibleIds.includes(selectedId)) setSelectedId(null);
-  }, [selectedId, visibleIds]);
+    if (!isPlanner(view)) return [];
+    const day = dayOf(selected);
+    if (view === "month" || spoken?.day !== selected) return [day];
+    // What has just been said leads the list, in the order it was said, whatever day it is for (useSpeak.ts).
+    const all = spoken.ids.map((id) => tasks[id]).filter(Boolean);
+    if (!all.length && !talking) return [day];
+    return [
+      {
+        date: selected,
+        tasks: [...all.filter((t) => !down(t)), ...day.tasks.filter((t) => !all.includes(t))],
+        // (one for another day that is ticked meanwhile is in sight here, too)
+        completed: [...day.completed, ...all.filter((t) => t.date !== selected && down(t))],
+        spoken: true,
+      },
+    ];
+  }, [view, selected, planDays, byDate, settling, weekStart, spoken, talking, tasks]);
 
   // Most recent first: yesterday's leftovers lead, the long-forgotten follow.
   const carried = useMemo(
     () =>
       Object.values(tasks)
-        .filter((t) => !t.done && t.date < todayKey)
+        .filter((t) => t.date < todayKey && (!t.done || settling.includes(t.id)))
         .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)),
-    [tasks, todayKey],
+    [tasks, todayKey, settling],
   );
 
   // What focus mode works through: open tasks in list order, "Not now" ones last. A task ticked off leaves at once (its
   // card turns to dust while the next one rises).
   const focusQueue = useMemo(() => {
     if (!focusOn || view !== "day") return [];
-    const list = sortTasks(byDate(selected).filter((t) => !t.done), sort);
+    const list = byDate(selected).filter((t) => !t.done);
     const deferred = later.map((id) => list.find((t) => t.id === id)).filter((t): t is Task => !!t);
     return [...list.filter((t) => !later.includes(t.id)), ...deferred];
-  }, [focusOn, view, byDate, selected, sort, later]);
-  const hasOpen = byDate(selected).some((t) => !t.done);
+  }, [focusOn, view, byDate, selected, later]);
+
+  /**
+   * The day a new task or Focus is meant for: the one on screen; in Week, where seven are, the picked task's, or today;
+   * in Month the marked one, if the month on screen has it. Away from the planner, today.
+   */
+  const dayMeant = useMemo(() => {
+    if (view === "day") return selected;
+    if (view === "week") return (selectedId && tasks[selectedId]?.date) || (sections.some((s) => s.date === todayKey) ? todayKey : selected);
+    if (view !== "month") return todayKey;
+    const has = (key: string) => monthOf(key).y === cal.y && monthOf(key).m === cal.m;
+    return has(selected) ? selected : has(todayKey) ? todayKey : ymd(new Date(cal.y, cal.m, 1));
+  }, [view, sections, selectedId, tasks, todayKey, selected, cal]);
+  const hasOpen = byDate(dayMeant).some((t) => !t.done);
 
   // Latest state for stable callbacks and global listeners.
   const focusTask = focusQueue[0];
   const focusNext = focusQueue[1];
-  const latest = useRef({ tasks, sections, editing, composer, selectedId, visibleIds, view, selected, todayKey, earliest, focusOn, focusTask, focusNext, hasOpen, sort });
-  latest.current = { tasks, sections, editing, composer, selectedId, visibleIds, view, selected, todayKey, earliest, focusOn, focusTask, focusNext, hasOpen, sort };
+  const current = { tasks, sections, spoken, editing, composer, selectedId, settling, view, selected, dayMeant, todayKey, earliest, completedOpen, focusOn, focusTask, focusNext, hasOpen };
+  const latest = useRef(current);
+  latest.current = current;
 
   // A change that waits for its row to finish leaving (folding away, sliding off): Undo in the meantime calls it off.
   const leaving = useRef(new Map<string, () => void>());
@@ -607,24 +619,27 @@ function TaskAppBody({
     cancelLeaving(id);
     return true;
   }, []);
-  /** Whether a list for `date` is on screen (then a task moving there travels to its place). */
-  const dayShown = (date: string) => !!document.querySelector(`[data-drop-list][data-drop-date="${date}"], [role="grid"] > [data-drop-date="${date}"]`);
 
   /** "today", "tomorrow", or "Wed, Nov 18": a day as a message names it mid-sentence. */
   const dayLabel = useCallback((key: string) => relativeDay(key, latest.current.todayKey)?.toLowerCase() ?? midSentence(formatMedium(parseYmd(key))), []);
-  // A new task's text while it's typed (the composer shows it; the app reads it on Enter).
-  const draft = useRef<Draft>({ ...EMPTY_DRAFT });
 
   // ── Navigation ──────────────────────────────────────────────────────────────
+  // What is being written (a title, a new task) is kept before the page under it changes, as a click elsewhere keeps it.
+  const wrapUp = useRef(() => {});
   const selectDate = useCallback((key: string) => {
+    wrapUp.current();
     setSelected(key);
-    setMini(monthOf(key));
+    setMini((m) => (m.y === monthOf(key).y && m.m === monthOf(key).m ? m : monthOf(key)));
     setSelectedId(null);
     setLater([]);
   }, []);
 
   const showView = useCallback((v: View) => {
-    if (v === "month") setCal(monthOf(latest.current.selected));
+    wrapUp.current();
+    const { view: was, selected, dayMeant } = latest.current;
+    if (v === "month") setCal(monthOf(selected));
+    // From a month the chosen day isn't in, to a day of that month.
+    else if (was === "month" && isPlanner(v)) setSelected(dayMeant);
     if (v !== "day") setFocusOn(false);
     setSelectedId(null);
     setMapGoal(null);
@@ -640,14 +655,13 @@ function TaskAppBody({
   const focusDone = useRef(0);
   const setFocus = useCallback(
     (on: boolean) => {
+      wrapUp.current();
       const n = focusDone.current;
       if (!on && latest.current.focusOn && n > 0) notify(trn(n, "{n} done in focus.", "{n} done in focus."));
       focusDone.current = 0;
       setFocusOn(on);
       setLater([]);
       setSelectedId(null);
-      setComposer(null);
-      latest.current.composer = null;
     },
     [notify],
   );
@@ -669,6 +683,13 @@ function TaskAppBody({
     },
     [selectDate],
   );
+  /** Back to the present: today, this week, this month, the period we are in. */
+  const goToday = useCallback(() => {
+    const today = latest.current.todayKey;
+    selectDate(today);
+    setCal(monthOf(today));
+    setStats((s) => (s.day ? { ...s, day: null } : s));
+  }, [selectDate]);
 
   /** The planner's month with the day `key` in it. */
   const openMonth = (key: string) => {
@@ -689,124 +710,246 @@ function TaskAppBody({
     [],
   );
 
-  // ── Table actions ───────────────────────────────────────────────────────────
+  // ── Order ───────────────────────────────────────────────────────────────────
+  // A day's tasks stand in the order the person gives them. New ones go on top, in the order they come (typed, spoken,
+  // suggested); one moved from another day goes to the end, unless it was dropped in a place of its own.
+  /** A day's open tasks in their order, without `except`. */
+  const openOf = useCallback((date: string, except?: string) => sortTasks(Object.values(latest.current.tasks).filter((t) => t.date === date && !t.done && t.id !== except)), []);
+
+  /**
+   * The position that puts a task at `index` of `list` (a day's open tasks without it). Splitting the same gap over and
+   * over eventually leaves no number in between; then the day is renumbered, in its order, to make room again.
+   */
+  const positionAt = useCallback(
+    (list: Task[], index: number) => {
+      const before = list[index - 1];
+      const after = list[index];
+      const p = placeBetween(before, after);
+      if (!before || !after || (p > placeOf(before) && p < placeOf(after))) return p;
+      const base = placeOf(list[0]);
+      list.forEach((t, i) => edit(t.id, { position: base + i * 1024 }));
+      return base + (index - 0.5) * 1024;
+    },
+    [edit],
+  );
+
+  /**
+   * Places for new tasks at the top of their days, or `under` as many of a day's open tasks as it says: each call gives
+   * the next one on that day, so tasks that come together keep their order (they aren't among `tasks` until the next
+   * render).
+   */
+  const placesOnTop = useCallback(
+    (under: (open: Task[]) => number = () => 0) => {
+      const last = new Map<string, number>();
+      return (date: string) => {
+        const list = openOf(date);
+        const at = under(list);
+        const above = last.get(date) ?? (list[at - 1] && placeOf(list[at - 1]));
+        const below = list[at] && placeOf(list[at]);
+        // (right behind the one before it: that leaves room for the many that may follow)
+        const position = above !== undefined && (below === undefined || above + 1 < below) ? above + 1 : positionAt(list, at);
+        last.set(date, position);
+        return position;
+      };
+    },
+    [openOf, positionAt],
+  );
+
+  /**
+   * The way back after a task changed place: to its old day, at its old place among that day's open tasks. (Its old
+   * position number may mean something else by then: a day gets renumbered when its gaps run out.)
+   */
+  const placeBack = useCallback(
+    (task: Task) => {
+      const index = openOf(task.date).findIndex((t) => t.id === task.id);
+      return () => {
+        if (!latest.current.tasks[task.id]) return false;
+        prepareFlip(task.id);
+        const rest = openOf(task.date, task.id);
+        edit(task.id, { date: task.date, position: index < 0 ? task.position : positionAt(rest, Math.min(index, rest.length)) });
+        return true;
+      };
+    },
+    [openOf, edit, positionAt],
+  );
+
+  /** Remembers how to take back tasks that were just added, however they came. `gone` is what Undo then says. */
+  const rememberAdded = useCallback(
+    (ids: string[], gone = trn(ids.length, "Task removed", "{n} tasks removed"), onUndo?: () => void) =>
+      remember(() => {
+        const left = ids.filter((id) => latest.current.tasks[id]);
+        if (!left.length) return false;
+        prepareFlip();
+        left.forEach(remove);
+        onUndo?.();
+        return true;
+      }, gone),
+    [remember, remove],
+  );
+  /** A task written by hand: at the top of its day, or right after the one written just before it (`after`). */
+  const write = useCallback(
+    (task: Pick<Task, "title" | "date"> & Partial<Pick<Task, "goalId" | "size" | "sizeBy" | "split">>, after?: string) => {
+      const id = create({ description: "", done: false, position: placesOnTop(after ? (open) => open.findIndex((t) => t.id === after) + 1 : undefined)(task.date), ...task });
+      rememberAdded([id]);
+      return id;
+    },
+    [create, placesOnTop, rememberAdded],
+  );
+
+  /** The task the keys go on from as this one leaves its place: the next one like it in its group, or the one before. */
+  const neighbour = useCallback((task: Task) => {
+    const rows = rowsShown();
+    const own = rows.find((r) => r.dataset.taskRow === task.id);
+    if (!own) return null;
+    const like = rows.filter((r) => r === own || (r.parentElement === own.parentElement && latest.current.tasks[r.dataset.taskRow!]?.done === task.done));
+    const at = like.indexOf(own);
+    return (like[at + 1] ?? like[at - 1])?.dataset.taskRow ?? null;
+  }, []);
+
+  // ── What can be done to a task ──────────────────────────────────────────────
+  const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const actions = useMemo((): TableActions => {
-    const finishEdit = () => {
+    /** The title being written is closed: it stays as typed (left empty, the old one comes back), or, not `keep`, as it was. */
+    const closeEdit = (keep: boolean) => {
       const { editing, tasks } = latest.current;
       if (!editing) return;
-      const t = tasks[editing.id];
-      if (t) {
-        const title = t.title.trim() || editing.snapshot.title || tr("Untitled");
-        const description = t.description.trim();
-        const patch: Partial<Task> = {};
-        if (title !== t.title) patch.title = title;
-        if (description !== t.description) patch.description = description;
-        edit(t.id, patch); // also flushes any pending debounced save
-        const { snapshot } = editing;
-        if (title !== snapshot.title || description !== snapshot.description)
-          remember(() => !!latest.current.tasks[t.id] && (edit(t.id, snapshot), true), tr("Edit undone"));
-      }
       latest.current.editing = null;
       setEditing(null);
+      keepWords(null);
+      const { id, was } = editing;
+      const t = tasks[id];
+      if (!t) return;
+      const title = (keep && t.title.trim()) || was;
+      edit(id, title === t.title ? {} : { title }); // (what was typed a moment ago goes out with it)
+      if (title !== was) remember(() => !!latest.current.tasks[id] && (edit(id, { title: was }), true), tr("Edit undone"));
+    };
+    const finishEdit = () => closeEdit(true);
+    /** Before anything else is done to a task its title is closed, if it was being written: the task as it is then. */
+    const kept = (task: Task): Task => {
+      const { editing } = latest.current;
+      if (editing?.id !== task.id) return task;
+      finishEdit();
+      return { ...task, title: task.title.trim() || editing.was };
+    };
+    const compose = (next: Composer | null) => {
+      latest.current.composer = next;
+      setComposer(next);
     };
     const composerSubmit = (keepOpen: boolean) => {
       const c = latest.current.composer;
       if (!c) return;
-      const title = draft.current.title.trim();
-      let id: string | undefined;
-      if (title) {
-        // At the top of the day's open tasks (where it was written), after any added just before it.
-        const open = sortTasks(
-          Object.values(latest.current.tasks).filter((t) => t.date === c.date && !t.done),
-          DEFAULT_SORT,
-        );
-        const prev = c.after ? open.find((t) => t.id === c.after) : undefined;
-        const position = placeBetween(prev, prev ? open[open.indexOf(prev) + 1] : open[0]);
-        const { size, sizeBy, split } = draft.current;
-        id = create({
-          title,
-          description: draft.current.description.trim(),
-          date: c.date,
-          done: false,
-          position,
-          size,
-          sizeBy: size === null ? null : sizeBy,
-          split: size !== null && size >= SPLIT_FROM ? split : null,
-        });
-      }
-      draft.current = { ...EMPTY_DRAFT };
-      const next = title && keepOpen ? { date: c.date, nonce: ++composerNonce, after: id } : null;
-      latest.current.composer = next;
-      setComposer(next);
+      const { size, sizeBy, split } = c.draft;
+      const title = c.draft.title.trim();
+      if (!title) return compose(null);
+      const big = size !== null && size >= SPLIT_FROM;
+      const id = write({ title, date: c.date, size, sizeBy: size === null ? null : sizeBy, split: big ? split : null }, c.after);
+      compose(keepOpen ? newComposer(c.date, id) : null);
+      say(tr("Added “{title}”", { title }));
     };
     /**
-     * A task just finished stays where it is for a moment while its tick plays, then travels down to Done (about 600 ms
-     * from the click in all). In focus the next card takes a little longer to come; without motion it moves on at once.
+     * Tasks just finished stay where they are while their ticks play, then go down to Done together; each new tick gives
+     * them all a little longer, so a run of boxes can be ticked one after another without the list moving under the
+     * pointer. Where there is no Done to see them go to (it is folded, or on an earlier day's page) they fold away.
      */
     const settle = (id: string) => {
-      setSettling((s) => [...s, id]);
-      setTimeout(
-        () => {
-          prepareFlip(id);
-          setSettling((s) => s.filter((x) => x !== id));
-        },
-        reducedMotion() ? motion().reduced : latest.current.focusOn ? 520 : motion().base,
-      );
+      setSettling((s) => (s.includes(id) ? s : [...s, id]));
+      clearTimeout(settleTimer.current);
+      settleTimer.current = setTimeout(() => {
+        const { settling: ids, tasks, view, selected, spoken, completedOpen } = latest.current;
+        const settled = () => {
+          const { selectedId: picked, editing } = latest.current;
+          prepareFlip(ids);
+          setSettling((s) => s.filter((x) => !ids.includes(x)));
+          // The pick doesn't go down with a task that is done: with the keys it goes on to the next one, else it is let go.
+          if (picked && !editing && ids.includes(picked) && tasks[picked]) select(document.activeElement?.matches(":focus-visible") ? neighbour(tasks[picked]) : null);
+        };
+        const seenOff = (t: Task) => (view !== "day" && view !== "month") || (completedOpen && (t.date === selected || !!spoken?.ids.includes(t.id)));
+        const going = ids.filter((x) => tasks[x]?.done && !seenOff(tasks[x]));
+        let left = going.length;
+        if (!left) return settled();
+        for (const x of going) foldAway(x, () => --left || settled());
+      }, SETTLE);
     };
+    /** Changes a task's parts. What it answers takes only this change back: what was done to the parts since stays done. */
+    const changeParts = (task: Task, next: Part[] | null) => {
+      const was = { done: task.done, parts: task.parts ?? null };
+      const { done } = settleParts(was, { parts: next });
+      if (done === false && was.done) prepareFlip(task.id);
+      // Sent with the parts they were made from, so only this change goes in. Parts written by hand answer Claude's
+      // offer as well: it goes for good.
+      const offered = task.split && next?.length ? task.split : null;
+      edit(task.id, { parts: next, partsBase: was.parts, ...(offered ? { split: null } : {}) });
+      // The last part done: the task ticks itself, then goes down to Done as a ticked task does.
+      if (done && !was.done) settle(task.id);
+      return () => {
+        const t = latest.current.tasks[task.id];
+        if (!t) return false;
+        const now = t.parts ?? null;
+        const back = mergeParts(now, next, was.parts);
+        if (sameParts(now, back)) return false;
+        if (t.done !== was.done) prepareFlip(task.id);
+        edit(task.id, { parts: back, partsBase: now, ...(back ? {} : { done: was.done, ...(offered ? { split: offered } : {}) }) });
+        return true;
+      };
+    };
+    const select = (id: string | null) => setSelectedId(id);
     return {
-      select: (id) => setSelectedId(id),
-      startEdit: (id, field) => {
-        const { editing, tasks } = latest.current;
-        if (editing && editing.id !== id) finishEdit();
-        const t = tasks[id];
+      select,
+      startEdit: (id) => {
+        const { editing } = latest.current;
+        if (editing?.id === id) return;
+        wrapUp.current();
+        const t = latest.current.tasks[id];
         if (!t) return;
-        const snapshot = editing?.id === id ? editing.snapshot : { title: t.title, description: t.description };
-        const next = { id, field, snapshot };
+        const next = { id, was: t.title };
         latest.current.editing = next;
         setEditing(next);
-        setSelectedId(id);
+        keepWords(id);
+        select(id);
       },
       finishEdit,
-      cancelEdit: () => {
-        const { editing, tasks } = latest.current;
-        if (!editing) return;
-        const t = tasks[editing.id];
-        if (t && (t.title !== editing.snapshot.title || t.description !== editing.snapshot.description)) edit(t.id, editing.snapshot);
-        latest.current.editing = null;
-        setEditing(null);
-      },
-      change: (id, patch) => edit(id, patch, SAVE_DELAY),
-      toggle: (task) => {
-        // Reopened: it travels back up to what's left at once.
-        if (task.done) prepareFlip(task.id);
+      cancelEdit: () => closeEdit(false),
+      rename: (id, title) => typed(id, title, SAVE_DELAY),
+      toggle: (given, byKeys = false) => {
+        const task = kept(given);
+        if (byKeys) {
+          // Ticked off, the keys go on to the next one left.
+          select(task.done ? task.id : neighbour(task));
+          say(task.done ? tr("“{title}” is open again", { title: task.title }) : tr("“{title}” is done", { title: task.title }));
+        }
+        // Opened again: it travels back up to what's left at once.
+        if (task.done) {
+          cancelLeaving(task.id);
+          prepareFlip(task.id);
+        }
         // A task in parts takes them along: ticked, its open parts are ticked with it; opened again, so are they (parts.ts).
         edit(task.id, { done: !task.done });
-        remember(() => {
+        const title = quoted(task.title);
+        const u = remember(() => {
           const t = latest.current.tasks[task.id];
           if (!t || t.done === task.done) return false;
+          cancelLeaving(task.id);
           prepareFlip(task.id);
           edit(task.id, { done: task.done });
           return true;
-        }, task.done ? tr("“{title}” is done again", { title: task.title }) : tr("“{title}” is open again", { title: task.title }));
-        if (!task.done) settle(task.id);
+        }, task.done ? tr("“{title}” is done again", { title }) : tr("“{title}” is open again", { title }));
+        if (task.done) return;
+        settle(task.id);
+        // One left open on an earlier day goes from today's page altogether: that is said, with the way back.
+        const { view, selected, todayKey } = latest.current;
+        if (view === "day" && selected === todayKey && task.date < todayKey) notify(tr("“{title}” is done", { title }), { label: tr("Undo"), run: () => undoThis(u) });
       },
-      parts: (task, next, undone, toast) => {
-        const was = { done: task.done, parts: task.parts ?? null, ...(task.split ? { split: task.split } : {}) };
-        const { done } = settleParts(was, { parts: next });
-        if (done === false && was.done) prepareFlip(task.id);
-        // Sent with the parts they were made from, so only this change goes in. Parts written by hand answer Claude's
-        // offer as well: it goes for good.
-        edit(task.id, { parts: next, partsBase: was.parts, ...(task.split && next?.length ? { split: null } : {}) });
-        // The last part done: the task ticks itself, then goes down to Done as a ticked task does.
-        if (done && !was.done) settle(task.id);
-        const u = remember(() => {
-          const t = latest.current.tasks[task.id];
-          if (!t || sameParts(t.parts, was.parts)) return false;
-          if (t.done !== was.done) prepareFlip(task.id);
-          edit(task.id, { ...was, partsBase: t.parts ?? null });
-          return true;
-        }, undone);
-        if (toast) notify(toast, { label: tr("Undo"), run: () => undoThis(u) });
+      parts: (task, next, undone) => void remember(changeParts(task, next), undone),
+      dropPart: (task, part) => {
+        const rest = (task.parts ?? []).filter((p) => p.id !== part.id);
+        // Its line folds away, then it's gone (as a deleted task's does).
+        let back = () => false;
+        leave(part.id, (done) => foldAway(part.id, done), () => void (back = changeParts(task, rest)));
+        const u = remember(() => callOff(part.id) || back(), tr("Part brought back"));
+        // With the last open one gone (others may still be folding away), the task is done: that is the news.
+        const left = rest.filter((p) => !leaving.current.has(p.id));
+        const news = !task.done && left.length > 0 && left.every((p) => p.done) ? tr("“{title}” is done", { title: quoted(task.title) }) : tr("Part removed");
+        notify(news, { label: tr("Undo"), run: () => undoThis(u) });
       },
       split: (task) => {
         const offer = offerOf(task);
@@ -834,44 +977,52 @@ function TaskAppBody({
         notify(tr("Kept as one task"), { label: tr("Undo"), run: () => undoThis(u) });
       },
       writePart: setWritingPart,
-      move: (task, date) => {
-        const from = task.date;
+      move: (given, date) => {
+        if (given.date === date) return;
+        const task = kept(given);
+        const back = placeBack(task);
         // To a day on screen the row travels to its new place; to one off screen it slides toward it and the day's dot
         // in the calendar answers.
         const commit = () => {
-          edit(task.id, { date });
+          edit(task.id, { date, position: placeBetween(openOf(date, task.id).at(-1), undefined) });
           speech.act.moved(task.id);
           pulseDayOnRender(date);
         };
+        const picked = latest.current.selectedId === task.id;
         if (dayShown(date)) {
+          // One brought from the earlier days leaves their group, and the keys go on from the next one there. (At once,
+          // while the button they are on is still on the page: they go to its twin.)
+          if (picked && !inDay(task.id)) flushSync(() => select(neighbour(task) ?? task.id));
           prepareFlip(task.id);
           commit();
-        } else leave(task.id, (done) => slideAway(task.id, date > from, done), commit);
+        } else {
+          if (picked) select(neighbour(task));
+          leave(task.id, (done) => slideAway(task.id, date > task.date, done), commit);
+        }
         const u = remember(() => {
+          if (picked) select(task.id);
           if (callOff(task.id)) return true;
-          if (!latest.current.tasks[task.id]) return false;
-          if (dayShown(from)) prepareFlip(task.id);
-          else appearOnRender(task.id);
-          edit(task.id, { date: from });
-          return true;
-        }, tr("Moved back to {day}", { day: dayLabel(from) }));
+          if (!dayShown(latest.current.tasks[task.id]?.date ?? "")) appearOnRender(task.id);
+          return back();
+        }, tr("Moved back to {day}", { day: dayLabel(task.date) }));
         notify(tr("Moved to {day}", { day: dayLabel(date) }), { label: tr("Undo"), run: () => undoThis(u) });
       },
-      remove: (task) => {
-        const { visibleIds, editing } = latest.current;
-        const i = visibleIds.indexOf(task.id);
-        setSelectedId(i >= 0 ? (visibleIds[i + 1] ?? visibleIds[i - 1] ?? null) : null);
-        if (editing?.id === task.id) setEditing(null);
+      remove: (given) => {
+        const task = kept(given);
+        const picked = latest.current.selectedId === task.id;
+        if (picked) select(neighbour(task));
         // The row folds away, then it's gone; Undo opens it up again in the same place.
         leave(task.id, (done) => foldAway(task.id, done), () => remove(task.id));
+        const title = quoted(task.title);
         const u = remember(() => {
+          if (picked) select(task.id);
           if (callOff(task.id)) return true;
           if (latest.current.tasks[task.id]) return false;
           unfoldOnRender(task.id);
           restore(task);
           return true;
-        }, tr("Restored “{title}”", { title: task.title }));
-        notify(tr("Deleted “{title}”", { title: task.title }), { label: tr("Undo"), run: () => undoThis(u) });
+        }, tr("Restored “{title}”", { title }));
+        notify(tr("Deleted “{title}”", { title }), { label: tr("Undo"), run: () => undoThis(u) });
       },
       goal: (task, goalId) => {
         const was = task.goalId ?? null;
@@ -898,28 +1049,38 @@ function TaskAppBody({
       openGoal: (goalId) => {
         // The Roadmap has shown the goal already: from there its sheet opens too.
         setGoalFocus({ id: goalId, open: latest.current.view === "roadmap" });
-        setSelectedId(null);
-        setFocusOn(false);
-        setView("goals");
+        showView("goals");
       },
       openComposer: (date) => {
-        finishEdit();
-        draft.current = { ...EMPTY_DRAFT };
-        const next = { date, nonce: ++composerNonce };
-        latest.current.composer = next;
-        setComposer(next);
+        // One already being written there goes on.
+        if (latest.current.composer?.date === date) return void document.querySelector<HTMLElement>("[data-composer]")?.focus();
+        wrapUp.current();
+        select(null);
+        compose(newComposer(date));
       },
       // What's typed into a new task stays with it: the rest of the app doesn't redraw on every key.
-      composerChange: (patch) => void Object.assign(draft.current, patch),
+      composerChange: (patch) => void Object.assign(latest.current.composer?.draft ?? {}, patch),
       composerSubmit,
-      composerCancel: () => {
-        draft.current = { ...EMPTY_DRAFT };
-        latest.current.composer = null;
-        setComposer(null);
-      },
-      sort: setSort,
+      composerCancel: () => compose(null),
     };
-  }, [create, edit, remove, restore, notify, remember, undoThis, dayLabel, leave, callOff, speech.act]);
+  }, [edit, typed, keepWords, write, remove, restore, notify, say, remember, undoThis, dayLabel, leave, callOff, openOf, placeBack, neighbour, showView, speech.act]);
+  wrapUp.current = () => {
+    actions.finishEdit();
+    actions.composerSubmit(false);
+  };
+  // A change still waiting for its row to leave goes in once nobody sees the row: the tab goes behind another, or the page
+  // is being closed. Closed, what is being written is kept as well.
+  holding.current = (closed) => {
+    if (closed) {
+      // (Other words are kept as their field is left: a part's, a line in a window. A window that isn't in front takes
+      // the keyboard from it without a word, so it is told.)
+      const field = document.activeElement;
+      if (field instanceof HTMLElement) field.blur();
+      if (!document.hasFocus()) field?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      wrapUp.current();
+    }
+    for (const run of [...leaving.current.values()]) run();
+  };
 
   const focus: Focus =
     focusOn && view === "day"
@@ -933,61 +1094,48 @@ function TaskAppBody({
           onLater: (t) => setLater((l) => [...l.filter((id) => id !== t.id), t.id]),
           onExit: () => setFocus(false),
           onCapture: (title) => {
+            // A jotted-down thought waits until the end (the stage itself says it's kept).
             const id = create({ title, description: "", date: selected, done: false });
-            setLater((l) => [...l, id]); // a jotted-down thought waits until the end (the stage itself says it's kept)
+            rememberAdded([id]);
+            setLater((l) => [...l, id]);
           },
         }
       : null;
 
-  // The tab shows what's left today — a gentle cue when the window is in the background.
+  // The tab shows what's left today: a gentle cue when the window is in the background.
   const leftToday = byDate(todayKey).filter((t) => !t.done).length;
   useEffect(() => {
-    document.title = leftToday ? `${tr("{n} left today", { n: num(leftToday) })} · Hyperanchor` : "Hyperanchor";
+    document.title = leftToday ? `${tr("{n} to do today", { n: num(leftToday) })} · Hyperanchor` : "Hyperanchor";
   }, [leftToday, lang]);
 
-  const moveAllToToday = (list: Task[]) => {
+  const moveAllToToday = (given: Task[]) => {
+    // (one ticked a moment ago is still among them, on its way out: it is done where it was)
+    const list = given.filter((t) => !t.done);
+    if (!list.length) return;
     prepareFlip();
-    for (const t of list) edit(t.id, { date: todayKey });
+    // To the end of today, in the order they stood in.
+    let position = placeBetween(openOf(todayKey).at(-1), undefined);
+    for (const t of list) edit(t.id, { date: todayKey, position: position++ });
     const u = remember(() => {
       const back = list.filter((t) => latest.current.tasks[t.id]);
       prepareFlip();
-      back.forEach((t) => edit(t.id, { date: t.date }));
+      back.forEach((t) => edit(t.id, { date: t.date, position: t.position }));
       return back.length > 0;
     }, trn(list.length, "Moved back", "Moved {n} tasks back"));
     notify(trn(list.length, "Moved {n} task to today", "Moved {n} tasks to today"), { label: tr("Undo"), run: () => undoThis(u) });
   };
 
-  /** A new task at the top of its day, as everywhere a task is written above its list. */
-  const atTop = useCallback((date: string) => {
-    const first = sortTasks(
-      Object.values(latest.current.tasks).filter((t) => t.date === date && !t.done),
-      DEFAULT_SORT,
-    )[0];
-    return placeBetween(undefined, first);
-  }, []);
-  /** The same for steps that come from the Roadmap, one after another: under those that came from there before and still
-   *  lead that day, so that several written or moved in a row stand in that order. */
+  /** The tasks that came from the Roadmap: one more goes under those that still lead its day, so several written or moved
+   *  there in a row stand in that order. */
   const fromMap = useRef(new Set<string>());
-  const placesOnTop = useCallback(() => {
-    // (The tasks known here refresh only on the next render: a day's room is looked up once, and shared out from there.)
-    const rooms = new Map<string, { above?: number; below?: number }>();
-    return (date: string) => {
-      let room = rooms.get(date);
-      if (!room) {
-        const open = sortTasks(
-          Object.values(latest.current.tasks).filter((t) => t.date === date && !t.done),
-          DEFAULT_SORT,
-        );
-        const i = open.findIndex((t) => !fromMap.current.has(t.id));
-        const [above, below] = [open[i < 0 ? open.length - 1 : i - 1], i < 0 ? undefined : open[i]];
-        room = { above: above && placeOf(above), below: below && placeOf(below) };
-      }
-      const { above, below } = room;
-      const place = above === undefined ? (below === undefined ? Date.now() : below - 1000) : below === undefined ? above + 1000 : (above + below) / 2;
-      rooms.set(date, { above: place, below });
-      return place;
-    };
-  }, []);
+  const placesFromMap = useCallback(
+    () =>
+      placesOnTop((open) => {
+        const other = open.findIndex((t) => !fromMap.current.has(t.id));
+        return other < 0 ? open.length : other;
+      }),
+    [placesOnTop],
+  );
   const { take, giveBack, dismiss, offer } = goalStore;
   // Tasks offers one step a day for each goal: a goal whose step was added or waved away today rests until tomorrow.
   const [rested, setRested] = useState<ReadonlySet<string>>(NO_GOALS);
@@ -1009,7 +1157,7 @@ function TaskAppBody({
       const date = step.day < today ? today : step.day;
       prepareFlip();
       const id = create(
-        { title: step.title, description: "", date, done: false, position: atTop(date), goalId: step.goalId, size: minutesToSize(step.minutes), sizeBy: "ai" },
+        { title: step.title, description: "", date, done: false, position: placesOnTop()(date), goalId: step.goalId, size: minutesToSize(step.minutes), sizeBy: "ai" },
         step.id,
       );
       take(step);
@@ -1025,7 +1173,7 @@ function TaskAppBody({
       }, tr("Step taken back"));
       notify(date === today ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) }), { label: tr("Undo"), run: () => undoThis(u) });
     },
-    [create, takeBack, take, giveBack, rest, atTop, remember, undoThis, notify, dayLabel],
+    [create, takeBack, take, giveBack, rest, placesOnTop, remember, undoThis, notify, dayLabel],
   );
   // What the person's own history offers for the day on screen (the Day view; today or one of the days ahead), and
   // what they waved away of it, kept on this device.
@@ -1059,12 +1207,11 @@ function TaskAppBody({
       // Only what is done on today's page rests a goal (a day ahead offers its own steps, whatever today did).
       const rests = date === today;
       prepareFlip();
-      // The tasks known here refresh only on the next render: the day's top is worked out once, and they stack under it.
-      let position = atTop(date);
+      const place = placesOnTop();
       const made: { id: string; row: string; step?: GoalStep; habit?: string }[] = [];
       for (const step of steps) {
         const id = create(
-          { title: step.title, description: "", date, done: false, position: position++, goalId: step.goalId, size: minutesToSize(step.minutes), sizeBy: "ai" },
+          { title: step.title, description: "", date, done: false, position: place(date), goalId: step.goalId, size: minutesToSize(step.minutes), sizeBy: "ai" },
           step.id,
         );
         take(step);
@@ -1073,7 +1220,7 @@ function TaskAppBody({
         made.push({ id, row: step.id, step });
       }
       for (const habit of kept) {
-        const id = create({ title: habit.title, description: "", date, done: false, position: position++, goalId: habit.goalId });
+        const id = create({ title: habit.title, description: "", date, done: false, position: place(date), goalId: habit.goalId });
         carryFlip(habitRow(habit), id);
         made.push({ id, row: habitRow(habit), habit: habit.key });
       }
@@ -1099,10 +1246,10 @@ function TaskAppBody({
         },
         n === 1 && steps.length ? tr("Step taken back") : trn(n, "Task removed", "{n} tasks removed"),
       );
-      const said = n > 1 ? trn(n, "Added {n} task", "Added {n} tasks") : date === today ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) });
-      notify(said, { label: tr("Undo"), run: () => undoThis(u) });
+      const message = n > 1 ? trn(n, "Added {n} task", "Added {n} tasks") : date === today ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) });
+      notify(message, { label: tr("Undo"), run: () => undoThis(u) });
     },
-    [create, remove, takeBack, take, giveBack, rest, pass, atTop, remember, undoThis, notify, dayLabel],
+    [create, remove, takeBack, take, giveBack, rest, pass, placesOnTop, remember, undoThis, notify, dayLabel],
   );
   /** A suggested step waved away (on the page of `day`): on today's, its goal then rests until tomorrow. */
   const dismissStep = useCallback(
@@ -1139,41 +1286,29 @@ function TaskAppBody({
     [pass, remember, undoThis, notify],
   );
   /** A step of the person's own, written on a goal's sheet: a task for today, tied to the goal. */
-  const newStep = useCallback(
-    (goal: Goal, title: string) => {
-      const date = latest.current.todayKey;
-      const id = create({ title, description: "", date, done: false, position: atTop(date), goalId: goal.id });
-      remember(() => !!latest.current.tasks[id] && (remove(id), true), trn(1, "Task removed", "{n} tasks removed"));
-    },
-    [create, remove, atTop, remember],
-  );
+  const newStep = useCallback((goal: Goal, title: string) => void write({ title, date: latest.current.todayKey, goalId: goal.id }), [write]);
   /** Steps put into Tasks from the Roadmap (one's own, the way round an obstacle, or Claude's for the days with nothing
    *  planned): each a task at the top of its day (today, if that day has passed), tied to its goal. One Undo takes them
    *  all back. */
   const addFromMap = useCallback(
     (steps: MapStep[], onUndo?: () => void) => {
-      const today = latest.current.todayKey;
-      const placeOn = placesOnTop();
-      const added = steps.map((s) => {
-        const date = s.date < today ? today : s.date;
-        const size = s.minutes ? { size: minutesToSize(s.minutes), sizeBy: "ai" as const } : {};
-        const id = create({ title: s.title, description: "", date, done: false, position: placeOn(date), goalId: s.goalId, ...size });
-        fromMap.current.add(id);
-        return { date, id };
-      });
-      const n = added.length;
+      const n = steps.length;
       if (!n) return;
-      const u = remember(() => {
-        const left = added.filter((a) => latest.current.tasks[a.id]);
-        for (const a of left) remove(a.id);
-        if (left.length) onUndo?.();
-        return left.length > 0;
-      }, trn(n, "Step removed", "{n} steps removed"));
-      const date = added[0].date;
-      const said = n > 1 ? trn(n, "Added {n} step", "Added {n} steps") : date === today ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) });
-      notify(said, { label: tr("Undo"), run: () => undoThis(u) });
+      const today = latest.current.todayKey;
+      const dayOf = (s: MapStep) => (s.date < today ? today : s.date);
+      const place = placesFromMap();
+      const ids = steps.map((s) => {
+        const date = dayOf(s);
+        const size = s.minutes ? { size: minutesToSize(s.minutes), sizeBy: "ai" as const } : {};
+        return create({ title: s.title, description: "", date, done: false, position: place(date), goalId: s.goalId, ...size });
+      });
+      ids.forEach((id) => fromMap.current.add(id));
+      const u = rememberAdded(ids, trn(n, "Step removed", "{n} steps removed"), onUndo);
+      const date = dayOf(steps[0]);
+      const message = n > 1 ? trn(n, "Added {n} step", "Added {n} steps") : date === today ? tr("Added to today") : tr("Added for {day}", { day: dayLabel(date) });
+      notify(message, { label: tr("Undo"), run: () => undoThis(u) });
     },
-    [create, remove, placesOnTop, remember, notify, undoThis, dayLabel],
+    [create, placesFromMap, rememberAdded, notify, undoThis, dayLabel],
   );
   /** A step ticked off on the Roadmap (or opened again), with a way back. */
   const tickFromMap = useCallback(
@@ -1181,7 +1316,8 @@ function TaskAppBody({
       actions.toggle(task);
       // Toggling remembered how to take it back: the toast's Undo is that one.
       const u = undos.current.at(-1);
-      notify(task.done ? tr("“{title}” is open again", { title: task.title }) : tr("“{title}” is done", { title: task.title }), u && { label: tr("Undo"), run: () => undoThis(u) });
+      const title = quoted(task.title);
+      notify(task.done ? tr("“{title}” is open again", { title }) : tr("“{title}” is done", { title }), u && { label: tr("Undo"), run: () => undoThis(u) });
     },
     [actions, notify, undoThis],
   );
@@ -1192,11 +1328,9 @@ function TaskAppBody({
       if (!steps.length) return;
       const today = latest.current.todayKey;
       const list = [...steps].sort((p, q) => p.date.localeCompare(q.date) || placeOf(p) - placeOf(q));
-      const placeOn = placesOnTop();
-      for (const t of list) {
-        edit(t.id, { date, position: placeOn(date) });
-        fromMap.current.add(t.id);
-      }
+      const place = placesFromMap();
+      for (const t of list) edit(t.id, { date, position: place(date) });
+      list.forEach((t) => fromMap.current.add(t.id));
       const n = list.length;
       const u = remember(
         () => {
@@ -1209,10 +1343,10 @@ function TaskAppBody({
         },
         n === 1 ? tr("Moved back to {day}", { day: dayLabel(list[0].date) }) : trn(n, "Moved {n} step back", "Moved {n} steps back"),
       );
-      const said = n > 1 && date === today ? trn(n, "Moved {n} step to today", "Moved {n} steps to today") : tr("Moved to {day}", { day: dayLabel(date) });
-      notify(said, { label: tr("Undo"), run: () => undoThis(u) });
+      const message = n > 1 && date === today ? trn(n, "Moved {n} step to today", "Moved {n} steps to today") : tr("Moved to {day}", { day: dayLabel(date) });
+      notify(message, { label: tr("Undo"), run: () => undoThis(u) });
     },
-    [placesOnTop, edit, remember, undoThis, notify, dayLabel],
+    [placesFromMap, edit, remember, undoThis, notify, dayLabel],
   );
   /** A goal changed from the Roadmap (reached, or due on another day), with a way back. */
   const { update: updateGoal } = goalStore;
@@ -1248,14 +1382,13 @@ function TaskAppBody({
 
   const openVoice = useCallback(() => {
     // A task being written is kept (as a click elsewhere would keep it) before the screen takes over.
-    if (latest.current.editing) actions.finishEdit();
-    if (latest.current.composer) actions.composerSubmit(false);
+    wrapUp.current();
     // Started during the click (or the key press): Safari lets the microphone's meter run only then.
     primeAudio();
     speech.act.open();
-    // (what was said at the foot of the window a moment ago doesn't come back after Speak)
-    setToast((t) => (t?.stay ? t : null));
-  }, [actions, speech.act]);
+    // (what was said in passing a moment ago doesn't come back after it)
+    hush();
+  }, [speech.act, hush]);
   // Offered only where the server can do the sorting (it has an Anthropic key); until the AI is allowed, it asks first.
   const speakNow = useCallback(() => {
     if (!ai) return aiGate.ask(openVoice);
@@ -1265,13 +1398,17 @@ function TaskAppBody({
     openVoice();
   }, [ai, aiGate, openVoice, transcribe]);
   const speak = voice ? speakNow : undefined;
+  /** A new task on the day it is meant for: in its place in Day and in Week; from any other page, on that day's page. */
+  const newTask = useCallback(() => {
+    const { view, dayMeant } = latest.current;
+    if (view !== "day" && view !== "week") openDay(dayMeant);
+    actions.openComposer(dayMeant);
+  }, [actions, openDay]);
   // Today's AI tokens are used up: Speak gives way to a task written by hand (as N would open it).
   const writeInstead = useCallback(() => {
     speech.act.cancel();
-    const l = latest.current;
-    if (l.view !== "day" && l.view !== "week") setView("day");
-    actions.openComposer(l.selected);
-  }, [speech.act, actions]);
+    newTask();
+  }, [speech.act, newTask]);
   // What the spoken language is guessed from: the latest task titles (gathered only while someone needs them).
   const wantsSample = speech.stage !== "off" || !!sheet;
   const sample = useMemo(
@@ -1313,8 +1450,8 @@ function TaskAppBody({
   );
   // What was said leads its day's list for as long as the person looks at it; the next time, it stands where it belongs.
   useEffect(() => {
-    if (said && (view !== "day" || selected !== said.day)) speech.act.forget();
-  }, [said, view, selected, speech.act]);
+    if (spoken && (view !== "day" || selected !== spoken.day)) speech.act.forget();
+  }, [spoken, view, selected, speech.act]);
   // Speak reads the app as it is when something is said (useSpeak.ts).
   speakApp.current = {
     tasks,
@@ -1331,7 +1468,7 @@ function TaskAppBody({
     edit,
     remove,
     restore,
-    atTop,
+    atTop: (date) => placesOnTop()(date),
     show: showSpoken,
     remember,
     undoThis,
@@ -1342,105 +1479,52 @@ function TaskAppBody({
     speak: speakNow,
   };
 
-  // ── Order and drag and drop ─────────────────────────────────────────────────
-  /** The open tasks of a day in list order, without `except`. */
-  const openOf = useCallback((date: string, except?: string) => {
-    const l = latest.current;
-    return sortTasks(
-      Object.values(l.tasks).filter((t) => t.date === date && !t.done && t.id !== except),
-      l.sort,
-    );
-  }, []);
-
-  /**
-   * The position that puts a task at `index` of `list` (a day's open tasks without it). Splitting the same gap over and
-   * over eventually leaves no number in between; then the day is renumbered, in its order, to make room again.
-   */
-  const positionAt = useCallback(
-    (list: Task[], index: number) => {
-      const before = list[index - 1];
-      const after = list[index];
-      const p = placeBetween(before, after);
-      if (!before || !after || (p > placeOf(before) && p < placeOf(after))) return p;
-      const base = placeOf(list[0]);
-      list.forEach((t, i) => edit(t.id, { position: base + i * 1024 }));
-      return base + (index - 0.5) * 1024;
-    },
-    [edit],
-  );
-
-  /**
-   * The way back after a task changed place: to its old day, at its old place among that day's open tasks. (Its old
-   * position number may mean something else by then: a day gets renumbered when its gaps run out.)
-   */
-  const placeBack = useCallback(
-    (task: Task) => {
-      const index = openOf(task.date).findIndex((t) => t.id === task.id);
-      return () => {
-        if (!latest.current.tasks[task.id]) return false;
-        prepareFlip(task.id);
-        const rest = openOf(task.date, task.id);
-        edit(task.id, { date: task.date, position: index < 0 ? task.position : positionAt(rest, Math.min(index, rest.length)) });
-        return true;
-      };
-    },
-    [openOf, edit, positionAt],
-  );
-
+  // ── Moved by hand ───────────────────────────────────────────────────────────
   /** ⌥↑ / ⌥↓: nudges the selected task up or down its day. */
   const nudge = useCallback(
     (task: Task, dir: -1 | 1) => {
-      if (latest.current.sort.key !== "manual" || task.done) return;
+      // (one from an earlier day, on today's page, stands by its date)
+      if (task.done || !dayShown(task.date)) return;
       const list = openOf(task.date);
       const j = list.findIndex((t) => t.id === task.id) + dir;
       if (j < 0 || j >= list.length) return;
       const rest = list.filter((t) => t.id !== task.id);
       const back = placeBack(task);
       prepareFlip(task.id);
+      followOnRender(task.id);
       edit(task.id, { position: positionAt(rest, j) });
       speech.act.moved(task.id, rest[j]?.id);
       remember(back, tr("Order restored"));
+      say(tr("{done} of {total}", { done: num(j + 1), total: num(list.length) }));
     },
-    [openOf, edit, positionAt, remember, placeBack, speech.act],
+    [openOf, edit, positionAt, remember, placeBack, say, speech.act],
   );
 
   /** A dropped task takes the place it was dropped in — another day, or another spot on its own day. */
   const dropTask = useCallback(
     (dragged: Task, target: DropTarget) => {
-      const task = latest.current.tasks[dragged.id] ?? dragged;
-      let list = openOf(target.date, task.id);
-      let index = target.index;
-      let before = index === null ? undefined : list[index];
+      const task = latest.current.tasks[dragged.id];
+      if (!task) return;
+      // What it was dropped among: the day's open tasks, with what was just said before them, some of it for other days
+      // (Speak). Its place is counted among the day's own.
       const [day] = latest.current.sections;
-      if (index !== null && day?.spoken && day.date === target.date) {
-        // What was just said leads this list, some of it for other days: the place is counted among the day's own tasks.
-        const rows = day.tasks.filter((t) => t.id !== task.id && !t.done);
-        before = rows[index];
-        index = rows.slice(0, index).filter((t) => t.date === target.date).length;
-        list = rows.filter((t) => t.date === target.date);
-      }
-      let position: number | null;
-      if (index !== null && latest.current.sort.key !== "manual") {
-        // The list was sorted for show. Dropping a task into it makes what's on screen the day's own order, with the
-        // task where it was dropped, and the order is the person's again.
-        const base = Date.now();
-        const at = index;
-        list.forEach((t, i) => edit(t.id, { position: base + (i < at ? i : i + 1) * 1024 }));
-        position = base + at * 1024;
-        setSort(DEFAULT_SORT);
-        if (target.date === task.date) notify(tr("Switched to My order"));
-      } else position = index !== null ? positionAt(list, index) : target.date !== task.date ? placeBetween(list.at(-1), undefined) : task.position;
-      speech.act.moved(task.id, before?.id);
-      if (target.date === task.date && position === task.position) return;
+      const shown = day?.spoken && day.date === target.date ? day.tasks.filter((t) => !t.done) : openOf(target.date);
+      const own = shown.findIndex((t) => t.id === task.id);
+      if (target.date === task.date && (target.index === null || own < 0 || own === target.index)) return;
+      const rows = shown.filter((t) => t.id !== task.id);
+      const ofDay = (list: Task[]) => list.filter((t) => t.date === target.date);
       const back = placeBack(task);
       prepareFlip(task.id);
-      edit(task.id, { date: target.date, position });
-      setSelectedId(task.id);
+      // Dropped on a place in a list: that place. Dropped on a day (in the calendar, in the month): the end of it.
+      const index = target.index ?? rows.length;
+      edit(task.id, { date: target.date, position: positionAt(ofDay(rows), ofDay(rows.slice(0, index)).length) });
+      speech.act.moved(task.id, rows[index]?.id);
+      setSelectedId(dayShown(target.date) ? task.id : null);
       if (target.date === task.date) return void remember(back, tr("Order restored"));
       const u = remember(back, tr("Moved back to {day}", { day: dayLabel(task.date) }));
       notify(tr("Moved to {day}", { day: dayLabel(target.date) }), { label: tr("Undo"), run: () => undoThis(u) });
     },
-    [openOf, edit, notify, positionAt, remember, undoThis, dayLabel, placeBack, setSort, speech.act],
+    [openOf, edit, notify, positionAt, remember, undoThis, dayLabel, placeBack, speech.act],
   );
 
   // ── First visit ─────────────────────────────────────────────────────────────
@@ -1462,42 +1546,63 @@ function TaskAppBody({
     if (hasAny && !welcomed) markWelcomed();
   }, [hasAny, welcomed, markWelcomed]);
   const addExamples = useCallback(() => {
-    const touch = window.matchMedia("(pointer: coarse)").matches;
-    const date = latest.current.todayKey;
-    const examples = touch
-      ? [
-          tr("Tick this off: tap the circle, or swipe right"),
-          tr("Swipe me left to move me to tomorrow"),
-          tr("Tap the focus button to do one thing at a time"),
-        ]
+    // (on a phone, short enough to be read whole on their one line)
+    const examples = matches(TOUCH)
+      ? [tr("Tap my circle to tick me off"), tr("Swipe me left for tomorrow"), tr("Try Focus: one task at a time")]
       : [tr("Tick this off: click the circle, or select it and press Space"), tr("Drag me onto another day in Week"), tr("Press F to focus on one task at a time")];
-    const now = Date.now();
-    examples.forEach((title, i) => create({ title, description: "", date, done: false, position: now + i }));
+    const date = latest.current.todayKey;
+    const place = placesOnTop();
+    rememberAdded(examples.map((title) => create({ title, description: "", date, done: false, position: place(date) })));
     markWelcomed();
-  }, [create, markWelcomed]);
-  const welcome: Welcome =
-    loads >= 2 && !welcomed && !hasAny ? { name: user.name.split(" ")[0] || "there", onExamples: addExamples, onDismiss: markWelcomed } : null;
+  }, [create, placesOnTop, rememberAdded, markWelcomed]);
+  // Whether the days on screen are known whole: they have come from the server, and today what's left from earlier days
+  // too. If not, why, once that is known.
+  const today = view === "day" && selected === todayKey;
+  const ready = (view === "day" ? covers(selected, selected) : covers(from, to)) && (!today || openLoaded);
+  const unread = ready || !isPlanner(view) ? null : (missing(from, to) ?? (today ? openMissing : null));
+  // (someone without a name comes with their address in its place: that is no way to greet a person)
+  const firstName = user.name.includes("@") ? "" : user.name.split(" ")[0];
+  const welcome: Welcome = today && ready && !welcomed && !hasAny ? { name: firstName, onExamples: addExamples, onDismiss: markWelcomed } : null;
 
-  /** Opens a search result: its day, with the task selected. */
-  const openFound = useCallback(
+  /** Opens a task's day, with the task picked (a done one: in Done, which opens for it). */
+  const openTask = useCallback(
     (task: Task) => {
-      merge([task]);
       if (latest.current.focusOn) setFocus(false);
+      if (task.done) setCompletedOpen(true);
       openDay(task.date);
       setSelectedId(task.id);
     },
-    [merge, openDay, setFocus],
+    [openDay, setFocus],
   );
+  const openFound = useCallback(
+    (task: Task) => {
+      merge([task]);
+      openTask(task);
+    },
+    [merge, openTask],
+  );
+  /** Focus, on the day it is meant for, if something is left to do there. */
+  const startFocus = useCallback(() => {
+    const { hasOpen, dayMeant } = latest.current;
+    if (!hasOpen) return;
+    openDay(dayMeant);
+    setFocus(true);
+  }, [openDay, setFocus]);
 
   // ── Global pointer + keyboard handling ─────────────────────────────────────
+  useEffect(watchPresses, []);
   useEffect(() => {
+    // A click elsewhere keeps what is being written, and lets go of the picked task. (A finger that scrolls does neither.)
     const onDown = (e: PointerEvent) => {
-      const el = e.target as Element;
-      const l = latest.current;
-      if (el.closest?.('[data-editing="true"]')) return;
-      if (l.editing) actions.finishEdit();
-      if (l.composer) actions.composerSubmit(false);
-      if (!el.closest?.("[data-task-row], [data-floating]")) setSelectedId(null);
+      const at = (sel: string) => (e.target as Element).closest?.(sel);
+      // (a menu opened from what is being written, and what the app says in passing, aren't elsewhere)
+      if (at('[data-editing="true"], [data-floating], [data-toast]')) return;
+      const row = at("[data-task-row]");
+      afterPress((clicked) => {
+        if (!clicked) return;
+        wrapUp.current();
+        if (!row) setSelectedId(null);
+      });
     };
     const step = (dir: number) => {
       const l = latest.current;
@@ -1505,44 +1610,55 @@ function TaskAppBody({
       else if (l.view === "month") setCal(({ y, m }) => monthOf(ymd(new Date(y, m + dir, 1))));
       else if (l.view === "analytics") stepStats(dir);
     };
+    /** The keys that scroll a page, for the work area (on a computer it scrolls inside the window, which doesn't). */
+    const scroll = (k: string) => {
+      const el = scroller.current;
+      if (!el || matches(PHONE)) return false;
+      const page = el.clientHeight * 0.9;
+      const top = { PageDown: el.scrollTop + page, PageUp: el.scrollTop - page, Home: 0, End: el.scrollHeight }[k];
+      if (top === undefined) return false;
+      el.scrollTo({ top });
+      return true;
+    };
+    const views: Record<string, View> = { d: "day", w: "week", m: "month", g: "goals", r: "roadmap", a: "analytics" };
     const onKey = (e: KeyboardEvent) => {
+      const k = keyOf(e);
+      const command = (e.metaKey || e.ctrlKey) && !e.altKey;
+      const layered = isLayered();
       // ⌘K / Ctrl K searches from anywhere, even mid-typing.
-      const k = keyName(e);
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && k === "k") {
+      if (command && k === "k") {
         e.preventDefault();
-        if (!document.querySelector("[data-floating]")) setSearching(true);
+        if (!layered) setSearching(true);
         return;
       }
       // ⌘Z / Ctrl Z takes back the last action; text fields keep their own undo (the agent's has none until it is written in).
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && k === "z") {
-        if ((isTyping(e.target) && !(e.target as HTMLElement).matches("[data-untouched]")) || document.querySelector("[data-floating]")) return;
+      if (command && !e.shiftKey && k === "z") {
+        if ((isTyping(e.target) && !(e.target as HTMLElement).matches("[data-untouched]")) || layered) return;
         e.preventDefault();
         return undoLast();
       }
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || isTyping(e.target)) return;
-      if (document.querySelector("[data-floating]")) return; // a menu or popover handles its own keys
+      if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || isTyping(e.target) || layered) return;
       const l = latest.current;
-      // A task's own controls answer Space and Enter themselves (a part's box ticks that part, not the picked task), and
-      // so does a button reached from the keyboard (Tab to Focus mode's timer: Space opens its menu rather than finishing
+      const at = e.target instanceof Element ? e.target : null;
+      const acts = k === " " || k === "Enter" || k === "Backspace" || k === "Delete";
+      // A task's own controls answer these keys themselves (a part's box ticks that part, not the picked task), and so
+      // does a button reached from the keyboard (Tab to Focus mode's timer: Space opens its menu rather than finishing
       // the task). One just clicked keeps the focus but not the keys (a key makes it :focus-visible too; the pointer is
       // still on it).
-      if (
-        (k === " " || k === "Enter") &&
-        e.target instanceof Element &&
-        e.target.closest("[data-task-row] button, :is(button, a[href], [role='button']):focus-visible:not(:hover)")
-      )
-        return;
-      const views: Record<string, View> = { d: "day", w: "week", m: "month", g: "goals", r: "roadmap", a: "analytics" };
+      if (acts && at?.closest("[data-task-row]") && !at.matches("[data-task-row]")) return;
+      if ((k === " " || k === "Enter") && at?.closest(":is(button, a[href], [role='button']):focus-visible:not(:hover)")) return;
+      // Held down, only the arrows go on: a key that ticks, deletes or opens does it once.
+      if (e.repeat && !/^(Arrow|Page)/.test(k)) return void (acts && e.preventDefault());
       // Goals has keys of its own (the arrows go through the cards, Enter opens one): only the app-wide ones act there.
-      if (l.view === "goals" && !views[k] && k !== "/" && k !== "[" && k !== "?" && k !== ",") return;
-      const planner = l.view === "day" || l.view === "week";
+      if (l.view === "goals" && !views[k] && !["f", "t", "v", "/", "[", "?", ","].includes(k)) return;
       // So do the arrows on the Roadmap (from goal to goal).
       if (l.view === "roadmap" && k.startsWith("Arrow")) return;
-      const table = planner || l.view === "agent";
-      const i = l.selectedId ? l.visibleIds.indexOf(l.selectedId) : -1;
-      const sel = l.selectedId ? l.tasks[l.selectedId] : undefined;
+      const rows = isPlanner(l.view) || l.view === "agent" ? rowsShown() : [];
+      // The picked task, while its row is on the page and nothing is being written.
+      const i = l.editing || l.composer ? -1 : rows.findIndex((r) => r.dataset.taskRow === l.selectedId);
+      const sel = i < 0 ? undefined : l.tasks[l.selectedId!];
       if (e.altKey) {
-        if (table && sel && (k === "ArrowUp" || k === "ArrowDown")) {
+        if (sel && (k === "ArrowUp" || k === "ArrowDown")) {
           e.preventDefault();
           nudge(sel, k === "ArrowUp" ? -1 : 1);
         }
@@ -1566,26 +1682,24 @@ function TaskAppBody({
         if (k === " " || k === "ArrowRight" || k === "n" || k === "Escape" || k === "f") return e.preventDefault();
       }
       if (views[k]) showView(views[k]);
-      else if (k === "f") {
-        if (l.view !== "day") showView("day");
-        if (l.hasOpen) setFocus(true);
-      } else if (k === "t") {
-        selectDate(l.todayKey);
-        setCal(monthOf(l.todayKey));
-        setStats((s) => ({ ...s, day: null }));
+      else if (k === "f") startFocus();
+      else if (k === "t") {
+        goToday();
         if (l.view === "roadmap") roadmapRef.current?.today();
-      } else if (k === "n") {
-        if (!planner) setView("day");
-        actions.openComposer(l.selected);
-      } else if (k === "v" && speak) speak();
+        else if (l.view === "goals" || l.view === "agent") showView("day");
+      } else if (k === "n") newTask();
+      else if (k === "v" && speak) speak();
       else if (k === "ArrowLeft" || k === "ArrowRight") step(k === "ArrowLeft" ? -1 : 1);
-      else if (table && (k === "ArrowDown" || k === "ArrowUp") && l.visibleIds.length) {
-        const n = l.visibleIds.length;
-        const next = i < 0 ? (k === "ArrowDown" ? 0 : n - 1) : Math.min(n - 1, Math.max(0, i + (k === "ArrowDown" ? 1 : -1)));
-        setSelectedId(l.visibleIds[next]);
-      } else if (table && sel && k === "Enter") actions.startEdit(sel.id, "title");
-      else if (table && sel && k === " ") actions.toggle(sel);
-      else if (table && sel && (k === "Backspace" || k === "Delete")) actions.remove(sel);
+      else if ((k === "ArrowDown" || k === "ArrowUp") && rows.length && !l.editing && !l.composer) {
+        // From the picked task; else from the row the keyboard is in (a box just ticked with the pointer); else from the end.
+        const from = i < 0 ? rows.findIndex((r) => r.contains(document.activeElement)) : i;
+        const to = k === "ArrowDown" ? from + 1 : from < 0 ? rows.length - 1 : from - 1;
+        // (from one of its controls back to the row itself: the arrows go from row to row)
+        if (at !== rows[i]) rows[i]?.focus({ preventScroll: true });
+        setSelectedId(rows[Math.min(rows.length - 1, Math.max(0, to))].dataset.taskRow!);
+      } else if (sel && k === "Enter") actions.startEdit(sel.id);
+      else if (sel && k === " ") actions.toggle(sel, true);
+      else if (sel && (k === "Backspace" || k === "Delete")) actions.remove(sel);
       else if (k === "/") setSearching(true);
       else if (k === "[") toggleSidebar();
       else if (k === "]" && l.view === "analytics" && voice) showSummary();
@@ -1594,8 +1708,9 @@ function TaskAppBody({
       else if (k === "Escape") {
         // The Roadmap's open goal closes, wherever the keyboard is (a dialog or menu over it went first).
         if (l.view === "roadmap") roadmapRef.current?.close();
+        wrapUp.current();
         setSelectedId(null);
-      } else return;
+      } else if (!scroll(k)) return;
       e.preventDefault();
     };
     window.addEventListener("pointerdown", onDown);
@@ -1604,11 +1719,11 @@ function TaskAppBody({
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [actions, selectDate, showView, setFocus, nudge, undoLast, speak, toggleSidebar, showSummary, stepStats, voice]);
+  }, [actions, selectDate, showView, goToday, newTask, startFocus, setFocus, nudge, undoLast, speak, say, toggleSidebar, showSummary, stepStats, voice]);
 
   // The address follows the view and the date. A new view is a step in history, so Back returns to the last one; so are
   // another kind of period in Analytics, and a goal opened on the Roadmap, which Back closes. A new date, or the next
-  // goal, only replaces the address. A reload or a bookmark comes back to the same place.
+  // goal, only replaces the address (address.ts). A reload or a bookmark comes back to the same place.
   const goingBack = useRef(false);
   useEffect(() => {
     const q = new URLSearchParams();
@@ -1622,18 +1737,19 @@ function TaskAppBody({
       if (date !== todayKey) q.set("date", date);
     } else if (view === "roadmap" && mapGoal) q.set("goal", mapGoal);
     const search = q.toString() ? `?${q}` : "";
-    if (search === window.location.search || goingBack.current) return;
+    if (search === window.location.search || goingBack.current) return keepAddress();
     const was = fromAddress(voice);
     const to = search || window.location.pathname;
     // `overRoad`: a goal opened from the road itself, one step back. Closed, that is where it goes.
     const { overRoad = false } = (window.history.state ?? {}) as { overRoad?: boolean };
     const opened = !!mapGoal && !was.goal;
     if (was.view !== view || opened || (view === "analytics" && was.stats.period !== stats.period))
-      window.history.pushState({ overRoad: opened && was.view === view }, "", to);
+      pushAddress(to, { overRoad: opened && was.view === view });
     else if (was.goal && !mapGoal && overRoad) {
       goingBack.current = true;
+      keepAddress();
       window.history.back();
-    } else window.history.replaceState({ overRoad }, "", to);
+    } else replaceAddress(to, { overRoad });
   }, [view, selected, cal, stats, offset, todayKey, voice, mapGoal]);
   // (The Roadmap finds your place on the road by itself: the browser isn't to scroll it on the way back.)
   useEffect(() => {
@@ -1642,7 +1758,9 @@ function TaskAppBody({
   useEffect(() => {
     const back = () => {
       goingBack.current = false;
+      keepAddress();
       const { view: v, date, stats, goal } = fromAddress(voice);
+      wrapUp.current();
       if (v !== "day" && latest.current.focusOn) setFocus(false);
       // (Only the planner's addresses say a day: behind any other page it stays where it was.)
       if (isPlanner(v)) {
@@ -1660,58 +1778,64 @@ function TaskAppBody({
     return () => window.removeEventListener("popstate", back);
   }, [setFocus, voice]);
 
-  // A new view starts at the top (the sheet scrolls on desktop, the page on phones); the Roadmap, where you are on it.
-  useEffect(() => {
-    if (view === "roadmap") return;
+  // A new page, and a new day, starts at its top before it is seen (the work area scrolls on computers, the window on
+  // phones); a task picked on it then brings itself into view. Week sees to it itself (it may start at today), and so does
+  // the Roadmap (it starts where you are on it).
+  const dayOnTop = view === "day" ? selected : null;
+  useLayoutEffect(() => {
+    if (view === "week" || view === "roadmap") return;
     scroller.current?.scrollTo({ top: 0 });
     window.scrollTo({ top: 0 });
-  }, [view]);
+  }, [view, dayOnTop]);
 
   // Rows that changed place move from where they were (motion.ts), before the browser paints the new layout.
   useLayoutEffect(() => {
     playFlip();
   });
 
+  // A page left open comes again by itself once the site has a newer version, but never in the middle of something: what is
+  // being saved, said, planned or written by Claude here would be cut short, and words for the agent lost. What was done a
+  // moment ago can still be taken back (⌘Z), and a line that was just opened written on.
+  useNewVersion(
+    version,
+    scroller,
+    (untouched) =>
+      !(saving || waiting || goalStore.saving || goalStore.waiting || settling.length || leaving.current.size) &&
+      !(toast || talking || agent.doing || agent.draft.current.trim() || stepsOnOffer() || writingSummary()) &&
+      (untouched > LATELY || !(editing || composer || writingPart || undos.current.length)),
+  );
+
   // ── Layout ──────────────────────────────────────────────────────────────────
   const sync = { saving: saving || goalStore.saving, waiting: waiting + goalStore.waiting, trouble: trouble ?? goalStore.trouble };
-  const tableState = { todayKey, goals: goalStore.goals, selectedId, editing, composer, sort, sizing, writingPart };
+  const tableState = { todayKey, goals: goalStore.goals, selectedId, editing, composer, sizing, writingPart };
   const dayTasks = byDate(selected);
   const openAccount = (button: HTMLElement) => setAccountMenu((a) => (a ? null : button));
-  const goToday = () => {
-    selectDate(todayKey);
-    setCal(monthOf(todayKey));
-    setStats((s) => ({ ...s, day: null }));
-  };
   const goPage = (p: Page) => {
     // (Analytics, from Analytics: back to the period running now.)
     if (p === "analytics" && view === p) return goToday();
     if (p !== "tasks") return showView(p);
     if (!isPlanner(view)) return showView(lastPlanner.current);
-    goToday();
     showView("day");
-  };
-  const startFocus = () => {
-    if (view !== "day") showView("day");
-    if (hasOpen) setFocus(true);
+    goToday(); // (last: from Month, showView goes to the day marked there)
   };
 
-  // What the bar says and where its arrows lead, for the page on screen.
+  // What the bar says and where its arrows lead, for the page on screen. (The last way is for the narrowest bars: there the
+  // weekday, the year or the end of the month's name goes, so that nothing is cut off mid-word.)
   const sel = parseYmd(selected);
   const now = parseYmd(todayKey);
-  const year = (d: Date) => (d.getFullYear() !== now.getFullYear() ? yearAfter(d.getFullYear()) : "");
-  const pickDay = (button: HTMLElement) => setPicking((p) => (p ? null : button));
+  const pickDay = (button: HTMLElement) => {
+    setMini(monthOf(selected)); // (it opens on the month of the day on screen, wherever it was left)
+    setPicking((p) => (p ? null : button));
+  };
   let head: Head;
   let nav: Nav | undefined;
   if (view === "day") {
-    const relative = relativeDay(selected, todayKey);
-    head = {
-      title: relative ?? dayName(sel),
-      titleNarrow: relative ? undefined : `${formatMedium(sel)}${year(sel)}`,
-      soft: `${relative ? formatLong(sel) : formatDayMonth(sel)}${year(sel)}`,
-      softShort: `${relative ? formatMedium(sel) : formatShort(sel)}${year(sel)}`,
-      onTitle: pickDay,
-      titleOpen: !!picking,
-    };
+    const name = relativeDay(selected, todayKey);
+    const y = otherYear(sel, todayKey);
+    const ways: Way[] = name
+      ? [[name, `${midSentence(formatLong(sel))}${y}`], [name, `${midSentence(formatMedium(sel))}${y}`], [name]]
+      : [[dayName(sel), `${formatDayMonth(sel)}${y}`], [dayName(sel), `${formatShort(sel)}${y}`], [`${formatMedium(sel)}${y}`], [`${formatShort(sel)}${y}`]];
+    head = { ways, onTitle: pickDay, titleOpen: !!picking };
     nav = {
       prev: tr("Previous day"),
       next: tr("Next day"),
@@ -1721,10 +1845,13 @@ function TaskAppBody({
     };
   } else if (view === "week") {
     const start = startOfWeek(sel);
+    const end = addDays(start, 6);
     const weeks = Math.round(dayDiff(start, startOfWeek(now)) / 7);
+    const range = shortRange(start, end, now.getFullYear());
+    const days = shortRange(start, end, end.getFullYear());
+    const near = weeks === 0 ? tr("This week") : weeks === -1 ? tr("Last week") : weeks === 1 ? tr("Next week") : null;
     head = {
-      title: weeks === 0 ? tr("This week") : weeks === -1 ? tr("Last week") : weeks === 1 ? tr("Next week") : tr("Week of {date}", { date: formatShort(start) }),
-      soft: shortRange(start, addDays(start, 6), now.getFullYear()),
+      ways: near ? [[near, range], [near], [days]] : [[tr("Week of {date}", { date: formatShort(start) }), range], [range], [days]],
       onTitle: pickDay,
       titleOpen: !!picking,
     };
@@ -1736,7 +1863,8 @@ function TaskAppBody({
       back: weeks !== 0 ? { label: tr("Back to this week"), onClick: goToday } : undefined,
     };
   } else if (view === "month") {
-    head = { title: MONTHS[cal.m], soft: String(cal.y) };
+    const short = MONTHS_SHORT[cal.m];
+    head = { ways: [[MONTHS[cal.m], String(cal.y)], [short[0].toUpperCase() + short.slice(1), String(cal.y)]] };
     nav = {
       prev: tr("Previous month"),
       next: tr("Next month"),
@@ -1746,16 +1874,17 @@ function TaskAppBody({
     };
   } else if (view === "goals") {
     const open = goalStore.goals.filter((g) => !g.reachedAt).length;
-    head = { title: tr("Goals"), soft: open ? trn(open, "{n} active", "{n} active") : undefined };
+    head = { ways: open ? [[tr("Goals"), trn(open, "{n} active", "{n} active")], [tr("Goals")]] : [[tr("Goals")]] };
   } else if (view === "agent") {
-    head = { title: tr("Agent") };
+    head = { ways: [[tr("Agent")]] };
   } else if (view === "roadmap") {
     const open = goalStore.goals.filter((g) => !g.reachedAt).length;
-    head = { title: tr("Roadmap"), soft: open ? trn(open, "{n} goal ahead", "{n} goals ahead") : undefined };
+    head = { ways: open ? [[tr("Roadmap"), trn(open, "{n} goal ahead", "{n} goals ahead")], [tr("Roadmap")]] : [[tr("Roadmap")]] };
   } else {
     const words = PERIODS[stats.period];
     const { dates, short } = periodWords(stats.period, offset, todayKey);
-    head = { title: tr("Analytics"), titleNarrow: offset ? short : undefined, soft: dates };
+    // (Without the room for both: the page's name, or, away from now, the period's.)
+    head = { ways: [[tr("Analytics"), dates], [offset ? short : tr("Analytics")]] };
     nav = {
       prev: tr(words.prev),
       next: tr(words.next),
@@ -1792,8 +1921,8 @@ function TaskAppBody({
         ]}
       />
     ) : undefined;
-  // What the page offers, on the right: how much of the day is done, and Focus; on Goals, New goal (their words only
-  // where the bar has room).
+  // What the page offers, on the right: how much of the day is done (counted anew for each day, so turning to one that is
+  // all done throws no confetti), and Focus; on Goals, New goal (their words only where the bar has room).
   const barMeter = view === "day" && dayTasks.length > 0 ? <DayCount key={selected} done={dayTasks.filter((t) => t.done).length} total={dayTasks.length} /> : undefined;
   const barActions = isPlanner(view) ? (
     <Button
@@ -1816,7 +1945,7 @@ function TaskAppBody({
       <PlusIcon size={15} />
       <span className="@max-[700px]/appbar:hidden">{tr("New goal")}</span>
     </Button>
-  ) : view === "analytics" && voice && (!summary.open || phone) ? (
+  ) : view === "analytics" && voice && (!summary.open || onPhone) ? (
     // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
     <SummaryToggle of={summaryKey(account, stats.period, statsFrom)} open={summary.open} onOpen={() => showSummary(true)} />
   ) : undefined;
@@ -1845,7 +1974,7 @@ function TaskAppBody({
     <DragProvider scroller={scroller} onDrop={dropTask}>
       {/* Edge to edge: the sidebar on the left (computers, unless hidden), the work area beside it with its bar on top. */}
       {/* While Speak has the whole screen, or focus is up, the app behind it is out of reach of the keyboard and of assistive tech. */}
-      <div inert={speaking || !!focus} className="min-h-dvh bg-surface md:flex md:h-dvh md:min-h-0">
+      <div inert={speaking || !!focus} className="min-h-dvh bg-surface pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] md:flex md:h-dvh md:min-h-0">
         {sidebar && (
           <Sidebar
             user={user}
@@ -1861,10 +1990,9 @@ function TaskAppBody({
         )}
         {/* The work area and, on Analytics, the AI summary on its right: the lens of the summary rolls over the two. */}
         <div ref={summary.area} data-lens="" className="relative min-w-0 bg-surface md:flex md:flex-1 md:overflow-x-clip">
-          <div inert={covered} className="flex min-w-0 flex-1 flex-col">
+          <div ref={setColumn} inert={covered} className="flex min-w-0 flex-1 flex-col">
             <AppBar
               gliding={view === "analytics"}
-              user={user}
               sync={sync}
               head={head}
               nav={nav}
@@ -1876,30 +2004,29 @@ function TaskAppBody({
               onAccount={openAccount}
               accountOpen={!!accountMenu}
             />
-            {/* Computers: the work area scrolls inside. Phones: the page scrolls. (The Roadmap is laid out for its width, so that
-                stays the same whether there is a scroll bar or not.) */}
+            {unread && <NotLoaded why={unread} onRetry={reload} />}
+            {/* Computers: the work area scrolls inside (Day keeps the scroll bar's place, so nothing shifts when it comes).
+                Phones: the page scrolls, and ends clear of what the app says at the foot. What is brought into view stops
+                short of the top edge, and of the heads that stay there on the week board. */}
             <main
               ref={scroller}
-              className="min-h-0 flex-1 overflow-x-clip pb-[calc(env(safe-area-inset-bottom)+24px)] md:scroll-pt-4 md:overflow-y-auto md:pb-0"
+              className={`min-h-0 flex-1 overflow-x-clip pb-[calc(env(safe-area-inset-bottom)+72px)] md:scroll-pt-4 md:overflow-y-auto md:pb-0 md:has-[[data-board]]:scroll-pt-[84px] ${
+                view === "day" ? "md:[scrollbar-gutter:stable]" : ""
+              }`}
             >
               {view === "day" && (
                 <DayView
                   selected={selected}
-                  section={sections[0] ?? { date: selected, tasks: [] }}
+                  section={sections[0]}
                   state={tableState}
                   actions={actions}
+                  ready={ready || (unread ? false : null)}
                   completedOpen={completedOpen}
-                  onCompletedOpen={(open) => {
-                    setCompletedOpen(open);
-                    try {
-                      localStorage.setItem("hyperanchor:completed", open ? "shown" : "hidden");
-                    } catch {}
-                  }}
+                  onCompletedOpen={showCompleted}
                   byDate={byDate}
                   onMoveToToday={moveAllToToday}
                   carried={carried}
                   onSpeak={speak}
-                  tools={<SortButton sort={sort} onSort={setSort} />}
                   welcome={welcome}
                   suggested={suggested}
                   rested={rested}
@@ -1939,26 +2066,25 @@ function TaskAppBody({
                   onReload={goalStore.reload}
                 />
               )}
-              {view === "week" && <WeekView selected={selected} sections={sections} state={tableState} actions={actions} />}
+              {view === "week" && <WeekView sections={sections} state={tableState} actions={actions} ready={ready} onOpenDay={openDay} />}
               {view === "month" && (
                 <MonthView
                   year={cal.y}
                   month={cal.m}
                   selected={selected}
-                  todayKey={todayKey}
+                  section={sections[0]}
                   byDate={byDate}
+                  state={tableState}
+                  actions={actions}
+                  ready={ready}
                   onShift={(n) => setCal(({ y, m }) => monthOf(ymd(new Date(y, m + n, 1))))}
                   onSelectDate={selectDate}
                   onOpenDay={openDay}
-                  onToggle={actions.toggle}
-                  onCreate={(date, title) => {
-                    // At the top of the day, as everywhere a task is written above its list.
-                    const first = sortTasks(
-                      byDate(date).filter((t) => !t.done),
-                      DEFAULT_SORT,
-                    )[0];
-                    create({ title, description: "", date, done: false, position: placeBetween(undefined, first) });
-                  }}
+                  onOpenTask={openTask}
+                  onCreate={(date, title, after) => write({ title, date }, after)}
+                  onSpeak={speak}
+                  completedOpen={completedOpen}
+                  onCompletedOpen={showCompleted}
                 />
               )}
               {view === "roadmap" && (
@@ -2036,12 +2162,12 @@ function TaskAppBody({
         />
       )}
       {picking &&
-        (phone ? (
+        (onPhone ? (
           <Modal label={tr("Pick a day")} sheet onClose={() => setPicking(null)} className="max-w-[400px] p-3 pt-3.5">
             {monthPicker(true)}
           </Modal>
         ) : (
-          <Popover anchor={picking.getBoundingClientRect()} trigger={picking} label={tr("Pick a day")} onClose={() => setPicking(null)} className="w-[284px] p-3">
+          <Popover anchor={picking} trigger={picking} label={tr("Pick a day")} onClose={() => setPicking(null)} className="w-[284px] p-3">
             {monthPicker(false)}
           </Popover>
         ))}
@@ -2049,7 +2175,7 @@ function TaskAppBody({
         <AccountPanel
           user={user}
           anchor={accountMenu}
-          phone={phone}
+          phone={onPhone}
           view={view}
           agent={agentMark}
           onPage={goPage}
@@ -2092,53 +2218,7 @@ function TaskAppBody({
         />
       )}
 
-      {/* One toast at a time: a new one takes the place of the last at once; the last one leaves gently. While something is
-          being done where it stands (`data-foot`: a day picked, a step written on a phone), it is at the top. Speak's
-          screen has the window to itself. */}
-      <div
-        inert={speaking}
-        className={`pointer-events-none fixed inset-x-0 z-[120] grid justify-center px-4 transition-opacity duration-(--duration-base) in-[:root:has([data-foot])]:top-[calc(env(safe-area-inset-top)+60px)] in-[:root:has([data-foot])]:bottom-auto! ${
-          focus ? "bottom-[calc(env(safe-area-inset-bottom)+84px)] md:bottom-24" : "bottom-[calc(env(safe-area-inset-bottom)+20px)] md:bottom-6"
-        } ${speaking ? "opacity-0" : ""}`}
-      >
-        {toast && <ToastView key={toast.id} toast={toast} replaced={toastReplaced} onDone={() => setToast((t) => (t === toast ? null : t))} />}
-      </div>
+      <ToastPlace toast={toast} said={said} onGone={toastGone} area={focus ? null : column} raised={!!focus} away={speaking} />
     </DragProvider>
-  );
-}
-
-/** The toast: rises in; leaves gently when it times out or is acted on, at once when another takes its place. */
-function ToastView({ toast, replaced, onDone }: { toast: Toast; replaced: React.RefObject<boolean>; onDone: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    replaced.current = false;
-    return () => {
-      if (!replaced.current) exitCopy(el, "down");
-    };
-  }, [replaced]);
-  return (
-    <div
-      ref={ref}
-      role="status"
-      className={`pointer-events-auto flex min-h-10 animate-rise items-center gap-3 rounded-lg bg-ink text-footnote text-surface shadow-float [grid-area:1/1] ${
-        toast.action ? "py-1.5 pr-1.5 pl-4" : "px-4 py-2"
-      }`}
-    >
-      {/* As wide as a phone allows beside its button, so a longer sentence (Russian, Polish) is read whole. */}
-      <span className={`line-clamp-3 ${toast.action ? "max-w-[min(100vw_-_9rem,420px)]" : "max-w-[min(100vw_-_4rem,420px)]"}`}>{toast.message}</span>
-      {toast.action && (
-        <button
-          type="button"
-          onClick={() => {
-            toast.action?.run();
-            onDone();
-          }}
-          className="tap relative flex h-7 items-center rounded-full bg-surface/12 px-3 font-semibold transition-colors hover:bg-surface/20"
-        >
-          {toast.action.label}
-        </button>
-      )}
-    </div>
   );
 }

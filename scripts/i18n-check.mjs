@@ -77,6 +77,8 @@ for (const [lang, list] of Object.entries(lists)) {
     const e = list[key];
     if (e === undefined) { problems.push(`${lang}: missing "${key}" (${where})`); continue; }
     if (plural !== Array.isArray(e)) { problems.push(`${lang}: "${key}" should be ${plural ? "three forms [one, few, many]" : "one sentence"} (${where})`); continue; }
+    // Russian and Belarusian say 21, 31, 101 the way they say 1: the first form has to name the number if the others do.
+    if (plural && lang !== "pl" && holes(e[1]).includes("n") && !holes(e[0]).includes("n")) problems.push(`${lang}: "${key}" → "${e[0]}": it is said of 21 and 31 as well, so it needs {n}`);
     for (const form of plural ? e : [e]) {
       // A translation may leave a placeholder out (a language can say it without the value), never add one.
       const want = holes(key).split(",").filter(Boolean);

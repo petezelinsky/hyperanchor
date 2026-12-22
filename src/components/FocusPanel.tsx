@@ -6,24 +6,15 @@ import type { Task } from "@/lib/types";
 import { num, tr, trn } from "@/lib/i18n";
 import { disintegrate, shootCard, type CardShot } from "./dust";
 import { CheckIcon, ChevronDown, MinusIcon, PlusIcon, XIcon } from "./icons";
+import { useMedia } from "./media";
 import { FOCUS_MAX, FOCUS_MIN, FOCUS_MINUTES, readFocusMinutes, saveFocusMinutes } from "./prefs";
+import { afterPress } from "./press";
 import { Button, Checkbox, IconButton, Kbd, Menu, Popover } from "./ui";
+import { useLine } from "./useLine";
 import { primeSound, soundTimer } from "./voice/sound";
 
-/** A phone's width: the screen is laid out for the thumb (as in the iPhone app). */
-const PHONE = "(max-width: 639px)";
-
-function usePhone() {
-  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(PHONE).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(PHONE);
-    const on = () => setPhone(mq.matches);
-    on();
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return phone;
-}
+/** As narrow as a phone held upright (Tailwind's `max-sm:`): the screen is laid out for the thumb, as in the iPhone app. */
+const NARROW = "(width < 40rem)";
 
 /**
  * Focus mode: the whole screen for one task. The task is a small card, a row of the list grown large: its box and its
@@ -60,7 +51,7 @@ export function FocusPanel({
   const task = deck[0];
   const leaving = useLeaving(deck, queue);
   const timer = useFocusTimer();
-  const phone = usePhone();
+  const phone = useMedia(NARROW);
   // A thought is being written (on a phone, Done and Later make way for the keyboard).
   const [capturing, setCapturing] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -80,6 +71,10 @@ export function FocusPanel({
     const id = setTimeout(() => setKept(false), 2000);
     return () => clearTimeout(id);
   }, [kept]);
+  const thought = useLine((title) => {
+    onCapture(title);
+    setKept(true);
+  });
 
   // The page behind holds still, and focus moves into the stage.
   useEffect(() => {
@@ -196,33 +191,35 @@ export function FocusPanel({
         </div>
       )}
 
-      {/* A thought that comes up on the way: one quiet line at the foot (N), kept for later without leaving focus. */}
+      {/* A thought that comes up on the way: one quiet line at the foot (N), kept for later without leaving focus: with
+          Enter, or as the line is left (Esc drops it). */}
       <form
         className="mx-auto mb-[max(1rem,env(safe-area-inset-bottom))] flex h-10 w-[calc(100%-24px)] max-w-[400px] flex-none items-center max-sm:h-11 max-sm:w-[calc(100%-32px)] max-sm:max-w-none gap-2.5 rounded-sm pr-2 pl-3 text-ink-3 opacity-45 transition-[background-color,box-shadow,color,opacity] duration-(--duration-base) focus-within:bg-surface focus-within:text-ink-2 focus-within:opacity-100 focus-within:shadow-ring-line-2 hover:text-ink-2 hover:opacity-100 md:mb-8"
         onSubmit={(e) => {
           e.preventDefault();
-          const input = e.currentTarget.elements.namedItem("thought") as HTMLInputElement;
-          const title = input.value.trim();
-          if (!title) return;
-          onCapture(title);
-          input.value = "";
-          setKept(true);
+          thought.done();
         }}
       >
-        <span className="flex size-4 flex-none items-center justify-center">{kept ? <CheckIcon size={11} className="animate-pop-in text-ink" /> : <PlusIcon size={14} />}</span>
+        <span className="flex size-4 flex-none items-center justify-center">{kept && !thought.field.value ? <CheckIcon size={11} className="animate-pop-in text-ink" /> : <PlusIcon size={14} />}</span>
         <input
           id="focus-capture"
-          name="thought"
+          {...thought.field}
+          onFocus={() => setCapturing(true)}
+          onBlur={(e) => {
+            thought.field.onBlur(e);
+            afterPress(() => setCapturing(false));
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+            thought.drop();
+            e.currentTarget.blur();
+          }}
           placeholder={kept ? tr("Added for later") : tr("Jot something down for later")}
           aria-label={tr("Add a task for later")}
           maxLength={500}
           autoComplete="off"
           enterKeyHint="done"
           className={`peer h-full min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none md:text-footnote ${kept ? "placeholder:text-ink" : "placeholder:text-current"}`}
-          onInput={() => kept && setKept(false)}
-          onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
-          onFocus={() => setCapturing(true)}
-          onBlur={() => setCapturing(false)}
         />
         <span className="peer-focus:hidden pointer-coarse:hidden">
           <Kbd>N</Kbd>

@@ -75,7 +75,7 @@ const Tasks = memo(function Tasks({ line, typed, guess, lit, ticked, done, total
               </span>
               <span className="wl-guess-words">
                 <span className="wl-guess-word">{SIZE_WORDS[GUESS]}</span>
-                <span className="wl-guess-by">{"Claude's guess"}</span>
+                <span className="wl-guess-by">Claude’s guess</span>
               </span>
             </span>
           </span>

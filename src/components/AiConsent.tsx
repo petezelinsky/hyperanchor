@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { rich, tr } from "@/lib/i18n";
+import { matches, PHONE } from "./media";
 import { Button, Modal } from "./ui";
 
 /*
@@ -126,7 +127,7 @@ export function AiConsentProvider({ account, offered, children }: { account: str
     }),
     [allowed, decide, words, decideWords],
   );
-  const phone = typeof window !== "undefined" && !window.matchMedia("(min-width: 768px)").matches;
+  const phone = matches(PHONE);
   return (
     <Gate.Provider value={gate}>
       {children}

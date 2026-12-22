@@ -8,7 +8,8 @@ import { tr } from "@/lib/i18n";
 import type { GoalStep, SizeBy, Task } from "@/lib/types";
 import type { AiGate } from "../AiConsent";
 import { prepareFlip, reducedMotion, unfoldOnRender } from "../motion";
-import type { Notify, Trouble, useTasks } from "../useTasks";
+import type { Notify } from "../Toast";
+import type { Trouble, useTasks } from "../useTasks";
 
 /** One of the app's last actions, as its Undo keeps it (TaskApp.tsx). */
 type Undo = { run: () => boolean; done: string; busy?: () => boolean };

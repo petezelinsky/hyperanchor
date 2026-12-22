@@ -1,7 +1,6 @@
-/** Preferences remembered on this device: the theme (light / dark), the first day of the week, the order of tasks, sounds. */
+/** Preferences remembered on this device: the theme (light / dark), the first day of the week, sounds. */
 
 import type { WeekStart } from "@/lib/dates";
-import { DEFAULT_SORT, type Sort } from "@/lib/tasks";
 
 export type Theme = "light" | "dark";
 
@@ -107,28 +106,8 @@ export function saveWaved(ids: string[]) {
   }
 }
 
-const SORT_KEY = "hyperanchor:sort";
 const SOUNDS_KEY = "hyperanchor:sounds";
 const FOCUS_MINUTES_KEY = "hyperanchor:focus-minutes";
-
-/** The order tasks are listed in (Settings): the person's own, newest first, or by name. */
-export function readSort(): Sort {
-  try {
-    const s = JSON.parse(localStorage.getItem(SORT_KEY) ?? "null") as Sort | null;
-    if (s && ["manual", "added", "title"].includes(s.key) && (s.dir === "asc" || s.dir === "desc")) return { key: s.key, dir: s.dir };
-  } catch {
-    // Nothing saved, or storage disabled.
-  }
-  return DEFAULT_SORT;
-}
-
-export function saveSort(s: Sort) {
-  try {
-    localStorage.setItem(SORT_KEY, JSON.stringify(s));
-  } catch {
-    // As above.
-  }
-}
 
 /** Whether the app may make its small sounds (listening starts, tasks are ready, the focus timer ends). */
 export function readSounds(): boolean {

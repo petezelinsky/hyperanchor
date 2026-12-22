@@ -1,19 +1,19 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { signOutAction } from "@/app/actions";
-import { addDays, formatLong, monthGrid, MONTHS, weekdayNames, ymd } from "@/lib/dates";
+import { addDays, formatLong, monthGrid, MONTHS, parseYmd, weekdayNames, ymd } from "@/lib/dates";
 import type { AppUser, Task } from "@/lib/types";
-import { m, num, tr } from "@/lib/i18n";
+import { m, tr } from "@/lib/i18n";
 import { Avatar } from "./Avatar";
 import { Wordmark } from "./Brand";
-import { useDrag } from "./drag";
-import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, EllipsisVerticalIcon, ICON_STROKE, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SidebarIcon } from "./icons";
+import { useDrag, useDropTarget } from "./drag";
+import { EllipsisVerticalIcon, ICON_STROKE, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SidebarIcon } from "./icons";
 import { SidebarEdge, useSidebarWidth } from "./SidebarEdge";
 import { SyncStatus, type Sync } from "./SyncStatus";
 import { ReturnButton, Stepper } from "./Toolbar";
-import { Burst, IconButton, ProgressRing, useDismiss, useFloating, useLeaveGently } from "./ui";
+import { Burst, doneOf, IconButton, ProgressRing, Tally, useDismiss, useFloating, useFocusBack, useLeaveGently } from "./ui";
 
 export type View = "day" | "week" | "month" | "goals" | "roadmap" | "analytics" | "agent";
 
@@ -150,7 +150,7 @@ function SideRow({
       onClick={onClick}
       aria-current={on ? "page" : undefined}
       // The page you're on: a flat gray tile, no shadow (as on the iPad and in the iPhone's side panel).
-      className={`flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-footnote text-ink transition-colors duration-(--duration-fast) ${
+      className={`flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-footnote text-ink transition-colors duration-(--duration-fast) pointer-coarse:h-11 ${
         on ? "bg-line font-semibold" : "font-medium hover:bg-line"
       }`}
     >
@@ -163,8 +163,9 @@ function SideRow({
 
 /**
  * The month to pick a day from (it opens from the title in the bar; phones also see it in Month): plain numbers, no
- * dots. Today is the black tile, the chosen day has an outline; days with something still to do are dark, the rest
- * quiet.
+ * dots. Today is the black circle, the chosen day has an outline; days with something still to do are dark, the rest
+ * quieter, and the days of the months around it quieter still. One Tab stop for them all: the arrows go from day to day
+ * (and over the month's edge into the next one), Page Up and Page Down from month to month.
  */
 export function MiniMonth({
   year,
@@ -175,6 +176,7 @@ export function MiniMonth({
   onShift,
   onSelect,
   large = false,
+  head = true,
 }: {
   year: number;
   month: number;
@@ -185,40 +187,50 @@ export function MiniMonth({
   onSelect: (key: string) => void;
   /** Phones: bigger days to tap. */
   large?: boolean;
+  /** Its own line with the month's name and arrows (not where the bar above has them). */
+  head?: boolean;
 }) {
   const { start, rows } = monthGrid(year, month);
-  const drag = useDrag();
+  const { dragging } = useDrag();
+  const target = useDropTarget();
   const keys = Array.from({ length: rows * 7 }, (_, i) => ymd(addDays(start, i)));
-  // One Tab stop for the whole month (the selected day, else today, else the 1st); arrows move between days.
+  // The day the keys are on: the one they went to last, else the chosen one, today, or the 1st.
   const [active, setActive] = useState<string | null>(null);
   const tabKey = [active, selected, todayKey, ymd(new Date(year, month, 1))].find((k) => k && keys.includes(k));
   const grid = useRef<HTMLDivElement>(null);
+  // Set by the keys: the day they went to takes the focus once it is drawn (it may be in another month).
+  const going = useRef(false);
+  useEffect(() => {
+    if (!going.current) return;
+    going.current = false;
+    grid.current?.querySelector<HTMLElement>(`[data-drop-date="${active}"]`)?.focus();
+  }, [active, year, month]);
   const onGridKey = (e: React.KeyboardEvent) => {
+    const from = (e.target as HTMLElement).dataset.dropDate;
     const step = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[e.key];
-    const i = keys.indexOf((e.target as HTMLElement).dataset.dropDate ?? "");
-    if (!step || i < 0) return;
+    const months = ({ PageUp: -1, PageDown: 1 } as Record<string, number>)[e.key];
+    if (!from || (!step && !months)) return;
     e.preventDefault();
     e.stopPropagation();
-    const j = Math.min(keys.length - 1, Math.max(0, i + step));
-    setActive(keys[j]);
-    grid.current?.querySelectorAll<HTMLButtonElement>("button")[j]?.focus();
+    const d = parseYmd(from);
+    // (a month on: the same date, or the last one that month has)
+    const to = step ? addDays(d, step) : new Date(d.getFullYear(), d.getMonth() + months, Math.min(d.getDate(), new Date(d.getFullYear(), d.getMonth() + months + 1, 0).getDate()));
+    const key = ymd(to);
+    going.current = true;
+    setActive(key);
+    if (months || !keys.includes(key)) onShift(months || Math.sign(step));
   };
   return (
     <div>
-      <div className="flex h-8 items-center justify-between pl-2.5">
-        <span className={`font-semibold ${large ? "text-body" : "text-footnote"}`}>
-          {MONTHS[month]} <span className="font-normal text-ink-3">{year}</span>
-        </span>
-        <span className="flex h-8 items-center rounded-sm bg-surface shadow-[inset_0_0_0_1px_var(--line-2)]">
-          <IconButton label={tr("Previous month")} onClick={() => onShift(-1)} className="rounded-r-none!">
-            <ChevronLeft size={14} />
-          </IconButton>
-          <IconButton label={tr("Next month")} onClick={() => onShift(1)} className="rounded-l-none! border-l border-line-2">
-            <ChevronRight size={14} />
-          </IconButton>
-        </span>
-      </div>
-      <div className="mt-1.5 grid grid-cols-7 text-center text-caption-2 font-medium tracking-[0.02em] text-ink-3">
+      {head && (
+        <div className="flex h-8 items-center justify-between pl-2.5">
+          <span className={`font-semibold ${large ? "text-body" : "text-footnote"}`}>
+            {MONTHS[month]} <span className="font-normal text-ink-3">{year}</span>
+          </span>
+          <Stepper prevLabel={tr("Previous month")} nextLabel={tr("Next month")} onPrev={() => onShift(-1)} onNext={() => onShift(1)} />
+        </div>
+      )}
+      <div aria-hidden="true" className={`grid grid-cols-7 text-center text-caption-2 font-medium tracking-[0.02em] text-ink-3 ${head ? "mt-1.5" : ""}`}>
         {weekdayNames("letter").map((d, i) => (
           <span key={i} className="flex h-6 items-center justify-center">
             {d}
@@ -226,41 +238,41 @@ export function MiniMonth({
         ))}
       </div>
       <div ref={grid} className="grid grid-cols-7" onKeyDown={onGridKey}>
-        {keys.map((key, i) => {
-          const d = addDays(start, i);
+        {keys.map((key) => {
+          const d = parseYmd(key);
           const sel = key === selected;
           const today = key === todayKey;
           const out = d.getMonth() !== month;
-          const busy = byDate(key).some((t) => !t.done);
+          const tasks = byDate(key);
+          const done = tasks.filter((t) => t.done).length;
+          const busy = done < tasks.length;
+          // A task carried over the day: it lights up to take it.
+          const hot = !!dragging && target?.zone === "calendar" && target.date === key;
           return (
             <button
               key={key}
               type="button"
               onClick={() => onSelect(key)}
-              aria-label={formatLong(d)}
+              aria-label={tasks.length ? `${formatLong(d)}, ${doneOf(done, tasks.length)}` : formatLong(d)}
+              aria-current={today ? "date" : undefined}
               aria-pressed={sel}
               tabIndex={key === tabKey ? 0 : -1}
+              data-autofocus={key === tabKey ? "" : undefined}
               onFocus={() => setActive(key)}
               data-drop-date={key}
               data-drop-zone="calendar"
-              className={`group relative flex items-center justify-center ${large ? "h-11" : "h-9"}`}
+              className={`group relative flex items-center justify-center rounded-full ${large ? "h-11" : "h-9 pointer-coarse:h-11"}`}
             >
-              {/* Dragging a task over a day: the day lights up to take it. */}
-              {drag.dragging && drag.target?.zone === "calendar" && drag.target.date === key && (
-                <span aria-hidden="true" className="absolute inset-[1px] animate-pop-in rounded-sm bg-accent-soft shadow-ring-accent" />
-              )}
               <span
                 data-day-dot={key}
-                className={`tabular relative flex items-center justify-center rounded-full transition-colors duration-(--duration-fast) ${large ? "size-10 text-callout" : "size-8 text-footnote"} ${
+                className={`tabular relative flex items-center justify-center rounded-full transition-[background-color,color,box-shadow] duration-(--duration-fast) ${large ? "size-10 text-callout" : "size-8 text-footnote"} ${
                   today
-                    ? "bg-primary font-semibold text-on-primary"
-                    : sel
-                      ? "bg-surface font-semibold text-ink shadow-[inset_0_0_0_1.5px_var(--ink)]"
-                      : out
-                        ? "text-ink-4 group-hover:bg-surface-3"
-                        : busy
-                          ? "font-medium text-ink group-hover:bg-surface-3"
-                          : "text-ink-3 group-hover:bg-surface-3"
+                    ? `bg-primary font-semibold text-on-primary ${hot ? "shadow-[0_0_0_2px_var(--surface),0_0_0_3.5px_var(--accent)]" : ""}`
+                    : hot
+                      ? "bg-accent-soft font-semibold text-ink shadow-ring-accent"
+                      : sel
+                        ? "bg-surface font-semibold text-ink shadow-[inset_0_0_0_1.5px_var(--ink)]"
+                        : `${out ? "text-ink-3" : busy ? "font-medium text-ink" : "text-ink-2"} group-hover:bg-surface-3 group-active:bg-line`
                 }`}
               >
                 {d.getDate()}
@@ -273,16 +285,14 @@ export function MiniMonth({
   );
 }
 
-/** What the bar says about the page: the day ("Today"), the week, the month, or a page's name, with its date beside it. */
+/** A way to say where you are: a name ("Today"), and the quiet part beside it, if any ("Monday, December 21"). */
+export type Way = [name: string, date?: string];
+
+/** What the bar says about the page. */
 export type Head = {
-  title: string;
-  /** For a narrow bar, a name that says it all on its own ("Wed, Nov 11" for "Wednesday" and "November 11" beside it). */
-  titleNarrow?: string;
-  /** The quiet part beside the title: the date in full ("Wednesday, November 11"), a range, the year. */
-  soft?: string;
-  /** The same, shorter, for a bar without the room ("Wed, Nov 11"). */
-  softShort?: string;
-  /** Makes the title a button (Day and Week: it opens the month to pick a day from). */
+  /** The ways to say it, the longest first ("Wednesday, November 11", …, "Wed, Nov 11"): the bar takes the first that fits. */
+  ways: Way[];
+  /** Makes the name a button (Day and Week: it opens the month to pick a day from). */
   onTitle?: (button: HTMLElement) => void;
   titleOpen?: boolean;
 };
@@ -298,6 +308,82 @@ export type Nav = {
   back?: { label: string; onClick: () => void };
 };
 
+/** How the page's name is set. */
+const NAME = "font-display text-[17px] leading-6 font-semibold tracking-[-0.014em]";
+
+/** The page's name and its date on one line, sharing a baseline. */
+const Words = ({ way: [name, date] }: { way: Way }) => (
+  <span className="flex min-w-0 items-baseline gap-2">
+    <span className={`truncate ${NAME}`}>{name}</span>
+    {date && <span className="tabular flex-none text-body whitespace-nowrap text-ink-3">{date}</span>}
+  </span>
+);
+
+/** Where you are: a quiet button where a day can be picked from it, else plain words. */
+function PageName({ head, way }: { head: Head; way: Way }) {
+  const { onTitle, titleOpen } = head;
+  return (
+    <h1 className="flex min-w-0">
+      {onTitle ? (
+        <button
+          type="button"
+          onClick={(e) => onTitle(e.currentTarget)}
+          aria-haspopup="dialog"
+          aria-expanded={!!titleOpen}
+          data-tip={titleOpen ? undefined : tr("Pick a day")}
+          className={`tap relative flex h-8 min-w-0 items-center rounded-full px-2 text-left transition-colors duration-(--duration-fast) active:bg-line ${titleOpen ? "bg-surface-3" : "hover:bg-surface-3"}`}
+        >
+          <Words way={way} />
+        </button>
+      ) : (
+        <span className="flex h-8 min-w-0 items-center px-2">
+          <Words way={way} />
+        </span>
+      )}
+    </h1>
+  );
+}
+
+/**
+ * The page's name in the longest of its ways that fits, and beside it the way back to the present. It fills the room the
+ * bar leaves it and measures the ways against that, in whatever language they are; only when even the shortest is too
+ * long is it cut, with "…".
+ */
+function FittedName({ head, back }: { head: Head; back?: Nav["back"] }) {
+  const room = useRef<HTMLDivElement>(null);
+  const [fits, setFits] = useState(0);
+  const said = head.ways.map((w) => w.join(" ")).join("|");
+  const beside = back ? 36 : 0; // the way back: a 32px circle and the gap before it
+  useLayoutEffect(() => {
+    const el = room.current;
+    if (!el) return;
+    const measure = () => {
+      const ways = [...el.querySelectorAll<HTMLElement>("[data-way]")];
+      const at = ways.findIndex((w) => w.offsetWidth <= el.clientWidth - beside);
+      setFits(at < 0 ? ways.length - 1 : at);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    void document.fonts?.ready.then(measure);
+    return () => ro.disconnect();
+  }, [said, beside]);
+  return (
+    <div ref={room} className="relative flex min-w-0 flex-1 items-center gap-1">
+      <PageName head={head} way={head.ways[Math.min(fits, head.ways.length - 1)]} />
+      {back && <ReturnButton label={back.label} onClick={back.onClick} />}
+      {/* What the ways are measured by. */}
+      <span aria-hidden="true" className="invisible absolute top-0 left-0 h-0 overflow-hidden">
+        {head.ways.map((way, i) => (
+          <span key={i} data-way="" className="flex w-max px-2">
+            <Words way={way} />
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+}
+
 /**
  * The one bar across the top of the work area. On the left, what's on screen: the arrows, then its name and date (the
  * arrows come first, so they stay put however long the date is), and the way back to the present once away from it.
@@ -310,14 +396,13 @@ export type Nav = {
  * - less still: one row, the switch moved to the right beside Focus (the day's count sits before it, so the switch
  *   doesn't shift when the count comes and goes);
  * - narrow: two rows, the switch across the top.
- * A date that doesn't fit beside its name leaves whole rather than being cut short. Phones have two rows of their own:
- * the name of the app, the switch and the account; then the arrows, the date and the page's actions.
+ * The name and the date are said in the longest way that fits (`FittedName`). Phones have two rows of their own: the menu
+ * and the switch; then the arrows, the date and the page's actions.
  *
  * A page whose width changes under the person's eyes (`gliding`: Analytics, as its sidebar opens or its edge is dragged)
  * keeps its three parts further down: the switch gives way to the date bit by bit, and never jumps to another place.
  */
 export function AppBar({
-  user,
   sync,
   head,
   nav,
@@ -330,7 +415,6 @@ export function AppBar({
   onAccount,
   accountOpen,
 }: {
-  user: AppUser;
   sync: Sync;
   head: Head;
   nav?: Nav;
@@ -355,52 +439,13 @@ export function AppBar({
     return () => window.removeEventListener("scroll", update);
   }, []);
 
-  // The name and the date share one baseline, on a line that holds only what fits: the date wraps out of sight whole
-  // when there's no room for it. The button around them (when there is one) is a quiet tile.
-  const words = (
-    <span className="flex h-6 min-w-0 flex-wrap items-baseline gap-x-2 gap-y-3 overflow-hidden">
-      <h1 className="flex-none font-display text-[17px] leading-6 font-semibold tracking-[-0.014em] whitespace-nowrap">
-        {head.titleNarrow ? (
-          <>
-            <span className="@max-[640px]/appbar:hidden">{head.title}</span>
-            <span className="@min-[640px]/appbar:hidden">{head.titleNarrow}</span>
-          </>
-        ) : (
-          head.title
-        )}
-      </h1>
-      {head.soft && (
-        <span className={`tabular flex-none text-body whitespace-nowrap text-ink-3 ${head.titleNarrow ? "@max-[640px]/appbar:hidden" : ""}`}>
-          <span className={head.softShort ? "@max-[1100px]/appbar:hidden" : ""}>{head.soft}</span>
-          {head.softShort && <span className="@min-[1100px]/appbar:hidden">{head.softShort}</span>}
-        </span>
-      )}
-    </span>
-  );
-  const title = head.onTitle ? (
-    <button
-      type="button"
-      onClick={(e) => head.onTitle?.(e.currentTarget)}
-      aria-haspopup="dialog"
-      aria-expanded={!!head.titleOpen}
-      data-tip={tr("Pick a day")}
-      className={`tap relative flex h-8 min-w-0 items-center rounded-full px-2 text-left transition-colors duration-(--duration-fast) ${
-        head.titleOpen ? "bg-surface-3" : "hover:bg-surface-3"
-      }`}
-    >
-      {words}
-    </button>
-  ) : (
-    <div className="flex h-8 min-w-0 items-center px-2">{words}</div>
-  );
   // Phones, on a page with neither a switch nor arrows (Goals): one row, as in the iPhone app — the menu, the page's
   // name in the middle, its actions at the right.
   const oneRow = !center && !nav;
   const left = (
-    <div className={`flex min-w-0 items-center gap-1 ${nav ? "" : "-ml-2"}`}>
+    <div className={`flex min-w-0 flex-1 items-center gap-1 ${nav ? "" : "-ml-2"}`}>
       {nav && <Stepper prevLabel={nav.prev} nextLabel={nav.next} onPrev={nav.onPrev} onNext={nav.onNext} prevDisabled={nav.prevDisabled} nextDisabled={nav.nextDisabled} />}
-      {title}
-      {nav?.back && <ReturnButton label={nav.back.label} onClick={nav.back.onClick} />}
+      <FittedName head={head} back={nav?.back} />
     </div>
   );
 
@@ -424,13 +469,7 @@ export function AppBar({
             {left}
             {meter && <span className="ml-auto hidden flex-none pl-1 @min-[560px]/appbar:flex @min-[860px]/appbar:hidden">{meter}</span>}
           </div>
-          {/* (Clicked, the switch lets go of the keyboard: ← and → go on stepping through the days and periods.) */}
-          <div
-            onClick={(e) => e.detail > 0 && (document.activeElement as HTMLElement | null)?.blur()}
-            className="order-first col-span-2 flex justify-center pt-2.5 @max-[560px]/appbar:*:w-full @min-[560px]/appbar:order-none @min-[560px]/appbar:col-span-1 @min-[560px]/appbar:pt-0"
-          >
-            {center}
-          </div>
+          <div className="order-first col-span-2 flex justify-center pt-2.5 @max-[560px]/appbar:*:w-full @min-[560px]/appbar:order-none @min-[560px]/appbar:col-span-1 @min-[560px]/appbar:pt-0">{center}</div>
           <div className="flex min-w-0 items-center justify-end gap-3">
             {!sidebar && <SyncStatus sync={sync} className="empty:hidden" />}
             {meter && <span className="flex flex-none @min-[560px]/appbar:hidden @min-[860px]/appbar:flex">{meter}</span>}
@@ -439,54 +478,61 @@ export function AppBar({
         </div>
       </header>
 
-      {/* Phones: the menu (top left) and the switch (right), as in the iPhone app, stay on top; the arrows, the date and the */}
-      {/* actions follow. The menu holds who is signed in, the pages, Settings and Sign out. */}
-      <header
-        className={`@container/appbar sticky top-0 z-30 flex h-[52px] flex-none items-center gap-3 bg-surface px-3 transition-shadow duration-(--duration-fast) max-[340px]:gap-2 md:hidden ${
-          scrolled ? "shadow-[0_1px_0_var(--line)]" : ""
-        }`}
-      >
-        <span className={oneRow ? "flex flex-1 basis-0" : "contents"}>
-          <button
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={accountOpen}
-            aria-label={tr("Menu")}
-            onClick={(e) => onAccount(e.currentTarget)}
-            className={`relative flex size-9 flex-none items-center justify-center rounded-full border border-line-2 bg-surface text-ink transition-colors duration-(--duration-fast) before:absolute before:-inset-1 ${
-              accountOpen ? "bg-surface-3" : "active:bg-surface-3"
-            }`}
-          >
-            {/* Two equal lines, as in the iPhone app's menu button, in the icons' own line (the arrows beside it). */}
-            <svg aria-hidden="true" width="16" height="8" viewBox="0 0 16 8" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round">
-              <path d="M1 1.25h14M1 6.75h14" />
-            </svg>
-          </button>
-        </span>
-        {oneRow ? (
-          <>
-            <div className="flex min-w-0 flex-none justify-center">{title}</div>
-            <div className="flex flex-1 basis-0 items-center justify-end gap-2.5">
-              <SyncStatus sync={sync} className="empty:hidden" />
-              {actions}
+      {/* Phones: the menu (top left) and the switch (right), as in the iPhone app, stay on top; the arrows, the date and
+          the actions follow. The menu holds who is signed in, the pages, Settings and Sign out. */}
+      <header className="contents md:hidden">
+        <div
+          className={`@container/appbar sticky top-0 z-30 flex h-[52px] flex-none items-center gap-3 bg-surface px-3 transition-shadow duration-(--duration-fast) max-[340px]:gap-2 ${
+            scrolled ? "shadow-[0_1px_0_var(--line)]" : ""
+          }`}
+        >
+          <span className={oneRow ? "flex flex-1 basis-0" : "contents"}>
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={accountOpen}
+              aria-label={tr("Menu")}
+              onClick={(e) => onAccount(e.currentTarget)}
+              className={`relative flex size-9 flex-none items-center justify-center rounded-full border border-line-2 bg-surface text-ink transition-colors duration-(--duration-fast) before:absolute before:-inset-[5px] ${
+                accountOpen ? "bg-surface-3" : "active:bg-surface-3"
+              }`}
+            >
+              {/* Two equal lines, as in the iPhone app's menu button, in the icons' own line (the arrows beside it). */}
+              <svg aria-hidden="true" width="16" height="8" viewBox="0 0 16 8" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round">
+                <path d="M1 1.25h14M1 6.75h14" />
+              </svg>
+            </button>
+          </span>
+          {oneRow ? (
+            <>
+              {/* (in the middle there is room for the name with a short date) */}
+              <div className="flex min-w-0 flex-none justify-center">
+                <PageName head={head} way={head.ways[Math.max(0, head.ways.length - 2)]} />
+              </div>
+              <div className="flex flex-1 basis-0 items-center justify-end gap-2.5">
+                <SyncStatus sync={sync} className="empty:hidden" />
+                {actions}
+              </div>
+            </>
+          ) : (
+            // The switch stands at the right edge, as in the iPhone app; pressed for room, it tightens.
+            <div className="flex min-w-0 flex-auto justify-end">{center}</div>
+          )}
+        </div>
+        {!oneRow && (
+          // (no line under it, as in the iPhone app: the page begins right below)
+          <div className="@container/appbar flex-none">
+            <div className="flex h-12 items-center justify-between gap-2 px-3">
+              {left}
+              <div className="flex flex-none items-center gap-2.5">
+                <SyncStatus sync={sync} className="empty:hidden" />
+                {meter && <span className="flex flex-none @max-[340px]/appbar:hidden">{meter}</span>}
+                {actions}
+              </div>
             </div>
-          </>
-        ) : (
-          // The switch stands at the right edge, as in the iPhone app; pressed for room, it tightens.
-          <div className="flex min-w-0 flex-auto justify-end">{center}</div>
+          </div>
         )}
       </header>
-      {/* No line under the second row, as in the iPhone app: the page begins right below. */}
-      <div className={`@container/appbar flex-none md:hidden ${oneRow ? "hidden" : ""}`}>
-        <div className="flex h-12 items-center justify-between gap-3 px-4">
-          <div className="min-w-0">{left}</div>
-          <div className="flex flex-none items-center gap-2.5">
-            <SyncStatus sync={sync} className="empty:hidden" />
-            {meter && <span className="flex flex-none @max-[340px]/appbar:hidden">{meter}</span>}
-            {actions}
-          </div>
-        </div>
-      </div>
     </>
   );
 }
@@ -499,24 +545,22 @@ export function DayCount({ done, total }: { done: number; total: number }) {
   if (!total) return null;
   const allDone = done === total;
   return (
-    <span aria-label={tr("{done} of {total} done", { done: num(done), total: num(total) })} data-tip={allDone ? tr("All done") : tr("{done} of {total} done", { done: num(done), total: num(total) })} className="flex flex-none items-center gap-1.5 text-footnote text-ink-3">
+    <span data-tip={allDone ? tr("All done") : doneOf(done, total)} className="flex flex-none items-center gap-1.5">
       <Burst active={allDone}>
         <ProgressRing value={done / total} size={14} stroke={1.75} />
       </Burst>
-      <span aria-hidden="true" className="tabular">
-        {done}/{total}
-      </span>
+      <Tally done={done} total={total} className="text-footnote" />
     </span>
   );
 }
 
 /**
- * The account's menu, lying over the page: Settings (the keyboard shortcuts and Usage are in there) and Sign out,
- * last and set apart. On computers it opens from the name and sits above it, lined up with its left edge, so the row
- * stays in view (a second click closes it) and nothing lands under the pointer. Phones open
- * it from the menu at the top left, and as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in,
- * the pages (with the agent's mark, as in the sidebar) and Search. Who is signed in sits above the menu itself (and
- * describes it), so the menu holds only its items. The arrow keys move through it; Escape closes it and hands focus back.
+ * The account's menu, lying over the page: Settings (the keyboard shortcuts and Usage are in there) and Sign out, last
+ * and set apart. On computers it opens from the name and sits above it, lined up with its left edge, so the row stays in
+ * view (a second click closes it) and nothing lands under the pointer. Phones open it from the menu at the top left, and
+ * as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in, the pages (with the agent's
+ * mark, as in the sidebar) and Search. Who is signed in sits above the menu itself (and describes it), so the menu holds
+ * only its items. The arrow keys move through it; Escape closes it and hands focus back.
  */
 export function AccountPanel({
   user,
@@ -546,21 +590,16 @@ export function AccountPanel({
   const { ref, style, ready } = useFloating(rect, "start");
   useDismiss(ref, onClose, true, anchor);
   useLeaveGently(ref);
+  const byKeys = useFocusBack(anchor);
   const menu = useRef<HTMLDivElement>(null);
   const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
   const who = useId();
 
   // Opened from the keyboard, the first item takes focus, so the arrow keys and Enter work right away; opened with
-  // the pointer, the menu itself does, with nothing lit. Closing hands focus back to the dots (or the menu button) unless
-  // what the menu opened (Settings) has taken it.
+  // the pointer, the menu itself does, with nothing lit.
   useEffect(() => {
-    if (!ready) return;
-    if (anchor.matches(":focus-visible:not(:hover)")) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    else menu.current?.focus();
-    return () => {
-      if (anchor.isConnected && document.activeElement === document.body) anchor.focus({ preventScroll: true });
-    };
-  }, [ready, anchor]);
+    if (ready) (byKeys ? menu.current?.querySelector<HTMLElement>('[role="menuitem"]') : menu.current)?.focus();
+  }, [ready, byKeys]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const list = items();
@@ -575,6 +614,8 @@ export function AccountPanel({
   };
 
   const go = (run: () => void) => () => {
+    // (opened with the keys, it gives the focus back first, as ui.tsx's Menu does: a window opening now returns it there)
+    if (byKeys) anchor.focus({ preventScroll: true });
     onClose();
     run();
   };
@@ -584,7 +625,7 @@ export function AccountPanel({
       ref={ref}
       data-floating=""
       style={style}
-      className={`fixed z-[100] max-w-[calc(100vw-16px)] animate-pop-in bg-elevated p-1.5 shadow-float ${phone ? "w-[270px] rounded-[14px]" : "w-[240px] rounded-lg"}`}
+      className={`fixed z-[100] max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] animate-pop-in overflow-y-auto overscroll-contain bg-elevated p-1.5 shadow-float ${phone ? "w-[270px] rounded-[14px]" : "w-[240px] rounded-lg"}`}
     >
       {phone && (
         <>
@@ -644,15 +685,12 @@ const Rule = () => <div role="separator" className="-mx-1.5 my-1.5 h-px bg-line"
 /** One line of the account menu: the pointer resting on it gives it the focus, so the arrow keys go on from there. */
 function Item({
   phone = false,
-  note,
   trailing,
   current = false,
   onClick,
   children,
 }: {
   phone?: boolean;
-  /** A quiet word at the end of the line. */
-  note?: string;
   /** A mark of what waits there, at the end of the line. */
   trailing?: React.ReactNode;
   current?: boolean;
@@ -671,7 +709,6 @@ function Item({
       className={`flex w-full items-center gap-3 rounded-sm px-2.5 text-left text-body font-medium text-ink outline-none focus:bg-surface-3 active:bg-line ${phone ? "h-11" : "h-9 pointer-coarse:h-11"}`}
     >
       <span className="min-w-0 flex-1 truncate">{children}</span>
-      {note && <span className="tabular text-caption font-normal text-ink-3">{note}</span>}
       {trailing}
       {current && <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-ink" />}
     </button>

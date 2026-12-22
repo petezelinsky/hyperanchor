@@ -384,8 +384,8 @@
 }
 
 /* The line a new task is written in: the app's field, lifted a little off the page. On Enter it comes down as it is and
-   takes its place at the top of the list, a task among the others: its frame thins to theirs, its size moves over to where
-   theirs are. */
+   takes its place at the top of the list, a task among the others: its frame thins to theirs, its box turns round, its
+   size moves over to where theirs are. */
 .wl-line {
   position: absolute;
   top: 0;
@@ -416,7 +416,7 @@
   height: 18px;
   box-sizing: border-box;
   border: 1.5px solid var(--check-ring);
-  border-radius: 9px;
+  border-radius: 50%;
   background: var(--surface);
 }
 /* Like a text field, it keeps the end of words too long for it in view, where the caret is: the words fill the field and

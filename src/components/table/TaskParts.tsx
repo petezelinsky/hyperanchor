@@ -5,24 +5,36 @@ import { offerOf, partId, PARTS_MAX, PART_TITLE_MAX, tally } from "@/lib/parts";
 import { num, tr, trn } from "@/lib/i18n";
 import type { Part, SplitPart, Task } from "@/lib/types";
 import { ChevronDown, SparkIcon, XIcon } from "../icons";
+import { DashedBox } from "../marks";
+import { matches, TOUCH } from "../media";
+import { isLeaving } from "../motion";
+import { afterPress } from "../press";
 import { SizeButton, SizeTag } from "../SizeTag";
+import { quoted } from "../Toast";
 import { Accordion, Button, Checkbox, IconButton } from "../ui";
 import type { TableActions } from "./types";
 
 /*
  * A big task's parts, inside its card. Claude's offer first: "Split into 4" beside the task's words, dashed like every
  * suggestion, with the spark that marks what Claude did. A click shows the parts inside the task, each with its size;
- * Split makes them the task's parts, Not now takes the offer away for good. Once split, each part has its own box and
- * size, the task's box is drawn round as they get done, and the count beside the words folds them away and back.
- * On the week's narrow cards the parts fold out under the card's words, one short line each (the offer waits for the
+ * Split makes them the task's parts, Keep as one takes the offer away for good. Once split, each part has its own box
+ * and size, the task's box is drawn round as they get done, and the count beside the words folds them away and back.
+ * On the week's narrow cards the parts fold out under the card's words, a line or two each (the offer waits for the
  * day's list, where there is room for it).
  */
 
-// The parts keep to their task's columns: a part's box a little in from the task's words, its size under the task's size,
-// and × where the task's ⋯ is (the list has 4px of its own on each side).
+// The parts keep to their task's columns: a part's box under the first letter of the task's words, its size under the
+// task's size, and × where the task's ⋯ is (the list has 4px of its own on each side).
 const PART_COLS = "grid grid-cols-[30px_minmax(0,1fr)_28px] px-2 pointer-coarse:pr-0";
+const PART_LINE = "col-start-2 flex min-w-0 items-start gap-3 pr-4";
+/** What stands on a part's first line beside its words, in the middle of it (a finger's height on touch). */
+const PART_SIDE = "flex h-9 flex-none items-center pointer-coarse:h-11";
+const PART_WORDS = "py-2 text-task-sm pointer-coarse:py-[11px]";
 // On a card: under the card's words, a line or two each, without sizes or the room for × (the day's list has those).
 const CARD_PART = "flex min-w-0 items-start gap-2 py-[5px] pl-6";
+
+/** The tasks whose parts were folded away by hand: they stay folded when the list is drawn anew (another day and back). */
+const folded = new Set<string>();
 
 /** What a task shows of its parts (Claude's offer, or its own parts) and whether they are out. */
 export function useParts(task: Task, writing: boolean, card: boolean) {
@@ -30,10 +42,16 @@ export function useParts(task: Task, writing: boolean, card: boolean) {
   const parts = task.parts?.length ? task.parts : null;
   // In the day's list a task under way shows its parts and a finished one folds them away; on the week's cards they wait
   // to be unfolded. An offer waits to be opened.
-  const [open, setOpen] = useState(() => !card && !!parts && !task.done);
+  const [open, setOpen] = useState(() => !card && !!parts && !task.done && !folded.has(task.id));
   // A part being written by hand shows the list it goes in.
   if (writing && !open) setOpen(true);
-  return { offer, parts, open: open && (!!offer || !!parts || writing), toggle: () => setOpen((o) => !o) };
+  const toggle = () => {
+    setOpen(!open);
+    if (card || !parts) return;
+    if (open) folded.add(task.id);
+    else folded.delete(task.id);
+  };
+  return { offer, parts, open: open && (!!offer || !!parts || writing), toggle };
 }
 
 /** Beside a task's words: Claude's offer to split it, or how many of its parts are done (it folds them away and back). */
@@ -79,9 +97,9 @@ export function PartsChip({
     <button
       type="button"
       aria-expanded={open}
-      aria-label={trn(offer.length, "Claude suggests splitting “{title}” into {n} part", "Claude suggests splitting “{title}” into {n} parts", { title: task.title })}
+      aria-label={trn(offer.length, "Split into {n} part: Claude’s idea for “{title}”", "Split into {n} parts: Claude’s idea for “{title}”", { title: task.title })}
       onClick={click}
-      className="tap relative -my-px inline-flex h-6 flex-none items-center gap-[5px] rounded-full pr-2.5 pl-2 text-footnote font-medium whitespace-nowrap text-ink-2 outline-1 -outline-offset-1 outline-ink-4 outline-dashed transition-[background-color,color,outline-color] duration-(--duration-fast) hover:bg-surface hover:text-ink hover:outline-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:outline-solid aria-expanded:bg-surface-3 aria-expanded:text-ink aria-expanded:outline-transparent"
+      className="tap relative -my-px inline-flex h-6 flex-none items-center gap-[5px] rounded-full pr-2.5 pl-2 text-footnote font-medium whitespace-nowrap @max-[600px]/list:my-[3px] text-ink-2 outline-1 -outline-offset-1 outline-ink-4 outline-dashed transition-[background-color,color,outline-color] duration-(--duration-fast) hover:bg-surface hover:text-ink hover:outline-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:outline-solid aria-expanded:bg-surface-3 aria-expanded:text-ink not-focus-visible:aria-expanded:outline-transparent"
     >
       <SparkIcon size={14} className="flex-none text-ink" />
       {tr("Split into {n}", { n: num(offer.length) })}
@@ -90,7 +108,7 @@ export function PartsChip({
 }
 
 /**
- * Under a task's words, inside its card: the parts Claude offers (with Split and Not now), or the task's own parts, and
+ * Under a task's words, inside its card: the parts Claude offers (with Split and Keep as one), or the task's own, and
  * the line a new part is written on. They open and fold with the card growing and shrinking around them.
  */
 export function PartsList({
@@ -116,6 +134,12 @@ export function PartsList({
   const [last, setLast] = useState({ offer, parts });
   if ((offer || parts) && (offer !== last.offer || parts !== last.parts)) setLast({ offer, parts });
   const shown = offer || parts ? { offer, parts } : last;
+  /** Answers Claude's offer. Its buttons go with it: pressed with the keys, they go on from the task. */
+  const answer = (say: (task: Task) => void) => (e: React.MouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+    if (!e.detail) rowOf(e.currentTarget)?.focus({ preventScroll: true });
+    say(task);
+  };
   return (
     <Accordion open={open} resize>
       <div data-parts="" className={card ? "" : "px-1"}>
@@ -129,26 +153,11 @@ export function PartsList({
           <Accordion open={!!offer} resize>
             <div className={PART_COLS}>
               <div className="col-start-2 flex gap-1 pt-1.5 pb-3">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  className="px-[13px]"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    actions.split(task);
-                  }}
-                >
+                <Button variant="primary" size="sm" className="px-[13px]" onClick={answer(actions.split)}>
                   {tr("Split")}
                 </Button>
-                <Button
-                  variant="plain"
-                  size="sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    actions.keepWhole(task);
-                  }}
-                >
-                  {tr("Not now")}
+                <Button variant="plain" size="sm" onClick={answer(actions.keepWhole)}>
+                  {tr("Keep as one")}
                 </Button>
               </div>
             </div>
@@ -159,25 +168,33 @@ export function PartsList({
   );
 }
 
-/** A box drawn dashed, round like every box: a part that isn't one yet (Claude's offer, or the line a new one is written on). */
-export function DashedBox({ size, fill, className = "" }: { size: number; fill?: boolean; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} fill="none" aria-hidden="true" className={`flex-none ${className}`}>
-      <circle cx={size / 2} cy={size / 2} r={size / 2 - 0.75} pathLength={45} fill={fill ? "var(--surface)" : "none"} stroke="var(--check-ring)" strokeWidth={1.5} strokeDasharray="2.5 2.5" />
-    </svg>
-  );
+/** The task's row that something in it belongs to. */
+const rowOf = (el: HTMLElement) => el.closest<HTMLElement>("[data-task-row]");
+
+/**
+ * A part is taken out with the keys: they go on at once, from the same button of the next part that stays, else of the
+ * one before it, else from the task.
+ */
+function goOn(part: HTMLElement, button: "[role=checkbox]" | "[data-remove]") {
+  const all = part.parentElement?.querySelectorAll<HTMLElement>("[data-part]") ?? [];
+  const stay = [...all].filter((el) => el === part || !isLeaving(el));
+  const at = stay.indexOf(part);
+  const next = stay[at + 1] ?? stay[at - 1];
+  (next?.querySelector<HTMLElement>(button) ?? rowOf(part))?.focus({ preventScroll: true });
 }
 
-/** A part Claude offers: its box dashed (it isn't a part yet), its words and its size. */
+/** A part Claude offers: its box dashed (it isn't a part yet), its words, whole, and its size. */
 function OfferRow({ part }: { part: SplitPart }) {
   return (
-    <li className={`${PART_COLS} h-9 items-center`}>
-      <div className="col-start-2 flex min-w-0 items-center gap-1.5 pr-4 pl-1.5">
-        <DashedBox size={16} fill />
-        <span dir="auto" className="min-w-0 flex-1 truncate text-body text-ink-2">
+    <li className={PART_COLS}>
+      <div className={PART_LINE}>
+        <span className={PART_SIDE}>
+          <DashedBox size={16} fill />
+        </span>
+        <span dir="auto" className={`min-w-0 flex-1 cursor-default break-words text-ink-2 hyphens-calm ${PART_WORDS}`}>
           {part.title}
         </span>
-        <span className="-mr-1 flex-none px-1">
+        <span className={`${PART_SIDE} -mr-1 px-1`}>
           <SizeTag size={part.size} />
         </span>
       </div>
@@ -186,16 +203,30 @@ function OfferRow({ part }: { part: SplitPart }) {
 }
 
 /**
- * One of a task's parts: its box, its words and its size. On a picked task the words are a button that edits them
- * (cleared, the part goes); under the pointer, × takes the part out.
+ * One of a task's parts: its box, its words and its size. On a picked task the words stand whole and are a button that
+ * edits them (cleared, the part goes); × under the pointer, or Backspace on any of its controls, takes the part out.
  */
-function PartRow({ task, part, selected, card, actions }: { task: Task; part: Part; selected: boolean; card: boolean; actions: TableActions }) {
+function PartRow({
+  task,
+  part,
+  selected,
+  card,
+  actions,
+}: {
+  task: Task;
+  part: Part;
+  selected: boolean;
+  card: boolean;
+  actions: TableActions;
+}) {
+  const row = useRef<HTMLLIElement>(null);
   const [editing, setEditing] = useState(false);
   const words = useRef<HTMLButtonElement>(null);
-  // Enter or Esc gives the keyboard back to the words it came from; leaving the field for elsewhere doesn't.
+  // Enter or Esc gives the keyboard back to the words it came from; leaving the field for elsewhere doesn't, nor does a
+  // phone's Return (its keyboard goes, and the row stays picked).
   const back = useRef(false);
   const stop = (byKey: boolean) => {
-    back.current = byKey;
+    back.current = byKey && !matches(TOUCH);
     setEditing(false);
   };
   useEffect(() => {
@@ -205,87 +236,110 @@ function PartRow({ task, part, selected, card, actions }: { task: Task; part: Pa
   }, [editing]);
   const list = task.parts ?? [];
   const change = (patch: Partial<Part>) => list.map((p) => (p.id === part.id ? { ...p, ...patch } : p));
-  const takeOut = () => actions.parts(task, list.filter((p) => p.id !== part.id), tr("Part brought back"), tr("Part removed"));
+  const takeOut = (keysFrom?: "[role=checkbox]" | "[data-remove]") => {
+    if (keysFrom && row.current) goOn(row.current, keysFrom);
+    actions.dropPart(task, part);
+  };
+  const line = {
+    ref: row,
+    "data-flip": part.id,
+    "data-part": "",
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if ((e.key !== "Backspace" && e.key !== "Delete") || (e.target as Element).matches("input")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) takeOut("[role=checkbox]");
+    },
+  };
   const text = (
     <span
       dir="auto"
-      className={`min-w-0 flex-1 text-start transition-colors duration-(--duration-base) ${card ? "line-clamp-2 text-footnote break-words hyphens-calm" : "truncate text-body"} ${
-        part.done ? "text-ink-3" : "text-ink"
-      }`}
+      className={`min-w-0 flex-1 text-start transition-colors duration-(--duration-base) ${selected ? "cursor-text" : "cursor-default"} ${
+        card ? "line-clamp-2 text-footnote break-words hyphens-calm" : `${PART_WORDS} ${selected ? "break-words hyphens-calm" : "truncate"}`
+      } ${part.done ? "text-ink-3" : "text-ink"}`}
     >
       {part.title}
     </span>
   );
-  const line = (
-    <>
-      <Checkbox
-        size={card ? 14 : 16}
-        className={card ? "mt-0.5" : ""}
-        checked={part.done}
-        onToggle={() => {
-          actions.select(task.id);
-          actions.parts(task, change({ done: !part.done }), part.done ? tr("“{title}” is done again", { title: part.title }) : tr("“{title}” is open again", { title: part.title }));
-        }}
-        label={part.done ? tr("Mark “{title}” as open", { title: part.title }) : tr("Mark “{title}” as done", { title: part.title })}
-      />
-      {editing ? (
-        <PartField
-          initial={part.title}
-          label={tr("Part")}
-          card={card}
-          onDone={(title, _more, byKey) => {
-            stop(byKey);
-            if (!title) takeOut();
-            else if (title !== part.title) actions.parts(task, change({ title }), tr("Edit undone"));
-          }}
-          onCancel={() => stop(true)}
-        />
-      ) : selected ? (
-        <button
-          ref={words}
-          type="button"
-          aria-label={tr("Edit “{title}”", { title: part.title })}
-          onClick={(e) => {
-            e.stopPropagation();
-            setEditing(true);
-          }}
-          className="flex min-w-0 flex-1"
-        >
-          {text}
-        </button>
-      ) : (
-        // The first click picks the task, as on its words.
-        text
-      )}
-      {!card && (
-        <SizeButton
-          size={part.size}
-          done={part.done}
-          onPick={(size) => actions.parts(task, change({ size }), tr("Size change undone"))}
-          className={`-mr-1 ${part.size !== null || selected ? "" : "opacity-0 group-hover/part:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden"}`}
-        />
-      )}
-    </>
+  const box = (
+    <Checkbox
+      size={card ? 14 : 16}
+      className={card ? "mt-0.5" : ""}
+      checked={part.done}
+      onToggle={() => {
+        actions.select(task.id);
+        const title = quoted(part.title);
+        actions.parts(task, change({ done: !part.done }), part.done ? tr("“{title}” is done again|part", { title }) : tr("“{title}” is open again|part", { title }));
+      }}
+      label={part.title}
+    />
   );
-  if (card) return <li className={CARD_PART}>{line}</li>;
+  const title = editing ? (
+    <PartField
+      initial={part.title}
+      label={tr("Part")}
+      card={card}
+      onDone={(title, _more, byKey) => {
+        stop(byKey && !!title);
+        if (!title) takeOut(byKey ? "[role=checkbox]" : undefined);
+        else if (title !== part.title) actions.parts(task, change({ title }), tr("Edit undone"));
+      }}
+      onCancel={() => stop(true)}
+    />
+  ) : selected ? (
+    <button
+      ref={words}
+      type="button"
+      aria-label={tr("Edit “{title}”", { title: part.title })}
+      onClick={(e) => {
+        e.stopPropagation();
+        setEditing(true);
+      }}
+      className="flex min-w-0 flex-1 rounded-[6px]"
+    >
+      {text}
+    </button>
+  ) : (
+    // The first click picks the task, as on its words.
+    text
+  );
+  if (card)
+    return (
+      <li {...line} className={CARD_PART}>
+        {box}
+        {title}
+      </li>
+    );
   return (
     <li
-      className={`group/part ${PART_COLS} h-9 items-center rounded-[7px] transition-colors duration-(--duration-fast) ${
-        task.done || selected ? "pointer-fine:hover:bg-line" : "pointer-fine:hover:bg-surface-2"
-      }`}
+      {...line}
+      className={`group/part ${PART_COLS} rounded-[7px] transition-colors duration-(--duration-fast) ${task.done || selected ? "pointer-fine:hover:bg-line" : "pointer-fine:hover:bg-surface-2"}`}
     >
-      <div className="col-start-2 flex min-w-0 items-center gap-1.5 pr-4 pl-1.5">{line}</div>
-      <div className="col-start-3 flex justify-center">
+      <div className={PART_LINE}>
+        <span className={PART_SIDE}>{box}</span>
+        {title}
+        <span className={PART_SIDE}>
+          <SizeButton
+            size={part.size}
+            done={part.done}
+            onPick={(size) => actions.parts(task, change({ size }), tr("Size change undone"))}
+            className={`-mr-1 ${part.size !== null || selected ? "" : "opacity-0 group-hover/part:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:hidden"}`}
+          />
+        </span>
+      </div>
+      <div className={`${PART_SIDE} col-start-3 justify-center`}>
         <IconButton
           size="sm"
           label={tr("Remove “{title}”", { title: part.title })}
+          tip={tr("Remove")}
+          data-remove=""
           onClick={(e) => {
             e.stopPropagation();
-            takeOut();
+            takeOut(e.detail ? undefined : "[data-remove]");
           }}
           className={`size-6! text-ink-3! hover:bg-surface! hover:text-ink! hover:shadow-[inset_0_0_0_1px_var(--line-2)] ${
             selected ? "pointer-fine:opacity-0 pointer-fine:group-hover/part:opacity-100" : "opacity-0 group-hover/part:opacity-100 pointer-coarse:hidden"
-          } focus-visible:opacity-100`}
+          } focus-visible:opacity-100!`}
         >
           <XIcon size={12} />
         </IconButton>
@@ -301,26 +355,34 @@ function PartRow({ task, part, selected, card, actions }: { task: Task; part: Pa
 function NewPart({ task, card, actions }: { task: Task; card: boolean; actions: TableActions }) {
   const last = (task.parts?.length ?? 0) >= PARTS_MAX - 1;
   const field = (
-    <>
-      <DashedBox size={card ? 14 : 16} className={card ? "mt-0.5" : ""} />
-      <PartField
-        initial=""
-        keepOpen={!last}
-        card={card}
-        placeholder={task.parts?.length ? tr("Next part") : tr("First part")}
-        label={tr("New part of “{title}”", { title: task.title })}
-        onDone={(title, more) => {
-          if (title) actions.parts(task, [...(task.parts ?? []), { id: partId(), title, size: null, done: false }], tr("Part removed"));
-          if (!title || !more) actions.writePart(null);
-        }}
-        onCancel={() => actions.writePart(null)}
-      />
-    </>
+    <PartField
+      initial=""
+      keepOpen={!last}
+      card={card}
+      placeholder={task.parts?.length ? tr("Next part") : tr("First part")}
+      label={tr("New part of “{title}”", { title: task.title })}
+      onDone={(title, more) => {
+        if (title) actions.parts(task, [...(task.parts ?? []), { id: partId(), title, size: null, done: false }], tr("Part removed"));
+        if (!title || !more) actions.writePart(null);
+      }}
+      onCancel={() => actions.writePart(null)}
+    />
   );
-  if (card) return <li className={CARD_PART}>{field}</li>;
+  if (card)
+    return (
+      <li className={CARD_PART}>
+        <DashedBox size={14} className="mt-0.5" />
+        {field}
+      </li>
+    );
   return (
-    <li className={`${PART_COLS} h-9 items-center`}>
-      <div className="col-start-2 flex min-w-0 items-center gap-1.5 pr-4 pl-1.5">{field}</div>
+    <li className={PART_COLS}>
+      <div className={PART_LINE}>
+        <span className={PART_SIDE}>
+          <DashedBox size={16} />
+        </span>
+        {field}
+      </div>
     </li>
   );
 }
@@ -376,15 +438,16 @@ function PartField({
           onDone(title, false, true);
         }
       }}
-      onBlur={() => {
-        if (!settled.current) onDone(clean(), false, false);
+      onBlur={(e) => {
+        // (left for another window, it goes on afterwards)
+        if (document.activeElement !== e.target) afterPress(() => settled.current || onDone(clean(), false, false));
       }}
       aria-label={label}
       placeholder={placeholder}
       maxLength={PART_TITLE_MAX}
       dir="auto"
       enterKeyHint={keepOpen ? "next" : "done"}
-      className={`min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-ink-3 ${card ? "h-[18px] md:text-footnote" : "h-9 md:text-body"}`}
+      className={`min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-3 ${card ? "h-[18px] text-[16px] md:pointer-fine:text-footnote" : "h-9 text-task-sm pointer-coarse:h-11"}`}
     />
   );
 }

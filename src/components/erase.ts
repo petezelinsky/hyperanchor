@@ -1,6 +1,6 @@
 "use client";
 
-/** The key each queue of changes waits under (useTasks.ts, goals/useGoals.ts), which is also the lock it is sent under. */
+/** The lines of changes waiting for the server (outbox.ts), by their names, which are also the locks they are sent under. */
 const queues = (account: string) => [`hyperanchor:outbox:${account}`, `hyperanchor:goals-outbox:${account}`];
 
 /**
@@ -8,9 +8,11 @@ const queues = (account: string) => [`hyperanchor:outbox:${account}`, `hyperanch
  * was waved away of the suggestions, the goals resting today, and today's wishes to the agent. Settings stay.
  */
 export function forgetData(account: string) {
+  const lines = queues(account);
+  const kept = new Set([...lines, `hyperanchor:goals-plan:${account}`, `hyperanchor:habits-passed:${account}`, "hyperanchor:goals-rested", `hyperanchor:agent:${account}`]);
   try {
-    const kept = [...queues(account), `hyperanchor:goals-plan:${account}`, `hyperanchor:habits-passed:${account}`, "hyperanchor:goals-rested", `hyperanchor:agent:${account}`];
-    for (const key of kept) localStorage.removeItem(key);
+    // (Each change of a line waits under a key of its own.)
+    for (const key of Object.keys(localStorage)) if (kept.has(key) || lines.some((line) => key.startsWith(`${line}:`))) localStorage.removeItem(key);
   } catch {
     // Storage isn't available: nothing was kept.
   }

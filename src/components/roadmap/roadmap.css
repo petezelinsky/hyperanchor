@@ -27,7 +27,7 @@
 @media (max-width: 767.98px) {
   /* The page reaches the window's foot: the room every other page leaves there is its own here. */
   .rd {
-    margin-bottom: calc(-24px - env(safe-area-inset-bottom));
+    margin-bottom: calc(-72px - env(safe-area-inset-bottom));
   }
   /* What the keyboard comes to stands clear of the app's bar. */
   .rd-page button {

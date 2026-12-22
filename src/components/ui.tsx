@@ -2,8 +2,8 @@
 
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { tr } from "@/lib/i18n";
-import { ChevronLeft, ChevronRight } from "./icons";
+import { num, tr } from "@/lib/i18n";
+import { CheckIcon, ChevronLeft, ChevronRight } from "./icons";
 import { exitCopy, motion as motionTokens, reducedMotion as reduced } from "./motion";
 
 // ── Buttons ──────────────────────────────────────────────────────────────────
@@ -26,7 +26,7 @@ const sizes: Record<Size, string> = {
   lg: "h-11 rounded-full px-5 text-callout",
 };
 const iconSizes: Record<Size, string> = { sm: "size-7 rounded-full", md: "size-8 rounded-full", lg: "size-11 rounded-full" };
-const base = "tap relative transition-[background-color,color,box-shadow,transform] duration-(--duration-fast) ease-out select-none disabled:pointer-events-none";
+const base = "tap relative transition-[background-color,color,box-shadow,scale,opacity] duration-(--duration-fast) ease-out select-none disabled:pointer-events-none";
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size };
 
@@ -136,13 +136,25 @@ export function SegmentedControl<T extends string>({
             aria-label={o.iconOnly ? o.label : undefined}
             data-tip={o.iconOnly ? o.label : o.tip}
             tabIndex={on || (found < 0 && i === 0) ? 0 : -1}
-            onClick={() => onChange(o.value)}
+            onClick={(e) => {
+              onChange(o.value);
+              // Chosen with the pointer: the arrow keys stay the page's (in a window they aren't its anyway).
+              if (e.detail && !isLayered()) e.currentTarget.blur();
+            }}
             className={`tap relative flex items-center justify-center gap-1.5 rounded-full whitespace-nowrap transition-colors duration-(--duration-fast) ${
               size === "lg" ? "h-8 px-3 text-footnote" : "h-7 px-3 text-footnote"
             } ${on ? `${quiet ? "font-medium" : "font-semibold"} text-ink` : "font-medium text-ink-3 hover:text-ink"}`}
           >
             {o.icon}
-            {!o.iconOnly && o.label}
+            {!o.iconOnly &&
+              (quiet ? (
+                o.label
+              ) : (
+                // As wide as its words in the chosen one's weight, so the control keeps its width whichever is chosen.
+                <span data-label={o.label} className="flex flex-col items-center after:invisible after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)]">
+                  {o.label}
+                </span>
+              ))}
           </button>
         );
       })}
@@ -194,7 +206,7 @@ export function Checkbox({
   className = "",
 }: {
   checked: boolean;
-  onToggle: () => void;
+  onToggle: (e: React.MouseEvent) => void;
   label: string;
   size?: number;
   /** A task in parts: how far along it is (0 to 1), a line drawn round the box from the top. */
@@ -203,8 +215,6 @@ export function Checkbox({
 }) {
   // The tick keeps the same weight on screen (about 1.6px) in a box of any size.
   const tick = (1.6 * 12) / (size * 0.72);
-  // Round, as on iOS (2026-12-17): the box is a circle at every size.
-  const radius = size / 2;
   // Animate only a change the user just made, not tasks that were already done when they rendered.
   const [celebrate, setCelebrate] = useState(false);
   const prev = useRef(checked);
@@ -222,25 +232,28 @@ export function Checkbox({
       aria-label={label}
       onClick={(e) => {
         e.stopPropagation();
-        onToggle();
+        onToggle(e);
       }}
       style={{
         width: size,
         height: size,
-        borderRadius: radius,
         animation: celebrate ? "check-pop var(--duration-move) var(--ease-out)" : undefined,
       }}
-      className={`group/check relative flex flex-none items-center justify-center border-[1.5px] transition-[background-color,border-color] duration-(--duration-fast) before:absolute before:-inset-1.5 before:content-[''] pointer-coarse:before:inset-auto pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-11 pointer-coarse:before:-translate-1/2 ${
-        checked ? "border-accent bg-accent text-on-accent" : "border-check-ring bg-surface text-ink-4 hover:border-ink"
+      className={`group/check relative flex flex-none items-center justify-center rounded-full border-[1.5px] transition-[background-color,border-color] duration-(--duration-fast) before:absolute before:-inset-1.5 before:content-[''] pointer-coarse:before:inset-auto pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-11 pointer-coarse:before:-translate-1/2 ${
+        checked
+          ? `border-accent bg-accent text-on-accent ${celebrate ? "" : "pointer-fine:hover:border-ink-2 pointer-fine:hover:bg-ink-2"}`
+          : "border-check-ring bg-surface text-ink-4 active:bg-surface-3 pointer-fine:hover:border-ink"
       } ${className}`}
     >
       {celebrate && (
         <span aria-hidden="true" className="pointer-events-none absolute -inset-[1.5px] rounded-[inherit] bg-accent" style={{ animation: "ripple var(--duration-data) var(--ease-out) both" }} />
       )}
       {!checked && progress !== undefined && (
-        <svg aria-hidden="true" width={size} height={size} fill="none" className="pointer-events-none absolute -top-[1.5px] -left-[1.5px]">
-          <path
-            d={ringPath(size, radius)}
+        <svg aria-hidden="true" width={size} height={size} fill="none" className="pointer-events-none absolute -top-[1.5px] -left-[1.5px] -rotate-90">
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={(size - 1.5) / 2}
             pathLength={100}
             strokeDasharray="100 120"
             strokeDashoffset={100 - Math.min(1, Math.max(0, progress)) * 100}
@@ -273,15 +286,6 @@ export function Checkbox({
   );
 }
 
-/** The middle of a box's 1.5px edge (a box `size` wide, its corners `r` round), from the top centre round to the right. */
-function ringPath(size: number, r: number) {
-  const a = 0.75;
-  const b = size - 0.75;
-  const k = r - 0.75;
-  const arc = (x: number, y: number) => `A${k} ${k} 0 0 1 ${x} ${y}`;
-  return `M${size / 2} ${a}H${size - r}${arc(b, r)}V${size - r}${arc(size - r, b)}H${r}${arc(a, size - r)}V${r}${arc(r, a)}Z`;
-}
-
 // ── Progress ring ────────────────────────────────────────────────────────────
 
 /** A small ring that fills with the accent (0…1). */
@@ -306,6 +310,18 @@ export function ProgressRing({ value, size = 16, stroke = 2.5, className = "" }:
         className="transition-[stroke-dashoffset] duration-(--duration-data) ease-out"
       />
     </svg>
+  );
+}
+
+/** How much of a day is done, in words. */
+export const doneOf = (done: number, total: number) => tr("{done} of {total} done", { done: num(done), total: num(total) });
+
+/** The same in short: "2/7" for the eye, the words read aloud; nothing for a day without tasks. */
+export function Tally({ done, total, className = "text-caption" }: { done: number; total: number; className?: string }) {
+  return (
+    <span role={total ? "img" : undefined} aria-label={total ? doneOf(done, total) : undefined} className={`tabular text-ink-3 ${className}`}>
+      {total ? `${num(done)}/${num(total)}` : ""}
+    </span>
   );
 }
 
@@ -341,54 +357,81 @@ export function Burst({ active, children }: { active: boolean; children: React.R
 
 // ── Floating surfaces (menus, popovers) ──────────────────────────────────────
 
-export type Anchor = DOMRect | { x: number; y: number };
+export type Anchor = DOMRect | HTMLElement | { x: number; y: number };
+
+/** `below` its anchor or over it; `right`: by its right edge, or by its left one. */
+type Place = { left: number; top: number; below: boolean; right: boolean };
 
 /**
- * Positions a floating panel next to an anchor rect (or at a point), flipped and clamped into the viewport. When what it
- * holds changes (`page`), it is measured again and stays on the side it opened to.
+ * Positions a floating panel next to an anchor (or at a point), flipped and clamped into the viewport. Beside an element
+ * it stays with it as the window changes size (a tablet's keyboard coming up, say). `page`: which of its pages a panel
+ * shows; another one may be of another size, so it is placed again, on the side it opened on.
  */
-export function useFloating(anchor: Anchor, align: "start" | "end", page?: unknown) {
+export function useFloating(anchorAt: Anchor, align: "start" | "end", page?: number | null) {
   const ref = useRef<HTMLDivElement>(null);
-  const opened = useRef<{ anchor: Anchor; below: boolean; before: boolean } | null>(null);
-  const [pos, setPos] = useState<{ left: number; top: number; origin: string } | null>(null);
+  const [pos, setPos] = useState<Place | null>(null);
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    // Layout size, not getBoundingClientRect: the panel is mid scale-in animation here.
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const m = 8;
-    const was = opened.current?.anchor === anchor ? opened.current : null;
-    let left: number;
-    let top: number;
-    let below: boolean;
-    let before = false;
-    if ("width" in anchor) {
-      below = was?.below ?? (anchor.bottom + 6 + h <= vh - m || anchor.top - h - 6 <= m);
-      left = align === "end" ? anchor.right - w : anchor.left;
-      top = below ? anchor.bottom + 6 : anchor.top - h - 6;
-    } else {
-      below = was?.below ?? anchor.y + h <= vh - m;
-      before = was?.before ?? anchor.x + w > vw - m;
-      left = before ? anchor.x - w : anchor.x;
-      top = below ? anchor.y : anchor.y - h;
-    }
-    opened.current = { anchor, below, before };
-    const x = Math.min(Math.max(m, left), vw - w - m);
-    const y = Math.min(Math.max(m, top), vh - h - m);
-    setPos({ left: x, top: y, origin: `${align === "end" ? "right" : "left"} ${below ? "top" : "bottom"}` });
-  }, [anchor, align, page]);
+    const place = () => setPos((was) => beside(el, anchorAt instanceof HTMLElement ? anchorAt.getBoundingClientRect() : anchorAt, align, was));
+    place();
+    if (!(anchorAt instanceof HTMLElement)) return;
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [anchorAt, align, page]);
 
   return {
     ref,
     /** Positioned and visible: only now can it take focus. */
     ready: !!pos,
-    style: { left: pos?.left ?? 0, top: pos?.top ?? 0, transformOrigin: pos?.origin, visibility: pos ? "visible" : "hidden" } as const,
+    // (it grows out of the corner it stands by)
+    style: {
+      left: pos?.left ?? 0,
+      top: pos?.top ?? 0,
+      transformOrigin: pos ? `${pos.right ? "right" : "left"} ${pos.below ? "top" : "bottom"}` : undefined,
+      visibility: pos ? "visible" : "hidden",
+    } as const,
   };
 }
+
+/**
+ * Where a panel goes beside its anchor: under it, or over it where there's no room under, and never off the screen. One
+ * that already stands there (`was`) keeps its side.
+ */
+function beside(el: HTMLElement, anchor: DOMRect | { x: number; y: number }, align: "start" | "end", was: Place | null): Place {
+  // Layout size, not getBoundingClientRect: the panel is mid scale-in animation here.
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const m = 8;
+  let left: number;
+  let top: number;
+  let below = was?.below;
+  let right = was?.right;
+  if ("width" in anchor) {
+    below ??= anchor.bottom + 6 + h <= vh - m || anchor.top - h - 6 <= m;
+    top = below ? anchor.bottom + 6 : anchor.top - h - 6;
+    right ??= align === "end";
+    left = right ? anchor.right - w : anchor.left;
+  } else {
+    below ??= anchor.y + h <= vh - m;
+    top = below ? anchor.y : anchor.y - h;
+    right ??= anchor.x + w > vw - m;
+    left = right ? anchor.x - w : anchor.x;
+  }
+  // (one taller than the screen starts at its top and scrolls)
+  return {
+    left: Math.max(m, Math.min(left, vw - w - m)),
+    top: Math.max(m, Math.min(top, vh - h - m)),
+    below,
+    right,
+  };
+}
+
+/** Whether a menu or a window is over the page: then the keys and the focus are its own. */
+export const isLayered = () => !!document.querySelector("[data-floating]");
 
 /** Something open that can be dismissed. `keys`: it answers Escape only, and a click outside goes to what is under it. */
 type Layer = { keys?: boolean };
@@ -406,18 +449,43 @@ function takes(layer: Layer, e: Event) {
 }
 
 /**
+ * The tap that closes a layer does only that. On a touch screen its click comes after the layer has gone, and would press
+ * whatever lay under it: that one click goes nowhere. (With a mouse there is none: what was pressed is gone.)
+ */
+function swallowTap() {
+  let timer = 0;
+  const done = () => {
+    clearTimeout(timer);
+    window.removeEventListener("click", stop, true);
+    window.removeEventListener("pointerup", soon, true);
+    window.removeEventListener("pointercancel", done, true);
+  };
+  const stop = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    done();
+  };
+  const soon = () => void (timer = window.setTimeout(done, 350));
+  window.addEventListener("click", stop, true);
+  window.addEventListener("pointerup", soon, true);
+  window.addEventListener("pointercancel", done, true);
+}
+
+/**
  * Closes on Escape and on pointer down outside `ref` (and outside `ignore`, usually the trigger that toggles it, and the
  * words that are its label). `onClose` is given the event that asks for it.
  * Layers close one at a time, the top one first: a menu opened from a window takes the Escape (or the click outside)
- * and the window stays. Anchored panels (menus, popovers) also close on resize and when the page scrolls under them;
- * modals don't. `onEscape`: what Escape does instead, for a panel that has somewhere to go back to.
+ * and the window stays. Anchored panels (menus, popovers) also close when the page scrolls under them and, unless they
+ * follow what they stand by ("scroll"), when the window changes size; modals don't. What the app says in passing, with
+ * its Undo, lies over them all: pressed, it answers at once, and a window under it stays. `onEscape`: what Escape does
+ * instead (a menu on its second page goes back to the first).
  */
 export function useDismiss(
   ref: React.RefObject<HTMLElement | null>,
   onClose: (e?: Event) => void,
   enabled = true,
   ignore?: HTMLElement | null,
-  anchored = true,
+  anchored: boolean | "scroll" = true,
   onEscape = onClose,
 ) {
   // Its place among the layers is taken once, when it opens (not again whenever a handler changes).
@@ -435,11 +503,15 @@ export function useDismiss(
     // (Speak and focus lie over the whole app, which is inert meanwhile: a layer left open there answers nothing.)
     const mine = (e: Event) => !ref.current?.closest("[inert]") && takes(self.current, e);
     const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (ref.current && !ref.current.contains(t) && !itsOwn(t) && mine(e)) onClose(e);
+      const t = e.target as Element;
+      if (!ref.current || ref.current.contains(t) || itsOwn(t)) return;
+      const toast = !!t.closest?.("[data-toast]");
+      if ((toast && !anchored) || !mine(e)) return;
+      if (e.pointerType === "touch" && !toast) swallowTap();
+      onClose(e);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && mine(e)) {
+      if (e.key === "Escape" && !e.isComposing && mine(e)) {
         e.stopPropagation();
         onEscape(e);
       }
@@ -451,10 +523,8 @@ export function useDismiss(
     };
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
-    if (anchored) {
-      window.addEventListener("resize", onClose);
-      window.addEventListener("scroll", onScroll, true);
-    }
+    if (anchored === true) window.addEventListener("resize", onClose);
+    if (anchored) window.addEventListener("scroll", onScroll, true);
     return () => {
       window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("keydown", onKey, true);
@@ -495,6 +565,23 @@ export function useLeaveGently(ref: React.RefObject<HTMLElement | null>, settle?
   }, [ref, settle]);
 }
 
+/**
+ * Gives the focus back to the button a panel was opened from, once the panel has gone and nothing else (an editor, a
+ * dialog) has taken it: if the keyboard opened the panel, or the button is in a window, where Tab goes on from it. Opened
+ * with the pointer from the page itself, the keys stay the page's. Says whether the keyboard opened it.
+ */
+export function useFocusBack(trigger?: HTMLElement | null) {
+  const [byKeys] = useState(() => !!trigger?.matches(":focus-visible"));
+  useEffect(
+    () => () => {
+      if (!trigger?.isConnected || document.activeElement !== document.body) return;
+      if (byKeys || trigger.closest("[data-floating]")) trigger.focus({ preventScroll: true });
+    },
+    [byKeys, trigger],
+  );
+  return byKeys;
+}
+
 export function Popover({
   anchor,
   onClose,
@@ -505,7 +592,8 @@ export function Popover({
   children,
 }: {
   anchor: Anchor;
-  onClose: () => void;
+  /** Given the event that asks for it (a press beside it, Esc, a scroll). */
+  onClose: (e?: Event) => void;
   align?: "start" | "end";
   className?: string;
   label: string;
@@ -513,20 +601,24 @@ export function Popover({
   children: React.ReactNode;
 }) {
   const { ref, style, ready } = useFloating(anchor, align);
-  useDismiss(ref, onClose, true, trigger);
+  useDismiss(ref, onClose, true, trigger, anchor instanceof HTMLElement ? "scroll" : true);
   useLeaveGently(ref);
-  // Focus the field marked data-autofocus once the panel is visible (focus() does nothing while it's hidden).
+  useFocusBack(trigger);
+  // The keys go to the panel once it is visible (focus() does nothing while it's hidden): to what is marked
+  // data-autofocus in it, or else to the panel itself, so Tab goes on through its controls.
   useEffect(() => {
-    if (ready) ref.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    const el = ref.current;
+    if (ready && el && !el.contains(document.activeElement)) (el.querySelector<HTMLElement>("[data-autofocus]") ?? el).focus({ preventScroll: true });
   }, [ready, ref]);
   return createPortal(
     <div
       ref={ref}
       role="dialog"
       aria-label={label}
+      tabIndex={-1}
       data-floating=""
       style={style}
-      className={`fixed z-[100] animate-pop-in rounded-lg bg-elevated shadow-float ${className}`}
+      className={`fixed z-[100] animate-pop-in rounded-lg bg-elevated shadow-float outline-none ${className}`}
     >
       {children}
     </div>,
@@ -535,9 +627,9 @@ export function Popover({
 }
 
 export type MenuEntry =
-  /** `checked` makes the item one of a set of choices (a tick marks the current one). */
+  /** `checked` makes the item one of a set of choices; a tick marks the current one (or its icon does, where it has one). */
   | { label: string; onSelect: () => void; destructive?: boolean; disabled?: boolean; shortcut?: string; hint?: string; icon?: React.ReactNode; checked?: boolean }
-  /** Opens the menu's second page: a set of choices under its own name, with a way back. `hint`: the one it has now. */
+  /** Turns the menu to a second page: a set of choices under a title of its own, which leads back. `hint`: the one it has now. */
   | { label: string; hint?: string; opens: { title: string; entries: MenuEntry[] } }
   | { separator: true }
   /** Names the items under it, up to the next separator: a screen reader meets them as a group of that name. */
@@ -565,11 +657,15 @@ function menuParts(entries: MenuEntry[]): MenuPart[] {
   return parts;
 }
 
-/** The place of the way back among a second page's items (its own entries count from 0). */
+/** The place of the way back on a second page (its choices count from 0; -1: no item). */
 const BACK = -2;
+
+const alone = (e: React.SyntheticEvent) => e.stopPropagation();
 
 /** The items the keys go through: the ones that can be picked, in order. */
 const menuItems = (menu: HTMLElement | null) => [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
+/** Among choices, the one it has now. */
+const chosen = (menu: HTMLElement | null) => menu?.querySelector<HTMLElement>('[aria-checked="true"]') ?? undefined;
 
 /**
  * Gives an item the focus (and with it the light); a long menu scrolls a line at a time to keep it in view. Says whether
@@ -592,8 +688,8 @@ function reach(menu: HTMLElement | null, item: HTMLElement | undefined) {
  * from there. The menu holds only its items, groups and separators: a heading names the group under it, and `note` is
  * read as the menu's description.
  *
- * An item that `opens` a page turns the menu to it, in the same place: → opens it too, and ← or Escape comes back, with
- * the light on the item that opened it. The page's names take the width they need, up to two lines.
+ * An item that `opens` a second page turns the menu to it, in the same place (→ does it too); ← and Escape come back,
+ * with the light on the item it was opened from. There the choices may take two lines (a goal's name can be long).
  */
 export function Menu({
   anchor,
@@ -615,7 +711,7 @@ export function Menu({
   note?: string;
   className?: string;
 }) {
-  // The page the menu is on: the entry that opened it (null: its first page).
+  // The second page the menu is on, by the entry that opened it (null: the first page).
   const [page, setPage] = useState<number | null>(null);
   const opener = page === null ? undefined : entries[page];
   const second = opener && "opens" in opener ? opener.opens : null;
@@ -626,50 +722,42 @@ export function Menu({
   // light from the keys.
   const keysLead = useRef(false);
   const id = useId();
-  // Where the light goes once the page has turned (from the keyboard): the choice it has now, or the item it came from.
-  const turned = useRef<{ from: number | null; keys: boolean } | null>(null);
-  const turn = (to: number | null, keys: boolean) => {
-    turned.current = { from: page, keys };
+  const turned = useRef<{ from: number | null; byKeys: boolean } | null>(null);
+  const turn = (to: number | null, byKeys: boolean) => {
+    turned.current = { from: page, byKeys };
     setActive(-1);
     setPage(to);
   };
   useDismiss(ref, onClose, true, trigger, true, second ? () => turn(null, true) : onClose);
   useLeaveGently(ref);
-  useLayoutEffect(() => {
-    const t = turned.current;
-    const menu = ref.current;
-    if (!t || !menu) return;
-    turned.current = null;
-    menu.scrollTop = 0;
-    const item = !t.keys
-      ? undefined
-      : page === null
-        ? menu.querySelector<HTMLElement>(`[data-at="${t.from}"]`)
-        : (menu.querySelector<HTMLElement>('[aria-checked="true"]') ?? menuItems(menu)[1]);
-    if (item) {
-      keysLead.current = true;
-      reach(menu, item);
-    } else menu.focus({ preventScroll: true });
-  }, [page, ref]);
+  const byKeys = useFocusBack(trigger);
 
   // Take the focus once visible, so the keys work right away: the first item (or the choice that is on) when the keyboard
-  // opened the menu (its button has the keyboard's ring and no pointer on it), else the menu itself. On close, hand it
-  // back to that button unless something else (an editor, a dialog) has taken it.
+  // opened the menu, else the menu itself.
   useEffect(() => {
     if (!ready) return;
     const menu = ref.current;
     const items = menuItems(menu);
-    const on = items.every((el) => el.hasAttribute("aria-checked")) ? items.find((el) => el.getAttribute("aria-checked") === "true") : undefined;
+    const on = items.every((el) => el.hasAttribute("aria-checked")) ? chosen(menu) : undefined;
     if (menu && on) menu.scrollTop = on.offsetTop - (menu.clientHeight - on.offsetHeight) / 2;
-    const first = trigger?.matches(":focus-visible:not(:hover)") ? (on ?? items[0]) : undefined;
+    const first = byKeys ? (on ?? items[0]) : undefined;
     if (first) {
       reach(menu, first);
       keysLead.current = true;
     } else menu?.focus();
-    return () => {
-      if (trigger?.isConnected && document.activeElement === document.body) trigger.focus({ preventScroll: true });
-    };
-  }, [ready, ref, trigger]);
+  }, [ready, ref, byKeys]);
+  // The page has turned: turned with the keys, the light goes to the choice it has now or, back, to the item it was opened
+  // from; with the pointer, to whatever is under it once it moves.
+  useLayoutEffect(() => {
+    const menu = ref.current;
+    const t = turned.current;
+    if (!t || !menu) return;
+    turned.current = null;
+    menu.scrollTop = 0;
+    if (!t.byKeys) return menu.focus({ preventScroll: true });
+    keysLead.current = true;
+    reach(menu, page === null ? (menu.querySelector<HTMLElement>(`[data-at="${t.from}"]`) ?? undefined) : (chosen(menu) ?? menuItems(menu)[1]));
+  }, [page, ref]);
 
   const onKeyDown = (ev: React.KeyboardEvent) => {
     if (ev.key === "Tab") return onClose();
@@ -686,20 +774,24 @@ export function Menu({
       if (at < 0) ev.preventDefault();
     } else if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
       ev.preventDefault();
-      if (ev.key === "ArrowLeft") second && turn(null, true);
-      else if (list[at]?.hasAttribute("aria-haspopup")) list[at].click();
-    } else if (ev.key.length === 1 && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      if (ev.key === "ArrowRight") list[at]?.matches("[aria-haspopup]") && list[at].click();
+      else if (second) turn(null, true);
+    } else if (ev.metaKey || ev.ctrlKey) return;
+    else if (ev.key.length === 1 && !ev.altKey) {
       const letter = ev.key.toLowerCase();
       const next = [...list.slice(at + 1), ...list.slice(0, at + 1)].find((el) => el.textContent?.trim().toLowerCase().startsWith(letter));
       ev.preventDefault();
       if (next && reach(ref.current, next)) keysLead.current = true;
-    } else return;
-    // While the menu is open its keys are its own: the page under it doesn't act on them too.
+    }
+    // While the menu is open the keys are its own: neither the page nor what it was opened from acts on them too (⌫
+    // would take a task's part out).
     ev.stopPropagation();
   };
 
   /** The light follows the focus, and the focus the pointer. */
   const lit = (at: number) => ({
+    "data-at": at,
+    tabIndex: -1,
     onFocus: () => setActive(at),
     onMouseEnter: (ev: React.MouseEvent<HTMLElement>) => {
       if (!keysLead.current) ev.currentTarget.focus({ preventScroll: true });
@@ -710,15 +802,20 @@ export function Menu({
       ref.current?.focus({ preventScroll: true });
     },
   });
-  const rowClass = `flex w-full items-center gap-2.5 rounded-sm px-2.5 text-left outline-none disabled:opacity-35 pointer-coarse:min-h-11 ${second ? "min-h-8 py-1.5" : "h-8 whitespace-nowrap"}`;
+  const line = `flex w-full items-center gap-2.5 rounded-sm px-2.5 text-left outline-none disabled:opacity-35 pointer-coarse:min-h-11 ${second ? "min-h-8 py-1.5" : "h-8 whitespace-nowrap"}`;
+  const shade = (at: number) => `active:bg-line ${at === active ? "bg-surface-3" : ""}`;
 
   const item = ({ at, item: e }: ItemAt) => {
-    const on = at === active;
     if ("opens" in e)
       return (
-        <button key={at} type="button" role="menuitem" aria-haspopup="menu" data-at={at} tabIndex={-1} {...lit(at)} onClick={(ev) => turn(at, ev.detail === 0)} className={`${rowClass} active:bg-line ${on ? "bg-surface-3" : ""}`}>
+        // (e.detail: how many clicks; none, when a key pressed it)
+        <button key={at} type="button" role="menuitem" aria-haspopup="menu" {...lit(at)} onClick={(ev) => turn(at, !ev.detail)} className={`${line} ${shade(at)}`}>
           <span className="flex-1">{e.label}</span>
-          {e.hint && <span className="max-w-[160px] truncate pl-6 text-caption text-ink-3">{e.hint}</span>}
+          {e.hint && (
+            <span dir="auto" className="max-w-[160px] min-w-0 truncate pl-6 text-caption text-ink-3">
+              {e.hint}
+            </span>
+          )}
           <ChevronRight size={12} className={`flex-none text-ink-3 ${e.hint ? "-ml-1" : ""}`} />
         </button>
       );
@@ -729,26 +826,23 @@ export function Menu({
         role={e.checked === undefined ? "menuitem" : "menuitemradio"}
         aria-checked={e.checked}
         disabled={e.disabled}
-        tabIndex={-1}
         {...lit(at)}
         onClick={() => {
+          // (opened with the keys, it gives the focus back first: a window that opens now knows where to return it)
+          if (byKeys) trigger?.focus({ preventScroll: true });
           onClose();
           e.onSelect();
         }}
-        className={`${rowClass} ${
-          e.destructive ? `text-red-ink ${on ? "bg-red-soft" : ""}` : `text-ink active:bg-line ${on ? "bg-surface-3" : ""}`
-        }`}
+        className={`${line} ${e.destructive ? `text-red-ink active:bg-red-soft ${at === active ? "bg-red-soft active:opacity-80" : ""}` : `text-ink ${shade(at)}`}`}
       >
-        {e.icon && <span className={e.destructive ? "text-red-ink" : "text-ink-3"}>{e.icon}</span>}
-        <span dir={second ? "auto" : undefined} className={second ? "line-clamp-2 min-w-0 flex-1 break-words" : "flex-1"}>
+        {e.icon && <span className={`flex-none ${e.destructive ? "text-red-ink" : "text-ink-3"}`}>{e.icon}</span>}
+        <span dir={second ? "auto" : undefined} className={`min-w-0 flex-1 ${second ? "line-clamp-2 break-words" : "truncate"} ${e.checked ? "font-semibold" : ""}`}>
           {e.label}
         </span>
-        {e.checked ? (
-          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="ml-6 flex-none text-ink-2">
-            <path d="M2.5 6.2 4.9 8.6 9.5 3.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        ) : e.hint ? (
+        {e.hint ? (
           <span className="flex-none pl-6 text-caption text-ink-3">{e.hint}</span>
+        ) : e.checked ? (
+          <CheckIcon size={12} className="ml-6 flex-none text-ink-2" />
         ) : (
           // (for the eye: the item's name is its words; the keys are listed in Settings → Shortcuts)
           e.shortcut && (
@@ -773,6 +867,14 @@ export function Menu({
       tabIndex={-1}
       data-floating=""
       onKeyDown={onKeyDown}
+      // (React sends its events on to what it was opened from: a press here isn't one on a task's row)
+      onPointerDown={alone}
+      onClick={alone}
+      onDoubleClick={alone}
+      onContextMenu={(ev) => {
+        ev.preventDefault();
+        alone(ev);
+      }}
       onMouseMove={(ev) => {
         // The pointer really moved: the light is its again, on the row under it.
         if (!keysLead.current || !(ev.movementX || ev.movementY)) return;
@@ -780,8 +882,8 @@ export function Menu({
         (ev.target as Element).closest<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
       }}
       style={style}
-      className={`fixed z-[140] animate-pop-in scroll-py-1 rounded-lg bg-elevated p-1 text-footnote shadow-float outline-none ${
-        second ? "max-h-[min(70dvh,440px)] w-[320px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain" : className
+      className={`fixed z-[140] max-w-[min(340px,calc(100vw-16px))] animate-pop-in scroll-py-1 overflow-y-auto overscroll-contain rounded-lg bg-elevated p-1 text-footnote shadow-float outline-none pointer-coarse:text-body pointer-coarse:font-medium ${
+        second ? "max-h-[min(70dvh,440px)] w-[300px]" : `max-h-[calc(100dvh-16px)] ${className}`
       }`}
     >
       {second && (
@@ -790,13 +892,12 @@ export function Menu({
             type="button"
             role="menuitem"
             aria-label={`${tr("Back")}: ${second.title}`}
-            tabIndex={-1}
             {...lit(BACK)}
-            onClick={(ev) => turn(null, ev.detail === 0)}
-            className={`${rowClass} pl-1.5! active:bg-line ${active === BACK ? "bg-surface-3 text-ink" : "text-ink-2"}`}
+            onClick={(ev) => turn(null, !ev.detail)}
+            className={`${line} font-semibold ${shade(BACK)} ${active === BACK ? "text-ink" : "text-ink-2"}`}
           >
-            <ChevronLeft size={12} className="flex-none" />
-            <span className="flex-1 font-semibold">{second.title}</span>
+            <ChevronLeft size={12} className="-ml-0.5 flex-none" />
+            {second.title}
           </button>
           <div role="separator" className="mx-2 my-1 h-px bg-line" />
         </>

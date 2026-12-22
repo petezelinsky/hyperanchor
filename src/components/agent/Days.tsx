@@ -5,7 +5,7 @@ import type { Fill } from "@/lib/agent";
 import { dayShort, formatLong, parseYmd } from "@/lib/dates";
 import { trn } from "@/lib/i18n";
 import type { Task } from "@/lib/types";
-import { useDrag } from "../drag";
+import { useDrag, useDropTarget } from "../drag";
 import { motion, reducedMotion } from "../motion";
 
 /** A day's edge above its first line, and the number under its last one (px). */
@@ -67,6 +67,7 @@ export function Days({
   onOpen: (day: string) => void;
 }) {
   const drag = useDrag();
+  const target = useDropTarget();
   const root = useRef<HTMLDivElement>(null);
   const all = weeks.flat();
   const most = Math.max(0, ...all.map((day) => byDate(day).length));
@@ -118,7 +119,7 @@ export function Days({
             const today = day === todayKey;
             const lines = [...tasks.filter((t) => t.done), ...tasks.filter((t) => !t.done && !fresh.has(t.id)), ...tasks.filter((t) => !t.done && fresh.has(t.id))].slice(0, rows - 3);
             // (a task dragged over a day has its place there as well)
-            const over = !past && !!drag.dragging && drag.target?.zone === "calendar" && drag.target.date === day;
+            const over = !past && !!drag.dragging && target?.zone === "calendar" && target.date === day;
             const next = past ? undefined : over ? { more: 1, go: false } : coming.get(day);
             const empty = Math.min(next?.more ?? 0, rows - lines.length);
             const named = meant.has(day);
