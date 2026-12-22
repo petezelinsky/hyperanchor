@@ -79,48 +79,31 @@ private struct BarRow: Layout {
     }
 }
 
-/// The way out. On iPhone the round glass cross every sheet and bar of the app has, 44 points; on iPad "Leave focus",
-/// with its key on a keyboard, 32 points tall under a pointer (its taps reach 44).
+/// The way out. On iPhone the round glass cross every sheet and bar of the app has, 44 points; on iPad "Leave focus", a
+/// small capsule with its key on a keyboard.
 private struct LeaveButton: View {
     let regular: Bool
     let action: () -> Void
     @Environment(\.showsKeyHints) private var keyHints
 
     var body: some View {
-        if regular {
-            words
-        } else {
-            GlassIconButton(label: "Leave focus", size: 44, action: action) {
-                Image(systemName: Icon.close).font(.icon(Icon.barSize - 2))
+        Group {
+            if regular {
+                Button(action: action) {
+                    HStack(spacing: 8) {
+                        Label("Leave focus", systemImage: Icon.close)
+                        if keyHints { KeyHint(key: "Esc") }
+                    }
+                }
+                .buttonStyle(SecondaryButtonStyle(compact: true))
+                .accessibilityLabel("Leave focus")
+            } else {
+                GlassIconButton(label: "Leave focus", size: 44, action: action) {
+                    Image(systemName: Icon.close).font(.icon(Icon.barSize - 2))
+                }
             }
-            .accessibilityShowsLargeContentViewer { Label("Leave focus", systemImage: Icon.close) }
-            .accessibilityIdentifier("focus.exit")
         }
-    }
-
-    private var words: some View {
-        let shape = Capsule()
-        return Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: Icon.close)
-                    .font(.icon(12))
-                    .accessibilityHidden(true)
-                Text("Leave focus")
-                    .lineLimit(1)
-                if keyHints { KeyHint(key: "Esc") }
-            }
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(.ink)
-            .padding(.leading, 12)
-            .padding(.trailing, keyHints ? 8 : 14)
-            .frame(minHeight: 32)
-            .background(.surface, in: shape)
-            .overlay(shape.strokeBorder(.line2, lineWidth: 1))
-            .tapTarget()
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel("Leave focus")
-        .accessibilityShowsLargeContentViewer()
+        .accessibilityShowsLargeContentViewer { Label("Leave focus", systemImage: Icon.close) }
         .accessibilityIdentifier("focus.exit")
     }
 }

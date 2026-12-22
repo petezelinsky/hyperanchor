@@ -109,7 +109,8 @@ struct KeyboardActions {
     var onPage: Bool { !covered && !router.focus }
     var speakOffered: Bool { AIOffer.shared.voice == true }
     var hasSidebar: Bool { UIDevice.current.userInterfaceIdiom == .pad }
-    var canUndo: Bool { TypingWatch.shared.active || (onPage && (model.store?.undoCount ?? 0) > 0) }
+    /// In focus too (a task ticked there by mistake comes back), as on the web.
+    var canUndo: Bool { TypingWatch.shared.active || (!covered && (model.store?.undoCount ?? 0) > 0) }
     var canNudge: Bool {
         onPage && (router.tab == .day || router.tab == .week) && router.selectedTask != nil
     }

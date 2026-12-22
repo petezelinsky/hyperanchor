@@ -217,10 +217,10 @@ private struct Upkeep: View {
     }
 }
 
-/// Shaking the iPhone takes back the last action, after asking (as iOS does everywhere): on the page, and in an open goal,
-/// which covers the page and has its own.
+/// Shaking the iPhone takes back the last action, after asking (as iOS does everywhere): on the page, and in an open goal
+/// and Focus, which cover the page and have their own.
 struct ShakeToUndo: ViewModifier {
-    /// In an open goal: whether nothing is open over it. Nil: on the page.
+    /// In an open goal and in Focus: whether nothing is open over it. Nil: on the page.
     var free: Bool?
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
