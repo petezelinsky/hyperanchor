@@ -671,7 +671,7 @@ final class FlowTests: XCTestCase {
         waitFor(toast("Added"))
     }
 
-    /// Typed instead of spoken, it goes the same way.
+    /// Typed instead of spoken, it goes the same way (after what was heard before that, if anything was).
     func testTypingWhereSpeakWouldListen() {
         app.launch()
         waitForTitle("Today")
@@ -679,12 +679,12 @@ final class FlowTests: XCTestCase {
         waitInSight(button("speak.type"))
         button("speak.type").tap()
         let field = app.descendants(matching: .any)["speak.field"].firstMatch
-        waitFor(field)
-        XCTAssertFalse(button("speak.sort").isEnabled, "nothing to sort yet")
+        waitInSight(field)
         field.typeText("Tomorrow call the bank. Water the plants")
         button("speak.sort").tap()
-        waitFor(toast("Added 2 tasks for tomorrow"), 30)
+        waitFor(toast("Added"), 30)
         waitFor(button("Mark “Call the bank” as done"))
+        waitFor(button("Mark “Water the plants” as done"))
     }
 
     // MARK: The AI question
