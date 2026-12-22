@@ -305,6 +305,15 @@ export function SettingsSheet({
                     }
                   }}
                 />
+                {/* Those the plan itself shows, and, once AI is allowed, those Claude sees. */}
+                <SwitchRow
+                  title={tr("Mark obstacles on the Roadmap")}
+                  on={obstacles}
+                  onChange={(on) => {
+                    saveObstacles(on);
+                    setObstacles(on);
+                  }}
+                />
               </Group>
 
               <Group label="Claude">
@@ -321,7 +330,7 @@ export function SettingsSheet({
                   <Trail>{connections?.some((c) => c.claude) && <span className="animate-[fade_var(--duration-base)_var(--ease-out)_both] truncate">{tr("Connected")}</span>}</Trail>
                 </Go>
                 {/* Only where the server offers the AI (it has the key); turning it on asks first (AiConsent.tsx), and the
-                    guesses and the obstacles are listed only once it is allowed. */}
+                    guesses are listed only once it is allowed. */}
                 {voice && <SwitchRow title={tr("AI features")} on={ai} onChange={onAi} />}
                 {voice && ai && (
                   <>
@@ -331,14 +340,6 @@ export function SettingsSheet({
                       onChange={(on) => {
                         saveSizeGuesses(on);
                         setSizeGuesses(on);
-                      }}
-                    />
-                    <SwitchRow
-                      title={tr("Mark obstacles on the Roadmap")}
-                      on={obstacles}
-                      onChange={(on) => {
-                        saveObstacles(on);
-                        setObstacles(on);
                       }}
                     />
                     {/* Only where the browser can show them (Speak, beside a recording). */}

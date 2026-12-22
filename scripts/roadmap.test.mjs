@@ -12,9 +12,11 @@ const { buildWorld, dayKey, dayNum, daysToPlan, justBehind, stretches } = await 
 const { addWords, forecast, planWords } = await import("../src/components/roadmap/words.ts");
 const { LEAD, wrap } = await import("../src/components/roadmap/type.ts");
 const { castOf, weekAt, weeksOf } = await import("../src/components/roadmap/cast.ts");
-const { at, fitting, frameOf, framing, heightAt, heightOf, NEAREST, planOf, seenAt, SMALL_LEAD, spotAt, viewAt, youAt } = await import("../src/components/roadmap/layout.ts");
-const { roadCame, roadsAhead, roadsBehind, weekY, wonAt } = await import("../src/components/roadmap/draw.ts");
+const { at, blendPlan, fitting, frameOf, framing, heightAt, heightOf, NEAREST, planOf, sameWay, seenAt, SMALL_LEAD, spotAt, viewAt, youAt } = await import("../src/components/roadmap/layout.ts");
+const { roadCame, roadsAhead, roadsBehind, roadTo, signsOn, weekY, wonAt } = await import("../src/components/roadmap/draw.ts");
 const { ribbon } = await import("../src/components/roadmap/road.ts");
+const { usualDay } = await import("../src/components/roadmap/snags.ts");
+const { cleanObstacles, lookPrompt, wantFor } = await import("../src/lib/obstacles.ts");
 
 /** The same "random" numbers on every run. */
 const dice = (seed) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
@@ -151,8 +153,8 @@ const task = (id, goalId, n, more = {}) => ({
   ...more,
 });
 const hurdle = (id, goalId, n, step = "") => ({ id, goalId, day: day(n), title: `Snag ${id}`, why: "", step });
-const world = ({ goals = [], tasks = [], obstacles = [], ideas = {} }) =>
-  buildWorld({ goals, obstacles, tasks: Object.fromEntries(tasks.map((t) => [t.id, t])), ideas: new Map(Object.entries(ideas)), todayKey: TODAY });
+const world = ({ goals = [], tasks = [], obstacles = [], ideas = {}, own = false, hidden = [] }) =>
+  buildWorld({ goals, obstacles, tasks: Object.fromEntries(tasks.map((t) => [t.id, t])), ideas: new Map(Object.entries(ideas)), todayKey: TODAY, own, hidden: new Set(hidden) });
 /** Steps in one line: each one's name and how many days from today it is. */
 const line = (steps) => steps.map((s) => `${s.key}${s.n - NOW}`).join(" ");
 const ids = (list) => list.map((x) => x.id).join(" ");
@@ -373,7 +375,108 @@ test("an obstacle whose step is among the goal's tasks has its answer, however t
   const tasks = [task("a", "g", 2, { title: "Book the hall, early!" }), task("b", "h", 2, { title: "Ask Ann" })];
   const obstacles = [hurdle("x", "g", 5, "book the hall — early"), hurdle("y", "g", 6, "Ask Ann"), hurdle("z", "g", 7, "")];
   const W = world({ goals: [goal("g", 20), goal("h", 20)], tasks, obstacles });
-  assert.deepEqual(W.by.get("g").hurdles.map((h) => h.fix?.id ?? null), ["a", null, null]);
+  assert.deepEqual(W.by.get("g").hurdles.map((h) => h.fix?.key ?? null), ["a", null, null]);
+});
+
+test("an obstacle goes where its step goes, and is behind you once the step, or the one that answers it, is done", () => {
+  const see = (tasks) => world({ goals: [goal("a", 60)], tasks, obstacles: [{ ...hurdle("h", "a", 10, "Ask a friend"), taskId: "big" }] }).goals[0].hurdles.map((h) => `${h.id}@${h.n - NOW}`).join(" ");
+  assert.equal(see([task("big", "a", 10)]), "h@10");
+  assert.equal(see([task("big", "a", 24)]), "h@24", "the step was moved");
+  assert.equal(see([task("big", "a", 0)]), "", "it is today's: nothing is ahead any more");
+  assert.equal(see([task("big", "a", 10, { done: true })]), "", "it is done");
+  assert.equal(see([]), "h@10", "it was deleted: the day it was named for");
+  assert.equal(see([task("big", "a", 10), task("x", "a", 3, { title: "ask a friend!" })]), "h@10");
+  assert.equal(see([task("big", "a", 10), task("x", "a", -1, { title: "Ask a friend", done: true })]), "", "what answers it is done");
+});
+
+// ── What the plan itself says is in the way ──
+
+const said = (w, id = "a") => w.goals.find((g) => g.id === id).hurdles.map((h) => `${h.what.by}@${h.n - NOW}`).join(" ");
+/** A step done on its day. */
+const did = (id, goalId, n) => task(id, goalId, n, { done: true, updatedAt: `${day(n)}T18:00:00.000Z` });
+/** `n` tasks done on each of the last ten days, of no goal. */
+const busy = (n) => Array.from({ length: 10 * n }, (_, i) => did(`did${i}`, null, -1 - (i % 10)));
+
+test("a usual day: the middle of the days with anything done, once there are five of them", () => {
+  const done = (counts) => new Map(counts.map((c, i) => [NOW - 1 - i, Array.from({ length: c }, () => ({}))]));
+  assert.equal(usualDay(done([3, 3, 3, 3]), NOW), null);
+  assert.equal(usualDay(done([1, 9, 3, 2, 4]), NOW), 3);
+  assert.equal(usualDay(done([1, 0, 9, 3, 0, 2, 4]), NOW), 3, "days with nothing done don't count");
+});
+
+test("a day with far more on it than usual is said once, by the goal whose step comes last that day; the step moves to a day with room", () => {
+  const plan = [...Array.from({ length: 6 }, (_, i) => task(`t${i}`, null, 4)), task("p", "a", 4), task("q", "b", 4, { createdAt: `${day(-1)}T10:00:00.000Z` })];
+  const w = world({ goals: [goal("a", 40), goal("b", 50)], tasks: [...busy(3), ...plan], own: true });
+  assert.deepEqual([said(w, "a"), said(w, "b")].sort(), ["", "full@4"]);
+  const full = w.goals.flatMap((g) => g.hurdles)[0];
+  assert.deepEqual([full.what.count, full.what.usual, full.remedy.do, Math.abs(full.remedy.n - NOW - 4)], [8, 3, "move", 1]);
+  assert.equal(said(world({ goals: [goal("a", 40)], tasks: [...busy(6), ...plan.slice(0, 7)], own: true })), "", "seven are not many for one who does six");
+  assert.equal(said(world({ goals: [goal("a", 40)], tasks: [...busy(3), ...plan.slice(0, 7)] })), "", "turned off, nothing is said");
+});
+
+test("steps past the goal's date: the date can go to the last of them", () => {
+  const w = world({ goals: [goal("a", 10)], tasks: [task("x", "a", 5), task("y", "a", 12), task("z", "a", 20)], own: true });
+  assert.equal(said(w), "past@10");
+  const [h] = w.goals[0].hurdles;
+  assert.deepEqual([h.what.count, h.remedy.do, h.remedy.n - NOW], [2, "due", 20]);
+});
+
+test("more steps than time: only by a pace there is something to tell by, and only when the date is clearly out of reach", () => {
+  const steps = (ahead, behind) => [...Array.from({ length: ahead }, (_, i) => task(`s${i}`, "a", 1 + i)), ...Array.from({ length: behind }, (_, i) => did(`d${i}`, "a", -2 - 6 * i))];
+  assert.equal(said(world({ goals: [goal("a", 20)], tasks: steps(10, 4), own: true })), "pace@20");
+  assert.equal(said(world({ goals: [goal("a", 90)], tasks: steps(10, 4), own: true })), "", "there is time");
+  assert.equal(said(world({ goals: [goal("a", 20)], tasks: steps(10, 1), own: true })), "", "one step done says nothing about the pace");
+  assert.equal(said(world({ goals: [goal("a", 20, { createdAt: `${day(-6)}T10:00:00.000Z` })], tasks: steps(10, 4), own: true })), "", "set a week ago");
+  const g = world({ goals: [goal("a", 20)], tasks: steps(10, 4), own: true }).goals[0];
+  assert.equal(forecast(g, NOW), "At this pace Feb 28", "ten steps at four in four weeks");
+});
+
+test("quiet for weeks: said now, when the next step isn't soon; the step can come to today", () => {
+  const at = (last, next) => world({ goals: [goal("a", 80)], tasks: [did("d", "a", last), task("s", "a", next)], own: true });
+  assert.equal(said(at(-16, 6)), "quiet@0");
+  assert.equal(at(-16, 6).goals[0].hurdles[0].remedy.n, NOW);
+  assert.equal(said(at(-16, 2)), "", "the next step is close");
+  assert.equal(said(at(-9, 6)), "", "it was a week ago");
+});
+
+test("what was waved away stays away, until it is about something else; a goal has three at most, its own plan's first", () => {
+  const input = { goals: [goal("a", 10)], tasks: [task("y", "a", 12), task("z", "a", 20)], own: true, obstacles: [hurdle("p", "a", 3), hurdle("q", "a", 5), hurdle("r", "a", 7), hurdle("s", "a", 9)] };
+  const w = world(input);
+  assert.equal(said(w), "claude@3 claude@5 past@10");
+  const id = w.goals[0].hurdles.at(-1).id;
+  assert.equal(said(world({ ...input, hidden: [id] })), "claude@3 claude@5 claude@7");
+  assert.equal(said(world({ ...input, goals: [goal("a", 11)], hidden: [id] })), "claude@3 claude@5 past@11");
+});
+
+// ── Claude's look ahead ──
+
+const looked = (more = {}) => ({ id: "g", title: "Portfolio site", note: "", due: day(40), dueKind: "day", since: day(-60), doneCount: 3, done: [{ title: "Pick a typeface", day: day(-4) }], pace: [0, 0, 1, 0, 1, 0, 0, 1], left: [{ title: "Send it to Ola", day: day(-1) }], planned: [{ id: "t1", title: "Write the About page", day: day(1), size: 3 }, { id: "t2", title: "Put it online", day: day(30), size: null }], now: [{ title: "Too many pictures", day: day(9), handled: false }, { title: "No one has read it", day: day(5), handled: true }], removed: ["Winter is dark"], ...more });
+const named = (more = {}) => ({ goal: 1, evidence: "step 2 waits for others", about: 0, date: day(12), lang: "English", title: "Waiting for others", why: "", step: "Ask early.", ...more });
+
+test("Claude is told the whole plan: what was done and when, what was left, the steps with their days and sizes, what was named before", () => {
+  const text = lookPrompt([looked()], TODAY, [{ title: "Half-marathon", due: null, dueKind: null }], { ahead: [9, 4, 0, 0, 0, 0, 0, 0], usual: 11 });
+  for (const part of [
+    `Done so far: 3 steps; lately: Pick a typeface (${day(-4)})`,
+    "Steps done in each of the last 8 weeks, this one last: 0, 0, 1, 0, 1, 0, 0, 1",
+    `Planned but left undone: Send it to Ola (${day(-1)})`,
+    `\n1. Write the About page, ${day(1)} `,
+    ", a few hours\n2. Put it online, ",
+    `On their timeline now: Too many pictures (${day(9)})\nTaken care of: No one has read it\nNot obstacles for them: Winter is dark`,
+    "Half-marathon (none)",
+    "tasks a week from this one on: 9, 4, 0, 0, 0, 0, 0, 0. In a usual week they get 11 done",
+  ])
+    assert.ok(text.includes(part), part);
+});
+
+test("an obstacle that starts with a step has the step's day; one with nothing to rest on, already answered or taken off is dropped", () => {
+  const clean = (...list) => cleanObstacles({ obstacles: list }, [looked()], TODAY).map((o) => [o.title, dayNum(o.day) - NOW, o.taskId]);
+  assert.deepEqual(clean(named({ about: 2 })), [["Waiting for others", 30, "t2"]]);
+  assert.deepEqual(clean(named()), [["Waiting for others", 12, null]]);
+  assert.deepEqual(clean(named({ about: 7, date: day(900) })), [["Waiting for others", 40, null]], "no such step, and too late a day");
+  assert.deepEqual(clean(named({ evidence: " " }), named({ title: "No one has read it." }), named({ title: "winter is dark" })), []);
+  assert.deepEqual(clean(named({ about: 2 }), named({ about: 2, title: "Another" })), [["Waiting for others", 30, "t2"]], "one a step");
+  assert.deepEqual(clean(named(), named({ title: "Another" })), [["Waiting for others", 12, null], ["Another", 14, null]], "two days apart");
+  assert.equal(clean(...Array.from({ length: 9 }, (_, i) => named({ title: `N${i}`, date: day(3 * i + 1) }))).length, wantFor(looked(), TODAY));
 });
 
 test("Claude's steps on offer stand where nothing is planned: a day gone by, filled since or after the goal's date has none", () => {
@@ -473,6 +576,24 @@ test("a step planned after its goal's date still stands before the goal, on its 
   assert.deepEqual([c.ahead[1].days, c.ahead[1].real, c.ahead[1].date], [5, 30, "Jan 19"]);
 });
 
+test("a goal opened has the road to itself: only its own steps, signs and things done; of the others, their names", () => {
+  const w = world({
+    goals: [goal("a", 30), goal("b", 60), goal("won", -5, { reachedAt: `${day(-6)}T12:00:00.000Z` })],
+    tasks: [task("a1", "a", 2), task("b1", "b", 1), task("b2", "b", 3), task("dA", "a", -3, { done: true }), task("dB", "b", -1, { done: true }), task("mB", "b", -2), task("dW", "won", -9, { done: true })],
+    obstacles: [hurdle("hA", "a", 9), hurdle("hB", "b", 12)],
+  });
+  const keys = (only) => {
+    const c = castOf(w, 4, only);
+    return [...c.ahead, ...c.behind].map((l) => l.key).join(" ");
+  };
+  assert.match(keys(null), /b1/);
+  const open = keys("a");
+  for (const own of ["a1", "hA", "dA", "b"]) assert.ok(open.split(" ").some((k) => k === own || k.endsWith(`:${own}`)), `${own} in ${open}`);
+  for (const other of ["b1", "b2", "hB", "dB", "mB", "dW"]) assert.ok(!open.split(" ").some((k) => k === other || k.endsWith(`:${other}`)), `${other} in ${open}`);
+  const behind = keys("won");
+  assert.ok(/dW/.test(behind) && !/dA|dB|mB|hA|hB|b2/.test(behind), behind);
+});
+
 test("a day is said once: by the first thing on it; today is said by the arrow that is you", () => {
   const c = cast(world({ goals: [goal("a", 60)], tasks: [task("1", "a", 0), task("2", "a", 0), task("3", "a", 1), task("4", "a", 1), task("5", "a", 9)] }));
   assert.deepEqual(c.ahead.slice(0, 5).map((x) => x.date), ["", "", "Tomorrow", "", "Dec 29"]);
@@ -534,7 +655,7 @@ const WORLDS = (() => {
       }
     }
     for (let r = k % 5; r > 0; r--) goals.push(goal(`r${r}`, -n(100), { title: name(), reachedAt: `${day(-n(180))}T10:00:00.000Z` }));
-    return world({ goals, tasks, obstacles });
+    return world({ goals, tasks, obstacles, own: k % 2 === 1 });
   });
 })();
 /** Every way worth looking at: its plan, its world, and words that say which one it is. */
@@ -592,9 +713,9 @@ test("from afar all that is ahead of you is in the window, and you in your place
 test("at rest, from anywhere: words are there or they aren't, and no words run into others", () => {
   everyWay((p, { last, W }, said) => {
     for (const z of LOOKS)
-      for (const only of [null, W.goals[0]?.id ?? null]) {
+      for (const lit of [null, W.goals[0]?.id ?? null]) {
         const v = viewAt(p, z, true);
-        const s = seenAt(p, v, { only, last, still: true });
+        const s = seenAt(p, v, { lit, last, still: true });
         const boxes = [
           ...p.ahead.map((x, i) => [x, v.ahead[i], s.ahead[i]]),
           ...p.behind.map((x, i) => [x, v.behind[i], s.behind[i]]),
@@ -701,11 +822,12 @@ test("every road can be drawn from any distance: planned or not, to any goal, wi
       const wons = p.behind.flatMap((x, i) => (x.kind === "won" ? [v.behind[i]] : []));
       const all = [
         ...(on.length ? on : [null]).flatMap((route) => {
-          const { gray, ink } = roadsAhead(v, signs.map((i, k) => ({ y: v.ahead[i], planned: W.goals[k].ahead.length > 0 })), route);
-          assert.ok(ink.length > 0, `no way in ink, ${said}`);
-          return [...gray, ...ink];
+          const at = signs.map((i, k) => ({ y: v.ahead[i], planned: W.goals[k].ahead.length > 0 }));
+          const { edge, ink } = roadTo(v, at, route);
+          assert.ok(edge.length + ink.length > 0, `no way in ink, ${said}`);
+          return [...roadsAhead(v, at), ...edge, ...ink, ...signsOn(v, route?.own.map((s) => s.y) ?? [], [v.next], [weekY(p, v, 0)])];
         }),
-        ...roadsBehind(p, v, wons),
+        ...roadsBehind(v, wons),
         ...wons.flatMap((y) => roadCame(v, y, v.behind.filter((b) => b > y))),
       ];
       for (const s of all) {
@@ -716,4 +838,24 @@ test("every road can be drawn from any distance: planned or not, to any goal, wi
       assert.ok(weekY(p, v, 0) > v.you, said);
     }
   });
+});
+
+test("one plan becomes another: what is in both glides, the new comes up, what has left goes; at the end it is the new one", () => {
+  const goals = [goal("a", 30), goal("b", 60)];
+  const tasks = [task("a1", "a", 2), task("a2", "a", 6), task("b1", "b", 9)];
+  const f = frameOf(1100, 800);
+  const plan = (list) => planOf(f, m, castOf(world({ goals, tasks: list }), 4));
+  const [from, to] = [plan(tasks), plan([{ ...tasks[0], done: true }, tasks[1], tasks[2]])];
+  assert.ok(sameWay(from, plan(tasks)) && !sameWay(from, to));
+  assert.equal(blendPlan(from, to, 1), to);
+  let last = null;
+  for (let t = 0; t < 1; t += 0.05) {
+    const p = blendPlan(from, to, t);
+    for (const x of p.ahead) for (const v of x.at) assert.ok(Number.isFinite(v));
+    const b = p.ahead.find((x) => x.key === "b");
+    if (last) assert.ok(Math.abs(b.at[0] - last.at[0]) < 40, "no jumps");
+    last = b;
+    assert.ok(p.shift.gone.every((g) => g.o >= 0 && g.o <= 1));
+    if (t > 0.6) assert.equal(p.shift.gone.length, 0, "what has left is gone by then");
+  }
 });

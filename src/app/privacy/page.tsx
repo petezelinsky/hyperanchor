@@ -70,11 +70,14 @@ export default function PrivacyPage() {
           </li>
           <li>
             <Strong>Obstacles on the Roadmap.</Strong> Once you allow the AI features, and unless you turn this off in Settings, each goal
-            still open is sent to our AI provider when it is new, when its name, note or deadline change, and about once a month: its name,
-            note and deadline, how many steps were done for it and the titles of the last few, the steps planned from today on, the
-            obstacles you took off your Roadmap before, and the names and deadlines of your other goals. It names the few places on the
-            way where the goal is likely to get hard, with why and one thing to do about it ahead of time. We keep these with the goal
-            until you take one off your Roadmap or delete the goal.
+            still open is sent to our AI provider when it is new, when its name, note or deadline change, when several steps have been
+            added to it, when all that was named is behind you, and about once a month: its name, note and deadline, the day you set it,
+            how many steps were done for it each week and the titles and days of the last few, the steps planned next with their days and
+            sizes, the ones left undone, the obstacles named before and the ones you took off your Roadmap, the names and deadlines of
+            your other goals, and how many tasks your weeks hold. It names the few places on the way where the goal is likely to get
+            hard, with why and one thing to do about it ahead of time. We keep these with the goal until new ones replace them or you delete
+            the goal; one you take off your Roadmap stays with the goal only so it isn’t named again. What your plan shows by itself, such
+            as more steps than time, is worked out by the app, without AI.
           </li>
           <li>
             <Strong>The Agent.</Strong> Once you allow the AI features, when you ask the Agent to plan, your request is sent to our AI

@@ -1,7 +1,7 @@
 /*
  * The Roadmap's model: every goal with its way, from the day it was set to the day it is likely to be reached. Behind
  * today is what got done for it; ahead, the steps planned, the stretches with nothing planned, the steps left on a day
- * gone by, and what Claude sees coming in the way. A goal reached stays behind, on the day it was reached.
+ * gone by, and what is in the way. A goal reached stays behind, on the day it was reached.
  *
  * Days are whole numbers here (days since 1 January 1970 on the calendar, no hours or time zones).
  */
@@ -10,6 +10,7 @@ import { goalsFrom } from "@/lib/goals";
 import { sameTitle } from "@/lib/sizes";
 import { placeOf } from "@/lib/tasks";
 import type { Goal, Obstacle, Task } from "@/lib/types";
+import { fullDays, ownSnags, usualDay, worthSaying, type Hurdle } from "./snags";
 
 const DAY = 864e5;
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -42,8 +43,6 @@ const dayOf = (t: Task, NOW: number) => {
 
 /** A step on the way to a goal: a task tied to it, or one Claude suggests (`task` null) where nothing is planned. */
 export type Step = { key: string; title: string; n: number; done: boolean; task: Task | null };
-/** What Claude sees coming on the way to a goal, at the day it is likely to start; `fix` is the task for its step, once there is one. */
-export type Hurdle = { id: string; n: number; o: Obstacle; fix: Task | null };
 /** A step Claude suggests where a goal has nothing planned, as the server sends it. */
 export type Idea = { title: string; day: string; minutes: number };
 /** Days in a row with nothing planned for a goal, the first and the last. `end` null: a goal with no date, so no end. */
@@ -69,6 +68,7 @@ export type Ahead = {
   missed: Step[];
   /** The stretches of the way ahead with nothing planned, the nearest first: that one is the one to plan. */
   empty: Stretch[];
+  /** What is in the way, soonest first: what Claude sees coming, and what the plan itself says (snags.ts). */
   hurdles: Hurdle[];
   /** Claude's steps for the nearest of them, while they are on offer. */
   ideas: (Step & { minutes: number })[];
@@ -138,6 +138,7 @@ export function daysToPlan(g: Ahead): { from: number; to: number } | null {
   return s ? { from: s.from, to: Math.min(s.to ?? Infinity, s.from + 20) } : null;
 }
 
+const NONE: ReadonlySet<string> = new Set();
 /** No date: after every goal that has one. */
 const FAR = Number.MAX_SAFE_INTEGER;
 const byDay = (p: Step, q: Step) => p.n - q.n || (p.task && q.task ? placeOf(p.task) - placeOf(q.task) : 0);
@@ -150,6 +151,8 @@ export function buildWorld({
   obstacles,
   ideas,
   todayKey,
+  own: signs = false,
+  hidden = NONE,
 }: {
   tasks: Record<string, Task>;
   goals: Goal[];
@@ -157,18 +160,21 @@ export function buildWorld({
   /** Claude's steps on offer, by goal. */
   ideas: ReadonlyMap<string, Idea[]>;
   todayKey: string;
+  /** Whether what the plan itself says is in the way is looked for, and which of those the person waved away. */
+  own?: boolean;
+  hidden?: ReadonlySet<string>;
 }): World {
   const NOW = dayNum(todayKey);
   const counted = goalsFrom(todayKey);
   const done = new Map<number, Task[]>();
+  const open = new Map<number, Task[]>();
   const own = new Map<string, Task[]>();
   for (const t of Object.values(tasks)) {
-    if (t.done) {
-      const n = dayOf(t, NOW);
-      const day = done.get(n);
-      if (day) day.push(t);
-      else done.set(n, [t]);
-    }
+    const n = dayOf(t, NOW);
+    const days = t.done ? done : open;
+    const day = days.get(n);
+    if (day) day.push(t);
+    else days.set(n, [t]);
     if (t.goalId) {
       const list = own.get(t.goalId);
       if (list) list.push(t);
@@ -190,6 +196,8 @@ export function buildWorld({
     return { done: list.map(step).sort(byDone), count: Math.max(list.length, (g.doneBefore ?? 0) + list.filter((t) => t.date >= counted).length) };
   };
 
+  const full = signs ? fullDays(open, usualDay(done, NOW), new Map(goals.filter((g) => !g.reachedAt).map((g) => [g.id, g])), NOW, dayNum) : null;
+
   const make = (g: Goal): Ahead => {
     const list = own.get(g.id) ?? [];
     const open = list.filter((t) => !t.done).map(step).sort(byDay);
@@ -207,6 +215,29 @@ export function buildWorld({
     const taken = new Set(ahead.map((s) => s.n));
     const free = (n: number) => n >= NOW && (due === null || due < NOW || n <= due) && !taken.has(n);
     const offer = (ideas.get(g.id) ?? []).map((p) => ({ ...p, n: dayNum(p.day) })).filter((p) => free(p.n));
+    const past = doneFor(g);
+    const missed = open.filter((s) => s.n < NOW).reverse();
+    // What Claude sees coming goes with the step it is about, to whatever day that is moved; once that step is done, or
+    // the one that takes care of it, it is behind you.
+    const seen = obstacles
+      .filter((o) => o.goalId === g.id)
+      .map((o): Hurdle => {
+        const want = sameTitle(o.step);
+        const about = (o.taskId && list.find((t) => t.id === o.taskId)) || null;
+        const fix = (want && list.find((t) => sameTitle(t.title) === want)) || null;
+        const n = about && !about.done ? dayNum(about.date) : dayNum(o.day);
+        return {
+          id: o.id,
+          n,
+          what: { by: "claude", o },
+          step: about && step(about),
+          fix: fix && step(fix),
+          // The step round it comes a week before it.
+          remedy: o.step ? { do: "add", title: o.step, n: Math.max(NOW, n - 7) } : null,
+        };
+      })
+      .filter((h) => h.n > NOW && (eta === null || h.n <= eta) && !h.step?.done && !h.fix?.done);
+    const plain = signs ? [...ownSnags({ id: g.id, due, since: dayOfTime(g.createdAt), done: past.done, ahead, missed }, NOW), ...(full?.has(g.id) ? [full.get(g.id)!] : [])].filter((h) => !hidden.has(h.id)) : [];
     return {
       kind: "goal",
       id: g.id,
@@ -214,18 +245,11 @@ export function buildWorld({
       due,
       eta,
       late: due === null || eta === null ? 0 : eta - due,
-      ...doneFor(g),
+      ...past,
       ahead,
-      missed: open.filter((s) => s.n < NOW).reverse(),
+      missed,
       empty,
-      hurdles: obstacles
-        .filter((o) => o.goalId === g.id)
-        .map((o) => {
-          const want = sameTitle(o.step);
-          return { id: o.id, n: dayNum(o.day), o, fix: (want && list.find((t) => sameTitle(t.title) === want)) || null };
-        })
-        .filter((h) => h.n > NOW && (eta === null || h.n <= eta))
-        .sort((p, q) => p.n - q.n),
+      hurdles: worthSaying([...plain, ...seen]),
       ideas: offer.map((p) => ({ key: `idea:${p.day}:${p.title}`, title: p.title, n: p.n, minutes: p.minutes, done: false, task: null })),
     };
   };

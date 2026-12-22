@@ -166,8 +166,8 @@ alter table goal_steps enable row level security;
 
 -- The obstacles Claude sees on the way to a goal, each on the day it is likely to start: what it is, why it comes then,
 -- and one thing to do about it (the Roadmap shows them on the line). A goal is looked at again when its words or date
--- change (`looked_for` is a fingerprint of them), and once a month while it is open (`looked_at`); a new look replaces
--- the goal's obstacles.
+-- change (`looked_for` is a fingerprint of them), when its plan has grown since (a week later at the earliest), and once
+-- a month while it is open (`looked_at`); a new look replaces the goal's obstacles.
 create table if not exists goal_obstacles (
   id         uuid primary key,
   user_id    text not null,
@@ -182,6 +182,11 @@ create table if not exists goal_obstacles (
 create index if not exists goal_obstacles_user_idx on goal_obstacles (user_id, goal_id);
 
 alter table goal_obstacles enable row level security;
+
+-- An obstacle the person took off their Roadmap ("not an obstacle") stays here, marked: the next look is told, and
+-- doesn't bring it back. `task_id` is the step of the plan it starts with, if any: it goes where the step goes.
+alter table goal_obstacles add column if not exists removed_at timestamptz;
+alter table goal_obstacles add column if not exists task_id uuid;
 
 alter table goals add column if not exists looked_for text;
 alter table goals add column if not exists looked_at timestamptz;
