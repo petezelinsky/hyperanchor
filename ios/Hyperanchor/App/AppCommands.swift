@@ -112,11 +112,11 @@ struct KeyboardActions {
     /// In focus too (a task ticked there by mistake comes back), as on the web.
     var canUndo: Bool { TypingWatch.shared.active || (!covered && (model.store?.undoCount ?? 0) > 0) }
     var canNudge: Bool {
-        onPage && (router.tab == .day || router.tab == .week) && router.selectedTask != nil
+        onPage && router.selectedTask.map(router.visibleTaskIDs.contains) == true
     }
 
     func show(_ tab: Router.Tab) {
-        router.show(tab)
+        router.show(tab, today: model.clock.today)
     }
 
     func today() {
@@ -141,7 +141,10 @@ struct KeyboardActions {
 
     func focus() {
         if router.focus { router.focus = false; return }
-        router.startFocus(hasOpen: model.store?.tasks(on: router.selected).contains { !$0.done } == true)
+        guard let store = model.store else { return }
+        // (iPhone's Week marks the day its bar writes to; the iPad's lanes mark none)
+        let day = router.dayMeant(today: model.clock.today, picked: router.selectedTask.flatMap(store.task)?.date, marked: !hasSidebar)
+        router.startFocus(on: day, hasOpen: store.tasks(on: day).contains { !$0.done })
     }
 
     func toggleSidebar() {
@@ -167,10 +170,10 @@ struct KeyboardActions {
         UIResponder.current?.undoManager?.redo()
     }
 
-    /// ↑ / ↓ through the list on screen (Day or Week).
+    /// ↑ / ↓ through the list on screen (Day, Week, or the day under iPhone's Month).
     func select(_ direction: Int) {
         let ids = router.visibleTaskIDs
-        guard !router.focus, router.tab == .day || router.tab == .week, !ids.isEmpty else { return }
+        guard !router.focus, !ids.isEmpty else { return }
         if let current = router.selectedTask, let i = ids.firstIndex(of: current) {
             router.selectedTask = ids[min(ids.count - 1, max(0, i + direction))]
         } else {
@@ -191,8 +194,22 @@ struct KeyboardActions {
             router.focusCompleteRequest = UUID()
             return
         }
-        guard let id = router.selectedTask, store.task(id) != nil else { return }
+        guard let id = router.selectedTask, let task = store.task(id) else { return }
+        // Ticked off, the keys go on to the next one left; a task opened again stays picked.
+        if !task.done { router.selectedTask = neighbour(of: task, in: store) }
         router.toggleRequest = TaskRequest(id: id)
+    }
+
+    /// The task the keys go on from as `task` leaves its place: the next one like it in its group (what's left, what's done,
+    /// what's left from earlier days, a day of the week), or the one before (`neighbour` on the web).
+    private func neighbour(of task: TaskItem, in store: TaskStore) -> String? {
+        let today = model.clock.today
+        let like = router.visibleTaskIDs.filter { id in
+            guard let other = store.task(id), other.done == task.done else { return false }
+            return router.tab == .week ? other.date == task.date : (other.date < today) == (task.date < today)
+        }
+        guard let i = like.firstIndex(of: task.id) else { return nil }
+        return i + 1 < like.count ? like[i + 1] : i > 0 ? like[i - 1] : nil
     }
 
     func edit() {
@@ -202,11 +219,7 @@ struct KeyboardActions {
 
     func delete() {
         guard !router.focus, let store = model.store, let id = router.selectedTask, let task = store.task(id) else { return }
-        // The selection moves on to the neighbor, as on the web.
-        let ids = router.visibleTaskIDs
-        if let i = ids.firstIndex(of: id) {
-            router.selectedTask = i + 1 < ids.count ? ids[i + 1] : (i > 0 ? ids[i - 1] : nil)
-        }
+        router.selectedTask = neighbour(of: task, in: store)
         TaskActions(store: store, toaster: model.toaster, today: model.clock.today).delete(task)
     }
 

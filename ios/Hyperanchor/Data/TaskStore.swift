@@ -495,19 +495,24 @@ final class TaskStore {
     func createAtTop(title: String, notes: String = "", date: DayKey, after: String? = nil, goalId: String? = nil, size: TaskSize? = nil,
                      sizeBy: SizeBy = .me, split: [SplitPart]? = nil, stepId: String? = nil) -> TaskItem {
         let open = openInOrder(on: date)
-        let prev = after.flatMap { id in open.first { $0.id == id } }
-        let next = prev.flatMap { p in open.firstIndex(of: p).flatMap { $0 + 1 < open.count ? open[$0 + 1] : nil } } ?? (prev == nil ? open.first : nil)
-        return create(title: title, notes: notes, date: date, position: TaskSorting.placeBetween(prev, next), goalId: goalId, size: size,
+        let at = after.flatMap { id in open.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0
+        // Right behind the one before it: that leaves room for the many that may follow (halving the gap each time would
+        // use it up after some twenty).
+        let above = at > 0 ? TaskSorting.place(of: open[at - 1]) + 1 : nil
+        let below = at < open.count ? TaskSorting.place(of: open[at]) : .infinity
+        let position = above.flatMap { $0 < below ? $0 : nil } ?? self.position(at: at, in: open)
+        return create(title: title, notes: notes, date: date, position: position, goalId: goalId, size: size,
                       sizeBy: sizeBy, split: split, stepId: stepId)
     }
 
-    /// The way back after a task changed place: to its old day, at its old place among that day's open tasks.
+    /// The way back after a task changed place: to its old day, at its old place among that day's open tasks. (Its old
+    /// position may mean something else by then: a day is renumbered when its gaps run out.)
     private func placeBack(_ task: TaskItem) -> @MainActor () -> Bool {
         let index = openInOrder(on: task.date).firstIndex { $0.id == task.id }
         return { [weak self] in
             guard let self, self.tasks[task.id] != nil else { return false }
             let rest = self.openInOrder(on: task.date, excluding: task.id)
-            let position = index.map { self.position(at: min($0, rest.count), in: rest) } ?? task.position
+            let position = index.map { self.position(at: min($0, rest.count), in: rest) } ?? TaskSorting.place(of: task)
             self.edit(task.id, TaskPatch(date: task.date, position: position))
             return true
         }
@@ -551,6 +556,15 @@ final class TaskStore {
         let undo: UndoStep?
     }
 
+    /// A task's title as a message quotes it: a long one is cut, so the sentence around it is read to its end (`quoted` on
+    /// the web).
+    nonisolated static func quoted(_ title: String) -> String {
+        guard title.isLonger(than: 60) else { return title }
+        var words = title.cut(to: 58)
+        while words.last?.isWhitespace == true { words.removeLast() }
+        return words + "…"
+    }
+
     /// "today", "tomorrow", "yesterday" or "Thu, Nov 12" (`dayLabel` on the web).
     static func dayLabel(_ day: DayKey, today: DayKey) -> String {
         Dates.relative(day, today: today)?.lowercased() ?? Dates.medium(day)
@@ -561,45 +575,41 @@ final class TaskStore {
     func toggle(_ id: String) -> UndoStep? {
         guard let task = tasks[id] else { return nil }
         setDone(id, !task.done)
-        return remember("“\(task.title)” is \(task.done ? "done" : "open") again") { [weak self] in
+        return remember("“\(Self.quoted(task.title))” is \(task.done ? "done" : "open") again") { [weak self] in
             guard let self, let t = self.tasks[id], t.done != task.done else { return false }
             self.setDone(id, task.done)
             return true
         }
     }
 
-    /// Moves a task to another day (to the end of that day's own order).
+    /// Moves a task to another day, to the end of that day's order; Undo puts it back in the place it had.
     func moveTo(_ id: String, _ date: DayKey, today: DayKey) -> Notice? {
         guard let task = tasks[id], task.date != date else { return nil }
-        edit(id, TaskPatch(date: date))
-        let step = remember("Moved back to \(Self.dayLabel(task.date, today: today))") { [weak self] in
-            guard let self, self.tasks[id] != nil else { return false }
-            self.edit(id, TaskPatch(date: task.date))
-            return true
-        }
-        return Notice(message: "Moved to \(Self.dayLabel(date, today: today))", undo: step)
+        return place(id, on: date, at: nil, today: today)
     }
 
     /// Deletes a task; Undo puts it back as it was.
     func delete(_ id: String) -> Notice? {
         guard let task = remove(id) else { return nil }
-        let step = remember("Restored “\(task.title)”") { [weak self] in
+        let step = remember("Restored “\(Self.quoted(task.title))”") { [weak self] in
             guard let self, self.tasks[id] == nil else { return false }
             self.restore(task)
             return true
         }
-        return Notice(message: "Deleted “\(task.title)”", undo: step)
+        return Notice(message: "Deleted “\(Self.quoted(task.title))”", undo: step)
     }
 
-    /// Brings tasks left open on earlier days to `today`.
+    /// Brings tasks left open on earlier days to `today`, to its end, in the order they stand in.
     func moveAllToToday(_ ids: [String], today: DayKey) -> Notice? {
-        let list = ids.compactMap { tasks[$0] }
+        // (One ticked a moment ago is still among them, on its way out: it is done where it was.)
+        let list = ids.compactMap { tasks[$0] }.filter { !$0.done }
         guard !list.isEmpty else { return nil }
-        for t in list { edit(t.id, TaskPatch(date: today)) }
+        let first = TaskSorting.placeBetween(openInOrder(on: today).last, nil)
+        for (i, t) in list.enumerated() { edit(t.id, TaskPatch(date: today, position: first + Double(i))) }
         let step = remember(list.count == 1 ? "Moved back" : "Moved \(list.count) tasks back") { [weak self] in
             guard let self else { return false }
             let back = list.filter { self.tasks[$0.id] != nil }
-            for t in back { self.edit(t.id, TaskPatch(date: t.date)) }
+            for t in back { self.edit(t.id, TaskPatch(date: t.date, position: TaskSorting.place(of: t))) }
             return !back.isEmpty
         }
         return Notice(message: list.count == 1 ? "Moved 1 task to today" : "Moved \(list.count) tasks to today", undo: step)
@@ -786,7 +796,7 @@ final class TaskStore {
             default:
                 // The server won't take this change: let it go and show what the server has.
                 finished(op)
-                onError?("Couldn’t save “\(op.title ?? tasks[op.taskID]?.title ?? "")”.", nil)
+                onError?("Couldn’t save “\(Self.quoted(op.title ?? tasks[op.taskID]?.title ?? ""))”.", nil)
                 Task { await refresh() }
             }
         } catch where error.isCancellation {
@@ -840,7 +850,7 @@ final class TaskStore {
             trouble = kind
             switch kind {
             case .offline: onError?("You’re offline. Your changes will save when you’re back.", nil)
-            case .error: onError?("Couldn’t save “\(title)”.") { [weak self] in self?.resume() }
+            case .error: onError?("Couldn’t save “\(Self.quoted(title))”.") { [weak self] in self?.resume() }
             }
         }
         tryAgainLater()

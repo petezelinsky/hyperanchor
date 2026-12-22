@@ -1,14 +1,16 @@
 import XCTest
 
 /// Not a check of behavior: walks through the task pages of the redesign — the cards and their size tags, the sizes, the
-/// menu, the steps from goals, a new task with Claude's guess, a big task in parts and Claude's offer to split one, Week and Month — and attaches a
-/// screenshot of each, in light and dark, for design review. Skipped unless asked for:
+/// menu, the steps from goals, a new task with Claude's guess, a big task in parts and Claude's offer to split one, Week
+/// and Month (iPad: lying down too) — and attaches a screenshot of each, in light and dark, for design review. Skipped
+/// unless asked for:
 ///   TEST_RUNNER_TASKS_TOUR=1 xcodebuild test … -only-testing:HyperanchorUITests/TasksTour -resultBundlePath Tasks.xcresult
 ///   xcrun xcresulttool export attachments --path Tasks.xcresult --output-path Screenshots
 @MainActor
 final class TasksTour: XCTestCase {
     private var app: XCUIApplication!
     private var appearance = "light"
+    private var today = "2026-12-07"
 
     override func setUpWithError() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["TASKS_TOUR"] != nil, "Set TEST_RUNNER_TASKS_TOUR=1 to take the tour.")
@@ -27,6 +29,8 @@ final class TasksTour: XCTestCase {
     func testWeekDark() { week("dark") }
     func testMonthLight() { month("light") }
     func testMonthDark() { month("dark") }
+    func testLyingDownLight() throws { try lyingDown("light") }
+    func testLyingDownDark() throws { try lyingDown("dark") }
     func testMenusLight() { menus("light") }
     func testMenusDark() { menus("dark") }
     func testMenusInTheLargestText() { menusIn("AccessibilityXXXL") }
@@ -173,10 +177,42 @@ final class TasksTour: XCTestCase {
         } else {
             app.swipeUp()
             snap("Month 2 the day")
-            // A task of the day, held: the same menu as in Week.
-            app.staticTexts["Call Mom"].firstMatch.press(forDuration: 1)
-            snap("Month 3 menu")
+            // A task of the day is a row of Day's: a tap picks it, held it has the same menu.
+            tap(app.buttons["task.Call Mom"].firstMatch)
+            snap("Month 3 picked")
+            app.buttons["task.Call Mom"].firstMatch.press(forDuration: 1)
+            snap("Month 4 menu")
         }
+    }
+
+    // MARK: iPad lying down
+
+    /// Week as seven lanes, and Month's window over a wide page.
+    private func lyingDown(_ appearance: String) throws {
+        try XCTSkipUnless(pad, "iPad only")
+        self.appearance = appearance
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        // A Thursday: days gone by, today and days ahead.
+        today = "2026-12-24"
+        launch()
+        snap("Wide 1 day")
+        launch("-tab", "week")
+        snap("Wide 2 week")
+        tap(app.buttons["Call Mom"].firstMatch)
+        snap("Wide 3 picked")
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New task on Friday'")).firstMatch)
+        let field = app.descendants(matching: .any)["composer.title"].firstMatch
+        if field.waitForExistence(timeout: 3) {
+            field.typeText("Call the accountant about taxes")
+            _ = app.buttons["composer.size"].waitForExistence(timeout: 4)
+            sleep(1)
+        }
+        snap("Wide 4 new task")
+        launch("-tab", "month")
+        snap("Wide 5 month")
+        tap(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tuesday, December 22,'")).firstMatch)
+        snap("Wide 6 day window")
     }
 
     // MARK: The menu, wherever a task has one
@@ -208,7 +244,7 @@ final class TasksTour: XCTestCase {
         sleep(1)
         tap(app.buttons["fold.earlier"].firstMatch)
         sleep(1)
-        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Gym'")).firstMatch.press(forDuration: 1)
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'task.Gym'")).firstMatch.press(forDuration: 1)
         snap("Menu 7 earlier day")
         launch("-tab", "week")
         hold("Call Mom")
@@ -225,7 +261,11 @@ final class TasksTour: XCTestCase {
         } else {
             app.swipeUp()
         }
-        (pad ? app.popovers.firstMatch : app).staticTexts["Call Mom"].firstMatch.press(forDuration: 1)
+        if pad {
+            app.popovers.firstMatch.staticTexts["Call Mom"].firstMatch.press(forDuration: 1)
+        } else {
+            hold("task.Call Mom")
+        }
         snap("Menu 10 month")
         chooseGoal()
         snap("Menu 11 month goals")
@@ -272,7 +312,7 @@ final class TasksTour: XCTestCase {
 
     private func launch(_ arguments: String...) {
         app = XCUIApplication()
-        app.launchArguments = ["-uitest", "-today", "2026-12-07", "-appearance", appearance] + arguments
+        app.launchArguments = ["-uitest", "-today", today, "-appearance", appearance] + arguments
         app.launch()
         sleep(3)
     }

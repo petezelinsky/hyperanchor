@@ -10,15 +10,21 @@ final class PageScroll {
     private(set) var slide: CGFloat = 0
     /// Something of the page is under the first row.
     private(set) var under = false
+    /// Something of the page is under the second row, which is still in its place: the page opened further down.
+    private(set) var underSecond = false
     /// The second row's height.
     @ObservationIgnored var height: CGFloat = 50 {
         didSet { if slide > height { slide = height } }
     }
+    /// How far down the page opened (this week's list opens at today). The second row is in its place there, and goes up as
+    /// the page scrolls on from it; above it, the page goes under the row.
+    @ObservationIgnored var start: CGFloat = 0
 
     func moved(to y: CGFloat) {
-        let next = min(max(y, 0), height)
+        let next = min(max(y - start, 0), height)
         if next != slide { slide = next }
         if under != (y > 4) { under = y > 4 }
+        if underSecond != (y - next > 4) { underSecond = y - next > 4 }
     }
 }
 
@@ -39,6 +45,14 @@ struct SlidingDateBar: View {
 
     var body: some View {
         PhoneDateBar()
+            // What goes under it fades into the page's white, as under the first row.
+            .background(alignment: .bottom) {
+                LinearGradient(colors: [.surface, Color.surface.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 16)
+                    .offset(y: 16)
+                    .opacity(scroll.underSecond ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                 height = $0
                 scroll.height = $0

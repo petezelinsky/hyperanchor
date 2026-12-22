@@ -76,7 +76,11 @@ final class Router {
     }
 
     var tab: Tab {
-        didSet { if tab.isPlanner { lastPlanner = tab } }
+        didSet {
+            if tab.isPlanner { lastPlanner = tab }
+            // (the page that comes on says which tasks it shows)
+            if tab != oldValue { visibleTaskIDs = [] }
+        }
     }
     /// The planner view Home goes back to.
     private(set) var lastPlanner: Tab = .day
@@ -127,7 +131,7 @@ final class Router {
 
     // Keyboard: the selected row and requests the visible list carries out.
     var selectedTask: String?
-    /// The open list's task ids, in screen order (for ↑ ↓).
+    /// The open list's task ids, in screen order (for ↑ ↓); empty where the page has no list.
     var visibleTaskIDs: [String] = []
     var toggleRequest: TaskRequest?
     var editRequest: TaskRequest?
@@ -212,6 +216,12 @@ final class Router {
         month = day.startOfMonth
         focus = false
         tab = .day
+    }
+
+    /// Opens a day in the Day view with one of its tasks picked.
+    func open(_ task: TaskItem) {
+        open(task.date)
+        selectedTask = task.id
     }
 
     /// Picks a day without leaving the view (the month picker, the week strip).
@@ -312,6 +322,13 @@ final class Router {
         guard composeRequest, tab == page else { return false }
         composeRequest = false
         return true
+    }
+
+    /// The task `page` is to open for editing: it is on screen, and one was asked for (once).
+    func takesEditRequest(_ page: Tab) -> String? {
+        guard tab == page, let request = editRequest else { return nil }
+        editRequest = nil
+        return request.id
     }
 
     func openSettings(_ page: SettingsPage = .settings) {

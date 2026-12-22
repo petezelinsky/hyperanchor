@@ -63,10 +63,10 @@ struct PlannerActions {
                             size: size?.size, sizeBy: size?.by ?? .me, split: SizeGuesser.shared.takenSplit)
     }
 
-    /// A size picked from the tag or the menu, felt lightly. As on the web there's no toast: ⌘Z (or a shake) takes it
-    /// back.
+    /// A size picked from the tag or the menu, felt lightly (Claude's guess, picked as it is, becomes the person's own). As
+    /// on the web there's no toast: ⌘Z (or a shake) takes it back.
     func setSize(_ task: TaskItem, _ size: TaskSize) {
-        guard task.size != size else { return }
+        guard task.size != size || task.sizeBy != .me else { return }
         store.setSize(task.id, size)
         Haptics.select()
     }
@@ -116,7 +116,7 @@ struct DayInk: ShapeStyle {
 
 // MARK: - Words and cards
 
-/// Long words in narrow columns break with a hyphen, but only words of ten letters or more, and never closer than four
+/// Long words in narrow columns break with a hyphen, but only words of twelve letters or more, and never closer than four
 /// letters to either end: never "li-brary" or "den-tist" (`hyphens-calm` on the web). The breaks are soft hyphens where
 /// the word's language allows one; they show only when a line actually breaks there.
 @MainActor
@@ -144,7 +144,7 @@ enum CalmHyphens {
     }
 
     private static func hyphenated(_ word: String) -> String {
-        guard word.count >= 10, let locale = locale(for: word) else { return word }
+        guard word.count >= 12, let locale = locale(for: word) else { return word }
         let cf = word as CFString
         let length = CFStringGetLength(cf)
         var breaks: Set<Int> = []
@@ -225,12 +225,24 @@ struct TaskDragPreview: View {
     }
 }
 
-/// The small round + that starts a new task (the mark of the web's "New task" lines).
-struct PlusTile: View {
+/// What stands in the column of the tasks' boxes without being one: a small circle with a sign, "+" that starts a new task
+/// or "›" that folds a group (the web's `BoxMark`). It takes the circle of a task's own box, so the column reads as one
+/// line; nothing in it can be pressed: the row it stands in is.
+struct MarkTile: View {
+    let systemImage: String
+    /// The sign alone turns (a chevron as its group opens).
+    var turned: Double = 0
+
+    init(_ systemImage: String, turned: Double = 0) {
+        self.systemImage = systemImage
+        self.turned = turned
+    }
+
     var body: some View {
-        Image(systemName: Icon.plus)
-            .font(.icon(11))
+        Image(systemName: systemImage)
+            .font(.icon(systemImage == Icon.plus ? 11 : 10))
             .foregroundStyle(.ink2)
+            .rotationEffect(.degrees(turned))
             .frame(width: 18, height: 18)
             .background(.surface2, in: Circle())
             .overlay(Circle().strokeBorder(.line, lineWidth: 1))

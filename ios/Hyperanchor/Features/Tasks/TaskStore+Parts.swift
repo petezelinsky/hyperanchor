@@ -22,14 +22,20 @@ extension TaskStore {
     func changeParts(_ id: String, to next: [TaskPart]?, undone: String, toast: String? = nil) -> PartsOutcome {
         guard let task = tasks[id] else { return PartsOutcome() }
         let next = next?.isEmpty == true ? nil : next
-        var patch = TaskPatch(parts: PartsChange(next: next, base: task.parts))
-        if task.split != nil, next != nil { patch.split = .cleared }
-        edit(id, patch)
+        let offer = next == nil ? nil : task.split
+        edit(id, TaskPatch(parts: PartsChange(next: next, base: task.parts), split: offer == nil ? nil : .cleared))
+        // Undo takes only this change back: what was done to the parts since stays done.
         let step = remember(undone) { [weak self] in
-            guard let self, let t = self.tasks[id], t.parts != task.parts else { return false }
-            var back = TaskPatch(done: task.done, parts: PartsChange(next: task.parts, base: t.parts))
-            if let split = task.split { back.split = .to(split) }
-            self.edit(id, back)
+            guard let self, let t = self.tasks[id] else { return false }
+            let back = Parts.merge(now: t.parts, base: next, next: task.parts)
+            guard back != t.parts else { return false }
+            var patch = TaskPatch(parts: PartsChange(next: back, base: t.parts))
+            // In one piece again, it is as done as it was, with Claude's offer.
+            if back == nil {
+                patch.done = task.done
+                patch.split = offer.map(SplitChange.to)
+            }
+            self.edit(id, patch)
             return true
         }
         let now = tasks[id]?.done ?? task.done
@@ -41,7 +47,7 @@ extension TaskStore {
     func togglePart(_ id: String, part partID: String) -> PartsOutcome {
         guard let task = tasks[id], let parts = task.parts, let part = parts.first(where: { $0.id == partID }) else { return PartsOutcome() }
         let next = parts.map { $0.id == partID ? TaskPart(id: $0.id, title: $0.title, size: $0.size, done: !$0.done) : $0 }
-        return changeParts(id, to: next, undone: "“\(part.title)” is \(part.done ? "done" : "open") again")
+        return changeParts(id, to: next, undone: "“\(Self.quoted(part.title))” is \(part.done ? "done" : "open") again")
     }
 
     /// A part's new words; cleared, the part goes ("Part removed", with Undo).
@@ -63,11 +69,14 @@ extension TaskStore {
                            undone: "Size change undone")
     }
 
-    /// A part taken out: "Part removed", with Undo ("Part brought back").
+    /// A part taken out: "Part removed", with Undo ("Part brought back"). With the last open one gone the task is done:
+    /// then that is the news.
     @discardableResult
     func removePart(_ id: String, part partID: String) -> PartsOutcome {
         guard let task = tasks[id], let parts = task.parts, parts.contains(where: { $0.id == partID }) else { return PartsOutcome() }
-        return changeParts(id, to: parts.filter { $0.id != partID }, undone: "Part brought back", toast: "Part removed")
+        let rest = parts.filter { $0.id != partID }
+        let finishes = !task.done && !rest.isEmpty && rest.allSatisfy(\.done)
+        return changeParts(id, to: rest, undone: "Part brought back", toast: finishes ? "“\(Self.quoted(task.title))” is done" : "Part removed")
     }
 
     /// A new part at the end, still to do. Undo: "Part removed".
@@ -89,7 +98,7 @@ extension TaskStore {
         }
     }
 
-    /// Claude's offer waved away, for good ("Not now"): "Kept as one task", with Undo ("Split offer is back").
+    /// Claude's offer waved away, for good ("Keep as one"): "Kept as one task", with Undo ("Split offer is back").
     func keepWhole(_ id: String) -> Notice? {
         guard let task = tasks[id], let offer = Parts.offer(task) else { return nil }
         edit(id, TaskPatch(split: .cleared))

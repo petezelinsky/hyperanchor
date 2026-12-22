@@ -47,6 +47,7 @@ struct MainView: View {
                 PageContent(user: user)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .environment(\.pageTopInset, dateBar ? dateBarHeight : 0)
+                    .environment(scroll)
                     .overlay(alignment: .top) {
                         if dateBar { SlidingDateBar(scroll: scroll, height: $dateBarHeight) }
                     }

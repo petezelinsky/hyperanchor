@@ -9,15 +9,21 @@ struct TaskActions {
     let store: TaskStore
     let toaster: Toaster
     let today: DayKey
+    /// The day whose page they are done on, where it is a day's page.
+    var page: DayKey?
 
     var tomorrow: DayKey { today.adding(days: 1) }
     /// The first day of next week (`startOfWeek(today) + 7` on the web).
     var nextWeek: DayKey { today.startOfWeek.adding(days: 7) }
 
-    /// Ticks a task or opens it again. As on the web there's no toast: ⌘Z takes it back.
+    /// Ticks a task or opens it again. As on the web there's no toast: ⌘Z takes it back. Only one left open on an earlier
+    /// day goes from today's page altogether: that is said, with the way back.
     func toggle(_ task: TaskItem) {
-        store.toggle(task.id)
+        let step = store.toggle(task.id)
         Haptics.ticked(!task.done)
+        if !task.done, page == today, task.date < today {
+            show(TaskStore.Notice(message: "“\(TaskStore.quoted(task.title))” is done", undo: step))
+        }
     }
 
     /// To another day: "Moved to tomorrow", with Undo.
@@ -52,10 +58,10 @@ struct TaskActions {
         show(notice)
     }
 
-    /// A size picked from the tag or the menu, felt lightly. As on the web there's no toast: ⌘Z (or a shake) takes it
-    /// back.
+    /// A size picked from the tag or the menu, felt lightly (Claude's guess, picked as it is, becomes the person's own). As
+    /// on the web there's no toast: ⌘Z (or a shake) takes it back.
     func setSize(_ task: TaskItem, _ size: TaskSize) {
-        guard task.size != size else { return }
+        guard task.size != size || task.sizeBy != .me else { return }
         store.setSize(task.id, size)
         Haptics.select()
     }

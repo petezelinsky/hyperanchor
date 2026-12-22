@@ -499,7 +499,7 @@ struct GoalsScreen: View {
         case .openTasks:
             close {
                 router.goToToday(today)
-                router.show(.day)
+                router.show(.day, today: today)
             }
         }
     }

@@ -47,14 +47,15 @@ struct WeekScreen: View {
         .onChange(of: focus) { old, new in work.focusChanged(from: old, to: new) }
         .onChange(of: start) { _, _ in work.reset() }
         .onChange(of: router.composeRequest, initial: true) { _, _ in
-            if router.takesComposeRequest(.week) { work.openComposer(on: router.selected) }
+            guard router.takesComposeRequest(.week) else { return }
+            work.openComposer(on: router.dayMeant(today: clock.today, picked: router.selectedTask.flatMap(store.task)?.date, marked: narrow))
         }
         .onChange(of: router.toggleRequest) { _, request in
             guard router.tab == .week, let request, let task = store.task(request.id) else { return }
             work.toggle(task)
         }
-        .onChange(of: router.editRequest) { _, request in
-            guard router.tab == .week, let request, let task = store.task(request.id) else { return }
+        .onChange(of: router.editRequest) { _, _ in
+            guard let id = router.takesEditRequest(.week), let task = store.task(id) else { return }
             work.startEditing(task)
         }
         .task(id: start) {

@@ -51,8 +51,9 @@ enum Suggest {
 
     /// What to offer for `day` (today or later), from the tasks of the weeks before it (`past`, oldest first): a thing
     /// done on this weekday, or most days lately, or every few days with its usual gap passed. Never what is already on
-    /// the day, what is planned within a few days of it, what is still open on an earlier day, or what is put down again
-    /// and again and seldom done. The surest first, with the words it was last written in.
+    /// the day; what is done or planned within a few days of it instead; what was left open the last time (it waits in
+    /// "From earlier days"); or what is put down again and again and seldom done. The surest first, with the words it was
+    /// last written in.
     static func habitsFor(_ day: DayKey, today: DayKey, past: [Past]) -> [Habit] {
         struct Seen {
             var days: Set<Int> = []
@@ -77,16 +78,19 @@ enum Suggest {
             let before = s.days.filter { $0 < at && $0 >= at - habitDays }.sorted()
             guard before.count >= 2, let last = before.last else { continue }
             let since = at - last
-            // Still open on a day gone by: it is waiting to be brought along, not to be written again.
-            if !s.last.done, s.last.date < today { continue }
-            // Put down three times or more and done less than one time in three: experience says no.
             let gone = before.filter { $0 < now }
+            // Left open the last time: it is waiting to be brought along, not to be written again.
+            if let latest = gone.last, !s.done.contains(latest) { continue }
+            // Put down three times or more and done less than one time in three: experience says no.
             if gone.count >= 3, gone.count(where: s.done.contains) * 3 < gone.count { continue }
 
-            // On this weekday.
-            let weeks = [7, 14, 21, 28, 35].count { s.days.contains(at - $0) }
-            let lastWeek = s.days.contains(at - 7)
-            let weekly = weeks >= 2 && (lastWeek || s.days.contains(at - 14)) ? Double(weeks) / 5 + (lastWeek ? 0.2 : 0) : 0
+            // On this weekday, unless this week it went to a day close by that isn't one of its own (done early, or put
+            // off).
+            let has = { s.days.contains($0) }
+            let weeks = [7, 14, 21, 28, 35].count { has(at - $0) }
+            let nearby = (1...habitAhead).flatMap { [at - $0, at + $0] }
+            let moved = nearby.contains { has($0) && !has($0 - 7) && !has($0 - 14) }
+            let weekly = weeks >= 2 && (has(at - 7) || has(at - 14)) && !moved ? Double(weeks) / 5 + (has(at - 7) ? 0.2 : 0) : 0
             // Most days lately.
             let lately = before.count { $0 >= at - 14 }
             let often = lately >= 4 && since <= 4 ? Double(lately) / 14 : 0
@@ -99,10 +103,9 @@ enum Suggest {
                 let even = gaps.count { abs(Double($0) - usual) <= max(1, usual * 0.3) }
                 if usual >= 2, usual <= 6, even * 2 >= gaps.count, Double(since) >= usual, Double(since) <= usual * 2 + 1 { steady = 0.35 }
             }
-            // Planned for one of the next days already (moved from its usual day, say): not this day's, unless it is an
-            // everyday thing.
-            let ahead = (1...habitAhead).contains { s.days.contains(at + $0) }
-            let sure = max(ahead ? 0 : weekly, often, ahead ? 0 : steady)
+            // Planned for one of the next days already: it comes round then, not on this day.
+            if nearby.contains(where: { $0 > at && has($0) }) { steady = 0 }
+            let sure = max(weekly, often, steady)
             if sure > 0 {
                 let title = s.last.title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 found.append((Habit(key: key, title: title, goalId: s.last.goalId), sure, last))

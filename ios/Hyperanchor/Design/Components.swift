@@ -87,6 +87,26 @@ struct OutlineButtonStyle: PrimitiveButtonStyle {
     }
 }
 
+/// The plain one, for what can be done but needn't be (Keep as one, Move to today, Add all): words alone, in ink, that dim
+/// while held (the web's small `plain` button). The words stand 10 points in from the edges it answers to, 44 high.
+struct QuietButtonStyle: ButtonStyle {
+    /// From the words to the edges.
+    static let inset: CGFloat = 10
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.token(Tokens.Typography.footnote, weight: .medium))
+            .foregroundStyle(.ink)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, Self.inset)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.55 : 1)
+            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
+    }
+}
+
 /// One capsule of the family.
 private struct AppButton: View {
     enum Size {

@@ -1,10 +1,12 @@
 import SwiftUI
 
 /// The week as a list of days, where seven lanes don't fit (iPhone, a narrow iPad window): a head per day with its name
-/// and date (today's name in the accent), how much is done and + on today and the days ahead, then the day's tasks —
-/// what's left, then what's done, each a card as in Day. A day without tasks is just its head. Swipe right: done (or
-/// open again); swipe left: tomorrow; hold a task for its menu (a narrow iPad window also shows its ⋯); its tag changes
-/// its size. Days gone by step back a little (`dayGone`).
+/// and date (today's name in the accent; a tap opens the day), how much is done and + on today and the days ahead, then
+/// the day's tasks — what's left, then what's done, each a card as in Day. A day without tasks is just its head. Swipe
+/// right: done (or open again); swipe left: tomorrow; hold a task for its menu (a narrow iPad window also shows its ⋯);
+/// its tag changes its size. Days gone by step back a little (`dayGone`).
+///
+/// This week's list opens at today, the days before it a flick up; any other week opens at its top (`ListStart`).
 ///
 /// iPhone: new tasks are written in the bar at the bottom, where the thumb is, as in Day. They go to the day picked
 /// (`router.selected`), whose + is filled; any other day's + picks that day and puts the keyboard in the bar. A narrow
@@ -15,6 +17,7 @@ struct WeekList: View {
     /// The page's width (what the bar's field has room to say depends on it).
     let width: CGFloat
 
+    @Environment(PageScroll.self) private var scroll
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -44,7 +47,11 @@ struct WeekList: View {
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
+            .background {
+                ListStart(page: work.week.lowerBound, row: rows.firstIndex { $0.id == WeekListRow.bandID(work.today) }) { scroll.start = $0 }
+            }
             .background(.surface)
+            .onDisappear { scroll.start = 0 }
             .contentMargins(.bottom, 24, for: .scrollContent)
             .pageTopMargin()
             .scrollDismissesKeyboard(.interactively)
@@ -108,8 +115,8 @@ struct WeekListRow: Identifiable {
 }
 
 /// A day's head over its cards (the web's, for Week as a list): its name and date — today's name is "Today", in the
-/// accent, nothing heavier — how much is done, and + on today and the days ahead. On iPhone the + of the day the bar at
-/// the bottom writes to is filled (it shows on a day gone by too, while that day is picked).
+/// accent, nothing heavier; a tap on them opens the day — how much is done, and + on today and the days ahead. On iPhone
+/// the + of the day the bar at the bottom writes to is filled (it shows on a day gone by too, while that day is picked).
 private struct BandHeader: View {
     let day: WeekDay
     /// iPhone: new tasks go to this day.
@@ -132,22 +139,36 @@ private struct BandHeader: View {
             .foregroundStyle(DayInk.quiet)
         // One line of words: the name, the date and the count stand on it, and the + is centred on them.
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Group {
-                if typeSize.isAccessibilitySize {
-                    // Large text: the name and the date break between words only.
-                    (name + Text(verbatim: "  ") + date).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        name.layoutPriority(1)
-                        date
+            Button { work.open(day.day) } label: {
+                Group {
+                    if typeSize.isAccessibilitySize {
+                        // Large text: the name and the date break between words only.
+                        (name + Text(verbatim: "  ") + date)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            name.layoutPriority(1)
+                            date
+                        }
+                        .lineLimit(1)
                     }
-                    .lineLimit(1)
                 }
+                // A finger's room around the words, which stand at the foot of the head.
+                .padding(.trailing, 16)
+                .frame(minHeight: 38, alignment: .bottomLeading)
+                .contentShape(Rectangle())
+                .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .hoverEffect(.highlight)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(PressableStyle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(BandHeader.summary(day, today: work.today))
-            .accessibilityAddTraits(.isHeader)
+            .accessibilityHint("Opens the day")
+            .accessibilityAddTraits([.isHeader, .isButton])
+            .accessibilityAction { work.open(day.day) }
+            .accessibilityIdentifier("week.openDay")
+            Spacer(minLength: 0)
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if day.total > 0 {
                     Text(verbatim: "\(day.finished) of \(day.total)")
@@ -330,7 +351,7 @@ private struct BandRow: View {
         }
             if partsOut {
                 // As in Day, a finger's height each and with their sizes.
-                PartsList(task: task, selected: selected, offers: false, inset: 36, work: work.parts)
+                PartsList(task: task, selected: selected, offers: false, inset: 36, work: work.parts) { work.tap(task) }
                     .padding(.top, 8)
                     .padding(.bottom, -14)
                     .transition(.opacity)
@@ -355,7 +376,7 @@ private struct BandRow: View {
             .tint(doneTint)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if task.date != tomorrow {
+            if !task.done, task.date != tomorrow {
                 Button { work.move(task, to: tomorrow) } label: {
                     Label("Tomorrow", systemImage: "arrow.right")
                 }

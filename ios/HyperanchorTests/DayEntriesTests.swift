@@ -29,14 +29,14 @@ final class DayEntriesTests: XCTestCase {
         let stored = [task("a", today, done: true)]
         let earlier = (1...3).map { task("old\($0)", today.adding(days: -$0)) }
         let rows = DayEntry.rows(.init(day: today, today: today, stored: stored, carried: earlier, earlierOpen: true, doneOpen: false))
-        XCTAssertEqual(ids(rows), ["new", "cleared", "fold.earlier", "earlier.head", "old1", "old2", "old3", "fold.done"])
+        XCTAssertEqual(ids(rows), ["new", "cleared", "fold.earlier", "old1", "old2", "old3", "fold.done"])
         XCTAssertEqual(words(rows), "All done for today.")
     }
 
     func testEarlierDaysShowADozenThenOfferMore() {
         let earlier = (1...15).map { task("old\($0)", today.adding(days: -$0)) }
         let rows = DayEntry.rows(.init(day: today, today: today, stored: [], carried: earlier, earlierOpen: true))
-        let lines = rows.filter { if case .earlier = $0.kind { true } else { false } }
+        let lines = rows.filter { $0.from != nil }
         XCTAssertEqual(lines.count, 12)
         guard case .more(let n) = rows.last?.kind else { return XCTFail("no Show more") }
         XCTAssertEqual(n, 3)
@@ -50,7 +50,18 @@ final class DayEntriesTests: XCTestCase {
         let d1 = today.adding(days: -1), d3 = today.adding(days: -3)
         let open = [task("x3", d3, minute: 5), task("y1", d1, minute: 9), task("z1", d1, minute: 2)]
         let ticked = [task("t3", d3, done: true, minute: 1)]
-        XCTAssertEqual(DayEntry.earlier(open: open, ticked: ticked).map(\.id), ["z1", "y1", "t3", "x3"])
+        XCTAssertEqual(DayEntry.earlier(open: open, going: ticked).map(\.id), ["z1", "y1", "t3", "x3"])
+        // One ticked and opened again while it was still there stands there once.
+        XCTAssertEqual(DayEntry.earlier(open: open, going: [open[1]]).map(\.id), ["z1", "y1", "x3"])
+    }
+
+    func testATaskFromAnEarlierDaySaysWhichOneAndStaysWhereItIs() {
+        let earlier = [task("a", today.adding(days: -1)), task("b", today.adding(days: -2)), task("c", DayKey("2025-10-20")!)]
+        let rows = DayEntry.rows(.init(day: today, today: today, stored: [task("own", today)], carried: earlier, earlierOpen: true))
+        XCTAssertEqual(rows.compactMap(\.from), ["Yesterday", "Wed, Nov 11", "Mon, Oct 20, 2025"])
+        // It is among the tasks the arrows go through, and has no place to trade among today's.
+        XCTAssertEqual(rows.compactMap(\.visibleTaskID), ["own", "a", "b", "c"])
+        XCTAssertFalse(rows.contains(where: \.moves))
     }
 
     func testOnlyTodayShowsEarlierDays() {
@@ -69,9 +80,13 @@ final class DayEntriesTests: XCTestCase {
 
     func testOneQuietSentenceWhereNothingIsLeft() {
         let monday = DayKey("2026-11-16")!
-        XCTAssertEqual(words(DayEntry.rows(.init(day: today, today: today, stored: []))), "Nothing planned yet.")
+        XCTAssertEqual(words(DayEntry.rows(.init(day: today, today: today, stored: []))), "Nothing planned for today.")
+        // With tasks from earlier days under it, today isn't empty: only its own list is.
+        let old = [task("old", today.adding(days: -2))]
+        XCTAssertEqual(words(DayEntry.rows(.init(day: today, today: today, stored: [], carried: old))), "Nothing planned yet.")
+        XCTAssertEqual(words(DayEntry.rows(.init(day: today.adding(days: 1), today: today, stored: []))), "Nothing planned for tomorrow yet.")
         XCTAssertEqual(words(DayEntry.rows(.init(day: monday, today: today, stored: []))), "Nothing planned for Monday yet.")
-        XCTAssertEqual(words(DayEntry.rows(.init(day: today.adding(days: -1), today: today, stored: []))), "Nothing was planned.")
+        XCTAssertEqual(words(DayEntry.rows(.init(day: today.adding(days: -1), today: today, stored: []))), "Nothing was planned on this day.")
         let done = [task("a", monday, done: true)]
         XCTAssertEqual(words(DayEntry.rows(.init(day: monday, today: today, stored: done))), "Everything on this day is done.")
         // While a new task is being written, the sentence steps aside.
@@ -211,7 +226,58 @@ final class DayEntriesTests: XCTestCase {
     func testOnIPhoneNewTasksAreWrittenAtTheBottomSoTheListHasNoNewTaskRow() {
         let rows = DayEntry.rows(.init(day: today, today: today, stored: [task("a", today)], newTaskRow: false))
         XCTAssertEqual(ids(rows), ["a"])
-        XCTAssertEqual(words(DayEntry.rows(.init(day: today, today: today, stored: [], newTaskRow: false))), "Nothing planned yet.")
+        XCTAssertEqual(words(DayEntry.rows(.init(day: today, today: today, stored: [], newTaskRow: false))), "Nothing planned for today.")
+    }
+
+    // MARK: Under Month's numbers
+
+    func testUnderTheMonthADayHasOnlyItsOwnTasks() {
+        let yesterday = today.adding(days: -1)
+        let stored = [task("a", yesterday, minute: 1), task("b", yesterday, done: true, minute: 2)]
+        let rows = { (day: DayKey, stored: [TaskItem]) in
+            DayEntry.rows(.init(day: day, today: self.today, stored: stored, newTaskRow: false, landing: false, inMonth: true))
+        }
+        // No line about what was left open: the day's own page has it.
+        XCTAssertEqual(ids(rows(yesterday, stored)), ["a", LandingRoom.id, "fold.done", "b"])
+        for day in [yesterday, today, today.adding(days: 1)] { XCTAssertEqual(words(rows(day, [])), "Nothing planned.") }
+        XCTAssertEqual(words(rows(today, [task("b", today, done: true)])), "All done for today.")
+    }
+
+    // MARK: Dragging
+
+    private func dragging(_ titles: [String]) -> (store: TaskStore, actions: TaskActions, rows: () -> [DayEntry]) {
+        let store = TaskStore(backend: DemoBackend(today: today, seed: false, latency: .zero), cache: nil)
+        for title in titles { store.create(title: title, date: today) }
+        let day = today
+        return (store, TaskActions(store: store, toaster: Toaster(), today: day), {
+            DayEntry.rows(.init(day: day, today: day, stored: store.tasks(on: day), newTaskRow: false))
+        })
+    }
+
+    func testATaskLetGoAmongTheOpenOnesTakesThatPlace() {
+        let (store, actions, rows) = dragging(["A", "B", "C"])
+        let drag = DayDrag()
+        drag.place(0, before: 2, in: rows(), on: today, actions, now: rows)
+        XCTAssertEqual(store.openInOrder(on: today).map(\.title), ["B", "A", "C"])
+        XCTAssertEqual(ids(drag.shown(rows())), ids(rows()), "the row lies where the list set it down")
+        XCTAssertEqual(store.undoCount, 1)
+        // Let go where it was picked up, nothing has happened.
+        drag.place(1, before: 1, in: rows(), on: today, actions, now: rows)
+        drag.place(1, before: 2, in: rows(), on: today, actions, now: rows)
+        XCTAssertEqual(store.undoCount, 1)
+    }
+
+    func testATaskLetGoBelowTheOpenOnesGoesToTheirEnd() {
+        let (store, actions, rows) = dragging(["A", "B", "Ticked"])
+        store.toggle(store.openInOrder(on: today)[2].id)
+        let a = store.openInOrder(on: today)[0].id
+        XCTAssertEqual(rows().count, 4)
+        let drag = DayDrag()
+        drag.place(0, before: 4, in: rows(), on: today, actions, now: rows)
+        XCTAssertEqual(store.openInOrder(on: today).map(\.title), ["B", "A"])
+        // The list set its row down under "Done": it lies there a moment, then goes to its place.
+        XCTAssertEqual(drag.shown(rows()).last?.id, a)
+        XCTAssertEqual(rows()[1].id, a)
     }
 
     func testOnIPhoneAPlaceIsKeptForTheNextTaskAfterTheOpenOnes() {

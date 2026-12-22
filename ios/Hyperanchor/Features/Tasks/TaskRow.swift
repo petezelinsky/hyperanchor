@@ -18,6 +18,9 @@ private struct MoreTile: Shape {
 /// that grows. Swipe right: done (or open again); swipe left: tomorrow. Long press: the menu — and, where the list
 /// allows it, a drag to another place. iPad keeps "…" at the end for the pointer; on iPhone the long press, the tag and
 /// the swipes do everything it did, and its room goes to the title.
+///
+/// A task left open on an earlier day, among today's (`from`), says under its title which day that was; bringing it to
+/// today and letting it go stand where the others have their size and "…", and swiped left it comes to today.
 struct EditableTaskRow: View {
     let task: TaskItem
     let editor: ListEditor
@@ -30,6 +33,10 @@ struct EditableTaskRow: View {
     var elsewhere: (day: String, stay: () -> Void)?
     /// It was just said, and its size is being guessed: the tag has its room already, so nothing moves when it comes.
     var sizeComes = false
+    /// The day it was planned for ("Wed, Nov 11"), where it stands among today's tasks from earlier days.
+    var from: String?
+    /// The last card of that group, which keeps some room under it.
+    var foot = false
 
     @Environment(Router.self) private var router
     @Environment(GoalStore.self) private var goals
@@ -42,7 +49,8 @@ struct EditableTaskRow: View {
     @State private var unfolded: Bool
 
     init(task: TaskItem, editor: ListEditor, focus: FocusState<TaskField?>.Binding, actions: TaskActions,
-         order: (up: Bool, down: Bool)? = nil, elsewhere: (day: String, stay: () -> Void)? = nil, sizeComes: Bool = false) {
+         order: (up: Bool, down: Bool)? = nil, elsewhere: (day: String, stay: () -> Void)? = nil, sizeComes: Bool = false,
+         from: String? = nil, foot: Bool = false) {
         self.task = task
         self.editor = editor
         self.focus = focus
@@ -50,6 +58,8 @@ struct EditableTaskRow: View {
         self.order = order
         self.elsewhere = elsewhere
         self.sizeComes = sizeComes
+        self.from = from
+        self.foot = foot
         _unfolded = State(initialValue: PartsFold.starts(task, card: false))
     }
 
@@ -59,8 +69,10 @@ struct EditableTaskRow: View {
         let picked = editing || router.selectedTask == task.id
         let leaving = editor.leaves(task, actions.store)
         let sized = SizeButton.shows(task, picked: picked)
-        // The box, the tag and "…" center on the first line of the title.
+        // The box, the tag and "…" center on the first line of the title (on both lines, the title's and its day's).
         let firstLine = (wide ? 48 : 50) * scale
+        let large = typeSize.isAccessibilitySize
+        let padding: CGFloat = from != nil && !large ? (wide ? 5 : 6) : wide ? 13 : 14
         let partsOut = PartsFold.shows(task, unfolded: unfolded, writing: router.writingPart == task.id, card: false)
         VStack(spacing: 0) {
         HStack(alignment: .top, spacing: 0) {
@@ -69,9 +81,9 @@ struct EditableTaskRow: View {
                 .padding(.leading, -13)
                 .padding(.trailing, -1)
                 .frame(height: firstLine)
-            words(picked: picked, editing: editing, padding: (wide ? 13 : 14) * scale, wide: wide)
+            words(picked: picked, editing: editing, padding: padding * scale, wide: wide)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let elsewhere, !editing, !typeSize.isAccessibilitySize {
+            if let elsewhere, !editing, !large {
                 day(elsewhere.day)
                     .fixedSize()
                     .padding(.leading, 8)
@@ -81,6 +93,8 @@ struct EditableTaskRow: View {
             Group {
                 if editing {
                     finish
+                } else if from != nil {
+                    if !large { bringOrDrop(wide: wide) }
                 } else if sized {
                     SizeButton(task: task, height: firstLine) { actions.setSize(task, $0) }
                 } else if sizeComes {
@@ -89,12 +103,19 @@ struct EditableTaskRow: View {
             }
             .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: editing)
             .frame(height: firstLine)
-            if wide, !editing {
+            if wide, !editing, from == nil {
                 more.frame(height: firstLine)
             }
         }
+            if from != nil, large, !editing {
+                // Large text: the title gets the width, the buttons a line under it.
+                bringOrDrop(wide: wide)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.top, -8)
+                    .padding(.bottom, 6)
+            }
             if partsOut {
-                PartsList(task: task, selected: picked, inset: 36, work: parts)
+                PartsList(task: task, selected: picked, inset: 36, work: parts, pick: tap)
                     .padding(.top, -6)
                     .transition(.opacity)
             }
@@ -109,7 +130,9 @@ struct EditableTaskRow: View {
         .cardShape()
         .offset(x: leaving.map { reduceMotion ? 0 : CGFloat($0.direction) * 24 } ?? 0)
         .opacity(leaving == nil ? 1 : 0)
-        .cardRow(wide: wide)
+        .cardRow(wide: wide, bottom: foot ? 12 : TaskCard.gap / 2)
+        // Ticked, its parts fold away as it goes down to what's done; opened again, they are out.
+        .onChange(of: task.done && !editor.settling.contains(task.id)) { _, _ in unfolded = PartsFold.starts(task, card: false) }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button(action: toggle) {
                 Label(task.done ? "Open" : "Done", systemImage: "checkmark")
@@ -117,7 +140,13 @@ struct EditableTaskRow: View {
             .tint(SwipeTint.neutral)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if task.date != actions.tomorrow {
+            if from != nil {
+                // (it doesn't leave the list: it travels up to today's)
+                Button { actions.move(task, to: actions.today) } label: {
+                    Label("Today", systemImage: "arrow.right")
+                }
+                .tint(SwipeTint.neutral)
+            } else if !task.done, task.date != actions.tomorrow {
                 // The row leaves the list the way the finger sent it.
                 Button(role: .destructive) { actions.move(task, to: actions.tomorrow) } label: {
                     Label("Tomorrow", systemImage: "arrow.right")
@@ -139,7 +168,7 @@ struct EditableTaskRow: View {
         let notes = Font.token(Tokens.Typography.body)
         if editing {
             VStack(alignment: .leading, spacing: 4) {
-                TextField("Title", text: titleBinding, axis: .vertical)
+                TextField("Title", text: titleBinding, prompt: Text("Title").foregroundStyle(.ink3), axis: .vertical)
                     .font(title)
                     .foregroundStyle(.ink)
                     .focused(focus, equals: .title(task.id))
@@ -175,7 +204,8 @@ struct EditableTaskRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
                              goalBelow: !wide, openGoal: wide || picked ? goal.map { goal in { router.openGoal(goal.id) } } : nil, tap: tap,
-                             chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil, said: task.id)
+                             chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil,
+                             said: task.id, planned: from)
                     if let elsewhere, typeSize.isAccessibilitySize { day(elsewhere.day) }
                 }
                     .padding(.vertical, padding)
@@ -187,7 +217,7 @@ struct EditableTaskRow: View {
             .buttonStyle(RowTapStyle())
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
-            .accessibilityValue((task.done ? "Done" : "Open") + (elsewhere.map { ", \($0.day)" } ?? ""))
+            .accessibilityValue(([task.done ? "Done" : "Open"] + [elsewhere?.day, from].compactMap(\.self)).joined(separator: ", "))
             .accessibilityHint(picked ? "Edits the task" : "Shows the task whole")
             .accessibilityActions { voiceOverActions }
             .accessibilityIdentifier("task.\(task.title)")
@@ -207,11 +237,12 @@ struct EditableTaskRow: View {
 
     /// What the task's parts can do here: a task its last part ticks stays a moment, as a ticked one does.
     private var parts: PartsWork {
-        PartsWork(store: actions.store, toaster: actions.toaster) { [editor] in editor.hold($0) }
+        PartsWork(store: actions.store, toaster: actions.toaster) { [editor, actions, router] in editor.hold($0, in: actions.store, router) }
     }
 
     private func fold() {
         withAnimation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion)) { unfolded.toggle() }
+        PartsFold.remember(task, open: unfolded)
         if unfolded { PartsFold.opened(task, router) }
     }
 
@@ -239,6 +270,28 @@ struct EditableTaskRow: View {
         .hoverEffect(.highlight)
         .accessibilityLabel("More actions")
         .accessibilityIdentifier("task.more")
+    }
+
+    /// From an earlier day: "Today →" brings it along, the bin lets it go. The bin stands in the column of the other cards'
+    /// tags on iPhone, and of their "…" on iPad.
+    private func bringOrDrop(wide: Bool) -> some View {
+        HStack(spacing: 0) {
+            DayMoveButton(label: "Today") { move(to: actions.today) }
+                .accessibilityLabel("Move “\(task.title)” to today")
+                .accessibilityIdentifier("task.toToday")
+            Button { actions.delete(task) } label: {
+                Image(systemName: "trash")
+                    .font(.icon(13))
+                    .foregroundStyle(.ink2)
+                    .frame(width: wide ? 28 : 44, height: 44)
+                    .padding(.trailing, wide ? 12 : 0)
+                    .contentShape(.interaction, Rectangle().inset(by: wide ? -4 : 0))
+            }
+            .buttonStyle(PressableStyle())
+            .contentShape(.hoverEffect, MoreTile(trailing: wide ? 12 : 8))
+            .hoverEffect(.highlight)
+            .accessibilityLabel("Delete “\(task.title)”")
+        }
     }
 
     /// While the task is being edited, a check takes the place of "…": it finishes the edit (Return in the title, a
@@ -304,13 +357,20 @@ struct EditableTaskRow: View {
 
     // MARK: Doing
 
-    private func toggle() { editor.toggle(task, actions: actions, focus: focus) }
+    private func toggle() { editor.toggle(task, actions: actions, router: router, focus: focus) }
 
     private func edit() { editor.startEditing(task, field: .title(task.id), store: actions.store, focus: focus) }
 
-    /// The row slides toward its new day first. (One for another day, sent to the day it already stands in, stays there.)
+    /// The row slides toward its new day first. (One for another day, sent to the day it already stands in, stays there; one
+    /// from an earlier day travels up to today's.)
     private func move(to date: DayKey) {
-        if let elsewhere, date == router.selected { elsewhere.stay() } else { editor.leave(task, to: date, actions: actions) }
+        if let elsewhere, date == router.selected {
+            elsewhere.stay()
+        } else if from != nil, date == actions.today {
+            actions.move(task, to: date)
+        } else {
+            editor.leave(task, to: date, actions: actions)
+        }
     }
 
     /// "Split into parts" / "Add a part": the task is picked and the line for its next part opens inside it.

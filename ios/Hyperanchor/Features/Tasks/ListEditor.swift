@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// Editing state shared by the task lists: the task being edited in place, the new task being written (and the run of
-/// tasks written one after another), tasks that were just ticked and stay where they are while the tick plays, and
-/// tasks on their way to another day.
+/// tasks written one after another), tasks that were just ticked and stay where they are while the ticks play, and tasks
+/// on their way to another day.
 @MainActor
 @Observable
 final class ListEditor {
@@ -14,8 +14,9 @@ final class ListEditor {
     var newNotes = ""
     /// Changes each time the new-task row starts afresh (the next one fades in).
     private(set) var composerRun = 0
-    /// Just ticked: still listed with what's left while the tick plays (240 ms), then it travels into Done.
-    private(set) var settling: Set<String> = []
+    /// Just ticked: still listed with what's left while the ticks play, then they travel into Done together.
+    private let ticked = JustTicked()
+    var settling: Set<String> { ticked.ids }
     /// On their way to another day: still listed (as they were) while they slide 24 pt toward it and fade.
     private(set) var leaving: [String: Leaving] = [:]
     /// Gone from the list, which is closing over their place.
@@ -35,8 +36,6 @@ final class ListEditor {
     /// does): losing focus closes the row only if it stays lost for a moment.
     @ObservationIgnored private var pendingClose: Task<Void, Never>?
 
-    func isSettling(_ id: String) -> Bool { settling.contains(id) }
-
     /// Whether a row is leaving for another day, and which way. One the list has just let go of still is: the list draws it
     /// until its place has closed, and it must not come back to go a second time. (Taken back meanwhile, it is simply there.)
     func leaves(_ task: TaskItem, _ store: TaskStore) -> Leaving? {
@@ -45,33 +44,22 @@ final class ListEditor {
 
     // MARK: Ticking
 
-    /// Ticks a task: the box fills where the task is, a moment later it travels into Done while the rest close up.
-    /// Opening a done task again sends it straight back up to what's left. Reduce Motion: short fades, no travel.
-    func toggle(_ task: TaskItem, actions: TaskActions, focus: FocusState<TaskField?>.Binding) {
+    /// Ticks a task: the box fills where the task is, and once the ticks have played it travels into Done with the others
+    /// ticked meanwhile, while the rest close up. Opening a done task again sends it straight back up to what's left.
+    /// Reduce Motion: short fades, no travel.
+    func toggle(_ task: TaskItem, actions: TaskActions, router: Router, focus: FocusState<TaskField?>.Binding) {
         if editing == task.id { focus.wrappedValue = nil }
-        let reduce = UIAccessibility.isReduceMotionEnabled
-        let travel = Motion.choose(Motion.travel, reduceMotion: reduce)
         if task.done {
-            animated(travel) { actions.toggle(task) }
-            return
-        }
-        settling.insert(task.id)
-        actions.toggle(task)
-        Task {
-            try? await Task.sleep(for: .seconds(reduce ? Tokens.Motion.reduced : Tokens.Motion.base))
-            animated(travel) { _ = settling.remove(task.id) }
+            animated(TaskActions.motion(Motion.travel)) { actions.toggle(task) }
+        } else {
+            hold(task.id, in: actions.store, router)
+            actions.toggle(task)
         }
     }
 
-    /// A task about to tick itself (its last part done): it stays where it is a moment, as a ticked task does, then
-    /// travels down to what's done.
-    func hold(_ id: String) {
-        let reduce = UIAccessibility.isReduceMotionEnabled
-        settling.insert(id)
-        Task {
-            try? await Task.sleep(for: .seconds(reduce ? Tokens.Motion.reduced : Tokens.Motion.base))
-            animated(Motion.choose(Motion.travel, reduceMotion: reduce)) { _ = settling.remove(id) }
-        }
+    /// A task about to be done (ticked, or its last part was): it stays where it is while the tick plays.
+    func hold(_ id: String, in store: TaskStore, _ router: Router) {
+        ticked.hold(id, in: store, router) { [weak self] in self?.editing != nil }
     }
 
     // MARK: Moving to another day
@@ -92,6 +80,13 @@ final class ListEditor {
             try? await Task.sleep(for: .seconds(2 * Tokens.Motion.move))
             left[task.id] = nil
         }
+    }
+
+    /// The tasks on their way from `day`: they show a moment longer, where they were. (`here`: what the day holds by now; one
+    /// taken back meanwhile is among it.)
+    func leaving(_ day: DayKey, besides here: [TaskItem]) -> [TaskItem] {
+        let here = Set(here.map(\.id))
+        return leaving.values.map(\.task).filter { $0.date == day && !here.contains($0.id) }
     }
 
     // MARK: Editing a task's words
@@ -230,13 +225,13 @@ final class ListEditor {
         if let editing, focus.wrappedValue == .title(editing) || focus.wrappedValue == .notes(editing) { focus.wrappedValue = nil }
         finishEditing(store: store)
         closeComposer(store: store)
-        settling = []
+        ticked.clear()
         leaving = [:]
     }
 }
 
 /// Hardware keyboard for a task list: publishes the ids on screen for ↑ ↓, keeps the selection visible, and carries
-/// out Space (complete), Return (edit) and ⌥↑ / ⌥↓ (one place up or down, in My order) on the selected task.
+/// out Space (complete), Return (edit) and ⌥↑ / ⌥↓ (one place up or down its day) on the selected task.
 struct ListKeyboard: ViewModifier {
     let tab: Router.Tab
     let ids: [String]
@@ -281,6 +276,11 @@ struct ListKeyboard: ViewModifier {
                 // The page is drawn first: finding the keyboards for the first focus holds the launch up.
                 await NextFrame.drawn()
                 if focus.wrappedValue == nil, !TypingWatch.shared.active { listFocused = true }
+                // A page opened with one of its tasks picked (from a day's window over Month) shows it, and edits it if that
+                // was asked for.
+                guard router.tab == tab, let picked = router.selectedTask else { return }
+                proxy.scrollTo(picked, anchor: .center)
+                edit()
             }
             // (Straight from one field to another, a part's words say, the keyboard stays with the field.)
             .onChange(of: focus.wrappedValue) { _, field in if field == nil, !TypingWatch.shared.active { listFocused = true } }
@@ -290,12 +290,9 @@ struct ListKeyboard: ViewModifier {
             .onChange(of: router.tab) { _, _ in publish(ids) }
             .onChange(of: router.toggleRequest) { _, request in
                 guard router.tab == tab, let request, let task = actions.store.task(request.id) else { return }
-                editor.toggle(task, actions: actions, focus: focus)
+                editor.toggle(task, actions: actions, router: router, focus: focus)
             }
-            .onChange(of: router.editRequest) { _, request in
-                guard router.tab == tab, let request, let task = actions.store.task(request.id) else { return }
-                editor.startEditing(task, field: .title(task.id), store: actions.store, focus: focus)
-            }
+            .onChange(of: router.editRequest) { _, _ in edit() }
             .onChange(of: router.nudgeRequest) { _, request in
                 guard router.tab == tab, let request else { return }
                 nudge(request.id, request.direction)
@@ -304,6 +301,11 @@ struct ListKeyboard: ViewModifier {
                 guard router.tab == tab, let id else { return }
                 withAnimation(TaskActions.motion(Motion.settle)) { proxy.scrollTo(id) }
             }
+    }
+
+    private func edit() {
+        guard let id = router.takesEditRequest(tab), let task = actions.store.task(id) else { return }
+        editor.startEditing(task, field: .title(id), store: actions.store, focus: focus)
     }
 
     /// ⌥↑ / ⌥↓: the picked task one place up or down its day.

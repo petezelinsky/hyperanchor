@@ -93,11 +93,13 @@ final class ComposerPlaceTests: XCTestCase {
             TaskItem(id: id, date: today, title: id, notes: "", done: done, position: position,
                      createdAt: "2026-11-01T08:00:00.000Z", updatedAt: "2026-11-01T08:00:00.000Z")
         }
-        func ids(_ tasks: [TaskItem]) -> [String] { MonthNumbersPage.lines(tasks).map(\.id) }
-        XCTAssertEqual(ids([]), [LandingRoom.id])
-        // Done tasks stand among the open ones: a new one goes a thousand after the last open one.
+        func ids(_ tasks: [TaskItem]) -> [String] {
+            DayEntry.rows(.init(day: today, today: today, stored: tasks, newTaskRow: false, landing: true, inMonth: true)).map(\.id)
+        }
+        XCTAssertEqual(ids([]), ["cleared", LandingRoom.id])
+        // After the last open one, over what's done.
         XCTAssertEqual(ids([task("a", at: 1000), task("b", at: 2000, done: true), task("c", at: 9000, done: true)]),
-                       ["a", "b", LandingRoom.id, "c"])
-        XCTAssertEqual(ids([task("a", at: 1000, done: true), task("b", at: 2000)]), ["a", "b", LandingRoom.id])
+                       ["a", LandingRoom.id, "fold.done", "b", "c"])
+        XCTAssertEqual(ids([task("a", at: 1000, done: true), task("b", at: 2000)]), ["b", LandingRoom.id, "fold.done", "a"])
     }
 }

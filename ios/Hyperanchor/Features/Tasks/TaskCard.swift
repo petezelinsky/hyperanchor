@@ -179,17 +179,16 @@ struct SizeTag: View {
 
     var body: some View {
         let k = min(scale, 1.4)
-        let quiet = done || size == nil
         Text(verbatim: size?.tag ?? "–")
             .font(.system(size: 10.5 * k, weight: .semibold))
             .tracking(0.21 * k)
             .monospacedDigit()
-            .foregroundStyle(quiet ? .ink4 : .ink2)
+            .foregroundStyle(done || size == nil ? DayInk.quiet : DayInk(.ink2))
             .lineLimit(1)
             .fixedSize()
             .frame(width: 32 * k, height: 18 * k)
             .overlay {
-                RoundedRectangle(cornerRadius: 5 * k, style: .continuous).strokeBorder(quiet ? .line : .line2, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 5 * k, style: .continuous).strokeBorder(.line2, lineWidth: 1)
             }
             .accessibilityHidden(true)
     }
@@ -288,7 +287,8 @@ struct SizeMenu: View {
 /// row). On iPhone the goal's name has a line of its own under the title, which keeps the room it needs; on iPad it
 /// stands at the line's end beside the size, at most 190 points, and the title gives way first. Notes give way before
 /// either. Picked (`whole`), the title wraps and the notes follow under it. The largest text leaves the chip no room beside
-/// the title: it stands under it there.
+/// the title: it stands under it there. A task left open on an earlier day says under its title which one (`planned`); on
+/// iPhone its goal's name shares that line.
 struct TaskLine: View {
     let title: String
     var notes = ""
@@ -307,6 +307,8 @@ struct TaskLine: View {
     var chip: PartsChip?
     /// The task's id, where it may have been said just now (Speak): its words then come up under the stars.
     var said: String?
+    /// The day it was planned for ("Wed, Nov 11"), among today's tasks.
+    var planned: String?
 
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The title's line, as high as on the web: the box and the tag are centred on it.
@@ -324,6 +326,11 @@ struct TaskLine: View {
                 .layoutValue(key: TaskLineLayout.PartKey.self, value: .title)
             if let chip {
                 chip.layoutValue(key: TaskLineLayout.PartKey.self, value: .chip)
+            }
+            if let planned {
+                PlannedDay(words: planned)
+                    .modifier(OwnTap(action: tap))
+                    .layoutValue(key: TaskLineLayout.PartKey.self, value: .planned)
             }
             if !notes.isEmpty {
                 Text(whole ? notes : notes.replacing(/\s*\n\s*/, with: " · "))
@@ -357,6 +364,21 @@ struct TaskLine: View {
     }
 }
 
+/// The day a task left open was planned for, small and gray under its title.
+struct PlannedDay: View {
+    let words: String
+
+    /// From the foot of the title's line to these words, in the 16 points of their own line.
+    nonisolated static let lead: CGFloat = 5 / 6
+
+    var body: some View {
+        Text(words)
+            .font(.token(Tokens.Typography.caption))
+            .foregroundStyle(.ink3)
+            .lineLimit(1)
+    }
+}
+
 /// Words that answer a tap themselves, the same as the row around them (see `TaskLine.tap`).
 struct OwnTap: ViewModifier {
     let action: (() -> Void)?
@@ -381,7 +403,7 @@ struct GoalReach: Shape {
 
 /// How `TaskLine` shares its width (see there).
 struct TaskLineLayout: Layout {
-    enum Part { case title, notes, goal, chip }
+    enum Part { case title, notes, goal, chip, planned }
 
     struct PartKey: LayoutValueKey {
         static let defaultValue = Part.title
@@ -406,6 +428,8 @@ struct TaskLineLayout: Layout {
     static let notesLeast: CGFloat = 48
     /// The goal's name at the line's end takes at most this (the web's 190 px).
     static let goalMost: CGFloat = 190
+    /// Between the day under a title and the goal's name beside it.
+    static let beside: CGFloat = 8
 
     /// What each part gets of `width`, given what each would take on one line (0: there is no such part).
     /// `chip`: a big task's offer or count, which follows the title wherever it ends (its room comes off the title's).
@@ -449,19 +473,21 @@ struct TaskLineLayout: Layout {
         let parts = subviews.map { $0[PartKey.self] }
         let index = { (part: Part) in parts.firstIndex(of: part) }
         let ideal = { (part: Part) -> CGFloat in index(part).map { subviews[$0].sizeThatFits(.unspecified).width } ?? 0 }
-        let t = ideal(.title), n = ideal(.notes), g = ideal(.goal), c = ideal(.chip)
+        let t = ideal(.title), n = ideal(.notes), g = ideal(.goal), c = ideal(.chip), p = ideal(.planned)
         let first = t + (c > 0 && !chipBelow ? spacing + c : 0) + (n > 0 ? spacing + n : 0)
-        let width = proposed.flatMap { $0.isFinite ? $0 : nil } ?? (goalBelow ? max(first, g) : first + (g > 0 ? spacing + g : 0))
+        let second = p + (goalBelow && g > 0 ? (p > 0 ? Self.beside : 0) + g : 0)
+        let width = proposed.flatMap { $0.isFinite ? $0 : nil } ?? max(first + (!goalBelow && g > 0 ? spacing + g : 0), second)
         let w = Self.widths(in: width, title: t, notes: n, goal: g, goalBelow: goalBelow, whole: whole, spacing: spacing, chip: chipBelow ? 0 : c)
 
         var frames = [CGRect?](repeating: nil, count: subviews.count)
         var height: CGFloat = 0
         var baseline: CGFloat = 0
         var titleWidth: CGFloat = 0
+        var lead: CGFloat = 0
         if let i = index(.title) {
             let proposal = ProposedViewSize(width: w.title, height: nil)
             let size = subviews[i].sizeThatFits(proposal)
-            let lead = max(0, (line - subviews[i].sizeThatFits(.unspecified).height) / 2)
+            lead = max(0, (line - subviews[i].sizeThatFits(.unspecified).height) / 2)
             baseline = lead + subviews[i].dimensions(in: proposal)[.firstTextBaseline]
             titleWidth = min(size.width, w.title)
             frames[i] = CGRect(x: 0, y: lead, width: titleWidth, height: size.height)
@@ -481,13 +507,31 @@ struct TaskLineLayout: Layout {
                 chipEnd = titleWidth + spacing + size.width
             }
         }
+        // The day it was planned for, right under the title.
+        var planned: CGRect?
+        if let i = index(.planned), p > 0 {
+            let size = subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            let place = CGRect(x: 0, y: height + lead + PlannedDay.lead, width: min(size.width, width), height: size.height)
+            planned = place
+            frames[i] = place
+            height = place.maxY
+        }
         if let i = index(.goal), w.goal > 0 {
-            let proposal = ProposedViewSize(width: w.goal, height: nil)
+            // Under the title, or beside the day where that stands there already; else at the end of the line (in the
+            // middle of the two lines, where there are two).
+            let x = goalBelow ? planned.map { $0.maxX + Self.beside } ?? 0 : 0
+            let proposal = ProposedViewSize(width: min(w.goal, max(0, width - x)), height: nil)
             let size = subviews[i].sizeThatFits(proposal)
-            let wide = min(size.width, w.goal)
-            let origin = goalBelow
-                ? CGPoint(x: 0, y: height + 2)
-                : CGPoint(x: width - wide, y: baseline - subviews[i].dimensions(in: proposal)[.firstTextBaseline])
+            let wide = min(size.width, w.goal, max(0, width - x))
+            let words = subviews[i].dimensions(in: proposal)[.firstTextBaseline]
+            let origin: CGPoint
+            if !goalBelow {
+                origin = CGPoint(x: width - wide, y: planned.map { ($0.maxY - size.height) / 2 } ?? baseline - words)
+            } else if let day = index(.planned), let planned {
+                origin = CGPoint(x: x, y: planned.minY + subviews[day].dimensions(in: .unspecified)[.firstTextBaseline] - words)
+            } else {
+                origin = CGPoint(x: 0, y: height + 2)
+            }
             frames[i] = CGRect(origin: origin, size: CGSize(width: wide, height: size.height))
             height = max(height, origin.y + size.height)
         }

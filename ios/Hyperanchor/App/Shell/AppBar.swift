@@ -305,6 +305,7 @@ struct BarTitle: View {
 struct BarSwitch: View {
     var compact = false
     @Environment(Router.self) private var router
+    @Environment(TodayClock.self) private var clock
     @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
@@ -317,7 +318,7 @@ struct BarSwitch: View {
             if narrow { RoadmapZoom(compact: compact) }
         } else if router.tab.isPlanner {
             SegmentedSwitch(label: "View", options: Router.Tab.planner.map { ($0, $0.label) },
-                            selection: Binding(get: { router.tab }, set: { router.show($0) }),
+                            selection: Binding(get: { router.tab }, set: { router.show($0, today: clock.today) }),
                             compact: compact)
                 .accessibilityIdentifier("viewSwitch")
         }
@@ -418,17 +419,19 @@ struct BarCount: View {
     }
 }
 
-/// Focus: one task at a time, on the day picked (a glass button; just the sign where the bar is narrow). Off when the
-/// day has nothing left to do.
+/// Focus: one task at a time, on the day it is meant for (a glass button; just the sign where the bar is narrow). Off when
+/// that day has nothing left to do.
 struct FocusButton: View {
     let wide: Bool
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
+    @Environment(TodayClock.self) private var clock
 
     var body: some View {
-        let hasOpen = store.tasks(on: router.selected).contains { !$0.done }
+        let day = router.dayMeant(today: clock.today, picked: router.selectedTask.flatMap(store.task)?.date)
+        let hasOpen = store.tasks(on: day).contains { !$0.done }
         BarGlassButton(title: "Focus", wide: wide) {
-            router.startFocus(hasOpen: hasOpen)
+            router.startFocus(on: day, hasOpen: hasOpen)
         } glyph: {
             FocusGlyph(size: wide ? 13 : 16)
         }
@@ -475,12 +478,28 @@ struct SidebarButton: View {
 }
 
 extension Router {
-    /// The switch and D / W / M (`showView` on the web): a planner view, picking no task; Month shows the picked day's month.
-    func show(_ view: Tab) {
+    /// The switch and D / W / M (`showView` on the web): a planner view, picking no task. Month shows the chosen day's month;
+    /// from a month the chosen day isn't in, Day and Week go to a day of that month.
+    func show(_ view: Tab, today: DayKey) {
+        if view == .month {
+            month = selected.startOfMonth
+        } else if view.isPlanner, tab == .month {
+            select(dayMeant(today: today))
+        }
         selectedTask = nil
         if view != .day { focus = false }
-        if view == .month { month = selected.startOfMonth }
         tab = view
+    }
+
+    /// The day a new task or Focus is meant for (`dayMeant` on the web): the one on screen. In Week's lanes, where no day is
+    /// marked, it is the picked task's (`picked`), or today if it is there; `marked`: iPhone's Week, whose bar says which
+    /// day it writes to. In Month it is the chosen day if the month on screen has it, else today or the 1st.
+    func dayMeant(today: DayKey, picked: DayKey? = nil, marked: Bool = false) -> DayKey {
+        switch tab {
+        case .week where !marked: picked ?? (selected.startOfWeek == today.startOfWeek ? today : selected)
+        case .month where selected.startOfMonth != month: month == today.startOfMonth ? today : month
+        default: selected
+        }
     }
 
     /// Tasks (sidebar, side panel): from another page, the planner view last on screen; from Tasks itself, today.
@@ -488,16 +507,20 @@ extension Router {
         focus = false
         if page == .tasks {
             goToToday(today)
-            show(.day)
+            show(.day, today: today)
         } else {
             open(.tasks)
         }
     }
 
-    /// Focus, from the bar or `F`: on the day picked, when there's something left to do.
-    func startFocus(hasOpen: Bool) {
-        if tab != .day { show(.day) }
-        if hasOpen { focus = true }
+    /// Focus, from the bar or `F`, on `day`'s page: when there's something left to do.
+    func startFocus(on day: DayKey, hasOpen: Bool) {
+        guard hasOpen else { return }
+        if tab != .day || selected != day {
+            open(day)
+            selectedTask = nil
+        }
+        focus = true
     }
 }
 

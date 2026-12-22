@@ -104,4 +104,67 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(bar(router).head.soft, "2026")
         XCTAssertEqual(bar(router).nav?.prev, "Previous year")
     }
+
+    // MARK: Tasks
+
+    /// Day and Week open on a day of the month that was on screen: the chosen one, else today, else its first.
+    func testFromAMonthTheOtherViewsGoToADayOfIt() {
+        let router = Router(today: today, tab: .month)
+        router.show(.day, today: today)
+        XCTAssertEqual(router.selected, today, "the chosen day is in it")
+
+        router.show(.month, today: today)
+        XCTAssertEqual(router.month, today.startOfMonth)
+        router.month = DayKey("2027-02-01")!
+        router.show(.week, today: today)
+        XCTAssertEqual(router.selected, DayKey("2027-02-01"))
+
+        // Back in this month, with a day of February chosen: today.
+        router.show(.month, today: today)
+        router.month = today.startOfMonth
+        router.show(.day, today: today)
+        XCTAssertEqual(router.selected, today)
+
+        // Month opens at the chosen day's month, and changes nothing about the day.
+        router.select(DayKey("2026-11-20")!)
+        router.show(.month, today: today)
+        XCTAssertEqual(router.month, DayKey("2026-11-01"))
+        XCTAssertEqual(router.selected, DayKey("2026-11-20"))
+    }
+
+    /// The day a new task or Focus is meant for.
+    func testTheDayThatIsMeant() {
+        let router = Router(today: today, tab: .day)
+        router.select(DayKey("2026-12-11")!)
+        XCTAssertEqual(router.dayMeant(today: today), DayKey("2026-12-11"))
+        // The week's lanes mark no day: the picked task's, or today if it is there; else the week's own.
+        router.show(.week, today: today)
+        XCTAssertEqual(router.dayMeant(today: today), today)
+        XCTAssertEqual(router.dayMeant(today: today, picked: DayKey("2026-12-10")), DayKey("2026-12-10"))
+        XCTAssertEqual(router.dayMeant(today: today, marked: true), DayKey("2026-12-11"))
+        router.select(DayKey("2026-12-18")!)
+        XCTAssertEqual(router.dayMeant(today: today), DayKey("2026-12-18"))
+    }
+
+    func testAnotherPageSaysItselfWhatItLists() {
+        let router = Router(today: today, tab: .day)
+        router.visibleTaskIDs = ["a", "b"]
+        router.show(.month, today: today)
+        XCTAssertEqual(router.visibleTaskIDs, [])
+    }
+
+    /// A task opened from a day's window: its day, with it picked, and its words to be written there.
+    func testATaskOpensOnItsDay() {
+        let router = Router(today: today, tab: .month)
+        let day = DayKey("2026-12-24")!
+        let task = TaskItem(id: "t", date: day, title: "T", notes: "", done: false, createdAt: "2026-12-01T08:00:00.000Z", updatedAt: "2026-12-01T08:00:00.000Z")
+        router.open(task)
+        XCTAssertEqual(router.tab, .day)
+        XCTAssertEqual(router.selected, day)
+        XCTAssertEqual(router.selectedTask, "t")
+        router.editRequest = TaskRequest(id: "t")
+        XCTAssertNil(router.takesEditRequest(.week), "another page's")
+        XCTAssertEqual(router.takesEditRequest(.day), "t")
+        XCTAssertNil(router.takesEditRequest(.day), "once")
+    }
 }

@@ -6,7 +6,8 @@ import SwiftUI
 /// (iPad: right under the moves). The whole stands in the middle of the room the bar leaves, and comes in once, in
 /// order, as the page first shows. Nothing covers the page: the bar stays where it is.
 struct WelcomeNote: View {
-    let name: String
+    /// Nil: the account has none.
+    let name: String?
     let examples: () -> Void
     let own: () -> Void
 
@@ -75,7 +76,7 @@ struct WelcomeNote: View {
 
     private var greeting: some View {
         VStack(spacing: 8) {
-            Text("Welcome, \(name).")
+            Text(name.map { "Welcome, \($0)." } ?? "Welcome.")
                 .type(Tokens.Typography.title, weight: .bold)
                 .foregroundStyle(.ink)
                 .accessibilityAddTraits(.isHeader)

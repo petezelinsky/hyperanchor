@@ -201,7 +201,7 @@ struct ComposerBar: View {
     private var focusButton: some View {
         let hasOpen = store.tasks(on: router.selected).contains { !$0.done }
         return Button {
-            router.startFocus(hasOpen: hasOpen)
+            router.startFocus(on: router.selected, hasOpen: hasOpen)
         } label: {
             FocusGlyph(size: (height * 0.4).rounded())
                 .foregroundStyle(.ink)

@@ -234,7 +234,7 @@ final class FlowTests: XCTestCase {
         let domain = app.descendants(matching: .any)["part.Set up the domain"].firstMatch
         waitFor(domain)
         domain.tap()
-        let field = app.textFields["part.field"].firstMatch
+        let field = app.descendants(matching: .any)["part.field"].firstMatch
         waitFor(field)
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Set up the domain".count) + "Point the domain")
         // Leaving the field keeps the words, as Return does (Return can't be sent from here): the keyboard goes to the
@@ -252,7 +252,7 @@ final class FlowTests: XCTestCase {
         // The last part done: the task ticked itself.
         waitFor(button("Mark “Launch the new website” as open"))
         // Claude's offer, beside the words of a big task in one piece.
-        let about = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Claude suggests splitting “Write the about page” into 4 parts")).firstMatch
+        let about = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Split into 4 parts: Claude’s idea for “Write the about page”")).firstMatch
         waitFor(about)
     }
 
@@ -575,6 +575,102 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(field.waitForNonExistence(timeout: Self.patience))
         XCTAssertEqual(alpha.count, 1)
         XCTAssertFalse(button("Mark “AlphaBeta” as done").exists)
+    }
+
+    /// Scrolls the page up until `element` is within reach: on iPhone above the bar at the bottom, too. (A test finds a row
+    /// behind the bar and taps the bar.)
+    private func bringIntoReach(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let page = app.windows.firstMatch
+        let foot = pad ? page.frame.maxY : composer.frame.minY - 16
+        for _ in 0..<6 where !(element.waitForExistence(timeout: 1) && element.isHittable && element.frame.maxY < foot) {
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+        }
+        waitInSight(element, file: file, line: line)
+    }
+
+    /// What was left open on earlier days, among today's: unfolded, one is brought to today by its own button (Undo sends it
+    /// back), and "Move all to today" brings the rest.
+    func testFromEarlierDays() {
+        app.launch()
+        waitForTitle("Today")
+        let fold = button("fold.earlier")
+        bringIntoReach(fold)
+        fold.tap()
+        let bring = button("Move “Gym — upper body” to today")
+        bringIntoReach(bring)
+        bring.tap()
+        waitFor(app.staticTexts["Moved to today"])
+        XCTAssertTrue(bring.waitForNonExistence(timeout: Self.patience))
+        button("toast.action").tap()
+        waitFor(bring)
+        let all = button("moveToToday")
+        bringIntoReach(all)
+        all.tap()
+        // Nothing is left there: the group is gone, and today has them.
+        XCTAssertTrue(fold.waitForNonExistence(timeout: Self.patience))
+        bringIntoReach(button("task.Gym — upper body"))
+    }
+
+    /// Week as a list opens at today, the days before it above; a day's head leads to the day.
+    func testWeekOpensAtTodayAndLeadsToItsDays() throws {
+        try XCTSkipIf(pad, "On iPad a week fits, or stands as seven lanes")
+        app.launch()
+        waitForTitle("Today")
+        segment("Week").tap()
+        waitForTitle("This week")
+        func head(_ start: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "identifier == 'week.openDay' AND label BEGINSWITH %@", start)).firstMatch
+        }
+        waitInSight(head("Today"))
+        let monday = head("Monday")
+        XCTAssertFalse(monday.exists && monday.isHittable, "The week didn't open at today")
+        let friday = head("Friday")
+        bringIntoReach(friday)
+        friday.tap()
+        waitForTitle("Tomorrow")
+    }
+
+    /// iPhone: under Month's numbers stands the chosen day, its tasks to edit in place as in Day; its name opens it.
+    func testMonthHasTheDayUnderItsNumbers() throws {
+        try XCTSkipIf(pad, "iPad opens a day in a window")
+        app.launch()
+        waitForTitle("Today")
+        segment("Month").tap()
+        waitForTitle("October")
+        button("Friday, October 23").tap()
+        let row = button("task.Dentist at 10:00")
+        bringIntoReach(row)
+        row.tap()
+        row.tap()
+        waitFor(app.descendants(matching: .any)["task.title.field"].firstMatch)
+        app.typeText(" sharp\n")
+        waitFor(button("task.Dentist at 10:00 sharp"))
+        waitFor(composer)
+        bringIntoReach(button("month.openDay"))
+        button("month.openDay").tap()
+        waitForTitle("Tomorrow")
+        waitFor(button("task.Dentist at 10:00 sharp"))
+    }
+
+    /// iPad: a day of the month opens in a window; a task is written there, and its words lead to it in its day.
+    func testTheDaysWindowInMonthOnIPad() throws {
+        try XCTSkipUnless(pad, "iPhone has the day under the numbers")
+        app.launch()
+        waitForTitle("Today")
+        segment("Month").tap()
+        waitForTitle("October")
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Friday, October 23'")).firstMatch.tap()
+        let line = app.textFields["daysheet.new"].firstMatch
+        waitFor(line)
+        line.tap()
+        line.typeText("Alpha\n")
+        waitFor(button("Mark “Alpha” as done"))
+        app.popovers.buttons["Alpha"].firstMatch.tap()
+        waitForTitle("Tomorrow")
+        let row = button("task.Alpha")
+        waitFor(row)
+        XCTAssertTrue(row.isSelected)
     }
 
     func testDeleteFromTheMenuAndUndo() {

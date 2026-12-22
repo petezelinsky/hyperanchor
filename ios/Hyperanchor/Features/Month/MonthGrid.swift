@@ -3,8 +3,8 @@ import UniformTypeIdentifiers
 
 /// iPad: the whole month as a grid that fills the work area down to its last line, the weekdays on top. The days show
 /// their tasks as text, what's left first — as many as fit, then "+N more"; days of the months around are quiet, and
-/// days gone by step back a little (`dayGone`). A tap on a day opens it in a small window; a task can be dragged from one
-/// day onto another.
+/// days gone by step back a little (`dayGone`), but for the tasks left open there. A tap on a day opens it in a small window;
+/// a task can be dragged from one day onto another.
 struct MonthGrid: View {
     let month: DayKey
 
@@ -59,7 +59,7 @@ struct MonthGrid: View {
         .onChange(of: month) { _, _ in open = nil }
         // A new task has no field of its own here: it is written in Day, on the day picked.
         .onChange(of: router.composeRequest, initial: true) { _, asked in
-            if asked, router.tab == .month { router.tab = .day }
+            if asked, router.tab == .month { router.open(router.dayMeant(today: clock.today)) }
         }
     }
 
@@ -88,14 +88,14 @@ struct MonthGrid: View {
         // What's left first, then what's done.
         let ordered = tasks.filter { !$0.done } + tasks.filter(\.done)
         return MonthCell(day: day, month: month, tasks: ordered, fit: lines - 1, today: today,
-                         open: open == day, hot: drag.hot == day, first: column == 0, narrow: narrow, drag: drag) {
+                         chosen: router.selected == day, open: open == day, hot: drag.hot == day, first: column == 0, narrow: narrow, drag: drag) {
             router.selected = day
             router.selectedTask = nil
             open = day
         }
         .popover(isPresented: Binding(get: { open == day }, set: { if !$0, open == day { open = nil } }),
                  attachmentAnchor: .rect(.bounds)) {
-            DayWindow(day: day) { open = nil }
+            DayWindow(day: day, tasks: ordered) { open = nil }
         }
         .onDrop(of: [.plainText], delegate: MonthCellDrop(day: day, drag: drag, store: store) { id in
             animated(Motion.choose(Motion.travel, reduceMotion: reduceMotion)) {
@@ -113,8 +113,8 @@ final class MonthDrag {
     var hot: DayKey?
 }
 
-/// A day of the grid: its date (today's in a filled circle, as everywhere a day is marked), then its tasks as text.
-/// Tapping it opens its window.
+/// A day of the grid: its date (today's in a filled circle and the chosen day's in an outlined one, as everywhere a day is
+/// marked), then its tasks as text. Tapping it opens its window.
 private struct MonthCell: View {
     let day: DayKey
     let month: DayKey
@@ -123,6 +123,7 @@ private struct MonthCell: View {
     /// How many titles fit under the date beside "+N more".
     let fit: Int
     let today: DayKey
+    let chosen: Bool
     let open: Bool
     let hot: Bool
     let first: Bool
@@ -138,26 +139,36 @@ private struct MonthCell: View {
     var body: some View {
         let out = day.month != month.month
         let isToday = day == today
+        let marked = isToday || chosen
+        // Only what is written in the day steps back: the grid's lines keep their weight, and so does a task the day left
+        // open, so it stands out among the finished ones.
+        let gone = day < today && !open && !hot && !hovering
         // A day that would show "+1 more" shows that task instead.
         let shown = tasks.count == fit + 1 ? tasks.count : min(tasks.count, max(0, fit))
         VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: "\(day.day)")
-                .font(.token(Tokens.Typography.footnote, weight: isToday ? .semibold : .medium))
+                .font(.token(Tokens.Typography.footnote, weight: marked ? .semibold : out ? .regular : .medium))
                 .monospacedDigit()
-                .foregroundStyle(isToday ? Color.onPrimary : out ? .ink4 : .ink)
-                .frame(width: isToday ? dot : nil, height: dot)
+                .foregroundStyle(isToday ? DayInk(.onPrimary) : out && !chosen ? .quiet : DayInk(.ink))
+                .frame(width: marked ? dot : nil, height: dot)
                 .background {
-                    if isToday { Circle().fill(.primaryFill) }
+                    if isToday {
+                        Circle().fill(.primaryFill)
+                    } else if chosen {
+                        Circle().strokeBorder(.ink, lineWidth: 1.5)
+                    }
                 }
                 // The circle reaches a little past the column its number shares with the titles under it.
-                .padding(.leading, isToday ? -4 : 0)
+                .padding(.leading, marked ? -4 : 0)
                 .padding(.bottom, 1)
+                .dayGone(gone)
             ForEach(tasks.prefix(shown)) { task in
                 Text(task.title)
                     .font(.token(Tokens.Typography.caption))
-                    .foregroundStyle(task.done || out ? DayInk.quiet : DayInk(.ink))
+                    .foregroundStyle(task.done ? DayInk.quiet : DayInk(out ? .ink2 : .ink))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .dayGone(gone && task.done)
                     .contentShape(Rectangle())
                     // A task can be dragged straight from here onto another day.
                     .onDrag {
@@ -171,10 +182,9 @@ private struct MonthCell: View {
                 Text(verbatim: "+\(tasks.count - shown) more")
                     .font(.token(Tokens.Typography.caption))
                     .foregroundStyle(DayInk.quiet)
+                    .dayGone(gone)
             }
         }
-        // Only what is written in the day: the grid's lines keep their weight.
-        .dayGone(day < today && !open && !hot && !hovering)
         .padding(.horizontal, narrow ? 8 : 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -203,14 +213,12 @@ private struct MonthCell: View {
     private func background(out: Bool) -> Color {
         if hot { return palette.accentSoft }
         if open { return .surface3 }
-        if out { return hovering ? .surface3 : .surface2 }
-        return hovering ? .surface2 : .surface
+        return hovering ? .surface3 : out ? .surface2 : .surface
     }
 
-    /// "Thursday, October 22, 5 tasks, 2 done" (the web says the day and how many tasks).
+    /// "Thursday, October 22, 2 of 5 done".
     private var label: String {
-        guard !tasks.isEmpty else { return Dates.long(day) }
-        return "\(Dates.long(day)), \(Dates.plural(tasks.count, "task")), \(tasks.count { $0.done }) done"
+        (day == today ? "Today, " : "") + Dates.long(day) + (tasks.isEmpty ? "" : ", \(tasks.count { $0.done }) of \(tasks.count) done")
     }
 }
 

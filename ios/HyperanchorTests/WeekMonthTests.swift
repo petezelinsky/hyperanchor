@@ -61,10 +61,29 @@ final class WeekMonthTests: XCTestCase {
         let broken = CalmHyphens.apply(title)
         XCTAssertEqual(broken.replacingOccurrences(of: "\u{AD}", with: ""), title)
         XCTAssertTrue(broken.contains("\u{AD}"))
+        XCTAssertTrue(broken.hasPrefix("Pay the electricity bill"), "a word of eleven letters stays whole")
         for word in broken.split(separator: " ") where word.contains("\u{AD}") {
             let parts = word.split(separator: "\u{AD}")
             XCTAssertGreaterThanOrEqual(parts.first!.count, 4)
             XCTAssertGreaterThanOrEqual(parts.last!.count, 4)
         }
+    }
+
+    /// iPad: a day's window keeps the order it opened with, however its tasks are ticked meanwhile; new ones come first.
+    func testADaysWindowKeepsTheOrderItOpenedWith() {
+        let store = TaskStore(backend: RecordingBackend(), cache: nil)
+        let a = store.create(title: "A", date: monday)
+        let b = store.create(title: "B", date: monday)
+        let c = store.create(title: "C", date: monday, done: true)
+        let order = [a.id, b.id, c.id]
+        store.toggle(a.id)
+        XCTAssertEqual(DayWindow.listed(store.tasks(on: monday), as: order).map(\.id), order)
+        let first = store.createAtTop(title: "New", date: monday)
+        let second = store.createAtTop(title: "Newer", date: monday, after: first.id)
+        XCTAssertEqual(DayWindow.listed(store.tasks(on: monday), as: order).map(\.id), [first.id, second.id] + order)
+        // One that goes leaves the others where they are; a day may come with nothing known of it.
+        _ = store.delete(b.id)
+        XCTAssertEqual(DayWindow.listed(store.tasks(on: monday), as: order).map(\.id), [first.id, second.id, a.id, c.id])
+        XCTAssertEqual(DayWindow.listed([], as: order), [])
     }
 }
