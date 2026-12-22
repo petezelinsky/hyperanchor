@@ -67,7 +67,12 @@ private struct ScrollTracker: ViewModifier {
             content.onScrollGeometryChange(for: CGFloat?.self) { g in
                 g.contentSize.width > g.containerSize.width + 1 ? nil : g.contentOffset.y + g.contentInsets.top
             } action: { _, y in
-                if enabled, let y { scroll.moved(to: y) }
+                guard enabled, let y else { return }
+                if let motion = KeyboardRide.shared.leaving {
+                    withAnimation(motion) { scroll.moved(to: y) }
+                } else {
+                    scroll.moved(to: y)
+                }
             }
         } else {
             content

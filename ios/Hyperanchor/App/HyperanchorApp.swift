@@ -4,7 +4,10 @@ import SwiftUI
 struct HyperanchorApp: App {
     @State private var model = AppModel()
 
-    init() { SheetBar.dress() }
+    init() {
+        SheetBar.dress()
+        KeyboardRide.shared.start()
+    }
 
     var body: some Scene {
         WindowGroup {

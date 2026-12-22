@@ -5,8 +5,8 @@ import UIKit
 // words, dashed like every suggestion, with the spark that marks what Claude did. A tap shows the parts inside the task,
 // each with its size; Split makes them the task's parts, Not now takes the offer away for good. Once split, each part has
 // its own box and size, the task's box is drawn round as they get done, and the count beside the words folds them away
-// and back. On the week's cards the parts fold out under the card's words, one short line each (the offer waits for the
-// day's list, where there is room for it).
+// and back. In the week they wait to be unfolded, and the offer waits for the day: the week's list then shows them as Day
+// does, the board's narrow cards as one short line each, without sizes.
 
 /// What a task's parts can do, wherever it is listed: the store's changes, with the web's toasts and Undo, and the way
 /// the list lets a task that ticks itself (its last part done) stay a moment before it goes down to what's done.
@@ -77,7 +77,7 @@ struct PartsWork {
 }
 
 /// Whether a task's parts start out unfolded: in the day's list a task under way shows them and a finished one folds them
-/// away; on the week's cards they wait to be unfolded (the web's `useParts`).
+/// away; in the week they wait to be unfolded (`card`).
 enum PartsFold {
     static func starts(_ task: TaskItem, card: Bool) -> Bool { !card && task.parts != nil && !task.done }
 
@@ -166,7 +166,10 @@ struct PartsChip: View {
 struct PartsList: View {
     let task: TaskItem
     let selected: Bool
+    /// A narrow card of the week's board: small lines, without sizes.
     var card = false
+    /// Claude's offer shows here, until the task has parts.
+    var offers = true
     /// From the card's leading edge to the parts' boxes.
     var inset: CGFloat = 48
     let work: PartsWork
@@ -182,7 +185,7 @@ struct PartsList: View {
     }
 
     var body: some View {
-        let offer = card ? nil : Parts.offer(task)
+        let offer = card || !offers ? nil : Parts.offer(task)
         let writing = router.writingPart == task.id
         VStack(alignment: .leading, spacing: 0) {
             if let parts = task.parts {

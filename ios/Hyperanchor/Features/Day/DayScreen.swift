@@ -125,13 +125,9 @@ struct DayScreen: View {
             .keepsLandingInView(writing: writing, day: day, open: store.tasks(on: day).count { !$0.done }, proxy)
             // iPhone: new tasks are written at the bottom, where the thumb is; the list scrolls under the bar.
             // While a task in the list is being edited the bar steps aside, so the keyboard sits right under the list.
-            .bottomBar {
-                if !wide && !editingInList {
-                    ComposerBar(focus: $focus, speaks: speaks) { addAtEnd($0, size: $1) }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+            .bottomBar(away: wide || editingInList) {
+                ComposerBar(focus: $focus, speaks: speaks) { addAtEnd($0, size: $1) }
             }
-            .animation(TaskActions.motion(Motion.out(Tokens.Motion.fast)), value: editingInList)
         }
     }
 

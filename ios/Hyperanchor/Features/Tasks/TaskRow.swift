@@ -12,7 +12,7 @@ private struct MoreTile: Shape {
 }
 
 /// A task in a list, as the web's card: its box, its title with its notes quietly beside it, the goal it leads
-/// to as a gray word (under the title on iPhone, at the end on iPad; a tap on it opens the goal) and its size as a small
+/// to as a gray word (under the title on iPhone, at the end on iPad; it opens the goal) and its size as a small
 /// tag at its right end (a tap on the tag changes it; a task nobody has sized shows its tag once picked). A tap picks it
 /// and shows it whole (the title wraps, the notes show in full); a tap on the picked task edits it, the title in a field
 /// that grows. Swipe right: done (or open again); swipe left: tomorrow. Long press: the menu — and, where the list
@@ -69,6 +69,7 @@ struct EditableTaskRow: View {
                     SizeButton(task: task, height: firstLine) { actions.setSize(task, $0) }
                 }
             }
+            .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: editing)
             .frame(height: firstLine)
             if wide, !editing {
                 more.frame(height: firstLine)
@@ -113,8 +114,8 @@ struct EditableTaskRow: View {
     // MARK: Pieces
 
     /// The title, and the notes: beside it on one quiet line; in full under it once picked; fields while edited. The
-    /// goal's name under the title on iPhone, at the end on iPad (a tap on it opens the goal). `padding` is the space
-    /// above and below them (part of what answers a tap).
+    /// goal's name under the title on iPhone, at the end on iPad (it opens the goal: on iPhone once the task is picked).
+    /// `padding` is the space above and below them (part of what answers a tap).
     @ViewBuilder
     private func words(picked: Bool, editing: Bool, padding: CGFloat, wide: Bool) -> some View {
         let title = Font.token(Tokens.Typography.callout)
@@ -131,6 +132,7 @@ struct EditableTaskRow: View {
                         focus.wrappedValue = .notes(task.id)
                         return .handled
                     }
+                    .padding(.top, TaskCard.lead * scale)
                     .accessibilityLabel("Task title")
                     .accessibilityIdentifier("task.title.field")
                 TextField("Notes", text: notesBinding, prompt: Text("Notes").foregroundStyle(.ink3), axis: .vertical)
@@ -154,7 +156,7 @@ struct EditableTaskRow: View {
             // A button rather than a tap gesture: it answers at once in a row that can also be dragged.
             Button(action: tap) {
                 TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
-                         goalBelow: !wide, openGoal: goal.map { goal in { router.openGoal(goal.id) } },
+                         goalBelow: !wide, openGoal: wide || picked ? goal.map { goal in { router.openGoal(goal.id) } } : nil, tap: tap,
                          chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil)
                     .padding(.vertical, padding)
                     // The tag keeps 6 points of its own column before it.

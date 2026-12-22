@@ -60,17 +60,13 @@ struct WeekList: View {
             }
             // The keyboard takes half the screen: where the next task will land comes into view above the bar.
             .keepsLandingInView(writing: writing, day: work.router.selected, open: days.first { $0.day == chosen }?.open.count ?? 0, proxy)
-            .bottomBar {
-                if phone, !editing {
-                    ComposerBar(focus: work.bar,
-                                placeholder: ComposerPlace.placeholder(for: work.router.selected, today: work.today, week: work.week,
-                                                                       room: .init(width: width, typeSize: typeSize)),
-                                spoken: ComposerPlace.spoken(for: work.router.selected, today: work.today, week: work.week),
-                                speaks: AIOffer.shared.offered) { work.addFromBar($0, size: $1) }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+            .bottomBar(away: !phone || editing) {
+                ComposerBar(focus: work.bar,
+                            placeholder: ComposerPlace.placeholder(for: work.router.selected, today: work.today, week: work.week,
+                                                                   room: .init(width: width, typeSize: typeSize)),
+                            spoken: ComposerPlace.spoken(for: work.router.selected, today: work.today, week: work.week),
+                            speaks: AIOffer.shared.offered) { work.addFromBar($0, size: $1) }
             }
-            .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: work.reduceMotion), value: editing)
         }
     }
 }
@@ -239,9 +235,9 @@ private struct BandComposer: View {
 }
 
 /// A task in the list, as a card as in Day: its box, its title on one line (whole once picked), the goal it leads to as a
-/// gray word (under the title on iPhone; a tap on it opens the goal) and its size as a tag at the end (a tap on the tag
-/// changes it; a task nobody has sized shows its tag once picked). The first tap picks it; a tap on the picked task
-/// edits it — its title in a field, and a check in place of the tag that finishes the edit (Return does too). A narrow
+/// gray word (under the title on iPhone; on a picked task it opens the goal) and its size as a tag at the end (a tap on
+/// the tag changes it; a task nobody has sized shows its tag once picked). The first tap picks it; a tap on the picked
+/// task edits it — its title in a field, and a check in place of the tag that finishes the edit (Return does too). A narrow
 /// iPad window keeps ⋯ for the pointer; on iPhone the long press, the tag and the swipes do what it did.
 private struct BandRow: View {
     let task: TaskItem
@@ -280,12 +276,14 @@ private struct BandRow: View {
                         .lineLimit(1...8)
                         .focused(work.focus, equals: .title(task.id))
                         .submitLabel(.return)
+                        .padding(.top, TaskCard.lead * line / 22)
                         .accessibilityLabel("Task title")
                         .accessibilityIdentifier("task.title.field")
                 } else {
                     TaskLine(title: task.title, goal: goal?.title, done: task.done, whole: selected, goalBelow: work.phone,
-                             openGoal: goal.map { goal in { work.router.openGoal(goal.id) } },
-                             chip: task.parts == nil ? nil : PartsChip(task: task, open: unfolded, card: true, toggle: fold))
+                             openGoal: !work.phone || selected ? goal.map { goal in { work.router.openGoal(goal.id) } } : nil,
+                             tap: { work.tap(task) },
+                             chip: task.parts == nil ? nil : PartsChip(task: task, open: unfolded, toggle: fold))
                         .animation(Motion.out(Tokens.Motion.base), value: task.done)
                         .accessibilityElement(children: .combine)
                         .accessibilityValue(task.done ? "Done" : "Open")
@@ -294,47 +292,53 @@ private struct BandRow: View {
                         .accessibilityActions { menu.spoken }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: line, alignment: .topLeading)
             .padding(.trailing, 8)
             // The tag (the check while editing) answers in a 44-point column.
-            if editing {
-                EditDoneButton { work.endEditing() }
-                    .frame(height: line)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-            } else {
-                if SizeButton.shows(task, picked: selected) {
-                    SizeButton(task: task, height: 44) { work.setSize(task, $0) }
+            Group {
+                if editing {
+                    EditDoneButton { work.endEditing() }
                         .frame(height: line)
-                }
-                if !work.phone {
-                    Menu {
-                        menu
-                    } label: {
-                        Image(systemName: Icon.more)
-                            .font(.icon(14))
-                            .foregroundStyle(.ink2)
-                            .frame(width: 36, height: 44)
-                            .contentShape(Rectangle())
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                } else {
+                    if SizeButton.shows(task, picked: selected) {
+                        SizeButton(task: task, height: 44) { work.setSize(task, $0) }
+                            .frame(height: line)
                     }
-                    .menuOrder(.fixed)
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .frame(height: line)
-                    .accessibilityLabel("More actions")
-                    .accessibilityIdentifier("task.more")
+                    if !work.phone {
+                        Menu {
+                            menu
+                        } label: {
+                            Image(systemName: Icon.more)
+                                .font(.icon(14))
+                                .foregroundStyle(.ink2)
+                                // As in Day: 12 points from the card's edge, the parts' × under it.
+                                .frame(width: 28, height: 44)
+                                .padding(.trailing, 12)
+                                .contentShape(Rectangle())
+                        }
+                        .menuOrder(.fixed)
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .frame(height: line)
+                        .accessibilityLabel("More actions")
+                        .accessibilityIdentifier("task.more")
+                    }
                 }
             }
+            .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: editing)
         }
             if partsOut {
-                PartsList(task: task, selected: selected, card: true, inset: 30, work: work.parts)
+                // As in Day, a finger's height each and with their sizes.
+                PartsList(task: task, selected: selected, offers: false, inset: 36, work: work.parts)
                     .padding(.top, 8)
-                    .padding(.bottom, -4)
+                    .padding(.bottom, -14)
                     .transition(.opacity)
             }
         }
         .animation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion), value: partsOut)
         .padding(.leading, 12)
-        .padding(.trailing, work.phone ? 6 : 2)
+        .padding(.trailing, work.phone ? 6 : 0)
         .padding(.vertical, 14)
         .frame(minHeight: 50)
         .modifier(GrowingCard(task: task.id))
