@@ -216,8 +216,11 @@ private struct Upkeep: View {
     }
 }
 
-/// Shaking the iPhone takes back the last action, after asking (as iOS does everywhere).
-private struct ShakeToUndo: ViewModifier {
+/// Shaking the iPhone takes back the last action, after asking (as iOS does everywhere): on the page, and in an open goal,
+/// which covers the page and has its own.
+struct ShakeToUndo: ViewModifier {
+    /// In an open goal: whether nothing is open over it. Nil: on the page.
+    var free: Bool?
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
     @Environment(AppModel.self) private var model
@@ -230,10 +233,12 @@ private struct ShakeToUndo: ViewModifier {
                 Button("Undo") { model.keyboard.undo() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
-                guard store.undoCount > 0, router.askAI == nil, !router.showDrawer, !router.covered else { return }
+                guard store.undoCount > 0, answers else { return }
                 asking = true
             }
     }
+
+    private var answers: Bool { free ?? (router.askAI == nil && !router.showDrawer && !router.covered) }
 }
 
 /// iPhone: the month to pick a day from, in a glass sheet as tall as it is.

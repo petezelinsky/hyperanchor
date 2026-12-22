@@ -39,7 +39,8 @@ struct GoalDraft: Equatable {
 /// A goal open: on iPhone a sheet as tall as the screen, on iPad a large sheet with the card on top. Its bar says Goal (or
 /// New goal) and holds the menu (reached, delete) and Close; below, the face with the title to write in, what the goal
 /// is about and by when; for a goal already kept, what was done and what is next. "Plan with ✦ AI" and Save stay at the
-/// foot. Close leaves without saving; a swipe down does too, unless something was written.
+/// foot. Close leaves without saving, and asks first when something was written; a swipe down then does nothing. The way
+/// to Tasks keeps what was written.
 struct GoalSheet: View {
     /// How the sheet was left, for the page behind it.
     enum End {
@@ -64,6 +65,8 @@ struct GoalSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft: GoalDraft
     @State private var askDelete = false
+    /// Close pressed with something written and not saved.
+    @State private var askDiscard = false
     /// The month to pick the day from is open.
     @State private var picking = false
     /// The sheet's width: iPad lays the goal out in two columns when there is room.
@@ -132,8 +135,8 @@ struct GoalSheet: View {
             // themselves).
             .background {
                 PageKeys(keys: goal == nil ? [.escape, .save] : [.escape, .save, .down],
-                         active: focus == nil && !askDelete && !picking && askingAI == nil) { key in
-                    if key == .escape { onEnd(.closed) } else if key == .down { toDoneRequest = UUID() } else { saveNow() }
+                         active: focus == nil && !askDelete && !askDiscard && !picking && askingAI == nil) { key in
+                    if key == .escape { close() } else if key == .down { toDoneRequest = UUID() } else { saveNow() }
                 }
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
@@ -144,6 +147,7 @@ struct GoalSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { tools }
         }
+        .modifier(ShakeToUndo(free: !askDelete && !askDiscard && !picking && askingAI == nil))
         .tint(.ink)
         .sheetSurface(.elevated)
         .interactiveDismissDisabled(draft.isDirty(for: goal))
@@ -159,10 +163,10 @@ struct GoalSheet: View {
             focus = .title
         }
         .onChange(of: draft.title) { _, title in
-            if title.count > Goal.titleMax { draft.title = String(title.prefix(Goal.titleMax)) }
+            if title.isLonger(than: Goal.titleMax) { draft.title = title.cut(to: Goal.titleMax) }
         }
         .onChange(of: draft.notes) { _, notes in
-            if notes.count > Goal.notesMax { draft.notes = String(notes.prefix(Goal.notesMax)) }
+            if notes.isLonger(than: Goal.notesMax) { draft.notes = notes.cut(to: Goal.notesMax) }
         }
     }
 
@@ -246,7 +250,10 @@ struct GoalSheet: View {
                 draft.ai = true
                 goals.update(goal.id, GoalPatch(ai: true))
             },
-            onOpenTasks: { onEnd(.openTasks) }
+            onOpenTasks: {
+                keep()
+                onEnd(.openTasks)
+            }
         )
     }
 
@@ -275,6 +282,7 @@ struct GoalSheet: View {
                     }
                     Divider()
                     Button(role: .destructive) {
+                        Haptics.warning()
                         askDelete = true
                     } label: {
                         DestructiveMenuLabel("Delete goal", systemImage: "trash")
@@ -285,17 +293,22 @@ struct GoalSheet: View {
                 .accessibilityLabel("More actions")
                 .accessibilityIdentifier("goal.more")
                 .confirmationDialog("Delete this goal?", isPresented: $askDelete, titleVisibility: .visible) {
-                    Button("Delete", role: .destructive) { onEnd(.delete(goal)) }
+                    Button("Delete", role: .destructive) {
+                        Haptics.remove()
+                        onEnd(.delete(goal))
+                    }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("Its tasks stay.")
                 }
             }
-            CloseToolbarButton {
-                onEnd(.closed)
-            }
-            .keyboardShortcut(.cancelAction)
-            .accessibilityIdentifier("goal.close")
+            CloseToolbarButton(action: close)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("goal.close")
+                .confirmationDialog("Leave without saving?", isPresented: $askDiscard, titleVisibility: .visible) {
+                    Button("Discard changes", role: .destructive) { onEnd(.closed) }
+                    Button("Keep editing", role: .cancel) {}
+                }
         }
     }
 
@@ -357,6 +370,12 @@ struct GoalSheet: View {
             .disabled(draft.cleanTitle.isEmpty)
             .keyboardShortcut(.return, modifiers: .command)
             .accessibilityIdentifier("goal.save")
+    }
+
+    /// Close (and Esc): what was written and not saved isn't thrown away by one touch.
+    private func close() {
+        guard draft.isDirty(for: goal) else { return onEnd(.closed) }
+        askDiscard = true
     }
 
     /// Save (and ⌘↵): keeps the goal and closes the sheet. Without a title, the title is where to write first.

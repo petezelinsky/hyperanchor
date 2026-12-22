@@ -254,7 +254,9 @@ struct GoalNextPage: View {
     @Environment(GoalStore.self) private var goals
     @Environment(TaskStore.self) private var tasks
     @Environment(Toaster.self) private var toaster
+    @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var title = ""
     /// Steps just added: their + turns into a tick for a moment before they become tasks of the list.
     @State private var adding: Set<String> = []
@@ -380,7 +382,6 @@ struct GoalNextPage: View {
             .disabled(added)
             .padding(.trailing, -9)
             .accessibilityLabel("Add “\(step.title)” to Tasks")
-            .sensoryFeedback(.impact(weight: .light), trigger: added) { _, now in now }
         }
         .frame(minHeight: 46)
     }
@@ -455,9 +456,11 @@ struct GoalNextPage: View {
         }
     }
 
-    /// A step of one's own for today, and the way to Tasks.
+    /// A step of one's own for today, and the way to Tasks (under it, at the largest text: side by side the field would
+    /// be a few letters wide).
     private var foot: some View {
-        HStack(spacing: 12) {
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
+        return row {
             HStack(spacing: 8) {
                 Image(systemName: Icon.plus)
                     .font(.icon(11))
@@ -496,15 +499,21 @@ struct GoalNextPage: View {
     // MARK: Doing
 
     /// A suggested step: its + turns into a tick, and a moment later it is a task at the top of its day (today, for a
-    /// day gone by), tied to the goal, with Undo. Closing the sheet meanwhile doesn't lose it.
+    /// day gone by), tied to the goal, with Undo; Tasks then offers no other step of this goal today. Closing the sheet
+    /// meanwhile doesn't lose it.
     private func take(_ step: GoalStep) {
         guard !adding.contains(step.id) else { return }
         adding.insert(step.id)
-        let tasks = tasks, goals = goals, toaster = toaster, today = today
+        Haptics.add()
+        let tasks = tasks, goals = goals, toaster = toaster, today = today, habits = model.habits
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(480))
-            let notice = tasks.takeStep(step, today: today) { goals.giveBack(step) }
+            let notice = tasks.takeStep(step, today: today) {
+                goals.giveBack(step)
+                habits?.rest(step.goalId, today: today, false)
+            }
             goals.take(step)
+            habits?.rest(step.goalId, today: today, true)
             if let undo = notice.undo {
                 toaster.show(notice.message, action: "Undo") { _ = tasks.undo(undo) }
             } else {
@@ -518,6 +527,7 @@ struct GoalNextPage: View {
     private func addOwn() {
         let words = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !words.isEmpty else { return }
+        Haptics.add()
         let task = tasks.createAtTop(title: words, date: today, goalId: goal.id)
         tasks.remember("Task removed") { [weak tasks] in
             guard let tasks, tasks.tasks[task.id] != nil else { return false }
