@@ -4,15 +4,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { exitCopy } from "./motion";
 
-type Tip = { text: string; x: number; y: number; side: "top" | "bottom" | "right" };
+type Tip = { text: string; x: number; y: number; side: "top" | "bottom" };
 
 const EDGE = 8;
 
 /**
  * One shared tooltip for every element with `data-tip` (used instead of the native `title`, which pops up under the
- * pointer and covers neighbouring controls). It appears beside the element — above it, below it near the top of the
- * window, or to its right with `data-tip-side="right"` (for vertical lists) — after a short hover, at once when the
- * keyboard moves there, and never on touch. It is visual only: the element keeps its own accessible name.
+ * pointer and covers neighbouring controls). It appears above the element, or below it near the top of the window,
+ * after a short hover, at once when the keyboard moves there, and never on touch or while a task is dragged. It is
+ * visual only: the element keeps its own accessible name.
  */
 export function Tooltips() {
   const [tip, setTip] = useState<Tip | null>(null);
@@ -22,15 +22,14 @@ export function Tooltips() {
     let current: Element | null = null;
     // Where the last click happened: the page may change under a pointer that hasn't moved, which isn't a hover.
     let pressedAt = "";
-    // Whether the last key moves the focus. Any other gives it back to where it was (a window closed with Escape, a
-    // sidebar with its key), and nobody asked what that is.
+    // Whether a key is moving the focus right now. Put somewhere for the person (a window closed with Escape, a sidebar with
+    // its key), it goes back where it was, and nobody asked what that is.
     let moving = false;
     const show = (el: Element) => {
       const text = el.getAttribute("data-tip");
-      if (!text || !el.isConnected) return;
+      if (!text || !el.isConnected || document.documentElement.dataset.dragging !== undefined) return;
       const r = el.getBoundingClientRect();
-      if (el.getAttribute("data-tip-side") === "right") setTip({ text, x: r.right + EDGE, y: r.top + r.height / 2, side: "right" });
-      else if (r.top < 44) setTip({ text, x: r.left + r.width / 2, y: r.bottom + EDGE, side: "bottom" });
+      if (r.top < 44) setTip({ text, x: r.left + r.width / 2, y: r.bottom + EDGE, side: "bottom" });
       else setTip({ text, x: r.left + r.width / 2, y: r.top - EDGE, side: "top" });
     };
     const hide = () => {
@@ -40,7 +39,6 @@ export function Tooltips() {
     };
     const onDown = (e: PointerEvent) => {
       hide();
-      moving = false;
       pressedAt = `${e.clientX},${e.clientY}`;
     };
     const onOver = (e: PointerEvent) => {
@@ -55,6 +53,7 @@ export function Tooltips() {
     const onKey = (e: KeyboardEvent) => {
       hide();
       moving = /^(Tab|Arrow|Home|End)/.test(e.key);
+      if (moving) setTimeout(() => (moving = false), 0);
     };
     const onFocus = (e: FocusEvent) => {
       const el = (e.target as Element).closest?.("[data-tip]");
@@ -90,7 +89,7 @@ function Bubble({ tip }: { tip: Tip }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || tip.side === "right") return;
+    if (!el) return;
     const w = el.offsetWidth;
     el.style.left = `${Math.min(window.innerWidth - EDGE - w, Math.max(EDGE, tip.x - w / 2))}px`;
   }, [tip]);
@@ -98,10 +97,7 @@ function Bubble({ tip }: { tip: Tip }) {
     const el = ref.current;
     return () => exitCopy(el, "fade");
   }, []);
-  const place =
-    tip.side === "right"
-      ? { left: tip.x, top: tip.y, transform: "translateY(-50%)" }
-      : { left: tip.x, top: tip.y, transform: tip.side === "top" ? "translateY(-100%)" : undefined };
+  const place = { left: tip.x, top: tip.y, transform: tip.side === "top" ? "translateY(-100%)" : undefined };
   return createPortal(
     <span
       ref={ref}

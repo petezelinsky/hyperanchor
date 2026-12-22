@@ -1,33 +1,20 @@
 import type { Task } from "./types";
 
-export type SortKey = "manual" | "added" | "title";
-export type Sort = { key: SortKey; dir: "asc" | "desc" };
+/*
+ * The order of a day's tasks: the person's own. A new one goes where it was added, and from then on they move it by hand.
+ */
 
-/** The person's own order: creation order until tasks are dragged around. */
-export const DEFAULT_SORT: Sort = { key: "manual", dir: "asc" };
-
-/** Where a task sits in its day's manual order: its position once it has been moved, its creation time until then. */
+/** Where a task stands in its day: its position once it was given one, the moment it was added until then. */
 export const placeOf = (t: Task) => t.position ?? Date.parse(t.createdAt);
 
-const byAdded = (a: Task, b: Task) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+/** Tasks in their order (a sorted copy). Two in the same place stand as they were added, so rows never shuffle. */
+export const sortTasks = (tasks: Task[]): Task[] =>
+  [...tasks].sort((a, b) => placeOf(a) - placeOf(b) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 
-/** Sorted copy. Ties always fall back to creation order so rows never shuffle. */
-export function sortTasks(tasks: Task[], sort: Sort): Task[] {
-  const dir = sort.dir === "asc" ? 1 : -1;
-  return [...tasks].sort((a, b) => {
-    let c = 0;
-    if (sort.key === "title") c = a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
-    else if (sort.key === "manual") c = placeOf(a) - placeOf(b);
-    else c = byAdded(a, b);
-    return c * dir || byAdded(a, b);
-  });
-}
-
-/** A position that puts a task between `before` and `after` (either may be missing) in a manually ordered list. */
+/** A position that puts a task between `before` and `after` (either may be missing) in their order. */
 export function placeBetween(before: Task | undefined, after: Task | undefined): number {
   if (before && after) return (placeOf(before) + placeOf(after)) / 2;
   if (before) return placeOf(before) + 1000;
   if (after) return placeOf(after) - 1000;
   return Date.now();
 }
-

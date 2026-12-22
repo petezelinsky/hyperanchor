@@ -26,18 +26,26 @@ export function Stepper({
   nextDisabled?: boolean;
   upright?: boolean;
 }) {
+  // On touch each answers in a 44px square that grows away from the other: the edge between them stays the edge.
   const cell =
-    "tap relative flex size-8 items-center justify-center text-ink-2 transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line aria-disabled:pointer-events-none aria-disabled:text-ink-4";
+    "relative flex size-8 items-center justify-center text-ink-2 transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line aria-disabled:pointer-events-none aria-disabled:text-ink-4 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-1.5 pointer-coarse:before:content-['']";
   const prev = { label: prevLabel, onClick: prevDisabled ? undefined : onPrev, off: prevDisabled };
   const next = { label: nextLabel, onClick: nextDisabled ? undefined : onNext, off: nextDisabled };
   const [first, second] = upright ? [next, prev] : [prev, next];
   const [One, Two] = upright ? [ChevronUp, ChevronDown] : [ChevronLeft, ChevronRight];
   return (
     <div role="group" className="flex h-8 flex-none items-center rounded-full bg-surface shadow-[inset_0_0_0_1px_var(--line-2)]">
-      <button type="button" aria-label={first.label} data-tip={first.label} onClick={first.onClick} aria-disabled={first.off || undefined} className={`${cell} rounded-l-full pl-0.5`}>
+      <button type="button" aria-label={first.label} data-tip={first.label} onClick={first.onClick} aria-disabled={first.off || undefined} className={`${cell} rounded-l-full pl-0.5 before:right-0 before:-left-3`}>
         <One size={15} />
       </button>
-      <button type="button" aria-label={second.label} data-tip={second.label} onClick={second.onClick} aria-disabled={second.off || undefined} className={`${cell} rounded-r-full border-l border-line-2 pr-0.5`}>
+      <button
+        type="button"
+        aria-label={second.label}
+        data-tip={second.label}
+        onClick={second.onClick}
+        aria-disabled={second.off || undefined}
+        className={`${cell} rounded-r-full border-l border-line-2 pr-0.5 before:-right-3 before:left-0`}
+      >
         <Two size={15} />
       </button>
     </div>
@@ -59,7 +67,7 @@ export function ReturnButton({ label, onClick }: { label: string; onClick: () =>
       aria-label={label}
       data-tip={`${label} (T)`}
       onClick={(e) => {
-        if (!e.detail) e.currentTarget.parentElement?.querySelector("button")?.focus();
+        if (!e.detail) e.currentTarget.closest("header")?.querySelector<HTMLElement>("[role='group'] button")?.focus();
         onClick();
       }}
       className={`${barCircle} animate-pop-in`}

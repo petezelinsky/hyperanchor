@@ -101,7 +101,7 @@ function apart(columns: Apart, limit: number) {
 
 /**
  * Size guesses (sizeGuess.ts) come without being asked for, as tasks are written: this many tokens a day (about forty
- * lists of titles, or a few hundred single titles).
+ * lists of titles, or some seventy titles asked for one by one).
  */
 export const SIZE_TOKENS = 40_000;
 const sizes = apart(["sized", "sized_tokens"], SIZE_TOKENS);

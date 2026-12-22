@@ -1,30 +1,38 @@
-import type { Sort } from "@/lib/tasks";
-import type { Goal, Part, Task } from "@/lib/types";
+import type { Goal, Part, SizeBy, SplitPart, Task } from "@/lib/types";
 
-export type Field = "title" | "description";
-
-export type Editing = { id: string; field: Field; snapshot: Pick<Task, "title" | "description"> };
+/** The task whose title is being edited, and the title it had. */
+export type Editing = { id: string; was: string };
 
 /**
- * A new task being written on `date`; its text lives in the composer until Enter. A new nonce starts it afresh. New
- * tasks land at the top of the day, in the order they're written: each one after the one added just before (`after`).
+ * A new task as it is written: its words, its size (the person's pick, or Claude's guess for these words), and the parts
+ * Claude offers for these words, which it keeps if it is big.
  */
-export type Composer = { date: string; nonce: number; after?: string };
+export type Draft = { title: string; size: number | null; sizeBy: SizeBy | null; split: SplitPart[] | null };
 
 /**
- * A day's tasks; in the Day view `tasks` holds what's left and `completed` what's done. `spoken`: the first ones are what
- * the person has just said (Speak), some of them perhaps for other days, or it is on its way.
+ * A new task being written on `date`. Typing changes its `draft` in place, so a key press draws the line it is written
+ * on again and nothing else, and the words are still there when the page is laid out anew around it. A new nonce starts
+ * it afresh. New tasks land at the top of the day, in the order they're written: each one after the one added just
+ * before (`after`).
  */
-export type Section = { date: string; tasks: Task[]; completed?: Task[]; spoken?: boolean };
+export type Composer = { date: string; nonce: number; after?: string; draft: Draft };
+
+/**
+ * A day's tasks: what's left, and what's done. `spoken`: the first of those left are what the person has just said
+ * (Speak), some of them perhaps for other days, or it is on its way.
+ */
+export type Section = { date: string; tasks: Task[]; completed: Task[]; spoken?: boolean };
 
 /** Everything a table can ask the app to do. Implemented once in TaskApp. */
 export type TableActions = {
   select: (id: string | null) => void;
-  startEdit: (id: string, field: Field) => void;
+  startEdit: (id: string) => void;
   finishEdit: () => void;
   cancelEdit: () => void;
-  change: (id: string, patch: Partial<Pick<Task, "title" | "description">>) => void;
-  toggle: (task: Task) => void;
+  /** The title so far, as it is edited. */
+  rename: (id: string, title: string) => void;
+  /** Ticks the task or opens it again. `byKeys`: ticked from the keyboard, the pick goes on to the next one left. */
+  toggle: (task: Task, byKeys?: boolean) => void;
   move: (task: Task, date: string) => void;
   remove: (task: Task) => void;
   /** Ties the task to a goal as one of its steps (null: to none). */
@@ -32,25 +40,26 @@ export type TableActions = {
   /** How big the task is, as the person picked it (0 to 5, XS to XXL). */
   size: (task: Task, size: number) => void;
   /**
-   * The task's parts changed (one ticked, sized, renamed, added or taken out): the whole new list, null for none. The
-   * task is done once every part is. `undone` is what Undo says when it takes the change back; `toast`, if given, is
-   * said at once, with Undo beside it.
+   * The task's parts changed (one ticked, sized, renamed or added): the whole new list, null for none. The task is done
+   * once every part is. `undone` is what Undo says when it takes the change back.
    */
-  parts: (task: Task, parts: Part[] | null, undone: string, toast?: string) => void;
+  parts: (task: Task, parts: Part[] | null, undone: string) => void;
+  /** Takes a part out: says so, with the way back. */
+  dropPart: (task: Task, part: Part) => void;
   /** Claude's offer taken: its parts become the task's. */
   split: (task: Task) => void;
-  /** Claude's offer waved away, for good ("Not now"). */
+  /** Claude's offer turned down, for good ("Keep as one"). */
   keepWhole: (task: Task) => void;
   /** Opens the line to write a new part of this task on (null closes it). */
   writePart: (id: string | null) => void;
   /** Shows a goal's card. */
   openGoal: (goalId: string) => void;
+  /** Starts a new task on a day; one being written there already goes on. */
   openComposer: (date: string) => void;
-  /** What a new task has so far: its words, and its size (the person's pick, or Claude's guess for these words). */
-  composerChange: (patch: Partial<Pick<Task, "title" | "description" | "size" | "sizeBy" | "split">>) => void;
+  /** What a new task has so far. */
+  composerChange: (patch: Partial<Draft>) => void;
   composerSubmit: (keepOpen: boolean) => void;
   composerCancel: () => void;
-  sort: (sort: Sort) => void;
 };
 
 export type TableState = {
@@ -60,7 +69,6 @@ export type TableState = {
   selectedId: string | null;
   editing: Editing | null;
   composer: Composer | null;
-  sort: Sort;
   /** Claude guesses a new task's size as it is written (the server can, and the person hasn't turned it off). */
   sizing: boolean;
   /** The task whose line for a new part is open, if any. */

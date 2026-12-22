@@ -1,61 +1,37 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { addDays, dayShort, parseYmd, ymd } from "@/lib/dates";
+import { useRef } from "react";
+import { dayShort, formatLong, midSentence } from "@/lib/dates";
 import type { Task } from "@/lib/types";
-import { num, tr } from "@/lib/i18n";
-import { useDrag } from "../drag";
-import { PlusIcon } from "../icons";
-import { motion } from "../motion";
-import { Menu } from "../ui";
+import { tr } from "@/lib/i18n";
+import { AutoTextarea } from "../AutoTextarea";
+import { useDrag, useDropTarget } from "../drag";
+import { BoxShape } from "../marks";
+import { Tally } from "../ui";
 import { ComposerSize } from "./ComposerSize";
-import { taskMenu, type MenuState } from "./TaskTable";
+import { dayState } from "./dayState";
+import { AddToDay, useComposer } from "./ListRows";
+import { TaskMenu, useTaskMenu } from "./TaskMenu";
 import { TaskRow } from "./TaskRow";
 import type { Composer, Section, TableActions, TableState } from "./types";
+import { usePickedRow } from "./usePickedRow";
 
-/** A one-line composer at the bottom of a column: Enter adds and stays open, Esc closes. */
+/**
+ * A new task on the board: a card laid out as the ones under it, its box still empty, that grows with the words (six
+ * lines at most, then they scroll). Enter adds it and stays open for the next, Esc closes it.
+ */
 function ComposerCard({ composer, actions, sizing }: { composer: Composer; actions: TableActions; sizing: boolean }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  // The text lives here while it's typed, so a key press redraws this card and nothing else.
-  const [title, setTitle] = useState("");
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    setTitle("");
-    ref.current?.focus();
-    // The field that was here just became the task; a new one appears in its place.
-    box.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: motion().fast, easing: motion().out });
-  }, [composer.nonce]);
+  const { title, box, field, fieldRef } = useComposer<HTMLTextAreaElement>(composer, actions);
   return (
-    <div ref={box} data-editing="true" className="rounded-[8px] bg-surface px-2 py-[7px] shadow-[0_0_0_1px_var(--ink-4)]">
-      <textarea
-        ref={ref}
-        rows={2}
-        value={title}
-        onChange={(e) => {
-          const next = e.target.value.replace(/\n/g, " ");
-          setTitle(next);
-          actions.composerChange({ title: next });
-        }}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          if (e.key === "Enter") {
-            e.preventDefault();
-            actions.composerSubmit(true);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            actions.composerCancel();
-          }
-        }}
-        placeholder={tr("New task")}
-        aria-label={tr("New task title")}
-        maxLength={500}
-        className="block w-full resize-none bg-transparent text-footnote text-ink outline-none"
-      />
+    <div {...box} className="rounded-[8px] bg-surface px-2 py-[7px] shadow-[0_0_0_1px_var(--ink-4),var(--shadow-write)]">
+      <div className="flex items-start gap-2">
+        <BoxShape size={16} className="mt-px" />
+        <AutoTextarea {...field} className="max-h-[108px] min-w-0 flex-1 overflow-y-auto! text-footnote text-ink" />
+      </div>
       {/* The size, where a card shows it: bottom right. A dash holds its place while Claude guesses. */}
       {sizing && (
-        <div className="-mt-0.5 -mr-1 -mb-0.5 flex h-[22px] items-center justify-end">
-          <ComposerSize title={title} nonce={composer.nonce} sizing={sizing} actions={actions} field={ref} compact />
+        <div className="mt-1 -mr-1 -mb-0.5 flex h-[22px] items-center justify-end">
+          <ComposerSize key={composer.nonce} title={title} sizing={sizing} actions={actions} field={fieldRef} compact />
         </div>
       )}
     </div>
@@ -63,27 +39,22 @@ function ComposerCard({ composer, actions, sizing }: { composer: Composer; actio
 }
 
 /**
- * The week as seven lanes that run the height of the screen, split by hairlines; today's lane is shaded. Each day's head
- * is centred: its name over its date (today's in bold, nothing heavier), how much is done on the left and + on the right
- * (not on days gone by), and a thin line under it that fills as tasks get done. Then what's left, as cards, and what's
- * finished below them, quieter. Days gone by step back a little (80%) and come forward under the pointer, or while
- * something in them is picked, written or carried over them. A new task starts at the top of its day; a lane takes a
- * drop anywhere.
+ * The week as seven lanes that run the height of the work area, split by hairlines; today's lane is shaded. Each day's
+ * head stays in view over its tasks: its name over its date (today's in bold, nothing heavier; a click opens the day),
+ * how much is done on the left and + on the right (not on days gone by), and a thin line under it that fills as tasks
+ * get done. Then what's left, as cards, and what's finished below them, quieter. Days gone by step back a little (80%)
+ * and come forward under the pointer, or while something in them is picked, written or carried over them. A new task
+ * starts at the top of its day; a lane takes a drop anywhere.
  */
-export function WeekBoard({ sections, state, actions }: { sections: Section[]; state: TableState; actions: TableActions }) {
-  const [menu, setMenu] = useState<MenuState>(null);
-  const openMenu = useCallback((task: Task, anchor: DOMRect | { x: number; y: number }, trigger?: HTMLElement) => setMenu({ task, anchor, trigger }), []);
-  const drag = useDrag();
+export function WeekBoard({ sections, state, actions, onOpenDay }: { sections: Section[]; state: TableState; actions: TableActions; onOpenDay: (date: string) => void }) {
+  const { menu, openMenu, closeMenu } = useTaskMenu();
+  const { dragging } = useDrag();
+  const target = useDropTarget();
   const root = useRef<HTMLDivElement>(null);
-  const tomorrow = ymd(addDays(parseYmd(state.todayKey), 1));
-
-  useEffect(() => {
-    if (!state.selectedId) return;
-    root.current?.querySelector(`[data-task-row="${state.selectedId}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [state.selectedId]);
+  usePickedRow(root, state.selectedId);
 
   const goalTitles = new Map(state.goals.map((g) => [g.id, g.title]));
-  const card = (t: Task, list: string) => (
+  const card = (t: Task) => (
     <TaskRow
       key={t.id}
       variant="card"
@@ -91,35 +62,25 @@ export function WeekBoard({ sections, state, actions }: { sections: Section[]; s
       goal={t.goalId ? goalTitles.get(t.goalId) : undefined}
       selected={state.selectedId === t.id}
       active={menu?.task.id === t.id}
-      editingField={state.editing?.id === t.id ? state.editing.field : null}
+      rest={state.selectedId === t.id && !!menu && menu.task.id !== t.id}
+      editing={state.editing?.id === t.id}
       writing={state.writingPart === t.id}
-      tomorrow={tomorrow}
       actions={actions}
       onMenu={openMenu}
     />
   );
 
   return (
-    // Pulled out by the lanes' and rows' padding: day names and checkboxes line up with the page title, and a hovered
-    // row's box hangs just outside that line, as in Day.
-    <div ref={root} role="grid" aria-label={tr("Tasks")} className="grid grid-cols-7">
+    <div ref={root} data-board="" className="grid flex-1 grid-cols-7">
       {sections.map((s) => {
-        const d = parseYmd(s.date);
-        const isToday = s.date === state.todayKey;
-        const past = s.date < state.todayKey;
-        const done = s.completed ?? [];
-        const all = s.tasks.length + done.length;
-        const doneN = done.length + s.tasks.filter((t) => t.done).length;
-        const hot = drag.target?.zone === "list" && drag.target.date === s.date;
-        const composing = state.composer?.date === s.date;
-        // A day gone by is quieter (`day-gone` in globals.css), unless the person is at work in it.
-        const held = (t: Task) => t.id === state.selectedId || t.id === menu?.task.id || t.id === state.editing?.id || t.id === state.writingPart;
-        const quiet = past && !hot && !composing && !s.tasks.some(held) && !done.some(held);
+        const { day, today, past, composing, hot, quiet, total, done } = dayState(s, state, menu, dragging, target);
+        // (what's in the lane steps back, not the lane: its hairline and its head's ground keep their weight)
+        const back = `transition-opacity duration-(--duration-base) ${quiet ? "day-gone group-focus-within/col:day-here group-hover/col:day-here" : ""}`;
+        const ground = `transition-colors duration-(--duration-fast) ${hot ? "bg-accent-soft" : today ? "bg-surface-2" : "bg-surface"}`;
         return (
-          <div
+          <section
             key={s.date}
-            role="rowgroup"
-            aria-label={`${dayShort(d)}, ${d.getDate()}`}
+            aria-label={formatLong(day)}
             data-drop-date={s.date}
             data-drop-zone="list"
             data-drop-list=""
@@ -127,77 +88,60 @@ export function WeekBoard({ sections, state, actions }: { sections: Section[]; s
             onDoubleClick={(e) => {
               if (!(e.target as HTMLElement).closest("[data-task-row], [data-editing], button, textarea, input")) actions.openComposer(s.date);
             }}
-            // Lanes, not boxes: a hairline between days; only today's is shaded.
-            className={`group/col flex min-h-[max(420px,calc(100dvh-56px))] min-w-0 flex-col border-l border-line px-2 pb-3 transition-colors duration-(--duration-fast) first:border-l-0 ${
-              hot ? "bg-accent-soft" : isToday ? "bg-surface-2" : ""
-            }`}
+            className={`group/col flex min-w-0 flex-col border-l border-line px-2 pb-3 first:border-l-0 ${ground}`}
           >
-            {/* The lane's hairline keeps its weight; what's in the lane steps back. */}
-            <div
-              data-quiet={quiet ? "" : undefined}
-              className={`flex min-h-0 flex-1 flex-col transition-opacity duration-(--duration-base) ${quiet ? "day-gone group-hover/col:day-here group-focus-within/col:day-here" : ""}`}
-            >
-              <div className="px-0.5 pt-3.5">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
-                  {/* How much is done, quiet, on the left; + on the right, where the hand goes after reading the day. */}
-                  <span className="tabular truncate pl-1 text-caption text-ink-3" aria-label={all ? tr("{done} of {total} done", { done: num(doneN), total: num(all) }) : undefined}>
-                    {all ? `${doneN}/${all}` : ""}
-                  </span>
-                  <div className="flex flex-col items-center">
-                    <span className={`text-caption leading-4 font-medium ${isToday ? "text-accent-ink" : "text-ink-3"}`}>{dayShort(d)}</span>
-                    <span
-                      className={`tabular mt-0.5 flex h-8 items-center justify-center text-[19px] leading-none tracking-[-0.02em] ${
-                        isToday ? "font-semibold text-accent-ink" : past ? "font-medium text-ink-3" : "font-medium text-ink"
-                      }`}
+            <div className={`sticky top-0 z-[3] -mx-2 px-2.5 pt-3 pb-2.5 ${ground}`}>
+              <div className={back}>
+                {/* How much is done, quiet, on the left; + on the right, where the hand goes after reading the day: both
+                    on the line of the date. */}
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-1">
+                  <Tally done={done} total={total} className="flex h-8 items-center truncate pl-1 text-caption" />
+                  <h2>
+                    <button
+                      type="button"
+                      onClick={() => onOpenDay(s.date)}
+                      aria-label={tr("Open {day}", { day: midSentence(formatLong(day)) })}
+                      aria-current={today ? "date" : undefined}
+                      data-tip={tr("Open day")}
+                      className="flex min-w-11 flex-col items-center rounded-[10px] px-2 pt-0.5 transition-colors duration-(--duration-fast) hover:bg-surface-3 active:bg-line"
                     >
-                      {d.getDate()}
-                    </span>
-                  </div>
-                  <span className="flex justify-end">
-                    {!past && (
-                      <button
-                        type="button"
-                        aria-label={tr("New task on {day}", { day: `${dayShort(d)} ${d.getDate()}` })}
-                        data-tip={tr("New task")}
-                        onClick={() => actions.openComposer(s.date)}
-                        className="tap relative flex size-6 flex-none items-center justify-center rounded-full text-ink-3 opacity-0 transition-[opacity,color,background-color] duration-(--duration-fast) group-hover/col:opacity-100 hover:bg-surface hover:text-ink hover:shadow-[inset_0_0_0_1px_var(--line-2)] focus-visible:opacity-100 pointer-coarse:opacity-100"
+                      <span className={`text-caption leading-4 font-medium ${today ? "text-accent-ink" : "text-ink-3"}`}>{dayShort(day)}</span>
+                      <span
+                        className={`tabular flex h-8 items-center justify-center text-[19px] leading-none tracking-[-0.02em] ${
+                          today ? "font-semibold text-accent-ink" : past ? "font-medium text-ink-3" : "font-medium text-ink"
+                        }`}
                       >
-                        <PlusIcon size={13} />
-                      </button>
-                    )}
-                  </span>
+                        {day.getDate()}
+                      </span>
+                    </button>
+                  </h2>
+                  <span className="flex h-8 items-center justify-end">{!past && <AddToDay day={day} onClick={() => actions.openComposer(s.date)} />}</span>
                 </div>
                 {/* The day's progress: a thin line that fills as tasks get done. */}
-                <div aria-hidden="true" className="mx-1 mt-3 mb-2.5 h-[2px] overflow-hidden rounded-full bg-line">
+                <div aria-hidden="true" className="mx-1 mt-2.5 h-[2px] overflow-hidden rounded-full bg-line">
                   <div
-                    className={`h-full origin-left rounded-full transition-transform duration-(--duration-data) ease-out ${isToday ? "bg-accent" : "bg-ink-3"}`}
-                    style={{ transform: `scaleX(${all ? doneN / all : 0})` }}
+                    className={`h-full origin-left rounded-full transition-transform duration-(--duration-data) ease-out ${today ? "bg-accent" : "bg-ink-3"}`}
+                    style={{ transform: `scaleX(${total ? done / total : 0})` }}
                   />
                 </div>
               </div>
-              <div data-list="open" className="flex flex-col gap-1.5">
-                {composing && <ComposerCard composer={state.composer!} actions={actions} sizing={state.sizing} />}
-                {s.tasks.map((t) => card(t, "open"))}
+            </div>
+            {/* (the cards' edge is drawn just outside them: 1px keeps the first one's out from under the head) */}
+            <div className={`@container/lane flex flex-1 flex-col pt-px ${back}`}>
+              {composing && <ComposerCard key={state.composer!.nonce} composer={state.composer!} actions={actions} sizing={state.sizing} />}
+              <div data-list="open" role={s.tasks.length ? "list" : undefined} className={`flex flex-col gap-1.5 ${composing && s.tasks.length ? "mt-1.5" : ""}`}>
+                {s.tasks.map(card)}
               </div>
-              {done.length > 0 && (
-                <div data-list="done" className={`${s.tasks.length || composing ? "mt-3" : ""} flex flex-col gap-1.5`}>
-                  {done.map((t) => card(t, "done"))}
+              {s.completed.length > 0 && (
+                <div data-list="done" role="list" aria-label={tr("Done")} className={`flex flex-col gap-1.5 ${s.tasks.length || composing ? "mt-3" : ""}`}>
+                  {s.completed.map(card)}
                 </div>
               )}
             </div>
-          </div>
+          </section>
         );
       })}
-      {menu && (
-        <Menu
-          anchor={menu.anchor}
-          trigger={menu.trigger}
-          align="end"
-          label={tr("Actions for {title}", { title: menu.task.title })}
-          entries={taskMenu(menu.task, state.todayKey, actions, state.goals)}
-          onClose={() => setMenu(null)}
-        />
-      )}
+      {menu && <TaskMenu menu={menu} state={state} actions={actions} onClose={closeMenu} />}
     </div>
   );
 }

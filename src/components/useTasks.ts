@@ -1,25 +1,38 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Part, SplitPart, Task } from "@/lib/types";
 import { tr } from "@/lib/i18n";
 import { mergeParts, sameParts, settleParts } from "@/lib/parts";
+import { placeOf } from "@/lib/tasks";
+import { outbox } from "./outbox";
+import { quoted, type Notify } from "./Toast";
 
 type Fields = Pick<Task, "title" | "description" | "date" | "done" | "position" | "goalId" | "size" | "sizeBy" | "parts" | "split">;
 /** A change to a task. New parts go with the list they were made from (`partsBase`), so only what changed goes in. */
 type Patch = Partial<Fields> & { partsBase?: Part[] | null };
-export type Notify = (message: string, action?: { label: string; run: () => void }) => void;
 
-/**
- * A change the server hasn't confirmed yet. Changes wait in this browser (localStorage) until it has, so nothing ticked
- * or typed without a network is lost, not even across a reload. `title` names the task in messages.
- */
+/** A change the server hasn't confirmed yet (it waits in the outbox). `title` names the task in messages. */
 type Change = { id: string; title: string } & (
   | { kind: "create"; body: Task; /** The step the AI suggested for a goal that this task takes up. */ stepId?: string }
-  | { kind: "patch"; body: Patch & { restore?: true } }
+  | { kind: "patch"; body: Patch & { restore?: true }; /** When it was handed to the browser as the page closed (see `leave`). */ handed?: number }
   | { kind: "delete"; /** Taking back a task that came from a suggested step: the step goes back on offer. */ stepBack?: boolean }
 );
-type Op = Change & { n: string };
+
+type Tasks = Record<string, Task>;
+/** What the server answers a read with. `more`: there were too many for one answer; `first`: the person's first day with a task. */
+type Answer = { tasks: Task[]; more?: boolean; first?: string | null };
+/** Something the page reads, and reads again now and then: a range of days, or what's left open before today. */
+type Reading = {
+  name: string;
+  url: string;
+  /** The tasks its answer would have: one of them that isn't in it has left. */
+  covers: (answer: Answer) => (task: Task) => boolean;
+  /** When what is here was asked for (0: it is to be asked for again). */
+  at: number;
+  /** On its way: it is asked for once at a time. */
+  busy: boolean;
+};
 
 /**
  * A change made to a task here as the server makes it there (taskUpdate.ts): new parts are merged into the ones the
@@ -31,7 +44,10 @@ function applied(task: Task, { partsBase, restore: _, ...change }: Patch & { res
   return { ...task, ...change, ...settleParts(task, { done: change.done, parts }) };
 }
 
-/** Why saving stopped: no network, or the server refused for now. */
+const sameTask = (a: Task, b: Task) =>
+  (Object.keys({ ...a, ...b }) as (keyof Task)[]).every((k) => a[k] === b[k] || JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
+
+/** Why saving (or reading) stopped: no network, or the server refused for now. */
 export type Trouble = "offline" | "error" | null;
 
 export class HttpError extends Error {
@@ -40,197 +56,230 @@ export class HttpError extends Error {
   }
 }
 
-export async function request(url: string, init?: RequestInit) {
-  const res = await fetch(url, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
-  if (res.status === 401) {
-    // Session expired: back to the sign-in screen. Waiting changes stay in this browser for the next visit.
-    window.location.reload();
-    throw new HttpError(401);
-  }
-  if (!res.ok) {
-    // Nobody reads what an error says: let go of it, so the connection isn't kept waiting for a reader.
-    void res.body?.cancel().catch(() => {});
-    throw new HttpError(res.status);
-  }
-  return res.status === 204 ? null : res.json();
-}
-
-/** The waiting changes, kept in localStorage (or in memory where storage isn't available). */
-export function outbox<Op>(key: string) {
-  let memory: Op[] | null = null;
-  const read = (): Op[] => {
-    if (memory) return memory;
-    try {
-      return JSON.parse(localStorage.getItem(key) ?? "[]");
-    } catch {
-      return (memory = []);
-    }
-  };
-  const write = (ops: Op[]) => {
-    if (!memory)
-      try {
-        if (ops.length) localStorage.setItem(key, JSON.stringify(ops));
-        else localStorage.removeItem(key);
-        return;
-      } catch {}
-    memory = ops;
-  };
-  return { key, read, write };
-}
-
-/** How long no change has been made, before the lists are read once more after a row of them (ms). */
-const QUIET_MS = 600;
+/** Whose page this is. Every request says so: a page left open while somebody else signed in is turned away, and reloads. */
+let whose = "";
 
 /**
- * Client-side task cache. Local state is authoritative while editing: every change shows at once and joins a queue of
- * changes waiting for the server. The queue goes out oldest first — a task's own changes one after another, different
- * tasks side by side — and, without a network, waits (in localStorage) until it's back. Whatever the server sends in the
- * meantime is shown with the waiting changes on top, so a reload never undoes them.
+ * Asks the server. With `patience`, an answer that doesn't come in that time (a train in a tunnel) is given up on, so it
+ * doesn't hold the others up; one that has begun may take longer: on a slow network a year of tasks does.
  */
-export function useTasks(account: string, notify: Notify) {
-  const [tasks, setTasks] = useState<Record<string, Task>>({});
-  // The ranges that have come back from the server, and when last (so a page can tell "nothing there" from "not yet").
-  const covered = useRef<{ from: string; to: string; at: number }[]>([]);
+export async function request(url: string, init?: RequestInit, patience?: number) {
+  const late = patience ? new AbortController() : null;
+  let timer = late ? setTimeout(() => late.abort(), patience) : undefined;
+  try {
+    const res = await fetch(url, {
+      ...init,
+      ...(late ? { signal: late.signal } : {}),
+      headers: { "Content-Type": "application/json", "X-Account": whose, ...init?.headers },
+    });
+    if (late) {
+      clearTimeout(timer);
+      timer = setTimeout(() => late.abort(), 4 * patience!);
+    }
+    if (res.status === 401) {
+      // The session has expired, or is somebody else's by now: back to the sign-in screen, or to their page. Waiting
+      // changes stay in this browser for this person's next visit.
+      window.location.reload();
+      throw new HttpError(401);
+    }
+    if (!res.ok) {
+      // Nobody reads what an error says: let go of it, so the connection isn't kept waiting for a reader.
+      void res.body?.cancel().catch(() => {});
+      throw new HttpError(res.status);
+    }
+    return res.status === 204 ? null : await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** How long an answer is waited for (ms). */
+const PATIENCE = 20_000;
+/** The waits between tries: this long at first, twice as long each time, up to half a minute (ms). */
+const RETRY = 2000;
+const RETRY_MAX = 30_000;
+/** What was read longer ago than this is read again when it is looked at: it may have changed on the phone (ms). */
+const FRESH = 60_000;
+/** How long no change has been made, before what is on the page is read once more after a row of them (ms). */
+const PAUSE = 600;
+/** A network that comes and goes is spoken of no more often than this (ms). */
+const QUIET = 10 * 60_000;
+/** How many of the ranges looked at last are kept up to date. */
+const RANGES = 4;
+/** What is read, by its name: a range of days, or what's left open before today. */
+const nameOf = (from: string, to: string) => `${from}|${to}`;
+const OPEN = "open";
+/** Whether the range of that name has every day from `from` to `to`. */
+const holds = (name: string, from: string, to: string) => {
+  const [a, b] = name.split("|");
+  return a <= from && b >= to;
+};
+
+/**
+ * The tasks, as the page has them. A change shows at once and joins the line of changes waiting for the server (the
+ * outbox). They go out oldest first, a task's own one after another, different tasks side by side; without a network
+ * they wait until it is back. Whatever the server sends is shown with the waiting ones on top, so a read never undoes
+ * them. Reads that fail are tried again by themselves. `holding`: run as the page goes out of sight (`closed`: for good),
+ * it puts in what the page still holds back, before what waits is sent.
+ */
+export function useTasks(account: string, notify: Notify, holding: React.RefObject<(closed: boolean) => void>) {
+  const [tasks, setTasks] = useState<Tasks>({});
+  // What has come from the server at least once, by its name, so a page can tell "nothing there" from "not yet".
+  const [covered, setCovered] = useState<ReadonlySet<string>>(() => new Set());
   // The person's first day with a task, as the server last said (undefined: not heard yet).
-  const first = useRef<string | null | undefined>(undefined);
-  // Requests on the wire (for the "Saving…" hint), changes still waiting, and whether the first load has come back.
+  const [first, setFirst] = useState<string | null>();
+  // What couldn't be read, and why, until it is.
+  const [failed, setFailed] = useState<ReadonlyMap<string, Exclude<Trouble, null>>>(() => new Map());
+  // Requests on the wire (for the "Saving…" hint), and changes still waiting.
   const [inFlight, setInFlight] = useState(0);
   const [waiting, setWaiting] = useState(0);
   const [trouble, setTrouble] = useState<Trouble>(null);
-  const [loads, setLoads] = useState(0);
-  // The ranges that couldn't be loaded, and why, until they are (the engine's `lost`).
-  const [failed, setFailed] = useState<ReadonlyMap<string, "offline" | "error">>(() => new Map());
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
-  const tasksRef = useRef(tasks);
-  tasksRef.current = tasks;
 
   const engine = useMemo(() => {
-    const box = outbox<Op>(`hyperanchor:outbox:${account}`);
-    // Ranges loaded recently (main view, mini calendar, analytics…); all are re-fetched when the network is back.
-    const ranges = new Map<string, [string, string]>();
-    // Those on their way now; the reads that didn't come through, and why; and those of them the server refused, which are
-    // asked again by themselves, a little later each time.
-    const going = new Set<string>();
-    const lost = new Map<string, "offline" | "error">();
-    const refused = new Map<string, () => void>();
-    let askTimer: ReturnType<typeof setTimeout> | undefined;
-    let askDelay = 2000;
-    // Typing is batched: a pending patch per task, sent after a pause.
-    const pendingPatch = new Map<string, Patch>();
-    const timers = new Map<string, ReturnType<typeof setTimeout>>();
-    const tab = Math.random().toString(36).slice(2, 8);
-    let seq = 0;
+    whose = account;
+    const box = outbox<Change>(`hyperanchor:outbox:${account}`);
+    // The tasks as they are here, in one place that every answer and every change goes through in turn.
+    let all: Tasks = {};
+    const show = (next: Tasks) => {
+      if (next !== all) setTasks((all = next));
+    };
+    const change = (id: string, to: (t: Task) => Task) => all[id] && show({ ...all, [id]: to(all[id]) });
+    const without = (id: string) => {
+      const { [id]: _, ...rest } = all;
+      show(rest);
+    };
+
+    // The titles being typed: each is saved once the typing pauses. The one whose field is open keeps its words.
+    const typing = new Map<string, { title: string; timer: ReturnType<typeof setTimeout> }>();
+    let writing: string | null = null;
+
     let paused = false;
     let problem: Trouble = null;
+    // Whether this stretch without a network has been spoken of, and when one last was.
+    let told = false;
+    let toldAt = 0;
     let draining = false;
     let again = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let retryDelay = 2000;
-    // How many changes the server has confirmed. A read that was on its way while one was confirmed may show the tasks
-    // as they were before it (and the change no longer waits, to be put on top), so it is followed by another.
+    let retryDelay = RETRY;
+    // How many changes the server has confirmed, and the count at each task's last one. An answer that was on its way
+    // meanwhile may show those tasks as they were before (and the change no longer waits, to be put on top).
     let confirmed = 0;
-    // …and the count at each task's last one, to tell which tasks such a read doesn't have right.
     const saved = new Map<string, { at: number; gone: boolean }>();
-    // The reads that follow, by their list: they wait until no change has been made for a moment, so that many in a row (a
-    // plan being written) are followed by one read, and not by one each.
-    const toRead = new Map<string, () => void>();
-    let quiet: ReturnType<typeof setTimeout> | undefined;
-    const whenQuiet = () => {
-      clearTimeout(quiet);
-      quiet = setTimeout(() => {
-        const reads = [...toRead.values()];
-        toRead.clear();
-        for (const read of reads) read();
-      }, QUIET_MS);
-    };
-    const readAgain = (list: string, read: () => void) => {
-      toRead.set(list, read);
-      whenQuiet();
-    };
 
     const counted = () => setWaiting(box.read().length);
 
-    /** What the server sent, with the waiting changes applied on top (they're newer); typing in progress keeps its text. */
-    const settle = (prev: Record<string, Task>, next: Record<string, Task>) => {
+    /** What the server sent, with what it may not have yet on top: the changes still waiting, and a title being typed. */
+    const settle = (next: Tasks): Tasks => {
       for (const op of box.read()) {
         if (op.kind === "delete") delete next[op.id];
         else if (op.kind === "create") next[op.id] = { ...next[op.id], ...op.body };
-        else if (next[op.id]) next[op.id] = applied(next[op.id], op.body);
+        else if (next[op.id]) next[op.id] = { ...applied(next[op.id], op.body), updatedAt: all[op.id]?.updatedAt ?? next[op.id].updatedAt };
+        // Moved into the days that were read by a change they don't know of: as it is here.
+        else if (all[op.id]) next[op.id] = all[op.id];
       }
-      for (const id of timers.keys()) if (prev[id]) next[id] = prev[id];
-      return next;
+      if (writing && all[writing]) next[writing] = { ...(next[writing] ?? all[writing]), title: all[writing].title };
+      // What came back the same stays the same object, so nothing is drawn again for it.
+      let same = Object.keys(next).length === Object.keys(all).length;
+      for (const id of Object.keys(next)) {
+        if (all[id] && sameTask(all[id], next[id])) next[id] = all[id];
+        else same = false;
+      }
+      return same ? all : next;
     };
 
-    /** A request got through: the network is there (a server error clears only once the queue is empty). */
-    const reached = () => {
-      if (problem !== "offline") return;
-      problem = null;
-      setTrouble(null);
-      retryDelay = 2000;
+    // ── Saving ────────────────────────────────────────────────────────────────
+    const tell = () => {
+      if (told || problem !== "offline" || !box.read().length || Date.now() - toldAt < QUIET) return;
+      told = true;
+      toldAt = Date.now();
+      notifyRef.current(tr("You’re offline. Your changes will save when you’re back."));
     };
     /**
-     * Saving stops and is tried again by itself, a little later each time (at most every 30 s), at once when the network
-     * comes back. One message per stretch of trouble.
+     * Saving stops and is tried again by itself, a little later each time, and at once when the network comes back. One
+     * message per stretch of trouble.
      */
-    const fail = (kind: Exclude<Trouble, null>, message: string, action?: { label: string; run: () => void }) => {
+    const fail = (kind: Exclude<Trouble, null>) => {
       paused = true;
-      if (problem !== kind) {
-        problem = kind;
-        setTrouble(kind);
-        notifyRef.current(message, action);
-      }
+      problem = kind;
+      setTrouble(kind);
+      tell();
       retryTimer ??= setTimeout(() => {
-        retryDelay = Math.min(retryDelay * 2, 30_000);
+        retryDelay = Math.min(retryDelay * 2, RETRY_MAX);
         resume();
       }, retryDelay);
     };
-    const offline = () => fail("offline", tr("You’re offline. Your changes will save when you’re back."));
-
+    const well = () => {
+      problem = null;
+      told = false;
+      retryDelay = RETRY;
+      setTrouble(null);
+    };
     function resume() {
       clearTimeout(retryTimer);
       retryTimer = undefined;
-      const wasOffline = problem === "offline";
       paused = false;
       void drain();
-      // Back online: catch up with changes made elsewhere in the meantime.
-      if (wasOffline) for (const [from, to] of [...ranges.values()]) load(from, to);
     }
+    /** The network may be back, or the person is back on the page: what waits goes out, what was changed elsewhere comes in. */
+    const wake = () => {
+      resume();
+      catchUp();
+    };
+    /** A request got through, so the network is there. */
+    const reached = () => {
+      if (problem !== "offline") return;
+      well();
+      wake();
+    };
 
-    const send = (op: Op) =>
+    const send = (op: Change, init?: RequestInit, patience?: number) =>
       op.kind === "create"
-        ? request("/api/tasks", { method: "POST", body: JSON.stringify(op.stepId ? { ...op.body, stepId: op.stepId } : op.body) })
+        ? request("/api/tasks", { ...init, method: "POST", body: JSON.stringify(op.stepId ? { ...op.body, stepId: op.stepId } : op.body) }, patience)
         : op.kind === "patch"
-          ? request(`/api/tasks/${op.id}`, { method: "PATCH", body: JSON.stringify(op.body) })
-          : request(`/api/tasks/${op.id}${op.stepBack ? "?step=back" : ""}`, { method: "DELETE" });
+          ? request(`/api/tasks/${op.id}`, { ...init, method: "PATCH", body: JSON.stringify(op.handed ? { ...op.body, age: Date.now() - op.handed } : op.body) }, patience)
+          : request(`/api/tasks/${op.id}${op.stepBack ? "?step=back" : ""}`, { ...init, method: "DELETE" }, patience);
 
-    /** After a failed send: true when the change should leave the queue. */
-    const settled = (op: Op, e: unknown) => {
+    /** After a send that failed: true when the change is done with all the same. */
+    const over = (op: Change, e: unknown) => {
       if (!(e instanceof HttpError)) {
-        offline();
+        fail("offline");
         return false;
       }
       if (e.status === 401) {
         paused = true; // the page is reloading
         return false;
       }
-      // Already done: the task is gone (deleted elsewhere), or the create got through before.
-      if (e.status === 409 && op.kind === "create") return true;
-      if (e.status === 404 && op.kind !== "create") {
-        if (op.kind === "patch") setTasks(({ [op.id]: _, ...rest }) => rest);
+      // Already so: the create got through before (and may have been changed since: it is shown as the server has it), or
+      // the task is gone (deleted elsewhere).
+      if (e.status === 409 && op.kind === "create") {
+        refresh();
         return true;
       }
-      if (e.status >= 500 || e.status === 408 || e.status === 429) {
-        fail("error", tr("Couldn’t save “{title}”.", { title: op.title }), { label: tr("Try again"), run: resume });
+      if (e.status === 404 && op.kind !== "create") {
+        if (op.kind === "patch") without(op.id);
+        return true;
+      }
+      const message = tr("Couldn’t save “{title}”.", { title: quoted(op.title) });
+      if (e.status !== 400) {
+        // The server can't just now: said once, until everything has gone out or the person tries again.
+        const news = problem !== "error";
+        fail("error");
+        if (news)
+          notifyRef.current(message, {
+            label: tr("Try again"),
+            run: () => {
+              problem = null;
+              resume();
+            },
+          });
         return false;
       }
       // The server won't take this change: let it go and show what the server has.
-      notifyRef.current(tr("Couldn’t save “{title}”.", { title: op.title }));
-      confirmed++; // (a read on its way is followed by another, as after a change that went through)
-      for (const [from, to] of [...ranges.values()]) load(from, to);
+      notifyRef.current(message);
+      refresh();
       return true;
     };
 
@@ -251,35 +300,31 @@ export function useTasks(account: string, notify: Notify) {
               .filter((op) => !seen.has(op.id) && !!seen.add(op.id))
               .slice(0, 6);
             if (!batch.length) break;
-            const gone = new Set<string>();
             const worked: Task[] = [];
             await Promise.all(
               batch.map(async (op) => {
                 setInFlight((k) => k + 1);
                 try {
-                  const answer = (await send(op)) as { task?: Task } | null;
-                  reached();
+                  const answer = (await send(op, undefined, PATIENCE)) as { task?: Task } | null;
                   saved.set(op.id, { at: ++confirmed, gone: op.kind === "delete" });
-                  gone.add(op.n);
-                  if (op.kind === "patch" && (op.body.parts !== undefined || op.body.done !== undefined) && answer?.task) worked.push(answer.task);
+                  box.drop(op.n);
+                  reached();
+                  if (op.kind !== "patch" || !answer?.task) return;
+                  if (op.handed) show(settle({ ...all, [op.id]: answer.task }));
+                  else if (op.body.parts !== undefined || op.body.done !== undefined) worked.push(answer.task);
                 } catch (e) {
-                  if (settled(op, e)) gone.add(op.n);
+                  if (over(op, e)) box.drop(op.n);
                 } finally {
                   setInFlight((k) => k - 1);
                 }
               }),
             );
-            box.write(box.read().filter((op) => !gone.has(op.n)));
             counted();
             if (worked.length) adopt(worked);
           }
         } while (again && !paused);
         // Everything went out: whatever the trouble was, it's over.
-        if (!paused && !box.read().length && problem) {
-          problem = null;
-          setTrouble(null);
-          retryDelay = 2000;
-        }
+        if (!paused && !box.read().length && problem === "error") well();
       };
       try {
         // One tab sends at a time, so two open tabs never send the same change twice.
@@ -294,205 +339,256 @@ export function useTasks(account: string, notify: Notify) {
 
     /**
      * The parts and done the server worked out for changes that went through (merged with what other tabs and devices
-     * did to the parts): shown here, unless a newer change to the task is waiting or being typed.
+     * did to the parts): shown here, unless a newer change to the task is waiting.
      */
     const adopt = (worked: Task[]) => {
       const waiting = new Set(box.read().map((op) => op.id));
-      setTasks((prev) => {
-        let next: Record<string, Task> | null = null;
-        for (const t of worked) {
-          const mine = prev[t.id];
-          if (!mine || waiting.has(t.id) || timers.has(t.id) || (mine.done === t.done && sameParts(mine.parts, t.parts))) continue;
-          next ??= { ...prev };
-          next[t.id] = { ...mine, done: t.done, parts: t.parts ?? null };
-        }
-        return next ?? prev;
-      });
+      for (const t of worked)
+        if (!waiting.has(t.id)) change(t.id, (mine) => (mine.done === t.done && sameParts(mine.parts, t.parts) ? mine : { ...mine, done: t.done, parts: t.parts ?? null }));
     };
 
-    const push = (change: Change) => {
-      box.write([...box.read(), { ...change, n: `${tab}.${++seq}` }]);
+    const push = (op: Change) => {
+      box.add(op);
       counted();
-      if (toRead.size) whenQuiet();
+      tell();
+      if (due.size) whenQuiet();
       void drain();
     };
 
-    /**
-     * Puts in place a list the server read once `mark` changes had been confirmed. `covers`: the tasks it would have had, so
-     * one that isn't in it has left. A task changed here since the list was asked for stays as it is: it may have come to
-     * these days, or left them, after the list was made.
-     */
-    const take = (fetched: Task[], mark: number, covers: (task: Task) => boolean) =>
-      setTasks((prev) => {
-        const next: Record<string, Task> = {};
-        const changing = new Set(box.read().map((op) => op.id));
-        const newer = (id: string) => (saved.get(id)?.at ?? 0) > mark;
-        for (const t of Object.values(prev)) if (!covers(t) || changing.has(t.id) || newer(t.id)) next[t.id] = t;
-        for (const t of fetched) if (!newer(t.id) || (!prev[t.id] && !saved.get(t.id)?.gone)) next[t.id] = t;
-        return settle(prev, next);
-      });
-
-    /** Everything from `from` to `to`, as the server has it. `within`: not if it came less than that many ms ago. */
-    const load = (from: string, to: string, within = 0) => {
-      if (covered.current.some((c) => c.from <= from && c.to >= to && performance.now() - c.at < within)) return;
-      const key = `${from}|${to}`;
-      ranges.delete(key);
-      ranges.set(key, [from, to]);
-      while (ranges.size > 4) ranges.delete(ranges.keys().next().value!);
-      toRead.delete(key);
-      // (Asked for again: the page waits for it, rather than still saying that it failed.)
-      if (lost.delete(key)) setFailed(new Map(lost));
-      void read(key, from, to);
-    };
-
-    async function read(key: string, from: string, to: string) {
-      if (going.has(key)) return;
-      going.add(key);
-      const mark = confirmed;
-      try {
-        const answer = (await request(`/api/tasks?from=${from}&to=${to}`)) as { tasks: Task[]; first: string | null };
-        first.current = answer.first;
-        back(key);
-        take(answer.tasks, mark, (t) => t.date >= from && t.date <= to);
-        covered.current = [...covered.current.filter((c) => c.from < from || c.to > to), { from, to, at: performance.now() }].slice(-24);
-        setLoads((n) => n + 1);
-      } catch (e) {
-        return failedLoad(key, e, () => (ranges.has(key) ? void read(key, from, to) : void refused.delete(key)));
-      } finally {
-        going.delete(key);
-      }
-      if (confirmed !== mark) readAgain(key, () => void read(key, from, to));
-    }
-
-    /** A read got through. Changes that waited for the network go now rather than at the next retry. */
-    const back = (key: string) => {
-      if (lost.delete(key)) setFailed(new Map(lost));
-      refused.delete(key);
-      if (!refused.size) askDelay = 2000;
-      const wasOffline = problem === "offline";
-      reached();
-      if (wasOffline && paused) {
-        clearTimeout(retryTimer);
-        retryTimer = undefined;
-        paused = false;
-        void drain();
-      }
-    };
-
-    /** A read didn't get through: `ask` tries it once more. One message per stretch of trouble. */
-    const failedLoad = (key: string, e: unknown, ask: () => void) => {
-      const refusal = e instanceof HttpError;
-      if (refusal && e.status === 401) return; // the page is reloading
-      setFailed(new Map(lost.set(key, refusal ? "error" : "offline")));
-      // (Without a network, `resume` asks again.)
-      if (!refusal) return offline();
-      if (!refused.size) notifyRef.current(tr("Couldn’t load your tasks."), { label: tr("Try again"), run: () => askAgain(true) });
-      refused.set(key, ask);
-      if (e.status >= 500 || e.status === 408 || e.status === 429) askTimer ??= setTimeout(askAgain, askDelay);
-    };
-    /** `asked` by the person: the page waits again, and they hear of it if it fails again. */
-    const askAgain = (asked = false) => {
-      clearTimeout(askTimer);
-      askTimer = undefined;
-      askDelay = Math.min(askDelay * 2, 30_000);
-      const asks = [...refused.values()];
-      if (asked) {
-        refused.clear();
-        lost.clear();
-        setFailed(new Map());
-      }
-      for (const ask of asks) ask();
-    };
-
-    /**
-     * Every task still open before `before` (today), whatever its date: Today offers to bring them along. Open tasks
-     * from earlier days that the server no longer lists were finished or deleted elsewhere, so they leave the store.
-     * (`more`: there are too many for one answer; it says nothing about the days before its last one.)
-     */
-    async function loadOpen(before: string) {
-      const mark = confirmed;
-      try {
-        const { tasks: fetched, more } = (await request(`/api/tasks/open?before=${before}`)) as { tasks: Task[]; more?: boolean };
-        back("open");
-        const last = more ? (fetched.at(-1)?.date ?? "") : "";
-        take(fetched, mark, (t) => !t.done && t.date < before && t.date > last);
-      } catch (e) {
-        return failedLoad("open", e, () => void loadOpen(before));
-      }
-      if (confirmed !== mark) readAgain("open", () => void loadOpen(before));
-    }
-
-    const flush = (id: string) => {
-      clearTimeout(timers.get(id));
-      timers.delete(id);
-      const patch = pendingPatch.get(id);
-      pendingPatch.delete(id);
-      if (!patch || !Object.keys(patch).length) return;
+    /** Sends a change to a task, with the title typed into it a moment ago, if there is one. */
+    const save = (id: string, patch: Patch = {}) => {
+      const typed = typing.get(id);
+      if (typed) clearTimeout(typed.timer);
+      typing.delete(id);
+      const body: Patch = { ...(typed ? { title: typed.title } : {}), ...patch };
+      if (!Object.keys(body).length) return;
       // This page only ever sends Claude's guess back to put it in place again (Undo): the server takes it even over
       // the person's pick, which the Undo is taking back.
-      const body = patch.sizeBy === "ai" ? { ...patch, restore: true as const } : patch;
-      push({ kind: "patch", id, body, title: patch.title ?? tasksRef.current[id]?.title ?? "" });
+      push({ kind: "patch", id, title: body.title ?? all[id]?.title ?? "", body: body.sizeBy === "ai" ? { ...body, restore: true } : body });
     };
 
     const drop = (id: string, stepBack: boolean) => {
-      clearTimeout(timers.get(id));
-      timers.delete(id);
-      pendingPatch.delete(id);
-      const title = tasksRef.current[id]?.title ?? "";
-      setTasks(({ [id]: _, ...rest }) => rest);
+      clearTimeout(typing.get(id)?.timer);
+      typing.delete(id);
+      const title = all[id]?.title ?? "";
+      without(id);
       push({ kind: "delete", id, title, ...(stepBack ? { stepBack } : {}) });
     };
 
+    // ── Reading ───────────────────────────────────────────────────────────────
+    // What is on screen or was a moment ago: the ranges by name, the one looked at last at the end; and, on Today, what's
+    // left open before it. These are read again on coming back to the page.
+    const ranges = new Map<string, Reading>();
+    let open: Reading | undefined;
+    const onPage = () => (open ? [...ranges.values(), open] : [...ranges.values()]);
+    let readTimer: ReturnType<typeof setTimeout> | undefined;
+    let readDelay = RETRY;
+    let beside: ReturnType<typeof setTimeout> | undefined;
+    // What a change came in between is read once more, but not until no other has been made for a moment: many in a row (a
+    // plan being written) are followed by one read, and not by one each.
+    const due = new Set<Reading>();
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const whenQuiet = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => {
+        const reads = [...due];
+        due.clear();
+        for (const r of reads) void read(r);
+      }, PAUSE);
+    };
+
+    /**
+     * Reads tasks and puts them in place. A task changed here since they were asked for stays as it is (it may have come
+     * to these days, or left them, after the answer was made), and they are asked for once more. What doesn't come is
+     * asked for again a little later.
+     */
+    async function read(r: Reading): Promise<void> {
+      if (r.busy) return;
+      r.busy = true;
+      due.delete(r);
+      const mark = confirmed;
+      const asked = Date.now();
+      let why: Trouble = null;
+      try {
+        const answer = (await request(r.url, undefined, PATIENCE)) as Answer;
+        const newer = (id: string) => (saved.get(id)?.at ?? 0) > mark;
+        const has = r.covers(answer);
+        const next: Tasks = {};
+        for (const t of Object.values(all)) if (!has(t) || newer(t.id)) next[t.id] = t;
+        for (const t of answer.tasks) if (!newer(t.id) || (!all[t.id] && !saved.get(t.id)?.gone)) next[t.id] = t;
+        show(settle(next));
+        if (answer.first !== undefined) setFirst(answer.first);
+        r.at = asked;
+        setCovered((was) => (was.has(r.name) ? was : new Set(was).add(r.name)));
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 401) return; // the page is reloading
+        why = e instanceof HttpError ? "error" : "offline";
+        r.at = 0;
+      } finally {
+        r.busy = false;
+      }
+      setFailed((was) => {
+        if ((was.get(r.name) ?? null) === why) return was;
+        const next = new Map(was);
+        if (why) next.set(r.name, why);
+        else next.delete(r.name);
+        return next;
+      });
+      if (why) {
+        if (why === "offline") fail("offline");
+        readTimer ??= setTimeout(() => {
+          readDelay = Math.min(readDelay * 2, RETRY_MAX);
+          catchUp();
+        }, readDelay);
+        return;
+      }
+      if (onPage().every((x) => x.at)) readDelay = RETRY;
+      reached();
+      if (confirmed !== mark) {
+        due.add(r);
+        whenQuiet();
+      }
+    }
+    const stale = (r: Reading) => Date.now() - r.at > FRESH;
+    /** Reads what couldn't be read, and what was read a while ago. */
+    const catchUp = () => {
+      clearTimeout(readTimer);
+      readTimer = undefined;
+      for (const r of onPage()) if (stale(r)) void read(r);
+    };
+    /** Reads everything on the page again. */
+    const refresh = () => onPage().forEach((r) => void read(r));
+
+    /**
+     * The days from `from` to `to` are looked at: they are read, unless they were a moment ago (or are on their way), by
+     * themselves or with a longer range.
+     */
+    const load = (from: string, to: string) => {
+      const name = nameOf(from, to);
+      const known = ranges.get(name) ?? [...ranges.values()].reverse().find((r) => holds(r.name, from, to) && (r.busy || !stale(r)));
+      const r = known ?? {
+        name,
+        url: `/api/tasks?from=${from}&to=${to}`,
+        covers: () => (t) => t.date >= from && t.date <= to,
+        at: 0,
+        busy: false,
+      };
+      ranges.delete(r.name);
+      ranges.set(r.name, r);
+      while (ranges.size > RANGES) ranges.delete(ranges.keys().next().value!);
+      if (stale(r)) void read(r);
+    };
+    /**
+     * Every task still open before `before` (today), whatever its date: Today offers to bring them along. Open tasks
+     * from earlier days that the server no longer lists were finished or deleted elsewhere, so they leave the page.
+     */
+    const loadOpen = (before: string) => {
+      const url = `/api/tasks/open?before=${before}`;
+      if (open?.url !== url)
+        open = {
+          name: OPEN,
+          url,
+          covers: ({ tasks: list, more }) => {
+            // (`more`: too many for one answer, which says nothing of the days before its last one)
+            const reach = more ? (list.at(-1)?.date ?? "") : "";
+            return (t) => !t.done && t.date < before && t.date > reach;
+          },
+          at: 0,
+          busy: false,
+        };
+      if (stale(open)) void read(open);
+    };
+
+    const flushAll = () => [...typing.keys()].forEach((id) => save(id));
+
     return {
+      box,
       load,
       loadOpen,
-      drain,
-      resume: () => problem && resume(),
-      counted,
-      flushAll: () => [...timers.keys()].forEach(flush),
-      box,
+      /** What the page couldn't read, now. */
+      reload: () => {
+        readDelay = RETRY;
+        catchUp();
+      },
+      /** The first moment: what an earlier visit left waiting shows at once and goes out before anything else. */
+      begin: () => {
+        show(settle({ ...all }));
+        counted();
+        void drain();
+      },
+      /**
+       * Another tab changed something: what it couldn't send goes out, and the page is read again: once the person is back
+       * on it, or, in a window in sight beside the other one, a moment after its last change.
+       */
+      others: () => {
+        counted();
+        for (const r of onPage()) r.at = 0;
+        void drain();
+        clearTimeout(beside);
+        if (document.visibilityState === "visible") beside = setTimeout(catchUp, 400);
+      },
+      wake,
+      flushAll,
+      /**
+       * The page is being closed: what waits is handed to the browser to deliver without it (what is on its way as well:
+       * the browser drops that with the page). As nobody will hear the answers it goes on waiting here too, and the next
+       * visit sends it again, marked: by then it must not undo what was done to the task since, on the phone say.
+       */
+      leave: () => {
+        flushAll();
+        const there = problem !== "offline" && navigator.onLine;
+        let room = 60_000; // bytes: what browsers take from a page on its way out
+        const seen = new Set<string>();
+        for (const op of box.read()) {
+          if (seen.has(op.id)) continue;
+          seen.add(op.id);
+          room -= JSON.stringify(op).length * 3;
+          if (room < 0) continue;
+          void send(op, { keepalive: true }).catch(() => {});
+          if (op.kind === "patch" && there) box.keep(op.n, { ...op, handed: op.handed ?? Date.now() });
+        }
+      },
 
       /** A new task. `stepId`: the step the AI suggested for a goal that it takes up (the server marks it as added). */
       create: (input: Omit<Fields, "position" | "goalId"> & { position?: number | null; goalId?: string | null }, stepId?: string) => {
         const now = new Date().toISOString();
         const task: Task = { position: null, ...input, id: crypto.randomUUID(), createdAt: now, updatedAt: now };
-        setTasks((prev) => ({ ...prev, [task.id]: task }));
+        show({ ...all, [task.id]: task });
         push({ kind: "create", id: task.id, body: task, title: task.title, ...(stepId ? { stepId } : {}) });
         return task.id;
       },
 
-      /** Applies `patch` locally and saves it — now, or after `delay` ms of inactivity (for typing). */
-      edit: (id: string, patch: Patch, delay = 0) => {
-        // (Changed now: what was done last is known before the server says so.)
-        if (Object.keys(patch).length) setTasks((prev) => (prev[id] ? { ...prev, [id]: { ...applied(prev[id], patch), updatedAt: new Date().toISOString() } } : prev));
-        // Changes waiting together go as one, their parts measured from the list the first of them was made from.
-        const waiting = pendingPatch.get(id);
-        pendingPatch.set(id, { ...waiting, ...patch, ...(waiting?.parts !== undefined ? { partsBase: waiting.partsBase } : {}) });
-        if (delay > 0) {
-          clearTimeout(timers.get(id));
-          timers.set(id, setTimeout(() => flush(id), delay));
-        } else {
-          flush(id);
-        }
+      /** Changes a task, here and on the server. */
+      edit: (id: string, patch: Patch) => {
+        // (changed now: what was done last is known before the server says so)
+        if (Object.keys(patch).length) change(id, (t) => ({ ...applied(t, patch), updatedAt: new Date().toISOString() }));
+        save(id, patch);
+      },
+      /** A title as it is typed: shown at once, saved after a pause. Left empty it is only shown: a task has its words. */
+      typed: (id: string, title: string, pause: number) => {
+        change(id, (t) => ({ ...t, title }));
+        clearTimeout(typing.get(id)?.timer);
+        typing.delete(id);
+        if (title.trim()) typing.set(id, { title, timer: setTimeout(() => save(id), pause) });
+      },
+      /** The task whose title is being written (null: none): what the server sends leaves its words alone. */
+      keepWords: (id: string | null) => {
+        writing = id;
       },
 
       remove: (id: string) => drop(id, false),
       /** Takes back a task made from a step the AI suggested (Undo): the task goes, the step is on offer again. */
       takeBack: (id: string) => drop(id, true),
 
-      /** Puts a deleted task back (undo), keeping its id. */
+      /** Puts a deleted task back (undo), keeping its id and its place (which the server may only know by its age). */
       restore: (task: Task) => {
-        setTasks((prev) => ({ ...prev, [task.id]: task }));
-        push({ kind: "create", id: task.id, body: task, title: task.title });
+        const body = { ...task, position: placeOf(task) };
+        show({ ...all, [task.id]: body });
+        push({ kind: "create", id: task.id, body, title: task.title });
       },
 
       /** Adds tasks fetched elsewhere (search results), with the waiting changes on top. */
-      merge: (list: Task[]) =>
-        setTasks((prev) => {
-          const next = { ...prev };
-          for (const t of list) next[t.id] = t;
-          return settle(prev, next);
-        }),
+      merge: (list: Task[]) => show(settle({ ...all, ...Object.fromEntries(list.map((t) => [t.id, t])) })),
 
       /**
        * The tasks tied to goals from `from` on, as the server has them now (the goals page asks for them). A task here
@@ -502,13 +598,11 @@ export function useTasks(account: string, notify: Notify) {
        */
       linked: (from: string, list: Task[], mark: number) => {
         if (confirmed !== mark) return false;
-        setTasks((prev) => {
-          const ids = new Set(list.map((t) => t.id));
-          const next: Record<string, Task> = {};
-          for (const t of Object.values(prev)) next[t.id] = t.goalId && t.date >= from && !ids.has(t.id) ? { ...t, goalId: null } : t;
-          for (const t of list) next[t.id] = t;
-          return settle(prev, next);
-        });
+        const ids = new Set(list.map((t) => t.id));
+        const next: Tasks = {};
+        for (const t of Object.values(all)) next[t.id] = t.goalId && t.date >= from && !ids.has(t.id) ? { ...t, goalId: null } : t;
+        for (const t of list) next[t.id] = t;
+        show(settle(next));
         return true;
       },
       /** How many changes the server has confirmed so far (see `linked`). */
@@ -527,62 +621,71 @@ export function useTasks(account: string, notify: Notify) {
        * Sizes Claude guessed on the server (it saved them there): shown here at once, for the tasks that still have none,
        * with the parts it offers for a big task that is open and in one piece. Nothing is sent back, the server has them.
        */
-      sized: (sizes: Record<string, number>, splits: Record<string, SplitPart[]>) =>
-        setTasks((prev) => {
-          let next: Record<string, Task> | null = null;
-          for (const [id, size] of Object.entries(sizes)) {
-            const t = prev[id];
-            if (!t || (t.size !== null && t.size !== undefined)) continue;
-            next ??= { ...prev };
-            const split = splits[id] && !t.done && !t.parts?.length && !t.split ? { split: splits[id] } : {};
-            next[id] = { ...t, size, sizeBy: "ai", ...split };
-          }
-          return next ?? prev;
-        }),
+      sized: (sizes: Record<string, number>, splits: Record<string, SplitPart[]>) => {
+        confirmed++; // (an answer already on its way doesn't have them)
+        for (const id of Object.keys(sizes)) saved.set(id, { at: confirmed, gone: false });
+        const next = { ...all };
+        for (const [id, size] of Object.entries(sizes)) {
+          const t = next[id];
+          if (!t || (t.size !== null && t.size !== undefined)) continue;
+          const split = splits[id] && !t.done && !t.parts?.length && !t.split ? { split: splits[id] } : {};
+          next[id] = { ...t, size, sizeBy: "ai", ...split };
+        }
+        show(next);
+      },
       /** Ids of the tasks with changes still waiting to be saved (the server doesn't have them as they are here yet). */
       waitingIds: () => new Set(box.read().map((op) => op.id)),
 
       /** A goal was deleted (the server unties its tasks itself): the tasks here let go of it too. */
-      untie: (goalId: string) =>
-        setTasks((prev) => {
-          if (!Object.values(prev).some((t) => t.goalId === goalId)) return prev;
-          const next: Record<string, Task> = {};
-          for (const t of Object.values(prev)) next[t.id] = t.goalId === goalId ? { ...t, goalId: null } : t;
-          return next;
-        }),
+      untie: (goalId: string) => {
+        const tied = Object.values(all).filter((t) => t.goalId === goalId);
+        if (tied.length) show({ ...all, ...Object.fromEntries(tied.map((t) => [t.id, { ...t, goalId: null }])) });
+      },
     };
   }, [account]);
 
   useEffect(() => {
-    // Changes left from an earlier visit go out first.
-    engine.counted();
-    void engine.drain();
-    const back = () => engine.resume();
-    const shown = () => document.visibilityState === "visible" && engine.resume();
-    // Another tab changed the queue: show its count, and pick up what it may have left behind.
-    const other = (e: StorageEvent) => {
-      if (e.key !== engine.box.key) return;
-      engine.counted();
-      void engine.drain();
+    engine.begin();
+    const seen = () => {
+      if (document.visibilityState === "visible") return engine.wake();
+      holding.current(false);
+      engine.flushAll();
     };
-    // Leaving with text still being typed: it joins the queue (and so outlives the page).
-    const leaving = () => engine.flushAll();
-    window.addEventListener("online", back);
-    document.addEventListener("visibilitychange", shown);
+    const leave = () => {
+      holding.current(true);
+      engine.leave();
+    };
+    const other = (e: StorageEvent) => engine.box.owns(e.key) && engine.others();
+    window.addEventListener("online", engine.wake);
+    // (back in a window that was in sight all along, beside another one)
+    window.addEventListener("focus", engine.wake);
+    document.addEventListener("visibilitychange", seen);
     window.addEventListener("storage", other);
-    window.addEventListener("pagehide", leaving);
+    window.addEventListener("pagehide", leave);
     return () => {
-      window.removeEventListener("online", back);
-      document.removeEventListener("visibilitychange", shown);
+      window.removeEventListener("online", engine.wake);
+      window.removeEventListener("focus", engine.wake);
+      document.removeEventListener("visibilitychange", seen);
       window.removeEventListener("storage", other);
-      window.removeEventListener("pagehide", leaving);
+      window.removeEventListener("pagehide", leave);
     };
-  }, [engine]);
+  }, [engine, holding]);
 
-  const { load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds } = engine;
-  /** Whether every day from `from` to `to` has come back from the server (in one range). Changes with `loads`. */
-  const covers = (from: string, to: string) => covered.current.some((c) => c.from <= from && c.to >= to);
-  /** Why the days from `from` to `to` couldn't be loaded the last time they were asked for (null: they could, or are on their way). */
-  const missing = (from: string, to: string) => failed.get(`${from}|${to}`) ?? null;
-  return { tasks, load, loadOpen, create, edit, remove, takeBack, restore, merge, linked, mark, stepsTaken, untie, sized, waitingIds, saving: inFlight > 0, waiting, trouble, loads, covers, missing, first: first.current };
+  /** Whether every day from `from` to `to` has come back from the server (in one range). */
+  const covers = useCallback((from: string, to: string) => [...covered].some((name) => holds(name, from, to)), [covered]);
+  /** Why the days from `from` to `to` couldn't be read when they were last asked for (null: they could, or are on their way). */
+  const missing = (from: string, to: string): Trouble => [...failed].find(([name]) => holds(name, from, to))?.[1] ?? null;
+  return {
+    ...engine,
+    tasks,
+    first,
+    covers,
+    missing,
+    // (the same of what's left open on earlier days)
+    openLoaded: covered.has(OPEN),
+    openMissing: failed.get(OPEN) ?? null,
+    saving: inFlight > 0,
+    waiting,
+    trouble,
+  };
 }

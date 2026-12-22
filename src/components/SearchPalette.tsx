@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { formatMedium, parseYmd, relativeDay } from "@/lib/dates";
+import { formatMedium, midSentence, otherYear, parseYmd, relativeDay } from "@/lib/dates";
 import type { Task } from "@/lib/types";
 import { tr } from "@/lib/i18n";
-import { CheckIcon, SearchIcon } from "./icons";
+import { SearchIcon } from "./icons";
+import { BoxShape } from "./marks";
 import { Kbd, Modal } from "./ui";
 
-/** Wraps each match of `q` in a highlight. */
+/** Sets each match of `q` in bold. */
 function Highlight({ text, q }: { text: string; q: string }) {
   if (!q) return text;
   const parts: React.ReactNode[] = [];
@@ -17,7 +18,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
   for (let i = lower.indexOf(needle); i >= 0; i = lower.indexOf(needle, i + needle.length)) {
     if (i > at) parts.push(text.slice(at, i));
     parts.push(
-      <mark key={i} className="rounded-xs bg-surface-3 px-px font-semibold text-ink">
+      <mark key={i} className="bg-transparent font-semibold text-ink">
         {text.slice(i, i + needle.length)}
       </mark>,
     );
@@ -27,27 +28,43 @@ function Highlight({ text, q }: { text: string; q: string }) {
   return <>{parts}</>;
 }
 
+/** What the server found for some words; `tasks` null: it couldn't be asked. */
+type Found = { query: string; tasks: Task[] | null };
+
 /**
- * Search across every task, on any date (press / or ⌘K). Results come grouped by day: today and the days ahead first, then the past;
- * ↑ ↓ pick one, Enter opens its day with the task selected.
+ * Search across every task, on any date (press / or ⌘K). Results come grouped by day: today and the days ahead first,
+ * then the past; ↑ ↓ pick one, Enter opens its day with the task selected. Pressed before the answer to the words in
+ * the field is in, Enter opens the first one as it comes. A search that failed is made again with Enter, and by itself
+ * once the network is back.
  */
 export function SearchPalette({ todayKey, onOpen, onClose }: { todayKey: string; onOpen: (task: Task) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<Task[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  // The search couldn't reach the server: say so, rather than "no tasks match".
-  const [failed, setFailed] = useState(false);
+  const [found, setFound] = useState<Found | null>(null);
   const [active, setActive] = useState(0);
+  const [tries, setTries] = useState(0);
   const list = useRef<HTMLDivElement>(null);
+  const wanted = useRef(false);
   const query = q.trim();
+  const loading = !!query && found?.query !== query;
+  const failed = !!found && !found.tasks;
 
+  const open = (t: Task | undefined) => {
+    if (!t) return;
+    onOpen(t);
+    onClose();
+  };
+  const answer = (next: Found) => {
+    if (wanted.current && next.tasks?.length) return open(next.tasks[0]);
+    wanted.current = false;
+    setFound(next);
+    setActive(0);
+    if (list.current) list.current.scrollTop = 0;
+  };
+  const latest = useRef(answer);
+  latest.current = answer;
   useEffect(() => {
-    if (!query) {
-      setResults(null);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
+    wanted.current = false;
+    if (!query) return setFound(null);
     const ctrl = new AbortController();
     const id = setTimeout(() => {
       fetch(`/api/tasks/search?q=${encodeURIComponent(query)}&today=${todayKey}`, { signal: ctrl.signal })
@@ -55,51 +72,50 @@ export function SearchPalette({ todayKey, onOpen, onClose }: { todayKey: string;
           if (!r.ok) throw new Error(String(r.status));
           return r.json();
         })
-        .then(({ tasks }: { tasks: Task[] }) => {
-          setResults(tasks);
-          setFailed(false);
-          setActive(0);
-          setLoading(false);
-        })
-        .catch((e) => {
-          if (e?.name === "AbortError") return;
-          setResults([]);
-          setFailed(true);
-          setLoading(false);
+        .then(({ tasks }: { tasks: Task[] }) => latest.current({ query, tasks }))
+        .catch(() => {
+          if (!ctrl.signal.aborted) latest.current({ query, tasks: null });
         });
     }, 140);
     return () => {
       clearTimeout(id);
       ctrl.abort();
     };
-  }, [query]);
-
-  const groups = useMemo(() => {
-    const out: { date: string; tasks: Task[] }[] = [];
-    for (const t of results ?? []) {
-      if (out.at(-1)?.date === t.date) out.at(-1)!.tasks.push(t);
-      else out.push({ date: t.date, tasks: [t] });
-    }
-    return out;
-  }, [results]);
-  const flat = groups.flatMap((g) => g.tasks);
-
+  }, [query, todayKey, tries]);
+  const retry = () => {
+    setFound((f) => f && { ...f, query: "" }); // (what it says stays until the answer)
+    setTries((n) => n + 1);
+  };
   useEffect(() => {
-    list.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+    if (!failed) return;
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [failed]);
 
-  const open = (t: Task | undefined) => {
-    if (!t) return;
-    onOpen(t);
-    onClose();
+  const flat = found?.tasks ?? [];
+  /** The results day by day; `from`: how many stand before the day's first. */
+  const groups = useMemo(() => {
+    const out: { date: string; from: number; tasks: Task[] }[] = [];
+    (found?.tasks ?? []).forEach((t, i) => {
+      if (out.at(-1)?.date === t.date) out.at(-1)!.tasks.push(t);
+      else out.push({ date: t.date, from: i, tasks: [t] });
+    });
+    return out;
+  }, [found]);
+
+  const go = (step: 1 | -1) => {
+    if (!flat.length) return;
+    const next = (active + step + flat.length) % flat.length;
+    setActive(next);
+    // (the first one with its day's name above it)
+    if (!next) list.current?.scrollTo({ top: 0 });
+    else list.current?.querySelector(`[data-index="${next}"]`)?.scrollIntoView({ block: "nearest" });
   };
   const label = (date: string) => {
     const d = parseYmd(date);
     const rel = relativeDay(date, todayKey);
-    const year = d.getFullYear() !== parseYmd(todayKey).getFullYear() ? `, ${d.getFullYear()}` : "";
-    return rel ? `${rel} · ${formatMedium(d)}` : `${formatMedium(d)}${year}`;
+    return rel ? `${rel} · ${midSentence(formatMedium(d))}` : formatMedium(d) + otherYear(d, todayKey);
   };
-  let index = -1;
 
   return (
     <Modal label={tr("Search")} onClose={onClose} top className="max-w-[640px]">
@@ -112,10 +128,12 @@ export function SearchPalette({ todayKey, onOpen, onClose }: { todayKey: string;
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
-              if (flat.length) setActive((a) => (a + (e.key === "ArrowDown" ? 1 : -1) + flat.length) % flat.length);
-            } else if (e.key === "Enter") {
+              go(e.key === "ArrowDown" ? 1 : -1);
+            } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              open(flat[active]);
+              if (loading) wanted.current = true;
+              else if (failed) retry();
+              else open(flat[active]);
             }
           }}
           placeholder={tr("Search all tasks")}
@@ -128,31 +146,32 @@ export function SearchPalette({ todayKey, onOpen, onClose }: { todayKey: string;
           className="h-14 min-w-0 flex-1 bg-transparent text-headline text-ink outline-none placeholder:text-ink-3"
         />
         {loading ? (
-          <span aria-label={tr("Searching")} className="size-4 flex-none animate-spin rounded-full border-2 border-line-2 border-t-accent" />
+          <span role="status" aria-label={tr("Searching")} className="size-4 flex-none animate-spin rounded-full border-2 border-line-2 border-t-accent" />
         ) : (
           <span className="pointer-coarse:hidden">
             <Kbd>{tr("Esc")}</Kbd>
           </span>
         )}
       </div>
-      <div ref={list} id="search-results" role="listbox" aria-label={tr("Results")} className="max-h-[min(60vh,480px)] overflow-y-auto overscroll-contain p-2">
-        {results === null ? (
-          <p className="px-3 py-6 text-center text-footnote text-ink-3">{tr("Find any task by its title or notes, on any day.")}</p>
+      <div ref={list} id="search-results" role={flat.length ? "listbox" : undefined} aria-label={flat.length ? tr("Results") : undefined} className="max-h-[min(60vh,480px)] overflow-y-auto overscroll-contain p-2">
+        {!found ? (
+          <p className="px-3 py-6 text-center text-footnote text-ink-3">{tr("Find any task by its title or parts, on any day.")}</p>
         ) : !flat.length ? (
-          !loading && (
-            <p className="px-3 py-6 text-center text-footnote text-ink-3">
-              {failed ? (navigator.onLine ? tr("Couldn’t search just now. Try again in a moment.") : tr("You’re offline. Search works when you’re back.")) : tr("No tasks match “{query}”.", { query })}
-            </p>
-          )
+          <p role="status" className="px-3 py-6 text-center text-footnote text-ink-3">
+            {found.tasks
+              ? tr("No tasks match “{query}”.", { query: found.query })
+              : navigator.onLine
+                ? tr("Couldn’t search just now. Try again in a moment.")
+                : tr("You’re offline. Search works when you’re back.")}
+          </p>
         ) : (
           groups.map((g) => (
             <div key={g.date} role="group" aria-label={label(g.date)}>
               <div className="px-3 pt-2.5 pb-1 text-caption font-medium text-ink-3">{label(g.date)}</div>
-              {g.tasks.map((t) => {
-                index++;
-                const i = index;
+              {g.tasks.map((t, n) => {
+                const i = g.from + n;
                 // A task found by its parts says which.
-                const parts = t.parts?.filter((p) => p.title.toLowerCase().includes(query.toLowerCase())) ?? [];
+                const parts = t.parts?.filter((p) => p.title.toLowerCase().includes(found.query.toLowerCase())) ?? [];
                 return (
                   <div
                     key={t.id}
@@ -162,27 +181,21 @@ export function SearchPalette({ todayKey, onOpen, onClose }: { todayKey: string;
                     aria-selected={i === active}
                     onMouseMove={() => setActive(i)}
                     onClick={() => open(t)}
-                    className={`flex cursor-pointer items-start gap-3 rounded-sm px-3 py-2 ${i === active ? "bg-surface-3" : ""}`}
+                    className={`flex items-start gap-3 rounded-sm px-3 py-2 active:bg-line ${i === active ? "bg-surface-3" : ""}`}
                   >
-                    <span
-                      className={`mt-0.5 flex size-[18px] flex-none items-center justify-center rounded-[6px] ${
-                        t.done ? "bg-accent text-on-accent" : "border-[1.5px] border-check-ring"
-                      }`}
-                    >
-                      {t.done && <CheckIcon size={9} />}
-                    </span>
+                    <BoxShape done={t.done} className="mt-px" />
                     <span className="min-w-0 flex-1">
-                      <span className={`block truncate text-body ${t.done ? "text-ink-3" : "text-ink"}`}>
-                        <Highlight text={t.title} q={query} />
+                      <span dir="auto" className={`block truncate text-body ${t.done ? "text-ink-3" : "text-ink"}`}>
+                        <Highlight text={t.title} q={found.query} />
                       </span>
                       {t.description && (
-                        <span className="block truncate text-caption text-ink-3">
-                          <Highlight text={t.description.replace(/\s*\n\s*/g, " · ")} q={query} />
+                        <span dir="auto" className="block truncate text-caption text-ink-3">
+                          <Highlight text={t.description.replace(/\s*\n\s*/g, " · ")} q={found.query} />
                         </span>
                       )}
                       {parts.length > 0 && (
-                        <span className="block truncate text-caption text-ink-3">
-                          <Highlight text={parts.map((p) => p.title).join(" · ")} q={query} />
+                        <span dir="auto" className="block truncate text-caption text-ink-3">
+                          <Highlight text={parts.map((p) => p.title).join(" · ")} q={found.query} />
                         </span>
                       )}
                     </span>

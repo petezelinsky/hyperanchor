@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
   const tasks = await sql<{ id: string; title: string }[]>`
     select id, title from tasks
     where user_id = ${userId} and id = any(${[...new Set(ids as string[])]}::uuid[]) and size is null`;
-  if (!tasks.length) return NextResponse.json({ sizes: {} });
+  if (!tasks.length) return NextResponse.json({ sizes: {}, splits: {} });
 
   const sized = await sizedOf(userId);
   const sizes: Record<string, number> = {};

@@ -69,7 +69,7 @@ const PL: DateWords = {
   monthsShort: PL_SHORT,
   monthsShortAlone: PL_SHORT,
   dayFirst: true,
-  today: "Dzisiaj",
+  today: "Dziś",
   tomorrow: "Jutro",
   yesterday: "Wczoraj",
   tag: "pl-PL",
@@ -142,9 +142,10 @@ export const weekdayNames = (form: "full" | "short" | "letter") =>
 
 /** "Thursday" */
 export const dayName = (d: Date) => W.days[d.getDay()];
+/** "Thursday" as a sentence plans something for it: "for Thursday", "на четверг", "na środę". */
+export const dayTo = (d: Date) => W.daysFor[d.getDay()];
 /** "Thu" */
 export const dayShort = (d: Date) => W.daysShort[d.getDay()];
-export const isWeekend = (d: Date) => d.getDay() === 0 || d.getDay() === 6;
 
 export const dayDiff = (a: Date, b: Date) => Math.round((a.getTime() - b.getTime()) / 864e5);
 
@@ -156,8 +157,6 @@ export function monthGrid(year: number, month: number) {
   const rows = Math.ceil((dayDiff(last, start) + 1) / 7);
   return { start, rows, end: addDays(start, rows * 7 - 1) };
 }
-
-export const plural = (n: number, w: string) => `${n} ${n === 1 ? w : w + "s"}`;
 
 /** A day of a month, the way the language orders them: "October 23" / "23 октября". */
 const dayOf = (d: Date, months: string[]) => (W.dayFirst ? `${d.getDate()} ${months[d.getMonth()]}` : `${months[d.getMonth()]} ${d.getDate()}`);
@@ -174,6 +173,8 @@ export const formatDayMonth = (d: Date) => dayOf(d, W.monthsIn);
 export const midSentence = (s: string) => (W === EN ? s : s.charAt(0).toLowerCase() + s.slice(1));
 /** A date's year, set after it: ", 2025" / " 2025". */
 export const yearAfter = (y: number) => (W.dayFirst ? ` ${y}` : `, ${y}`);
+/** The year after a date that isn't of this year; nothing after one that is. */
+export const otherYear = (d: Date, todayKey: string) => (d.getFullYear() === parseYmd(todayKey).getFullYear() ? "" : yearAfter(d.getFullYear()));
 
 /** "Today" / "Tomorrow" / "Yesterday", otherwise null. */
 export function relativeDay(key: string, todayKey: string) {
@@ -187,12 +188,12 @@ export function dayFor(key: string, todayKey: string) {
   return relativeDay(key, todayKey)?.toLowerCase() ?? (dayDiff(d, parseYmd(todayKey)) < 7 ? W.daysFor[d.getDay()] : dayOf(d, W.monthsIn));
 }
 
-/** "October 20 – 26, 2026", "Sep 29 – Oct 5, 2026" or "Dec 29, 2025 – Jan 4, 2026". */
+/** "October 20 – 26, 2026", "Sep 29 – Oct 5, 2026" or "Dec 29, 2025 – Jan 4, 2026" ("20–26 октября 2026": no spaces between bare numbers). */
 export function rangeLabel(start: Date, end: Date) {
   if (start.getFullYear() !== end.getFullYear())
     return `${formatShort(start)}${yearAfter(start.getFullYear())} – ${formatShort(end)}${yearAfter(end.getFullYear())}`;
   if (start.getMonth() !== end.getMonth()) return `${formatShort(start)} – ${formatShort(end)}${yearAfter(end.getFullYear())}`;
-  if (W.dayFirst) return `${start.getDate()} – ${end.getDate()} ${W.monthsIn[start.getMonth()]} ${end.getFullYear()}`;
+  if (W.dayFirst) return `${start.getDate()}–${end.getDate()} ${W.monthsIn[start.getMonth()]} ${end.getFullYear()}`;
   return `${MONTHS[start.getMonth()]} ${start.getDate()} – ${end.getDate()}, ${end.getFullYear()}`;
 }
 
@@ -200,7 +201,7 @@ export function rangeLabel(start: Date, end: Date) {
 export function shortRange(start: Date, end: Date, thisYear: number) {
   const year = end.getFullYear() !== thisYear ? yearAfter(end.getFullYear()) : "";
   if (start.getMonth() !== end.getMonth() || start.getFullYear() !== end.getFullYear()) return `${formatShort(start)} – ${formatShort(end)}${year}`;
-  if (W.dayFirst) return `${start.getDate()} – ${end.getDate()} ${W.monthsShort[start.getMonth()]}${year}`;
+  if (W.dayFirst) return `${start.getDate()}–${end.getDate()} ${W.monthsShort[start.getMonth()]}${year}`;
   return `${W.monthsShort[start.getMonth()]} ${start.getDate()} – ${end.getDate()}${year}`;
 }
 

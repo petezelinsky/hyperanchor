@@ -36,7 +36,7 @@ const Tasks = memo(function Tasks({ line, typed, guess, lit, ticked, done, total
         {/* Where a new task starts, as in the app: New task, and Speak beside it. */}
         <div className="wl-new" data-on={!writing}>
           <span className="wl-box">
-            <span className="flex size-[18px] items-center justify-center rounded-[6px] bg-surface-2 text-ink-2 shadow-ring-line">
+            <span className="flex size-[18px] items-center justify-center rounded-full bg-surface-2 text-ink-2 shadow-ring-line">
               <PlusIcon size={12} />
             </span>
           </span>
@@ -75,7 +75,7 @@ const Tasks = memo(function Tasks({ line, typed, guess, lit, ticked, done, total
               </span>
               <span className="wl-guess-words">
                 <span className="wl-guess-word">{SIZE_WORDS[GUESS]}</span>
-                <span className="wl-guess-by">{"Claude's guess"}</span>
+                <span className="wl-guess-by">Claude’s guess</span>
               </span>
             </span>
           </span>

@@ -7,35 +7,42 @@ import { progressOf } from "@/lib/parts";
 import { useLang } from "../lang";
 import { AutoTextarea } from "../AutoTextarea";
 import { useDrag } from "../drag";
-import { ArrowRightIcon, CheckIcon, EllipsisIcon } from "../icons";
+import { ArrowRightIcon, CheckIcon, EllipsisIcon, TrashIcon } from "../icons";
+import { motion } from "../motion";
+import { isLeft } from "../press";
 import { SizeButton } from "../SizeTag";
-import { Checkbox, IconButton } from "../ui";
+import { Button, Checkbox, IconButton } from "../ui";
 import { PartsChip, PartsList, useParts } from "./TaskParts";
-import type { Field, TableActions } from "./types";
+import type { TableActions } from "./types";
 
-// A row's columns: check | task (the title) | menu. The box and its gap make 30px, so text starts 12px + 30px into the
-// task's card. The ⋯ tile (28px) keeps the same 12px from the card's right edge as the box keeps from its left, so under
-// the pointer the two read as a pair. On touch there is no tile, only the dots, so they mirror the box instead.
-export const COLS = "grid grid-cols-[30px_minmax(0,1fr)_28px] px-3 pointer-coarse:pr-1";
-
-/** A task in a list is a card of its own: a soft rounded box with a pale hairline edge. */
-export const CARD = "rounded-[10px] bg-surface shadow-[0_0_0_1px_var(--line)]";
+// A row's columns: its box | its words | ⋯. The box and its gap make 30px, so text starts 12px + 30px into the task's
+// card. The ⋯ tile (28px) keeps the same 12px from the card's right edge as the box keeps from its left, so under the
+// pointer the two read as a pair. On touch there is no tile, only the dots, so they mirror the box instead.
+const COLS = "grid grid-cols-[30px_minmax(0,1fr)_28px] px-3 pointer-coarse:pr-1";
 
 /**
  * How a task's card looks: an open one is a white card with a pale edge, a finished one is filled and has no edge (it
- * has sunk into the page); under the pointer both take a shade, and a picked one gets a firm edge. A card with its parts
- * out keeps its own shade under the pointer (an open one firms its edge): the part under the pointer takes it instead.
+ * has sunk into the page). Under the pointer both take a shade; a picked one (or one whose menu or sizes are out) a
+ * deeper shade and a firm edge, firmer still while the keyboard is on it (not a phone's, that has just gone). A card with
+ * its parts out keeps its own shade under the pointer (an open one firms its edge): the part under the pointer takes it
+ * instead. --row-bg is the card's shade right now, for what lies over it.
  */
 const face = (done: boolean, picked: boolean, unfolded: boolean) =>
   picked
-    ? "bg-surface-3 shadow-[0_0_0_1px_var(--ink-4)] [--row-bg:var(--surface-3)]"
-    : done
-      ? `bg-canvas shadow-[0_0_0_1px_transparent] [--row-bg:var(--canvas)] ${unfolded ? "" : "pointer-fine:hover:bg-line pointer-fine:hover:[--row-bg:var(--line)]"}`
-      : `bg-surface shadow-[0_0_0_1px_var(--line)] [--row-bg:var(--surface)] pointer-fine:hover:shadow-[0_0_0_1px_var(--line-2)] ${
-          unfolded ? "" : "pointer-fine:hover:bg-surface-3 pointer-fine:hover:[--row-bg:var(--surface-3)]"
-        }`;
+    ? "bg-surface-3 shadow-[0_0_0_1px_var(--ink-4)] [--row-bg:var(--surface-3)] pointer-fine:focus-visible:shadow-[0_0_0_1.5px_var(--check-ring)]"
+    : `holding:bg-surface-3 holding:shadow-[0_0_0_1px_var(--ink-4)] holding:[--row-bg:var(--surface-3)] ${
+        done
+          ? `bg-canvas shadow-[0_0_0_1px_transparent] [--row-bg:var(--canvas)] ${
+              unfolded
+                ? ""
+                : "pointer-fine:hover:bg-line pointer-fine:hover:[--row-bg:var(--line)] dark:pointer-fine:hover:bg-surface-2 dark:pointer-fine:hover:[--row-bg:var(--surface-2)]"
+            }`
+          : `bg-surface shadow-[0_0_0_1px_var(--line)] [--row-bg:var(--surface)] pointer-fine:hover:shadow-[0_0_0_1px_var(--line-2)] ${
+              unfolded ? "" : "pointer-fine:hover:bg-surface-2 pointer-fine:hover:[--row-bg:var(--surface-2)]"
+            }`
+      }`;
 
-const SWIPE = 72; // px a finger has to travel for a swipe to count
+const SWIPE = 96; // px a finger has to travel for a swipe to count: by then the words under the row are out whole
 
 /** Moves the caret to the end once the field mounts. */
 function useFocusEnd(active: boolean) {
@@ -50,21 +57,25 @@ function useFocusEnd(active: boolean) {
 }
 
 /**
- * Touch only: a sideways swipe slides the row over its action — right finishes the task (or reopens it),
- * left moves it to tomorrow. Vertical movement is left to the page so scrolling stays natural.
+ * Touch only: a sideways swipe slides the row over its action: right finishes the task (or reopens it), left moves it
+ * to tomorrow (to today from an earlier day; nowhere, when it is there already). Vertical movement is left to the page
+ * so scrolling stays natural.
  */
-function useSwipe(onRight: () => void, onLeft: () => void, lifted: boolean) {
+function useSwipe(onRight: () => void, onLeft: (() => void) | undefined, lifted: boolean) {
   const [dx, setDx] = useState(0);
   const [back, setBack] = useState(false);
   const gesture = useRef<{ x: number; y: number; id: number; mode: "idle" | "swipe" | "scroll" } | null>(null);
   const moved = useRef(0);
   const swipedAt = useRef(0);
+  const timer = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   const reset = () => {
     gesture.current = null;
     setBack(true);
     setDx(0);
-    setTimeout(() => setBack(false), 260);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setBack(false), motion().base + 20);
   };
   return {
     dx,
@@ -95,7 +106,7 @@ function useSwipe(onRight: () => void, onLeft: () => void, lifted: boolean) {
       if (g.mode !== "swipe") return;
       // A little give past the commit point, then resistance.
       const limit = 150;
-      const v = Math.abs(mx) > limit ? Math.sign(mx) * (limit + (Math.abs(mx) - limit) * 0.2) : mx;
+      const v = mx < 0 && !onLeft ? 0 : Math.abs(mx) > limit ? Math.sign(mx) * (limit + (Math.abs(mx) - limit) * 0.2) : mx;
       moved.current = v;
       setDx(v);
     },
@@ -110,7 +121,7 @@ function useSwipe(onRight: () => void, onLeft: () => void, lifted: boolean) {
       moved.current = 0;
       if (v > SWIPE || v < -SWIPE) navigator.vibrate?.(8);
       if (v > SWIPE) onRight();
-      else if (v < -SWIPE) onLeft();
+      else if (v < -SWIPE) onLeft?.();
       reset();
     },
     onPointerCancel: () => {
@@ -127,16 +138,19 @@ function useSwipe(onRight: () => void, onLeft: () => void, lifted: boolean) {
   };
 }
 
-/** What sits under a row while it's swiped: Done (or Open) on the left, Tomorrow on the right. */
-function SwipeActions({ dx, done }: { dx: number; done: boolean }) {
-  const past = Math.abs(dx) > SWIPE;
+/**
+ * What a swipe uncovers: Done (or Open) on the left, the day the task would go to on the right. Only the strip the row
+ * has left (and a little under its rounded corners), and at its full strength once letting go would do it.
+ */
+function SwipeActions({ dx, done, to }: { dx: number; done: boolean; to: string }) {
   const right = dx > 0;
   return (
     <div
       aria-hidden="true"
-      className={`absolute inset-0 flex items-center px-5 text-footnote font-semibold ${right ? "justify-start bg-accent-solid text-on-accent" : "justify-end bg-primary text-on-primary"}`}
+      style={{ width: Math.abs(dx) + 10 }}
+      className={`absolute inset-y-0 flex items-center overflow-hidden px-4 text-footnote font-semibold ${right ? "left-0 justify-start bg-accent-solid text-on-accent" : "right-0 justify-end bg-primary text-on-primary"}`}
     >
-      <span className={`flex items-center gap-2 transition-transform duration-(--duration-fast) ${past ? "scale-110" : "scale-90 opacity-80"}`}>
+      <span className={`flex flex-none items-center gap-1.5 whitespace-nowrap transition-opacity duration-(--duration-fast) ${Math.abs(dx) > SWIPE ? "" : "opacity-60"}`}>
         {right ? (
           <>
             <CheckIcon size={13} />
@@ -144,7 +158,7 @@ function SwipeActions({ dx, done }: { dx: number; done: boolean }) {
           </>
         ) : (
           <>
-            {tr("Tomorrow")}
+            {to}
             <ArrowRightIcon size={14} />
           </>
         )}
@@ -161,10 +175,13 @@ export const TaskRow = memo(function TaskRow({
   task,
   selected,
   active = false,
-  editingField,
+  rest = false,
+  editing,
   writing = false,
   variant = "row",
-  tomorrow,
+  brief = false,
+  swipeTo,
+  from,
   goal,
   day,
   actions,
@@ -174,14 +191,24 @@ export const TaskRow = memo(function TaskRow({
   selected: boolean;
   /** Its menu is open: the row looks picked, without opening up its title (so nothing moves under the menu). */
   active?: boolean;
-  editingField: Field | null;
+  /** Another task's menu is open: this one, picked, keeps its words out but not the look of the pick. */
+  rest?: boolean;
+  /** Its title is a field. */
+  editing: boolean;
   /** The line for a new part of it is open. */
   writing?: boolean;
   /** A list row, or a card in a week column. */
   variant?: "row" | "card";
-  /** The date a left swipe moves the task to. */
-  tomorrow: string;
-  /** The name of the goal the task is a step of (shown at the end of the row, a word in gray; it leads to the goal). */
+  /** Among several days (the week, looked over): its parts wait to be unfolded, and Claude's offer waits for the day. */
+  brief?: boolean;
+  /** The date a left swipe moves the task to (none: it is on that day). */
+  swipeTo?: string;
+  /**
+   * A task left open on an earlier day, among today's: the day it was planned for ("Wed, Nov 11"), under its title. In
+   * place of its size it has the way to today, and in place of ⋯ the bin (its menu still answers a right click).
+   */
+  from?: string;
+  /** The name of the goal the task is a step of (a word in gray at the end of the row; it leads to the goal). */
   goal?: string;
   /** Its day, in a list of another day (what was just said for other days shows there for a moment: Speak). */
   day?: string;
@@ -190,17 +217,14 @@ export const TaskRow = memo(function TaskRow({
 }) {
   // Kept from being drawn again needlessly, the row still follows the language.
   useLang();
-  const editing = editingField !== null;
+  const box = useRef<HTMLDivElement>(null);
   const titleRef = useFocusEnd(editing);
   const drag = useDrag();
   const lifted = drag.dragging?.id === task.id;
   const card = variant === "card";
-  const { offer, parts, open: unfolded, toggle: fold } = useParts(task, writing, card);
-  const { dx, back, ...swipeHandlers } = useSwipe(
-    () => actions.toggle(task),
-    () => actions.move(task, tomorrow),
-    lifted,
-  );
+  const picked = (selected && !rest) || editing || active;
+  const { offer, parts, open: unfolded, toggle: fold } = useParts(task, writing, card || brief);
+  const { dx, back, ...swipeHandlers } = useSwipe(() => actions.toggle(task), swipeTo ? () => actions.move(task, swipeTo) : undefined, lifted);
 
   const keys = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
@@ -216,31 +240,38 @@ export const TaskRow = memo(function TaskRow({
 
   // A finished task on the week board steps back to one quiet line (picking it shows it whole again).
   const compact = card && task.done && !selected && !editing;
-  // Lists: 15px titles (16px on phones, which also keeps them from zooming in on a field). Cards: 13px.
-  const titleText = card ? "text-footnote" : "text-[16px] leading-[22px] md:text-callout";
-  // Cards are narrow: long words hyphenate rather than break mid-word.
-  // (line-clamp brings its own display, so it never goes with `block`.)
-  // A picked task shows its title whole; otherwise one line in lists, two on cards. In a list a big task's offer or count
-  // follows its words, which leave it the room.
+  // A picked task shows its title whole; otherwise one line in lists, two on cards. In a wide list a big task's offer or
+  // count follows its words, which leave it the room; in a narrow one it goes under them (see `words`).
+  // (Cards are narrow: long words hyphenate rather than break mid-word, except in a link, where a dash would read as part
+  // of the address. line-clamp brings its own display, so it never goes with `block`.)
   const chipped = !card && !!(offer || parts);
-  const width = chipped ? "min-w-0" : "w-full";
-  const titleFit = selected ? `block ${width} break-words hyphens-calm` : card && !compact ? "line-clamp-2 w-full break-words hyphens-calm" : `block ${width} truncate`;
-  const titleCls = `${titleFit} ${titleText} transition-colors duration-(--duration-base) ${task.done ? "text-ink-3" : "text-ink"}`;
+  const width = chipped ? "w-full min-w-0 @min-[600px]/list:w-auto" : "w-full";
+  const titleText = card ? "text-footnote" : "text-task";
+  const breaks = `break-words ${task.title.includes("://") ? "" : "hyphens-calm"}`;
+  const titleFit = selected ? `block ${width} ${breaks}` : card && !compact ? `line-clamp-2 w-full ${breaks}` : `block ${width} truncate`;
 
   // The first click picks a task and shows it whole; a click on the picked task, Enter or a double click edits it.
   const title = editing ? (
     <AutoTextarea
       ref={titleRef}
       value={task.title}
-      onChange={(e) => actions.change(task.id, { title: e.target.value.replace(/\n/g, " ") })}
+      onChange={(e) => actions.rename(task.id, e.target.value.replace(/\n/g, " "))}
       onKeyDown={keys}
+      onBlur={(e) => isLeft(e) && actions.finishEdit()}
       aria-label={tr("Task title")}
       maxLength={500}
       dir="auto"
-      className={`${titleText} text-ink`}
+      enterKeyHint="done"
+      className={`${titleText} text-ink ${chipped ? "min-w-0 supports-[field-sizing:content]:@min-[600px]/list:w-auto" : ""}`}
     />
   ) : (
-    <span dir="auto" data-title="" className={titleCls} onClick={() => selected && actions.startEdit(task.id, "title")} onDoubleClick={() => actions.startEdit(task.id, "title")}>
+    <span
+      dir="auto"
+      data-title=""
+      className={`${titleFit} ${titleText} transition-colors duration-(--duration-base) ${task.done ? "text-ink-3" : "text-ink"} ${selected ? "cursor-text" : "cursor-default"}`}
+      onClick={() => selected && actions.startEdit(task.id)}
+      onDoubleClick={() => actions.startEdit(task.id)}
+    >
       {task.title}
     </span>
   );
@@ -250,26 +281,51 @@ export const TaskRow = memo(function TaskRow({
       size={card ? 16 : 18}
       checked={task.done}
       progress={progressOf(task)}
-      onToggle={() => {
-        actions.select(task.id);
-        actions.toggle(task);
+      onToggle={(e) => {
+        // (e.detail: how many clicks; none, when a key pressed it)
+        actions.toggle(task, !e.detail);
+        // Ticked with the pointer: the keys go on from the row, not from its box (Space there would open it again).
+        if (e.detail) box.current?.focus({ preventScroll: true });
       }}
-      label={task.done ? tr("Mark “{title}” as open", { title: task.title }) : tr("Mark “{title}” as done", { title: task.title })}
+      label={task.title}
       className={card ? "mt-px" : ""}
     />
   );
-  // ⋯ waits for the pointer; under it, it becomes a white tile with an edge, so it shows on any row (done ones too).
-  const menu = (
+  // What waits for the pointer at the end of a row: under it, it becomes a white tile with an edge, so it shows on any
+  // row (done ones too). A picked row shows it, and so does every row on touch (a card, narrow as it is, once picked).
+  const tile = `text-ink-2! hover:bg-surface! hover:text-ink! hover:shadow-[inset_0_0_0_1px_var(--line-2)] active:bg-line! ${
+    active
+      ? "bg-surface! text-ink! shadow-[inset_0_0_0_1px_var(--line-2)] opacity-100"
+      : picked
+        ? "opacity-100"
+        : `opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 ${card ? "pointer-coarse:hidden" : "pointer-coarse:opacity-100"}`
+  }`;
+  const menu = from ? (
     <IconButton
-      label={tr("More actions")}
+      label={tr("Delete “{title}”", { title: task.title })}
+      tip={tr("Delete")}
+      data-does="delete"
+      size="sm"
+      onClick={(e) => {
+        e.stopPropagation();
+        actions.remove(task);
+      }}
+      className={tile}
+    >
+      <TrashIcon size={14} />
+    </IconButton>
+  ) : (
+    <IconButton
+      label={tr("Actions for {title}", { title: task.title })}
+      tip={tr("More actions")}
+      aria-haspopup="menu"
+      aria-expanded={active}
       size="sm"
       onClick={(e) => {
         e.stopPropagation();
         onMenu(task, e.currentTarget.getBoundingClientRect(), e.currentTarget);
       }}
-      className={`text-ink-2! hover:bg-surface! hover:text-ink! hover:shadow-[inset_0_0_0_1px_var(--line-2)] ${card ? "size-6! bg-(--row-bg) " : ""}${
-        active ? "bg-surface! text-ink! shadow-[inset_0_0_0_1px_var(--line-2)] opacity-100" : selected ? "opacity-100" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-      }`}
+      className={`${tile} ${card ? "size-6! bg-(--row-bg)" : ""}`}
     >
       <EllipsisIcon size={card ? 14 : 16} />
     </IconButton>
@@ -277,7 +333,8 @@ export const TaskRow = memo(function TaskRow({
   // At the end of a task: the goal it leads to, a word in gray, and its size. A task nobody has sized yet shows its
   // (empty) tag only under the pointer, or once picked, so a list without sizes stays quiet.
   const sized = task.size !== null && task.size !== undefined;
-  const goalLink = (cls: string) =>
+  // (Under the title its touch area grows to the sides and down, never over the words above it.)
+  const goalLink = (cls: string, under = false) =>
     goal &&
     task.goalId && (
       <button
@@ -288,81 +345,87 @@ export const TaskRow = memo(function TaskRow({
         }}
         aria-label={tr("Goal: {title}", { title: goal })}
         data-tip={tr("Goal: {title}", { title: goal })}
-        className={`tap relative min-w-0 truncate text-left text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink ${cls}`}
+        className={`relative -mx-1 flex rounded-[6px] px-1 text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink ${
+          under
+            ? "min-w-0 focus-visible:outline-offset-0 pointer-coarse:before:absolute pointer-coarse:before:-inset-x-1 pointer-coarse:before:top-0 pointer-coarse:before:-bottom-3.5 pointer-coarse:before:content-['']"
+            : "tap"
+        } ${cls}`}
       >
-        {goal}
+        <span className="truncate">{goal}</span>
       </button>
     );
-  // Cards and wide lists show it beside the size; on a phone it goes under the title, which keeps the room it needs.
-  const goalWord = goalLink(card ? "text-caption" : "max-w-[190px] text-footnote max-md:hidden");
   const chip = <PartsChip task={task} offer={offer} parts={parts} open={unfolded} card={card} onToggle={fold} />;
-  const partsList = (
-    <div role="gridcell">
-      <PartsList task={task} offer={offer} parts={parts} open={unfolded && !compact} writing={writing} selected={selected} card={card} actions={actions} />
-    </div>
-  );
+  const partsList = <PartsList task={task} offer={offer} parts={parts} open={unfolded && !compact} writing={writing} selected={selected} card={card} actions={actions} />;
   const sizeButton = (
     <SizeButton
       size={task.size}
       by={task.sizeBy}
       done={task.done}
       onPick={(size) => actions.size(task, size)}
-      className={`-mr-1 transition-opacity duration-(--duration-base) ${sized || selected || active ? "" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden"}`}
+      // (a size that has just been guessed comes in softly; under the pointer the button is there at once)
+      className={`-mr-1 ${sized || selected || active ? "transition-opacity duration-(--duration-base)" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:hidden"}`}
     />
   );
 
   const common = {
-    role: "row",
-    "aria-selected": selected,
+    ref: box,
+    role: "listitem",
+    "aria-label": task.title,
+    "aria-current": selected || undefined,
+    // The picked row holds the keyboard (usePickedRow).
+    tabIndex: -1,
     "data-task-row": task.id,
-    "data-done": task.done ? "true" : "false",
+    "data-done": task.done ? "" : undefined,
     "data-editing": editing ? "true" : "false",
     onClick: () => actions.select(task.id),
+    // A control in it reached from the keyboard picks it: the keys act on the row the person is at.
+    onFocus: (e: React.FocusEvent) => {
+      // (its menu's too: React passes on what happens in it, though it stands elsewhere on the page)
+      if (!selected && e.target !== e.currentTarget && e.currentTarget.contains(e.target) && e.target.matches(":focus-visible")) actions.select(task.id);
+    },
     onContextMenu: (e: React.MouseEvent) => {
+      // In a field, the browser's own menu (paste, spelling).
+      if ((e.target as Element).closest("input, textarea")) return;
       e.preventDefault();
       // A long press that has lifted the task (touch) is a drag, not a call for the menu.
       if (document.documentElement.dataset.dragging !== undefined) return;
       onMenu(task, { x: e.clientX, y: e.clientY });
     },
   } as const;
+  // Kept clear of the edge it is scrolled in from: a little air above it, and room for a toast below.
+  const kept = "scroll-mt-4 scroll-mb-20";
 
   if (card) {
     return (
       <div
         {...common}
         onPointerDown={(e) => !editing && drag.start(e, task)}
-        // A card, as in the Day list (see `face`). --row-bg is its shade right now, which the ⋯ button and the fade under
-        // it take on.
-        className={`group/row relative rounded-[8px] ${compact ? "py-[5px]" : "py-[7px]"} px-2 transition-[background-color,box-shadow,opacity] duration-(--duration-fast) ${
+        className={`group/row relative rounded-[8px] outline-none ${kept} ${compact ? "py-[5px]" : "py-[7px]"} px-2 transition-[background-color,box-shadow,opacity] duration-(--duration-fast) ${
           lifted ? "opacity-35" : ""
-        } ${face(task.done, selected || editing || active, unfolded)}`}
+        } ${face(task.done, picked, unfolded)}`}
       >
         <div className="flex items-start gap-2">
-          <div role="gridcell" className="flex-none">
-            {checkbox}
-          </div>
-          {/* The ⋯ button shows over the corner on hover, so titles keep the card's full width (touch keeps room for it). */}
-          <div role="gridcell" className="min-w-0 flex-1 pointer-coarse:pr-6">
-            {title}
-          </div>
+          {checkbox}
+          {/* The ⋯ button shows over the corner on hover, so titles keep the card's full width (on touch, where it stays
+              over a picked card, that one keeps room for it). */}
+          <div className={`min-w-0 flex-1 ${picked ? "pointer-coarse:pr-6" : ""}`}>{title}</div>
         </div>
-        {!compact && !editing && (sized || goalWord || parts) && (
-          <div role="gridcell" className="mt-1 -mb-0.5 flex h-[22px] items-center justify-between gap-2 pl-6">
-            <span className="flex min-w-0 items-center gap-2">
-              {parts && chip}
-              {goalWord}
-            </span>
+        {!compact && (sized || goal || parts || selected) && (
+          <div className="mt-1 -mb-0.5 flex h-[22px] items-center justify-between gap-2 pl-6">
+            {/* (beside the count of the parts, or in a lane too narrow for its first words, there is no room for the
+                goal's name) */}
+            <span className="flex min-w-0 items-center">{parts ? chip : goalLink("text-caption @max-[180px]/lane:hidden", true)}</span>
             {sizeButton}
           </div>
         )}
         {partsList}
         {/* 8px from the right edge, as the box is from the left; centred on the first line of the title. */}
-        <div role="gridcell" className="absolute top-1 right-2 flex">
+        <div className={`absolute right-2 flex ${compact ? "top-0.5" : "top-1"}`}>
           {/* Under the pointer the title fades out before the ⋯, rather than running under it. */}
           <span
             aria-hidden="true"
             className={`pointer-events-none absolute inset-y-0 right-full w-5 bg-[linear-gradient(to_right,transparent,var(--row-bg))] transition-opacity duration-(--duration-fast) pointer-coarse:hidden ${
-              selected || active ? "opacity-100" : "opacity-0 group-hover/row:opacity-100"
+              picked ? "opacity-100" : "opacity-0 group-hover/row:opacity-100"
             }`}
           />
           {menu}
@@ -371,6 +434,54 @@ export const TaskRow = memo(function TaskRow({
     );
   }
 
+  // The words, and what goes with them. In a wide list: the title with its chip, then the goal and the size, on one line;
+  // short of room the goal gives way first, then the title, and the size stays in its column. In a narrow one the chip
+  // and the goal have a line of their own under the title, which keeps the room it needs.
+  const line = from ? "h-[38px]" : "h-[22px]";
+  const words = (
+    <div className={`col-start-2 row-start-1 flex min-w-0 items-start gap-3.5 ${from ? "py-1.5 pr-1 md:py-[5px]" : "py-[14px] pr-4 md:py-[13px]"}`}>
+      <div className="min-w-0 flex-auto">
+        <div className="flex min-w-0 flex-wrap items-start gap-x-2.5 gap-y-0.5 @min-[600px]/list:flex-nowrap">
+          {title}
+          {chipped && chip}
+          {!from && goalLink("max-w-full text-footnote @min-[600px]/list:hidden", true)}
+        </div>
+        {from && (
+          <div className="flex items-baseline gap-2 text-caption text-ink-3">
+            <span className="flex-none">{from}</span>
+            {goalLink("@min-[600px]/list:hidden", true)}
+          </div>
+        )}
+      </div>
+      {day && (
+        <span data-day="" className={`flex flex-none items-center text-footnote whitespace-nowrap text-ink-3 ${line}`}>
+          {day}
+        </span>
+      )}
+      {goalLink(`max-w-[198px] min-w-[80px] shrink-[100] items-center justify-end text-footnote @max-[600px]/list:hidden ${line}`)}
+      <span className={`flex flex-none items-center ${line}`}>
+        {from ? (
+          <Button
+            size="sm"
+            variant="plain"
+            data-does="today"
+            aria-label={tr("Move “{title}” to today", { title: task.title })}
+            onClick={(e) => {
+              e.stopPropagation();
+              // (the second click of a double one is over the next task by then, and isn't meant for it)
+              if (e.detail < 2) actions.move(task, swipeTo!);
+            }}
+            className="gap-1!"
+          >
+            {tr("Today")}
+            <ArrowRightIcon size={12} />
+          </Button>
+        ) : (
+          sizeButton
+        )}
+      </span>
+    </div>
+  );
   return (
     <div
       {...common}
@@ -382,11 +493,11 @@ export const TaskRow = memo(function TaskRow({
       style={{ touchAction: "pan-y" }}
       // Each task is a card (see `face`). It clips only while swiped (so the menu button's touch area can reach past
       // its edge). Under the pointer an open one shows a grip in the margin to carry it by (globals.css).
-      className={`group/row relative rounded-[10px] transition-[background-color,box-shadow,opacity] duration-(--duration-fast) ${dx !== 0 ? "overflow-hidden" : ""} ${
-        selected || editing || active ? "z-[1]" : ""
-      } ${task.done || editing ? "" : "grip"} ${face(task.done, selected || editing || active, unfolded)} ${lifted ? "opacity-35" : ""}`}
+      className={`group/row relative rounded-[10px] outline-none ${kept} transition-[background-color,box-shadow,opacity] duration-(--duration-fast) ${dx !== 0 ? "overflow-hidden" : ""} ${
+        picked ? "z-[1]" : ""
+      } ${task.done || editing ? "" : "grip"} ${face(task.done, picked, unfolded)} ${lifted ? "opacity-35" : ""}`}
     >
-      {dx !== 0 && <SwipeActions dx={dx} done={task.done} />}
+      {dx !== 0 && <SwipeActions dx={dx} done={task.done} to={from ? tr("Today") : tr("Tomorrow")} />}
       <div
         className={`relative ${dx !== 0 ? "rounded-[10px] bg-(--row-bg)" : ""}`}
         style={{
@@ -395,34 +506,11 @@ export const TaskRow = memo(function TaskRow({
         }}
       >
         <div className={`${COLS} min-h-[50px] items-start md:min-h-12`}>
-          <div role="gridcell" className="col-start-1 row-start-1 flex h-[50px] items-center md:h-12">
+          <div className="col-start-1 row-start-1 flex h-[50px] items-center md:h-12">
             {checkbox}
           </div>
-          <div role="gridcell" className="col-start-2 row-start-1 flex min-w-0 items-start gap-3 py-[14px] pr-4 md:py-[13px]">
-            <div className="min-w-0 flex-1">
-              {chipped && !editing ? (
-                <div className="flex min-w-0 items-start gap-2.5">
-                  {title}
-                  {chip}
-                </div>
-              ) : (
-                title
-              )}
-              {!editing && goal && <div className="mt-0.5 flex md:hidden">{goalLink("text-footnote")}</div>}
-            </div>
-            {!editing && (
-              <span className="flex h-[22px] flex-none items-center gap-3.5">
-                {day && (
-                  <span data-day="" className="text-footnote whitespace-nowrap text-ink-3">
-                    {day}
-                  </span>
-                )}
-                {goalWord}
-                {sizeButton}
-              </span>
-            )}
-          </div>
-          <div role="gridcell" className="col-start-3 row-start-1 flex h-[50px] items-center justify-end md:h-12">
+          {words}
+          <div className="col-start-3 row-start-1 flex h-[50px] items-center justify-end md:h-12">
             {menu}
           </div>
         </div>
