@@ -955,8 +955,8 @@
 .wl-bar i.wl-left {
   height: calc(var(--n) * var(--bar) + 2px);
   margin-bottom: -2px;
+  border: 1.5px solid var(--check-ring);
   background: none;
-  box-shadow: inset 0 0 0 1.5px var(--check-ring);
 }
 .wl-avg {
   position: absolute;

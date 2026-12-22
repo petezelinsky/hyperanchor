@@ -52,8 +52,8 @@
 
 /* As wide as the person made it (--w), if the window has the room: beside the page, which keeps 660px to itself
    (SummaryDock.tsx); over it, up to three fifths. Closed, it is past the window's edge, and once there nothing in it is
-   drawn or moves. Only --shown moves as it opens and closes, so a width that follows the pointer or the window is simply
-   there. */
+   drawn or moves. As it opens and closes only --shown moves (over the page, its place alone: the graphics card does that
+   by itself), so a width that follows the pointer or the window is simply there. */
 @property --shown {
   syntax: "<number>";
   inherits: false;
@@ -96,8 +96,12 @@
     bottom: 0;
     z-index: 60;
     margin: 0;
-    transform: translateX(calc((1 - var(--shown)) * (100% + 48px)));
     box-shadow: var(--shadow-float);
+    transition-property: transform;
+  }
+  .an-dock[data-place="over"][data-open="false"] {
+    transform: translateX(calc(100% + 48px));
+    transition-property: transform, visibility;
   }
   /* (What lies under it steps back, and a click there puts it away.) */
   .an-scrim {

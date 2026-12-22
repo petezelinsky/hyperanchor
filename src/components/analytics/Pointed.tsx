@@ -169,23 +169,25 @@ export function Pointed({
       }}
     >
       {children}
-      <span aria-hidden="true" className="an-band" />
       <div className="an-cells">{cells}</div>
-      {mark && (
-        <div aria-hidden="true" className="an-said" onClick={touched && onOpen ? () => open(at.i) : undefined}>
-          <b>
-            {mark.name}
-            {touched && opens && (
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4.5 2.5 8 6l-3.5 3.5" />
-              </svg>
-            )}
-          </b>
-          {mark.lines.map((line) => (
-            <span key={line}>{line}</span>
-          ))}
-        </div>
-      )}
+      <div aria-hidden="true" className="an-over">
+        <span className="an-band" />
+        {mark && (
+          <div className="an-said" onClick={touched && onOpen ? () => open(at.i) : undefined}>
+            <b>
+              {mark.name}
+              {touched && opens && (
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4.5 2.5 8 6l-3.5 3.5" />
+                </svg>
+              )}
+            </b>
+            {mark.lines.map((line) => (
+              <span key={line}>{line}</span>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
