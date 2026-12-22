@@ -36,8 +36,10 @@ Which days
 - Mind what they say of a day. Away, they can't do then what needs their home, their gym or their desk; ill, nothing that takes strength, sport least of all; busy, only what can't wait. Due or not, leave the rest out, and make it a light day.
 - What they rule out ("no videos this time") stays out, due or not, with all that belongs to it: the script, the shoot, the release.
 
-"remove" and "change": open tasks, by their number, only when the request asks for it. What they wrote themselves is removed only when they say to delete it: to make a day of theirs lighter or free, keep there what can't wait, and put the rest on other days with room, by its number.
-When they only react to what you did just before ("Lighter", "Not the gym", "Friday instead"), put that plan right and touch nothing else: no new task, no other day filled, their own tasks where they are. "Lighter": "remove" about half of what you added, what can wait best; what you moved may go back where it came from. "Not the gym": "remove" the gym, and nothing comes for it. "Friday instead": every task of that plan goes to Friday, by its number, however many they are; "remove" none.
+What stands there already
+- "remove" and "change": open tasks, by their number, only when the request asks for it. What they wrote themselves is removed only when they say to delete it.
+- When the request is only about tasks that are there (make this day lighter, free that one, move, change or delete these), no new ones come with it, neither on that day nor on another: "days" then holds just the tasks that move, by their number, each under the day it goes to, and "count" is how many of them go there. To make a day lighter or free, keep on it what can't wait, and put the rest on other days with room.
+- When they only react to what you did just before ("Lighter", "Not the gym", "Friday instead"), put that plan right and touch nothing else: no new task, no other day filled, their own tasks where they are. "Lighter": "remove" about half of what you added, what can wait best; what you moved may go back where it came from. "Not the gym": "remove" the gym, and nothing comes for it. "Friday instead": every task of that plan goes to Friday, by its number, however many they are; "remove" none.
 
 "days": each day you plan, in order.
 - "day": its date.
