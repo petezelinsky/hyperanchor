@@ -1,13 +1,10 @@
 "use client";
 
 /*
- * What the Roadmap's page is set with: words at a height of their own, rings to tick, pills. All of it stands where the
- * layout says (px from the page's top left corner).
+ * What the Roadmap's map is set with: words at a height of their own, rings to tick, the signs of what is in the way.
  */
 import { forwardRef, useState } from "react";
-import { Button } from "../ui";
-import { pillHeight, type Frame } from "./layout";
-import { tracking, type Measure, type Setting } from "./type";
+import { BIG, tracking, type Measure, type Setting } from "./type";
 
 /** How loud a text is: ink, a step under it, or quiet. */
 export type Tone = "ink" | "soft" | "quiet";
@@ -17,7 +14,7 @@ export const line = (text: string, size: number, weight = 400): Setting => ({ te
 
 /** Where a text goes: its left (or right) edge, and the height its first line's capitals stand centred on. Big letters
  *  are pulled back by the air they carry, so every line starts on the same edge. */
-export const place = (s: Setting, m: Measure, { x, right, y }: { x?: number; right?: number; y: number }): React.CSSProperties => ({
+export const place = (s: Setting, m: Measure, { x, right, y = 0 }: { x?: number; right?: number; y?: number }): React.CSSProperties => ({
   left: x === undefined ? undefined : x + m.bearing(s.text, s.size, s.weight),
   right,
   top: y - m.mid(s.size, s.weight),
@@ -26,11 +23,11 @@ export const place = (s: Setting, m: Measure, { x, right, y }: { x?: number; rig
   letterSpacing: `${tracking(s.size).toFixed(4)}em`,
 });
 
-type WordsProps = { s: Setting; m: Measure; x?: number; right?: number; y: number; tone?: Tone; className?: string };
+type WordsProps = { s: Setting; m: Measure; x?: number; right?: number; y?: number; tone?: Tone; className?: string };
 /** Words cut short say themselves in full when they are pointed at. */
 const cutTip = (s: Setting) => (s.lines.at(-1)?.endsWith("…") && !s.text.endsWith("…") ? s.text : undefined);
-const classOf = (s: Setting, tone: Tone, className: string) => `rd-t ${s.size >= 22 ? "rd-big " : ""}rd-${tone} ${className}`;
-export const Lines = ({ s }: { s: Setting }) => s.lines.map((l, i) => <span key={i}>{l}</span>);
+const classOf = (s: Setting, tone: Tone, className: string) => `rd-t ${s.size >= BIG ? "rd-big " : ""}rd-${tone} ${className}`;
+const Lines = ({ s }: { s: Setting }) => s.lines.map((l, i) => <span key={i}>{l}</span>);
 
 export function Words({ s, m, x, right, y, tone = "quiet", className = "" }: WordsProps) {
   return (
@@ -40,38 +37,41 @@ export function Words({ s, m, x, right, y, tone = "quiet", className = "" }: Wor
   );
 }
 
-/** Words that open what they name (`tip`: what a click does; words cut short say themselves in full instead). */
-export const WordButton = forwardRef<HTMLButtonElement, WordsProps & { tip?: string } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "className">>(function WordButton(
-  { s, m, x, right, y, tone = "quiet", className = "", tip, ...props },
+/** Words that open what they name. */
+export const WordButton = forwardRef<HTMLButtonElement, WordsProps & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "className">>(function WordButton(
+  { s, m, x, right, y, tone = "quiet", className = "", ...props },
   ref,
 ) {
   return (
-    <button ref={ref} type="button" className={classOf(s, tone, `rd-b ${className}`)} style={place(s, m, { x, right, y })} data-tip={cutTip(s) ?? tip} {...props}>
+    <button ref={ref} type="button" className={classOf(s, tone, `rd-b ${className}`)} style={place(s, m, { x, right, y })} data-tip={cutTip(s)} {...props}>
       <Lines s={s} />
     </button>
   );
 });
 
+/** A check, and a plus. */
+const TICK = "M3.4 8.4 6.6 11.5 12.6 5";
+const PLUS = "M8 3v10M3 8h10";
+
+export type RingKind = "tick" | "late" | "plus" | "done";
 /** The ring of a step: a click ticks it off. `plus`: there is no step yet, a click makes one. Ticked, it may hold the next
  *  step at once: that one doesn't look ticked too while the pointer is still on it. */
 export function Ring({
-  x,
-  y,
   r,
   edge,
   hit = 0,
   label,
   kind = "tick",
+  className = "",
   onClick,
 }: {
-  x: number;
-  y: number;
   r: number;
   edge: number;
   /** At least this wide to the pointer. */
   hit?: number;
   label: string;
-  kind?: "tick" | "late" | "plus" | "done";
+  kind?: RingKind;
+  className?: string;
   onClick: () => void;
 }) {
   const size = Math.max(r * 2, hit);
@@ -83,10 +83,10 @@ export function Ring({
       type="button"
       {...(kind === "plus" ? {} : { role: "checkbox", "aria-checked": kind === "done" })}
       aria-label={label}
-      className="rd-ring"
+      className={`rd-ring ${className}`}
       data-kind={kind}
       data-still={still}
-      style={{ left: x - size / 2, top: y - size / 2, width: size, height: size }}
+      style={{ width: size, height: size, margin: -size / 2 }}
       onClick={() => {
         setStill(true);
         onClick();
@@ -95,23 +95,27 @@ export function Ring({
     >
       <i style={{ width: r * 2, height: r * 2, borderWidth: edge }}>
         <svg width={mark} height={mark} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={r > 15 || kind === "done" ? 2 : 2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d={kind === "plus" ? "M8 3v10M3 8h10" : "M3.4 8.4 6.6 11.5 12.6 5"} />
+          <path d={kind === "plus" ? PLUS : TICK} />
         </svg>
       </i>
     </button>
   );
 }
 
-/** A pill in the middle of a line. */
-export function Pill({
-  F,
-  x,
-  right,
-  y,
-  solid = false,
-  className = "",
-  ...props
-}: { F: Frame; x?: number; right?: number; y: number; solid?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  const h = pillHeight(F);
-  return <Button variant={solid ? "primary" : "secondary"} className={`rd-pill ${className}`} style={{ left: x, right, top: y - h / 2, height: h }} {...props} />;
-}
+/** Something in the way: a diamond. */
+export const Diamond = ({ r, edge = 2 }: { r: number; edge?: number }) => (
+  <svg className="rd-sign" width={r * 2 + 4} height={r * 2 + 4} viewBox={`${-r - 2} ${-r - 2} ${r * 2 + 4} ${r * 2 + 4}`} aria-hidden="true">
+    <path d={`M0 ${-r}L${r} 0 0 ${r} ${-r} 0Z`} fill="var(--surface)" stroke="var(--ink)" strokeWidth={edge} strokeLinejoin="round" />
+  </svg>
+);
+
+/** A step Claude suggests: a ring of dashes. */
+export const Dashed = ({ r, edge = 2 }: { r: number; edge?: number }) => {
+  const dash = (2 * Math.PI * r) / 9;
+  return (
+    <svg className="rd-sign" width={r * 2 + 4} height={r * 2 + 4} viewBox={`${-r - 2} ${-r - 2} ${r * 2 + 4} ${r * 2 + 4}`} aria-hidden="true">
+      <circle r={r + 1} fill="var(--surface)" />
+      <circle r={r} fill="none" stroke="var(--check-ring)" strokeWidth={edge} strokeDasharray={`${dash * 0.6} ${dash * 0.4}`} strokeDashoffset={dash * 0.3} />
+    </svg>
+  );
+};
