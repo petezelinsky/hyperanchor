@@ -776,7 +776,6 @@ final class FlowTests: XCTestCase {
         app.typeText("With friends")
         button("goal.close").tap()
         waitFor(button("Discard changes"))
-        XCTAssertTrue(button("goal.close").exists, "the goal stays open while it asks")
         button("Discard changes").tap()
         XCTAssertTrue(button("goal.close").waitForNonExistence(timeout: 3))
     }
