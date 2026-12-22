@@ -66,6 +66,47 @@ export function saveWeekStart(w: WeekStart) {
   }
 }
 
+const ROAD_PANEL_KEY = "hyperanchor:roadmap-panel";
+
+/** How wide the panel beside the Roadmap was left, in px (null: never changed). */
+export function readRoadPanel(): number | null {
+  try {
+    const w = Number(localStorage.getItem(ROAD_PANEL_KEY));
+    return Number.isFinite(w) && w > 0 ? w : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveRoadPanel(w: number | null) {
+  try {
+    if (w === null) localStorage.removeItem(ROAD_PANEL_KEY);
+    else localStorage.setItem(ROAD_PANEL_KEY, String(Math.round(w)));
+  } catch {
+    // As above.
+  }
+}
+
+const WAVED_KEY = "hyperanchor:not-obstacles";
+
+/** What the plan itself said was in the way (roadmap/snags.ts) and the person waved away, by its id, the latest last. */
+export function readWaved(): string[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(WAVED_KEY) ?? "[]");
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveWaved(ids: string[]) {
+  try {
+    localStorage.setItem(WAVED_KEY, JSON.stringify(ids.slice(-80)));
+  } catch {
+    // As above.
+  }
+}
+
 const SORT_KEY = "hyperanchor:sort";
 const SOUNDS_KEY = "hyperanchor:sounds";
 const FOCUS_MINUTES_KEY = "hyperanchor:focus-minutes";

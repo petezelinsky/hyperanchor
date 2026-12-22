@@ -4,6 +4,7 @@
  */
 import { formatMedium, formatShort, midSentence, MONTHS, relativeDay, shortRange, yearAfter } from "@/lib/dates";
 import { tr, trn } from "@/lib/i18n";
+import type { Hurdle } from "./snags";
 import { dayDate, dayKey, weekOf, type Ahead, type Reached, type Stretch } from "./world";
 
 const yearOf = (n: number) => dayDate(n).getFullYear();
@@ -64,10 +65,13 @@ export function farOf(g: Ahead, NOW: number): { text: string; warn: boolean } {
 }
 
 /** When a goal is likely to be reached, by its plan: "Likely Jan 30", "On time" (every week planned and nothing left
- *  behind), else "On time so far" (null: nothing can be said). */
+ *  behind), else "On time so far" (null: nothing can be said). With more steps than there is time for, by the pace they
+ *  get done at: "At this pace Mar 2". */
 export function forecast(g: Ahead, NOW: number): string | null {
   if (g.due === null || g.eta === null || !g.ahead.length) return null;
   if (g.late) return tr("Likely {date}", { date: midDay(g.eta, NOW) });
+  const pace = g.hurdles.find((h) => h.what.by === "pace")?.remedy;
+  if (pace) return tr("At this pace {date}", { date: midDay(pace.n, NOW) });
   return g.empty.length || g.missed.length ? tr("On time so far") : tr("On time");
 }
 
@@ -88,6 +92,41 @@ export function planWords(g: Ahead, NOW: number): string | null {
 
 /** "Dec 7 – 13", with the year when that is about a year off or more. */
 const daysWords = (from: number, to: number, NOW: number) => shortRange(dayDate(from), dayDate(to), yearOf(Math.abs(to - NOW) > FAR ? NOW : to));
+
+/** What is in the way, and why it is: in Claude's words, or in those of the plan it was counted from. */
+export function snagWords({ what, n }: Hurdle, NOW: number): { title: string; why: string } {
+  switch (what.by) {
+    case "claude":
+      return { title: what.o.title, why: what.o.why };
+    case "full":
+      return {
+        title: tr("A day with too much on it"),
+        why: `${trn(what.count, "{n} task is planned for {day}.", "{n} tasks are planned for {day}.", { day: whole(midSentence(fullDay(n, NOW))) })} ${trn(what.usual, "You usually get {n} done.", "You usually get {n} done.")}`,
+      };
+    case "past":
+      return { title: tr("The plan runs past the date"), why: trn(what.count, "{n} step is planned after {date}.", "{n} steps are planned after {date}.", { date: whole(shortDay(n, NOW)) }) };
+    case "pace":
+      return {
+        title: tr("More steps than time"),
+        why: `${trn(what.left, "{n} step to go.", "{n} steps to go.")} ${trn(what.done, "You did {n} in the last 4 weeks.", "You did {n} in the last 4 weeks.")}`,
+      };
+    case "quiet": {
+      const weeks = Math.floor((NOW - what.last) / 7);
+      return {
+        title: trn(weeks, "Quiet for {n} week", "Quiet for {n} weeks"),
+        why: tr("The last step was done on {last}, the next one is planned for {next}.", { last: whole(midDay(what.last, NOW)), next: whole(midDay(what.next, NOW)) }),
+      };
+    }
+  }
+}
+/** The one thing to do about it, as a button says it. */
+export function remedyWords(h: Hurdle, NOW: number): string {
+  const r = h.remedy;
+  if (!r) return "";
+  if (r.do === "add") return tr("Add step");
+  if (r.do === "due") return tr("Move the date to {day}", { day: whole(midDay(r.n, NOW)) });
+  return r.n === NOW ? tr("Move to today|short") : tr("Move the step to {day}", { day: whole(midDay(r.n, NOW)) });
+}
 
 /** A week behind you: "This week", "Last week", "Dec 7 – 13". */
 export function weekWords(first: number, NOW: number) {

@@ -110,8 +110,8 @@ export const settleSizing = sizes.settle;
 
 /**
  * Claude's looks ahead at goals for obstacles (obstacles.ts) come on their own when the Roadmap opens, about once a month
- * a goal: this many tokens a day (a look takes some 2,500 with the thinking before it, so a first look at a dozen goals
- * fits).
+ * a goal (sooner when its plan has grown): this many tokens a day (a look takes some 3,500 with the thinking before it,
+ * so a first look at eight goals or so fits, and the rest wait for the next day).
  */
 export const LOOK_TOKENS = 30_000;
 const looks = apart(["looked", "looked_tokens"], LOOK_TOKENS);

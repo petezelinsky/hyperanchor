@@ -265,6 +265,17 @@ export function SettingsSheet({
                   }}
                 />
               </Row>
+              {/* Those the plan itself shows, and, once AI is allowed, those Claude sees. */}
+              <Row title={tr("Mark obstacles on the Roadmap")} id={`${ids}obstacles`} sep>
+                <Switch
+                  on={obstacles}
+                  labelledBy={`${ids}obstacles`}
+                  onChange={(on) => {
+                    saveObstacles(on);
+                    setObstacles(on);
+                  }}
+                />
+              </Row>
             </Group>
 
             <Group label="Claude">
@@ -282,7 +293,7 @@ export function SettingsSheet({
                 <Chevron />
               </Go>
               {/* Only where the server offers the AI (it has the key); turning it on asks first (AiConsent.tsx), and the
-                  guesses and the obstacles are listed only once it is allowed. */}
+                  guesses are listed only once it is allowed. */}
               {voice && (
                 <Row title={tr("AI features")} id={`${ids}ai`} sep>
                   <Switch on={ai} labelledBy={`${ids}ai`} onChange={onAi} />
@@ -297,16 +308,6 @@ export function SettingsSheet({
                       onChange={(on) => {
                         saveSizeGuesses(on);
                         setSizeGuesses(on);
-                      }}
-                    />
-                  </Row>
-                  <Row title={tr("Mark obstacles on the Roadmap")} id={`${ids}obstacles`} sep>
-                    <Switch
-                      on={obstacles}
-                      labelledBy={`${ids}obstacles`}
-                      onChange={(on) => {
-                        saveObstacles(on);
-                        setObstacles(on);
                       }}
                     />
                   </Row>

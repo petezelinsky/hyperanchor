@@ -1,7 +1,8 @@
 /*
  * The Roadmap: flat roads on the bare page, small type, black, white and gray. Where everything on the map stands comes
- * from layout.ts (inline, in px); here is how it looks. No shadows. What moves: the map, when it is zoomed (by itself,
- * frame by frame) or makes room for the panel; and what comes up when it is pointed at fades in.
+ * from layout.ts (inline, in px); here is how it looks. No shadows. What moves: the map, when it is zoomed or its plan
+ * changes (by itself, frame by frame) or makes room for the panel. Pointing at something moves nothing: colors change and
+ * what comes up fades in. Whatever can be pressed gives a little under the finger.
  */
 .rd {
   --rd-soft: color-mix(in srgb, var(--ink) 80%, var(--surface));
@@ -114,10 +115,43 @@
 .rd-map:not([data-moving]) :is(.rd-fade, .rd-at > .rd-small) {
   transition: opacity 160ms;
 }
+/* A name pointed at only darkens. */
+.rd-t {
+  transition: color 160ms, text-decoration-color 160ms;
+}
+/* The way pointed at comes up in ink over the others; the last one goes only once it is there. */
+.rd-layer {
+  opacity: 0;
+  transition: opacity 200ms ease-in 110ms;
+}
+.rd-layer[data-on="true"] {
+  opacity: 1;
+  transition: opacity 150ms ease-out;
+}
+@starting-style {
+  .rd-layer[data-late],
+  .rd-ago[data-on="true"],
+  .rd-soft-in[data-on="true"] {
+    opacity: 0;
+  }
+}
+/* The week pointed at. */
+.rd-ago {
+  opacity: 0;
+  transition: opacity 160ms;
+}
+.rd-ago[data-on="true"] {
+  opacity: 1;
+}
+.rd-map:not([data-moving]) .rd-ago[data-on="true"] {
+  transition: opacity 160ms, cy 120ms ease-out, r 120ms ease-out;
+}
+.rd-won > * {
+  transition: fill 160ms;
+}
 
 /* Words that open what they name, and a goal's line. */
-.rd-b,
-.rd-link {
+.rd-b {
   cursor: pointer;
   text-decoration: underline transparent;
   text-decoration-thickness: 1px;
@@ -160,6 +194,7 @@
   border-radius: 50%;
   background: var(--surface);
   color: transparent;
+  transition: transform 140ms var(--ease-out), background-color 140ms, border-color 140ms, color 140ms, box-shadow 160ms;
 }
 .rd-ring[data-kind="plus"] > i {
   color: var(--ink);
@@ -171,10 +206,24 @@
   background: var(--road-done);
   color: var(--surface);
 }
-.rd-ring:active > i {
+.rd-ring:active > i,
+.rd-ring[data-kind="ticked"] > i {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--surface);
+}
+.rd-ring:active > i {
+  transform: scale(0.9);
+}
+.rd-ring[data-kind="ticked"] > i {
+  animation: check-pop 240ms var(--ease-out);
+}
+/* The same thing is pointed at in the panel. */
+.rd-at[data-lit] .rd-ring > i {
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.rd-at[data-lit] .rd-b {
+  text-decoration-color: currentColor;
 }
 .rd-hold {
   position: absolute;
@@ -208,9 +257,21 @@
 }
 
 /* ── Comes up when it is pointed at ── */
-.rd-card {
+.rd-soft-in {
   position: absolute;
   z-index: 3;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 130ms ease-in;
+}
+.rd-soft-in[data-on="true"] {
+  opacity: 1;
+  transition: opacity 170ms ease-out;
+}
+.rd-card {
+  position: absolute;
   width: max-content;
   max-width: 292px;
   padding: 11px 14px 12px;
@@ -222,8 +283,6 @@
   color: var(--ink-3);
   text-wrap: pretty;
   overflow-wrap: anywhere;
-  pointer-events: none;
-  animation: rd-in 180ms var(--ease-out) both;
 }
 .rd-card ul {
   display: flex;
@@ -234,7 +293,7 @@
   position: relative;
 }
 .rd-card b,
-.rd-list b {
+.rd-list b:not(.rd-prog b) {
   font-weight: 500;
   color: var(--ink);
 }
@@ -289,6 +348,15 @@
   color: var(--ink);
   cursor: pointer;
   transition: background-color var(--duration-fast), color var(--duration-fast);
+}
+.rd-tool > svg {
+  transition: transform 140ms var(--ease-out);
+}
+.rd-tool:not([aria-disabled="true"]):active {
+  background: var(--line);
+}
+.rd-tool:not([aria-disabled="true"]):active > svg {
+  scale: 0.82;
 }
 .rd-tool[aria-disabled="true"] {
   color: var(--ink-4);
@@ -346,9 +414,9 @@
 
 /* ── The panel: at the right of the map behind a hairline; on a phone, a sheet from below ── */
 .rd-panel {
+  --rd-press: transform 140ms var(--ease-out), background-color 140ms, color 140ms, box-shadow 140ms, opacity 140ms;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
   background: var(--surface);
   font-size: 14px;
   line-height: 20px;
@@ -369,6 +437,55 @@
     transform: translateX(28px);
   }
 }
+.rd-in {
+  animation: rd-in 220ms var(--ease-out) both;
+}
+/* Its edge: pulled, the panel is wider or narrower. */
+.rd-edge {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: -7px;
+  width: 13px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.rd-edge::before,
+.rd-edge::after {
+  position: absolute;
+  left: 6px;
+  background: var(--ink);
+  content: "";
+  opacity: 0;
+  transition: opacity 160ms;
+}
+.rd-edge::before {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.rd-edge::after {
+  top: 50%;
+  left: 5px;
+  width: 3px;
+  height: 36px;
+  margin-top: -18px;
+  border-radius: 2px;
+  background: var(--check-ring);
+  opacity: 0.55;
+}
+.rd-edge[data-held]::before {
+  opacity: 0.4;
+}
+.rd-edge[data-held]::after,
+.rd-edge:focus-visible::after {
+  background: var(--ink);
+  opacity: 1;
+}
+.rd-edge:focus-visible {
+  outline: none;
+}
 .rd-sheet {
   --surface: var(--elevated);
   position: fixed;
@@ -376,6 +493,7 @@
   right: 0;
   bottom: 0;
   left: 0;
+  overflow: hidden;
   border-radius: 24px 24px 0 0;
   box-shadow: 0 0 0 1px var(--line-2);
   transition: height var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out);
@@ -420,8 +538,14 @@
   font-size: 13px;
   color: var(--ink-3);
 }
+.rd-head-bar button {
+  transition: var(--rd-press);
+}
+.rd-head-bar button:active {
+  transform: scale(0.94);
+}
 .rd-title {
-  margin-top: 10px;
+  margin-top: 12px;
   outline: none;
   font-size: 19px;
   font-weight: 600;
@@ -431,91 +555,119 @@
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.rd-title > button {
-  text-align: left;
-}
 .rd-sum {
-  margin-top: 4px;
-  color: var(--ink-2);
-}
-.rd-facts,
-.rd-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
   font-size: 13px;
   color: var(--ink-3);
 }
 .rd-note {
   display: -webkit-box;
   overflow: hidden;
-  margin-top: 6px;
+  margin-top: 10px;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   white-space: pre-line;
   overflow-wrap: anywhere;
+  font-size: 13px;
+  color: var(--ink-3);
 }
-.rd-sheet .rd-note {
-  -webkit-line-clamp: 1;
+/* (On a phone, once the sheet is pulled up: half a screen is for the steps.) */
+.rd-sheet:not([data-tall]) .rd-note {
+  display: none;
 }
-
-/* A goal week by week. */
-.rd-strip {
+/* How much of it is done. */
+.rd-prog {
   margin-top: 14px;
+  font-size: 13px;
+  color: var(--ink-3);
 }
-.rd-sheet .rd-strip {
-  margin-top: 10px;
-}
-.rd-bars {
-  display: flex;
-  justify-content: space-between;
-  height: 28px;
-}
-.rd-bars > span {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 2px;
-  width: 4px;
-}
-.rd-bars i {
+.rd-prog > i {
   display: block;
-  border-radius: 2px;
-}
-.rd-did {
-  background: var(--ink);
-}
-.rd-plan {
-  background: var(--check-ring);
-}
-.rd-bars .rd-none {
+  overflow: hidden;
   height: 4px;
+  border-radius: 2px;
   background: var(--line-2);
 }
-.rd-strip > p {
-  position: relative;
+.rd-prog b {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ink);
+  transform-origin: left;
+  transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.rd-prog > p {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  margin-top: 6px;
-  font-size: 12px;
-  line-height: 16px;
+  gap: 0 12px;
+  margin-top: 7px;
+}
+
+/* A small button: a day, somewhere to go. */
+.rd-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--rd-press);
+}
+.rd-chip > svg {
+  flex: none;
   color: var(--ink-3);
+}
+.rd-chip > svg:first-child {
+  margin-left: -2px;
+}
+.rd-chip:active,
+.rd-panel .rd-pill:active,
+.rd-send:active {
+  transform: scale(0.96);
+}
+.rd-panel .rd-pill {
+  transition: var(--rd-press);
 }
 
 /* The list. */
 .rd-list {
+  position: relative;
   flex: 1;
   min-height: 0;
-  padding: 0 12px 28px;
+  padding: 0 12px 24px;
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-.rd-sheet .rd-list {
-  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+.rd-lines {
+  position: relative;
+}
+/* A line that has just left, where it stood. */
+.rd-lines > [data-ghost] {
+  position: absolute;
+  z-index: 0;
+  margin: 0;
+  list-style: none;
+  pointer-events: none;
 }
 .rd-part {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  margin: 20px 8px 4px;
+  min-height: 30px;
+  margin: 16px 8px 4px;
   font-size: 13px;
   font-weight: 400;
   color: var(--ink-3);
@@ -524,32 +676,81 @@
   font-weight: 600;
   color: var(--ink);
 }
+.rd-part > .rd-chip {
+  margin-right: -4px;
+}
+/* The steps done, behind one line. */
+.rd-fold-b {
+  width: 100%;
+  min-height: 40px;
+  margin: 12px 0 0;
+  padding: 0 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: var(--rd-press);
+}
+.rd-fold-b > :last-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rd-fold-b svg {
+  transition: transform 220ms var(--ease-out);
+}
+.rd-fold-b[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
 .rd-li {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 2px;
-  padding: 0 8px 0 2px;
-  border-radius: 10px;
+  position: relative;
+  padding: 0 4px 0 2px;
+  border-radius: 12px;
+  transition: background-color 140ms, box-shadow 140ms;
 }
-.rd-li[data-on="true"] {
+.rd-li[data-lit],
+.rd-li[data-open],
+.rd-snag[data-lit] {
   background: var(--surface-3);
+}
+/* The one to do now. */
+.rd-li-next {
+  padding: 6px 8px 6px 6px;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.rd-li-next[data-open] {
+  background: none;
 }
 .rd-tick {
   display: grid;
   flex: none;
   place-items: center;
-  width: 30px;
-  height: 36px;
+  width: 34px;
+  height: 40px;
   cursor: pointer;
 }
 .rd-tick > i {
   display: grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border: 1.6px solid var(--ink);
   border-radius: 50%;
   color: transparent;
+  transition: transform 140ms var(--ease-out), background-color 140ms, border-color 140ms, color 140ms;
+}
+.rd-tick svg {
+  width: 64%;
+}
+.rd-li-next > .rd-tick {
+  width: 40px;
+}
+.rd-li-next > .rd-tick > i {
+  width: 24px;
+  height: 24px;
+  border-width: 3.4px;
 }
 .rd-tick[data-kind="late"] > i {
   border-color: var(--check-ring);
@@ -561,14 +762,26 @@
   border: 1.6px dashed var(--check-ring);
 }
 .rd-tick[data-kind="done"] > i {
-  border: 0;
+  border-color: var(--road-done);
   background: var(--road-done);
   color: var(--surface);
+}
+.rd-tick:not([data-kind="idea"]):active > i,
+.rd-tick[data-kind="ticked"] > i {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+.rd-tick:not([data-kind="idea"]):active > i {
+  transform: scale(0.88);
+}
+.rd-tick[data-kind="ticked"] > i {
+  animation: check-pop 260ms var(--ease-out);
 }
 .rd-li-t {
   flex: 1;
   min-width: 0;
-  padding: 8px 0;
+  padding: 10px 0;
   text-align: left;
   color: var(--ink);
   overflow-wrap: anywhere;
@@ -576,60 +789,135 @@
 button.rd-li-t {
   cursor: pointer;
 }
+.rd-li-next > .rd-li-t {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
 .rd-li[data-kind="done"] .rd-li-t {
   color: var(--ink-3);
 }
 .rd-li-d {
   flex: none;
-  padding: 8px 0 8px 10px;
+  padding: 10px 8px 10px 10px;
   font-size: 13px;
   color: var(--ink-3);
 }
 button.rd-li-d {
+  padding: 6px 0;
   cursor: pointer;
 }
-.rd-li-way {
-  padding: 8px 8px 10px 9px;
+button.rd-li-d > span {
+  display: block;
+  padding: 4px 8px;
+  border-radius: 999px;
+  transition: var(--rd-press);
+}
+button.rd-li-d:active > span {
+  transform: scale(0.94);
+}
+/* What else there is to do with it. */
+.rd-li-x {
+  flex-basis: 100%;
+  padding: 0 4px 10px 34px;
+  font-size: 13px;
+  color: var(--ink-3);
+  animation: rd-in 220ms var(--ease-out) both;
+}
+.rd-li-next > .rd-li-x {
+  padding-left: 40px;
+}
+.rd-li-x > p {
+  margin-top: -6px;
+}
+.rd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.rd-li-x > p + .rd-chips {
+  margin-top: 8px;
+}
+.rd-chips > .rd-chip {
+  background: var(--surface);
+}
+
+/* What is in the way. */
+.rd-snag {
+  border-radius: 14px;
+  transition: background-color 140ms, box-shadow 140ms;
+}
+.rd-snag[data-open] {
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.rd-snag[data-open]:not(:last-child) {
+  margin-bottom: 4px;
+}
+.rd-snag[data-open]:not(:first-child) {
+  margin-top: 4px;
+}
+.rd-snag-h {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  padding: 0 4px 0 2px;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.rd-snag-i {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 40px;
+}
+.rd-snag-i > .rd-sign {
+  top: 50%;
+  left: 50%;
+}
+.rd-snag[data-open] .rd-li-t {
+  font-weight: 500;
+}
+.rd-snag[data-met] .rd-li-t {
+  color: var(--ink-3);
+}
+.rd-snag-x {
+  padding: 0 14px 14px 36px;
+  margin-top: -4px;
   font-size: 13px;
   line-height: 19px;
   color: var(--ink-3);
-}
-.rd-li-way > svg {
-  flex: none;
-}
-.rd-li-way > div {
-  flex: 1;
-  min-width: 0;
-  padding-left: 7px;
   overflow-wrap: anywhere;
+  animation: rd-in 220ms var(--ease-out) both;
 }
-.rd-way-t {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 2px;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--ink);
+.rd-snag-x > p + p {
+  margin-top: 6px;
 }
-.rd-way-t > .rd-li-d {
-  padding-block: 0;
-}
-.rd-li-way > div > p + p + p {
-  margin-top: 4px;
-}
+
 .rd-acts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  margin-top: 10px;
+  gap: 8px;
+  margin-top: 12px;
 }
-.rd-acts > .rd-pill + .rd-pill {
-  margin-left: -4px;
+/* A quiet way out, beside a button. */
+.rd-plain {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: var(--rd-press);
+}
+.rd-plain:active {
+  transform: scale(0.96);
 }
 .rd-gap {
-  margin: 14px 8px 0;
-  color: var(--ink-2);
+  margin: 16px 8px 0;
+  font-size: 13px;
+  color: var(--ink-3);
 }
 .rd-gap > .rd-pill {
   margin-top: 10px;
@@ -637,66 +925,94 @@ button.rd-li-d {
 .rd-gap > ul {
   margin: 4px -8px 0;
 }
-.rd-new {
-  display: flex;
-  align-items: center;
-  height: 36px;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-.rd-new > span {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  margin-right: 2px;
-}
-.rd-write {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 0 8px 8px;
-}
-.rd-write input {
-  width: 100%;
-  height: 34px;
-  border-bottom: 1px solid var(--ink-4);
-  outline: none;
-  color: var(--ink);
-}
-.rd-write input:focus {
-  border-color: var(--ink);
-}
 .rd-more {
-  display: block;
-  height: 36px;
-  margin-left: 34px;
-  font-size: 13px;
-  color: var(--ink-3);
-  cursor: pointer;
+  margin: 8px 0 0 34px;
 }
 .rd-none-yet {
   margin: 20px 8px 0;
   color: var(--ink-3);
 }
-/* A thumb's height, and type a phone doesn't zoom into. */
-.rd-sheet .rd-tick,
-.rd-sheet .rd-new,
-.rd-sheet .rd-more {
+
+/* A step of one's own, always at the foot. */
+.rd-write {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 12px;
+  padding: 0 6px 0 0;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  transition: box-shadow 140ms;
+}
+.rd-write:focus-within {
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.rd-write > label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  color: var(--ink-3);
+  cursor: text;
+}
+.rd-write > label > svg {
+  flex: none;
+  margin: 0 9px 0 13px;
+}
+.rd-write input {
+  flex: 1;
+  min-width: 0;
   height: 44px;
+  outline: none;
+  color: var(--ink);
 }
-.rd-sheet .rd-li-t,
-.rd-sheet .rd-li-d {
-  padding-block: 12px;
+.rd-write input::placeholder {
+  color: var(--ink-3);
 }
-.rd-sheet .rd-way-t > .rd-li-d {
-  padding-block: 0;
+.rd-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--surface);
+  cursor: pointer;
+  transition: var(--rd-press);
+}
+/* (Its day and the button come up with the first letter, in room of their own: nothing in the line moves.) */
+.rd-write:not([data-on]) > :is(.rd-chip, .rd-send) {
+  visibility: hidden;
+  opacity: 0;
+}
+/* A thumb's height, and type a phone doesn't zoom into. */
+.rd-sheet .rd-list {
+  padding-bottom: 16px;
+}
+.rd-sheet .rd-write {
+  margin-bottom: calc(12px + env(safe-area-inset-bottom));
 }
 .rd-sheet .rd-write input {
-  height: 42px;
   font-size: 16px;
 }
-.rd-sheet .rd-pill {
-  height: 40px;
-  padding: 0 17px;
+.rd-sheet .rd-send {
+  width: 36px;
+  height: 36px;
+}
+.rd-sheet :is(.rd-tick, .rd-snag-i) {
+  height: 44px;
+}
+.rd-sheet :is(.rd-li-t, .rd-li-d) {
+  padding-block: 12px;
+}
+.rd-sheet button.rd-li-d {
+  padding-block: 8px;
+}
+.rd-sheet :is(.rd-pill, .rd-chip, .rd-plain) {
+  height: 38px;
+  padding-inline: 15px;
 }
 
 /* ── Pointed at, and reached from the keyboard ── */
@@ -712,8 +1028,7 @@ button.rd-li-d {
   .rd-at:focus-within > .rd-fade > .rd-catch {
     opacity: 1;
   }
-  .rd-b:hover,
-  .rd-link:hover {
+  .rd-b:hover {
     text-decoration-color: currentColor;
   }
   .rd-b.rd-big:hover {
@@ -721,21 +1036,42 @@ button.rd-li-d {
   }
   .rd-ring[data-kind="tick"][data-still="false"]:not(:active):hover > i,
   .rd-ring[data-kind="late"][data-still="false"]:not(:active):hover > i,
-  .rd-tick:is([data-kind="tick"], [data-kind="late"]):hover > i {
+  .rd-lines:not([data-still]) .rd-tick:is([data-kind="tick"], [data-kind="late"]):not(:active):hover > i {
     color: var(--road-done);
   }
   .rd-ring[data-kind="done"]:not(:active):hover > i,
   .rd-fold:hover {
     background: var(--ink-3);
   }
-  .rd-li:not([data-kind="idea"], .rd-li-new):hover,
-  .rd-tool:not([aria-disabled="true"]):hover {
+  .rd-li:not([data-kind="idea"], .rd-li-next):hover,
+  .rd-snag:not([data-open]):hover,
+  .rd-fold-b:hover,
+  .rd-chip:hover,
+  .rd-plain:hover,
+  .rd-tool:not([aria-disabled="true"], :active):hover {
     background: var(--surface-3);
   }
-  .rd-new:hover,
-  .rd-more:hover,
-  button.rd-li-d:hover {
+  .rd-li:hover button.rd-li-d > span {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line-2);
+  }
+  .rd-li button.rd-li-d:hover > span,
+  .rd-plain:hover,
+  .rd-fold-b:hover {
     color: var(--ink);
+  }
+  .rd-li button.rd-li-d:hover > span {
+    box-shadow: inset 0 0 0 1px var(--check-ring);
+  }
+  .rd-edge:hover::before {
+    opacity: 0.25;
+  }
+  .rd-edge:hover::after {
+    background: var(--ink);
+    opacity: 1;
+  }
+  .rd-send:not(:disabled):hover {
+    opacity: 0.86;
   }
 }
 .rd-goal:focus-visible,
@@ -750,21 +1086,18 @@ button.rd-li-d {
   text-underline-offset: 0.2em;
 }
 .rd-ring:focus-visible,
-.rd-new:focus-visible,
-.rd-more:focus-visible,
-.rd-pill:focus-visible,
-.rd-link:focus-visible,
 .rd-tool:focus-visible,
-.rd-tick:focus-visible,
-.rd-li button:focus-visible {
+.rd-panel button:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
-  border-radius: 8px;
 }
 .rd-ring:focus-visible,
-.rd-pill:focus-visible,
 .rd-tool:focus-visible {
   border-radius: 999px;
+}
+.rd-panel :is(.rd-li-t, .rd-tick, .rd-li-d, .rd-snag-h, .rd-fold-b):focus-visible {
+  outline-offset: -2px;
+  border-radius: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -773,12 +1106,12 @@ button.rd-li-d {
   .rd-page * {
     transition: none !important;
   }
-  .rd-card,
   .rd-home,
   .rd-side,
-  .rd-sheet {
-    animation: none;
-    transition: none;
+  .rd-sheet,
+  .rd-panel * {
+    animation: none !important;
+    transition: none !important;
   }
 }
 

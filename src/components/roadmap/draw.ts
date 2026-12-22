@@ -1,7 +1,7 @@
 /*
- * The roads as shapes. The way you are on (or the one looked at) is in ink, all the others gray. One rule: a filled road
- * has a plan; one that is only edged (gray between two lines of ink, or two gray lines) has none yet. Numbers in, path
- * data out: drawn anew at every step of a zoom.
+ * The roads as shapes. The way you are on is in ink, and so is the one pointed at or open; all the others are gray. One
+ * rule: a filled road has a plan; one that is only edged (gray between two lines of ink, or two gray lines) has none yet.
+ * Numbers in, path data out: drawn anew at every step of a zoom.
  */
 import { tip, WEEK, type Frame, type Plan, type View } from "./layout";
 import { between, cut, lengths, mix, ribbon, spot, straight, way, type Point, type Width } from "./road";
@@ -23,6 +23,7 @@ const filled = (lines: Point[][], width: Width, tone: Tone, o = 1) => shape(line
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const dot = (x: number, y: number, r: number) => `M${r2(x - r)} ${r2(y)}a${r2(r)} ${r2(r)} 0 1 0 ${r2(2 * r)} 0a${r2(r)} ${r2(r)} 0 1 0 ${r2(-2 * r)} 0Z`;
+const diamond = (x: number, y: number, r: number) => `M${r2(x)} ${r2(y - r)}L${r2(x + r)} ${r2(y)} ${r2(x)} ${r2(y + r)} ${r2(x - r)} ${r2(y)}Z`;
 
 /** A goal ahead, for its road: the height of its name, and whether it has any step planned. */
 export type Sign = { y: number; planned: boolean };
@@ -42,11 +43,9 @@ export type Route = {
 /** The way to a goal at that height, from another height of the road on. */
 const wayTo = (v: View, y: number, from: number) => way(v.F.X, from, y, tip(v.F.end, v.road(y)), v.turn(y));
 
-/** Every goal's road. `signs`: the nearest first. */
-export function roadsAhead(v: View, signs: Sign[], route: Route | null): { gray: Shape[]; ink: Shape[] } {
-  const { X, ring } = v.F;
-  // No goal at all: the road ahead is open.
-  if (!signs.length || !route) return { gray: [], ink: hollow([straight(X, v.you, -20)], v.road, "ink") };
+/** Every goal's road in gray, the same whichever is looked at. `signs`: the nearest first. */
+export function roadsAhead(v: View, signs: Sign[]): Shape[] {
+  if (!signs.length) return [];
   const line = (i: number, from: number) => wayTo(v, signs[i].y, from);
   /** Where a goal's road leaves the main one. */
   const exit = (i: number) => signs[i].y + v.turn(signs[i].y);
@@ -56,10 +55,16 @@ export function roadsAhead(v: View, signs: Sign[], route: Route | null): { gray:
   const top = signs.length - 1;
   const bare = planned.flatMap((on, i) => (on ? [] : [line(i, i === top ? (last < 0 ? v.next : exit(last)) : exit(i) + 2)]));
   // The main road goes on, empty, to the farthest goal.
-  const gray = [...hollow(bare, v.road, "edge"), ...filled(full, v.road, "road")];
+  return [...hollow(bare, v.road, "edge"), ...filled(full, v.road, "road")];
+}
 
-  const all = line(route.i, v.you);
-  if (!route.empty.length) return { gray, ink: filled([all], v.road, "ink") };
+/** The way to one goal, in ink: its edges all along it, and the pieces with a plan (null: no goal at all, the road ahead is
+ *  open). One way over another: all the edges first, then all the pieces, so what is planned on either is filled. */
+export function roadTo(v: View, signs: Sign[], route: Route | null): { edge: Shape[]; ink: Shape[] } {
+  const { X, ring } = v.F;
+  if (!route || !signs[route.i]) return { edge: hollow([straight(X, v.you, -20)], v.road, "ink"), ink: [] };
+  const all = wayTo(v, signs[route.i].y, v.you);
+  if (!route.empty.length) return { edge: [], ink: filled([all], v.road, "ink") };
   const len = lengths(all);
   const end = len[len.length - 1];
   /** How far along it a height is (over the turn, none of its steps stands). */
@@ -80,9 +85,29 @@ export function roadsAhead(v: View, signs: Sign[], route: Route | null): { gray:
   if (from !== null) pieces.push([from, end]);
   const parts = pieces.filter(([a, b]) => b - a > 1).map(([a, b]) => ({ line: piece(all, a, b), o: a <= big ? 1 : route.later * between((b - a - 8) / 16, 0, 1) }));
   return {
-    gray,
-    ink: [...hollow([all], v.road, "ink"), ...filled(parts.filter((x) => x.o === 1).map((x) => x.line), v.road, "ink"), ...parts.flatMap((x) => (x.o < 1 ? filled([x.line], v.road, "ink", x.o) : []))],
+    edge: hollow([all], v.road, "ink"),
+    ink: [...filled(parts.filter((x) => x.o === 1).map((x) => x.line), v.road, "ink"), ...parts.flatMap((x) => (x.o < 1 ? filled([x.line], v.road, "ink", x.o) : []))],
   };
+}
+
+/** Of these heights, the ones with room between them, the nearest first; `others` have theirs already. */
+function apart(heights: number[], gap: number, others: number[] = [], clear = 0) {
+  const kept: number[] = [];
+  for (const y of [...heights].sort((a, b) => b - a)) if (kept.every((k) => Math.abs(k - y) >= gap) && others.every((o) => Math.abs(o - y) >= clear)) kept.push(y);
+  return kept;
+}
+
+/** What stands on the way pointed at, seen from afar: a hole in the road for every step, a diamond for what is in the way
+ *  (their heights); what is in the way comes first where there isn't room for both. And behind you, the weeks with
+ *  something done for it. */
+export function signsOn(v: View, steps: number[], snags: number[], weeks: number[]): Shape[] {
+  const marks = apart(snags, 13);
+  return [
+    ...shape(weeks.map((y) => dot(v.F.X, y, weekDot(v, y))).join(""), "ink"),
+    ...shape(apart(steps, 9, marks, 10.5).map((y) => dot(v.F.X, y, 3.1)).join(""), "page"),
+    ...shape(marks.map((y) => diamond(v.F.X, y, 5.6)).join(""), "ink"),
+    ...shape(marks.map((y) => diamond(v.F.X, y, 4)).join(""), "page"),
+  ];
 }
 
 /** The ways off the road behind you, to the goals reached: where the sign of one stands. */
@@ -90,7 +115,7 @@ export const wonAt = (F: Frame) => F.end - (F.phone ? 7 : 8);
 const offTo = (v: View, y: number, from: number) => way(v.F.X, from, y, wonAt(v.F), v.off);
 
 /** The road behind you, with a way off it to every goal reached (their heights, the latest first). */
-export function roadsBehind(p: Plan, v: View, won: number[]): Shape[] {
+export function roadsBehind(v: View, won: number[]): Shape[] {
   if (v.back - v.you < 1) return [];
   return filled([straight(v.F.X, v.back, v.you), ...won.map((y) => offTo(v, y, y + v.off + 2))], v.gone, "road");
 }
