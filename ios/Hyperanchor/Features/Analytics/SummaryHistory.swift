@@ -116,6 +116,8 @@ struct SummaryHistory: View {
         .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
         .listRowBackground(Color.elevated)
         .listRowSeparatorTint(.line)
+        // (Lines between the rows and under the last; none over the first.)
+        .listRowSeparator(.hidden, edges: .top)
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // (Red, as deleting is: the sheet's ink would make it black.)
