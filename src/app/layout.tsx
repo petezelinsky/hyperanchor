@@ -5,6 +5,7 @@ import { Tooltips } from "@/components/Tooltips";
 import "./globals.css";
 import "../components/roadmap/roadmap.css";
 import "../components/analytics/analytics.css";
+import "../components/analytics/summary.css";
 import "../components/agent/agent.css";
 
 // SF Pro is used on Apple devices; Inter is the closest match elsewhere.

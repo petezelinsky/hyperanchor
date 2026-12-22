@@ -20,7 +20,9 @@ export async function GET(req: NextRequest) {
     select ${sql.unsafe(TASK_COLUMNS)} from tasks
     where user_id = ${userId} and date between ${from} and ${to}
     order by created_at`;
-  return NextResponse.json({ tasks });
+  // The person's first day with a task, however long ago: Analytics counts from there.
+  const [{ first }] = await sql<{ first: string | null }[]>`select min(date)::text as first from tasks where user_id = ${userId}`;
+  return NextResponse.json({ tasks, first });
 }
 
 export async function POST(req: NextRequest) {

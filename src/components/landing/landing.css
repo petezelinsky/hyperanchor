@@ -844,47 +844,66 @@
   width: 154px;
   text-align: right;
 }
-/* The rhythm is Analytics' own (analytics.css): a star a day, larger and darker the more got done, coming out week by
-   week, the fullest days twinkling. Here it is small: its stars are whole pixels wide, or they would not be round, they
-   land with less of a flash, so none touches the next, and each of the fullest begins to twinkle some time after it is
-   out. It twinkles by its place, not by the star itself: two animations of the same properties on one element can't go
-   to the compositor, and the twinkle never ends. */
+/* The rhythm of Analytics (analytics.css): a star a day, larger and darker the more got done, here coming out week by
+   week, the fullest days twinkling. It is small: its stars are whole pixels wide, or they would not be round, and each of
+   the fullest begins to twinkle some time after it is out. It twinkles by its place, not by the star itself: two
+   animations of the same properties on one element can't go to the compositor, and the twinkle never ends. */
 .wl-stars {
   --cell: 8px;
-  --gap: 1.6px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--cell);
+  grid-template-rows: repeat(7, var(--cell));
+  gap: calc(var(--cell) / 5);
   justify-content: end;
   margin-top: 8px;
 }
-.wl-stars.an-rh-g i {
-  --out: calc(120ms + var(--w) * 26ms + var(--r) * 9ms);
-}
-.wl-stars.an-rh-g i::before {
+.wl-stars i {
   --star: 2px;
+  --out: calc(120ms + var(--w) * 26ms + var(--r) * 9ms);
+  display: grid;
+  place-items: center;
 }
-.wl-stars.an-rh-g i[data-s="1"]::before {
+.wl-stars i::before {
+  content: "";
+  width: var(--star);
+  height: var(--star);
+  border-radius: 50%;
+  background: var(--rhythm-0);
+}
+.wl-stars i[data-level="1"] {
   --star: 3px;
 }
-.wl-stars.an-rh-g i[data-s="2"]::before {
+.wl-stars i[data-level="1"]::before {
+  background: var(--rhythm-1);
+}
+.wl-stars i[data-level="2"] {
   --star: 5px;
 }
-.wl-stars.an-rh-g i[data-s="3"]::before {
+.wl-stars i[data-level="2"]::before {
+  background: var(--rhythm-2);
+}
+.wl-stars i[data-level="3"] {
   --star: 6px;
 }
-.wl-stars.an-rh-g i[data-s="4"]::before {
+.wl-stars i[data-level="3"]::before {
+  background: var(--rhythm-3);
+}
+.wl-stars i[data-level="4"] {
   --star: 7px;
 }
+.wl-stars i[data-level="4"]::before {
+  background: var(--rhythm-4);
+}
 /* They are there from the scene's start (so many at once would hold up the rising days) and come out when it is time. */
-.wl-stars.an-rh-g:not([data-on="true"]) i::before {
+.wl-stars:not([data-on="true"]) i::before {
   visibility: hidden;
 }
-.wl-stars.an-rh-g i[data-s]::before {
-  animation: none;
-}
-.wl-stars.an-rh-g[data-on="true"] i[data-s]::before {
+.wl-stars[data-on="true"] i::before {
   animation: wl-star 0.52s var(--ease-out) var(--out) backwards;
 }
-.wl-stars[data-on="true"] i[data-s="4"] {
-  animation: an-twinkle var(--tw) ease-in-out calc(var(--out) + 520ms - var(--td) * 0.5) infinite;
+.wl-stars[data-on="true"] i[data-level="4"] {
+  animation: an-twinkle var(--pace) ease-in-out calc(var(--out) + 520ms + var(--rest)) infinite;
 }
 @keyframes wl-star {
   from {
@@ -932,10 +951,12 @@
 .wl-bar i:first-child {
   border-radius: 5px 5px 0 0;
 }
-.wl-bar i.wl-open {
-  height: calc(var(--n) * var(--bar) - 2px);
-  margin-bottom: 2px;
-  background: var(--chart-open);
+/* (What got done is ink; what didn't, an empty outline on top, closed by the ink under it, as in Analytics.) */
+.wl-bar i.wl-left {
+  height: calc(var(--n) * var(--bar) + 2px);
+  margin-bottom: -2px;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--check-ring);
 }
 .wl-avg {
   position: absolute;
@@ -1005,7 +1026,7 @@
   transform: scale(0.9);
   background: var(--surface-3);
 }
-/* While Claude writes, its spark turns as it does on Analytics (analytics.css): once here. Then it is filled in. */
+/* While Claude writes, its spark turns as it does on Analytics (summary.css): once here. Then it is filled in. */
 .wl-spark svg {
   fill: currentColor;
   fill-opacity: 0;
@@ -1127,15 +1148,14 @@
   }
   .wl-stars {
     --cell: 7px;
-    --gap: 1.4px;
   }
-  .wl-stars.an-rh-g i[data-s="2"]::before {
+  .wl-stars i[data-level="2"] {
     --star: 4px;
   }
-  .wl-stars.an-rh-g i[data-s="3"]::before {
+  .wl-stars i[data-level="3"] {
     --star: 5px;
   }
-  .wl-stars.an-rh-g i[data-s="4"]::before {
+  .wl-stars i[data-level="4"] {
     --star: 6px;
   }
   .wl-chart,

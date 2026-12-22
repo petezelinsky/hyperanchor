@@ -29,12 +29,12 @@ const Week = memo(function Week(s: ReturnType<typeof weekAt>) {
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M6 10V2M2.5 5.5 6 2l3.5 3.5" />
             </svg>
-            20 more than this time last week
+            20 more than a week ago
           </span>
         </div>
         <div className="wl-rhythm">
           <span className="wl-week-label">16 weeks, a star a day</span>
-          <div className="an-rh-g wl-stars" data-on={s.stars}>
+          <div className="wl-stars" data-on={s.stars}>
             <Stars />
           </div>
         </div>
@@ -44,7 +44,7 @@ const Week = memo(function Week(s: ReturnType<typeof weekAt>) {
         {BARS.map(([done, open], c) => (
           <div key={c} className="wl-bar">
             <div style={{ transitionDuration: `${RISE.ms}ms`, transitionDelay: `${c * RISE.next}ms` }}>
-              {open > 0 && <i className="wl-open" style={{ "--n": open } as CSSProperties} />}
+              {open > 0 && <i className="wl-left" style={{ "--n": open } as CSSProperties} />}
               <i style={{ "--n": done } as CSSProperties} />
             </div>
           </div>
@@ -87,8 +87,8 @@ const Stars = memo(function Stars() {
     [...week].map((level, r) => (
       <i
         key={`${w}-${r}`}
-        data-s={level}
-        style={{ "--w": w, "--r": r, ...(level === "4" ? { "--tw": `${4.2 + ((w * 7 + r) % 5) * 0.7}s`, "--td": `${-((w * 13 + r * 5) % 11) * 0.6}s` } : null) } as CSSProperties}
+        data-level={level}
+        style={{ "--w": w, "--r": r, ...(level === "4" ? { "--pace": `${4.2 + ((w * 7 + r) % 5) * 0.7}s`, "--rest": `${((w * 13 + r * 5) % 11) * 0.3}s` } : null) } as CSSProperties}
       />
     )),
   );

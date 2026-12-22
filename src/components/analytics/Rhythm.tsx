@@ -1,56 +1,61 @@
 "use client";
 
-import { formatMedium, MONTHS_SHORT, relativeDay, weekdayNames } from "@/lib/dates";
-import { tr, trn } from "@/lib/i18n";
-import type { Page } from "./numbers";
+import { useMemo, useState } from "react";
+import { dayDiff, formatShort, MONTHS_SHORT, weekdayNames } from "@/lib/dates";
+import { tr } from "@/lib/i18n";
+import { RHYTHM_WEEKS, type Page } from "./numbers";
+import { Pointed, vars } from "./Pointed";
+import { told } from "./words";
+
+/** How many of the brightest stars twinkle, the latest ones: a few are a sky, all of them a flicker. */
+const TWINKLE = 8;
 
 /**
- * The rhythm of the last sixteen weeks up to the end of the period (or today), as a patch of sky like Speak's: a star
- * a day, larger and stronger the more got done on it, in five steps of gray (a quiet point when nothing did). Days
- * still ahead, and days before the first one, are small empty rings; today is ringed. A star says its day and what got
- * done on it under the pointer.
+ * The rhythm of sixteen weeks, up to the end of the period (or today), as a patch of sky like Speak's: a star a day,
+ * larger and stronger the more got done on it, a quiet point when nothing did. Days still ahead, and days before the
+ * first one, are small empty rings; today is ringed. Pointing at a star says what its day held; opening it goes there.
+ * Stepping to another period moves the sky along by as many weeks; one with nothing in common comes in anew.
  */
-export function Rhythm({ weeks, todayKey }: { weeks: Page["rhythm"]["weeks"]; todayKey: string }) {
-  const letters = weekdayNames("letter");
+export function Rhythm({ page, todayKey, onOpen }: { page: Page; todayKey: string; onOpen: (key: string) => void }) {
+  const { rhythm, current, end } = page;
+  const stars = useMemo(() => rhythm.flatMap((w) => w.days), [rhythm]);
+  const marks = useMemo(() => stars.map((s, i) => ({ ...told(s, todayKey), top: ((7 - (i % 7)) / 7) * 100 })), [stars, todayKey]);
+  const bright = useMemo(() => new Set(stars.filter((s) => s.level === 4).slice(-TWINKLE)), [stars]);
+  const now = stars.findIndex((s) => s.when === "now");
+  const first = stars[0];
+  const [sky, setSky] = useState({ first, weeks: 0 });
+  if (sky.first.key !== first.key) setSky({ first, weeks: dayDiff(first.start, sky.first.start) / 7 });
+  const drift = { "data-drift": sky.weeks !== 0 && Math.abs(sky.weeks) < RHYTHM_WEEKS, style: vars({ "--weeks": sky.weeks }) };
   return (
-    <section aria-labelledby="an-rhythm" className="an-card an-rh-card">
-      <div className="an-rh-h">
-        <h2 id="an-rhythm">{tr("Rhythm")}</h2>
-        <div aria-hidden="true" className="an-rh-k">
-          <span>{tr("Less")}</span>
-          <i />
-          <i />
-          <i />
-          <i />
-          <i />
-          <span>{tr("More")}</span>
-        </div>
-      </div>
-      <p className="an-sub">{tr("The last 16 weeks, a star a day")}</p>
-      <div role="img" aria-label={tr("Tasks done each day over the last 16 weeks")} className="an-rh">
-        <div aria-hidden="true" className="an-rh-dow">
-          {letters.map((l, i) => (
-            <span key={i}>{l}</span>
+    <section aria-labelledby="an-rhythm" className="an-card an-rhythm">
+      <h2 id="an-rhythm">{tr("Rhythm")}</h2>
+      <p className="an-sub">{current ? tr("The last 16 weeks") : tr("16 weeks up to {date}", { date: formatShort(end) })}</p>
+      <div className="an-sky">
+        <div key={first.key} {...drift} aria-hidden="true" className="an-months">
+          {rhythm.map((w, i) => (
+            <span key={i}>{w.month !== null && MONTHS_SHORT[w.month]}</span>
           ))}
         </div>
-        <div aria-hidden="true">
-          <div className="an-rh-m">
-            {weeks.map((w, i) => (
-              <span key={i}>{w.month === null ? "" : MONTHS_SHORT[w.month]}</span>
+        <div aria-hidden="true" className="an-dow">
+          {weekdayNames("letter").map((letter, i) => (
+            <span key={i}>{letter}</span>
+          ))}
+        </div>
+        <Pointed label={tr("Tasks done each day over 16 weeks")} marks={marks} rows={7} start={now < 0 ? marks.length - 1 : now} onOpen={(i) => onOpen(stars[i].key)}>
+          <div key={first.key} {...drift} aria-hidden="true" className="an-stars">
+            {stars.map((s, i) => (
+              <i
+                key={s.key}
+                className="an-star"
+                data-level={s.level ?? "none"}
+                data-now={s.when === "now"}
+                // Each of the brightest twinkles at its own pace.
+                style={bright.has(s) ? vars({ "--pace": `${4 + ((i * 7) % 5) * 0.7}s`, "--begin": `${-((i * 5) % 11) * 0.6}s` }) : undefined}
+                data-twinkle={bright.has(s)}
+              />
             ))}
           </div>
-          <div className="an-rh-g">
-            {weeks.flatMap((w, wi) =>
-              w.cells.map((c, ri) => {
-                const name = c.today ? (relativeDay(todayKey, todayKey) ?? "") : formatMedium(c.date);
-                const tip = c.key > todayKey ? name : c.ahead ? `${name} · ${tr("before you started")}` : `${name} · ${c.done ? trn(c.done, "{n} done", "{n} done") : tr("nothing done")}`;
-                // Where it stands (the stars come out week by week), and for the brightest, its own pace of twinkling.
-                const at = { "--w": wi, "--r": ri, ...(c.level === 4 ? { "--tw": `${4.2 + ((wi * 7 + ri) % 5) * 0.7}s`, "--td": `${-((wi * 13 + ri * 5) % 11) * 0.6}s` } : null) } as React.CSSProperties;
-                return <i key={c.key} data-s={c.level === null ? "x" : c.level} data-now={c.today} data-tip={tip} style={at} />;
-              }),
-            )}
-          </div>
-        </div>
+        </Pointed>
       </div>
     </section>
   );

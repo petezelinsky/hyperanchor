@@ -4,8 +4,11 @@ import { tr } from "@/lib/i18n";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ReturnIcon } from "./icons";
 import { SkyMark } from "./sky/SkyMark";
 
-/** ‹ ›: one framed pair of arrows, a capsule cut in two (the day, week, month or period before and after). `upright`:
- *  ↑ ↓, for things that lie one over another, the next one on top (the goals on the Roadmap). */
+/**
+ * ‹ ›: one framed pair of arrows, a capsule cut in two (the day, week, month or period before and after). `upright`:
+ * ↑ ↓, for things that lie one over another, the next one on top (the goals on the Roadmap). An arrow with nowhere to go
+ * is pale and does nothing; it keeps the keyboard's focus, so stepping up to the end never loses it.
+ */
 export function Stepper({
   prevLabel,
   nextLabel,
@@ -25,7 +28,6 @@ export function Stepper({
 }) {
   const cell =
     "tap relative flex size-8 items-center justify-center text-ink-2 transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line aria-disabled:pointer-events-none aria-disabled:text-ink-4";
-  // (`aria-disabled`: at the last one the arrow just pressed keeps the keyboard's focus.)
   const prev = { label: prevLabel, onClick: prevDisabled ? undefined : onPrev, off: prevDisabled };
   const next = { label: nextLabel, onClick: nextDisabled ? undefined : onNext, off: nextDisabled };
   const [first, second] = upright ? [next, prev] : [prev, next];
@@ -46,14 +48,20 @@ export function Stepper({
 export const barCircle =
   "tap relative flex size-8 flex-none items-center justify-center rounded-full bg-surface text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)] transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line";
 
-/** The way back to the present, shown only away from it: an arrow that turns round (today, this week, this month). */
+/**
+ * The way back to the present, shown only away from it: an arrow that turns round (today, this week, this month). It goes
+ * once it is pressed; pressed with a key, it leaves the focus to the arrows beside it.
+ */
 export function ReturnButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
       type="button"
       aria-label={label}
       data-tip={`${label} (T)`}
-      onClick={onClick}
+      onClick={(e) => {
+        if (!e.detail) e.currentTarget.parentElement?.querySelector("button")?.focus();
+        onClick();
+      }}
       className={`${barCircle} animate-pop-in`}
     >
       <ReturnIcon size={15} />
