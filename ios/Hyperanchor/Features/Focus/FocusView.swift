@@ -29,6 +29,7 @@ struct FocusView: View {
     /// Put off beyond the deck: sinking behind it (with Reduce Motion, any card put off: fading).
     @State private var sinking: TaskItem?
     @State private var clouds: [Dust] = []
+    @State private var uncovered: FocusDeck.Uncovered?
     /// The last card is turning to dust: its room stays, and the closing words come once its edge has crossed it.
     @State private var clearing = false
     /// Where the card on top lies on the screen.
@@ -184,7 +185,7 @@ struct FocusView: View {
         // (the cards under the top one show below it, 20 points: what comes next keeps clear of them)
         return VStack(spacing: regular ? 48 : 44) {
             if !finished {
-                FocusDeck(cards: Array(queue.prefix(3)), finishing: finishing, sinking: sinking, clock: timer,
+                FocusDeck(cards: Array(queue.prefix(3)), finishing: finishing, sinking: sinking, uncovered: uncovered, clock: timer,
                           position: "Task \(min(done + 1, total)) of \(total)", spoken: $spoken,
                           tick: { finish($0) }, later: queue.count > 1 ? { putOff($0) } : nil, placed: { topFrame = $0 })
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
@@ -285,6 +286,7 @@ struct FocusView: View {
                 cloud.frame.origin = topFrame.origin
                 clouds.append(cloud)
                 clearing = current.isEmpty
+                if !reduceMotion { uncovered = current.first.map { .init(task: $0.id, dust: cloud.id) } }
             }
         }
         if !clearing { speakNext() }

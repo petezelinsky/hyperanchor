@@ -9,12 +9,20 @@ import UIKit
 /// (with Reduce Motion any card put off just fades from over the next one). With no cards left, the last one's room
 /// stays (it is turning to dust there).
 struct FocusDeck: View {
+    /// A card that came up from under a finished one, and that one's dust.
+    struct Uncovered: Equatable {
+        let task: String
+        let dust: UUID
+    }
+
     /// Up to three tasks, the first on top.
     let cards: [TaskItem]
     /// The top card's task was just ticked: its tick plays before it turns to dust.
     let finishing: String?
     /// A card put off for later that leaves the deck, sinking behind it as it goes.
     let sinking: TaskItem?
+    /// The card the last dust came off: its words show behind the dust's edge.
+    var uncovered: Uncovered?
     /// The timer, whose running round draws a line round the top card.
     let clock: FocusClock
     /// "Task 3 of 5", for VoiceOver.
@@ -32,7 +40,8 @@ struct FocusDeck: View {
     var body: some View {
         ZStack(alignment: .top) {
             ForEach(Array(cards.enumerated()), id: \.element.id) { index, task in
-                DeckCard(task: task, index: index, finishing: finishing == task.id, height: topHeight, position: position,
+                DeckCard(task: task, index: index, finishing: finishing == task.id,
+                         uncovered: uncovered?.task == task.id ? uncovered?.dust : nil, height: topHeight, position: position,
                          spoken: spoken, tick: { tick(task) }, later: later.map { act in { act(task) } })
                     // The height is the layout's own. Taken from the card's place on the screen it came out a hair
                     // different each time the page moved by a hair; the cards under it took that, the page moved again,
@@ -74,6 +83,8 @@ private struct DeckCard: View {
     let task: TaskItem
     let index: Int
     let finishing: Bool
+    /// The dust that came off it, if a finished card lay on it.
+    let uncovered: UUID?
     let height: CGFloat?
     let position: String
     var spoken: AccessibilityFocusState<String?>.Binding
@@ -85,6 +96,21 @@ private struct DeckCard: View {
     var body: some View {
         let top = index == 0
         FocusCardFace(task: task, finished: finishing, tick: tick, position: top ? position : nil, spoken: spoken, later: later)
+            // From under a finished card the words come up behind the edge that takes that card apart. (A taller card
+            // would show its other lines round the one still standing.)
+            .keyframeAnimator(initialValue: 1, trigger: uncovered) { words, shown in
+                words.mask {
+                    LinearGradient(stops: [.init(color: .black, location: 0.84), .init(color: .clear, location: 1)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .scaleEffect(x: 1.2 * shown, anchor: .leading)
+                        // (at its own pace: the deck's spring, starting with it, would draw it shut across the words)
+                        .transaction { $0.animation = nil }
+                }
+            } keyframes: { _ in
+                MoveKeyframe(0)
+                LinearKeyframe(0, duration: Double(Dust.hold))
+                LinearKeyframe(1, duration: Double(Dust.sweep) * 1.2)
+            }
             // The words show on the top card only; a card arriving there shows them a moment after it starts to rise.
             .opacity(top ? 1 : 0)
             .animation(reduceMotion ? nil : top ? Motion.out().delay(0.075) : Motion.out(), value: top)
