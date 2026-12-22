@@ -251,7 +251,8 @@ export function cancelLeaving(id: string) {
 
 /**
  * Lets an element that React is about to remove leave gently: a copy stays in its place for the length of an exit,
- * fading (and settling a little), and is then removed. Call from a layout effect's cleanup.
+ * fading (and settling a little), and is then removed. The copy is scrolled where the element was, and nothing in it
+ * plays its entrance again (globals.css, `data-gone`). Call from a layout effect's cleanup.
  */
 export function exitCopy(node: HTMLElement | null, settle: "down" | "shrink" | "fade" = "shrink") {
   if (!node || !node.isConnected || reducedMotion()) return;
@@ -259,10 +260,17 @@ export function exitCopy(node: HTMLElement | null, settle: "down" | "shrink" | "
   if (!parent) return;
   const copy = node.cloneNode(true) as HTMLElement;
   copy.setAttribute("aria-hidden", "true");
+  copy.setAttribute("data-gone", "");
   copy.inert = true;
   copy.style.pointerEvents = "none";
   copy.removeAttribute("id");
+  // It isn't open any more: the page's keys work already.
+  for (const el of [copy, ...copy.querySelectorAll("[data-floating]")]) el.removeAttribute("data-floating");
   parent.appendChild(copy);
+  const inner = copy.querySelectorAll("*");
+  node.querySelectorAll("*").forEach((el, i) => {
+    if (el.scrollTop) inner[i].scrollTop = el.scrollTop;
+  });
   copy
     .animate(settle === "fade" ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: settle === "down" ? "translateY(6px)" : "scale(0.98)" }], {
       duration: exitMs(),

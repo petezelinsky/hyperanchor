@@ -40,6 +40,7 @@
   --groove: #f2f2f2; /* the track of a two-way choice */
   --thumb: #ffffff; /* what slides in it */
   --knob: #ffffff; /* a switch that's off (on, it's elevated) */
+  --track-off: #919191; /* the web's switch that's off: in light 3:1 against the sheet and the knob; in dark the knob stands out by itself */
 
   --accent: #2563eb; /* today, completion, progress, data */
   --accent-solid: #2563eb; /* accent behind white text: dark enough for 4.5:1 */
@@ -191,8 +192,9 @@
   --on-primary: #141414;
 
   --groove: #131313; /* the track of a two-way choice */
-  --thumb: #2e2e2e; /* what slides in it */
+  --thumb: #404040; /* what slides in it */
   --knob: #e5e5e5; /* a switch that's off (on, it's elevated) */
+  --track-off: #3d3d3d; /* the web's switch that's off: in light 3:1 against the sheet and the knob; in dark the knob stands out by itself */
 
   --accent: #3b82f6; /* today, completion, progress, data */
   --accent-solid: #2563eb; /* accent behind white text: dark enough for 4.5:1 */
@@ -365,6 +367,7 @@
   --color-groove: var(--groove);
   --color-thumb: var(--thumb);
   --color-knob: var(--knob);
+  --color-track-off: var(--track-off);
   --color-accent: var(--accent);
   --color-accent-solid: var(--accent-solid);
   --color-accent-hover: var(--accent-hover);
@@ -456,6 +459,12 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* The copy of what has just closed, while it fades (motion.ts, exitCopy): nothing in it plays its entrance again. */
+[data-gone],
+[data-gone] * {
+  animation: none !important;
 }
 
 /* Icons are one family: the same hairline on screen at every size (the stroke doesn't scale with the icon). */
@@ -691,6 +700,20 @@ svg[data-icon] * {
   from {
     opacity: 0;
     transform: translateY(6px);
+  }
+}
+
+/* Settings: a page one level down comes in from the right, the first one comes back from the left. */
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+}
+@keyframes step-back {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
   }
 }
 

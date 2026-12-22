@@ -56,6 +56,17 @@ export const IconButton = forwardRef<HTMLButtonElement, ButtonProps & { label: s
   );
 });
 
+/** A button's words that change for a moment (Copy, then Copied): both keep their place, so it stays as wide as the longer. */
+export function Swap({ on, was, now }: { on: boolean; was: React.ReactNode; now: React.ReactNode }) {
+  const face = "col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5";
+  return (
+    <span className="inline-grid">
+      <span className={`${face} ${on ? "invisible" : ""}`}>{was}</span>
+      <span className={`${face} ${on ? "" : "invisible"}`}>{now}</span>
+    </span>
+  );
+}
+
 // ── Segmented control: a raised thumb slides over a recessed track, both round like the buttons ──
 
 /** Arrow keys move through a radio group and select (WAI-ARIA radio pattern); only the checked radio is tabbable. */
@@ -75,6 +86,7 @@ export function SegmentedControl<T extends string>({
   label,
   size = "md",
   quiet = false,
+  alike,
   className = "",
 }: {
   /** null: none of them (the view switch while Analytics is on screen). */
@@ -86,6 +98,8 @@ export function SegmentedControl<T extends string>({
   size?: "md" | "lg";
   /** Settings' plain choice: a groove with no edge, and the chosen word as heavy as the other. */
   quiet?: boolean;
+  /** The words of this control and of the ones it stands under: counted in, all of them come out as wide, in any language. */
+  alike?: string[];
   className?: string;
 }) {
   const found = options.findIndex((o) => o.value === value);
@@ -131,28 +145,37 @@ export function SegmentedControl<T extends string>({
           </button>
         );
       })}
+      {alike?.map((word) => (
+        <span key={word} aria-hidden="true" className="invisible col-start-1 row-start-2 h-0 px-3 text-footnote font-medium whitespace-nowrap">
+          {word}
+        </span>
+      ))}
     </div>
   );
 }
 
 // ── Switch: on or off, a knob that slides across ─────────────────────────────
 
-/** On or off (WAI-ARIA switch), named by its row's words (`labelledBy`) or by `label`. */
-export function Switch({ on, onChange, label, labelledBy }: { on: boolean; onChange: (on: boolean) => void; label?: string; labelledBy?: string }) {
+/**
+ * On or off (WAI-ARIA switch), named by its row's words (`labelledBy`) or by `label`; `id` lets those words be its label,
+ * so a click on them works it too. Held, the knob stretches a little towards where it will go.
+ */
+export function Switch({ id, on, onChange, label, labelledBy }: { id?: string; on: boolean; onChange: (on: boolean) => void; label?: string; labelledBy?: string }) {
   return (
     <button
+      id={id}
       type="button"
       role="switch"
       aria-checked={on}
       aria-label={label}
       aria-labelledby={labelledBy}
       onClick={() => onChange(!on)}
-      className={`tap relative h-6 w-10 flex-none rounded-full transition-colors duration-(--duration-base) ease-out ${on ? "bg-ink" : "bg-ink-4"}`}
+      className={`group/switch tap relative h-6 w-10 flex-none rounded-full transition-colors duration-(--duration-base) ease-out ${on ? "bg-ink" : "bg-track-off"}`}
     >
       <span
         aria-hidden="true"
-        className={`absolute top-[3px] left-[3px] size-[18px] rounded-full shadow-(--shadow-knob) transition-[translate,background-color] duration-(--duration-base) ease-(--ease-spring) ${
-          on ? "translate-x-4 bg-elevated" : "bg-knob"
+        className={`absolute top-[3px] left-[3px] h-[18px] w-[18px] rounded-full shadow-(--shadow-knob) transition-[translate,width,background-color] duration-(--duration-base) ease-(--ease-spring) group-active/switch:w-[21px] ${
+          on ? "translate-x-4 bg-elevated group-active/switch:translate-x-[13px]" : "bg-knob"
         }`}
       />
     </button>
@@ -365,24 +388,37 @@ export function useFloating(anchor: Anchor, align: "start" | "end") {
   };
 }
 
+/** Something open that can be dismissed. `keys`: it answers Escape only, and a click outside goes to what is under it. */
+type Layer = { keys?: boolean };
 /** Everything that's open and can be dismissed, in the order it opened: only the last one answers Escape and clicks. */
-const layers: object[] = [];
+const layers: Layer[] = [];
+/** The keys and presses a layer has answered: as it goes, the one under it becomes the last, and it mustn't answer the same. */
+const answered = new WeakSet<Event>();
+
+/** Whether this key or press is `layer`'s to answer; it is taken then. */
+function takes(layer: Layer, e: Event) {
+  const open = e.type === "keydown" ? layers : layers.filter((l) => !l.keys);
+  if (answered.has(e) || open[open.length - 1] !== layer) return false;
+  answered.add(e);
+  return true;
+}
 
 /**
- * Closes on Escape and on pointer down outside `ref` (and outside `ignore`, usually the trigger that toggles it).
+ * Closes on Escape and on pointer down outside `ref` (and outside `ignore`, usually the trigger that toggles it, and the
+ * words that are its label). `onClose` is given the event that asks for it.
  * Layers close one at a time, the top one first: a menu opened from a window takes the Escape (or the click outside)
  * and the window stays. Anchored panels (menus, popovers) also close on resize and when the page scrolls under them;
  * modals don't.
  */
 export function useDismiss(
   ref: React.RefObject<HTMLElement | null>,
-  onClose: () => void,
+  onClose: (e?: Event) => void,
   enabled = true,
   ignore?: HTMLElement | null,
   anchored = true,
 ) {
   // Its place among the layers is taken once, when it opens (not again whenever a handler changes).
-  const self = useRef({});
+  const self = useRef<Layer>({});
   useEffect(() => {
     if (!enabled) return;
     const layer = self.current;
@@ -392,21 +428,21 @@ export function useDismiss(
   useEffect(() => {
     if (!enabled) return;
     const opened = performance.now();
-    const onTop = () => layers[layers.length - 1] === self.current;
+    const itsOwn = (t: Node) => ignore?.contains(t) || [...((ignore as HTMLButtonElement | null | undefined)?.labels ?? [])].some((l) => l.contains(t));
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (onTop() && ref.current && !ref.current.contains(t) && !ignore?.contains(t)) onClose();
+      if (ref.current && !ref.current.contains(t) && !itsOwn(t) && takes(self.current, e)) onClose(e);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && onTop()) {
+      if (e.key === "Escape" && takes(self.current, e)) {
         e.stopPropagation();
-        onClose();
+        onClose(e);
       }
     };
     // Ignore the scroll that opening may cause (keeping a selected row in view) and scrolling inside the panel.
     const onScroll = (e: Event) => {
       if (performance.now() - opened < 400 || ref.current?.contains(e.target as Node)) return;
-      onClose();
+      onClose(e);
     };
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
@@ -421,6 +457,29 @@ export function useDismiss(
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [ref, onClose, enabled, ignore, anchored]);
+}
+
+/** A question open inside a window: Escape answers it (`onEscape`) and the window stays; a click outside is the window's. */
+export function useEscape(onEscape: () => void, enabled: boolean) {
+  const run = useRef(onEscape);
+  useEffect(() => {
+    run.current = onEscape;
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    const layer: Layer = { keys: true };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !takes(layer, e)) return;
+      e.stopPropagation();
+      run.current();
+    };
+    layers.push(layer);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      layers.splice(layers.indexOf(layer), 1);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [enabled]);
 }
 
 /** A menu or popover leaving: a copy of it fades out in its place (motion.ts) as React removes it. */
@@ -516,10 +575,12 @@ function reach(menu: HTMLElement | null, item: HTMLElement | undefined) {
 /**
  * A menu of actions or choices (the WAI-ARIA menu pattern). The focus moves with the light, so a screen reader names the
  * item the keys are on: ↑ ↓ go round the items that can be picked, Home and End go to the first and the last, Enter or
- * Space picks one. Escape closes the menu and gives the focus back to the button that opened it; Tab closes it and moves
- * on from that button. Opened from the keyboard it starts on its first item; opened with a pointer, on itself, with
- * nothing lit. An item under the pointer is lit and takes the focus, so the keys go on from there. The menu holds only
- * its items, groups and separators: a heading names the group under it, and `note` is read as the menu's description.
+ * Space picks one, a letter goes to the next item that begins with it. Escape closes the menu and gives the focus back to
+ * the button that opened it; Tab closes it and moves on from that button. Opened from the keyboard it starts on its first
+ * item (a list of choices, on the one that is on); opened with a pointer, on itself, with nothing lit. A long list of
+ * choices opens with the one that is on in view. An item under the pointer is lit and takes the focus, so the keys go on
+ * from there. The menu holds only its items, groups and separators: a heading names the group under it, and `note` is
+ * read as the menu's description.
  */
 export function Menu({
   anchor,
@@ -551,16 +612,20 @@ export function Menu({
   useDismiss(ref, onClose, true, trigger);
   useLeaveGently(ref);
 
-  // Take the focus once visible, so the keys work right away: the first item when the keyboard opened the menu (its
-  // button has the keyboard's ring and no pointer on it), else the menu itself. On close, hand it back to that button
-  // unless something else (an editor, a dialog) has taken it.
+  // Take the focus once visible, so the keys work right away: the first item (or the choice that is on) when the keyboard
+  // opened the menu (its button has the keyboard's ring and no pointer on it), else the menu itself. On close, hand it
+  // back to that button unless something else (an editor, a dialog) has taken it.
   useEffect(() => {
     if (!ready) return;
-    const first = trigger?.matches(":focus-visible:not(:hover)") ? menuItems(ref.current)[0] : undefined;
+    const menu = ref.current;
+    const items = menuItems(menu);
+    const on = items.every((el) => el.hasAttribute("aria-checked")) ? items.find((el) => el.getAttribute("aria-checked") === "true") : undefined;
+    if (menu && on) menu.scrollTop = on.offsetTop - (menu.clientHeight - on.offsetHeight) / 2;
+    const first = trigger?.matches(":focus-visible:not(:hover)") ? (on ?? items[0]) : undefined;
     if (first) {
-      reach(ref.current, first);
+      reach(menu, first);
       keysLead.current = true;
-    } else ref.current?.focus();
+    } else menu?.focus();
     return () => {
       if (trigger?.isConnected && document.activeElement === document.body) trigger.focus({ preventScroll: true });
     };
@@ -579,6 +644,11 @@ export function Menu({
     } else if (ev.key === "Enter" || ev.key === " ") {
       // The focused item answers them itself (a button: one click). With nothing lit there's nothing to pick.
       if (at < 0) ev.preventDefault();
+    } else if (ev.key.length === 1 && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      const letter = ev.key.toLowerCase();
+      const next = [...list.slice(at + 1), ...list.slice(0, at + 1)].find((el) => el.textContent?.trim().toLowerCase().startsWith(letter));
+      ev.preventDefault();
+      if (next && reach(ref.current, next)) keysLead.current = true;
     } else return;
     // While the menu is open its keys are its own: the page under it doesn't act on them too.
     ev.stopPropagation();
@@ -608,7 +678,7 @@ export function Menu({
           e.onSelect();
         }}
         className={`flex h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-left whitespace-nowrap outline-none disabled:opacity-35 pointer-coarse:h-11 ${
-          e.destructive ? `text-red-ink ${on ? "bg-red-soft" : ""}` : `text-ink ${on ? "bg-surface-3" : ""}`
+          e.destructive ? `text-red-ink ${on ? "bg-red-soft" : ""}` : `text-ink active:bg-line ${on ? "bg-surface-3" : ""}`
         }`}
       >
         {e.icon && <span className={e.destructive ? "text-red-ink" : "text-ink-3"}>{e.icon}</span>}
@@ -679,11 +749,6 @@ export function Menu({
   );
 }
 
-/**
- * A sheet over a dimmed page; closes on Escape or a click outside, never because something scrolled. The page
- * behind holds still while it's open, and a sheet taller than the screen scrolls inside. `top` pins it near the
- * top of the screen, so a sheet that changes height (Settings tabs) grows downward instead of jumping.
- */
 /** What Tab reaches inside `root` now, in order: its controls that are switched on, on the screen and not inert. */
 function tabbable(root: HTMLElement) {
   return [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]')].filter(
@@ -691,6 +756,12 @@ function tabbable(root: HTMLElement) {
   );
 }
 
+/**
+ * A sheet over a dimmed page; closes on Escape or a click outside, never because something scrolled. The page
+ * behind holds still while it's open, and a sheet taller than the screen scrolls inside. `top` pins it near the
+ * top of the screen, so a sheet that changes height (Settings' pages) grows downward instead of jumping. As it closes, the
+ * focus goes back to what opened it.
+ */
 export function Modal({
   label,
   onClose,
@@ -701,20 +772,40 @@ export function Modal({
   children,
 }: {
   label: string;
-  onClose: () => void;
+  onClose: (e?: Event) => void;
   top?: boolean;
   /** Phones: at the bottom of the screen, where the thumb is. */
   sheet?: boolean;
-  /** Phones: the whole screen (Settings, Usage); computers: near the top, as with `top`. */
+  /** Phones: the whole screen (Settings); computers: near the top, as with `top`. It fades as it closes. */
   fill?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const cover = useRef<HTMLDivElement>(null);
   useDismiss(ref, onClose, true, null, false);
+  useLayoutEffect(() => {
+    const el = cover.current;
+    return () => {
+      if (fill) exitCopy(el, "fade");
+    };
+  }, [fill]);
+  // The focus comes into the window, and goes back where it was as the window closes, unless something else has taken it
+  // by then. (A menu that opened the window has handed it to its own button by now.) A field doesn't get it back: on a
+  // phone the keyboard would come up.
+  const [before] = useState(() => (typeof document === "undefined" ? null : document.activeElement));
+  const opener = useRef<Element | null>(null);
   useEffect(() => {
-    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
-  }, []);
+    const at = document.activeElement;
+    const inside = !!ref.current?.contains(at);
+    opener.current ??= inside || at === document.body ? before : at;
+    if (!inside) ref.current?.focus();
+    return () => {
+      const back = opener.current;
+      if (document.activeElement !== document.body || !(back instanceof HTMLElement) || !back.isConnected) return;
+      if (back !== document.body && !back.matches("input, textarea, [contenteditable]")) back.focus({ preventScroll: true });
+    };
+  }, [before]);
   useEffect(() => {
     // The page under it is out of reach (it is modal): Tab and Shift+Tab go round the window's own controls.
     const onKey = (e: KeyboardEvent) => {
@@ -745,6 +836,7 @@ export function Modal({
   }, []);
   return createPortal(
     <div
+      ref={cover}
       className={`fixed inset-0 z-[110] flex animate-[fade_var(--duration-fast)_var(--ease-out)_both] justify-center bg-[var(--scrim)] ${
         fill
           ? "items-stretch md:items-start md:px-4 md:pt-[max(1rem,10vh)] md:pb-6"
