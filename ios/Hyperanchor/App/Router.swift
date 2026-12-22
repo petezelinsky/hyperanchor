@@ -148,7 +148,6 @@ final class Router {
 
     func reset(today: DayKey) {
         selectedTask = nil
-        goalPick = nil
         writingPart = nil
         selected = today
         month = today.startOfMonth
@@ -169,9 +168,13 @@ final class Router {
         showDayPicker = false
         showAccount = false
         showAgentSettings = false
+        goalPick = nil
         showDrawer = false
         drawerDrag = nil
     }
+
+    /// A sheet, an open goal or the voice screen is over the page.
+    var sheetOpen: Bool { showSettings || showDayPicker || showSpeak || showAccount || showAgentSettings || goalOpen || goalPick != nil }
 
     /// Opens a page (Tasks: the planner view last on screen).
     func open(_ page: Page) {

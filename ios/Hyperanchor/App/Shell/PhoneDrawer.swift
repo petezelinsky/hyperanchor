@@ -363,7 +363,7 @@ private struct DrawerRow<Icon: View>: View {
 
 extension Router {
     /// Something is open over the page (a sheet, a goal, Focus, Speak): the side panel and a shake stay out of the way.
-    var covered: Bool { showSettings || showDayPicker || showSpeak || showAccount || showAgentSettings || goalOpen || focus }
+    var covered: Bool { sheetOpen || focus }
 
     func openDrawer() {
         // The keyboard steps aside for the panel.
