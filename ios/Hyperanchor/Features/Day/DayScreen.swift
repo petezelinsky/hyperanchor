@@ -59,6 +59,7 @@ struct DayScreen: View {
         .background(.surface)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: focus) { old, new in editor.focusChanged(from: old, to: new, store: store, focus: $focus) }
+        .onChange(of: editor.editing) { _, id in speak.editing = id }
         .onChange(of: day) { _, _ in
             editor.reset(store: store, focus: $focus)
             router.typingPart = false
@@ -116,14 +117,10 @@ struct DayScreen: View {
             .onChange(of: router.composeRequest) { _, _ in
                 if router.tab == .day { openComposer(proxy) }
             }
-            // Tasks just spoken are coming in: the last of this day's is brought into view.
-            .onChange(of: store.landing) { _, landing in
-                guard landing, let last = visible.last(where: { store.arriving[$0] != nil }) else { return }
-                withAnimation(TaskActions.motion(Motion.settle)) { proxy.scrollTo(last, anchor: .bottom) }
-            }
             // Each day is a list of its own (it starts at the top, and rows never shuffle over from the day before).
             .id(day)
             .keepsLandingInView(writing: writing, day: day, open: store.tasks(on: day).count { !$0.done }, proxy)
+            .keepsSaidInView(proxy)
             // iPhone: new tasks are written at the bottom, where the thumb is; the list scrolls under the bar.
             // While a task in the list is being edited the bar steps aside, so the keyboard sits right under the list.
             .bottomBar {

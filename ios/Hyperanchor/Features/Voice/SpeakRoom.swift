@@ -1,69 +1,94 @@
 import SwiftUI
 
 /// Where everything in Speak stands, in points of the window (src/components/voice/room.ts). It opens as the whole window:
-/// the sky in the middle, the words under it. With the first phrase the sky gets smaller and goes up, and the day's list
-/// comes up under the two (`reach`); in a window too short for that (an iPhone on its side) the list stays whole, and the
-/// words stand at its foot beside Done.
+/// the sky in the middle, the words under it. With the first phrase the sky gets smaller and goes up, and the page comes
+/// up under the two, as far as they reach; in a window too short for that (an iPhone on its side) the page stays whole,
+/// and the words stand at its foot beside Done.
 struct SpeakRoom: Equatable {
     /// A window at least this tall has a place for the sky over the list.
-    static let tallest: CGFloat = 500
+    private static let tallest: CGFloat = 500
     /// A line of what is said, at the default text size.
     static let line: CGFloat = 32
-    /// How high above the window's bottom the buttons stand, and over the list, where they are lower.
-    private static let foot: CGFloat = 66, footOver: CGFloat = 28, footShort: CGFloat = 16
+    /// The buttons' height.
     static let button: CGFloat = 50
+    /// Over the list, how softly what scrolls goes under the words, and up from under Done.
+    static let soft: CGFloat = 20
+    static let fade: CGFloat = 136
 
-    /// The one movement from the whole window to the list and back: no bounce, and it can be turned round on its way.
+    /// The one movement from the whole window to the list, and the way back, a little quicker: no bounce, and either can be
+    /// turned round on its way.
     static let glide = Animation.spring(duration: Tokens.Motion.turn, bounce: 0)
+    static let back = Animation.spring(duration: Tokens.Motion.fold, bounce: 0)
 
     let window: CGSize
-    let insets: EdgeInsets
     /// The work area, side to side: over the list everything stands in the middle of it.
     let column: ClosedRange<CGFloat>
     let tall: Bool
 
-    // The whole window.
+    // The whole window: how large the sky is and where it begins, where the words begin and how many lines of them fit,
+    // and how high above the window's bottom the buttons stand.
     let sky: CGFloat
     let skyTop: CGFloat
     let wordsUnder: CGFloat
     let most: Int
     let foot: CGFloat
+    /// Where the box for typing begins.
+    let typingTop: CGFloat
 
-    // Over the list.
+    // The same over the list, and how far down the sky and the words reach.
     let small: CGFloat
     let smallTop: CGFloat
     let wordsTop: CGFloat
     let lines: Int
-    /// How far down the sky and the words reach.
     let reach: CGFloat
     let footOver: CGFloat
 
-    /// `line`: a line of words at the person's text size.
-    init(window: CGSize, insets: EdgeInsets, column: ClosedRange<CGFloat>, phone: Bool, line: CGFloat = SpeakRoom.line) {
+    /// How far down the page goes to start right under what was said (on a phone the first row of its bar gives way), and
+    /// to wait under the window's foot before it comes up.
+    let gap: CGFloat
+    let parked: CGFloat
+
+    /// `bar`: how much of the page's top gives way to the sky. `line`: a line of words at the person's text size.
+    init(window: CGSize, insets: EdgeInsets, column: ClosedRange<CGFloat>, phone: Bool, bar: CGFloat, line: CGFloat = SpeakRoom.line) {
         self.window = window
-        self.insets = insets
         self.column = column
         let h = window.height
         tall = h >= Self.tallest
-        foot = max(insets.bottom + 12, tall ? Self.foot : Self.footShort)
+        foot = max(insets.bottom + 12, tall ? 66 : 16)
         skyTop = max(insets.top + 16, (tall ? 0.138 : 0.06) * h)
+        typingTop = max(64, skyTop - insets.top)
         // As large as leaves room under it for three lines of words above the buttons.
-        let room = h - skyTop - foot - Self.button - 10
-        sky = max(120, min(400, 0.445 * h, (room - 3 * line) / 1.07, window.width - 40))
+        let room = h - foot - Self.button - 10
+        sky = max(120, min(400, 0.445 * h, (room - skyTop - 3 * line) / 1.07, window.width - 40))
         wordsUnder = skyTop + sky * 1.07
-        most = max(1, min(4, Int((h - wordsUnder - foot - Self.button - 10) / line)))
+        most = max(1, min(4, Int((room - wordsUnder) / line)))
 
         let under = h - insets.top
         small = phone ? max(104, min(150, 0.18 * under)) : max(112, min(208, 0.23 * under))
         smallTop = insets.top + (phone ? 0 : 6)
-        lines = h < 640 || line > Self.line * 1.4 ? 1 : 2
         wordsTop = smallTop + small + 6
+        // (very large words: one line of them leaves the list its room)
+        lines = !tall || h < 640 || line > Self.line * 1.4 ? 1 : 2
         reach = tall ? wordsTop + CGFloat(lines) * line + 10 : 0
-        footOver = max(insets.bottom, tall ? Self.footOver : Self.footShort)
+        footOver = max(insets.bottom - 6, tall ? 28 : 16)
+
+        let top = insets.top + bar
+        gap = tall ? max(0, reach - top) : 0
+        parked = tall ? h + Self.soft - top : 0
     }
 
-    /// The middle of what the screen stands in: the window's, then the work area's.
+    /// The sky's circle over the list: where the tasks fall from.
+    var stars: (center: CGPoint, radius: CGFloat) {
+        (CGPoint(x: middle(over: true), y: smallTop + small / 2), small / 2)
+    }
+
+    /// The middle of what the screen stands in: the window, then the work area.
     func middle(over: Bool) -> CGFloat {
         over ? (column.lowerBound + column.upperBound) / 2 : window.width / 2
+    }
+
+    /// How wide the words can be.
+    func width(over: Bool) -> CGFloat {
+        min(688, over ? column.upperBound - column.lowerBound : window.width)
     }
 }

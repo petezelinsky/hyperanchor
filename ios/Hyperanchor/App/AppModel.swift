@@ -180,6 +180,7 @@ final class AppModel {
             let speak = SpeakModel(backend: session.backend, store: store, router: router, toaster: toaster, clock: clock, prefs: prefs,
                                    simulated: launch.uiTest || launch.speak, online: !launch.offline)
             speak.onQuiet = { [weak sizing] in sizing?.soon() }
+            router.openSpeak = { [weak speak] in speak?.open() }
             return speak
         }
         goals = session.accountID.map { id in

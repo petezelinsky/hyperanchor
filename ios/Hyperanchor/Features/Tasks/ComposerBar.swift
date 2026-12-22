@@ -291,9 +291,12 @@ extension View {
     /// A plain inset on purpose: iOS 26's `safeAreaBar` loses track of a text field's focus inside it (26.3).
     /// Like the system's bars it grows with the text only so far: past the largest of the standard sizes its round
     /// buttons would crowd the field out. (Said here, around the bar, so the bar's own measures follow it too.)
+    /// Speak's Done stands in its place while the person speaks over their list.
     func bottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
-            bar().dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            bar()
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .givesWayToSpeak()
         }
     }
 }

@@ -34,6 +34,8 @@ final class SpeakModel {
     }
 
     private(set) var stage = Stage.off
+    /// The screen stands over the list, small, rather than being the whole window (on its way out it stays as it was).
+    private(set) var over = false
     /// The page stands under the window's foot, drawn, about to come up into its place.
     private(set) var rising = false
     private(set) var spoken: Spoken?
@@ -143,9 +145,8 @@ final class SpeakModel {
         trouble = nil
         unsay()
         session += 1
-        screen = SpeakScreen(self, session: session, typing: typing)
         router.focus = false
-        go(.sky)
+        go(.sky) { screen = SpeakScreen(self, session: session, typing: typing) }
     }
 
     /// A talk starts, into the day on screen (today from a day gone by, or from a page that is no day).
@@ -175,7 +176,7 @@ final class SpeakModel {
         case .recorded(let audio, let guess): talk?.hear(audio, guess: guess, last: ends)
         case .written(let words): talk?.say(words, last: ends)
         }
-        if !last { over() }
+        if !last { comeUp() }
     }
 
     /// The person has finished: once everything said is in the list, the talk is over. (Unless Speak was opened again
@@ -212,7 +213,7 @@ final class SpeakModel {
     }
 
     /// The first phrase is over: the screen gets out of its way. The sky goes up, and the list comes up under it.
-    private func over() {
+    private func comeUp() {
         guard stage == .sky, !rising else { return }
         bring(waiting: true)
         rising = true
@@ -232,9 +233,11 @@ final class SpeakModel {
         withTransaction(still) { router.open(day) }
     }
 
-    private func go(_ next: Stage) {
-        withAnimation(TaskActions.motion(next == .sky ? Motion.out() : SpeakRoom.glide)) {
+    private func go(_ next: Stage, with change: () -> Void = {}) {
+        withAnimation(TaskActions.motion(next == .sky ? Motion.out() : next == .list ? SpeakRoom.glide : SpeakRoom.back)) {
+            change()
             stage = next
+            if next != .leaving { over = next == .list }
             rising = false
         }
         router.showSpeak = next == .sky || next == .list
@@ -250,6 +253,7 @@ final class SpeakModel {
     /// The screen has gone.
     private func closed() {
         stage = .off
+        over = false
         screen = nil
         back()
         if !busy { onQuiet() }
@@ -313,6 +317,8 @@ final class SpeakModel {
         screen?.hush()
         screen = nil
         stage = .off
+        over = false
+        rising = false
         router.showSpeak = false
     }
 

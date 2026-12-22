@@ -142,6 +142,23 @@ final class SkyEngine {
         if was.0 != self.mode || was.1 != sizeTo || was.2 != self.shown { restFor = 0 }
     }
 
+    /// The circle's size at this moment, where something else moves it (Speak: it goes with the screen's own movement).
+    func follow(_ size: Double) {
+        let now = min(1, max(0.05, size))
+        guard now != self.size else { return }
+        self.size = now
+        sizeFrom = now
+        sizeTo = now
+        sizeQ = 1
+        restFor = 0
+    }
+
+    /// The stars flare, each at its own moment, whatever the sky is doing (Speak: a task has come out of it).
+    func flare() {
+        tg = t
+        restFor = 0
+    }
+
     /// The colors, from the design's sky tokens: night ink on paper, starlight in the dark.
     func paint(dark: Bool) {
         let pick = { (c: ThemeColor) in dark ? c.dark : c.light }
@@ -625,7 +642,8 @@ final class SkyEngine {
 struct SkyView: View {
     let engine: SkyEngine
     var mode: SkyMode = .rest
-    var size: Double = 1
+    /// The circle's size it goes to by itself (nil: something else moves it, or it stays whole).
+    var size: Double?
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

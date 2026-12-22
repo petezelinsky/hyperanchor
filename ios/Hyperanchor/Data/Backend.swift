@@ -61,12 +61,6 @@ protocol Backend: Sendable {
     func usage() async throws -> Usage
     /// `GET /api/usage?history=N`: the same, with what was used on each of the last N days (UTC, today last).
     func usage(history days: Int) async throws -> Usage
-    /// `POST /api/voice/transcribe`: a recording → what was said. No language is named: the speech model hears it, and a
-    /// mix of them stays a mix. `context` is the person's latest task titles, the words that came before. Throws
-    /// `AIFailure`.
-    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int)
-    /// `POST /api/tasks/parse`: text → task drafts. Throws `AIFailure`.
-    func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int)
     /// `POST /api/voice/speak`: a phrase, recorded (`audio`) or in words → what it changes in the list, event by event as it
     /// is worked out (SpeakBackend.swift). Throws `AIFailure`.
     func speak(_ ask: SpeakAsk, audio: Recording?) async throws -> AsyncThrowingStream<SpeakEvent, Error>
@@ -278,36 +272,6 @@ final class HTTPBackend: Backend {
         var c = URLComponents(url: baseURL.appending(path: "api/usage"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "history", value: String(days))]
         return try JSONDecoder().decode(Usage.self, from: try await send(URLRequest(url: c.url!)))
-    }
-
-    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) {
-        // Nothing goes to the AI before the person allows it (AIConsent).
-        try AIGate.check()
-        struct Answer: Decodable { let text: String; let left: Int }
-        var c = URLComponents(url: baseURL.appending(path: "api/voice/transcribe"), resolvingAgainstBaseURL: false)!
-        c.queryItems = [URLQueryItem(name: "seconds", value: String(Int(seconds.rounded(.up))))]
-        var r = URLRequest(url: c.url!)
-        r.httpMethod = "POST"
-        r.setValue(mimeType, forHTTPHeaderField: "Content-Type")
-        // In a header, not the address: addresses end up in request logs.
-        if !context.isEmpty, let coded = context.addingPercentEncoding(withAllowedCharacters: .uriComponent) {
-            r.setValue(coded, forHTTPHeaderField: "X-Transcribe-Context")
-        }
-        r.httpBody = audio
-        r.timeoutInterval = 60
-        let a = try JSONDecoder().decode(Answer.self, from: try await sendAI(r))
-        return (a.text, a.left)
-    }
-
-    func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) {
-        // Nothing goes to the AI before the person allows it (AIConsent).
-        try AIGate.check()
-        struct Body: Encodable { let text: String; let today: DayKey; let weekStart: Int }
-        struct Answer: Decodable { let tasks: [TaskDraft]; let left: Int }
-        var r = try request("api/tasks/parse", method: "POST", body: Body(text: text, today: today, weekStart: weekStart))
-        r.timeoutInterval = 60
-        let a = try JSONDecoder().decode(Answer.self, from: try await sendAI(r))
-        return (a.tasks, a.left)
     }
 
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer {
@@ -540,8 +504,6 @@ extension Backend {
     func exportCSV() async throws -> Data { Data() }
     func usage() async throws -> Usage { Usage(today: .init(used: 0, left: 0, limit: 0), features: .init(voice: false, transcribe: false, summary: false)) }
     func usage(history days: Int) async throws -> Usage { try await usage() }
-    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) { throw AIFailure.notConfigured }
-    func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) { throw AIFailure.notConfigured }
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer { throw AIFailure.notConfigured }
     func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState { SummaryState(current: nil, since: nil, total: 0) }
     func summaryStates(_ keys: [String]) async throws -> [String: SummaryState] { [:] }

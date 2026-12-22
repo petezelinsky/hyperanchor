@@ -3,7 +3,8 @@ import WidgetKit
 
 /// Edge to edge, as on the web: on iPad the sidebar on the left (it can be hidden) and the work area beside it with one
 /// bar on top; on iPhone the bar's two rows on top — the first stays put, the second scrolls away with the page — and the
-/// page under them. Focus, Speak, Settings and the month to pick a day from open over it.
+/// page under them. Focus, Settings and the month to pick a day from open over it; Speak lies over it, and the page comes
+/// up under what is said.
 struct MainView: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -14,6 +15,7 @@ struct MainView: View {
     @Environment(Toaster.self) private var toaster
     @Environment(AppModel.self) private var model
     @Environment(AgentModel.self) private var agent
+    @Environment(SpeakModel.self) private var speak
     @Environment(\.palette) private var palette
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -49,10 +51,12 @@ struct MainView: View {
                         if dateBar { SlidingDateBar(scroll: scroll, height: $dateBarHeight) }
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if !wide { TopRow(scroll: scroll) }
+                        if !wide { TopRow(scroll: scroll).givesWayToSpeak() }
                     }
                     .tracksPageScroll(scroll, enabled: !wide)
             }
+            // While the person speaks over their list, the work area stands lower, under what is said.
+            .makesRoomForSpeak()
             // iPhone's Day keeps New task and Speak in a bar at the bottom: toasts float above it.
             .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0)
             // iPad, on Analytics: the AI summary's sidebar on the right of the work area (and the lens over both).
@@ -76,21 +80,10 @@ struct MainView: View {
         .fullScreenCover(isPresented: $router.focus) {
             FocusView()
         }
-        .fullScreenCover(isPresented: $router.showSpeak) {
-            SpeakView()
-        }
-        // Speak is going: the tasks it added come into their lists as the page shows from under it.
-        .onChange(of: router.showSpeak) { _, shown in
-            guard !shown else { return }
-            Task {
-                try? await Task.sleep(for: .milliseconds(220))
-                store.land()
-            }
-        }
         // The AI question (AIConsent): once, when the server offers the AI and this account hasn't answered on this
         // device — nothing goes to the AI before that; and before Speak while the AI is off, which opens once allowed.
         .aiQuestion($router.askAI) { asked in
-            if asked == .speak { router.showSpeak = true }
+            if asked == .speak { speak.open() }
         }
         .onChange(of: firstQuestionDue, initial: true) { _, due in
             if due { router.askAI = .first }
@@ -153,8 +146,9 @@ struct MainView: View {
         .task {
             guard model.launch.speak else { return }
             try? await Task.sleep(for: .milliseconds(800))
-            router.showSpeak = true
+            speak.open()
         }
+        .speaksOver(phone: !wide)
     }
 
     /// The first AI question is due: the server offers the AI, this account hasn't answered on this device, and nothing

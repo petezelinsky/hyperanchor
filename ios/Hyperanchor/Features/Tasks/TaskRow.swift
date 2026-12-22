@@ -103,7 +103,6 @@ struct EditableTaskRow: View {
         .cardShape()
         .offset(x: leaving.map { reduceMotion ? 0 : CGFloat($0) * 24 } ?? 0)
         .opacity(leaving == nil ? 1 : 0)
-        .modifier(Arriving(id: task.id))
         .cardRow(wide: wide)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button(action: toggle) {

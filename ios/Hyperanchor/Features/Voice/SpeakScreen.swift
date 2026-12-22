@@ -21,6 +21,8 @@ final class SpeakScreen {
         let text: String
         /// The listener is sure of it.
         let sure: Bool
+        /// Its place among the words that came with it: they come into sight one after another.
+        var order = 0
     }
 
     /// What stood in the way before anything was heard, in words. `settings`: the way on is there.
@@ -80,6 +82,8 @@ final class SpeakScreen {
     /// Which phrase each of the talk's phrases is here, and the last one whose words have gone.
     @ObservationIgnored private var numbers: [Int: Int] = [:]
     @ObservationIgnored private var gone = -1
+    /// When words last went.
+    @ObservationIgnored private var cleared: ContinuousClock.Instant?
 
     init(_ speak: SpeakModel, session: Int, typing: Bool) {
         self.speak = speak
@@ -316,6 +320,7 @@ final class SpeakScreen {
     private func forget(upTo n: Int) {
         gone = max(gone, n)
         lines.removeAll { $0.n <= n }
+        cleared = .now
         show()
     }
 
@@ -328,10 +333,16 @@ final class SpeakScreen {
     }
 
     private func show() {
+        let orders = Dictionary(words.map { ($0.id, $0.order) }, uniquingKeysWith: { $1 })
+        // (where words have just gone, the next ones wait until their place is clear)
+        var new = cleared.map { .now - $0 < .milliseconds(200) } == true ? 4 : 0
         let now = lines.flatMap { line in
             let sure = line.said.split(whereSeparator: \.isWhitespace)
-            return (sure + line.saying.split(whereSeparator: \.isWhitespace)).enumerated().map { i, word in
-                Word(id: line.n * 10_000 + i, text: String(word), sure: i < sure.count)
+            return (sure + line.saying.split(whereSeparator: \.isWhitespace)).enumerated().map { i, text in
+                var word = Word(id: line.n * 10_000 + i, text: String(text), sure: i < sure.count)
+                word.order = orders[word.id] ?? new
+                if orders[word.id] == nil { new += 1 }
+                return word
             }
         }
         if now != words { words = now }

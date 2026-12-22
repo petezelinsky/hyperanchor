@@ -2,7 +2,7 @@ import SwiftUI
 import XCTest
 @testable import Hyperanchor
 
-/// Speak your tasks: the language guess, when listening ends by itself, the meter, the drafts and the screen's steps.
+/// Speak your tasks: the language guess, how long listening runs, the sky, the meter, the words and what is said about them.
 final class VoiceTests: XCTestCase {
     // MARK: Spoken language
 
@@ -55,50 +55,7 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual("a-b_c.d!e~f*g'h(i)".addingPercentEncoding(withAllowedCharacters: .uriComponent), "a-b_c.d!e~f*g'h(i)")
     }
 
-    // MARK: When listening ends by itself
-
-    func testARecordingWaitsWhileNoSoundComesThrough() {
-        var watch = SilenceWatch(started: 0)
-        for t in stride(from: 0.1, through: 59.9, by: 0.1) {
-            XCTAssertNil(watch.update(level: 0, live: false, now: t).stop, "no telling a pause from a voice: wait for Done")
-        }
-        XCTAssertEqual(watch.update(level: 0, live: false, now: 60).stop, .limit, "a minute in any case")
-    }
-
-    func testNothingSaidEndsListeningAfterFifteenSeconds() {
-        var watch = SilenceWatch(started: 0)
-        XCTAssertNil(watch.update(level: 0.1, live: true, now: 14.9).stop, "0.1 is under the voice threshold")
-        XCTAssertEqual(watch.update(level: 0.1, live: true, now: 15.1).stop, .silence)
-    }
-
-    func testTenSecondsOfSilenceAfterWordsEndListening() {
-        var watch = SilenceWatch(started: 0)
-        XCTAssertEqual(watch.update(level: 0.2, live: true, now: 1).speaking, true)
-        // Once speaking, a voice only has to stay over the lower threshold.
-        XCTAssertNil(watch.update(level: 0.1, live: true, now: 1.5).speaking)
-        XCTAssertNil(watch.update(level: 0.05, live: true, now: 1.6).speaking, "held for a moment after the voice")
-        XCTAssertEqual(watch.update(level: 0.05, live: true, now: 2.2).speaking, false)
-        XCTAssertNil(watch.update(level: 0, live: true, now: 6).stop, "a pause to think never ends it")
-        XCTAssertNil(watch.update(level: 0, live: true, now: 11.4).stop)
-        XCTAssertEqual(watch.update(level: 0, live: true, now: 11.6).stop, .silence)
-        XCTAssertTrue(watch.spoke)
-    }
-
-    func testListeningStopsAtAMinuteOrWhatTodaysTokensPayFor() {
-        var watch = SilenceWatch(started: 10)
-        var t = 10.0
-        while t < 69 {
-            t += 1
-            XCTAssertNil(watch.update(level: 0.5, live: true, now: t).stop)
-        }
-        XCTAssertEqual(watch.update(level: 0.5, live: true, now: 70).stop, .limit)
-        // Few tokens left: it ends sooner, and the limit can change while it listens.
-        var short = SilenceWatch(started: 0, longest: 20)
-        XCTAssertNil(short.update(level: 0.5, live: true, now: 19.9).stop)
-        short.longest = 30
-        XCTAssertNil(short.update(level: 0.5, live: true, now: 25).stop)
-        XCTAssertEqual(short.update(level: 0.5, live: true, now: 30).stop, .limit)
-    }
+    // MARK: How long listening runs
 
     /// src/lib/allowance.ts: 2,100 tokens and 30 a second; a minute at most; under five seconds nothing starts.
     func testHowLongTodaysTokensLetSomeoneSpeak() {
@@ -118,28 +75,6 @@ final class VoiceTests: XCTestCase {
     func testSpeakingIsBackAtMidnightUTC() {
         let now = ISO8601DateFormatter().date(from: "2026-12-16T22:30:00Z")!
         XCTAssertEqual(Speaking.resets(after: now), ISO8601DateFormatter().date(from: "2026-12-17T00:00:00Z")!)
-    }
-
-    /// VoiceScreen.tsx: the sky at the top on any screen 500 points tall, an iPhone's too.
-    func testWhereSpeaksPiecesGo() {
-        XCTAssertTrue(SpeakLayout.holdsSky(height: 1024))
-        XCTAssertTrue(SpeakLayout.holdsSky(height: 852), "an iPhone upright has the sky")
-        XCTAssertFalse(SpeakLayout.holdsSky(height: 430), "an iPhone on its side keeps the sky in the middle")
-        let pad = SpeakLayout.sky(screen: 1366)
-        XCTAssertEqual(pad.side, 400, "400 points at most")
-        XCTAssertEqual(SpeakLayout.sky(screen: 700).side, 700 * 0.445, accuracy: 0.001, "under half the screen")
-        let short = SpeakLayout.sky(screen: 540)
-        XCTAssertEqual(short.side, (540 - 540 * 0.138 - 222) / 1.07, accuracy: 0.001, "room for three lines of words")
-        XCTAssertEqual(SpeakLayout.sky(screen: 852, width: 320).side, 280, "20 points clear of a narrow screen's sides")
-    }
-
-    func testWhatIsWorthSending() {
-        XCTAssertTrue(SilenceWatch.worthSending(reason: .stopped, seconds: 3, bytes: 900, live: true, spoke: false), "Done: a quiet voice may be there")
-        XCTAssertFalse(SilenceWatch.worthSending(reason: .silence, seconds: 12, bytes: 900, live: true, spoke: false), "only silence")
-        XCTAssertTrue(SilenceWatch.worthSending(reason: .silence, seconds: 9, bytes: 900, live: true, spoke: true))
-        XCTAssertTrue(SilenceWatch.worthSending(reason: .limit, seconds: 270, bytes: 900, live: false, spoke: false), "no meter to go by")
-        XCTAssertFalse(SilenceWatch.worthSending(reason: .stopped, seconds: 0.5, bytes: 900, live: true, spoke: true), "too short")
-        XCTAssertFalse(SilenceWatch.worthSending(reason: .stopped, seconds: 3, bytes: 0, live: true, spoke: true), "nothing recorded")
     }
 
     // MARK: The sky
@@ -190,27 +125,6 @@ final class VoiceTests: XCTestCase {
         XCTAssertFalse(sky.twinkling)
     }
 
-    func testListeningOnTheDeviceGoesByTheWords() {
-        var watch = WordsWatch(started: 0)
-        XCTAssertNil(watch.stop(at: 14.9, anything: false))
-        XCTAssertEqual(watch.stop(at: 15.1, anything: false), .silence)
-        watch.heard(at: 3)
-        XCTAssertTrue(watch.speaking(at: 3.6))
-        XCTAssertFalse(watch.speaking(at: 3.8))
-        XCTAssertNil(watch.stop(at: 12.9, anything: true))
-        XCTAssertEqual(watch.stop(at: 13.1, anything: true), .silence)
-        watch.heard(at: 50)
-        XCTAssertEqual(watch.stop(at: 60, anything: true), .limit)
-        XCTAssertEqual(WordsWatch(started: 0, longest: 20).stop(at: 20, anything: true), .limit)
-    }
-
-    func testListeningClock() {
-        XCTAssertEqual(listeningClock(0), "0:00")
-        XCTAssertEqual(listeningClock(12.9), "0:12")
-        XCTAssertEqual(listeningClock(65.7), "1:05")
-        XCTAssertEqual(listeningClock(270), "4:30")
-    }
-
     // MARK: The meter
 
     func testSilenceMovesNothingAndAVoiceFillsTheRange() {
@@ -253,28 +167,7 @@ final class VoiceTests: XCTestCase {
         XCTAssertTrue(analyzer.live)
     }
 
-    // MARK: Drafts
-
-    private let today = DayKey("2026-11-13")! // a Friday
-
-    func testWhatIsFoundIsSavedTidy() {
-        let found = TaskDraft.tidy([
-            TaskDraft(title: "  Call   the\nbank ", notes: " Before 6 pm \n", date: today),
-            TaskDraft(title: "   ", date: today),
-            TaskDraft(title: String(repeating: "a", count: 600), date: today.adding(days: 1)),
-        ])
-        XCTAssertEqual(found.count, 2, "a draft with no title is skipped")
-        XCTAssertEqual(found[0].title, "Call the bank", "a title is one line, its spaces tidied")
-        XCTAssertEqual(found[0].notes, "Before 6 pm")
-        XCTAssertEqual(found[1].title.count, TaskItem.titleMax)
-        XCTAssertEqual(found.map(\.date), [today, today.adding(days: 1)], "in the order it was said, each on its day")
-    }
-
-    func testTheDayATaskWentToIsSaidInWords() {
-        XCTAssertEqual(DraftDays.label(today, today: today), "Today")
-        XCTAssertEqual(DraftDays.label(today.adding(days: 1), today: today), "Tomorrow")
-        XCTAssertEqual(DraftDays.label(today.adding(days: 2), today: today), "Sun, Nov 15")
-    }
+    // MARK: The words
 
     /// The words shown while the server listens: the language the tasks are written in, as the device reads them.
     func testTheWordsShowInTheLanguageTheTasksAreWrittenIn() {
@@ -300,11 +193,6 @@ final class VoiceTests: XCTestCase {
         XCTAssertFalse(LiveWords.startedOver(before: "Call", now: "A"), "too little was there")
     }
 
-    func testSpokenWordsAreSplitOnAnySpace() {
-        XCTAssertEqual(SpokenWords.words("  Call the\nbank,  tomorrow "), ["Call", "the", "bank,", "tomorrow"])
-        XCTAssertEqual(SpokenWords.words(""), [])
-    }
-
     // MARK: What is offered and said
 
     func testSpeakingIsOfferedUnlessTheServerSaysNo() {
@@ -315,154 +203,13 @@ final class VoiceTests: XCTestCase {
         XCTAssertFalse(SpeakButton.isOffered(usage: features(false)))
     }
 
-    func testEachStepWordsItsFailures() {
-        XCTAssertEqual(VoiceCopy.hearing(.busy), "Couldn’t write that down right now. Try again in a moment.")
+    func testWhatStandsInTheWayIsSaidInWords() {
         XCTAssertEqual(VoiceCopy.sorting(.busy), "The sorter is busy right now.")
-        XCTAssertEqual(VoiceCopy.hearing(.limit), VoiceCopy.sorting(.limit))
+        XCTAssertEqual(VoiceCopy.sorting(.limit), VoiceCopy.limit)
         XCTAssertEqual(VoiceCopy.sorting(.offline), "You’re offline. What you said is kept: try again when you’re back.")
         XCTAssertEqual(VoiceCopy.stopped(.silence), "Nothing was heard. Try again a little closer to the microphone.")
-        XCTAssertEqual(VoiceCopy.tasks(1), "1 task")
-        XCTAssertEqual(VoiceCopy.tasks(3), "3 tasks")
-        XCTAssertEqual(VoiceCopy.added(1), "1 task added")
-        XCTAssertEqual(VoiceCopy.added(3), "3 tasks added")
-    }
-}
-
-// MARK: - The screen's steps
-
-/// A server for the voice screen: what it answers can be set per test.
-private actor VoiceBackend: Backend {
-    var drafts: [TaskDraft] = []
-    var failure: AIFailure?
-    private(set) var sorted: [String] = []
-
-    func set(drafts: [TaskDraft]) { self.drafts = drafts }
-    func set(failure: AIFailure?) { self.failure = failure }
-
-    nonisolated func setToken(_ token: String?) {}
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
-    func createTask(_ task: TaskItem, stepId: String?) async throws {}
-    func updateTask(id: String, patch: TaskPatch) async throws {}
-    func deleteTask(id: String, stepBack: Bool) async throws {}
-    func signIn(provider: SignInProvider, idToken: String, nonce: String?, name: String?) async throws -> (token: String, user: AppUser) {
-        ("t", AppUser(name: "", email: "", image: nil))
-    }
-    func deleteAccount(appleAuthorizationCode: String?) async throws {}
-
-    func usage() async throws -> Usage {
-        Usage(today: .init(used: 0, left: 10_000, limit: 10_000), features: .init(voice: true, transcribe: true, summary: true))
-    }
-
-    func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) {
-        sorted.append(text)
-        if let failure { throw failure }
-        return (drafts, 9000)
-    }
-}
-
-@MainActor
-final class OldSpeakModelTests: XCTestCase {
-    private let today = DayKey("2026-11-13")!
-    private var backend: VoiceBackend!
-    private var closed = 0
-    /// What the screen made tasks of, each time it did.
-    private var added: [[TaskDraft]] = []
-
-    override func setUp() async throws {
-        backend = VoiceBackend()
-        closed = 0
-        added = []
-    }
-
-    /// The screen, opened for typing (so nothing listens).
-    private func typingModel() -> OldSpeakModel {
-        let model = OldSpeakModel()
-        model.open(OldSpeakModel.Context(
-            backend: backend, today: { [today] in today }, weekStart: { 1 }, language: nil, sample: [],
-            simulated: true, onDevice: false, unauthorized: {},
-            add: { [weak self] in self?.added.append($0) },
-            close: { [weak self] in self?.closed += 1 }))
-        model.type(true)
-        return model
-    }
-
-    /// No second step: what is found is added the moment it is found, and the screen closes by itself.
-    func testWhatIsFoundIsAddedAtOnceAndTheScreenCloses() async throws {
-        await backend.set(drafts: [
-            TaskDraft(title: " Call  the bank ", date: today),
-            TaskDraft(title: "Buy oat milk", notes: "The barista one", date: today.adding(days: 1)),
-        ])
-        let model = typingModel()
-        model.text = "Call the bank, and tomorrow buy oat milk"
-        await model.sort(model.text)
-        XCTAssertEqual(model.phase, .idle)
-        XCTAssertEqual(added.count, 1, "added once, with nothing to approve")
-        XCTAssertEqual(added.first?.map(\.title), ["Call the bank", "Buy oat milk"])
-        XCTAssertEqual(added.first?.map(\.date), [today, today.adding(days: 1)])
-        XCTAssertTrue(model.tasksUp, "they show as the cards they now are")
-        XCTAssertEqual(model.count, 2)
-        XCTAssertEqual(model.status, "2 tasks added")
-        XCTAssertEqual(Set(model.fresh.values), [0, 1], "they come in one after another")
-        XCTAssertEqual(model.text, "")
-        XCTAssertEqual(closed, 0, "they are seen first")
-
-        try await Task.sleep(for: OldSpeakModel.shown(2) + .milliseconds(400))
-        XCTAssertEqual(closed, 1, "then the screen closes by itself")
-        XCTAssertEqual(added.count, 1)
-    }
-
-    func testClosingSoonerKeepsWhatWasAdded() async throws {
-        await backend.set(drafts: [TaskDraft(title: "Call the bank", date: today)])
-        let model = typingModel()
-        await model.sort("Call the bank")
-        model.close()
-        XCTAssertEqual(closed, 1)
-        try await Task.sleep(for: OldSpeakModel.shown(1) + .milliseconds(400))
-        XCTAssertEqual(closed, 1, "it doesn't close twice")
-        XCTAssertEqual(added.count, 1)
-    }
-
-    func testTheMoreTasksTheLongerTheyShow() {
-        XCTAssertEqual(OldSpeakModel.shown(1), .milliseconds(1950))
-        XCTAssertEqual(OldSpeakModel.shown(3), .milliseconds(2450))
-        XCTAssertEqual(OldSpeakModel.shown(20), .milliseconds(3200), "but never long")
-    }
-
-    func testNothingToSortSaysSo() async {
-        let model = typingModel()
-        await model.sort("I had a long day")
-        XCTAssertEqual(model.problem?.message, VoiceCopy.noTasks)
-        XCTAssertTrue(added.isEmpty, "nothing to add")
-        XCTAssertFalse(model.tasksUp)
-    }
-
-    func testABusySorterCanBeAskedAgain() async {
-        await backend.set(failure: .busy)
-        let model = typingModel()
-        await model.sort("Call the bank")
-        XCTAssertEqual(model.problem?.message, "The sorter is busy right now.")
-        XCTAssertEqual(model.problem?.again, "Call the bank")
-        XCTAssertTrue(added.isEmpty)
-
-        await backend.set(failure: .limit)
-        await model.sort("Call the bank")
-        XCTAssertNil(model.problem?.again, "no point asking again today")
-        XCTAssertTrue(model.spent)
-    }
-
-    func testTooMuchAtOnceIsNotSent() async {
-        let model = typingModel()
-        await model.sort(String(repeating: "Call the bank. ", count: 500))
-        XCTAssertEqual(model.problem?.message, VoiceCopy.tooMuch)
-        let sent = await backend.sorted
-        XCTAssertTrue(sent.isEmpty)
-    }
-
-    /// Cancel leaves at once: nothing is in hand to lose, since nothing waits to be approved.
-    func testCancelLeavesAndDropsWhatWasOnItsWay() async {
-        let model = typingModel()
-        model.close()
-        XCTAssertEqual(closed, 1)
-        XCTAssertTrue(added.isEmpty)
+        XCTAssertEqual(VoiceCopy.nothing(refused: false, silent: false), "No tasks in that. Say what you need to do, and when.")
+        XCTAssertEqual(VoiceCopy.nothing(refused: false, silent: true), VoiceCopy.stopped(.silence))
+        XCTAssertEqual(VoiceCopy.nothing(refused: true, silent: true), VoiceCopy.sorting(.refused))
     }
 }

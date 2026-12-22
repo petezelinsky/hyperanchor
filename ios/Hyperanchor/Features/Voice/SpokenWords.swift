@@ -1,61 +1,57 @@
 import SwiftUI
 
 /// What is said, under the sky (SpokenWords.tsx): each word comes into focus as it is heard, the ones the listener is
-/// sure of in ink and the one still being worked out in gray, centered; the newest four lines show, what was said
-/// before them fading out at the top. While it is written down and sorted the words go quiet (gray), waiting.
+/// sure of in ink and the one still being worked out in gray, centered; the newest lines show, what was said before them
+/// fading out at the top. Words that have become tasks go, and the rest close up.
 struct SpokenWords: View {
-    let said: String
-    let saying: String
-    /// What was said is being written down or sorted: it waits, quieter.
-    var quiet = false
+    let words: [SpeakScreen.Word]
+    /// How many lines show.
+    let lines: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .title2) private var lineHeight: CGFloat = 32
+    @ScaledMetric(relativeTo: .title2) private var lineHeight = SpeakRoom.line
     /// The room between two words (a space, at this size).
     @ScaledMetric(relativeTo: .title2) private var space: CGFloat = 5.5
     /// More was said than shows: the top line fades.
     @State private var deep = false
 
     var body: some View {
-        let sure = Self.words(said)
-        let all = sure + Self.words(saying)
-        let room = 4 * lineHeight
+        let room = CGFloat(lines) * lineHeight
         WordFlow(space: space, lineHeight: lineHeight) {
-            ForEach(all.indices, id: \.self) { i in
-                Text(all[i])
-                    .foregroundStyle(quiet || i >= sure.count ? Color.ink3 : .ink)
-                    .modifier(WordArrives())
+            ForEach(words) { word in
+                Text(word.text)
+                    .foregroundStyle(word.sure ? .ink : .ink3)
+                    .animation(Motion.out(), value: word.sure)
+                    .modifier(WordArrives(order: word.order))
+                    .transition(GoesOutOfFocus(reduceMotion: reduceMotion).animation(Motion.in(Tokens.Motion.base)))
             }
         }
         .font(.title2)
         .tracking(-0.2)
         .multilineTextAlignment(.center)
         // (the words move over as the line they are on fills, and up as a new line starts)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.28), value: all.count)
-        .animation(.easeOut(duration: Tokens.Motion.base), value: quiet)
-        .animation(.easeOut(duration: Tokens.Motion.base), value: sure.count)
+        .animation(Motion.choose(Motion.out(Tokens.Motion.move), reduceMotion: reduceMotion), value: words.map(\.id))
         .onGeometryChange(for: Bool.self) { $0.size.height > room + 1 } action: { deep = $0 }
-        // As tall as what was said, up to four lines: then the newest stay in sight.
+        // As tall as what was said, up to so many lines: then the newest stay in sight.
         .frame(maxWidth: .infinity, maxHeight: room, alignment: .bottom)
         .fixedSize(horizontal: false, vertical: true)
-        .clipped()
         .mask {
+            // (only the top edge cuts: a word in a blur reaches past the others)
             LinearGradient(stops: [.init(color: deep ? .clear : .black, location: 0), .init(color: .black, location: 0.3)],
                            startPoint: .top, endPoint: .bottom)
+                .padding(.horizontal, -8)
+                .padding(.bottom, -8)
         }
         // Read as one sentence, not word by word.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([said, saying].filter { !$0.isEmpty }.joined(separator: " "))
-    }
-
-    nonisolated static func words(_ text: String) -> [String] {
-        text.split(whereSeparator: \.isWhitespace).map(String.init)
+        .accessibilityLabel(words.map(\.text).joined(separator: " "))
     }
 }
 
 /// A word heard comes into focus where it stays: out of a soft blur, settling up 4 points (with Reduce Motion it only
-/// fades in).
+/// fades in). Words that came together come one after another.
 private struct WordArrives: ViewModifier {
+    let order: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
 
@@ -64,7 +60,21 @@ private struct WordArrives: ViewModifier {
             .opacity(shown ? 1 : 0)
             .blur(radius: shown || reduceMotion ? 0 : 6)
             .offset(y: shown || reduceMotion ? 0 : 4)
-            .onAppear { withAnimation(.easeOut(duration: 0.35)) { shown = true } }
+            .onAppear {
+                withAnimation(Motion.out(Tokens.Motion.fold).delay(0.045 * Double(min(order, 16)))) { shown = true }
+            }
+    }
+}
+
+/// A word whose task is in the list goes the way it came.
+private struct GoesOutOfFocus: Transition {
+    let reduceMotion: Bool
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let gone = phase == .didDisappear
+        content
+            .opacity(gone ? 0 : 1)
+            .blur(radius: gone && !reduceMotion ? 6 : 0)
     }
 }
 
@@ -116,83 +126,5 @@ struct WordFlow: Layout {
             }
             y += line.height
         }
-    }
-}
-
-/// A task just added by voice, as it lies in its list: its box, its title (two lines at most) with its note quietly
-/// under it, and its day at the end.
-struct AddedCard: View {
-    let task: TaskDraft
-    let day: String
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            CheckCircle(checked: false, size: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(task.title)
-                    .font(.token(Tokens.Typography.callout))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(2)
-                if !task.notes.isEmpty {
-                    Text(task.notes)
-                        .font(.token(Tokens.Typography.footnote))
-                        .foregroundStyle(Color.ink3)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(day)
-                .font(.token(Tokens.Typography.footnote))
-                .foregroundStyle(Color.ink3)
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(minHeight: 50)
-        .background { TaskCardFace(done: false, picked: false) }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// A task just found comes in out of a soft blur, settling up 8 points (the web's `summary-in`, 620 ms), the first after
-/// 120 ms and each next one 70 ms later; with Reduce Motion it only fades in. Shown once: `done` forgets it.
-struct ComingIn: ViewModifier {
-    /// Its place among the tasks that came in together; nil once it has been shown.
-    let order: Int?
-    let done: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown = false
-
-    func body(content: Content) -> some View {
-        let hidden = order != nil && !shown
-        content
-            .opacity(hidden ? 0 : 1)
-            .blur(radius: hidden && !reduceMotion ? 8 : 0)
-            .offset(y: hidden && !reduceMotion ? 8 : 0)
-            .onAppear {
-                guard let order else { return }
-                let delay = 0.12 + 0.07 * Double(order)
-                withAnimation((reduceMotion ? Motion.out(Tokens.Motion.fast) : Motion.out(0.62)).delay(delay)) {
-                    shown = true
-                } completion: {
-                    done()
-                }
-            }
-    }
-}
-
-/// "✓ 3 tasks added": said once they are tasks.
-struct AddedNote: View {
-    let count: Int
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "checkmark").font(.icon(12))
-            Text(VoiceCopy.added(count)).font(.token(Tokens.Typography.callout))
-        }
-        .foregroundStyle(Color.ink2)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("speak.added")
     }
 }

@@ -178,43 +178,6 @@ actor DemoBackend: Backend {
         return tokenLimit - tokensUsed
     }
 
-    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) {
-        try await aiTrip()
-        try? await Task.sleep(for: .milliseconds(700))
-        let left = try spend(Int(seconds * 17) + 150)
-        return ("Tomorrow call the dentist about the crown and buy oat milk. On Friday book the flights for March, window seat.", left)
-    }
-
-    func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) {
-        try await aiTrip()
-        try? await Task.sleep(for: .milliseconds(900))
-        let left = try spend(1900 + text.count / 2)
-        // The demo has no model: what was said is split into sentences, with "tomorrow" and weekdays understood.
-        var day = today
-        var drafts: [TaskDraft] = []
-        let sentences = text.split(whereSeparator: { ".!?\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        for sentence in sentences {
-            var words = sentence
-            let lower = words.lowercased()
-            if lower.hasPrefix("tomorrow") { day = today.adding(days: 1); words = String(words.dropFirst("tomorrow".count)) }
-            for (i, name) in ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].enumerated() where lower.hasPrefix("on \(name)") {
-                day = (0..<7).map { today.adding(days: $0) }.first { $0.dayOfWeek == i } ?? today
-                words = String(words.dropFirst("on \(name)".count))
-            }
-            var note = ""
-            if let comma = words.lastIndex(of: ",") {
-                note = words[words.index(after: comma)...].trimmingCharacters(in: .whitespaces)
-                words = String(words[..<comma])
-            }
-            for part in words.components(separatedBy: " and ") {
-                let t = part.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard t.count > 2 else { continue }
-                drafts.append(TaskDraft(title: t.prefix(1).uppercased() + t.dropFirst(), notes: note.prefix(1).uppercased() + note.dropFirst(), date: day))
-            }
-        }
-        return (drafts, left)
-    }
-
     /// The summaries written, oldest first (`ai_summaries`); a deleted one keeps its line, emptied, with the count of
     /// tasks done when it was written (`deleted`).
     private var summaries: [(saved: SavedSummary, deleted: Bool)] = []
