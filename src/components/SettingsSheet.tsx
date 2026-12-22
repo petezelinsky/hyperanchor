@@ -11,7 +11,7 @@ import { Avatar } from "./Avatar";
 import { CheckIcon, ChevronUpDownIcon, DownloadIcon, OpenIcon } from "./icons";
 import { useLang } from "./lang";
 import { applyTheme, readObstacles, readSizeGuesses, readSounds, readTheme, saveObstacles, saveSizeGuesses, saveSounds, type Theme } from "./prefs";
-import { goRow, Group, Row, SEP, SheetHead, Trail, useHuggingSheet } from "./sheet";
+import { goRow, Group, LINE, Row, SEP, SheetHead, Trail, useHuggingSheet } from "./sheet";
 import { THEMES } from "./ThemeSwitch";
 import { UsagePage } from "./UsageSheet";
 import { Button, buttonClass, Kbd, Menu, Modal, SegmentedControl, Swap, Switch, useEscape, type MenuEntry } from "./ui";
@@ -58,7 +58,6 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
         ["Esc", tr("Close")],
       ],
     },
-    ...(voice ? [{ title: tr("In Analytics"), items: [["]", tr("Show or hide the AI summary")]] as [string, string][] }] : []),
     {
       title: tr("In a list"),
       items: [
@@ -82,7 +81,7 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
     {
       title: tr("In Goals"),
       items: [
-        ["← → ↑ ↓", tr("Go through the cards")],
+        ["← → ↑ ↓", tr("From card to card")],
         ["↵", tr("Open a goal")],
         ["↓", tr("What was done, in an open goal")],
         ["N", tr("New goal")],
@@ -90,6 +89,7 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
         ["Esc", tr("Close")],
       ],
     },
+    ...(voice ? [{ title: tr("In Analytics"), items: [["]", tr("Show or hide the AI summary")]] as [string, string][] }] : []),
   ];
 }
 
@@ -203,7 +203,7 @@ export function SettingsSheet({
   // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
   const spoken = voice && !(transcribe && canRecord()) && canListen();
   // The margin under a page: rows bring half their height of air, the Claude page ends in words and takes it whole.
-  const bottom = page === "claude" || page === "usage" ? "pb-6" : page === "shortcuts" ? "pb-[17px]" : "pb-3";
+  const bottom = page === "claude" || page === "usage" ? "pb-6" : page === "shortcuts" ? "pb-[18px]" : "pb-3";
   // The two-way choices are as wide as each other, in every language.
   const choices = [...THEMES.map((o) => tr(o.label)), tr("Monday"), tr("Sunday")];
 
@@ -214,7 +214,10 @@ export function SettingsSheet({
         if (e?.type !== "pointerdown" || here() > 500) onClose();
       }}
       fill
-      className="flex flex-col overflow-hidden md:max-w-[560px]"
+      // A line is 48px tall on computers. This page is 13 times that (its 11 lines and the two gaps between the groups, 20px
+      // less each) and 172px more: in a window a little too low for it, between margins of 16px, the lines give up to 4px
+      // each, and it still fits without scrolling.
+      className="flex flex-col overflow-hidden md:max-w-[560px] md:[--row:clamp(2.75rem,(100vh-204px)/13,3rem)]"
     >
       <SheetHead title={title} onBack={back} backRef={backButton} onClose={onClose} />
 
@@ -454,21 +457,21 @@ function PickRow({ title, value, entries }: { title: string; value: string; entr
 }
 
 /**
- * The keyboard shortcuts in two columns: what works anywhere (and the few keys of the Roadmap and Analytics under it, so
- * the columns come out even), and what works in a list, in focus and in Goals.
+ * The keyboard shortcuts in two columns: what works anywhere (and the Roadmap's few keys under it, so the columns come
+ * out even), and what works in a list, in focus, in Goals and in Analytics. The lines are 16px lower than the other
+ * pages', so this one is never taller than the first.
  */
 function Shortcuts({ voice }: { voice: boolean }) {
   const groups = shortcuts(voice);
-  const half = groups.length - 3;
   return (
     <div className="grid grid-cols-1 items-start gap-x-8 sm:grid-cols-2">
-      {[groups.slice(0, half), groups.slice(half)].map((column, c) => (
+      {[groups.slice(0, 2), groups.slice(2)].map((column, c) => (
         <div key={c}>
           {column.map((g, i) => (
             // Side by side, each column starts at the top; one under the other, the second keeps its distance.
-            <Group key={g.title} label={g.title} className={i ? "mt-7" : c ? "mt-7 sm:mt-1" : "mt-1"}>
+            <Group key={g.title} label={g.title} className={i ? "mt-6" : c ? "mt-6 sm:mt-1" : "mt-1"}>
               {g.items.map(([keys, what], j) => (
-                <div key={what} className={`relative flex min-h-[34px] items-center justify-between gap-3 ${j ? SEP : ""}`}>
+                <div key={what} className={`relative flex min-h-8 items-center justify-between gap-3 py-1 md:min-h-[calc(var(--row)-1rem)] ${j ? SEP : ""}`}>
                   <span className="min-w-0 text-footnote text-ink-2">{what}</span>
                   <span className="flex flex-none gap-1">
                     {keys.split(" ").map((k) => (
@@ -552,7 +555,7 @@ function NameRow({ name, onRename }: { name: string; onRename: (name: string) =>
 
   return (
     <>
-      <div className="relative flex min-h-[52px] items-center gap-4 py-1.5 md:min-h-12">
+      <div className={`relative flex ${LINE} items-center gap-4 py-1.5`}>
         <label htmlFor={id} className="min-w-0 flex-1 text-body font-medium text-ink">
           {tr("Name")}
         </label>
@@ -856,7 +859,7 @@ function ClaudePage({ connections, onDisconnected }: { connections: Connection[]
               <OpenIcon size={16} className="-mr-1 flex-none text-ink-3" />
             </a>
           ) : (
-            <p key={q} className={`relative flex min-h-[52px] items-center py-1.5 text-body text-pretty text-ink-2 md:min-h-12 ${i ? SEP : ""}`}>
+            <p key={q} className={`relative flex ${LINE} items-center py-1.5 text-body text-pretty text-ink-2 ${i ? SEP : ""}`}>
               {tr("“{words}”", { words: q })}
             </p>
           ),
@@ -921,7 +924,7 @@ function CopyRow({ title, text, label, className, children }: { title: string; t
   }
   return (
     <div className={className}>
-      <div className="flex min-h-[52px] items-center gap-3 py-1.5 md:min-h-12">
+      <div className={`flex ${LINE} items-center gap-3 py-1.5`}>
         <span className="flex-none text-body font-medium text-ink max-md:sr-only md:w-[88px]">{title}</span>
         <code ref={code} className="min-w-0 flex-1 font-mono text-caption leading-[18px] wrap-anywhere text-ink-2">
           {text}

@@ -5,7 +5,7 @@ import { AGENT_TOKENS, allowanceResets, DAILY_TOKENS } from "@/lib/allowance";
 import { formatShort, formatTime, parseYmd } from "@/lib/dates";
 import type { Usage } from "@/lib/types";
 import { num, tr, trn } from "@/lib/i18n";
-import { Group, Row } from "./sheet";
+import { GAP, Group, Row } from "./sheet";
 import { SoonTag } from "./Soon";
 import { chartScale, PLOT, usageFigures, type UsageDay } from "./usage";
 
@@ -65,7 +65,7 @@ export function UsagePage() {
 
             <LastDays days={usage?.history ?? null} limit={limit} />
 
-            <section aria-label={tr("Unlimited")} className="mt-7">
+            <section aria-label={tr("Unlimited")} className={GAP}>
               <p className="flex items-center gap-2 text-body font-semibold text-ink">
                 {tr("Unlimited")}
                 <SoonTag />
@@ -136,7 +136,7 @@ function LastDays({ days, limit }: { days: UsageDay[] | null; limit: number }) {
   };
 
   return (
-    <section aria-labelledby={heading} className="mt-7">
+    <section aria-labelledby={heading} className={GAP}>
       <div className="flex items-baseline justify-between gap-3">
         <h3 id={heading} className="flex-none text-caption font-semibold text-ink-3">
           {tr("Last {n} days", { n: num(DAYS) })}
