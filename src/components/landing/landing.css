@@ -4,20 +4,47 @@
    the scenes are set for it rather than shrunk: the same type and the same sky. With reduced motion every scene stands
    finished and nothing in it moves. */
 
-/* ── A slide: it arrives the way the app's summary does, rising a little into focus, and leaves upward ── */
+/* ── A slide: it arrives the way the app's summary does, rising a little into focus, once the one before it has all but
+   left upward. It arrives by its box and leaves as a whole: so one that is sent away while it is still coming leaves
+   from where it is. (The blur is an animation of its own: in one with it the move could not go to the compositor, and
+   this is when the browser is busiest, drawing the next scene) ── */
 
 @media (prefers-reduced-motion: no-preference) {
-  .wl-slide[data-st="in"] > * {
-    animation: wl-in 0.62s 100ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  .wl-slide > .wl-scene {
+    animation:
+      wl-in 0.62s 150ms var(--ease-out) both,
+      wl-focus 0.62s 150ms var(--ease-out) both;
   }
   .wl-slide[data-st="out"] {
-    animation: wl-out 0.26s var(--ease-in) both;
+    z-index: 1;
+    animation:
+      wl-out 0.22s var(--ease-in) both,
+      wl-unfocus 0.22s var(--ease-in) both;
+  }
+  /* Speak's sky opens by itself, its stars coming out from the middle; what is around it comes after it. */
+  .wl-slide[data-scene="speak"] > .wl-scene {
+    animation: none;
+  }
+  .wl-slide[data-scene="speak"] .wl-spoken-list {
+    animation:
+      wl-in 0.62s 150ms var(--ease-out) backwards,
+      wl-focus 0.62s 150ms var(--ease-out) backwards;
+  }
+  .wl-hint[data-on="true"] {
+    animation: fade 0.4s ease 0.35s backwards;
+  }
+  .wl-ctl {
+    animation: fade 0.4s ease 0.5s backwards;
   }
 }
 @keyframes wl-in {
   from {
     opacity: 0;
     transform: translateY(10px);
+  }
+}
+@keyframes wl-focus {
+  from {
     filter: blur(8px);
   }
 }
@@ -25,30 +52,39 @@
   to {
     opacity: 0;
     transform: translateY(-8px);
+  }
+}
+@keyframes wl-unfocus {
+  to {
     filter: blur(6px);
   }
 }
 
 /* The server draws the first scene finished (Showcase.tsx): so a person who asked for less motion sees it from the
    start, as does anyone whose browser runs no scripts. Anyone else sees it play from its beginning once the scenes are
-   in; until then its place stays empty and its dot unfilled. */
+   in; until then its place stays empty (and its dot unfilled, globals.css). */
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
   [data-stand-in] .wl-scene {
     opacity: 0;
   }
-  [data-stand-in] .wl-fill {
-    transform: scaleX(0);
-  }
 }
 
+/* The card a scene stands on is the stage's own (Showcase.tsx): between two scenes that have one it stays where it is,
+   and only what is on it changes. So all three are the same height. */
+.wl-sheet,
+.wl-card {
+  width: 100%;
+  height: 356px;
+  border-radius: 16px;
+}
+.wl-sheet {
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
 .wl-card {
   position: relative;
-  width: 100%;
   overflow: hidden;
-  border-radius: 16px;
-  background: var(--surface);
   color: var(--ink);
-  box-shadow: var(--shadow-float);
 }
 /* A task's check, in the room a row gives it. */
 .wl-box {
@@ -69,16 +105,6 @@
     opacity: 0;
     transform: translateY(6px);
     filter: blur(6px);
-  }
-}
-/* Claude at work on something small: it fades in and out. */
-@keyframes wl-wait {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 1;
   }
 }
 
@@ -131,11 +157,14 @@
   display: flex;
   justify-content: center;
   opacity: 0;
-  transition: opacity 0.14s ease;
+  transition: opacity 0.14s var(--ease-in);
 }
 .wl-said-line[data-on="true"] {
   opacity: 1;
   transition: opacity 0.2s ease 0.1s;
+}
+.wl-hint {
+  color: var(--ink-3);
 }
 .wl-said-run {
   display: inline-block;
@@ -147,7 +176,7 @@
 }
 
 /* Today's list: it rises into sight once the words have passed, and goes on under the button at the foot. */
-.wl-list {
+.wl-spoken-list {
   position: absolute;
   inset: 118px 0 0;
   opacity: 0;
@@ -155,13 +184,13 @@
   mask: linear-gradient(black calc(100% - 92px), transparent calc(100% - 48px));
   transition:
     opacity 0.32s ease 0.38s,
-    transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s;
+    transform 0.5s var(--ease-out) 0.3s;
 }
-.wl-speak:not([data-phase="listen"]) .wl-list {
+.wl-speak:not([data-phase="listen"]) .wl-spoken-list {
   opacity: 1;
   transform: none;
 }
-.wl-list-head {
+.wl-spoken-head {
   position: absolute;
   top: 0;
   left: 22px;
@@ -170,7 +199,7 @@
   font-weight: 600;
   letter-spacing: -0.006em;
 }
-/* A row stands at its number, and moves down when a place is kept above it. */
+/* A row (the list's own, as in the next scene) stands at its number, and moves down when a place is kept above it. */
 .wl-spoken {
   position: absolute;
   top: 32px;
@@ -180,13 +209,13 @@
   align-items: center;
   height: 46px;
   padding: 0 14px 0 6px;
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface);
-  box-shadow: var(--shadow-lift);
+  box-shadow: inset 0 0 0 1px var(--line);
   transform: translateY(calc(var(--i) * 52px));
   transition:
     opacity 0.2s ease 0.1s,
-    transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transform 0.42s var(--ease-out);
 }
 .wl-spoken[data-st="off"] {
   opacity: 0;
@@ -212,7 +241,8 @@
   margin-left: 16px;
   font-size: 13px;
   line-height: 18px;
-  color: var(--ink-2);
+  white-space: nowrap;
+  color: var(--ink-3);
 }
 .wl-spoken:not([data-st="in"]) :is(.wl-spoken-title, .wl-spoken-day) {
   visibility: hidden;
@@ -229,7 +259,7 @@
   height: 44px;
 }
 .wl-cancel {
-  transition: opacity 0.16s ease;
+  transition: opacity 0.16s var(--ease-in);
 }
 .wl-speak:not([data-phase="listen"]) .wl-cancel {
   opacity: 0;
@@ -239,7 +269,7 @@
 }
 .wl-speak[data-phase="done"] .wl-done {
   opacity: 0;
-  transition: opacity 0.16s ease;
+  transition: opacity 0.16s var(--ease-in);
 }
 .wl-toast {
   position: absolute;
@@ -254,17 +284,16 @@
   transform: translateY(8px);
   transition:
     opacity 0.22s ease,
-    transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transform 0.32s var(--ease-out);
 }
 .wl-toast[data-on="true"] {
   opacity: 1;
   transform: none;
 }
 
-/* ── 2 · A size on every task: the new task gets its size as it is written ── */
+/* ── 2 · A size on every task: the new task gets its size as it is written, and goes onto the list ── */
 
 .wl-tasks {
-  height: 354px;
   padding: 14px 14px 0;
 }
 .wl-tasks::after {
@@ -293,102 +322,64 @@
   font-variant-numeric: tabular-nums;
   color: var(--ink-2);
 }
-/* The new task's line: the app's composer once something is typed in it. */
-.wl-new {
+/* A count that changes rolls over: the old number leaves upward as the new one comes up from below. */
+.wl-figure {
+  display: inline-grid;
+}
+.wl-figure > span {
+  grid-area: 1 / 1;
+  transition:
+    transform var(--duration-base) var(--ease-out),
+    opacity var(--duration-base) var(--ease-out);
+}
+.wl-figure > [data-at="past"] {
+  opacity: 0;
+  transform: translateY(-60%);
+}
+.wl-figure > [data-at="next"] {
+  opacity: 0;
+  transform: translateY(60%);
+}
+.wl-list {
   position: relative;
+  margin-top: 6px;
+}
+/* The list's first line, where a new task starts; it steps aside while one is written in its place. */
+.wl-new {
   display: flex;
   align-items: center;
   height: 50px;
-  margin-top: 6px;
   padding: 0 8px 0 6px;
-  border-radius: 10px;
-  box-shadow: 0 0 0 1px transparent;
-  transition: box-shadow 0.22s ease;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-in);
 }
 .wl-new[data-on="true"] {
-  box-shadow:
-    0 0 0 1px var(--ink-4),
-    var(--shadow-write);
+  opacity: 1;
+  transition: opacity var(--duration-base) ease 90ms;
 }
 .wl-new-text {
-  position: relative;
-  display: flex;
-  justify-content: flex-end;
   flex: 1;
   min-width: 0;
-  height: 22px;
-  overflow: hidden;
   font-size: 15px;
   line-height: 22px;
   white-space: nowrap;
-}
-/* Like a text field, it keeps the end of a line too long for it in view, where the caret is: the line fills the field
-   and never shrinks, so only a line that overflows is held by its end. */
-.wl-new-text > * {
-  flex: 1 0 auto;
-}
-.wl-caret {
-  display: inline-block;
-  width: 1.5px;
-  height: 18px;
-  margin-left: 1px;
-  vertical-align: -3px;
-  background: var(--ink);
-  animation: caret 1.06s steps(1) infinite;
-}
-/* Claude's guess: the tag waits while it reads the words, then the size lands with its word. */
-.wl-guess {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  height: 34px;
-  margin-left: 10px;
-  padding-right: 6px;
-  font-size: 13px;
-  line-height: 18px;
-}
-.wl-guess-word {
-  font-weight: 500;
-  color: var(--ink);
-}
-.wl-guess-by {
   color: var(--ink-3);
 }
-.wl-guess[data-st="wait"] :is(.wl-guess-word, .wl-guess-by) {
-  visibility: hidden;
-}
-.wl-guess[data-st="wait"] .wl-tag {
-  color: transparent;
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  animation: wl-wait 1s ease-in-out infinite;
-}
-.wl-guess[data-st="on"] .wl-tag {
-  animation: check-pop 0.4s var(--ease-out) both;
-}
-.wl-guess[data-st="on"] .wl-guess-word {
-  animation: wl-rise 0.5s 60ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-.wl-guess[data-st="on"] .wl-guess-by {
-  animation: wl-rise 0.5s 120ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-
-/* Today's list: it makes room at the top when the new task is put on it. */
 .wl-tasks-window {
-  height: 242px;
+  height: 248px;
   margin: 4px -14px 0;
   padding: 0 14px;
   overflow: hidden;
 }
+/* The tasks already there make room at the top for the new one. */
 .wl-tasks-rows {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  transform: translateY(-54px);
-  transition: transform 0.44s cubic-bezier(0.3, 0.9, 0.3, 1);
+  transition: transform var(--duration-base) var(--ease-out);
 }
 .wl-tasks-rows[data-on="true"] {
-  transform: none;
+  transform: translateY(54px);
 }
 .wl-task {
   position: relative;
@@ -402,18 +393,11 @@
   box-shadow: inset 0 0 0 1px var(--line);
   transition:
     background-color 0.5s ease,
-    box-shadow 0.3s ease,
-    opacity 0.3s ease;
+    box-shadow 0.3s ease;
 }
 .wl-task[data-done="true"] {
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px transparent;
-}
-.wl-task[data-new="true"] {
-  opacity: 0;
-}
-.wl-task[data-new="true"][data-on="true"] {
-  opacity: 1;
 }
 .wl-task[data-lit="true"] {
   background: var(--surface-3);
@@ -446,11 +430,175 @@
   color: var(--ink-3);
 }
 
+/* The line a new task is written in: the app's field, lifted a little off the page. On Enter it comes down as it is and
+   takes its place at the top of the list, a task among the others: its frame thins to theirs, its box turns round, its
+   size moves over to where theirs are. */
+.wl-line {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  opacity: 0;
+}
+.wl-line[data-line="writing"] {
+  opacity: 1;
+  box-shadow:
+    inset 0 0 0 1px var(--ink-4),
+    var(--shadow-write);
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+.wl-line[data-line="added"] {
+  opacity: 1;
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    0 8px 22px -12px transparent;
+  transform: translateY(54px);
+  transition:
+    transform var(--duration-move) var(--ease-spring),
+    background-color 0.5s ease,
+    box-shadow 0.5s ease;
+}
+.wl-line-box {
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--check-ring);
+  border-radius: 6px;
+  background: var(--surface);
+  transition: border-radius var(--duration-move) var(--ease-out);
+}
+.wl-line[data-line="added"] .wl-line-box {
+  border-radius: 9px;
+}
+/* Like a text field, it keeps the end of words too long for it in view, where the caret is: the words fill the field and
+   never shrink, so only words that overflow are held by their end. On the list they are read from their beginning. */
+.wl-line-text {
+  display: flex;
+  justify-content: flex-end;
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 22px;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.wl-line-text > * {
+  flex: 1 0 auto;
+}
+.wl-line[data-line="added"] .wl-line-text {
+  display: block;
+  text-overflow: ellipsis;
+}
+/* The caret stands past the last letter, out of the line: the words don't move for it, and a full field doesn't cut it
+   off. It is a border because those are drawn in whole pixels: as thick after every letter, on any screen. */
+.wl-caret {
+  position: absolute;
+  height: 18px;
+  margin: 2px 0 0 1px;
+  border-left: 1.5px solid var(--ink);
+  animation: caret 1.06s steps(1) infinite;
+}
+/* (before anything is typed it stands beside the field's own words, not on them) */
+.wl-caret:not(:last-child) {
+  margin-left: -1.5px;
+}
+/* Claude's guess: while it reads the words the tag holds the app's dash, a size nobody has said yet, and takes one
+   breath; then the size lands in it, with its word. Its place is kept from the start, so nothing moves when it comes.
+   The tag hangs off the words' left end; when they go, all of it moves over by exactly their width (the words themselves
+   are held still), which leaves the tag where the list has its sizes. */
+.wl-guess {
+  --gap: 9px;
+  flex: none;
+  padding-left: calc(42px + var(--gap));
+  font-size: 13px;
+  line-height: 18px;
+  opacity: 0;
+}
+.wl-guess:not([data-st="off"]) {
+  opacity: 1;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+.wl-guess-slide,
+.wl-guess-words {
+  position: relative;
+  display: block;
+}
+.wl-guess-words {
+  display: flex;
+  gap: var(--gap);
+  white-space: nowrap;
+}
+.wl-guess-tag {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + var(--gap));
+  margin-top: -9px;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink-3);
+  transition:
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.wl-guess-word {
+  font-weight: 500;
+  color: var(--ink);
+}
+.wl-guess-by {
+  color: var(--ink-3);
+}
+.wl-guess:not([data-st="on"]) :is(.wl-guess-word, .wl-guess-by) {
+  visibility: hidden;
+}
+.wl-guess:not([data-st="on"]) .wl-guess-tag {
+  color: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--ink-4);
+}
+.wl-guess[data-st="wait"] .wl-guess-tag {
+  animation: wl-wait 1.05s ease-in-out infinite;
+}
+@keyframes wl-wait {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.wl-line[data-line="writing"] .wl-guess[data-st="on"] .wl-guess-tag {
+  animation: check-pop 0.4s var(--ease-out) both;
+}
+.wl-guess[data-st="on"] .wl-guess-word {
+  animation: wl-rise 0.5s 60ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.wl-guess[data-st="on"] .wl-guess-by {
+  animation: wl-rise 0.5s 120ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+/* (the words are out of the tag's way before it sets off) */
+.wl-line[data-line="added"] :is(.wl-guess-slide, .wl-guess-words) {
+  transition:
+    transform var(--duration-move) var(--ease-out) 90ms,
+    opacity 110ms linear;
+}
+.wl-line[data-line="added"] .wl-guess-slide {
+  transform: translateX(calc(100% + var(--gap)));
+}
+.wl-line[data-line="added"] .wl-guess-words {
+  opacity: 0;
+  transform: translateX(calc(-100% - var(--gap)));
+}
+.wl-line[data-line="added"] .wl-guess-tag {
+  color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  transition:
+    color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
 /* ── 3 · The Roadmap: big type and flat roads, the way you are on in ink, and Claude's next steps ── */
 
-.wl-road {
-  height: 368px;
-}
 .wl-map {
   position: absolute;
   inset: 0;
@@ -483,8 +631,8 @@
   letter-spacing: -0.005em;
   fill: var(--ink);
 }
-/* Arriving: every road draws itself from you up to its goal (the lines in its mask), and the words come in as it gets
-   there. */
+/* Arriving: you stand there with the card; every road draws itself from you up to its goal (the lines in its mask), the
+   next step's ring opens as the road is about to touch it, and the words come in as it gets to them. */
 .wl-draw,
 .wl-plan {
   fill: none;
@@ -509,6 +657,17 @@
   opacity: 1;
   transition: opacity 0.4s ease var(--d, 0s);
 }
+.wl-land {
+  opacity: 0;
+  transform: scale(0.3);
+}
+.wl-road[data-on="true"] .wl-land {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.16s ease var(--d, 0s),
+    transform 0.4s var(--ease-spring) var(--d, 0s);
+}
 /* The next step's ring: ticked off right on the road, then it goes down behind you, where what is done is gray. */
 .wl-tick circle,
 .wl-open {
@@ -521,17 +680,26 @@
     fill 0.18s ease,
     stroke 0.4s ease;
 }
+/* (the tick draws itself, as the app's own does) */
 .wl-tick path {
   fill: none;
   stroke: var(--surface);
   stroke-width: 2.65;
   stroke-linecap: round;
   stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
   opacity: 0;
-  transition: opacity 0.18s ease;
 }
 .wl-tick:is([data-st="on"], [data-st="past"]) path {
+  stroke-dashoffset: 0;
   opacity: 1;
+  transition:
+    stroke-dashoffset 0.24s ease-out 60ms,
+    opacity 0s linear 60ms;
+}
+.wl-tick[data-st="on"] {
+  animation: check-pop 0.36s var(--ease-out);
 }
 .wl-tick[data-st="on"] circle {
   fill: var(--ink);
@@ -573,7 +741,7 @@
     opacity 0.2s ease 0.18s,
     transform 0.4s var(--ease-spring) 0.18s;
 }
-/* Add 3 steps: the empty part of the way fills with ink, and the three steps land on it. */
+/* Add 3 steps: the empty part of the way fills with ink, and each of the three steps lands as it goes by. */
 .wl-plan[data-on="true"] {
   stroke-dashoffset: 0;
   opacity: 1;
@@ -606,8 +774,8 @@
   opacity: 0;
   transform: translateY(6px);
   transition:
-    opacity 0.25s ease,
-    transform 0.25s ease;
+    opacity 0.17s var(--ease-in),
+    transform 0.17s var(--ease-in);
 }
 .wl-tip:is([data-st="wait"], [data-st="on"]) {
   opacity: 1;
@@ -621,7 +789,7 @@
   color: var(--ink);
 }
 .wl-tip[data-st="wait"] > svg {
-  animation: breathe 1.6s ease-in-out infinite;
+  animation: breathe 1.2s ease-in-out infinite;
 }
 .wl-tip-text {
   position: relative;
@@ -635,45 +803,42 @@
   position: absolute;
   inset: 0;
   white-space: nowrap;
+  opacity: 0;
 }
+/* (what it was doing leaves first, then what it found comes) */
 .wl-tip-wait {
   color: var(--ink-3);
-  opacity: 0;
-  transition: opacity 0.2s ease;
+  transform: translateY(-4px);
+  transition:
+    opacity 0.14s var(--ease-in),
+    transform 0.18s var(--ease-in);
 }
-.wl-tip[data-st="wait"] .wl-tip-wait {
+.wl-tip:is([data-st="off"], [data-st="wait"]) .wl-tip-wait {
   opacity: 1;
+  transform: none;
 }
 .wl-tip-found {
   font-weight: 500;
   color: var(--ink);
-  opacity: 0;
-}
-.wl-tip:is([data-st="on"], [data-st="gone"]) .wl-tip-found {
-  opacity: 1;
-}
-.wl-tip[data-st="on"] .wl-tip-found {
-  animation: wl-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 .wl-add {
   opacity: 0;
-  transition:
-    transform 0.14s ease,
-    opacity 0.2s ease;
 }
-.wl-tip:is([data-st="on"], [data-st="gone"]) .wl-add {
+.wl-tip:is([data-st="on"], [data-st="gone"]) :is(.wl-tip-found, .wl-add) {
   opacity: 1;
 }
-.wl-tip[data-st="on"] .wl-add {
-  animation: wl-rise 0.5s 90ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+.wl-tip[data-st="on"] .wl-tip-found {
+  animation: wl-rise 0.46s 0.12s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
-.wl-add[data-press="true"] {
-  transform: scale(0.94);
+.wl-tip[data-st="on"] .wl-add {
+  animation: wl-rise 0.46s 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
 
 /* ── 4 · Analytics: the week, and a few words about it from Claude ── */
 
+/* (--bar: a task's height in the chart; the tallest day, 8, fills it) */
 .wl-week {
+  --bar: 14px;
   padding: 18px 20px 0;
 }
 .wl-week-top {
@@ -716,10 +881,10 @@
   line-height: 18px;
   color: var(--ink-2);
   opacity: 0;
-  transition: opacity 0.4s ease 0.7s;
 }
-.wl-week[data-on="true"] .wl-week-delta {
+.wl-week-delta[data-on="true"] {
   opacity: 1;
+  animation: wl-rise 0.5s var(--ease-out) backwards;
 }
 .wl-rhythm {
   flex: none;
@@ -727,12 +892,56 @@
   text-align: right;
 }
 /* The rhythm is Analytics' own (analytics.css): a star a day, larger and darker the more got done, coming out week by
-   week, the fullest days twinkling. Here it is small. */
+   week, the fullest days twinkling. Here it is small: its stars are whole pixels wide, or they would not be round, they
+   land with less of a flash, so none touches the next, and each of the fullest begins to twinkle some time after it is
+   out. It twinkles by its place, not by the star itself: two animations of the same properties on one element can't go
+   to the compositor, and the twinkle never ends. */
 .wl-stars {
-  --cell: 8.4px;
-  --gap: 1.2px;
+  --cell: 8px;
+  --gap: 1.6px;
   justify-content: end;
   margin-top: 8px;
+}
+.wl-stars.an-rh-g i {
+  --out: calc(120ms + var(--w) * 26ms + var(--r) * 9ms);
+}
+.wl-stars.an-rh-g i::before {
+  --star: 2px;
+}
+.wl-stars.an-rh-g i[data-s="1"]::before {
+  --star: 3px;
+}
+.wl-stars.an-rh-g i[data-s="2"]::before {
+  --star: 5px;
+}
+.wl-stars.an-rh-g i[data-s="3"]::before {
+  --star: 6px;
+}
+.wl-stars.an-rh-g i[data-s="4"]::before {
+  --star: 7px;
+}
+/* They are there from the scene's start (so many at once would hold up the rising days) and come out when it is time. */
+.wl-stars.an-rh-g:not([data-on="true"]) i::before {
+  visibility: hidden;
+}
+.wl-stars.an-rh-g i[data-s]::before {
+  animation: none;
+}
+.wl-stars.an-rh-g[data-on="true"] i[data-s]::before {
+  animation: wl-star 0.52s var(--ease-out) var(--out) backwards;
+}
+.wl-stars[data-on="true"] i[data-s="4"] {
+  animation: an-twinkle var(--tw) ease-in-out calc(var(--out) + 520ms - var(--td) * 0.5) infinite;
+}
+@keyframes wl-star {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
 }
 .wl-chart {
   position: relative;
@@ -740,51 +949,53 @@
   grid-template-columns: repeat(7, minmax(0, 1fr));
   column-gap: 14px;
   align-items: end;
-  height: 88px;
-  margin-top: 16px;
+  height: calc(8 * var(--bar) + 1px); /* (and the line they stand on) */
+  margin-top: 18px;
   padding-right: 52px;
   border-bottom: 1px solid var(--line-2);
 }
+/* The days rise from the line they stand on, their round tops whole all the way up. */
 .wl-bar {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  gap: 2px;
   height: 100%;
-  transform: scaleY(0);
-  transform-origin: 50% 100%;
-  transition: transform 0.6s var(--ease-out) calc(var(--c) * 55ms);
+  overflow: hidden;
 }
-.wl-week[data-on="true"] .wl-bar {
+.wl-bar > div {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(100%);
+  transition: transform 0.62s var(--ease-out);
+}
+.wl-week[data-on="true"] .wl-bar > div {
   transform: none;
 }
 .wl-bar i {
   display: block;
+  height: calc(var(--n) * var(--bar));
   background: var(--ink);
 }
 .wl-bar i:first-child {
   border-radius: 5px 5px 0 0;
 }
 .wl-bar i.wl-open {
+  height: calc(var(--n) * var(--bar) - 2px);
+  margin-bottom: 2px;
   background: var(--chart-open);
 }
 .wl-avg {
   position: absolute;
   right: 0;
-  bottom: 71.5px;
+  bottom: calc(6.5 * var(--bar));
   left: 0;
   height: 0;
   border-top: 1px dashed var(--ink-3);
-  opacity: 0;
-  transform: scaleX(0);
-  transform-origin: 0 50%;
-  transition:
-    opacity 0.3s ease 0.55s,
-    transform 0.7s cubic-bezier(0.45, 0, 0.2, 1) 0.55s;
+  clip-path: inset(-10px 100% -10px 0);
+  transition: clip-path 0.7s cubic-bezier(0.45, 0, 0.2, 1) 0.8s;
 }
 .wl-week[data-on="true"] .wl-avg {
-  opacity: 1;
-  transform: none;
+  clip-path: inset(-10px 0 -10px 0);
 }
 .wl-avg span {
   position: absolute;
@@ -798,15 +1009,16 @@
   white-space: nowrap;
   color: var(--ink-2);
 }
+/* (a day's name stands under the middle of its bar, however narrow the bar) */
 .wl-days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
+  justify-items: center;
   column-gap: 14px;
   margin-top: 6px;
   padding-right: 52px;
   font-size: 11px;
   line-height: 14px;
-  text-align: center;
   color: var(--ink-3);
 }
 .wl-days b {
@@ -818,9 +1030,8 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  min-height: 80px;
-  margin: 14px -20px 0;
-  padding: 14px 20px 18px;
+  margin: 16px -20px 0;
+  padding: 14px 20px 0;
   border-top: 1px solid var(--line);
 }
 .wl-spark {
@@ -841,9 +1052,17 @@
   transform: scale(0.9);
   background: var(--surface-3);
 }
-/* While Claude writes, its spark turns as it does on Analytics (analytics.css). */
+/* While Claude writes, its spark turns as it does on Analytics (analytics.css): once here. Then it is filled in. */
+.wl-spark svg {
+  fill: currentColor;
+  fill-opacity: 0;
+  transition: fill-opacity var(--duration-base) ease;
+}
 .wl-summary[data-st="wait"] .wl-spark svg {
   animation: an-spark 1.6s ease-in-out infinite;
+}
+.wl-summary[data-st="on"] .wl-spark svg {
+  fill-opacity: 1;
 }
 .wl-summary-text {
   position: relative;
@@ -863,7 +1082,7 @@
   font-size: 13px;
   line-height: 18px;
   color: var(--ink-3);
-  transition: opacity 0.2s ease;
+  transition: opacity 0.14s var(--ease-in);
 }
 .wl-summary-idle b {
   font-weight: 500;
@@ -872,22 +1091,32 @@
 .wl-summary:not([data-st="idle"]) .wl-summary-idle {
   opacity: 0;
 }
+/* What is on its way has the shape of what comes: a bar where each line of the words will be. */
 .wl-summary-wait {
-  padding-top: 6px;
+  padding-top: 6.5px;
   opacity: 0;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.2s ease;
 }
 .wl-summary-wait i {
   display: block;
+  width: 90%;
   height: 9px;
-  margin-bottom: 9px;
+  margin-bottom: 13px;
   border-radius: 5px;
 }
-.wl-summary-wait i + i {
-  width: 68%;
+.wl-summary-wait i:nth-child(2) {
+  width: 46%;
+}
+.wl-summary-wait i:nth-child(3) {
+  display: none;
+}
+/* (unseen, their shimmer would redraw the card all along) */
+.wl-summary:not([data-st="wait"]) .skeleton {
+  animation-play-state: paused;
 }
 .wl-summary[data-st="wait"] .wl-summary-wait {
   opacity: 1;
+  transition: opacity 0.25s ease 0.12s;
 }
 .wl-summary-line {
   font-size: 15px;
@@ -905,12 +1134,12 @@
 /* ── A narrow panel (a phone): the scenes are set for it, not shrunk ── */
 
 @container wl-scene (width < 440px) {
-  .wl-list-head {
-    left: 6px;
+  .wl-spoken-head {
+    left: 8px;
   }
   .wl-spoken {
-    right: 2px;
-    left: 2px;
+    right: 0;
+    left: 0;
   }
   /* no goal names in the rows, and the size's word without "Claude's guess" */
   .wl-task-goal,
@@ -941,15 +1170,38 @@
     grid-area: 1 / 2 / 3 / 3;
     width: 134px;
   }
+  .wl-week {
+    --bar: 13px;
+  }
   .wl-stars {
-    --cell: 7.2px;
+    --cell: 7px;
+    --gap: 1.4px;
+  }
+  .wl-stars.an-rh-g i[data-s="2"]::before {
+    --star: 4px;
+  }
+  .wl-stars.an-rh-g i[data-s="3"]::before {
+    --star: 5px;
+  }
+  .wl-stars.an-rh-g i[data-s="4"]::before {
+    --star: 6px;
   }
   .wl-chart,
   .wl-days {
     column-gap: 10px;
   }
-  .wl-summary-text {
-    min-height: 66px;
+  .wl-chart {
+    margin-top: 14px;
+  }
+  .wl-summary {
+    margin-top: 12px;
+  }
+  /* the sentence breaks into even lines */
+  .wl-summary-line {
+    text-wrap: balance;
+  }
+  .wl-summary-wait i:nth-child(2) {
+    width: 90%;
   }
 }
 
@@ -959,19 +1211,42 @@
     display: none;
   }
 }
-@container wl-scene (width < 296px) {
-  .wl-date,
-  .wl-tip-more,
-  .wl-tip:is([data-st="on"], [data-st="gone"]) .wl-tip-text {
+
+/* Most phones: the summary's name stands over what it is (on one line its last word would fall under it alone)… */
+@container wl-scene (width < 350px) {
+  .wl-summary-idle {
+    padding-top: 0;
+  }
+  .wl-summary-idle b {
+    display: block;
+  }
+  .wl-summary-dot {
     display: none;
   }
 }
 
-/* The narrowest (a small phone): the guess is the tag alone (as in the app's narrow cards), and the week's number stands
-   over its words. */
+/* …and Claude's sentence about the week takes three lines (on the widest of them two would only just fit, and not in
+   every font), for which the chart gives the room. */
+@container wl-scene (width < 342px) {
+  .wl-week {
+    --bar: 11px;
+  }
+  .wl-summary-line {
+    max-width: 250px;
+  }
+  .wl-summary-wait i:nth-child(3) {
+    display: block;
+    width: 80%;
+  }
+}
+
+/* Small phones: the guess is the tag alone (as in the app's narrow cards), and the week's number stands over its words. */
 @container wl-scene (width < 320px) {
   .wl-guess-word {
     display: none;
+  }
+  .wl-guess {
+    --gap: 0px;
   }
   .wl-week-count {
     flex-direction: column;
@@ -980,11 +1255,80 @@
   }
 }
 
-/* The showcase's pause stops the scenes' loops too (most carry data-motion; these are icons, or drawn by a ::before). */
-:root[data-motion="paused"] :is(.wl-tip, .wl-spark) svg,
-:root[data-motion="paused"] .wl-stars i::before,
+/* Phones up to 360 px: the words of a task have the room they need. */
+@container wl-scene (width < 300px) {
+  .wl-tasks {
+    padding-inline: 10px;
+  }
+  .wl-tasks-window {
+    margin-inline: -10px;
+    padding-inline: 10px;
+  }
+  .wl-task {
+    padding-right: 10px;
+  }
+}
+
+/* A 320 px phone. */
+@container wl-scene (width < 290px) {
+  /* the goals are their names alone, and so is the suggestion its button */
+  .wl-date,
+  .wl-tip-more,
+  .wl-tip:is([data-st="on"], [data-st="gone"]) .wl-tip-text {
+    display: none;
+  }
+  /* Today, the widest of the days' names, keeps clear of Sat */
+  .wl-days b {
+    justify-self: start;
+  }
+}
+
+/* Narrower still (a folded phone's outer screen), what is said is smaller; the week's days take the whole width, and the
+   average says its number over the low ones at the end. */
+@container wl-scene (width < 262px) {
+  .wl-said {
+    font-size: 18px;
+    line-height: 27px;
+  }
+  .wl-week {
+    padding-inline: 14px;
+  }
+  .wl-week-top {
+    white-space: nowrap;
+  }
+  .wl-week-delta {
+    font-size: 12px;
+  }
+  .wl-chart,
+  .wl-days {
+    padding-right: 0;
+  }
+  .wl-days {
+    font-size: 10px;
+  }
+  .wl-days b {
+    justify-self: end;
+  }
+  .wl-summary {
+    gap: 10px;
+    margin-inline: -14px;
+    padding-inline: 14px;
+  }
+  .wl-summary-idle {
+    font-size: 12px;
+    text-wrap: balance;
+  }
+  .wl-summary-line {
+    font-size: 14px;
+    line-height: 20px;
+  }
+}
+
+/* The showcase's pause stops the scenes' loops too (most carry data-motion; these are icons, and the stars' twinkle: a
+   star still to come out does). */
+:root[data-motion="paused"] :is(.wl-tip svg, .wl-spark svg, .wl-stars i),
 :root[data-motion="paused"] .wl-spoken .star-line::after {
-  animation-play-state: paused !important;
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {

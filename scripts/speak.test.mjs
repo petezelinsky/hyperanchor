@@ -279,13 +279,15 @@ test("the site's firewall (429 without a code) is waited out; today's tokens use
 });
 
 test("a phrase that couldn't be written down is asked again once the one before it gets through", async (t) => {
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+  t.after(() => delete navigator.onLine);
   const { talk, calls, titles, told } = setUp(t);
   talk.hear(piece("one"));
   talk.hear(piece("two"), "", true);
   talk.finish();
   await until(() => calls.length === 2);
-  calls[1].refuse(503, "not_configured");
-  await until(() => talk.stuck === "not_configured");
+  calls[1].cut();
+  await until(() => talk.stuck === "offline");
   calls[0].text("call mom");
   calls[0].add("Call mom");
   calls[0].done();
@@ -297,7 +299,117 @@ test("a phrase that couldn't be written down is asked again once the one before 
   calls[2].done();
   await until(() => told.ends === 1);
   assert.equal(titles(), "Call mom, Buy bread");
-  assert.deepEqual(told.fail, ["not_configured", null]);
+  assert.deepEqual(told.fail, ["offline", null]);
+});
+
+test("today's tokens used up: what the server has taken already still comes, then it is said", async (t) => {
+  const { talk, calls, titles, told } = setUp(t);
+  talk.hear(piece("one"));
+  talk.hear(piece("two"));
+  await until(() => calls.length === 2);
+  calls[1].refuse(429, "limit");
+  await tick(30);
+  assert.deepEqual(told.fail, []);
+  calls[0].text("call mom");
+  calls[0].add("Call mom");
+  calls[0].done();
+  await until(() => calls.length === 3);
+  calls[2].refuse(429, "limit");
+  await until(() => told.fail.length === 1);
+  assert.deepEqual([titles(), told.fail], ["Call mom", ["limit"]]);
+});
+
+test("a recording the server can make nothing of is asked for three times, then no longer holds up the rest", async (t) => {
+  const { talk, calls, titles, told } = setUp(t);
+  talk.hear(piece("one"));
+  talk.hear(piece("two"), "", true);
+  talk.finish();
+  await until(() => calls.length === 2);
+  calls[1].text("buy bread");
+  calls[1].done();
+  for (const n of [0, 2, 3]) {
+    await until(() => calls.length > n);
+    assert.equal(calls[n].audio, "one");
+    calls[n].error("failed");
+  }
+  await until(() => calls.length === 5);
+  assert.deepEqual([calls[4].audio, calls[4].talk.words, calls[4].talk.last], [null, "buy bread", true]);
+  calls[4].add("Buy bread");
+  calls[4].done();
+  await until(() => told.ends === 1);
+  assert.deepEqual([titles(), talk.refused, told.fail], ["Buy bread", true, []]);
+});
+
+test("a recording the server can't make out: the words the browser heard meanwhile are sorted", async (t) => {
+  const { talk, calls, titles, told } = setUp(t);
+  talk.hear(piece("one"), "call mom", true);
+  talk.finish();
+  await until(() => calls.length === 1);
+  calls[0].error("failed");
+  await until(() => calls.length === 2);
+  assert.deepEqual([calls[1].audio, calls[1].talk.words, told.heard], [null, "call mom", [[0, "call mom"]]]);
+  calls[1].add("Call mom");
+  calls[1].done();
+  await until(() => told.ends === 1);
+  assert.deepEqual([titles(), talk.refused], ["Call mom", false]);
+});
+
+test("a thought left in the middle waits on past a recording nobody could hear, and doesn't hold up the end", async (t) => {
+  const { talk, calls, titles, told } = setUp(t);
+  talk.say("call mom and tomorrow");
+  await until(() => calls.length === 1);
+  calls[0].add("Call mom");
+  calls[0].done("and tomorrow");
+  await until(() => told.sorted.length === 1);
+  talk.hear(piece("two"), "", true);
+  talk.finish();
+  for (const n of [1, 2, 3]) {
+    await until(() => calls.length > n);
+    assert.deepEqual([calls[n].audio, calls[n].talk.open], ["two", "and tomorrow"]);
+    calls[n].error("failed");
+  }
+  for (const n of [4, 5, 6]) {
+    await until(() => calls.length > n);
+    assert.deepEqual([calls[n].audio, calls[n].talk.words, calls[n].talk.open], [null, "", "and tomorrow"]);
+    calls[n].error("failed");
+  }
+  await until(() => told.ends === 1);
+  assert.deepEqual([titles(), talk.refused], ["Call mom", true]);
+});
+
+test("what an answer cut off had added isn't added again, though the person has deleted it since", async (t) => {
+  const { talk, calls, list, titles } = setUp(t);
+  talk.say("call mom and buy bread");
+  await until(() => calls.length === 1);
+  calls[0].add("Call mom");
+  calls[0].cut();
+  await until(() => titles() === "Call mom");
+  list.length = 0;
+  await until(() => calls.length === 2);
+  calls[1].add("Call mom");
+  calls[1].add("Buy bread");
+  calls[1].done();
+  await until(() => !talk.pending);
+  assert.equal(titles(), "Buy bread");
+  talk.say("call mom after all");
+  await until(() => calls.length === 3);
+  calls[2].add("Call mom");
+  await until(() => titles() === "Buy bread, Call mom");
+});
+
+test("words that wait together go in as many requests as they need", async (t) => {
+  const { talk, calls } = setUp(t);
+  const long = (letter, n) => letter.repeat(n);
+  talk.say("call mom");
+  await until(() => calls.length === 1);
+  talk.say(long("a", 4000));
+  talk.say(long("b", 3000));
+  calls[0].done();
+  await until(() => calls.length === 2);
+  assert.equal(calls[1].talk.words, long("a", 4000));
+  calls[1].done();
+  await until(() => calls.length === 3);
+  assert.equal(calls[2].talk.words, long("b", 3000));
 });
 
 test("what Claude won't sort is passed over, and the talk goes on", async (t) => {
@@ -414,9 +526,14 @@ test("a thought left in the middle is read once, in front of the new words", () 
 });
 
 test("words a voice had no time to say were made up; the same words compare whatever their dots and capitals", () => {
-  assert.equal(madeUp("Thank you for watching, see you in the next video", 0.3, ""), true);
-  assert.equal(madeUp("Call the bank", 1, ""), false);
-  assert.equal(madeUp("Buy milk", 0.3, "Water the plants. Buy milk."), true);
+  assert.equal(madeUp("Thank you for watching, see you in the next video", 0.3, 2, ""), true);
+  assert.equal(madeUp("Call the bank", 1, 2, ""), false);
+  assert.equal(madeUp("Buy milk", 0.3, 2, "Water the plants. Buy milk."), true);
+  // Hardly any voice: a silence gives back what it was shown; a faint microphone gives what was said.
+  assert.equal(madeUp("Buy milk", 0.01, 5, "Water the plants. Buy milk."), true);
+  assert.equal(madeUp("Call mom tomorrow and buy some bread after work", 0.01, 4, "Water the plants. Buy milk."), false);
+  // No telling how much of a voice there was.
+  assert.equal(madeUp("Buy milk", 0, 2, "Water the plants. Buy milk."), false);
   assert.equal(sameWords("Позвони маме, ещё раз!", "позвони маме еще раз"), true);
   assert.equal(sameWords("", ""), false);
 });

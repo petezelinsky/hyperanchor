@@ -13,7 +13,7 @@ import { Button } from "../ui";
 import { Dashed, Diamond, line, Ring, WordButton, Words, type Tone } from "./bits";
 import { roadCame, roadsAhead, roadsBehind, weekDot, weekY, wonAt, type Route } from "./draw";
 import { DOT, SMALL, WEEK, type Placed, type Plan, type Seen, type View } from "./layout";
-import { Passed, Shapes, You } from "./Road";
+import { Passed, Shapes, You } from "./Drawing";
 import { LEAD, type Measure } from "./type";
 import type { Week } from "./cast";
 import { farOf, forecast, fullDay, midDay, planWords, weekWords } from "./words";

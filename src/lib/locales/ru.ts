@@ -379,6 +379,7 @@ export const ru: Dict = {
   "Try again": "Повторить",
   "Couldn’t load your tasks.": "Не удалось загрузить задачи.",
   "Sorting into tasks isn’t set up on this server yet.": "Разбор на задачи на этом сервере ещё не настроен.",
+  "Part of what you said couldn’t be sorted.": "Часть сказанного не удалось разобрать.",
   "That couldn’t be sorted into tasks. Try saying it another way.": "Это не удалось разобрать на задачи. Попробуйте сказать иначе.",
   "The sorter is busy right now.": "Разбор сейчас занят.",
   "That couldn’t be sorted into tasks.": "Это не удалось разобрать на задачи.",

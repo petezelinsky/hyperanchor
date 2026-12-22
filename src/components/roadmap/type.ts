@@ -18,8 +18,8 @@ export const LEAD = 1.12;
 
 /** From this size on, words are set in the font of the app's headings. */
 export const BIG = 20;
-/** Bigger type is set a little closer than small type, in em. */
-export const tracking = (size: number) => (size >= BIG ? -0.012 : size >= 15 ? -0.005 : 0);
+/** Big type is set a little closer than small type, in em. (The biggest is in the sign-in page's Roadmap.) */
+export const tracking = (size: number) => (size >= 22 ? -(0.006 + ((Math.min(size, 72) - 22) / 50) * 0.015) : size >= 17 ? -0.011 : size >= 15 ? -0.005 : 0);
 
 /** A text at a size, in the lines it takes. */
 export type Setting = { text: string; size: number; weight: number; lines: string[] };

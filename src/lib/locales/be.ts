@@ -380,6 +380,7 @@ export const be: Dict = {
   "Try again": "Паўтарыць",
   "Couldn’t load your tasks.": "Не ўдалося загрузіць задачы.",
   "Sorting into tasks isn’t set up on this server yet.": "Разбор на задачы на гэтым серверы яшчэ не наладжаны.",
+  "Part of what you said couldn’t be sorted.": "Частку сказанага не ўдалося разабраць.",
   "That couldn’t be sorted into tasks. Try saying it another way.": "Гэта не ўдалося разабраць на задачы. Паспрабуйце сказаць інакш.",
   "The sorter is busy right now.": "Разбор зараз заняты.",
   "That couldn’t be sorted into tasks.": "Гэта не ўдалося разабраць на задачы.",

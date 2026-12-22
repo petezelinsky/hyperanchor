@@ -8,6 +8,8 @@ import { AUDIO_MAX_BYTES, AUDIO_TYPES, hearingEstimate, transcribe, transcribeCo
 
 // A phrase takes two seconds or so; the function may wait out a retry.
 export const maxDuration = 60;
+/** By then (ms) it gives up by itself, so that the tokens set aside for the phrase are given back. */
+const GIVE_UP = 50_000;
 
 const failure = (code: string, status: number) => NextResponse.json({ error: code }, { status });
 
@@ -88,6 +90,14 @@ export async function POST(req: NextRequest) {
     cancel: () => gone.abort(),
   });
 
+  const close = () => {
+    try {
+      if (!gone.signal.aborted) out?.close();
+    } catch {
+      // Already closed: the page went away.
+    }
+  };
+
   /** Sorts `text`: `heard` gets each change as it is written. What Claude reads besides the new words is repeated. */
   const sort = (text: string, heard: (change: SpeakChange) => void, signal: AbortSignal) =>
     sortTalk(
@@ -103,6 +113,11 @@ export async function POST(req: NextRequest) {
     );
 
   const work = async () => {
+    const late = setTimeout(() => {
+      send({ type: "error", error: "busy" });
+      close();
+      gone.abort();
+    }, GIVE_UP);
     // When the browser has already guessed the words, they are sorted while the recording is still being heard: if both
     // turn out the same, the tasks are ready that much sooner; if not, the guess is dropped and nobody sees it.
     const wrong = new AbortController();
@@ -133,7 +148,7 @@ export async function POST(req: NextRequest) {
           },
           { timeout: Math.ceil(10_000 + seconds * 1000), signal: gone.signal },
         );
-        const heard = madeUp(said, ask.voice || seconds, shown) ? "" : said;
+        const heard = madeUp(said, ask.voice, seconds, shown) ? "" : said;
         send({ type: "text", text: heard });
         text = joinWords(ask.words, heard);
         right = !!early && sameWords(heard, ask.guess);
@@ -155,17 +170,10 @@ export async function POST(req: NextRequest) {
     }
     // What a dropped guess cost is counted, too.
     await early?.catch(() => {});
+    clearTimeout(late);
     await settleSpeech(hold, spend);
   };
-  after(
-    work().finally(() => {
-      try {
-        if (!gone.signal.aborted) out?.close();
-      } catch {
-        // Already closed: the page went away.
-      }
-    }),
-  );
+  after(work().finally(close));
 
   return new Response(stream, {
     headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" },

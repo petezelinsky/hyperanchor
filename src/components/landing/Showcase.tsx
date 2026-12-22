@@ -1,8 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { startTransition, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from "react";
+import { startTransition, useEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from "react";
 import { PauseIcon, PlayIcon } from "../icons";
+import { holdWords } from "./RotatingWord";
 import type { SceneName } from "./Scene";
 import { ROAD, SIZING, SPEAK, STEP, WEEK } from "./scenes";
 
@@ -17,36 +18,65 @@ const Scene = dynamic(() => import("./Scene").then((m) => m.Scene, () => () => n
 
 /** A scene's box: the page's own, so nothing moves when the scene comes in. */
 const BOX = "wl-scene relative flex h-[380px] w-full items-center text-left @container/wl-scene";
+const SLIDE = "wl-slide flex w-full max-w-[440px] flex-col items-center text-center [grid-area:1/1]";
 
 // Each scene is drawn from its own clock `t` (ms since it began; see scenes.ts), so it can be replayed, frozen where it
-// is, or shown finished (reduced motion) just by choosing `t`.
-const SLIDES: { scene: SceneName; name: string; title: string; text: string; ms: number }[] = [
-  { scene: "speak", name: "Speak", title: "Say your day out loud", text: "Speak for a minute. Tasks drop into your list while you talk, each one on its own day.", ms: SPEAK.end },
-  { scene: "sizes", name: "Task sizes", title: "A size on every task", text: "Claude reads a new task and guesses how long it will take. One tap changes it.", ms: SIZING.end },
-  { scene: "road", name: "Roadmap", title: "One road to every goal", text: "Your next step is right in front of you, your goals are up the road. Where the plan runs out, Claude suggests what to do.", ms: ROAD.end },
-  { scene: "week", name: "Analytics", title: "See how the week went", text: "What got done, how much effort it took, and a short summary written by Claude.", ms: WEEK.end },
+// is, or shown finished (reduced motion) just by choosing `t`. `card`: it stands on the stage's card (.wl-sheet).
+const SLIDES: { scene: SceneName; name: string; title: string; text: string; ms: number; card: boolean }[] = [
+  { scene: "speak", name: "Speak", title: "Say your day out loud", text: "Speak for a minute. Tasks drop into your list while you talk, each one on its own day.", ms: SPEAK.end, card: false },
+  { scene: "sizes", name: "Task sizes", title: "A size on every task", text: "Claude reads a new task and guesses how long it will take. One tap changes it.", ms: SIZING.end, card: true },
+  { scene: "road", name: "Roadmap", title: "One road to every goal", text: "Your next step is right in front of you, your goals are up the road. Where the plan runs out, Claude suggests what to do.", ms: ROAD.end, card: true },
+  { scene: "week", name: "Analytics", title: "See how the week went", text: "What got done, how much effort it took, and a short summary written by Claude.", ms: WEEK.end, card: true },
 ];
 const finished = (i: number) => SLIDES[i].ms - STEP;
+/** Where the first scene waits, listening, until the showcase is looked at (at first a phone shows only its top). */
+const WAIT = SPEAK.listen + 2 * STEP;
+/** Scenes that gave way are dropped once they have surely left (their way out takes 220 ms, landing.css). */
+const LEAVE = 600;
+/** The scenes are asked for this long after the page began to arrive (ms): once what is beside them is all but there. */
+const ARRIVED = 350;
+const REDUCED = "(prefers-reduced-motion: reduce)";
 
-/**
- * The slide on show and its moment; `run` tells one showing of a scene from the next (a scene starts afresh each time).
- * The slide fading out keeps the moment it left at.
- */
-type Clock = { slide: number; t: number; run: number; prev: number; prevAt: number; prevRun: number; fade: number };
+/** One showing of a scene: its slide, the moment it is at, which showing it is (it starts afresh each time), and the
+ *  card it stands on, called after the first showing on it (0: on no card). */
+type Showing = { slide: number; t: number; run: number; sheet: number };
+/** The scene on show, and those that gave way, each at the moment it left at, while they go (more than one only when
+ *  dots are picked faster than a scene leaves). */
+type Clock = { on: Showing; gone: Showing[] };
 
 /**
  * What the server draws: the first scene, finished. It is what a person who asked for less motion sees from the start,
  * as does anyone whose browser runs no scripts; anyone else sees the scene play from its beginning once the scenes are
  * in, and until then its place stays empty (landing.css).
  */
-const STAND_IN: Clock = { slide: 0, t: finished(0), run: 0, prev: -1, prevAt: 0, prevRun: 0, fade: 0 };
+const STAND_IN: Clock = { on: { slide: 0, t: finished(0), run: 0, sheet: 0 }, gone: [] };
+
+/** Shows slide `i` from its moment `t`; the scene on show gives way to it. A card stays for the next scene that needs one. */
+function turnTo({ on, gone }: Clock, i: number, t = 0): Clock {
+  const run = on.run + 1;
+  return { on: { slide: i, t, run, sheet: SLIDES[i].card ? on.sheet || run : 0 }, gone: [...gone, on] };
+}
+
+/** The scene on show as it starts out: from its beginning, or finished (reduced motion). */
+function afresh(c: Clock, still: boolean): Clock {
+  const t = still ? finished(c.on.slide) : 0;
+  return t === c.on.t && !c.gone.length ? c : { ...turnTo(c, c.on.slide, t), gone: [] };
+}
+
+/** `ms` later: the scene goes on, and at its end the next one comes; a held one plays again. */
+function later(c: Clock, ms: number, held: boolean): Clock {
+  const t = c.on.t + ms;
+  if (t < SLIDES[c.on.slide].ms) return { ...c, on: { ...c.on, t } };
+  return turnTo(c, held ? c.on.slide : (c.on.slide + 1) % SLIDES.length);
+}
 
 /**
  * The sign-in page's showcase: four scenes from the app's pages (Speak, task sizes, the Roadmap, Analytics), one at a
- * time on the app's canvas, the pictures alone (each one's caption is for screen readers). It moves on by itself and holds a scene (it plays again) while
- * keyboard focus is in it; the dots pick a scene, the button beside them pauses all motion on the page and plays it
- * again. With reduced motion every scene is shown finished and only changes when asked. It plays only while it can be
- * seen.
+ * time on the app's canvas, the pictures alone (each one's caption is for screen readers). It moves on by itself and
+ * holds a scene (it plays again) while keyboard focus is in it; the dots pick a scene, the button beside them pauses all
+ * motion on the page and lets it go on. With reduced motion every scene is shown finished and only changes when asked.
+ * It plays only while it is looked at: where only its top shows, the first scene stands listening until the rest comes
+ * into view.
  */
 export function Showcase() {
   const [clock, setClock] = useState(STAND_IN);
@@ -56,40 +86,59 @@ export function Showcase() {
   const [paused, setPaused] = useState(false);
   const [held, setHeld] = useState(false);
   const [onScreen, setOnScreen] = useState(false);
+  const [watched, setWatched] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const { slide, t, run, prev, prevAt, prevRun } = clock;
-
-  // The scenes are asked for once the page has come alive, which never waits for them (see the scene's box below).
-  useEffect(() => startTransition(() => setScenesIn(true)), []);
+  const eye = useRef<HTMLSpanElement>(null);
+  const dots = useRef<HTMLDivElement>(null);
+  const { on, gone } = clock;
+  const { slide } = on;
 
   // Once the scenes are in: with reduced motion each stands finished, otherwise the one on show plays from its start.
-  // Before the first paint, so the finished scene is never seen to jump back to its start.
-  useLayoutEffect(() => {
-    if (!scenesIn) return;
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => {
-      setStill(mq.matches);
-      setClock((c) => {
-        const at = mq.matches ? finished(c.slide) : 0;
-        return at === c.t && c.prev < 0 ? c : { ...c, t: at, run: c.run + 1, prev: -1, fade: 0 };
+  const start = (reduced: boolean) => {
+    setStill(reduced);
+    setClock((c) => afresh(c, reduced));
+  };
+
+  // The scenes are asked for once the page has come alive, which never waits for them (see the scene's box below), and
+  // has all but arrived: the dots' own way in, which began with the page's, tells how far along that is. They come in as
+  // they start, in one go: the finished scene is never seen to jump back, nor is a sky drawn only to be drawn again.
+  useEffect(() => {
+    const [arrival] = dots.current?.getAnimations() ?? [];
+    const at = arrival ? Number(arrival.currentTime) : ARRIVED;
+    const come = () =>
+      startTransition(() => {
+        setScenesIn(true);
+        start(window.matchMedia(REDUCED).matches);
       });
-    };
+    const id = setTimeout(come, Math.max(0, ARRIVED - at));
+    return () => clearTimeout(id);
+  }, []);
+  useEffect(() => {
+    if (!scenesIn) return;
+    const mq = window.matchMedia(REDUCED);
+    const sync = () => start(mq.matches);
     sync();
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, [scenesIn]);
 
-  // It plays only while it is on screen in a tab that is shown (a tab opened in the background starts out hidden).
+  // It plays only while it is on screen in a tab that is shown (a tab opened in the background starts out hidden), and
+  // looked at: `eye` marks the height in the panel that has to be in view, under the first scene's words.
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    let visible = true;
-    const sync = () => setOnScreen(visible && !document.hidden);
-    const io = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
+    const mark = eye.current;
+    if (!el || !mark) return;
+    const seen = new Map<Element, boolean>();
+    const sync = () => {
+      setOnScreen(seen.get(el) !== false && !document.hidden);
+      setWatched(seen.get(mark) !== false);
+    };
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) seen.set(e.target, e.isIntersecting);
       sync();
     });
     io.observe(el);
+    io.observe(mark);
     document.addEventListener("visibilitychange", sync);
     sync();
     return () => {
@@ -98,44 +147,44 @@ export function Showcase() {
     };
   }, []);
 
-  // Paused also stops the headline's rotating word and the scenes' loops (`data-motion`, see globals.css).
+  // Paused also stops the scenes' loops (`data-motion`, see globals.css) and the headline's turning word.
   useEffect(() => {
+    if (!paused) return;
     const root = document.documentElement;
-    if (paused) root.dataset.motion = "paused";
-    else delete root.dataset.motion;
+    root.dataset.motion = "paused";
+    const letGo = holdWords();
     return () => {
       delete root.dataset.motion;
+      letGo();
     };
   }, [paused]);
 
+  // The clock keeps real time, as the moves inside the scenes do; a moment the browser was busy is not jumped over.
+  const playing = !still && !paused && onScreen && (watched || (slide === 0 && on.t < WAIT));
   useEffect(() => {
-    if (still || paused || !onScreen) return;
+    if (!playing) return;
+    let last = performance.now();
     const id = setInterval(() => {
-      setClock((c) => {
-        const next = { ...c, t: c.t + STEP };
-        // The slide that faded out is dropped once its fade is over.
-        if (next.prev >= 0 && (next.fade += STEP) >= 600) Object.assign(next, { prev: -1, fade: 0 });
-        if (next.t < SLIDES[c.slide].ms) return next;
-        // Held: the scene plays again instead of moving on.
-        if (held) return { ...next, t: 0, run: c.run + 1 };
-        return { slide: (c.slide + 1) % SLIDES.length, t: 0, run: c.run + 1, prev: c.slide, prevAt: finished(c.slide), prevRun: c.run, fade: 0 };
-      });
+      const now = performance.now();
+      const ms = Math.min(now - last, 4 * STEP);
+      last = now;
+      setClock((c) => later(c, ms, held));
     }, STEP);
     return () => clearInterval(id);
-  }, [still, paused, onScreen, held]);
+  }, [playing, held]);
 
-  // Without autoplay (paused, reduced motion) a chosen scene is shown finished, with no cross-fade.
+  useEffect(() => {
+    if (!gone.length) return;
+    const id = setTimeout(() => setClock((c) => (c.gone === gone ? { ...c, gone: [] } : c)), LEAVE);
+    return () => clearTimeout(id);
+  }, [gone]);
+
+  // Without autoplay (paused, reduced motion) a chosen scene is shown finished.
   const pick = (i: number) =>
-    setClock((c) =>
-      i === c.slide
-        ? c
-        : still || paused
-          ? { slide: i, t: finished(i), run: c.run + 1, prev: -1, prevAt: 0, prevRun: 0, fade: 0 }
-          : { slide: i, t: 0, run: c.run + 1, prev: c.slide, prevAt: c.t, prevRun: c.run, fade: 0 },
-    );
-  // Pausing freezes the scene where it is; playing starts it over and the slideshow moves on again, wherever focus is.
+    setClock((c) => (i === c.on.slide ? c : still ? { ...turnTo(c, i, finished(i)), gone: [] } : turnTo(c, i, paused ? finished(i) : 0)));
+  // Pausing freezes the scene where it is, and playing goes on from there; one that stands finished plays from its start.
   const togglePause = () => {
-    setClock((c) => (paused ? { ...c, t: 0, run: c.run + 1, prev: -1 } : { ...c, prev: -1 }));
+    if (paused) setClock((c) => (c.on.t < finished(c.on.slide) ? c : turnTo(c, c.on.slide)));
     setPaused(!paused);
     setHeld(false);
   };
@@ -143,6 +192,12 @@ export function Showcase() {
   // doesn't (browsers outside macOS focus a clicked button, but show it only for the keyboard: :focus-visible).
   const hold = (e: SyntheticEvent) => setHeld(e.target instanceof Element && e.target.matches(":focus-visible"));
   const rotating = !still && !paused && !held;
+  // The dot's time runs evenly from tick to tick; one that plays again runs back first, a new one starts at its start.
+  const flowing = on.t > 0 || gone.at(-1)?.slide === slide;
+
+  const showings = [...gone, on];
+  // The cards they stand on: one stays while a scene on it gives way to another.
+  const sheets = [...new Set(showings.map((s) => s.sheet))].filter(Boolean);
 
   return (
     <div
@@ -156,79 +211,100 @@ export function Showcase() {
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false);
       }}
-      className="@container relative isolate flex min-h-[640px] min-w-0 flex-1 flex-col overflow-hidden rounded-card bg-canvas px-5 pt-12 pb-20 sm:px-8 lg:min-h-[620px] lg:pt-16 lg:pb-24"
+      className="@container relative isolate flex min-h-[640px] min-w-0 flex-1 flex-col overflow-hidden rounded-card bg-canvas px-3 pt-12 pb-20 min-[360px]:px-5 sm:px-8 lg:min-h-[560px] lg:pt-16 lg:pb-24"
     >
       {/* On big screens the scenes grow with the panel instead of floating small in it. */}
       <div
         aria-live={rotating ? "off" : "polite"}
-        className="grid flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] place-items-center @[52rem]:scale-[1.12] @[64rem]:scale-[1.25]"
+        className="relative grid flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] place-items-center @[52rem]:scale-[1.12] @[64rem]:scale-[1.25]"
       >
-        {(prev >= 0 ? [prev, slide] : [slide]).map((i) => {
-          const { scene, title, text } = SLIDES[i];
-          const leaving = i !== slide;
+        <span ref={eye} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-1/2 translate-y-[122px]" />
+        {sheets.map((sheet) => (
+          <div key={`sheet-${sheet}`} aria-hidden="true" data-st={sheet === on.sheet ? "in" : "out"} className={`${SLIDE} pointer-events-none`}>
+            <div className={BOX}>
+              <div className="wl-sheet" />
+            </div>
+          </div>
+        ))}
+        {showings.map((shown) => {
+          const { scene } = SLIDES[shown.slide];
+          const leaving = shown !== on;
           return (
             <div
-              key={i}
-              role="group"
-              aria-roledescription="slide"
-              aria-label={`${i + 1} of ${SLIDES.length}`}
-              aria-hidden={leaving || undefined}
+              key={shown.run}
+              aria-hidden="true"
+              data-scene={scene}
               data-st={leaving ? "out" : "in"}
-              className={`wl-slide flex w-full max-w-[440px] flex-col items-center text-center [grid-area:1/1] ${leaving ? "pointer-events-none" : ""}`}
+              className={`${SLIDE} ${leaving ? "pointer-events-none" : ""}`}
             >
               {/* The server draws the scene here, and so does the browser once the scenes are in. Until then the box
                   keeps what the server drew: React leaves the inside of an element given its HTML as it is, so the
                   page comes alive without the scenes. They then draw the box afresh, in a transition, so the drawn
                   scene stays until they can. */}
               {scenesIn || typeof window === "undefined" ? (
-                <div key={leaving ? prevRun : run} inert className={BOX}>
-                  <Scene name={scene} t={leaving ? prevAt : t} paused={paused} />
+                <div key="scene" inert className={BOX}>
+                  <Scene name={scene} t={shown.t} paused={paused} />
                 </div>
               ) : (
                 <div inert className={BOX} dangerouslySetInnerHTML={{ __html: "" }} suppressHydrationWarning />
               )}
-              {/* The pictures alone: the caption is for screen readers. */}
-              <h2 className="sr-only">{title}</h2>
-              <p className="sr-only">{text}</p>
             </div>
           );
         })}
+        {/* The pictures alone: the caption is for screen readers, which say it once, also when the scene plays again. */}
+        <div key={`caption-${slide}`} role="group" aria-roledescription="slide" aria-label={`${slide + 1} of ${SLIDES.length}`} className="sr-only">
+          <h2>{SLIDES[slide].title}</h2>
+          <p>{SLIDES[slide].text}</p>
+        </div>
       </div>
 
       {/* A dot answers a finger above and below it; on a touch screen it is a finger wide too (in the narrowest panel the
           pause button moves out a little to leave the last one its width). Without scripts there is nothing for the
           dots or the pause button to do, and with reduced motion nothing to pause. */}
-      <div className="absolute inset-x-0 bottom-7 flex justify-center gap-0.5 noscript:hidden lg:bottom-8">
-        {SLIDES.map((s, i) => (
-          <button
-            key={s.name}
-            type="button"
-            onClick={() => pick(i)}
-            aria-label={`Show slide ${i + 1} of ${SLIDES.length}: ${s.name}`}
-            aria-current={i === slide || undefined}
-            className="relative flex h-6 items-center rounded-full px-1 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] pointer-coarse:px-[19px]"
-          >
-            <span
-              className={`relative block h-1.5 overflow-hidden rounded-full bg-ink-3 transition-[width] duration-(--duration-base) ease-out ${i === slide ? "w-7" : "w-1.5"}`}
+      <div
+        ref={dots}
+        className="absolute inset-x-0 bottom-7 flex justify-center gap-0.5 motion-safe:animate-[fade_var(--duration-data)_var(--ease-out)_350ms_both] noscript:hidden lg:bottom-8"
+      >
+        {SLIDES.map((s, i) => {
+          const current = i === slide;
+          // (a dot that is left goes with the time its scene had come to)
+          const last = showings.findLast((shown) => shown.slide === i);
+          return (
+            <button
+              key={s.name}
+              type="button"
+              onClick={() => pick(i)}
+              aria-label={`Show slide ${i + 1} of ${SLIDES.length}: ${s.name}`}
+              aria-current={current || undefined}
+              className="group/dot relative flex h-6 items-center rounded-full px-1 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] pointer-coarse:px-[19px]"
             >
-              {/* The scene's time: it fills as the scene plays (again while it is held) and stops when paused. */}
-              {i === slide && (
+              <span
+                className={`relative block h-1.5 overflow-hidden rounded-full transition-[width,background-color] duration-(--duration-base) ease-out ${current ? "w-7 bg-ink-4 forced-colors:bg-[GrayText]" : "w-1.5 bg-ink-3 group-hover/dot:bg-ink forced-colors:bg-[CanvasText]"}`}
+              >
+                {/* The scene's time: the dot grows along its track as the scene plays (again while it is held) and stops
+                    when paused. */}
                 <span
-                  className="wl-fill absolute inset-0 origin-left rounded-full bg-ink transition-transform duration-[50ms] ease-linear [transform:scaleX(var(--p))]"
-                  style={{ "--p": Math.min(1, t / finished(i)) } as CSSProperties}
+                  className={`wl-time absolute inset-0 rounded-full bg-ink forced-colors:bg-[CanvasText] [transform:translateX(calc((var(--p)_-_1)*(100%_-_6px)))] ${current ? `opacity-100 ${flowing ? "[transition:opacity_160ms,transform_100ms_linear]" : "[transition:opacity_160ms]"}` : "opacity-0 [transition:opacity_240ms]"}`}
+                  style={{ "--p": last ? Math.min(1, last.t / finished(i)) : 1 } as CSSProperties}
                 />
-              )}
-            </span>
-          </button>
-        ))}
+              </span>
+            </button>
+          );
+        })}
       </div>
       <button
         type="button"
         onClick={togglePause}
         aria-label={paused ? "Play the slideshow" : "Pause the slideshow"}
-        className="tap absolute right-4 bottom-7 flex size-6 items-center justify-center rounded-full text-ink-3 transition-colors hover:text-ink motion-reduce:hidden noscript:hidden @max-[19rem]:right-3 sm:right-6 lg:bottom-8"
+        className="tap absolute right-4 bottom-7 grid size-6 animate-[fade_var(--duration-data)_var(--ease-out)_350ms_both] place-items-center rounded-full text-ink-3 transition-colors hover:text-ink motion-reduce:hidden noscript:hidden @max-[19rem]:right-3 sm:right-6 lg:bottom-8"
       >
-        {paused ? <PlayIcon size={11} /> : <PauseIcon size={11} />}
+        {[PauseIcon, PlayIcon].map((Icon, i) => (
+          <Icon
+            key={i}
+            size={11}
+            className={`transition-[opacity,scale] duration-(--duration-fast) ease-out [grid-area:1/1] ${paused === (i === 1) ? "" : "scale-60 opacity-0"}`}
+          />
+        ))}
       </button>
     </div>
   );

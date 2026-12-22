@@ -104,8 +104,9 @@ export function useSpeak(app: RefObject<SpeakApp | null>, tasks: Record<string, 
   const context = useRef("");
   const back = useRef<((page: boolean) => void) | null>(null);
   const screen = useRef<SpeakScreen>({});
-  // What was typed and hasn't become tasks yet: it is there again when the box is.
+  // What was typed and hasn't become tasks yet: it is there again when the box is. `sent`: what of it is on its way.
   const typed = useRef("");
+  const sent = useRef("");
   const typing = useRef(false);
   const more = useRef<ReturnType<typeof setTimeout>>(undefined);
   const leaving = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -219,23 +220,29 @@ export function useSpeak(app: RefObject<SpeakApp | null>, tasks: Record<string, 
       setCount(n);
       if (undo.current) undo.current.done = trn(Math.max(1, n), "Task removed", "{n} tasks removed");
     };
-    /** One Undo takes back everything said in one go, however much of it there is by then, and what is still coming. */
-    const takeBack = () => {
+    /**
+     * One Undo takes back everything said in one go, however much of it there is by then, and what is still coming. It is
+     * that talk's own: another one may have begun since.
+     */
+    const takeBack = (its: Talk, entries: Entry[]) => () => {
       const { tasks, remove } = app.current!;
-      const left = alive().filter((m) => tasks[m.id]);
-      if (talk.current && !talk.current.closed) {
-        talk.current.drop();
-        setTrouble(null);
-        unsay();
+      const left = entries.filter((m) => !m.gone && tasks[m.id]);
+      const current = talk.current === its;
+      if (current) {
+        if (!its.closed) {
+          its.drop();
+          setTrouble(null);
+          unsay();
+        }
+        stay();
+        clearTimeout(more.current);
       }
-      stay();
-      clearTimeout(more.current);
       prepareFlip();
       for (const m of left) {
         m.gone = true;
         remove(m.id);
       }
-      lead(null);
+      if (current) lead(null);
       return left.length > 0;
     };
 
@@ -257,7 +264,7 @@ export function useSpeak(app: RefObject<SpeakApp | null>, tasks: Record<string, 
         prepareFlip();
         const id = create({ ...task, done: false, position });
         made.current.push({ id, draft: task, asked: task, seen: false, gone: false, lost: false });
-        typed.current = "";
+        if (typed.current.trim() === sent.current) typed.current = "";
         // (opened again over the last tasks: they land out of sight)
         if (now.current.stage !== "sky") {
           const from = screen.current.sky?.() ?? null;
@@ -265,7 +272,7 @@ export function useSpeak(app: RefObject<SpeakApp | null>, tasks: Record<string, 
           arriveOnRender(id, (row) => fallInto(row, from, placed));
           screen.current.flare?.();
         }
-        undo.current ??= remember(takeBack, "");
+        undo.current ??= remember(takeBack(talk.current!, made.current), "");
         counted();
         // It takes the place kept for it; if more is still coming, that shows a moment later.
         clearTimeout(more.current);
@@ -318,14 +325,15 @@ export function useSpeak(app: RefObject<SpeakApp | null>, tasks: Record<string, 
         if (n && u) {
           const days = new Set(all.map((m) => m.draft.date));
           const at = days.size === 1 ? dayLabel(all[0].draft.date) : null;
-          notify(at ? trn(n, "Added {n} task for {day}", "Added {n} tasks for {day}", { day: at }) : trn(n, "Added {n} task", "Added {n} tasks"), {
+          const added = at ? trn(n, "Added {n} task for {day}", "Added {n} tasks for {day}", { day: at }) : trn(n, "Added {n} task", "Added {n} tasks");
+          notify(talk.current?.refused ? `${added}. ${tr("Part of what you said couldn’t be sorted.")}` : added, {
             label: tr("Undo"),
             run: () => undoThis(u),
           });
         } else if (!made.current.length) {
           const why = talk.current?.refused ? PROBLEMS.refused : talk.current?.empty ? PROBLEMS.silent : PROBLEMS.none;
           // Typed: the words are still there to say another way.
-          const again = !!typed.current;
+          const again = !!sent.current && typed.current.trim() === sent.current;
           notify(tr(why), { label: again ? tr("Try again") : tr("Speak again"), run: () => ((typing.current = again), speak()) });
         }
         wrapUp();
@@ -354,13 +362,16 @@ export function useSpeak(app: RefObject<SpeakApp | null>, tasks: Record<string, 
         const { stage } = now.current;
         if (stage === "sky" || stage === "list") return screen.current.done?.();
         stay();
-        if (talk.current && !talk.current.closed) talk.current.goOn();
-        else {
+        if (talk.current && !talk.current.closed) {
+          if (typed.current.trim() === sent.current) typed.current = "";
+          talk.current.goOn();
+        } else {
           talk.current = new Talk(host);
           talk.current.tell({ heard: (n, text) => screen.current.heard?.(n, text), sorted: (n, open) => screen.current.sorted?.(n, open) });
           made.current = [];
           places.current = new Map();
           undo.current = null;
+          sent.current = "";
           context.current = "";
           setCount(0);
           lead(null);
@@ -381,13 +392,16 @@ export function useSpeak(app: RefObject<SpeakApp | null>, tasks: Record<string, 
        * screen leaves anyway: `done`, `finish`.)
        */
       hear(session: number, piece: Piece, guess: string, last: boolean) {
-        talk.current?.hear(piece, guess, last && session === now.current.session);
-        if (!last) over();
+        const here = session === now.current.session;
+        talk.current?.hear(piece, guess, last && here);
+        if (!last && here) over();
       },
       /** The same, with words already written down (by the browser's own recognition, or typed). */
       say(session: number, words: string, last: boolean) {
-        talk.current?.say(words, last && session === now.current.session);
-        if (!last) over();
+        const here = session === now.current.session;
+        if (words === typed.current.trim()) sent.current = words;
+        talk.current?.say(words, last && here);
+        if (!last && here) over();
       },
       finish,
       /**

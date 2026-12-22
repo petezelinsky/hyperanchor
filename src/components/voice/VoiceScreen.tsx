@@ -257,7 +257,7 @@ export function VoiceScreen({
             if (here) {
               recorder.current = null;
               hush();
-              if (!heard) return nothing(reason);
+              if (!heard && latest.current.stage !== "list") return nothing(reason);
               act.done(false);
             }
             act.finish(mine);
@@ -297,7 +297,7 @@ export function VoiceScreen({
             if (here) {
               dictation.current = null;
               hush();
-              if (!said.trim()) return nothing(reason);
+              if (!said.trim() && latest.current.stage !== "list") return nothing(reason);
               act.done(false);
             }
             act.finish(mine);
