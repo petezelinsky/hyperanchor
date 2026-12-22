@@ -233,7 +233,8 @@ export class Recorder {
       const worth = !live || take.voice >= VOICE_LEAST || (last && this.reason === "stopped" && !this.heard);
       if (!worth || !blob.size || seconds < 0.3) return;
       this.heard = true;
-      this.on.onPiece({ blob, seconds, voice: live && take.sure ? take.voice : 0 }, last);
+      // (0 is for not knowing: when there was no voice in it, that is said, so that nothing gets made up out of a silence)
+      this.on.onPiece({ blob, seconds, voice: live && take.sure ? Math.max(take.voice, 0.01) : 0 }, last);
     });
   }
 
@@ -249,10 +250,13 @@ export class Recorder {
     this.looked = now;
     // The sky reads the meter every frame; when it doesn't (a hidden tab), this does.
     if (now - m.at > LOOK - 10) m.read();
-    // While the browser keeps its audio asleep there's no telling a pause from a voice: listening waits for Done.
-    if (!m.live) return;
-    const voice = m.level > (this.speaking ? VOICE_OFF : VOICE_ON);
     const { take } = this;
+    // While the browser keeps its audio asleep there's no telling a pause from a voice: listening waits for Done.
+    if (!m.live) {
+      if (take) take.sure = false;
+      return;
+    }
+    const voice = m.level > (this.speaking ? VOICE_OFF : VOICE_ON);
     // (a tab out of sight is looked at once a second: too seldom to say how much was said)
     if (take && since > 5 * LOOK) take.sure = false;
     if (voice) {

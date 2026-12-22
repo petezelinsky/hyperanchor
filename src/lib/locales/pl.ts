@@ -379,6 +379,7 @@ export const pl: Dict = {
   "Try again": "Spróbuj ponownie",
   "Couldn’t load your tasks.": "Nie udało się wczytać zadań.",
   "Sorting into tasks isn’t set up on this server yet.": "Porządkowanie w zadania nie jest jeszcze skonfigurowane na tym serwerze.",
+  "Part of what you said couldn’t be sorted.": "Części wypowiedzi nie udało się rozpoznać.",
   "That couldn’t be sorted into tasks. Try saying it another way.": "Tego nie udało się uporządkować w zadania. Spróbuj powiedzieć to inaczej.",
   "The sorter is busy right now.": "Porządkowanie jest teraz zajęte.",
   "That couldn’t be sorted into tasks.": "Tego nie udało się uporządkować w zadania.",

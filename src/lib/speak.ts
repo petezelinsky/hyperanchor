@@ -55,12 +55,13 @@ export function withoutEnd(said: string, end: string) {
 
 /**
  * Text no voice could have said in the time there was one: a speech model given a cough or a breath sometimes "hears" a
- * whole sentence, most often one it was shown as context (`shown`). `voice`: how long a voice was heard, in seconds.
- * People say two to four words a second, six at a gallop.
+ * whole sentence, most often one it was shown as context (`shown`). `voice`: how long a voice was heard in the `seconds`
+ * of it (0: there's no telling). People say two to four words a second, six at a gallop.
  */
-export function madeUp(text: string, voice: number, shown: string): boolean {
+export function madeUp(text: string, voice: number, seconds: number, shown: string): boolean {
   const said = wordsOf(text);
-  if (said.length > 4 + voice * 7) return true;
-  if (voice >= 0.6 || said.length < 2) return false;
+  // (hardly any voice: a silence, or a microphone too faint to tell by)
+  if (said.length > 4 + (voice < 0.25 ? seconds : voice) * 7) return true;
+  if (!voice || voice >= 0.6 || said.length < 2) return false;
   return ` ${wordsOf(shown).join(" ")} `.includes(` ${said.join(" ")} `);
 }
