@@ -726,27 +726,75 @@ final class FlowTests: XCTestCase {
 
     // MARK: Voice
 
-    /// Speaking, with the simulated voice of `-uitest`: the words show as they are said, Done ends the listening, and
-    /// what is found is added at once, with nothing to look over or approve; the screen closes by itself, the toast
-    /// offers Undo, and the tasks are on their days.
-    func testSpeakAddsWhatIsSaidAtOnce() {
+    /// The line over Speak's buttons.
+    private func speakLine(_ words: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "identifier == 'speak.note' AND label == %@", words)).firstMatch
+    }
+
+    private func toast(_ start: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+    }
+
+    /// Speaking, with the simulated voice of `-uitest`: the tasks go into the list while it talks, behind a screen that
+    /// counts them. After Done they lead the day's list, with nothing to look over or approve, and one Undo for all of
+    /// them; the next day has its own.
+    func testSpeakAddsWhatIsSaidWhileItIsSaid() {
         app.launch()
         waitForTitle("Today")
         button("speak").tap()
-        let done = button("speak.done")
-        waitFor(done, 10)
-        // Three seconds of words, coming in under the sky.
-        sleep(4)
-        done.tap()
-        // The thinking; then they are tasks and the screen is gone.
-        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added 3 tasks'")).firstMatch, 30)
+        waitFor(button("speak.done"))
+        waitFor(speakLine("1 task in your list"), 30)
+        XCTAssertFalse(button("Mark “Call Mom” as done").isHittable, "the page behind it is out of reach")
+        waitFor(speakLine("3 tasks in your list"), 30)
+        button("speak.done").tap()
+        waitFor(toast("Added 3 tasks for tomorrow"), 30)
         waitFor(button("toast.action"))
-        XCTAssertFalse(button("speak.add").exists, "no second step")
-        XCTAssertFalse(button("speak.cancel").exists, "the screen closed by itself")
+        XCTAssertFalse(button("speak.cancel").exists, "the screen has gone by itself")
+        // (in the iPhone's closed menu)
+        if button("menu").exists { XCTAssertFalse(button("page.goals").exists, "what the page hides itself stays hidden") }
+        let dentist = button("Mark “Call the dentist about the crown” as done")
+        waitInSight(dentist)
+        XCTAssertLessThan(dentist.frame.minY, button("Mark “Call Mom” as done").frame.minY, "what was said comes first")
         button("Next day").tap()
         waitForTitle("Tomorrow")
         waitFor(button("Mark “Call the dentist about the crown” as done"))
         waitFor(button("Mark “Buy oat milk” as done"))
+        // Back again, today's list is its own.
+        button("Previous day").tap()
+        waitForTitle("Today")
+        waitFor(button("Mark “Call Mom” as done"))
+        XCTAssertFalse(button("Mark “Buy oat milk” as done").exists)
+    }
+
+    /// Cancel leaves the list as it was, and says how to have the tasks after all.
+    func testSpeakCanceledAddsNothing() {
+        app.launch()
+        waitForTitle("Today")
+        button("speak").tap()
+        waitFor(speakLine("1 task in your list"), 30)
+        button("speak.cancel").tap()
+        waitFor(toast("Canceled. Nothing was added."))
+        let dentist = button("Mark “Call the dentist about the crown” as done")
+        XCTAssertFalse(dentist.exists)
+        button("toast.action").tap()
+        waitFor(dentist)
+        waitFor(toast("Added"))
+    }
+
+    /// Typed instead of spoken, it goes the same way (after what was heard before that, if anything was).
+    func testTypingWhereSpeakWouldListen() {
+        app.launch()
+        waitForTitle("Today")
+        button("speak").tap()
+        waitInSight(button("speak.type"))
+        button("speak.type").tap()
+        let field = app.descendants(matching: .any)["speak.field"].firstMatch
+        waitInSight(field)
+        field.typeText("Tomorrow call the bank. Water the plants")
+        button("speak.sort").tap()
+        waitFor(toast("Added"), 30)
+        waitFor(button("Mark “Call the bank” as done"))
+        waitFor(button("Mark “Water the plants” as done"))
     }
 
     // MARK: The AI question

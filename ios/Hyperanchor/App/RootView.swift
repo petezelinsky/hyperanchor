@@ -13,12 +13,14 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if let store = model.store, let goals = model.goals, let habits = model.habits, let agent = model.agent, let user = model.session.user {
+            if let store = model.store, let goals = model.goals, let habits = model.habits, let agent = model.agent, let speak = model.speak,
+               let user = model.session.user {
                 MainView(user: user)
                     .environment(store)
                     .environment(goals)
                     .environment(habits)
                     .environment(agent)
+                    .environment(speak)
                     .transition(.opacity)
             } else {
                 SignInView(splash: splash)

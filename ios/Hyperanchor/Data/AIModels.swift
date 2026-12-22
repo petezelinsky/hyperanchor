@@ -33,9 +33,8 @@ struct Usage: Codable, Hashable, Sendable {
     var history: [Day]? = nil
 }
 
-/// A task understood from what was said or typed (`TaskDraft` on the web): shown for review, saved only when added.
-struct TaskDraft: Codable, Hashable, Sendable, Identifiable {
-    var id = UUID()
+/// A task understood from what was said or typed (`TaskDraft` on the web).
+struct TaskDraft: Codable, Hashable, Sendable {
     var title: String
     var notes: String
     var date: DayKey

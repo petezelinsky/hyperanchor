@@ -107,7 +107,7 @@ struct FocusView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
         }
         .background {
-            FocusKeys(active: !capturing && !timer.dialing, press: key)
+            FocusKeys(active: !capturing && !timer.dialing && !router.showSpeak, press: key)
                 .accessibilityHidden(true)
         }
         .overlay { DustLayer(clouds: clouds, crossed: crossed, gone: settled) }
@@ -226,6 +226,7 @@ struct FocusView: View {
         case .done: finishTop()
         case .later: putOffTop()
         case .jot: capturing = true
+        case .speak: if model.keyboard.speakOffered { router.speak() }
         case .undo: undo()
         case .leave: leave()
         }

@@ -25,23 +25,31 @@ struct EditableTaskRow: View {
     let actions: TaskActions
     /// VoiceOver's Move up / Move down: whether each way is open. Nil: not offered.
     var order: (up: Bool, down: Bool)?
+    /// Its day, in another day's list, and what makes it that list's own, where it stands: what was just said for other days
+    /// shows there for a moment (Speak).
+    var elsewhere: (day: String, stay: () -> Void)?
+    /// It was just said, and its size is being guessed: the tag has its room already, so nothing moves when it comes.
+    var sizeComes = false
 
     @Environment(Router.self) private var router
     @Environment(GoalStore.self) private var goals
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Grows the row's measures with the text (Dynamic Type), from the web's 50-point rows (48 on iPad).
     @TextScale(relativeTo: .callout) private var scale: CGFloat
     /// A big task's parts (or Claude's offer) are out under its words.
     @State private var unfolded: Bool
 
     init(task: TaskItem, editor: ListEditor, focus: FocusState<TaskField?>.Binding, actions: TaskActions,
-         order: (up: Bool, down: Bool)? = nil) {
+         order: (up: Bool, down: Bool)? = nil, elsewhere: (day: String, stay: () -> Void)? = nil, sizeComes: Bool = false) {
         self.task = task
         self.editor = editor
         self.focus = focus
         self.actions = actions
         self.order = order
+        self.elsewhere = elsewhere
+        self.sizeComes = sizeComes
         _unfolded = State(initialValue: PartsFold.starts(task, card: false))
     }
 
@@ -50,6 +58,7 @@ struct EditableTaskRow: View {
         let editing = editor.editing == task.id
         let picked = editing || router.selectedTask == task.id
         let leaving = editor.leaving[task.id]
+        let sized = SizeButton.shows(task, picked: picked)
         // The box, the tag and "…" center on the first line of the title.
         let firstLine = (wide ? 48 : 50) * scale
         let partsOut = PartsFold.shows(task, unfolded: unfolded, writing: router.writingPart == task.id, card: false)
@@ -62,11 +71,20 @@ struct EditableTaskRow: View {
                 .frame(height: firstLine)
             words(picked: picked, editing: editing, padding: (wide ? 13 : 14) * scale, wide: wide)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let elsewhere, !editing, !typeSize.isAccessibilitySize {
+                day(elsewhere.day)
+                    .fixedSize()
+                    .padding(.leading, 8)
+                    .padding(.trailing, sized || sizeComes ? 0 : 6)
+                    .frame(height: firstLine)
+            }
             Group {
                 if editing {
                     finish
-                } else if SizeButton.shows(task, picked: picked) {
+                } else if sized {
                     SizeButton(task: task, height: firstLine) { actions.setSize(task, $0) }
+                } else if sizeComes {
+                    Color.clear.frame(width: 44)
                 }
             }
             .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: editing)
@@ -91,7 +109,6 @@ struct EditableTaskRow: View {
         .cardShape()
         .offset(x: leaving.map { reduceMotion ? 0 : CGFloat($0.direction) * 24 } ?? 0)
         .opacity(leaving == nil ? 1 : 0)
-        .modifier(Arriving(id: task.id))
         .cardRow(wide: wide)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button(action: toggle) {
@@ -155,9 +172,12 @@ struct EditableTaskRow: View {
         } else {
             // A button rather than a tap gesture: it answers at once in a row that can also be dragged.
             Button(action: tap) {
-                TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
-                         goalBelow: !wide, openGoal: wide || picked ? goal.map { goal in { router.openGoal(goal.id) } } : nil, tap: tap,
-                         chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil)
+                VStack(alignment: .leading, spacing: 2) {
+                    TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
+                             goalBelow: !wide, openGoal: wide || picked ? goal.map { goal in { router.openGoal(goal.id) } } : nil, tap: tap,
+                             chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil, said: task.id)
+                    if let elsewhere, typeSize.isAccessibilitySize { day(elsewhere.day) }
+                }
                     .padding(.vertical, padding)
                     // The tag keeps 6 points of its own column before it.
                     .padding(.trailing, 2)
@@ -167,11 +187,22 @@ struct EditableTaskRow: View {
             .buttonStyle(RowTapStyle())
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
-            .accessibilityValue(task.done ? "Done" : "Open")
+            .accessibilityValue((task.done ? "Done" : "Open") + (elsewhere.map { ", \($0.day)" } ?? ""))
             .accessibilityHint(picked ? "Edits the task" : "Shows the task whole")
             .accessibilityActions { voiceOverActions }
             .accessibilityIdentifier("task.\(task.title)")
         }
+    }
+
+    /// The other day the task is for, at the line's end; under the title where the largest text leaves no room beside it.
+    private func day(_ words: String) -> some View {
+        Text(words)
+            .font(.token(Tokens.Typography.footnote))
+            .foregroundStyle(.ink3)
+            .lineLimit(1)
+            .arrives(task.id, .day)
+            // (said with the title)
+            .accessibilityHidden(true)
     }
 
     /// What the task's parts can do here: a task its last part ticks stays a moment, as a ticked one does.
@@ -233,8 +264,7 @@ struct EditableTaskRow: View {
     private var menuItems: some View {
         TaskMenuItems(task: task, today: actions.today, router: router, goals: goals, toggle: toggle, edit: edit, writePart: writePart,
                       setSize: { actions.setSize(task, $0) },
-                      // The row slides toward its new day first.
-                      move: { editor.leave(task, to: $0, actions: actions) },
+                      move: move(to:),
                       delete: { actions.delete(task) })
     }
 
@@ -260,10 +290,10 @@ struct EditableTaskRow: View {
             Button("Open goal") { router.openGoal(goal.id) }
         }
         if task.date != actions.today {
-            Button("Move to today") { editor.leave(task, to: actions.today, actions: actions) }
+            Button("Move to today") { move(to: actions.today) }
         }
         if task.date != actions.nextWeek {
-            Button("Move to next week") { editor.leave(task, to: actions.nextWeek, actions: actions) }
+            Button("Move to next week") { move(to: actions.nextWeek) }
         }
         if let order, !task.done {
             if order.up { Button("Move up") { actions.nudge(task, by: -1) } }
@@ -277,6 +307,11 @@ struct EditableTaskRow: View {
     private func toggle() { editor.toggle(task, actions: actions, focus: focus) }
 
     private func edit() { editor.startEditing(task, field: .title(task.id), store: actions.store, focus: focus) }
+
+    /// The row slides toward its new day first. (One for another day, sent to the day it already stands in, stays there.)
+    private func move(to date: DayKey) {
+        if let elsewhere, date == router.selected { elsewhere.stay() } else { editor.leave(task, to: date, actions: actions) }
+    }
 
     /// "Split into parts" / "Add a part": the task is picked and the line for its next part opens inside it.
     private func writePart() {

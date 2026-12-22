@@ -99,7 +99,10 @@ final class Router {
     var showShortcuts = false
     /// The page Settings opens on.
     var settingsPage: SettingsPage = .settings
+    /// Speak has the whole window (SpeakModel says).
     var showSpeak = false
+    /// Opens it (AppModel sets this: Speak is one for each account).
+    @ObservationIgnored var openSpeak: () -> Void = {}
     /// The AI question, over the page (Settings, Summarize and "Plan with AI" ask in their own sheets).
     var askAI: AIQuestion?
     /// The month to pick a day from (from the title).
@@ -316,10 +319,10 @@ final class Router {
         showSettings = true
     }
 
-    /// Speak: the voice screen, once the person has allowed the AI (it sends their voice and words to OpenAI and
-    /// Claude); until then the question about it comes first, and Allow opens the screen.
+    /// Speak, once the person has allowed the AI (it sends their voice and words to OpenAI and Claude); until then the
+    /// question about it comes first, and Allow opens it.
     func speak() {
-        if AIConsent.shared.granted { showSpeak = true } else { askAI = .speak }
+        if AIConsent.shared.granted { openSpeak() } else { askAI = .speak }
     }
 
     /// ⌥↑ / ⌥↓: move the picked task one place up or down its day (the visible list carries it out).

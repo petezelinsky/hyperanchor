@@ -166,32 +166,6 @@ struct RowMeasure: UIViewRepresentable {
     }
 }
 
-// MARK: - Coming into the list
-
-/// A task just spoken comes into its list once the voice screen is gone: out of a soft blur, settling up 12 points,
-/// each a moment after the one before (with Reduce Motion it only fades in). Until then its row holds its place,
-/// unseen.
-struct Arriving: ViewModifier {
-    let id: String
-
-    @Environment(TaskStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// Each row this much after the one before it.
-    static let stagger = 0.07
-
-    func body(content: Content) -> some View {
-        let order = store.arriving[id]
-        let hidden = order != nil && !store.landing
-        content
-            .opacity(hidden ? 0 : 1)
-            .blur(radius: hidden && !reduceMotion ? 6 : 0)
-            .offset(y: hidden && !reduceMotion ? 12 : 0)
-            .animation(order.map { (reduceMotion ? Motion.out(Tokens.Motion.fast) : Motion.out(0.6)).delay(Self.stagger * Double($0)) },
-                       value: store.landing)
-    }
-}
-
 // MARK: - The size tag
 
 /// A task's size as a small tag, XS to XXL (the web's `SizeTag`): one width for all, so the tags stand in one column.
@@ -330,6 +304,8 @@ struct TaskLine: View {
     var tap: (() -> Void)?
     /// A big task's offer or count, right after its title (the notes follow it).
     var chip: PartsChip?
+    /// The task's id, where it may have been said just now (Speak): its words then come up under the stars.
+    var said: String?
 
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The title's line, as high as on the web: the box and the tag are centred on it.
@@ -342,6 +318,7 @@ struct TaskLine: View {
                 .foregroundStyle(done ? DayInk.quiet : DayInk(.ink))
                 .lineLimit(whole ? nil : typeSize.isAccessibilitySize ? 3 : 1)
                 .fixedSize(horizontal: false, vertical: whole)
+                .arrives(said, .title(title))
                 .modifier(OwnTap(action: tap))
                 .layoutValue(key: TaskLineLayout.PartKey.self, value: .title)
             if let chip {
@@ -353,6 +330,7 @@ struct TaskLine: View {
                     .foregroundStyle(whole ? DayInk(.ink2) : .quiet)
                     .lineLimit(whole ? nil : 1)
                     .fixedSize(horizontal: false, vertical: whole)
+                    .arrives(said, .notes)
                     .modifier(OwnTap(action: tap))
                     .layoutValue(key: TaskLineLayout.PartKey.self, value: .notes)
             }

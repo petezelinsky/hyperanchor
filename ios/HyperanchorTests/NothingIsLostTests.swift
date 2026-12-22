@@ -109,7 +109,7 @@ private actor RealisticBackend: Backend {
 }
 
 /// Answers `HTTPBackend`'s requests in the network's place.
-private final class StubbedNetwork: URLProtocol, @unchecked Sendable {
+final class StubbedNetwork: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var answer: (URLRequest) -> Result<(Int, String, String), URLError> = { _ in .success((200, "application/json", "{}")) }
 
     static func backend() -> HTTPBackend {

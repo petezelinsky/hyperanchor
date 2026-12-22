@@ -3,7 +3,8 @@ import WidgetKit
 
 /// Edge to edge, as on the web: on iPad the sidebar on the left (it can be hidden) and the work area beside it with one
 /// bar on top; on iPhone the bar's two rows on top — the first stays put, the second scrolls away with the page — and the
-/// page under them. Focus, Speak, Settings and the month to pick a day from open over it.
+/// page under them. Focus, Settings and the month to pick a day from open over it; Speak lies over it, and what was said
+/// comes into the page out of its sky.
 struct MainView: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -14,6 +15,7 @@ struct MainView: View {
     @Environment(Toaster.self) private var toaster
     @Environment(AppModel.self) private var model
     @Environment(AgentModel.self) private var agent
+    @Environment(SpeakModel.self) private var speak
     @Environment(\.palette) private var palette
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -74,24 +76,12 @@ struct MainView: View {
         }
         .taskGoalSheet()
         .fullScreenCover(isPresented: $router.focus) {
-            FocusView()
-        }
-        .fullScreenCover(isPresented: $router.showSpeak) {
-            SpeakView()
-        }
-        // Speak is going: the tasks it added come into their lists as the page shows from under it.
-        .onChange(of: router.showSpeak) { _, shown in
-            guard !shown else { return }
-            Task {
-                try? await Task.sleep(for: .milliseconds(220))
-                store.land()
-            }
+            FocusView().aiQuestion($router.askAI, allowed: answered).speaksOver(inFocus: true)
         }
         // The AI question (AIConsent): once, when the server offers the AI and this account hasn't answered on this
         // device — nothing goes to the AI before that; and before Speak while the AI is off, which opens once allowed.
-        .aiQuestion($router.askAI) { asked in
-            if asked == .speak { router.showSpeak = true }
-        }
+        // (Over Focus, Focus shows it.)
+        .aiQuestion(Binding(get: { router.focus ? nil : router.askAI }, set: { router.askAI = $0 }), allowed: answered)
         .onChange(of: firstQuestionDue, initial: true) { _, due in
             if due { router.askAI = .first }
         }
@@ -153,8 +143,14 @@ struct MainView: View {
         .task {
             guard model.launch.speak else { return }
             try? await Task.sleep(for: .milliseconds(800))
-            router.showSpeak = true
+            speak.open()
         }
+        .speaksOver(bar: wide ? 0 : 64)
+    }
+
+    /// The AI is allowed: Speak opens, if it was asked about for that.
+    private func answered(_ asked: Router.AIQuestion) {
+        if asked == .speak { speak.open() }
     }
 
     /// The first AI question is due: the server offers the AI, this account hasn't answered on this device, and nothing
@@ -239,7 +235,7 @@ struct ShakeToUndo: ViewModifier {
             }
     }
 
-    private var answers: Bool { free ?? (router.askAI == nil && !router.showDrawer && !router.covered) }
+    private var answers: Bool { !router.showSpeak && (free ?? (router.askAI == nil && !router.showDrawer && !router.covered)) }
 }
 
 /// iPhone: the month to pick a day from, in a glass sheet as tall as it is.

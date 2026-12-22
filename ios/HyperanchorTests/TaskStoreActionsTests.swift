@@ -87,20 +87,13 @@ final class TaskStoreActionsTests: XCTestCase {
         XCTAssertEqual(store.undoCount, 20)
     }
 
-    func testMoveAllToTodayAndAddDraftsAreOneStepEach() {
+    func testMoveAllToTodayIsOneStep() {
         let store = makeStore()
         let old = (1...3).map { store.create(title: "Old \($0)", date: today.adding(days: -$0)).id }
         let moved = store.moveAllToToday(old, today: today)
         XCTAssertEqual(moved?.message, "Moved 3 tasks to today")
         XCTAssertTrue(old.allSatisfy { store.task($0)?.date == today })
 
-        let added = store.addDrafts([TaskDraft(title: "Buy oat milk", date: today.adding(days: 1)),
-                                     TaskDraft(title: "Call the dentist", date: today.adding(days: 1))], today: today)
-        XCTAssertEqual(added?.message, "Added 2 tasks for tomorrow")
-        XCTAssertEqual(titles(store, on: today.adding(days: 1)), ["Buy oat milk", "Call the dentist"])
-
-        XCTAssertEqual(store.undoLast(), "2 tasks removed")
-        XCTAssertTrue(store.tasks(on: today.adding(days: 1)).isEmpty)
         XCTAssertEqual(store.undoLast(), "Moved 3 tasks back")
         XCTAssertEqual(old.compactMap { store.task($0)?.date }, [-1, -2, -3].map { today.adding(days: $0) })
     }

@@ -24,7 +24,7 @@ struct AppCommands: Commands {
                 .disabled(!plain || keys.covered)
             Button("Speak your tasks") { keys.speak() }
                 .keyboardShortcut("v", modifiers: [])
-                .disabled(!plain || !keys.onPage || !keys.speakOffered)
+                .disabled(!plain || keys.covered || !keys.speakOffered)
         }
         CommandGroup(replacing: .undoRedo) {
             Button("Undo") { keys.undo() }
@@ -102,7 +102,7 @@ struct KeyboardActions {
     var signedIn: Bool { model.store != nil }
     private var router: Router { model.router }
 
-    /// Something covers the page: a sheet (Settings, the month to pick a day from, a goal) or the voice screen.
+    /// Something covers the page: a sheet (Settings, the month to pick a day from, a goal) or Speak.
     /// Focus is not counted: it takes its own keys (Space, N, F, Esc).
     var covered: Bool { router.sheetOpen || router.showDrawer }
     /// The page itself has the keyboard: nothing over it, not even focus.
