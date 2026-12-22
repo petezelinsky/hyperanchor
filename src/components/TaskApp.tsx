@@ -20,10 +20,10 @@ import { DragProvider, type DropTarget } from "./drag";
 import { FocusPanel } from "./FocusPanel";
 import { useLang } from "./lang";
 import { GoalsView, NEW as NEW_GOAL, type GoalsHandle } from "./goals/GoalsView";
-import { RoadmapView, type MapStep, type RoadmapHandle, type RoadmapOpen } from "./roadmap/RoadmapView";
+import { RoadmapView, type MapStep, type RoadmapHandle } from "./roadmap/RoadmapView";
 import { useObstacles } from "./roadmap/useObstacles";
 import { useGoals } from "./goals/useGoals";
-import { FocusIcon, PlusIcon, XIcon } from "./icons";
+import { FocusIcon, PlusIcon } from "./icons";
 import { MonthView } from "./MonthView";
 import { appearOnRender, cancelLeaving, carryFlip, exitCopy, foldAway, motion, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
 import { readObstacles, readPassed, readRested, readSizeGuesses, readSort, readWeekStart, savePassed, saveRested, saveSort, saveWeekStart, withoutPasses, withPass, type Passed } from "./prefs";
@@ -32,7 +32,6 @@ import { SettingsSheet, type SettingsTab } from "./SettingsSheet";
 import { useSizeGuesses } from "./sizing";
 import { SortButton } from "./SortButton";
 import { AccountPanel, AppBar, DayCount, isPlanner, MiniMonth, Sidebar, type Head, type Nav, type Page, type View } from "./Sidebar";
-import { barCircle, Stepper } from "./Toolbar";
 import type { Composer, Editing, Section, TableActions } from "./table/types";
 import { Button, Modal, Popover, SegmentedControl } from "./ui";
 import { useHabits } from "./useHabits";
@@ -183,9 +182,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   const [mini, setMini] = useState(() => monthOf(address.date ?? todayKey));
   const [stats, setStats] = useState<{ period: Period; offset: number }>({ period: "week", offset: 0 });
   const roadmapRef = useRef<RoadmapHandle>(null);
-  /** The goal whose way is open on the Roadmap (by its id): the bar has the way out of it, and on to the next one. */
+  /** The goal open in the panel beside the Roadmap (by its id). */
   const [mapGoal, setMapGoal] = useState<string | null>(address.goal);
-  const [mapOpen, setMapOpen] = useState<RoadmapOpen | null>(null);
   const goalsRef = useRef<GoalsHandle>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -1698,7 +1696,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
     head = { title: tr("Agent") };
   } else if (view === "roadmap") {
     const open = goalStore.goals.filter((g) => !g.reachedAt).length;
-    head = { title: tr("Roadmap"), soft: open ? trn(open, "{n} goal ahead", "{n} goals ahead") : undefined, inside: mapOpen?.title };
+    head = { title: tr("Roadmap"), soft: open ? trn(open, "{n} goal ahead", "{n} goals ahead") : undefined };
   } else {
     const b = periodBounds(stats.period, stats.offset, todayKey);
     head = {
@@ -1762,21 +1760,6 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
       <FocusIcon size={15} />
       <span className="@max-[700px]/appbar:hidden">{tr("Focus")}</span>
     </Button>
-  ) : view === "roadmap" && mapOpen ? (
-    <div className="flex items-center gap-2">
-      <Stepper
-        upright
-        prevLabel={tr("Previous goal")}
-        nextLabel={tr("Next goal")}
-        onPrev={() => roadmapRef.current?.step(-1)}
-        onNext={() => roadmapRef.current?.step(1)}
-        prevDisabled={!mapOpen.before}
-        nextDisabled={!mapOpen.after}
-      />
-      <button type="button" aria-label={tr("Close")} data-tip={`${tr("Close")} (Esc)`} onClick={() => roadmapRef.current?.close()} className={barCircle}>
-        <XIcon size={15} />
-      </button>
-    </div>
   ) : (view === "goals" || view === "roadmap") && goalStore.ready ? (
     <Button
       onClick={() => (view === "goals" ? goalsRef.current?.newGoal() : actions.openGoal(NEW_GOAL))}
@@ -1846,7 +1829,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
                 stays the same whether there is a scroll bar or not.) */}
             <main
               ref={scroller}
-              className={`min-h-0 flex-1 overflow-x-clip md:overflow-y-auto ${view === "agent" ? "md:scroll-pt-24" : "md:scroll-pt-4"} ${view === "roadmap" ? "md:[scrollbar-gutter:stable]" : ""} ${
+              className={`min-h-0 flex-1 overflow-x-clip md:overflow-y-auto ${view === "agent" ? "md:scroll-pt-24" : "md:scroll-pt-4"} ${
                 speech.stage === "list" ? "pb-[calc(env(safe-area-inset-bottom)+120px)]" : "pb-[calc(env(safe-area-inset-bottom)+24px)] md:pb-0"
               }`}
             >
@@ -1942,14 +1925,12 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
                   tasksError={missing(...roadmapRange(todayKey))}
                   ai={voice}
                   waiting={waitingIds}
-                  scroller={scroller}
                   openId={mapGoal}
                   onOpenId={setMapGoal}
                   onReload={() => {
                     goalStore.reload();
                     load(...roadmapRange(todayKey));
                   }}
-                  onOpened={setMapOpen}
                   onTick={tickFromMap}
                   onMove={moveFromMap}
                   onAdd={addFromMap}
