@@ -32,9 +32,6 @@ export function minutesToSize(minutes: number): number {
   return 5;
 }
 
-/** "XS" to "XXL" for 0 to 5. */
-export const sizeName = (size: number) => SIZES[Math.max(0, Math.min(SIZE_MAX, Math.round(size)))];
-
 /** The most tasks sized in one request (and one call to Claude). */
 export const SIZE_BATCH = 40;
 

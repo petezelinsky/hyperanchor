@@ -1,34 +1,84 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Task } from "@/lib/types";
-import { flyIntoDay } from "./motion";
+import { BoxShape } from "./marks";
+import { flyIntoDay, leaveHand, playFlip } from "./motion";
 
-/** Where a dragged task would land: a day, in an ordered list the index it would take there, and which kind of zone it's over. */
+/** Where a carried task would land: a day, the place it would take among its open tasks (null: none in particular), and which kind of zone it's over. */
 export type DropTarget = { date: string; index: number | null; zone: string };
 
 type DragApi = {
   /** onPointerDown of a draggable task: a mouse or pen drags at once, a finger after resting on the task for a moment. */
   start: (e: React.PointerEvent<HTMLElement>, task: Task) => void;
   dragging: Task | null;
-  target: DropTarget | null;
 };
 
-const Ctx = createContext<DragApi>({ start: () => {}, dragging: null, target: null });
-export const useDrag = () => useContext(Ctx);
+const Drag = createContext<DragApi>({ start: () => {}, dragging: null });
+const Target = createContext<DropTarget | null>(null);
+/** The way to lift a task, and the one in the hand. */
+export const useDrag = () => useContext(Drag);
+/** Where it would land right now. It changes all along a drag, so only what lights up under the task asks for it. */
+export const useDropTarget = () => useContext(Target);
 
 const THRESHOLD = 5; // px of movement before a press becomes a drag
 const EDGE = 56; // px from the scroller's edge where dragging scrolls it
 const HOLD = 320; // ms a finger rests on a task before it lifts (a finger that moves sooner is scrolling or swiping)
 const SLOP = 8; // px a resting finger may wander
 
+type Press = {
+  task: Task;
+  /** The pointer that holds it (another finger on the page neither carries it nor lets it go). */
+  pointer: number;
+  /** What was pressed: the task's row or card, or its title in the month. */
+  el: HTMLElement;
+  /** Where, on the page and in it. */
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  width: number;
+  touch: boolean;
+  /** What is carried: a copy of the row as it was. */
+  copy: HTMLElement | null;
+};
+
+/** The row as it looked when it was picked up, without its parts (they stay in the list), for the hand to carry. */
+function copyOf(row: HTMLElement) {
+  const copy = row.cloneNode(true) as HTMLElement;
+  copy.querySelector("[data-parts]")?.remove();
+  for (const el of [copy, ...copy.querySelectorAll<HTMLElement>("[id], [data-flip]")]) {
+    el.removeAttribute("id");
+    delete el.dataset.taskRow;
+    delete el.dataset.flip;
+  }
+  copy.style.background = "var(--elevated)";
+  copy.style.boxShadow = "var(--shadow-float)";
+  return copy;
+}
+
+/** The release that ends a drag isn't a click on whatever is under it (`held`: that release is still to come). */
+function swallowClick(held: boolean) {
+  const stop = (e: MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+  };
+  const done = () => void setTimeout(() => window.removeEventListener("click", stop, true), 0);
+  window.addEventListener("click", stop, true);
+  if (held) window.addEventListener("pointerup", done, { capture: true, once: true });
+  else done();
+}
+
 /**
- * Drag and drop for tasks. Drop zones are plain markup: `data-drop-date` on anything that takes a task
- * (a list, a calendar day, a week column), and `data-drop-zone` naming its kind so only the zone under the pointer
- * lights up; with `data-drop-list` its `[data-task-row]` children set the order and a line shows where the task would
- * go. The task follows the pointer as a lifted card; Esc cancels. On touch screens a task lifts after the finger has
- * rested on it for a moment (with a short buzz); from then on the page holds still under it.
+ * Drag and drop for tasks. Drop zones are plain markup: `data-drop-date` on anything that takes a task (a list, a week
+ * column, a day of the calendar or the month), and `data-drop-zone` naming its kind, so only the zone under the pointer
+ * lights up. In a list (`data-drop-list`) the tasks inside its `data-list="open"` set the order, and a line shows where
+ * the task would go; beside or under the lists the nearest of them takes it. The task's own row follows the pointer,
+ * held where it was taken; let go, it goes to its place from there (back to its own, if it was let go over nothing, or
+ * over the group it was taken from).
+ * Esc cancels. On touch screens a task lifts after the finger has rested on it for a moment (with a short buzz); from
+ * then on the page holds still under it.
  */
 export function DragProvider({
   scroller,
@@ -41,7 +91,7 @@ export function DragProvider({
 }) {
   const [dragging, setDragging] = useState<Task | null>(null);
   const [target, setTarget] = useState<DropTarget | null>(null);
-  const press = useRef<{ task: Task; x: number; y: number; dx: number; dy: number; width: number; touch: boolean } | null>(null);
+  const press = useRef<Press | null>(null);
   const hold = useRef(0);
   const lift = useRef<() => void>(() => {});
   const active = useRef(false);
@@ -49,193 +99,254 @@ export function DragProvider({
   const targetRef = useRef<DropTarget | null>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLDivElement>(null);
-  const frame = useRef(0);
   const latest = useRef({ onDrop });
   latest.current = { onDrop };
 
   const start = useCallback((e: React.PointerEvent<HTMLElement>, task: Task) => {
     if (e.button !== 0 || e.altKey || e.metaKey || e.ctrlKey || !e.isPrimary) return;
+    const el = e.currentTarget;
     const blocker = (e.target as HTMLElement).closest("button, input, textarea, a, [data-no-drag]");
-    if (blocker && e.currentTarget.contains(blocker)) return;
-    const box = e.currentTarget.getBoundingClientRect();
+    if (blocker && el.contains(blocker)) return;
+    const box = el.getBoundingClientRect();
     const touch = e.pointerType === "touch";
-    press.current = { task, x: e.clientX, y: e.clientY, dx: e.clientX - box.left, dy: e.clientY - box.top, width: box.width, touch };
+    press.current = { task, pointer: e.pointerId, el, x: e.clientX, y: e.clientY, dx: e.clientX - box.left, dy: e.clientY - box.top, width: box.width, touch, copy: null };
     point.current = { x: e.clientX, y: e.clientY };
     clearTimeout(hold.current);
     // A finger lifts the task by resting on it; a mouse by moving (below).
     if (touch) hold.current = window.setTimeout(() => press.current?.touch && lift.current(), HOLD);
   }, []);
 
+  const placeGhost = useCallback(() => {
+    const p = press.current;
+    if (p && ghost.current) ghost.current.style.transform = `translate(${point.current.x - p.dx}px, ${point.current.y - p.dy}px)`;
+  }, []);
+
   useEffect(() => {
-    const placeGhost = () => {
-      const p = press.current;
-      if (!p || !ghost.current) return;
-      ghost.current.style.transform = `translate(${point.current.x - Math.min(p.dx, 40)}px, ${point.current.y - p.dy}px)`;
+    let frame = 0;
+    let last = 0;
+    // An edge scrolls the page once the hand has gone there, not because the task was picked up beside it.
+    let armed = { up: false, down: false };
+
+    /** The day `under` the pointer; beside or under the lists, the nearest of them. */
+    const zoneAt = (under: Element | null, x: number, y: number) => {
+      const day = under?.closest<HTMLElement>("[data-drop-date]");
+      if (day) return day;
+      const page = scroller.current;
+      const box = page?.getBoundingClientRect();
+      if (!page || !box || x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
+      let nearest: HTMLElement | null = null;
+      let far = Infinity;
+      for (const zone of page.querySelectorAll<HTMLElement>("[data-drop-list]")) {
+        const z = zone.getBoundingClientRect();
+        const off = Math.max(z.top - y, y - z.bottom, 0);
+        if (z.width && off < far) [nearest, far] = [zone, off];
+      }
+      return nearest;
     };
-    const hideLine = () => {
-      if (line.current) line.current.style.opacity = "0";
-    };
+
     const hitTest = () => {
       const p = press.current;
       if (!p) return;
       const { x, y } = point.current;
-      const zone = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>("[data-drop-date]");
+      const over = zoneAt(document.elementFromPoint(x, y), x, y);
+      // Level with the group it was taken from, where that is no day's own list (the earlier days), it is still at home.
+      const group = p.el.closest("[data-list]") ? null : p.el.closest<HTMLElement>('[data-flip^="fold:"]');
+      const box = group && over?.contains(group) ? group.getBoundingClientRect() : null;
+      const zone = box && y >= box.top && y <= box.bottom ? null : over;
+      const list = zone?.querySelector<HTMLElement>('[data-list="open"]');
+      const date = zone?.dataset.dropDate ?? "";
       let next: DropTarget | null = null;
-      if (zone) {
-        const date = zone.dataset.dropDate!;
-        let index: number | null = null;
-        if (zone.hasAttribute("data-drop-list")) {
-          const rows = [...zone.querySelectorAll<HTMLElement>("[data-task-row]")].filter(
-            (r) => r.dataset.taskRow !== p.task.id && r.dataset.done !== "true" && r.closest("[data-drop-date]") === zone,
-          );
-          index = rows.findIndex((r) => {
-            const b = r.getBoundingClientRect();
-            return y < b.top + b.height / 2;
-          });
-          if (index < 0) index = rows.length;
-          // The line sits in the gap the task would fill.
-          const z = zone.getBoundingClientRect();
-          const above = rows[index - 1]?.getBoundingClientRect();
-          const below = rows[index]?.getBoundingClientRect();
-          const at = above && below ? (above.bottom + below.top) / 2 : above ? above.bottom + 2 : below ? below.top - 2 : z.top + 8;
-          if (line.current) {
-            line.current.style.opacity = "1";
-            line.current.style.transform = `translate(${z.left + 8}px, ${at - 1}px)`;
-            line.current.style.width = `${Math.max(0, z.width - 16)}px`;
-          }
-        } else hideLine();
-        next = { date, index, zone: zone.dataset.dropZone ?? "" };
-      } else hideLine();
+      let at: { left: number; width: number; y: number } | null = null;
+      if (zone && list && !p.task.done) {
+        // (one just ticked, on its way to Done, holds no place)
+        const all = [...list.querySelectorAll<HTMLElement>("[data-task-row]:not([data-done])")];
+        const own = all.findIndex((r) => r.dataset.taskRow === p.task.id);
+        const rows = all.filter((_, i) => i !== own).map((r) => r.getBoundingClientRect());
+        const before = rows.findIndex((r) => y < r.top + r.height / 2);
+        const index = before < 0 ? rows.length : before;
+        // Where it already is, there is nothing to show and nothing to do.
+        if (index !== own) {
+          next = { date, index, zone: zone.dataset.dropZone ?? "" };
+          // The line sits in the gap the task would fill, as wide as the tasks beside it.
+          const above = rows[index - 1];
+          const below = rows[index];
+          const beside = below ?? above ?? list.getBoundingClientRect();
+          at = {
+            left: beside.left + 4,
+            width: beside.width - 8,
+            y: above && below ? (above.bottom + below.top) / 2 : above ? above.bottom + 3 : below ? below.top - 3 : beside.top + 3,
+          };
+        }
+      } else if (zone && date !== p.task.date) next = { date, index: null, zone: zone.dataset.dropZone ?? "" };
+      if (line.current) {
+        line.current.style.opacity = at ? "1" : "0";
+        if (at) {
+          line.current.style.transform = `translate(${at.left}px, ${at.y - 1}px)`;
+          line.current.style.width = `${Math.max(0, at.width)}px`;
+        }
+      }
       const cur = targetRef.current;
       if (cur?.date !== next?.date || cur?.index !== next?.index || cur?.zone !== next?.zone) {
         targetRef.current = next;
         setTarget(next);
       }
     };
-    // Near the top or bottom of the scrolling sheet, keep scrolling while the pointer rests there.
-    const autoScroll = () => {
-      frame.current = 0;
-      if (!active.current) return;
+
+    // Near the top or bottom of the page it keeps scrolling while the pointer stays there: the closer, the faster.
+    const edgeScroll = (ms: number) => {
       const el = scroller.current;
-      const box = el && el.scrollHeight > el.clientHeight ? el.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+      const inside = !!el && el.scrollHeight > el.clientHeight;
+      // (on phones the window scrolls, under a bar as high as the page's own scroll padding)
+      const top = inside ? el.getBoundingClientRect().top : parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      const bottom = inside ? el.getBoundingClientRect().bottom : window.innerHeight;
       const { y } = point.current;
-      const speed = y < box.top + EDGE ? -(box.top + EDGE - y) : y > box.bottom - EDGE ? y - (box.bottom - EDGE) : 0;
-      if (speed) {
-        const step = Math.max(-18, Math.min(18, speed / 3));
-        if (el && el.scrollHeight > el.clientHeight) el.scrollTop += step;
-        else window.scrollBy(0, step);
-        hitTest();
-        frame.current = requestAnimationFrame(autoScroll);
-      }
+      const from = press.current?.y ?? y;
+      const up = top + EDGE - y;
+      const down = y - (bottom - EDGE);
+      if (up <= 0 || y < from - SLOP) armed.up = true;
+      if (down <= 0 || y > from + SLOP) armed.down = true;
+      const speed = up > 0 && armed.up ? -up : down > 0 && armed.down ? down : 0;
+      if (speed) (inside ? el : window).scrollBy(0, (Math.max(-18, Math.min(18, speed / 3)) * ms) / 16.7);
     };
-    const end = (drop: boolean) => {
+
+    const tick = (now: number) => {
+      if (!active.current) return;
+      frame = requestAnimationFrame(tick);
+      edgeScroll(Math.min(50, last ? now - last : 0));
+      last = now;
+      hitTest();
+    };
+
+    const end = (drop: boolean, held = false) => {
+      // (it goes where it was let go, not where the last frame saw it)
+      if (drop && active.current) hitTest();
       const p = press.current;
       press.current = null;
       clearTimeout(hold.current);
       if (!active.current) return;
       active.current = false;
-      cancelAnimationFrame(frame.current);
-      frame.current = 0;
+      cancelAnimationFrame(frame);
       delete document.documentElement.dataset.dragging;
-      const t = targetRef.current;
+      const t = drop ? targetRef.current : null;
       targetRef.current = null;
-      hideLine();
-      // Dropped on the calendar: the card flies into the day (before it's taken away below).
-      if (drop && p && t?.zone === "calendar") flyIntoDay(ghost.current, t.date);
+      if (p && t) {
+        // Dropped on the calendar: the card flies into the day (before it's taken away below).
+        if (t.zone === "calendar") flyIntoDay(ghost.current, t.date);
+        latest.current.onDrop(p.task, t);
+      }
+      if (p && ghost.current) leaveHand(p.task.id, ghost.current.getBoundingClientRect());
       setDragging(null);
       setTarget(null);
-      if (drop && p && t) latest.current.onDrop(p.task, t);
-      // The release isn't a click on whatever is under it.
-      const swallow = (e: MouseEvent) => {
-        e.stopPropagation();
-        e.preventDefault();
-      };
-      window.addEventListener("click", swallow, true);
-      setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+      swallowClick(held);
     };
+
     // The press becomes a drag: the task lifts.
     lift.current = () => {
       const p = press.current;
       if (!p || active.current) return;
       active.current = true;
+      if (p.el.hasAttribute("data-task-row")) p.copy = copyOf(p.el);
       document.documentElement.dataset.dragging = "";
       window.getSelection()?.removeAllRanges();
       if (p.touch) navigator.vibrate?.(8);
       setDragging(p.task);
-      hitTest();
+      armed = { up: false, down: false };
+      last = 0;
+      frame = requestAnimationFrame(tick);
     };
+
     const onMove = (e: PointerEvent) => {
       const p = press.current;
-      if (!p) return;
+      if (!p || e.pointerId !== p.pointer) return;
+      // The button came up somewhere the page couldn't hear it.
+      if (e.pointerType === "mouse" && !e.buttons) return end(false);
       if (!active.current) {
+        const moved = Math.hypot(e.clientX - p.x, e.clientY - p.y);
         if (p.touch) {
           // A finger that moves before the task has lifted is scrolling the page or swiping the row.
-          if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > SLOP) {
+          if (moved > SLOP) {
             clearTimeout(hold.current);
             press.current = null;
           }
           return;
         }
-        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < THRESHOLD) return;
+        if (moved < THRESHOLD) return;
         point.current = { x: e.clientX, y: e.clientY };
-        lift.current();
+        return lift.current();
       }
       point.current = { x: e.clientX, y: e.clientY };
       placeGhost();
-      hitTest();
-      if (!frame.current) frame.current = requestAnimationFrame(autoScroll);
     };
     // While a finger carries a task, the page under it doesn't scroll.
     const onTouchMove = (e: TouchEvent) => {
       if (active.current && e.cancelable) e.preventDefault();
     };
-    const onUp = () => end(true);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && active.current) {
-        e.stopPropagation();
-        e.preventDefault();
-        end(false);
-      }
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== press.current?.pointer) return;
+      point.current = { x: e.clientX, y: e.clientY };
+      end(true);
     };
+    const onCancel = (e: PointerEvent) => e.pointerId === press.current?.pointer && end(false);
     const onBlur = () => end(false);
+    // With a task in the hand the keys wait: only Esc means something, and puts it back.
+    const onKey = (e: KeyboardEvent) => {
+      if (!active.current) return;
+      e.stopPropagation();
+      if (!e.metaKey && !e.ctrlKey) e.preventDefault();
+      if (e.key === "Escape") end(false, true);
+    };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("touchmove", onTouchMove, { passive: false });
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onBlur);
+    window.addEventListener("pointercancel", onCancel);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("touchmove", onTouchMove);
       window.removeEventListener("pointerup", onUp);
-      clearTimeout(hold.current);
-      window.removeEventListener("pointercancel", onBlur);
+      window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("blur", onBlur);
-      cancelAnimationFrame(frame.current);
+      clearTimeout(hold.current);
+      cancelAnimationFrame(frame);
     };
-  }, [scroller]);
+  }, [scroller, placeGhost]);
 
-  // The same object until a drag changes something, so rows that don't take part needn't redraw.
-  const api = useMemo(() => ({ start, dragging, target }), [start, dragging, target]);
-
-  // Place the card under the pointer as soon as it mounts.
-  useEffect(() => {
-    if (!dragging || !ghost.current || !press.current) return;
+  // The copy comes into the hand as soon as there is a place for it, held where the task was taken (by its middle, if
+  // that was one of its parts); let go, its row goes to its place from there.
+  useLayoutEffect(() => {
     const p = press.current;
-    ghost.current.style.transform = `translate(${point.current.x - Math.min(p.dx, 40)}px, ${point.current.y - p.dy}px)`;
-  }, [dragging]);
+    if (!dragging) return playFlip();
+    const hand = ghost.current?.firstElementChild as HTMLElement | null;
+    if (!p || !hand) return;
+    if (p.copy) hand.replaceChildren(p.copy);
+    if (p.dx > hand.offsetWidth) p.dx = 40;
+    if (p.dy > hand.offsetHeight) p.dy = hand.offsetHeight / 2;
+    hand.style.transformOrigin = `${p.dx}px ${p.dy}px`;
+    placeGhost();
+  }, [dragging, placeGhost]);
+
+  // The same object until a task is lifted or let go, so the rows needn't redraw as it is carried over them.
+  const api = useMemo(() => ({ start, dragging }), [start, dragging]);
+  const row = press.current?.el.hasAttribute("data-task-row");
 
   return (
-    <Ctx.Provider value={api}>
-      {children}
+    <Drag.Provider value={api}>
+      <Target.Provider value={target}>{children}</Target.Provider>
       {dragging &&
         createPortal(
           <>
-            <div ref={ghost} aria-hidden="true" className="pointer-events-none fixed top-0 left-0 z-[200]" style={{ width: Math.min(press.current?.width ?? 320, 360) }}>
-              <div className="flex animate-[lift_var(--duration-fast)_var(--ease-out)_both] items-center gap-3 rounded-lg bg-elevated px-3 py-2.5 shadow-float">
-                <span className={`size-[18px] flex-none rounded-full ${dragging.done ? "bg-accent" : "border-[1.5px] border-check-ring"}`} />
-                <span className={`truncate text-body ${dragging.done ? "text-ink-3" : "text-ink"}`}>{dragging.title}</span>
+            {/* (a list of its own, as wide as the row: the row keeps the layout it had in its list) */}
+            <div ref={ghost} aria-hidden="true" inert className="pointer-events-none fixed top-0 left-0 z-[200] @container/list" style={{ width: row ? press.current?.width : 240 }}>
+              <div className={`animate-[lift_var(--duration-fast)_var(--ease-out)_both] ${(press.current?.width ?? 0) > 360 && row ? "[--lift:1.01] [--turn:0deg]" : ""}`}>
+                {!row && (
+                  // From the month, where a task is only its title: a small card.
+                  <div className="flex items-center gap-3 rounded-[10px] bg-elevated px-3 py-2.5 shadow-float">
+                    <BoxShape done={dragging.done} />
+                    <span className={`truncate text-body ${dragging.done ? "text-ink-3" : "text-ink"}`}>{dragging.title}</span>
+                  </div>
+                )}
               </div>
             </div>
             <div
@@ -246,6 +357,6 @@ export function DragProvider({
           </>,
           document.body,
         )}
-    </Ctx.Provider>
+    </Drag.Provider>
   );
 }

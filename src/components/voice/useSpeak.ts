@@ -5,6 +5,7 @@ import type { WeekStart } from "@/lib/dates";
 import { tr, trn } from "@/lib/i18n";
 import type { Task, TaskDraft } from "@/lib/types";
 import { arriveOnRender, foldAway, prepareFlip } from "../motion";
+import type { Notify } from "../Toast";
 import { comeIn, endArrival, freshen, goOut } from "./arrival";
 import { limitMessage, PROBLEMS } from "./problems";
 import type { Piece } from "./recorder";
@@ -69,7 +70,7 @@ export type SpeakApp = {
   remember: (run: () => boolean, done: string) => Undo;
   undoThis: (u: Undo) => void;
   /** Says something at the foot of the window; what it answers takes it back. */
-  notify: (message: string, action?: { label: string; run: () => void }, stay?: boolean) => () => void;
+  notify: Notify;
   /** A day as a message names it ("tomorrow"). */
   dayLabel: (date: string) => string;
   /** The person's latest task titles: the speech model hears their names and terms better for them. */
@@ -234,8 +235,8 @@ export function useSpeak(app: RefObject<SpeakApp | null>, tasks: Record<string, 
       if (it.untold || (said.current?.it === it && said.current.why === why)) return;
       const { notify } = app.current!;
       const unsay = why
-        ? notify(tr(PROBLEMS[why === "limit" ? "busy" : why]), { label: tr("Try again"), run: () => it.talk.again() }, true)
-        : notify(alive(it).length ? tr("Sorting the rest…") : tr("Sorting what you said…"), undefined, true);
+        ? notify(tr(PROBLEMS[why === "limit" ? "busy" : why]), { label: tr("Try again"), run: () => it.talk.again() }, "stay")
+        : notify(alive(it).length ? tr("Sorting the rest…") : tr("Sorting what you said…"), undefined, "stay");
       said.current = { it, why, at: performance.now(), unsay };
     };
     const unsay = (it: Said) => {

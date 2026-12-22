@@ -60,16 +60,27 @@ const fill = (s: string, vars?: Vars) => (vars ? s.replace(/\{(\w+)\}/g, (whole,
 /** A sentence without its note: "Open|action" → "Open" (the note tells two meanings of one English word apart). */
 const bare = (text: string) => text.replace(/\|[\w-]+$/, "");
 
+/**
+ * How Russian, Polish and Belarusian are set: a line doesn't end on a word of one or two letters («и», «на», „w”), nor
+ * begin with a dash. The spaces there are made to hold; the lists are written with plain ones.
+ */
+const set = new Map<string, string>();
+function typeset(s: string) {
+  let t = set.get(s);
+  if (t === undefined) set.set(s, (t = s.replace(/(?<!\p{L})(\p{L}{1,2}) (?=\S)/gu, "$1\u00a0").replace(/ (?=—)/g, "\u00a0")));
+  return t;
+}
+
 /** The sentence in `lang` (unfilled). */
 function word(lang: Lang, text: string) {
   const e = DICTS[lang]?.[text];
-  return typeof e === "string" ? e : bare(text);
+  return typeof e === "string" ? typeset(e) : bare(text);
 }
 /** The form of a counted sentence that suits `n`. */
 function counted(lang: Lang, n: number, one: string, other: string) {
   const e = DICTS[lang]?.[one];
   if (!e) return bare(n === 1 ? one : other);
-  if (typeof e === "string") return e;
+  if (typeof e === "string") return typeset(e);
   let r = rules.get(lang);
   if (!r) {
     r = new Intl.PluralRules(TAGS[lang]);
@@ -80,7 +91,7 @@ function counted(lang: Lang, n: number, one: string, other: string) {
   }
   const form = r.select(n);
   // A fraction ("3.5 задачи") takes the form for a few.
-  return form === "one" ? e[0] : form === "many" ? e[2] : e[1];
+  return typeset(form === "one" ? e[0] : form === "many" ? e[2] : e[1]);
 }
 
 // ── The language on this device ──

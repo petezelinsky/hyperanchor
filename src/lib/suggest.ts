@@ -40,9 +40,9 @@ export const median = (list: number[]) => {
  * - or most days lately (four of the last fourteen, the latest no more than four days back);
  * - or every few days (two to six), steadily, and its usual gap has passed (but not twice over: then it has been let
  *   go). A weekly thing belongs to its weekday alone: it isn't chased through the days after.
- * Never what is already on the day; what is planned within a few days of it; what is still open on an earlier day (it
- * waits in "From earlier days"); or what gets put down again and again and is seldom done. The surest first, with the
- * words it was last written in.
+ * Never what is already on the day; what is done or planned within a few days of it instead; what was left open the last
+ * time (it waits in "From earlier days"); or what gets put down again and again and is seldom done. The surest first,
+ * with the words it was last written in.
  */
 export function habitsFor(day: string, today: string, past: Past[]): Habit[] {
   const at = dayNumber(day);
@@ -72,15 +72,17 @@ export function habitsFor(day: string, today: string, past: Past[]): Habit[] {
     if (before.length < 2) continue;
     const last = before[before.length - 1];
     const since = at - last;
-    // Still open on a day gone by: it is waiting to be brought along, not to be written again.
-    if (!s.last.done && s.lastAt < now) continue;
-    // Put down three times or more and done less than one time in three: experience says no.
     const gone = before.filter((d) => d < now);
+    // Left open the last time: it is waiting to be brought along, not to be written again.
+    if (gone.length && !s.done.has(gone[gone.length - 1])) continue;
+    // Put down three times or more and done less than one time in three: experience says no.
     if (gone.length >= 3 && gone.filter((d) => s.done.has(d)).length * 3 < gone.length) continue;
 
-    // On this weekday.
+    // On this weekday, unless this week it went to a day close by that isn't one of its own (done early, or put off).
     const weeks = [7, 14, 21, 28, 35].filter((k) => has(at - k)).length;
-    const weekly = weeks >= 2 && (has(at - 7) || has(at - 14)) ? weeks / 5 + (has(at - 7) ? 0.2 : 0) : 0;
+    const nearby = Array.from({ length: HABIT_AHEAD }, (_, i) => [at - 1 - i, at + 1 + i]).flat();
+    const moved = nearby.some((d) => has(d) && !has(d - 7) && !has(d - 14));
+    const weekly = weeks >= 2 && (has(at - 7) || has(at - 14)) && !moved ? weeks / 5 + (has(at - 7) ? 0.2 : 0) : 0;
     // Most days lately.
     const lately = before.filter((d) => d >= at - 14).length;
     const often = lately >= 4 && since <= 4 ? lately / 14 : 0;
@@ -93,10 +95,9 @@ export function habitsFor(day: string, today: string, past: Past[]): Habit[] {
       const even = gaps.filter((g) => Math.abs(g - usual) <= Math.max(1, usual * 0.3)).length;
       if (usual >= 2 && usual <= 6 && even * 2 >= gaps.length && since >= usual && since <= usual * 2 + 1) steady = 0.35;
     }
-    // Planned for one of the next days already (moved from its usual day, say): not this day's, unless it is an
-    // everyday thing.
-    const ahead = Array.from({ length: HABIT_AHEAD }, (_, i) => at + 1 + i).some(has);
-    const sure = Math.max(ahead ? 0 : weekly, often, ahead ? 0 : steady);
+    // Planned for one of the next days already: it comes round then, not on this day.
+    if (nearby.some((d) => d > at && has(d))) steady = 0;
+    const sure = Math.max(weekly, often, steady);
     if (sure > 0) found.push({ habit: { key, title: s.last.title.replace(/\s+/g, " ").trim(), goalId: s.last.goalId }, sure, last });
   }
   return found

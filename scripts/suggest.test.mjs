@@ -50,8 +50,21 @@ test("already on the day, or planned for one of the next days: not offered", () 
   assert.deepEqual(titles(habitsFor(TODAY, TODAY, [...past, t("Yoga", 7, false)])), ["Yoga"]);
 });
 
-test("still open on a day gone by: it waits to be brought along instead", () => {
+test("done a day or two early, or put off: this week's is dealt with; twice a week is twice a week", () => {
+  const past = [t("Run", -14), t("Run", -7)];
+  assert.deepEqual(habitsFor(TODAY, TODAY, [...past, t("Run", -1)]), []);
+  assert.deepEqual(habitsFor(day(7), TODAY, [...past, t("Run", 0), t("Run", 5, false)]), []);
+  const gym = [-16, -14, -9, -7, -2].map((n) => t("Gym", n));
+  assert.deepEqual(titles(habitsFor(TODAY, TODAY, gym)), ["Gym"]);
+  assert.deepEqual(titles(habitsFor(day(5), TODAY, [...gym, t("Gym", 0), t("Gym", 7, false)])), ["Gym"]);
+});
+
+test("left open the last time: it waits to be brought along instead", () => {
   assert.deepEqual(habitsFor(TODAY, TODAY, [t("Clean up", -14), t("Clean up", -7, false)]), []);
+  // even with the next one planned already
+  const daily = [-6, -5, -4, -3, -2].map((n) => t("Stretch", n));
+  assert.deepEqual(titles(habitsFor(TODAY, TODAY, [...daily, t("Stretch", -1), t("Stretch", 1, false)])), ["Stretch"]);
+  assert.deepEqual(habitsFor(TODAY, TODAY, [...daily, t("Stretch", -1, false), t("Stretch", 1, false)]), []);
 });
 
 test("put down again and again and seldom done: experience says no", () => {

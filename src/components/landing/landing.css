@@ -416,12 +416,8 @@
   height: 18px;
   box-sizing: border-box;
   border: 1.5px solid var(--check-ring);
-  border-radius: 6px;
+  border-radius: 50%;
   background: var(--surface);
-  transition: border-radius var(--duration-move) var(--ease-out);
-}
-.wl-line[data-line="added"] .wl-line-box {
-  border-radius: 9px;
 }
 /* Like a text field, it keeps the end of words too long for it in view, where the caret is: the words fill the field and
    never shrink, so only words that overflow are held by their end. On the list they are read from their beginning. */

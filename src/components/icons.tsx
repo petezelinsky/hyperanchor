@@ -40,30 +40,6 @@ export const MoonIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Tasks: the planner itself (the day, the week, the month), signed by its box with a tick. */
-export const TasksIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <rect x="2" y="2.5" width="12" height="11" rx="2.4" />
-    <path d="m5.4 8.1 1.75 1.75L10.6 6.2" />
-  </Svg>
-);
-
-/** Analytics: three bars in a rounded frame. */
-export const ChartIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <rect x="2" y="2.5" width="12" height="11" rx="2.4" />
-    <path d="M5.3 10.6V8.6M8 10.6V5.4M10.7 10.6V7.2" />
-  </Svg>
-);
-
-/** Keyboard shortcuts: a keyboard with a row of keys and the space bar. */
-export const KeyboardIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <rect x="1.6" y="3.6" width="12.8" height="8.8" rx="2" />
-    <path d="M4.6 6.6h.8M7.6 6.6h.8M10.6 6.6h.8M5.4 9.6h5.2" />
-  </Svg>
-);
-
 export const ChevronLeft = (p: IconProps) => (
   <Svg {...p}>
     <path d="M10 3.5 5.5 8l4.5 4.5" />
@@ -212,12 +188,6 @@ export function PlayIcon({ size = 12, className }: IconProps) {
   );
 }
 
-export const SortIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M5 2.5v11M2.5 11 5 13.5 7.5 11M11 13.5v-11M8.5 5 11 2.5 13.5 5" />
-  </Svg>
-);
-
 /** Focus mode: a viewfinder's four corners around a single line, one task in frame. */
 export const FocusIcon = (p: IconProps) => (
   <Svg {...p}>
@@ -242,15 +212,6 @@ export const CalendarIcon = (p: IconProps) => (
   <Svg {...p}>
     <rect x="2.3" y="3.2" width="11.4" height="10.6" rx="2.2" />
     <path d="M2.3 6.6h11.4M5.4 1.9v2.6M10.6 1.9v2.6" />
-  </Svg>
-);
-
-/** Timeline: three spans of time, one after another, as on a plan laid out along the days. */
-export const TimelineIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <rect x="2" y="2.5" width="7" height="2.5" rx="1.25" />
-    <rect x="5" y="6.75" width="9" height="2.5" rx="1.25" />
-    <rect x="3.5" y="11" width="6" height="2.5" rx="1.25" />
   </Svg>
 );
 
@@ -337,15 +298,6 @@ export const SidebarIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Settings of a page: two sliders, each with its knob. */
-export const SlidersIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M2.5 5h4.75M11.25 5h2.25M2.5 11h2.25M8.75 11h4.75" />
-    <circle cx="9.25" cy="5" r="1.75" />
-    <circle cx="6.75" cy="11" r="1.75" />
-  </Svg>
-);
-
 /** Open in full: an arrow up and to the right. */
 export const OpenIcon = (p: IconProps) => (
   <Svg {...p}>
@@ -361,15 +313,6 @@ export function StopIcon({ size = 12, className }: IconProps) {
     </svg>
   );
 }
-
-/** Offline: a cloud with a slash. */
-/** A stopwatch, for the focus timer. */
-export const TimerIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <circle cx="8" cy="9" r="5" />
-    <path d="M8 6.4V9l1.7 1.1M6.5 1.8h3" />
-  </Svg>
-);
 
 /** Download (export). */
 export const DownloadIcon = (p: IconProps) => (

@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
-import { badRequest, currentUserId, notFound, unauthorized } from "@/lib/api";
+import { badRequest, currentUserId, isJson, notFound, unauthorized, TASK_COLUMNS } from "@/lib/api";
 import { updateTask } from "@/lib/taskUpdate";
+import type { Task } from "@/lib/types";
 import { isUuid, parsePatch } from "@/lib/validate";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -12,9 +13,21 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const { id } = await params;
   if (!isUuid(id)) return notFound();
 
-  const parsed = parsePatch(await req.json().catch(() => null));
+  if (!isJson(req)) return badRequest("JSON only");
+  const body = await req.json().catch(() => null);
+  const parsed = parsePatch(body);
   if ("error" in parsed) return badRequest(parsed.error);
   if (!Object.keys(parsed.patch).length) return badRequest("Nothing to update");
+
+  // Sent `age` ms ago already, as its page closed, and again now, since nobody heard whether it arrived. If the task has
+  // changed since then, by this very change or by a later one from elsewhere, it stays as it is.
+  const age = Number(body.age);
+  if (age > 0 && age < 1e12) {
+    const [newer] = await sql<Task[]>`
+      select ${sql.unsafe(TASK_COLUMNS)} from tasks
+      where id = ${id} and user_id = ${userId} and updated_at > now() - ${age}::float8 * interval '1 millisecond'`;
+    if (newer) return NextResponse.json({ task: newer });
+  }
 
   // Claude's guess never takes the place of a size the person picked: the task stays as it is. Unless the guess is being
   // put back (`restore`, an Undo of that pick).

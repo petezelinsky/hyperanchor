@@ -11,7 +11,7 @@ import { Avatar } from "./Avatar";
 import { CheckIcon, ChevronUpDownIcon, DownloadIcon, OpenIcon } from "./icons";
 import { useLang } from "./lang";
 import { applyTheme, readObstacles, readSizeGuesses, readSounds, readTheme, saveObstacles, saveSizeGuesses, saveSounds, type Theme } from "./prefs";
-import { GAP, goRow, Group, LINE, Row, SEP, SheetHead, Trail, useHuggingSheet } from "./sheet";
+import { goRow, Group, LINE, Row, SEP, SheetHead, Trail, useHuggingSheet } from "./sheet";
 import { THEMES } from "./ThemeSwitch";
 import { UsagePage } from "./UsageSheet";
 import { Button, buttonClass, Kbd, Menu, Modal, SegmentedControl, Swap, Switch, useEscape, type MenuEntry } from "./ui";
@@ -24,9 +24,10 @@ type Page = "settings" | "shortcuts" | "account" | "claude" | "usage";
 
 export type SettingsTab = "general" | "shortcuts";
 
-/** The shortcuts, with the modifier spelled the way this keyboard labels it. */
+/** The shortcuts, with the modifiers spelled the way this keyboard labels them: keys pressed together make one cap. */
 function shortcuts(voice: boolean): { title: string; items: [string, string][] }[] {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const [mod, alt] = mac ? ["⌘", "⌥"] : ["Ctrl+", "Alt+"];
   return [
     {
       title: tr("Anywhere"),
@@ -34,7 +35,7 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
         ["N", tr("New task")],
         ...(voice ? ([["V", tr("Speak your tasks")]] as [string, string][]) : []),
         ["F", tr("Focus: one task at a time")],
-        ["/", tr("Search all tasks")],
+        [`/ ${mod}K`, tr("Search all tasks")],
         ["T", tr("Go to today")],
         ["← →", tr("Previous / next")],
         ["D W M", tr("Day, week, month")],
@@ -42,8 +43,7 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
         ["R", tr("Roadmap")],
         ["A", tr("Analytics")],
         ["[", tr("Show or hide the sidebar")],
-        ...(voice ? ([["]", tr("Show or hide the AI summary")]] as [string, string][]) : []),
-        [`${mac ? "⌘" : "Ctrl"} Z`, tr("Undo the last action")],
+        [`${mod}Z`, tr("Undo the last action")],
         ["?", tr("Keyboard shortcuts")],
         [",", tr("Settings")],
       ],
@@ -62,7 +62,7 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
       title: tr("In a list"),
       items: [
         ["↑ ↓", tr("Select a task")],
-        [`${mac ? "⌥" : "Alt"} ↑ ↓`, tr("Move it up or down")],
+        [`${alt}↑ ${alt}↓`, tr("Move it up or down")],
         [tr("Space"), tr("Complete")],
         ["↵", tr("Edit the title")],
         ["⌫", tr("Delete")],
@@ -85,10 +85,11 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
         ["↵", tr("Open a goal")],
         ["↓", tr("What was done, in an open goal")],
         ["N", tr("New goal")],
-        [`${mac ? "⌘" : "Ctrl"} ↵`, tr("Save")],
+        [`${mod}↵`, tr("Save")],
         ["Esc", tr("Close")],
       ],
     },
+    ...(voice ? [{ title: tr("In Analytics"), items: [["]", tr("Show or hide the AI summary")]] as [string, string][] }] : []),
   ];
 }
 
@@ -202,7 +203,7 @@ export function SettingsSheet({
   // Heard on the server, the language needs no setting: the model hears it, and a mix of them.
   const spoken = voice && !(transcribe && canRecord()) && canListen();
   // The margin under a page: rows bring half their height of air, the Claude page ends in words and takes it whole.
-  const bottom = page === "claude" || page === "usage" ? "pb-6" : page === "shortcuts" ? "pb-[17px]" : "pb-3";
+  const bottom = page === "claude" || page === "usage" ? "pb-6" : page === "shortcuts" ? "pb-[18px]" : "pb-3";
   // The two-way choices are as wide as each other, in every language.
   const choices = [...THEMES.map((o) => tr(o.label)), tr("Monday"), tr("Sunday")];
 
@@ -450,14 +451,15 @@ function PickRow({ title, value, entries }: { title: string; value: string; entr
         <span className="truncate">{value}</span>
         <ChevronUpDownIcon size={14} className="flex-none text-ink-3" />
       </button>
-      {menu && <Menu anchor={menu.anchor} trigger={menu.trigger} align="end" label={title} className="max-h-[min(60vh,420px)] min-w-[200px] overflow-y-auto" entries={entries} onClose={() => setMenu(null)} />}
+      {menu && <Menu anchor={menu.anchor} trigger={menu.trigger} align="end" label={title} className="max-h-[min(60vh,420px)]! min-w-[200px]" entries={entries} onClose={() => setMenu(null)} />}
     </Row>
   );
 }
 
 /**
  * The keyboard shortcuts in two columns: what works anywhere (and the Roadmap's few keys under it, so the columns come
- * out even), and what works in a list, in focus and in Goals.
+ * out even), and what works in a list, in focus, in Goals and in Analytics. The lines are 16px lower than the other
+ * pages', so this one is never taller than the first.
  */
 function Shortcuts({ voice }: { voice: boolean }) {
   const groups = shortcuts(voice);
@@ -467,9 +469,9 @@ function Shortcuts({ voice }: { voice: boolean }) {
         <div key={c}>
           {column.map((g, i) => (
             // Side by side, each column starts at the top; one under the other, the second keeps its distance.
-            <Group key={g.title} label={g.title} className={i ? GAP : c ? "mt-7 sm:mt-1" : "mt-1"}>
+            <Group key={g.title} label={g.title} className={i ? "mt-6" : c ? "mt-6 sm:mt-1" : "mt-1"}>
               {g.items.map(([keys, what], j) => (
-                <div key={what} className={`relative flex min-h-[34px] items-center justify-between gap-3 py-1 md:min-h-[calc(var(--row)-15px)] ${j ? SEP : ""}`}>
+                <div key={what} className={`relative flex min-h-8 items-center justify-between gap-3 py-1 md:min-h-[calc(var(--row)-1rem)] ${j ? SEP : ""}`}>
                   <span className="min-w-0 text-footnote text-ink-2">{what}</span>
                   <span className="flex flex-none gap-1">
                     {keys.split(" ").map((k) => (

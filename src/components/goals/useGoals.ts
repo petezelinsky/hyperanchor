@@ -5,7 +5,9 @@ import { parseYmd, startOfWeek, ymd, type WeekStart } from "@/lib/dates";
 import { goalsFrom, needsPlan } from "@/lib/goals";
 import { tr } from "@/lib/i18n";
 import type { DueKind, Goal, GoalStep, Task } from "@/lib/types";
-import { HttpError, outbox, request, type Notify, type Trouble } from "../useTasks";
+import { outbox } from "../outbox";
+import type { Notify } from "../Toast";
+import { HttpError, request, type Trouble } from "../useTasks";
 
 /** What a person says about a goal: its name, why, by when, and whether the AI plans its weeks. */
 export type GoalDraft = { title: string; description: string; due: string | null; dueKind: DueKind | null; ai: boolean };
@@ -17,7 +19,7 @@ type Change =
   | { kind: "patch"; id: string; body: GoalChange }
   | { kind: "delete"; id: string }
   | { kind: "step"; id: string; state: "dismissed" | "new"; step: GoalStep };
-type Op = Change & { n: string; title: string };
+type Op = Change & { title: string };
 
 /** The week's steps: nothing going on, the AI is being asked now, or today's allowance is used up. */
 export type Planning = "idle" | "busy" | "limit";
@@ -90,14 +92,12 @@ export function useGoals(account: string, notify: Notify, options: Options) {
     const box = outbox<Op>(`hyperanchor:goals-outbox:${account}`);
     // After a try that didn't work out, planning waits a while before it asks again (kept across reloads).
     const holdKey = `hyperanchor:goals-plan:${account}`;
-    const tab = Math.random().toString(36).slice(2, 8);
     // Steps taken up as tasks here: off the list at once, whatever the server still says (the task's save tells it).
     const taken = new Set<string>();
     // …and steps whose task was taken back (Undo): on offer again, until the server says so itself.
     const returned = new Map<string, GoalStep>();
     // The wait before planning is asked for again, kept here as well: a browser that can't store anything still waits.
     let held: { until: number; limit?: boolean } = { until: 0 };
-    let seq = 0;
     let paused = false;
     let problem: Trouble = null;
     let draining = false;
@@ -345,7 +345,7 @@ export function useGoals(account: string, notify: Notify, options: Options) {
               setInFlight((k) => k - 1);
             }
             if (!gone) break;
-            box.write(box.read().filter((x) => x.n !== op.n));
+            box.drop(op.n);
             counted();
             // What the server keeps for the goal (its dates, its planned week), with the changes still waiting on top.
             const saved = (answer as { goal?: Goal } | null)?.goal;
@@ -377,7 +377,7 @@ export function useGoals(account: string, notify: Notify, options: Options) {
     }
 
     const push = (change: Change, title: string) => {
-      box.write([...box.read(), { ...change, title, n: `${tab}.${++seq}` }]);
+      box.add({ ...change, title });
       counted();
       void drain();
     };
@@ -452,7 +452,7 @@ export function useGoals(account: string, notify: Notify, options: Options) {
     const back = () => engine.resume();
     const shown = () => document.visibilityState === "visible" && engine.wake();
     const other = (e: StorageEvent) => {
-      if (e.key !== engine.box.key) return;
+      if (!engine.box.owns(e.key)) return;
       engine.counted();
       void engine.drain();
     };
