@@ -75,7 +75,7 @@ export function Ring({
   onClick: () => void;
 }) {
   const size = Math.max(r * 2, hit);
-  // (The tick of something done is the one the goals reached have: Road.tsx, Passed.)
+  // (The tick of something done is the one the goals reached have: Drawing.tsx, Passed.)
   const mark = r * (kind === "done" ? 1.5 : 1.12);
   const [still, setStill] = useState(false);
   return (

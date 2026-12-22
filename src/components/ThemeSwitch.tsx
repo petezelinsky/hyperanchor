@@ -14,6 +14,7 @@ export const THEMES: { value: Theme; label: string; icon: React.ReactNode }[] = 
 /**
  * Compact Light / Dark switch for public pages. They are server-rendered before the theme is known, so the thumb
  * and the icon colors follow html[data-theme] in CSS (set before the first paint): right from the start, no jump.
+ * Its track is the app's groove; in the dark, where these pages stand on the groove's own gray, the canvas under them.
  */
 export function ThemeSwitch() {
   const [theme, setTheme] = useState<Theme>("light");
@@ -34,11 +35,11 @@ export function ThemeSwitch() {
           pick,
         )
       }
-      className="relative grid w-[72px] grid-cols-2 rounded-full bg-surface-3 p-[3px]"
+      className="relative grid w-[72px] grid-cols-2 rounded-full bg-groove p-[3px] dark:bg-canvas"
     >
       <span
         aria-hidden="true"
-        className="absolute inset-y-[3px] left-[3px] w-[calc((100%-6px)/2)] rounded-full bg-surface shadow-lift transition-transform duration-(--duration-base) ease-out dark:translate-x-full"
+        className="absolute inset-y-[3px] left-[3px] w-[calc((100%-6px)/2)] rounded-full bg-thumb shadow-lift transition-transform duration-(--duration-base) ease-out dark:translate-x-full"
       />
       {THEMES.map((o) => {
         const on = o.value === theme;
