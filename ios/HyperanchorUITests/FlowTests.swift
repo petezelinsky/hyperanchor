@@ -23,6 +23,13 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: timeout), "Missing \(element)", file: file, line: line)
     }
 
+    /// Waits for a row to be there and within reach: on a busy Mac the list may still be moving up.
+    private func waitInSight(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        waitFor(element, file: file, line: line)
+        let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 5), .completed, "Out of sight: \(element)", file: file, line: line)
+    }
+
     /// The bar's title — the page's name and date ("Today, Thursday, October 22") — once it starts with `title`.
     private func waitForTitle(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
         let match = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.title' AND label BEGINSWITH %@", title)).firstMatch
@@ -430,8 +437,7 @@ final class FlowTests: XCTestCase {
         composer.tap()
         app.typeText("Water the plants\n")
         let added = button("Mark “Water the plants” as done")
-        waitFor(added)
-        XCTAssertTrue(added.isHittable)
+        waitInSight(added)
         assertEmpty(composer)
         app.typeText("\n")
         waitFor(button("focus"))
@@ -440,8 +446,7 @@ final class FlowTests: XCTestCase {
         composer.tap()
         app.typeText("Post the letter\n")
         let posted = button("Mark “Post the letter” as done")
-        waitFor(posted)
-        XCTAssertTrue(posted.isHittable)
+        waitInSight(posted)
     }
 
     /// iPhone: what's written in the bar and not added yet stays in it from page to page.
