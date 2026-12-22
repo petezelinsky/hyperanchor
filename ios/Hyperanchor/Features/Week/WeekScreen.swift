@@ -81,7 +81,8 @@ private struct WeekKeys: ViewModifier {
             .focusEffectDisabled()
             .focused($focused)
             .onKeyPress(keys: [.upArrow, .downArrow, .space, .return, .delete, .escape]) { press in
-                guard work.focus.wrappedValue == nil, !writing, work.router.tab == .week else { return .ignored }
+                // A key typed into any field (a part's words too) is the field's own.
+                guard work.focus.wrappedValue == nil, !TypingWatch.shared.active, work.router.tab == .week else { return .ignored }
                 let keys = model.keyboard
                 switch press.key {
                 case .upArrow, .downArrow:
@@ -98,6 +99,7 @@ private struct WeekKeys: ViewModifier {
             .onAppear { focused = true }
             .onChange(of: work.focus.wrappedValue) { _, field in if field == nil, !writing { focused = true } }
             .onChange(of: writing) { _, writing in if !writing, work.focus.wrappedValue == nil { focused = true } }
+            .onChange(of: work.router.typingPart) { _, typing in if !typing, !TypingWatch.shared.active { focused = true } }
             .onChange(of: ids, initial: true) { _, ids in publish(ids) }
             .onChange(of: work.router.tab) { _, tab in
                 if tab == .week {

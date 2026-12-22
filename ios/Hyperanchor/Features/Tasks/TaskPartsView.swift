@@ -306,7 +306,7 @@ private struct PartRow: View {
                     .font(.token(card ? Tokens.Typography.footnote : Tokens.Typography.body))
                     .foregroundStyle(.ink)
                     .focused(field, equals: .part(part.id))
-                    .submitLabel(.done)
+                    .submitLabel(.return)
                     .onSubmit { field.wrappedValue = nil }
                     .onKeyPress(.escape) {
                         words = part.title
@@ -420,7 +420,7 @@ private struct NewPartRow: View {
                 .font(.token(card ? Tokens.Typography.footnote : Tokens.Typography.body))
                 .foregroundStyle(.ink)
                 .focused(field, equals: .new)
-                .submitLabel(last ? .done : .next)
+                .submitLabel(last ? .return : .next)
                 .onSubmit {
                     let title = Parts.clean(words)
                     words = ""
