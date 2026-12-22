@@ -76,13 +76,12 @@ struct MainView: View {
         }
         .taskGoalSheet()
         .fullScreenCover(isPresented: $router.focus) {
-            FocusView().speaksOver(inFocus: true)
+            FocusView().aiQuestion($router.askAI, allowed: answered).speaksOver(inFocus: true)
         }
         // The AI question (AIConsent): once, when the server offers the AI and this account hasn't answered on this
         // device — nothing goes to the AI before that; and before Speak while the AI is off, which opens once allowed.
-        .aiQuestion($router.askAI) { asked in
-            if asked == .speak { speak.open() }
-        }
+        // (Over Focus, Focus shows it.)
+        .aiQuestion(Binding(get: { router.focus ? nil : router.askAI }, set: { router.askAI = $0 }), allowed: answered)
         .onChange(of: firstQuestionDue, initial: true) { _, due in
             if due { router.askAI = .first }
         }
@@ -147,6 +146,11 @@ struct MainView: View {
             speak.open()
         }
         .speaksOver(bar: wide ? 0 : 64)
+    }
+
+    /// The AI is allowed: Speak opens, if it was asked about for that.
+    private func answered(_ asked: Router.AIQuestion) {
+        if asked == .speak { speak.open() }
     }
 
     /// The first AI question is due: the server offers the AI, this account hasn't answered on this device, and nothing
