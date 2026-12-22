@@ -56,6 +56,8 @@ final class TaskStore {
     private(set) var index: [DayKey: [TaskItem]] = [:]
     /// The days the server has told of at one time or another: this device has their tasks, if not the latest changes.
     private var known: [ClosedRange<DayKey>] = []
+    /// What was left open on earlier days has been read, now or at another time (every launch asks for it).
+    private(set) var knowsEarlier = false
     /// The person's first day with a task, as the server last said.
     private var first: DayKey?
     /// Why saving has stopped, while it has.
@@ -114,6 +116,7 @@ final class TaskStore {
             tasks = Dictionary(saved.tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             index = Self.makeIndex(tasks)
             known = saved.known ?? []
+            knowsEarlier = !known.isEmpty
             first = saved.first
             outbox = saved.outbox
             tried = Set(outbox.map(\.id))
@@ -260,6 +263,7 @@ final class TaskStore {
                 }
                 for t in tasks.values where range.contains(t.date) && !mine.contains(t.id) { next[t.id] = nil }
             case .earlier(let day):
+                if !knowsEarlier { knowsEarlier = true }
                 // Open tasks the app had from those days that the server no longer lists open (done or deleted elsewhere)
                 // are dropped until their day is loaded again.
                 if fetched.count < 500 {
@@ -344,10 +348,16 @@ final class TaskStore {
         }
     }
 
-    /// Sends a task's unsaved typing now.
+    /// Sends a task's unsaved typing now. A title left empty is only shown (a task has its words): it waits here until it
+    /// has words again, which the end of its edit sees to, and what the server sends leaves the field alone meanwhile.
     func flush(_ id: String) {
         draftTimers.removeValue(forKey: id)?.cancel()
-        guard let patch = drafts.removeValue(forKey: id), !patch.isEmpty else { return }
+        guard var patch = drafts.removeValue(forKey: id) else { return }
+        if let title = patch.title, title.allSatisfy(\.isWhitespace) {
+            drafts[id] = TaskPatch(title: title)
+            patch.title = nil
+        }
+        guard !patch.isEmpty else { return }
         enqueue(id, .update(patch), title: tasks[id]?.title)
     }
 
@@ -400,6 +410,7 @@ final class TaskStore {
         tried = []
         confirmedAt = [:]
         known = []
+        knowsEarlier = false
         first = nil
         trouble = nil
         paused = false
@@ -613,6 +624,17 @@ final class TaskStore {
             return !back.isEmpty
         }
         return Notice(message: list.count == 1 ? "Moved 1 task to today" : "Moved \(list.count) tasks to today", undo: step)
+    }
+
+    /// Remembers how to take back tasks written by hand (`rememberAdded` on the web).
+    @discardableResult
+    func rememberAdded(_ ids: [String]) -> UndoStep {
+        remember(ids.count == 1 ? "Task removed" : "\(ids.count) tasks removed") { [weak self] in
+            guard let self else { return false }
+            let left = ids.filter { self.tasks[$0] != nil }
+            for id in left { self.remove(id) }
+            return !left.isEmpty
+        }
     }
 
     /// The end of editing a task's words: remembers the words it had before, for Undo.
@@ -1005,12 +1027,7 @@ extension TaskStore {
         }
         guard let first = added.first else { return nil }
         let n = added.count
-        let undo = remember(n == 1 ? "Task removed" : "\(n) tasks removed") { [weak self] in
-            guard let self else { return false }
-            let left = added.filter { self.tasks[$0.id] != nil }
-            for t in left { _ = self.remove(t.id) }
-            return !left.isEmpty
-        }
+        let undo = rememberAdded(added.map(\.id))
         let said = n > 1 ? "Added \(n) tasks" : first.date == today ? "Added to today" : "Added for \(Self.dayLabel(first.date, today: today))"
         return Notice(message: said, undo: undo)
     }

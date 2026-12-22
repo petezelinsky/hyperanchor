@@ -28,7 +28,7 @@ struct WeekList: View {
         let gone = Set(days.filter(work.stepsBack).map(\.day))
         // While a task is edited in place, or a part written, the bar steps aside, so the keyboard sits right under the
         // list.
-        let editing = work.state.editing != nil || work.router.writingPart != nil || work.router.typingPart
+        let editing = work.state.editing != nil || work.router.writingPart != nil || work.router.typingPart != nil
         ScrollViewReader { proxy in
             List {
                 ForEach(rows) { row in
@@ -48,7 +48,8 @@ struct WeekList: View {
             .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             .background {
-                ListStart(page: work.week.lowerBound, row: rows.firstIndex { $0.id == WeekListRow.bandID(work.today) }) { scroll.start = $0 }
+                ListStart(page: work.week.lowerBound, row: rows.firstIndex { $0.id == WeekListRow.bandID(work.today) },
+                          read: work.store.knows(work.week)) { scroll.start = $0 }
             }
             .background(.surface)
             .onDisappear { scroll.start = 0 }
@@ -310,7 +311,10 @@ private struct BandRow: View {
                         .accessibilityValue(task.done ? "Done" : "Open")
                         .accessibilityHint(selected ? "Edits the title" : "Picks the task")
                         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityActions { menu.spoken }
+                        .accessibilityActions {
+                            if task.parts != nil { Button(unfolded ? "Hide the parts" : "Show the parts", action: fold) }
+                            menu.spoken
+                        }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: line, alignment: .topLeading)

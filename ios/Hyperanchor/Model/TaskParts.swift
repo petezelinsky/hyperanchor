@@ -145,14 +145,15 @@ enum Parts {
         Dictionary((parts ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
-    /// A part as it is now, with what the change from `was` to `is` changed in it; its box changed, it is its own again.
+    /// A part as it is now, with what the change from `was` to `is` changed in it. A box that changed says itself whether it
+    /// was ticked along with its task (an Undo ticks it again as it was).
     private static func edited(_ now: TaskPart, was: TaskPart, is next: TaskPart) -> TaskPart {
         let ticked = next.done != was.done
         return TaskPart(id: now.id,
                         title: next.title != was.title ? next.title : now.title,
                         size: next.size != was.size ? next.size : now.size,
                         done: ticked ? next.done : now.done,
-                        withTask: now.withTask && !ticked)
+                        withTask: ticked ? next.done && next.withTask : now.withTask)
     }
 
     /// `ids` in their order, with the ones only `other` has put in after the one before them there (first, if none is).

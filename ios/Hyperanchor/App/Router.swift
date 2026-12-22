@@ -144,8 +144,10 @@ final class Router {
     // Tasks: a big task's parts.
     /// The task whose line for a new part is open (its menu's "Split into parts" or "Add a part"); nil: none is.
     var writingPart: String?
-    /// A part's words are being written (a new one, or one edited): the bar at the bottom steps aside for the keyboard.
-    var typingPart = false
+    /// The task one of whose parts is being written (a new one, or one's words changed): the bar at the bottom steps aside
+    /// for the keyboard. Set to nil, the keyboard leaves the part, and its words are kept.
+    var typingPart: String?
+    func stopTypingPart() { if typingPart != nil { typingPart = nil } }
     /// A task whose card has just been opened: once it has grown, all of it comes into view (`GrowingCard`).
     var openedCard: String?
 
@@ -207,6 +209,7 @@ final class Router {
     /// Opens Goals with `goalId` in front.
     func openGoal(_ goalId: String) {
         goalFocus = goalId
+        selectedTask = nil
         tab = .goals
     }
 
@@ -229,6 +232,15 @@ final class Router {
         selected = day
         month = day.startOfMonth
         selectedTask = nil
+    }
+
+    /// Midnight, or another time zone: an open Today goes along to the new one, and so does today's month on screen
+    /// (another month being looked at stays).
+    func follow(_ today: DayKey, from old: DayKey) {
+        guard selected == old else { return }
+        let shown = month
+        select(today)
+        if shown != old.startOfMonth { month = shown }
     }
 
     func goToToday(_ today: DayKey) {

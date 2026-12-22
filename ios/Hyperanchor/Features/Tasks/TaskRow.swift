@@ -142,13 +142,13 @@ struct EditableTaskRow: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if from != nil {
                 // (it doesn't leave the list: it travels up to today's)
-                Button { actions.move(task, to: actions.today) } label: {
+                Button { actions.move(kept(), to: actions.today) } label: {
                     Label("Today", systemImage: "arrow.right")
                 }
                 .tint(SwipeTint.neutral)
             } else if !task.done, task.date != actions.tomorrow {
                 // The row leaves the list the way the finger sent it.
-                Button(role: .destructive) { actions.move(task, to: actions.tomorrow) } label: {
+                Button(role: .destructive) { actions.move(kept(), to: actions.tomorrow) } label: {
                     Label("Tomorrow", systemImage: "arrow.right")
                 }
                 .tint(SwipeTint.neutral)
@@ -168,7 +168,9 @@ struct EditableTaskRow: View {
         let notes = Font.token(Tokens.Typography.body)
         if editing {
             VStack(alignment: .leading, spacing: 4) {
-                TextField("Title", text: titleBinding, prompt: Text("Title").foregroundStyle(.ink3), axis: .vertical)
+                TitleField("Title", text: titleBinding, prompt: Text("Title").foregroundStyle(.ink3)) {
+                    editor.endEditing(store: actions.store, focus: focus)
+                }
                     .font(title)
                     .foregroundStyle(.ink)
                     .focused(focus, equals: .title(task.id))
@@ -195,11 +197,11 @@ struct EditableTaskRow: View {
                     }
                     .accessibilityLabel("Notes")
                     .accessibilityIdentifier("task.notes.field")
+                    .modifier(ComesWithCard(there: router.selectedTask == task.id && !task.notes.isEmpty))
             }
             .padding(.vertical, padding)
             .padding(.trailing, 8)
         } else {
-            // A button rather than a tap gesture: it answers at once in a row that can also be dragged.
             Button(action: tap) {
                 VStack(alignment: .leading, spacing: 2) {
                     TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
@@ -279,7 +281,7 @@ struct EditableTaskRow: View {
             DayMoveButton(label: "Today") { move(to: actions.today) }
                 .accessibilityLabel("Move “\(task.title)” to today")
                 .accessibilityIdentifier("task.toToday")
-            Button { actions.delete(task) } label: {
+            Button(action: delete) {
                 Image(systemName: "trash")
                     .font(.icon(13))
                     .foregroundStyle(.ink2)
@@ -318,7 +320,7 @@ struct EditableTaskRow: View {
         TaskMenuItems(task: task, today: actions.today, router: router, goals: goals, toggle: toggle, edit: edit, writePart: writePart,
                       setSize: { actions.setSize(task, $0) },
                       move: move(to:),
-                      delete: { actions.delete(task) })
+                      delete: delete)
     }
 
     /// VoiceOver: the menu's actions, on the row itself (the swipes add Done or Open and Tomorrow on their own; the
@@ -352,18 +354,24 @@ struct EditableTaskRow: View {
             if order.up { Button("Move up") { actions.nudge(task, by: -1) } }
             if order.down { Button("Move down") { actions.nudge(task, by: 1) } }
         }
-        Button("Delete") { actions.delete(task) }
+        Button("Delete", action: delete)
     }
 
     // MARK: Doing
 
     private func toggle() { editor.toggle(task, actions: actions, router: router, focus: focus) }
 
+    private func delete() { actions.delete(kept()) }
+
     private func edit() { editor.startEditing(task, field: .title(task.id), store: actions.store, focus: focus) }
+
+    /// The task as it is once its words, if they were being written, are closed.
+    private func kept() -> TaskItem { editor.kept(task, store: actions.store, focus: focus) }
 
     /// The row slides toward its new day first. (One for another day, sent to the day it already stands in, stays there; one
     /// from an earlier day travels up to today's.)
     private func move(to date: DayKey) {
+        let task = kept()
         if let elsewhere, date == router.selected {
             elsewhere.stay()
         } else if from != nil, date == actions.today {
@@ -396,6 +404,7 @@ struct EditableTaskRow: View {
         } else {
             // Whatever was being written elsewhere is kept, as a tap elsewhere keeps it on the web.
             if focus.wrappedValue != nil { focus.wrappedValue = nil }
+            router.stopTypingPart()
             router.selectedTask = task.id
         }
     }
@@ -405,36 +414,35 @@ struct EditableTaskRow: View {
         return .handled
     }
 
-    /// The title as it's typed: Return finishes (a title is one line), pasted line breaks become spaces.
     private var titleBinding: Binding<String> {
-        Binding(
-            get: { task.title },
-            set: { next in
-                guard next.contains("\n") else { return save(title: next) }
-                if next.replacingOccurrences(of: "\n", with: "") == task.title {
-                    focus.wrappedValue = nil
-                } else {
-                    save(title: next.replacingOccurrences(of: "\n", with: " "))
-                }
-            }
-        )
+        typed(\.title) { TaskPatch(title: $0.cut(to: TaskItem.titleMax)) }
     }
 
     private var notesBinding: Binding<String> {
-        Binding(
-            get: { task.notes },
-            set: { actions.store.edit(task.id, TaskPatch(notes: $0.cut(to: TaskItem.notesMax)), debounce: true) }
-        )
+        typed(\.notes) { TaskPatch(notes: $0.cut(to: TaskItem.notesMax)) }
     }
 
-    private func save(title: String) {
-        actions.store.edit(task.id, TaskPatch(title: title.cut(to: TaskItem.titleMax)), debounce: true)
+    /// The task's words as they're typed. They are read from the store, not from this row: quick keys come several to a
+    /// frame. And only the edit under way writes them: a field on its way out writes its words once more, which would undo
+    /// what the end of the edit had put right.
+    private func typed(_ words: KeyPath<TaskItem, String>, patch: @escaping (String) -> TaskPatch) -> Binding<String> {
+        let (task, store, editor) = (task, actions.store, editor)
+        return Binding(
+            get: { (store.task(task.id) ?? task)[keyPath: words] },
+            set: { next in
+                guard editor.editing == task.id else { return }
+                store.edit(task.id, patch(next), debounce: true)
+            }
+        )
     }
 }
 
-/// A tap on a row's words: nothing changes under the finger (the row answers by being picked).
-private struct RowTapStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label }
+/// A tap on a row's words: nothing changes under the finger (the row answers by being picked). A tap gesture inside the
+/// button, because a list's own button drops the second of two quick taps, and two taps are how a task opens for editing.
+private struct RowTapStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onTapGesture { configuration.trigger() }
+    }
 }
 
 /// Behind a swiped row. The web's swipes are black and white (accent-solid, primary); a swipe button's label is always

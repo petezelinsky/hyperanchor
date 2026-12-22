@@ -90,7 +90,13 @@ test("titles and sizes change only where this change changed them", () => {
 
 test("a part's box changed by hand is its own again", () => {
   const now = [p("a", true, { withTask: true }), p("b", true, { withTask: true })];
-  assert.equal(ids(mergeParts(now, now, [p("a", false, { withTask: true }), p("b", true, { withTask: true })])), "a☐ b✓*");
+  const opened = mergeParts(now, now, [p("a", false, { withTask: true }), p("b", true, { withTask: true })]);
+  assert.equal(ids(opened), "a☐ b✓*");
+  // Undo ticks it again as it was, so opening the task then opens both.
+  const undone = mergeParts(opened, opened, now);
+  assert.equal(ids(undone), "a✓* b✓*");
+  assert.equal(ids(settleParts({ done: true, parts: undone }, { done: false }).parts), "a☐ b☐");
+  assert.equal(ids(mergeParts(opened, opened, [p("a", true), p("b", true, { withTask: true })])), "a✓ b✓*");
 });
 
 test("removing every part leaves none", () => {

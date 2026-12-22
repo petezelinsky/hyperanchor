@@ -162,10 +162,14 @@ struct WeekWork {
 
     /// The title as it's typed: saved after a pause, as on the web.
     func titleBinding(_ id: String) -> Binding<String> {
-        let store = store
+        let (store, state) = (store, state)
         return Binding(
             get: { store.task(id)?.title ?? "" },
-            set: { store.edit(id, TaskPatch(title: $0.cut(to: TaskItem.titleMax)), debounce: true) }
+            set: { next in
+                // (a field on its way out writes its words once more, the edit already over)
+                guard state.editing == id else { return }
+                store.edit(id, TaskPatch(title: next.cut(to: TaskItem.titleMax)), debounce: true)
+            }
         )
     }
 
@@ -279,10 +283,21 @@ struct WeekWork {
         focus.wrappedValue = nil
     }
 
+    /// (The keyboard leaves the field before the field goes, see `ListEditor.endEditing`.)
     private func closeFields() {
+        if focus.wrappedValue != nil { focus.wrappedValue = nil }
         finishEditing()
         closeComposer()
-        if focus.wrappedValue != nil { focus.wrappedValue = nil }
+        router.stopTypingPart()
+    }
+
+    /// Before anything else is done to a task its title is closed, if it was being written: the task as it is then (see
+    /// `ListEditor.kept`).
+    private func kept(_ task: TaskItem) -> TaskItem {
+        guard state.editing == task.id else { return task }
+        if focus.wrappedValue == .title(task.id) { focus.wrappedValue = nil }
+        finishEditing()
+        return store.task(task.id) ?? task
     }
 
     /// The keyboard moved on: leaving a title ends its edit, leaving the composer keeps what was typed.
@@ -310,8 +325,8 @@ struct WeekWork {
 
     /// Ticked: the tick plays where the task is, then it travels down to what's done, with the others ticked meanwhile.
     /// Opened again: it travels back up at once.
-    func toggle(_ task: TaskItem) {
-        if state.editing == task.id { focus.wrappedValue = nil }
+    func toggle(_ given: TaskItem) {
+        let task = kept(given)
         if task.done {
             animate(Motion.travel) { actions.toggle(task) }
         } else {
@@ -321,8 +336,9 @@ struct WeekWork {
     }
 
     /// To a day on screen the task travels to its new place; to one off screen it slides toward it and fades.
-    func move(_ task: TaskItem, to day: DayKey) {
-        guard day != task.date else { return }
+    func move(_ given: TaskItem, to day: DayKey) {
+        guard day != given.date else { return }
+        let task = kept(given)
         if week.contains(day) {
             animate(Motion.travel) { actions.move(task, to: day) }
             return
@@ -342,7 +358,8 @@ struct WeekWork {
     }
 
     /// The row folds away; the selection moves on to its neighbour, as on the web.
-    func delete(_ task: TaskItem) {
+    func delete(_ given: TaskItem) {
+        let task = kept(given)
         if router.selectedTask == task.id {
             let ids = router.visibleTaskIDs
             if let i = ids.firstIndex(of: task.id) {
@@ -351,10 +368,6 @@ struct WeekWork {
                 router.selectedTask = nil
             }
         }
-        if state.editing == task.id {
-            state.editing = nil
-            state.editBefore = nil
-        }
         animate(Motion.in(Tokens.Motion.base)) { actions.delete(task) }
     }
 
@@ -362,6 +375,7 @@ struct WeekWork {
     func drop(_ id: String, on day: DayKey, at index: Int?) {
         state.dragging = nil
         state.dropSpot = nil
+        if let task = store.task(id) { _ = kept(task) }
         animate(Motion.travel) { actions.place(id, on: day, at: index) }
         router.selectedTask = id
     }
@@ -377,7 +391,7 @@ struct WeekWork {
         animate(Motion.travel) { store.nudge(id, by: direction) }
     }
 
-    /// Another week: whatever was being written or edited is kept, and the ticks in flight land.
+    /// Another week, or another page: whatever was being written or edited is kept, and the ticks in flight land.
     func reset() {
         closeFields()
         state.ticked.clear()

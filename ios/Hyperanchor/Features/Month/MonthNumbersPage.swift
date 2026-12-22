@@ -28,7 +28,7 @@ struct MonthNumbersPage: View {
     private var actions: TaskActions { TaskActions(store: store, toaster: toaster, today: today) }
     private var writing: Bool { focus == .newTitle }
     /// Words of the list are being written: the bar steps aside, as in Day.
-    private var editingInList: Bool { editor.editing != nil || router.writingPart != nil || router.typingPart }
+    private var editingInList: Bool { editor.editing != nil || router.writingPart != nil || router.typingPart != nil }
 
     var body: some View {
         let grid = Dates.monthGrid(year: month.year, month: month.month)
@@ -78,8 +78,9 @@ struct MonthNumbersPage: View {
         .onChange(of: editor.editing) { _, id in speak.editing = id }
         .onChange(of: day) { _, _ in
             editor.reset(store: store, focus: $focus)
-            router.typingPart = false
+            router.stopTypingPart()
         }
+        .onDisappear { editor.reset(store: store, focus: $focus) }
         // A new task asked for while the month is on screen is written in its bar, for the day picked.
         .onChange(of: router.composeRequest, initial: true) { _, _ in
             guard router.takesComposeRequest(.month) else { return }
@@ -103,7 +104,9 @@ struct MonthNumbersPage: View {
             newTaskRow: false,
             landing: writing,
             doneOpen: prefs.completedExpanded,
-            inMonth: true
+            inMonth: true,
+            read: store.knows(day...day),
+            offline: store.trouble == .offline
         ))
     }
 

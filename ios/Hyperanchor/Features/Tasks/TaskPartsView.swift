@@ -165,7 +165,8 @@ struct PartsChip: View {
             .contentShape(Rectangle().inset(by: -10))
             .onTapGesture(perform: toggle)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Split into \(offer.count) \(offer.count == 1 ? "part" : "parts"): Claude’s idea for “\(task.title)”")
+            // (said with the title it stands beside)
+            .accessibilityLabel("Split into \(offer.count) \(offer.count == 1 ? "part" : "parts"): Claude’s idea")
             .accessibilityIdentifier("task.splitOffer")
             .transition(Self.swap)
         }
@@ -194,8 +195,6 @@ struct PartsList: View {
 
     @Environment(Router.self) private var router
     @FocusState private var field: Field?
-    /// The part being written is this task's (what `typingPart` says for the page, to take it back when the parts go).
-    @State private var typing = false
 
     enum Field: Hashable {
         case part(String)
@@ -237,14 +236,21 @@ struct PartsList: View {
         .accessibilityLabel("Parts of “\(task.title)”")
         // A part's words being written: the bar at the bottom steps aside for the keyboard.
         .onChange(of: field) { _, now in
-            typing = now != nil
-            router.typingPart = typing
+            if now != nil { router.typingPart = task.id } else { stopTyping() }
+        }
+        // The page takes the keyboard back: another task was picked, or this one is done.
+        .onChange(of: router.typingPart) { was, now in
+            if was == task.id, now != was, field != nil { field = nil }
         }
         // The parts can go with the keyboard still in them (the task moved, or its day): the bar comes back all the same.
         .onDisappear {
-            if typing { router.typingPart = false }
+            stopTyping()
             if router.writingPart == task.id { router.writingPart = nil }
         }
+    }
+
+    private func stopTyping() {
+        if router.typingPart == task.id { router.typingPart = nil }
     }
 }
 
@@ -370,6 +376,8 @@ private struct PartRow: View {
                     }
                     .onChange(of: words) { _, w in if w.isLonger(than: Parts.titleMax) { words = w.cut(to: Parts.titleMax) } }
                     .partWords(typeSize, in: card)
+                    // (a field has 2 points more under its words than they have by themselves: the row stays as tall)
+                    .padding(.bottom, card ? 0 : -2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel("Part")
                     .accessibilityIdentifier("part.field")
@@ -417,12 +425,17 @@ private struct PartRow: View {
         }
         .frame(minHeight: card ? 26 : 44)
         .accessibilityElement(children: .contain)
+        // Leaving the field keeps the words, as Return does (Esc has put them back first); so does leaving the page.
         .onChange(of: field.wrappedValue) { was, now in
-            // Leaving the field keeps the words, as Return does (Esc has put them back first).
-            guard editing, was == .part(part.id), now != was else { return }
-            editing = false
-            work.rename(task, part, to: words)
+            if was == .part(part.id), now != was { keep() }
         }
+        .onDisappear(perform: keep)
+    }
+
+    private func keep() {
+        guard editing else { return }
+        editing = false
+        work.rename(task, part, to: words)
     }
 }
 
@@ -458,26 +471,23 @@ private struct NewPartRow: View {
     let work: PartsWork
 
     @Environment(Router.self) private var router
-    @State private var words = ""
+    @State private var line = NewPartWords()
     @State private var shown = 1.0
 
     var body: some View {
+        @Bindable var line = line
         let last = (task.parts?.count ?? 0) >= Parts.most - 1
         HStack(alignment: card ? .top : .center, spacing: card ? 8 : 6) {
             DashedBox(size: card ? 14 : 16)
                 .padding(.top, card ? 3 : 0)
-            LineField(text: $words, prompt: task.parts == nil ? "First part" : "Next part", style: card ? .footnote : .subheadline,
+            LineField(text: $line.words, prompt: task.parts == nil ? "First part" : "Next part", style: card ? .footnote : .subheadline,
                       most: Parts.titleMax, returnKey: last ? .default : .next,
                       spoken: "New part of “\(task.title)”", identifier: "part.new") {
-                let title = Parts.clean(words)
-                words = ""
-                if !title.isEmpty {
-                    work.add(task, words: title)
-                    comeIn()
-                }
-                if title.isEmpty || last { close() }
+                let added = add()
+                if added { comeIn() }
+                if !added || last { close() }
             } onEscape: {
-                words = ""
+                line.words = ""
                 close()
             }
             .focused(field, equals: .new)
@@ -495,12 +505,20 @@ private struct NewPartRow: View {
             guard was == .new, now != .new else { return }
             Task {
                 guard field.wrappedValue != .new else { return }
-                let title = Parts.clean(words)
-                words = ""
-                if !title.isEmpty { work.add(task, words: title) }
+                add()
                 if router.writingPart == task.id { router.writingPart = nil }
             }
         }
+        // The line left the page with the keyboard still in it (another day, another page).
+        .onDisappear { add() }
+    }
+
+    /// What is written becomes a part; false: nothing was.
+    @discardableResult
+    private func add() -> Bool {
+        let title = line.take()
+        if !title.isEmpty { work.add(task, words: title) }
+        return !title.isEmpty
     }
 
     private func close() {
@@ -516,5 +534,18 @@ private struct NewPartRow: View {
             await NextFrame.drawn()
             withAnimation(Motion.out(Tokens.Motion.fast).delay(0.06)) { shown = 1 }
         }
+    }
+}
+
+/// The words on the line for a new part, kept by reference: they become a part once, whether the keyboard leaves the line
+/// first or the line the page.
+@MainActor
+@Observable
+private final class NewPartWords {
+    var words = ""
+
+    func take() -> String {
+        defer { words = "" }
+        return Parts.clean(words)
     }
 }

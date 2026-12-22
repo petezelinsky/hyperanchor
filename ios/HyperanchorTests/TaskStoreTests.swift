@@ -236,6 +236,40 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertFalse(relaunched.knows(week))
     }
 
+    /// A task has its words: a title emptied while it is being written waits for them. Nothing goes out that the server would
+    /// refuse, and what the server has doesn't come back under the cursor.
+    func testAnEmptiedTitleWaitsUntilItHasWords() async {
+        let store = makeStore()
+        var errors: [String] = []
+        store.onError = { message, _ in errors.append(message) }
+        let t = store.create(title: "Call Mom", date: day)
+        await settle()
+        let before = store.task(t.id)!
+        store.edit(t.id, TaskPatch(title: " "), debounce: true)
+        await settle(800)
+        await store.load(day...day)
+        XCTAssertEqual(store.task(t.id)?.title, " ")
+        var calls = await backend.calls
+        XCTAssertEqual(calls, [.create(t.id, "Call Mom"), .fetch])
+
+        // Anything else about the task doesn't wait with it.
+        store.edit(t.id, TaskPatch(done: true))
+        await settle()
+        calls = await backend.calls
+        XCTAssertEqual(calls.last, .update(t.id, TaskPatch(done: true)))
+
+        // The edit over, it has its words again.
+        store.edit(t.id, TaskPatch(title: before.title))
+        store.finishedEditing(t.id, before: before)
+        await settle()
+        calls = await backend.calls
+        XCTAssertEqual(calls.last, .update(t.id, TaskPatch(title: "Call Mom")))
+        XCTAssertNil(store.undoLast(), "nothing was changed")
+        await store.load(day...day)
+        XCTAssertEqual(store.task(t.id)?.title, "Call Mom")
+        XCTAssertEqual(errors, [])
+    }
+
     func testARefusedChangeIsDroppedReportedAndReloaded() async {
         let store = makeStore()
         var errors: [String] = []

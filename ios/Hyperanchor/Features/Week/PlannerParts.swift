@@ -48,8 +48,10 @@ struct PlannerActions {
     func create(_ title: String, on day: DayKey, after: String?, size: SizeChange? = nil) -> TaskItem? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
-        return store.createAtTop(title: t.cut(to: TaskItem.titleMax), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me,
-                                 split: SizeGuesser.shared.takenSplit)
+        let task = store.createAtTop(title: t.cut(to: TaskItem.titleMax), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me,
+                                     split: SizeGuesser.shared.takenSplit)
+        store.rememberAdded([task.id])
+        return task
     }
 
     /// iPhone, from the bar at the bottom: a new task after the last of its day's open tasks, so a run of them lands
@@ -59,8 +61,10 @@ struct PlannerActions {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         let last = store.openInOrder(on: day).last
-        return store.create(title: t.cut(to: TaskItem.titleMax), date: day, position: TaskSorting.placeBetween(last, nil),
-                            size: size?.size, sizeBy: size?.by ?? .me, split: SizeGuesser.shared.takenSplit)
+        let task = store.create(title: t.cut(to: TaskItem.titleMax), date: day, position: TaskSorting.placeBetween(last, nil),
+                                size: size?.size, sizeBy: size?.by ?? .me, split: SizeGuesser.shared.takenSplit)
+        store.rememberAdded([task.id])
+        return task
     }
 
     /// A size picked from the tag or the menu, felt lightly (Claude's guess, picked as it is, becomes the person's own). As

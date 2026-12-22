@@ -46,6 +46,7 @@ struct WeekScreen: View {
         .modifier(WeekKeys(ids: days.flatMap { ($0.open + $0.done).map(\.id) }, work: work, writing: writing))
         .onChange(of: focus) { old, new in work.focusChanged(from: old, to: new) }
         .onChange(of: start) { _, _ in work.reset() }
+        .onDisappear { work.reset() }
         .onChange(of: router.composeRequest, initial: true) { _, _ in
             guard router.takesComposeRequest(.week) else { return }
             work.openComposer(on: router.dayMeant(today: clock.today, picked: router.selectedTask.flatMap(store.task)?.date, marked: narrow))
@@ -57,6 +58,9 @@ struct WeekScreen: View {
         .onChange(of: router.editRequest) { _, _ in
             guard let id = router.takesEditRequest(.week), let task = store.task(id) else { return }
             work.startEditing(task)
+        }
+        .onChange(of: router.nudgeRequest) { _, request in
+            if router.tab == .week, let request { work.nudge(request.direction) }
         }
         .task(id: start) {
             await store.load(start...start.adding(days: 6))
@@ -106,7 +110,7 @@ private struct WeekKeys: ViewModifier {
             .onChange(of: writing) { _, writing in
                 if !writing, work.focus.wrappedValue == nil, !TypingWatch.shared.active { focused = true }
             }
-            .onChange(of: work.router.typingPart) { _, typing in if !typing, !TypingWatch.shared.active { focused = true } }
+            .onChange(of: work.router.typingPart) { _, typing in if typing == nil, !TypingWatch.shared.active { focused = true } }
             .onChange(of: ids, initial: true) { _, ids in publish(ids) }
             .onChange(of: work.router.tab) { _, tab in
                 if tab == .week {
@@ -116,10 +120,15 @@ private struct WeekKeys: ViewModifier {
             }
     }
 
-    /// The tasks on screen, in order, for ↑ ↓. A selection that left the week is dropped, so keys never act unseen.
+    /// The tasks on screen, in order, for ↑ ↓. A selection that left the week is dropped, so keys never act unseen; an edit
+    /// whose task did is over.
     private func publish(_ ids: [String]) {
         guard work.router.tab == .week else { return }
         work.router.visibleTaskIDs = ids
         if let selected = work.router.selectedTask, !ids.contains(selected) { work.router.selectedTask = nil }
+        if let id = work.state.editing, !ids.contains(id) {
+            work.focus.wrappedValue = nil
+            work.finishEditing()
+        }
     }
 }

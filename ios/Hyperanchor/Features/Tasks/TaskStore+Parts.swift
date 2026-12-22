@@ -79,12 +79,14 @@ extension TaskStore {
         return changeParts(id, to: rest, undone: "Part brought back", toast: finishes ? "“\(Self.quoted(task.title))” is done" : "Part removed")
     }
 
-    /// A new part at the end, still to do. Undo: "Part removed".
+    /// A new part at the end, still to do. Undo: "Part removed". (Words still on their line as the whole task was ticked are
+    /// ticked along with it.)
     @discardableResult
     func addPart(_ id: String, words: String) -> PartsOutcome {
         let title = Parts.clean(words)
         guard let task = tasks[id], !title.isEmpty, (task.parts?.count ?? 0) < Parts.most else { return PartsOutcome() }
-        return changeParts(id, to: (task.parts ?? []) + [TaskPart(id: Parts.newID(), title: title)], undone: "Part removed")
+        let along = task.done && task.parts?.contains(where: \.withTask) != false
+        return changeParts(id, to: (task.parts ?? []) + [TaskPart(id: Parts.newID(), title: title, done: along, withTask: along)], undone: "Part removed")
     }
 
     /// Claude's offer taken: its parts become the task's. As on the web there's no toast: ⌘Z takes it back ("Split undone").

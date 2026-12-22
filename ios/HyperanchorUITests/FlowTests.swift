@@ -9,10 +9,12 @@ final class FlowTests: XCTestCase {
     /// How long a test waits for something to come or go. (On a busy Mac finding one row can take a second.)
     nonisolated private static let patience: TimeInterval = 15
 
+    nonisolated private static let arguments = ["-uitest", "-today", "2026-10-22", "-appearance", "light"]
+
     /// Made on first use, on the main actor (each test gets a fresh one).
     private lazy var app: XCUIApplication = {
         let app = XCUIApplication()
-        app.launchArguments = ["-uitest", "-today", "2026-10-22", "-appearance", "light"]
+        app.launchArguments = Self.arguments
         return app
     }()
 
@@ -252,7 +254,7 @@ final class FlowTests: XCTestCase {
         // The last part done: the task ticked itself.
         waitFor(button("Mark “Launch the new website” as open"))
         // Claude's offer, beside the words of a big task in one piece.
-        let about = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Split into 4 parts: Claude’s idea for “Write the about page”")).firstMatch
+        let about = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Write the about page, Split into 4 parts: Claude’s idea")).firstMatch
         waitFor(about)
     }
 
@@ -485,12 +487,78 @@ final class FlowTests: XCTestCase {
         }
     }
 
+    /// Two quick taps open a task's title, wherever it is listed; one left empty is what it was, and nothing is said about it.
+    func testTwoQuickTapsEditATask() {
+        for tab in pad ? ["day", "week"] : ["day", "week", "month"] {
+            app.launchArguments = Self.arguments + ["-tab", tab]
+            app.launch()
+            let row = app.descendants(matching: .any)["task.Call Mom"].firstMatch
+            waitInSight(row)
+            // (past the box, which takes a finger's width at the row's start)
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).doubleTap()
+            let field = app.descendants(matching: .any)["task.title.field"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: Self.patience), "Two taps didn't open the title in \(tab)")
+            wait(for: "The keyboard didn't come to the title in \(tab)") { self.app.keyboards.firstMatch.exists }
+            app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Call Mom".count))
+            // (longer than typing waits to be saved)
+            XCTAssertFalse(toast("Couldn’t save").waitForExistence(timeout: 2), "An empty title was sent in \(tab)")
+            app.typeText("\n")
+            XCTAssertTrue(row.waitForExistence(timeout: Self.patience), "The title didn't come back in \(tab)")
+        }
+    }
+
+    /// iPhone: whatever else is done to a task while its words are being written ends their edit first. The words are kept,
+    /// the bar comes back, and the next edit gets the keyboard.
+    func testActingOnATaskEndsItsEdit() throws {
+        try XCTSkipIf(pad, "iPad has no bar at the bottom")
+        app.launch()
+        waitForTitle("Today")
+        let field = app.descendants(matching: .any)["task.title.field"].firstMatch
+        func edit(_ title: String, adding words: String) {
+            let row = button("task.\(title)")
+            waitInSight(row)
+            row.tap()
+            if !field.waitForExistence(timeout: 1) { row.tap() }
+            waitFor(field)
+            waitFor(app.keyboards.firstMatch)
+            app.typeText(words)
+            XCTAssertTrue(composer.waitForNonExistence(timeout: Self.patience), "The bar stays while editing")
+        }
+        func ended(_ way: String) {
+            XCTAssertTrue(field.waitForNonExistence(timeout: Self.patience), "Still editing after \(way)")
+            XCTAssertTrue(composer.waitForExistence(timeout: Self.patience), "No bar after \(way)")
+            waitInSight(composer)
+        }
+        edit("Call Mom", adding: " today")
+        let box = button("Mark “Call Mom today” as done")
+        box.tap()
+        ended("the tick")
+        XCTAssertTrue(box.waitForNonExistence(timeout: Self.patience), "It wasn't ticked")
+
+        edit("30-minute walk", adding: " in the park")
+        // The row is swiped away under the keyboard, by the notes' line.
+        let line = field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 1.9))
+        line.press(forDuration: 0.05, thenDragTo: line.withOffset(CGVector(dx: -300, dy: 0)))
+        waitFor(app.staticTexts["Moved to tomorrow"])
+        ended("the swipe")
+        XCTAssertFalse(button("task.30-minute walk in the park").exists)
+
+        edit("Review the design feedback", adding: " again")
+        app.typeText("\n")
+        ended("Return")
+        waitFor(button("task.Review the design feedback again"))
+        button("Next day").tap()
+        waitForTitle("Tomorrow")
+        waitFor(button("task.30-minute walk in the park"))
+    }
+
     /// iPhone: the same after a part is written, and in Week.
     func testTheBarComesBackAfterAPartAndInWeek() throws {
         try XCTSkipIf(pad, "iPad has no bar at the bottom")
         app.launch()
         waitForTitle("Today")
         button("task.Call Mom").press(forDuration: 1.0)
+        waitFor(button("Split into parts"))
         button("Split into parts").tap()
         let part = app.textFields["part.new"]
         waitFor(part)
@@ -500,10 +568,16 @@ final class FlowTests: XCTestCase {
         app.typeText("Find the number\nAsk about Sunday\n")
         waitFor(button("Mark “Find the number” as done"))
         waitFor(button("Mark “Ask about Sunday” as done"))
-        app.typeText("\n")
-        XCTAssertTrue(part.waitForNonExistence(timeout: Self.patience))
-        waitFor(composer)
-        XCTAssertTrue(composer.isHittable)
+        // Off to another day with a part half written: it is kept.
+        app.typeText("Write it down")
+        button("Next day").tap()
+        waitForTitle("Tomorrow")
+        waitInSight(composer)
+        button("bar.back").tap()
+        waitForTitle("Today")
+        waitFor(button("Mark “Write it down” as done"))
+        XCTAssertFalse(part.exists)
+        waitInSight(composer)
 
         segment("Week").tap()
         waitForTitle("This week")
@@ -548,6 +622,26 @@ final class FlowTests: XCTestCase {
         button("composer.add").tap()
         waitFor(button("Mark “Dentist” as done"))
         assertEmpty(field)
+    }
+
+    /// iPad: a new task being written as another page is opened is kept, in its day.
+    func testWhatIsWrittenIsKeptOnIPad() throws {
+        try XCTSkipUnless(pad, "iPhone's bar keeps it from page to page")
+        app.launch()
+        waitForTitle("Today")
+        app.typeKey("n", modifierFlags: [])
+        waitFor(composer)
+        composer.typeText("Dentist")
+        segment("Week").tap()
+        waitForTitle("This week")
+        waitFor(button("Mark “Dentist” as done"))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New task on Thursday")).firstMatch.tap()
+        waitFor(composer)
+        composer.typeText("Plumber")
+        segment("Day").tap()
+        waitForTitle("Today")
+        waitFor(button("Mark “Plumber” as done"))
+        waitFor(button("Mark “Dentist” as done"))
     }
 
     /// iPad: a new task written at the top of a day in Week — Return adds it once and leaves the field empty for the

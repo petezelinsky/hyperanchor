@@ -12,8 +12,9 @@ final class JustTicked {
     private(set) var ids: Set<String> = []
     @ObservationIgnored private var timer: Task<Void, Never>?
 
-    /// `editing`: a title is being written in the list by the time they go.
+    /// `editing`: a title is being written in the list by the time they go. (The line for a next part closes: it is done.)
     func hold(_ id: String, in store: TaskStore, _ router: Router, editing: @escaping @MainActor () -> Bool) {
+        if router.typingPart == id { router.typingPart = nil }
         ids.insert(id)
         timer?.cancel()
         timer = Task { [weak self] in

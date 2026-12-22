@@ -376,6 +376,7 @@ struct FocusView: View {
         guard !title.isEmpty else { return }
         Haptics.add()
         let task = store.create(title: title.cut(to: TaskItem.titleMax), date: day)
+        store.rememberAdded([task.id])
         later.append(task.id)
         thought = ""
         kept += 1

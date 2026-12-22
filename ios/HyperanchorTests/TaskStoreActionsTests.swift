@@ -54,6 +54,21 @@ final class TaskStoreActionsTests: XCTestCase {
         XCTAssertEqual(Set(places).count, 3, "every task keeps a place of its own")
     }
 
+    /// Tasks written by hand can be taken back like anything else: a run of them one by one, a handful at once together.
+    func testTasksJustWrittenCanBeTakenBack() {
+        let store = makeStore()
+        for title in ["A", "B"] { store.rememberAdded([store.create(title: title, date: today).id]) }
+        XCTAssertEqual(store.undoLast(), "Task removed")
+        XCTAssertEqual(titles(store, on: today), ["A"])
+        let more = ["C", "D", "E"].map { store.create(title: $0, date: today).id }
+        store.rememberAdded(more)
+        store.remove(more[1])
+        XCTAssertEqual(store.undoLast(), "3 tasks removed")
+        XCTAssertEqual(titles(store, on: today), ["A"])
+        XCTAssertEqual(store.undoLast(), "Task removed")
+        XCTAssertEqual(titles(store, on: today), [])
+    }
+
     func testMovingToAnotherDayAndUndo() {
         let store = makeStore()
         let t = store.create(title: "Call Mom", date: today)

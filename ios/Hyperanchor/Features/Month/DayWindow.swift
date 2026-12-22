@@ -42,7 +42,8 @@ struct DayWindow: View {
 
             Group {
                 if tasks.isEmpty {
-                    Text("Nothing planned.")
+                    // (a day not read yet isn't called empty)
+                    Text(store.knows(day...day) ? "Nothing planned." : store.trouble == .offline ? DayEntry.offline : " ")
                         .font(.token(Tokens.Typography.body))
                         .foregroundStyle(.ink3)
                         .frame(maxWidth: .infinity, alignment: .leading)

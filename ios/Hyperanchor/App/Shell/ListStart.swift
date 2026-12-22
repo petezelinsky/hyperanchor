@@ -2,12 +2,15 @@ import SwiftUI
 import UIKit
 
 /// Where a list opens (set in its background): at one of its rows, or at its top. It is there before the list is first
-/// seen; and again whenever the row has moved, as the rows above it come in, unless the person has scrolled by then.
+/// seen; and again once what it lists has been read, and whenever the row has moved, as the rows above it come in, unless
+/// the person has scrolled by then.
 struct ListStart: UIViewRepresentable {
     /// What the list shows: another one opens anew.
     let page: DayKey
     /// The row it opens at, counted from its first (nil: its top).
     let row: Int?
+    /// What it lists has come from the server, now or at another time.
+    var read = true
     /// Told how far down from its top the list opened.
     let opened: (CGFloat) -> Void
 
@@ -15,13 +18,14 @@ struct ListStart: UIViewRepresentable {
 
     func updateUIView(_ probe: Probe, context: Context) {
         probe.opened = opened
-        probe.aim(at: row ?? 0, of: page)
+        probe.aim(at: row ?? 0, of: page, read: read)
     }
 
     final class Probe: UIView {
         var opened: (CGFloat) -> Void = { _ in }
         private var page: DayKey?
         private var row = 0
+        private var read = false
         /// It has yet to be brought to `row`.
         private var due = false
         /// Where it was left the last time (nil: not opened yet).
@@ -35,11 +39,12 @@ struct ListStart: UIViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) { nil }
 
-        func aim(at row: Int, of page: DayKey) {
-            guard page != self.page || row != self.row else { return }
+        func aim(at row: Int, of page: DayKey, read: Bool) {
+            guard page != self.page || row != self.row || read != self.read else { return }
             if page != self.page { left = nil }
             self.page = page
             self.row = row
+            self.read = read
             due = true
             // With everything that changed in this update: the list has its new rows by then, and nothing is drawn yet.
             setNeedsLayout()

@@ -164,6 +164,41 @@ final class TaskPartsTests: XCTestCase {
         XCTAssertEqual(store.task(t.id)!.parts!.map(\.done), [true, false])
     }
 
+    /// Undo ticks a part as it was ticked: along with its task. So the tick of the task taken back too, nothing stays ticked.
+    func testUndoingTwiceLeavesNoPartTicked() {
+        let store = makeStore()
+        let t = store.create(title: "Move house", date: today, size: .xl)
+        for words in ["Pack", "Clean"] { store.addPart(t.id, words: words) }
+        store.toggle(t.id)
+        XCTAssertTrue(store.togglePart(t.id, part: store.task(t.id)!.parts![0].id).reopened)
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.done), [false, true])
+        store.undoLast()
+        XCTAssertTrue(store.task(t.id)!.done)
+        store.toggle(t.id)
+        XCTAssertFalse(store.task(t.id)!.done)
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.done), [false, false])
+    }
+
+    /// Words still on the line for a next part when their task is ticked: they are kept, ticked along with it. A task
+    /// finished part by part has one more to do then.
+    func testWordsLeftOnTheLineAsTheTaskIsTicked() {
+        let store = makeStore()
+        let t = store.create(title: "Move house", date: today, size: .xl)
+        store.toggle(t.id)
+        store.addPart(t.id, words: "Pack")
+        XCTAssertTrue(store.task(t.id)!.done)
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.withTask), [true])
+        store.addPart(t.id, words: "Clean")
+        XCTAssertTrue(store.task(t.id)!.done)
+        store.toggle(t.id)
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.done), [false, false])
+
+        for part in store.task(t.id)!.parts! { store.togglePart(t.id, part: part.id) }
+        XCTAssertTrue(store.task(t.id)!.done)
+        XCTAssertTrue(store.addPart(t.id, words: "Keys").reopened)
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.done), [true, true, false])
+    }
+
     func testRemovingAPartSaysSoAndUndoBringsItBack() {
         let store = makeStore()
         let t = store.create(title: "Move house", date: today, size: .xl)

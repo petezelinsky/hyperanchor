@@ -144,6 +144,9 @@ const mergeCases = [
   { now: [pa], base: [pa], next: null },
   // A box ticked along with its task, then changed by hand: it is its own again; one not changed keeps the mark.
   { now: [tick(pa, true), tick(pc, true)], base: [tick(pa, true), tick(pc, true)], next: [pa, tick(pc, true)] },
+  // That taken back (Undo): ticked along with its task again. Ticked by hand instead, it is its own.
+  { now: [pa, tick(pc, true)], base: [pa, tick(pc, true)], next: [tick(pa, true), tick(pc, true)] },
+  { now: [pa, tick(pc, true)], base: [pa, tick(pc, true)], next: [tick(pa), tick(pc, true)] },
   // The offer taken (from no parts at all).
   { now: null, base: null, next: [pa, pd] },
   // Taken while another device had split it by hand: both lists, this one's first.

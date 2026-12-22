@@ -75,6 +75,7 @@ actor DemoBackend: Backend {
     func updateTask(id: String, patch: TaskPatch) async throws {
         try await roundTrip()
         guard let t = tasks[id] else { throw APIError.server(status: 404, message: "Not found") }
+        if let title = patch.title, title.allSatisfy(\.isWhitespace) { throw APIError.server(status: 400, message: "Invalid title") }
         var updated = patch.applied(to: t)
         updated.updatedAt = TaskItem.timestamp()
         tasks[id] = updated

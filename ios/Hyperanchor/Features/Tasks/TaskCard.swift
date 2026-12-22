@@ -109,6 +109,24 @@ struct GrowingCard: ViewModifier {
     }
 }
 
+/// Words a card grows for come up along with it. In the card's first frame they would show cut in two by its edge, and stay
+/// so for as long as the keyboard takes to load. `there`: they stood in the card already.
+struct ComesWithCard: ViewModifier {
+    @State private var shown: Bool
+
+    init(there: Bool) { _shown = State(initialValue: there || UIAccessibility.isReduceMotionEnabled) }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .task {
+                guard !shown else { return }
+                await NextFrame.drawn()
+                withAnimation(Motion.out(Tokens.Motion.base)) { shown = true }
+            }
+    }
+}
+
 /// Has the list measure the row it stands in again, each time the row is a new height. By itself a List looks again only
 /// at the rows it opened with: one that came in by scrolling it would leave as it was until the row had done growing.
 struct RowMeasure: UIViewRepresentable {

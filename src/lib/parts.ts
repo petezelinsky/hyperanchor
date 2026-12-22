@@ -103,16 +103,20 @@ export function mergeParts(now: Part[] | null, base: Part[] | null, next: Part[]
 const byId = (parts: Part[] | null) => new Map((parts ?? []).map((p) => [p.id, p]));
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
-/** A part as it is now, with what the change from `was` to `is` changed in it; its box changed, it is its own again. */
+/**
+ * A part as it is now, with what the change from `was` to `is` changed in it. A box that changed says itself whether it
+ * was ticked along with its task (an Undo ticks it again as it was).
+ */
 function edited(now: Part, was: Part, is: Part): Part {
-  const { withTask, ...part } = now;
+  const { withTask: along, ...part } = now;
   const ticked = is.done !== was.done;
+  const withTask = ticked ? is.done && is.withTask : along;
   return {
     ...part,
     title: is.title !== was.title ? is.title : now.title,
     size: is.size !== was.size ? is.size : now.size,
     done: ticked ? is.done : now.done,
-    ...(withTask && !ticked ? { withTask } : {}),
+    ...(withTask ? { withTask } : {}),
   };
 }
 

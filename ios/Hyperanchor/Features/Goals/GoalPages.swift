@@ -528,12 +528,7 @@ struct GoalNextPage: View {
         let words = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !words.isEmpty else { return }
         Haptics.add()
-        let task = tasks.createAtTop(title: words, date: today, goalId: goal.id)
-        tasks.remember("Task removed") { [weak tasks] in
-            guard let tasks, tasks.tasks[task.id] != nil else { return false }
-            tasks.remove(task.id)
-            return true
-        }
+        tasks.rememberAdded([tasks.createAtTop(title: words, date: today, goalId: goal.id).id])
         title = ""
     }
 }

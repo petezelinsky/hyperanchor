@@ -40,7 +40,7 @@ struct DayScreen: View {
 
     /// First visit: a short welcome instead of an empty list (no tasks anywhere yet).
     private var showsWelcome: Bool {
-        !prefs.welcomed && weekLoaded && earlierLoaded && store.tasks.isEmpty && spoken == nil
+        !prefs.welcomed && weekLoaded && earlierLoaded && store.knows(day...day) && store.tasks.isEmpty && spoken == nil
     }
 
     /// What was just said into this day (Speak).
@@ -63,9 +63,10 @@ struct DayScreen: View {
         .onChange(of: editor.editing) { _, id in speak.editing = id }
         .onChange(of: day) { _, _ in
             editor.reset(store: store, focus: $focus)
-            router.typingPart = false
+            router.stopTypingPart()
             earlierOpen = false
         }
+        .onDisappear { editor.reset(store: store, focus: $focus) }
         // Tasks written some other way (Speak) end the welcome too.
         .onChange(of: showsWelcome) { was, now in if was, !now { prefs.welcomed = true } }
         .task(id: day.startOfWeek) {
@@ -135,7 +136,7 @@ struct DayScreen: View {
 
     /// A task's words are being edited in place, or a part's written. Read from what keeps the edit, never from the
     /// keyboard's focus: a field that goes with the focus still on it would leave the bar away for good.
-    private var editingInList: Bool { editor.editing != nil || router.writingPart != nil || router.typingPart }
+    private var editingInList: Bool { editor.editing != nil || router.writingPart != nil || router.typingPart != nil }
 
     /// iPhone: a new task is being written in the bar.
     private var writing: Bool { !wide && focus == .newTitle }
@@ -213,7 +214,9 @@ struct DayScreen: View {
             carried: carried,
             earlierOpen: earlierOpen,
             earlierShown: earlierShown,
-            doneOpen: prefs.completedExpanded
+            doneOpen: prefs.completedExpanded,
+            read: store.knows(day...day) && (day != today || store.knowsEarlier || earlierLoaded),
+            offline: store.trouble == .offline
         ))
     }
 
@@ -274,8 +277,9 @@ struct DayScreen: View {
     /// in), with its size, in the place kept for it just above the bar; the place moves on for the next one.
     private func addAtEnd(_ title: String, size: SizeChange?) {
         let last = store.openInOrder(on: day).last
-        store.create(title: title, date: day, position: TaskSorting.placeBetween(last, nil), size: size?.size, sizeBy: size?.by ?? .me,
-                     split: SizeGuesser.shared.takenSplit)
+        let task = store.create(title: title, date: day, position: TaskSorting.placeBetween(last, nil), size: size?.size,
+                                sizeBy: size?.by ?? .me, split: SizeGuesser.shared.takenSplit)
+        store.rememberAdded([task.id])
     }
 
     /// Folds open and close by height, as the web's lists do (240 ms; easing out to open, in to close).
@@ -331,7 +335,7 @@ struct DayScreen: View {
         ]
         let now = (Date.now.timeIntervalSince1970 * 1000).rounded()
         animated(TaskActions.motion(Motion.out())) {
-            for (i, title) in titles.enumerated() { store.create(title: title, date: today, position: now + Double(i)) }
+            store.rememberAdded(titles.enumerated().map { store.create(title: $1, date: today, position: now + Double($0)).id })
             prefs.welcomed = true
         }
         Haptics.add()

@@ -109,9 +109,7 @@ struct MainView: View {
             if now == .regular { router.closeDrawer() } else { router.showAccount = false }
         }
         // An open Today follows midnight (and a change of time zone).
-        .onChange(of: clock.today) { old, new in
-            if router.selected == old { router.select(new) }
-        }
+        .onChange(of: clock.today) { old, new in router.follow(new, from: old) }
         // What follows the tasks outside this window (saving's status, the widget, the icon's badge) reads them on its
         // own: a task ticked redraws its row, not everything here.
         .background { Upkeep(sync: sync) }

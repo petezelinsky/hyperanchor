@@ -104,6 +104,10 @@ extension DayEntry {
         var doneOpen = true
         /// Under Month's numbers: only the day's own tasks.
         var inMonth = false
+        /// The day has come from the server, now or at another time: only then is it called empty, or done. And why it
+        /// hasn't: there is no connection.
+        var read = true
+        var offline = false
     }
 
     /// The day's rows, top to bottom: what's left open on a past day; "New task"; what's left (or one sentence when
@@ -123,7 +127,7 @@ extension DayEntry {
         let leavingIDs = Set(input.leaving.map(\.id))
 
         var out: [DayEntry] = []
-        let leftOpen = input.stored.filter { !$0.done }
+        let leftOpen = sorted.filter { !$0.done && !leavingIDs.contains($0.id) }
         if past, !leftOpen.isEmpty, !input.inMonth { out.append(DayEntry(id: "left-open", kind: .leftOpen(leftOpen))) }
 
         if input.newTaskRow { out.append(DayEntry(id: "new", kind: .newTask)) }
@@ -136,8 +140,8 @@ extension DayEntry {
                             guest: task.date != day && !task.done)
         }
 
-        if open.isEmpty, !input.composing, !input.talking {
-            out.append(DayEntry(id: "cleared", kind: .cleared(cleared(input))))
+        if open.isEmpty, !input.composing, !input.talking, let words = cleared(input) {
+            out.append(DayEntry(id: "cleared", kind: .cleared(words)))
         }
         if let writing = input.landing { out.append(DayEntry(id: LandingRoom.id, kind: .landing(open: writing))) }
 
@@ -177,9 +181,14 @@ extension DayEntry {
         return out
     }
 
-    /// The one quiet sentence where nothing is left: what the day held, or that nothing is planned yet.
-    private static func cleared(_ input: Input) -> String {
+    /// Said for days that haven't been read, without a connection (`NotLoaded` on the web).
+    static let offline = "You’re offline. Your tasks will show up when you’re back."
+
+    /// The one quiet sentence where nothing is left: what the day held, or that nothing is planned yet. Nil: the day is
+    /// still on its way.
+    private static func cleared(_ input: Input) -> String? {
         let day = input.day, today = input.today
+        guard input.read else { return input.offline ? offline : nil }
         guard input.stored.isEmpty else { return day == today ? "All done for today." : "Everything on this day is done." }
         if input.inMonth { return "Nothing planned." }
         if day < today { return "Nothing was planned on this day." }

@@ -76,6 +76,11 @@ final class DayEntriesTests: XCTestCase {
         let rows = DayEntry.rows(.init(day: yesterday, today: today, stored: stored))
         guard case .leftOpen(let open) = rows.first?.kind else { return XCTFail("no notice") }
         XCTAssertEqual(open.map(\.id), ["a"])
+        // They are brought along in the day's own order, without those already on their way.
+        let ordered = [task("x", yesterday, position: 3), task("y", yesterday, position: 1), task("z", yesterday, position: 2)]
+        let again = DayEntry.rows(.init(day: yesterday, today: today, stored: ordered, leaving: [task("gone", yesterday, position: 0)]))
+        guard case .leftOpen(let inOrder) = again.first?.kind else { return XCTFail("no notice") }
+        XCTAssertEqual(inOrder.map(\.id), ["y", "z", "x"])
     }
 
     func testOneQuietSentenceWhereNothingIsLeft() {
@@ -91,6 +96,15 @@ final class DayEntriesTests: XCTestCase {
         XCTAssertEqual(words(DayEntry.rows(.init(day: monday, today: today, stored: done))), "Everything on this day is done.")
         // While a new task is being written, the sentence steps aside.
         XCTAssertNil(words(DayEntry.rows(.init(day: today, today: today, stored: [], composing: true))))
+    }
+
+    /// Only a day that has been read is called empty, or done: one on its way says nothing, and without a connection why.
+    func testADayNotReadYetIsNotCalledEmpty() {
+        XCTAssertNil(words(DayEntry.rows(.init(day: today, today: today, stored: [], read: false))))
+        XCTAssertNil(words(DayEntry.rows(.init(day: today, today: today, stored: [task("a", today, done: true)], read: false))))
+        XCTAssertEqual(words(DayEntry.rows(.init(day: today, today: today, stored: [], read: false, offline: true))),
+                       "You’re offline. Your tasks will show up when you’re back.")
+        XCTAssertEqual(words(DayEntry.rows(.init(day: today, today: today, stored: [], offline: true))), "Nothing planned for today.")
     }
 
     func testATickedTaskStaysWithWhatsLeftWhileItsTickPlays() {

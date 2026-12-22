@@ -146,6 +146,27 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.dayMeant(today: today), DayKey("2026-12-18"))
     }
 
+    /// Midnight: an open Today goes along; another day, and another month being looked at, stay.
+    func testAnOpenTodayFollowsMidnight() {
+        let last = DayKey("2026-10-31")!, first = DayKey("2026-11-01")!
+        let router = Router(today: last, tab: .month)
+        router.follow(first, from: last)
+        XCTAssertEqual(router.selected, first)
+        XCTAssertEqual(router.month, first)
+
+        router.select(last)
+        router.month = DayKey("2027-02-01")!
+        router.follow(first, from: last)
+        XCTAssertEqual(router.selected, first)
+        XCTAssertEqual(router.month, DayKey("2027-02-01"))
+
+        let other = DayKey("2026-10-28")!
+        router.select(other)
+        router.follow(first, from: last)
+        XCTAssertEqual(router.selected, other)
+        XCTAssertEqual(router.month, DayKey("2026-10-01"))
+    }
+
     func testAnotherPageSaysItselfWhatItLists() {
         let router = Router(today: today, tab: .day)
         router.visibleTaskIDs = ["a", "b"]
@@ -166,5 +187,9 @@ final class RouterTests: XCTestCase {
         XCTAssertNil(router.takesEditRequest(.week), "another page's")
         XCTAssertEqual(router.takesEditRequest(.day), "t")
         XCTAssertNil(router.takesEditRequest(.day), "once")
+        // Its goal's page has no picked task for the keys to act on unseen.
+        router.openGoal("g")
+        XCTAssertEqual(router.tab, .goals)
+        XCTAssertNil(router.selectedTask)
     }
 }
