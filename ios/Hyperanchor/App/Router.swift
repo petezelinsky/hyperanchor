@@ -114,8 +114,9 @@ final class Router {
     /// iPhone: how far out the side panel is on the frame being drawn, 0…1, on its way too. Nothing is redrawn for it: a
     /// finger that catches the page on its way asks for it.
     @ObservationIgnored var drawerPlace: CGFloat = 0
-    /// Set to open the new-task row on the Day view (the value changes each time).
-    var composeRequest: UUID?
+    /// A new task was asked for (N, Speak's way out). The page on screen takes the request and opens its field; a page
+    /// just being opened finds it there.
+    var composeRequest = false
     /// iPhone: what's written in the bar at the bottom and not added yet. Kept here so it stays in the field from
     /// page to page (Day, Week and Month each show the bar).
     var draft = ""
@@ -269,9 +270,17 @@ final class Router {
         if tab == .day || tab == .week { month = selected.startOfMonth }
     }
 
+    /// A new task: written where the person is, if tasks are written there, else in Day.
     func newTask() {
-        if tab != .day && tab != .week { tab = .day }
-        composeRequest = UUID()
+        if !tab.isPlanner { tab = .day }
+        composeRequest = true
+    }
+
+    /// Whether `page` is to open its field for a new task: it is on screen, and one was asked for (once).
+    func takesComposeRequest(_ page: Tab) -> Bool {
+        guard composeRequest, tab == page else { return false }
+        composeRequest = false
+        return true
     }
 
     func openSettings(_ page: SettingsPage = .settings) {

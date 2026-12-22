@@ -46,6 +46,11 @@ enum Haptics {
         soft.impactOccurred(intensity: 0.9)
     }
 
+    /// A box is ticked, or opened again.
+    static func ticked(_ done: Bool) {
+        if done { self.done() } else { select() }
+    }
+
     /// Something is picked up, to be moved.
     static func lift() {
         medium.impactOccurred(intensity: 0.8)

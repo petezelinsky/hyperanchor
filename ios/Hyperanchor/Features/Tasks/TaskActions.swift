@@ -17,6 +17,7 @@ struct TaskActions {
     /// Ticks a task or opens it again. As on the web there's no toast: ⌘Z takes it back.
     func toggle(_ task: TaskItem) {
         store.toggle(task.id)
+        Haptics.ticked(!task.done)
     }
 
     /// To another day: "Moved to tomorrow", with Undo.
@@ -245,7 +246,6 @@ struct ComposerRow: View {
         .frame(minHeight: firstLine)
         .background {
             card.fill(.surface)
-                .elevation(Self.raised, in: card)
                 .overlay { card.strokeBorder(.ink4, lineWidth: 1) }
         }
         .opacity(shown)
@@ -266,12 +266,6 @@ struct ComposerRow: View {
         }
         .onChange(of: notes) { _, n in if n.count > TaskItem.notesMax { notes = String(n.prefix(TaskItem.notesMax)) } }
     }
-
-    /// The card stands a little off the page while it's written in (`.hx-new` on the web).
-    private static let raised = ThemeShadow(
-        light: [ShadowLayer(x: 0, y: 8, blur: 22, spread: -12, color: RGBA(hex: 0x000000, opacity: 0.22))],
-        dark: [ShadowLayer(x: 0, y: 8, blur: 22, spread: -12, color: RGBA(hex: 0x000000, opacity: 0.7))]
-    )
 
     private func escape() -> KeyPress.Result {
         guard let cancel else { return .ignored }

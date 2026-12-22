@@ -74,9 +74,10 @@ struct MonthNumbersPage: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        // "New task" asked for while the month is on screen (the router sends it to Day for now): the bar takes it.
-        .onChange(of: router.composeRequest) { _, _ in
-            if router.tab == .month { focus = .newTitle }
+        // A new task asked for while the month is on screen is written in its bar, for the day picked.
+        .onChange(of: router.composeRequest, initial: true) { _, _ in
+            guard router.takesComposeRequest(.month) else { return }
+            Task { focus = .newTitle }
         }
         // The chosen day may be in another month than the one on screen.
         .task(id: selected) {
@@ -167,12 +168,12 @@ private struct MonthNumbers: View {
                 .onEnded { g in
                     let dx = g.translation.width
                     guard abs(dx) > 60, abs(dx) > abs(g.translation.height) * 1.5 else { return }
+                    Haptics.select()
                     withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) {
                         router.month = router.month.addingMonths(dx < 0 ? 1 : -1)
                     }
                 }
         )
-        .sensoryFeedback(.selection, trigger: router.selected)
     }
 
     private func number(_ day: DayKey) -> some View {
@@ -185,6 +186,7 @@ private struct MonthNumbers: View {
         let color: Color = isToday ? .onPrimary : chosen ? .ink : out ? .ink4 : open > 0 ? .ink : .ink3
         return Button {
             picked()
+            if router.selected != day { Haptics.select() }
             router.selected = day
             router.selectedTask = nil
         } label: {

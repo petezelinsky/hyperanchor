@@ -226,7 +226,7 @@ struct TaskLine: View {
         TaskLineLayout(whole: whole, goalBelow: goalBelow) {
             Text(title)
                 .font(.token(titleStep))
-                .foregroundStyle(done ? .ink3 : .ink)
+                .foregroundStyle(done ? DayInk.quiet : DayInk(.ink))
                 .lineLimit(whole ? nil : typeSize.isAccessibilitySize ? 3 : 1)
                 .fixedSize(horizontal: false, vertical: whole)
                 .layoutValue(key: TaskLineLayout.PartKey.self, value: .title)
@@ -236,7 +236,7 @@ struct TaskLine: View {
             if !notes.isEmpty {
                 Text(whole ? notes : notes.replacing(/\s*\n\s*/, with: " · "))
                     .font(.token(Tokens.Typography.body))
-                    .foregroundStyle(whole ? .ink2 : .ink3)
+                    .foregroundStyle(whole ? DayInk(.ink2) : .quiet)
                     .lineLimit(whole ? nil : 1)
                     .fixedSize(horizontal: false, vertical: whole)
                     .layoutValue(key: TaskLineLayout.PartKey.self, value: .notes)
@@ -253,7 +253,7 @@ struct TaskLine: View {
     private func goalWord(_ goal: String) -> some View {
         let word = Text(goal)
             .font(.token(Tokens.Typography.footnote))
-            .foregroundStyle(.ink3)
+            .foregroundStyle(DayInk.quiet)
             .lineLimit(1)
         if let openGoal {
             word
