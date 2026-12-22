@@ -13,6 +13,8 @@ export type Spot = { x: number; mid: number; tall: number; /** Nobody writes the
 export const thick = (tall: number) => Math.max(2, tall * 0.075);
 /** How quickly it follows the person: two thirds of the way in this many milliseconds, however far. */
 const GLIDE = 42;
+/** How long a row that was asked for takes to be on the page, at the most. */
+const SEEN_MS = 60;
 /** Its height in a row, and the tallest a title of one line is. */
 const ROW_TALL = 20;
 const ROW_LINE = 30;
@@ -120,8 +122,8 @@ export function cursorOn(sheet: HTMLElement, bar: HTMLElement, rest: () => Spot 
           there = true;
           void trace(row, ms).then(done);
         });
-        // Out of sight there is nothing to see, or to wait for.
-        requestAnimationFrame(() => requestAnimationFrame(() => there || done()));
+        // Out of sight there is nothing to see, or to wait for. (By the clock: a tab put aside draws no frames.)
+        void sleep(SEEN_MS).then(() => there || done());
       }),
     /** Takes the words of a row away, back from their end, before the row goes. */
     async erase(id: string, ms: number) {

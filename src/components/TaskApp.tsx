@@ -469,21 +469,23 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   useEffect(() => {
     if (view === "roadmap") load(...roadmapBeyond(todayKey));
   }, [load, view, todayKey]);
-  // The Roadmap often stays open while steps are done and planned on the phone. The tab looked at again, its steps are
-  // read again, as the goals are (not more than every two minutes).
+  // The Roadmap and the Agent's plan often stay open while steps are done and planned on the phone. The tab looked at
+  // again, they are read again, as the goals are (not more than every two minutes): so Undo of a plan leaves what was done
+  // of it there, too.
   useEffect(() => {
-    if (view !== "roadmap") return;
+    if (view !== "roadmap" && view !== "agent") return;
     let readAt = Date.now();
     const shown = () => {
       if (document.visibilityState !== "visible" || Date.now() - readAt < 120_000) return;
       readAt = Date.now();
+      if (view === "agent") return load(todayKey, planEnd);
       load(...roadmapRange(todayKey));
       load(...roadmapBeyond(todayKey));
       loadOpen(todayKey);
     };
     document.addEventListener("visibilitychange", shown);
     return () => document.removeEventListener("visibilitychange", shown);
-  }, [load, loadOpen, view, todayKey]);
+  }, [load, loadOpen, view, todayKey, planEnd]);
   // Analytics starts counting on the person's first day, which it finds in the year before today.
   useEffect(() => {
     if (view === "analytics") load(ymd(addDays(parseYmd(todayKey), -365)), todayKey);
