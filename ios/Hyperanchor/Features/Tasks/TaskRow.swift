@@ -25,8 +25,9 @@ struct EditableTaskRow: View {
     let actions: TaskActions
     /// VoiceOver's Move up / Move down: whether each way is open. Nil: not offered.
     var order: (up: Bool, down: Bool)?
-    /// Its day, in another day's list: what was just said for other days shows there for a moment (Speak).
-    var elsewhere: String?
+    /// Its day, in another day's list, and what makes it that list's own, where it stands: what was just said for other days
+    /// shows there for a moment (Speak).
+    var elsewhere: (day: String, stay: () -> Void)?
     /// It was just said, and its size is being guessed: the tag has its room already, so nothing moves when it comes.
     var sizeComes = false
 
@@ -41,7 +42,7 @@ struct EditableTaskRow: View {
     @State private var unfolded: Bool
 
     init(task: TaskItem, editor: ListEditor, focus: FocusState<TaskField?>.Binding, actions: TaskActions,
-         order: (up: Bool, down: Bool)? = nil, elsewhere: String? = nil, sizeComes: Bool = false) {
+         order: (up: Bool, down: Bool)? = nil, elsewhere: (day: String, stay: () -> Void)? = nil, sizeComes: Bool = false) {
         self.task = task
         self.editor = editor
         self.focus = focus
@@ -71,7 +72,7 @@ struct EditableTaskRow: View {
             words(picked: picked, editing: editing, padding: (wide ? 13 : 14) * scale, wide: wide)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let elsewhere, !editing, !typeSize.isAccessibilitySize {
-                day(elsewhere)
+                day(elsewhere.day)
                     .fixedSize()
                     .padding(.leading, 8)
                     .padding(.trailing, sized || sizeComes ? 0 : 6)
@@ -175,7 +176,7 @@ struct EditableTaskRow: View {
                     TaskLine(title: task.title, notes: task.notes, goal: goal?.title, done: task.done, whole: picked,
                              goalBelow: !wide, openGoal: wide || picked ? goal.map { goal in { router.openGoal(goal.id) } } : nil, tap: tap,
                              chip: PartsChip.shows(task, card: false) ? PartsChip(task: task, open: unfolded, toggle: fold) : nil, said: task.id)
-                    if let elsewhere, typeSize.isAccessibilitySize { day(elsewhere) }
+                    if let elsewhere, typeSize.isAccessibilitySize { day(elsewhere.day) }
                 }
                     .padding(.vertical, padding)
                     // The tag keeps 6 points of its own column before it.
@@ -186,7 +187,7 @@ struct EditableTaskRow: View {
             .buttonStyle(RowTapStyle())
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
-            .accessibilityValue((task.done ? "Done" : "Open") + (elsewhere.map { ", \($0)" } ?? ""))
+            .accessibilityValue((task.done ? "Done" : "Open") + (elsewhere.map { ", \($0.day)" } ?? ""))
             .accessibilityHint(picked ? "Edits the task" : "Shows the task whole")
             .accessibilityActions { voiceOverActions }
             .accessibilityIdentifier("task.\(task.title)")
@@ -307,10 +308,9 @@ struct EditableTaskRow: View {
 
     private func edit() { editor.startEditing(task, field: .title(task.id), store: actions.store, focus: focus) }
 
-    /// The row slides toward its new day first. (One for another day, sent to the day it already stands in, takes its
-    /// place there.)
+    /// The row slides toward its new day first. (One for another day, sent to the day it already stands in, stays there.)
     private func move(to date: DayKey) {
-        if elsewhere != nil, date == router.selected { actions.move(task, to: date) } else { editor.leave(task, to: date, actions: actions) }
+        if let elsewhere, date == router.selected { elsewhere.stay() } else { editor.leave(task, to: date, actions: actions) }
     }
 
     /// "Split into parts" / "Add a part": the task is picked and the line for its next part opens inside it.

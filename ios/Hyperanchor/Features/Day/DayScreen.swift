@@ -169,7 +169,7 @@ struct DayScreen: View {
         case .task(let task, let order):
             EditableTaskRow(task: task, editor: editor, focus: $focus, actions: actions,
                             order: order.map { (up: $0.up, down: $0.down) },
-                            elsewhere: task.date == day ? nil : DayEntry.words(for: task.date, today: today),
+                            elsewhere: task.date == day ? nil : (DayEntry.words(for: task.date, today: today), { stay(task) }),
                             sizeComes: prefs.sizeGuesses && spoken?.ids.contains(task.id) == true)
         case .landing(let open):
             LandingRoom(open: open)
@@ -334,6 +334,13 @@ struct DayScreen: View {
             try? await Task.sleep(for: .seconds(Self.settingDown))
             withAnimation(TaskActions.motion(Motion.settle)) { landed = nil }
         }
+    }
+
+    /// What was just said for another day is for this one after all: it stays where it stands.
+    private func stay(_ task: TaskItem) {
+        let entries = entries()
+        guard let at = entries.firstIndex(where: { $0.id == task.id }) else { return }
+        withAnimation(TaskActions.motion(Motion.settle)) { place(IndexSet(integer: at), before: at, in: entries) }
     }
 
     /// How long the system takes to set a dragged row down.
