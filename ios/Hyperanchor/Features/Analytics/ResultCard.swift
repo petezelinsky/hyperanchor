@@ -67,7 +67,6 @@ private struct Result: View {
     let blank: Bool
     let big: CGFloat
     @TextScale(relativeTo: .largeTitle) private var scale: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let done = page.total.done
@@ -81,8 +80,7 @@ private struct Result: View {
                     .tracking(-0.05 * size)
                     .monospacedDigit()
                     .foregroundStyle(.ink)
-                    .contentTransition(.numericText(value: Double(done)))
-                    .animation(Motion.choose(Motion.out(Tokens.Motion.move), reduceMotion: reduceMotion), value: done)
+                    .modifier(ComesIn(number: Stats.num(done)))
                     .stillComing(blank, room: 18, inset: size * 0.18)
                 Text(AnalyticsWords.done(done))
                     .type(Tokens.Typography.callout)
@@ -131,7 +129,7 @@ private struct FigureView: View {
                     .font(.system(size: size))
                     .tracking(-0.02 * size)
                     .foregroundStyle(.ink)
-                    .contentTransition(.numericText())
+                    .modifier(ComesIn(number: figure.value))
                     .stillComing(blank, room: 8, inset: 2)
                 if let of = figure.of, !blank { Text(of).type(words) }
             }
@@ -140,11 +138,24 @@ private struct FigureView: View {
         .monospacedDigit()
         .foregroundStyle(.ink3)
         .lineLimit(1)
-        .animation(Motion.out(), value: figure)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(figure.name)
         .accessibilityValue(figure.spoken)
         .help(figure.tip)
+    }
+}
+
+/// A new number comes in softly in the last one's place, which is gone at once (the web's `.an-head b`).
+private struct ComesIn: ViewModifier {
+    let number: String
+
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: 1.0, trigger: number) { view, there in
+            view.opacity(there)
+        } keyframes: { _ in
+            MoveKeyframe(0.0)
+            LinearKeyframe(1.0, duration: Tokens.Motion.base, timingCurve: .easeOut)
+        }
     }
 }
 

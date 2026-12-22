@@ -709,7 +709,7 @@ actor DemoBackend: Backend {
             done: done(weekStart, weekEnd),
             summary: AISummary(headline: "A steady week: most of what you planned got done, and the long run happened.",
                                points: ["Tuesday carried the most, with four tasks done before noon.",
-                                        "“Write the about page” moved twice — it may be too big for one sitting.",
+                                        "“Write the about page” moved twice. It may be too big for one sitting.",
                                         "Three of the half-marathon steps are done; the plan is on track for April."],
                                next: "Split the about page into parts and put the first one on Monday morning."),
             tokens: 2800, createdAt: at(weekEnd.adding(days: 1)))
@@ -720,14 +720,14 @@ actor DemoBackend: Backend {
                                points: ["Weekdays did the work; weekends stayed light, as you planned.",
                                         "The portfolio moved from a domain to a template and two case studies.",
                                         "Savings for Japan are on schedule: four transfers out of ten."],
-                               next: "Keep Mondays for planning — the weeks that started with it finished best."),
+                               next: "Keep Mondays for planning: the weeks that started with it finished best."),
             tokens: 3100, createdAt: at(monthEnd.adding(days: 1)))
         let year = SavedSummary(
             id: "40000000-0000-4000-8000-000000000003", period: "year", start: yearStart, end: DayKey(year: today.year, month: 12, day: 31),
             label: "\(today.year)", done: done(yearStart, today.adding(days: -14)),
             summary: AISummary(headline: "A year of small, steady days: a goal reached every few months.",
                                points: ["You ran your first 10 km in October and kept going.",
-                                        "Twelve books read — the reading goal is done.",
+                                        "Twelve books read. The reading goal is done.",
                                         "July was quiet: a week off, then a strong August."],
                                next: "Pick the one goal for January and give it the first hour of each Monday."),
             tokens: 3600, createdAt: at(today.adding(days: -14)))

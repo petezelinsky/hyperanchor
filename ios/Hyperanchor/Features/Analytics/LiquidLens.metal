@@ -4,8 +4,9 @@ using namespace metal;
 
 // The liquid lens (Zelinsky liquid lens), as on the web (src/components/lens.ts): one ring of liquid glass rolls out
 // from the point that was pressed. It bends what is under it like a lens, softens it at the crest and splits only the
-// shapes it bends into a thin red and cyan fringe; empty background stays clean. It plays on a picture of the page;
-// positions are in points, y down, and samples stay inside the picture (its edge repeats, as CLAMP_TO_EDGE on the web).
+// shapes it bends into a thin red and cyan fringe; empty background stays clean. It plays on a picture of the page and
+// uncovers the page itself behind it; positions are in points, y down, and samples stay inside the picture (its edge
+// repeats, as CLAMP_TO_EDGE on the web).
 
 static float llWave(float u, float w) {
     float k = u / max(w, 1.0);
@@ -22,6 +23,9 @@ static half4 llTap(SwiftUI::Layer layer, float2 p, float2 size) {
     float d = length(rel);
     float2 dir = rel / max(d, 1e-3);
     float u = d - t * speed;
+    // The picture ahead of the ring and under it; behind it, the page.
+    float seen = t < 0.0 ? 1.0 : smoothstep(-2.2 * ring, -1.4 * ring, u);
+    if (seen <= 0.0) { return half4(0.0h); }
     // The pressed point itself stays calm, so nothing tears under the finger.
     float life = exp(-t * 1.4) * smoothstep(0.0, 0.05, t) * smoothstep(0.0, 40.0, d + 20.0);
     float h = llWave(u, ring) * life;
@@ -39,5 +43,5 @@ static half4 llTap(SwiftUI::Layer layer, float2 p, float2 size) {
         c = (c * 2.0h + llTap(layer, s + float2(blur, 0), size) + llTap(layer, s - float2(blur, 0), size)
                       + llTap(layer, s + float2(0, blur), size) + llTap(layer, s - float2(0, blur), size)) / 6.0h;
     }
-    return c;
+    return c * half(seen);
 }
