@@ -43,7 +43,8 @@ protocol TalkHost: AnyObject {
 /// have made. A phrase that ends while another is being sorted isn't left waiting: it is written down meanwhile, so that
 /// only its words are left to sort when its turn comes. Nothing said is lost: a request that fails is sent again, with the
 /// words if they were written down already, and what still can't get through is kept until `again`. A phrase that stops in
-/// the middle of a thought leaves its last words to the next one; when there is none, they are sorted as they are.
+/// the middle of a thought leaves its last words to the next one; when there is none, they are sorted as they are. Only a
+/// phrase the server can make nothing of, however often it is asked, is passed over (`refused`): it would hold up the rest.
 @MainActor
 final class Talk {
     typealias Send = (SpeakAsk, Recording?) async throws -> AsyncThrowingStream<SpeakEvent, Error>
@@ -59,6 +60,10 @@ final class Talk {
 
     /// How many phrases are written down side by side.
     private static let atOnce = 4
+    /// A phrase the server can make nothing of is asked for this many times, then passed over.
+    private static let askedMost = 3
+    /// Sending a recording takes this long on a poor line: some 5 KB a second, on top of the wait for the first byte.
+    private static let bytesPerMillisecond = 5
 
     private final class Phrase {
         let audio: Recording?
@@ -67,6 +72,8 @@ final class Talk {
         var text: String?
         var busy = false
         var done = false
+        /// How many times the server could make nothing of it.
+        var failed = 0
 
         init(audio: Recording? = nil, guess: String = "", text: String? = nil) {
             self.audio = audio
@@ -91,7 +98,9 @@ final class Talk {
     private var tries = 0
     private var wait: Task<Void, Never>?
     private var requests: [UUID: Task<AIFailure?, Never>] = [:]
-    /// Some of what was said couldn't be sorted at all (Claude won't): it was passed over.
+    /// What an answer that was cut off had added already: the same words, sent again, don't add it a second time.
+    private var landed: Set<String> = []
+    /// Some of what was said couldn't be sorted at all (Claude won't, or the server can't): it was passed over.
     private(set) var refused = false
 
     init(host: TalkHost, pace: Pace = Pace(), send: @escaping Send) {
@@ -187,9 +196,14 @@ final class Talk {
             return
         }
         if !sorting {
-            // What is written down already, up to the first phrase that isn't, is sorted together; or that phrase is heard
-            // and sorted in one go.
-            let ready = Array(left.prefix { $0.text != nil })
+            // What is written down already, up to the first phrase that isn't (and as much as one request takes), is sorted
+            // together; or that phrase is heard and sorted in one go.
+            var size = 0
+            let ready = Array(left.prefix { phrase in
+                guard let text = phrase.text else { return false }
+                size += text.utf16.count + 1
+                return size <= SpeakAsk.wordsMax || phrase === first
+            })
             if !ready.isEmpty { sort(ready) } else if !first.busy { sort([first]) }
         }
         var room = Self.atOnce - left.count { $0.busy && $0.text == nil }
@@ -230,7 +244,7 @@ final class Talk {
             guard let self, let host = self.host else { return }
             switch event {
             case .text(let text): if let recorded { self.written(recorded, text) }
-            case .add(let task): host.add(task)
+            case .add(let task): self.land(task)
             case .change(let n, let task): if list.indices.contains(n - 1) { host.change(list[n - 1].id, to: task) }
             case .remove(let n): if list.indices.contains(n - 1) { host.remove(list[n - 1].id) }
             case .done(_, let left): open = left
@@ -240,21 +254,53 @@ final class Talk {
             self.sorting = false
             for phrase in sorted { phrase.busy = false }
             guard !self.over else { return }
-            if let why, why != .refused {
-                self.trouble(why)
-            } else {
+            if why == nil || why == .refused {
                 if why != nil { self.refused = true }
                 for phrase in sorted {
                     phrase.done = true
                     phrase.text = phrase.text ?? ""
                 }
                 self.unfinished = last ? "" : open
+                self.landed = []
                 self.tries = 0
                 self.through()
                 self.host?.sorted(upTo, open: !self.unfinished.isEmpty)
+            } else if why == .failed, self.passOver(sorted) {
+                if sorted.allSatisfy(\.done) { self.landed = [] }
+            } else if let why {
+                self.trouble(why)
             }
             self.pump()
         }
+    }
+
+    /// A new task, unless an answer cut off before had added it (the person may have renamed or deleted it since).
+    private func land(_ task: TaskDraft) {
+        guard landed.insert("\(task.date)|\(task.title.lowercased())").inserted else { return }
+        host?.add(task)
+    }
+
+    /// The server had an answer for these, but could make nothing of them (unlike `busy` and `offline`, waiting is no use).
+    /// For a recording, the words this device heard meanwhile will do; what has been asked for often enough is passed over.
+    /// Answers whether that lets the talk go on.
+    private func passOver(_ phrases: [Phrase]) -> Bool {
+        if let first = phrases.first, first.text == nil, !first.guess.isEmpty {
+            written(first, first.guess)
+            return true
+        }
+        for phrase in phrases { phrase.failed += 1 }
+        let hopeless = phrases.filter { $0.failed >= Self.askedMost }
+        guard phrases.isEmpty ? tries >= Self.askedMost - 1 : !hopeless.isEmpty else { return false }
+        // (a thought left in the middle was sorted with their words; after a recording nobody could hear, it waits on)
+        if hopeless.allSatisfy({ $0.text != nil }) { unfinished = "" }
+        for phrase in hopeless {
+            phrase.done = true
+            phrase.text = phrase.text ?? ""
+            host?.sorted(place(phrase), open: false)
+        }
+        refused = true
+        tries = 0
+        return true
     }
 
     /// Writes a phrase down while others are being sorted.
@@ -270,7 +316,10 @@ final class Talk {
             guard let self else { return }
             phrase.busy = false
             guard !self.over else { return }
-            if let why, phrase.text == nil { self.trouble(why == .refused ? .failed : why) }
+            if let why, phrase.text == nil {
+                let kind = why == .refused ? .failed : why
+                if kind != .failed || !self.passOver([phrase]) { self.trouble(kind) }
+            }
             self.pump()
         }
     }
@@ -293,14 +342,17 @@ final class Talk {
     private func trouble(_ why: AIFailure) {
         guard !held, wait == nil else { return }
         let cut = why == .offline && host?.online == false
-        if why == .limit || why == .notConfigured || cut || tries >= pace.againAfter.count {
+        let final = why == .limit || why == .notConfigured
+        // (What the server is still working on comes first: its tasks are kept, and it may leave enough tokens for the rest.)
+        let others = final && !requests.isEmpty
+        if (final && !others) || cut || tries >= pace.againAfter.count {
             held = true
             failed = why
             host?.fail(why)
             return
         }
-        let pause = pace.againAfter[tries]
-        tries += 1
+        let pause = pace.againAfter[others ? 0 : tries]
+        if !others { tries += 1 }
         wait = Task { [weak self] in
             try? await Task.sleep(for: pause)
             guard !Task.isCancelled, let self else { return }
@@ -316,6 +368,7 @@ final class Talk {
         ask.voice = audio?.voice ?? 0
         let id = UUID()
         let pace = pace
+        let sending = Duration.milliseconds((audio?.data.count ?? 0) / Self.bytesPerMillisecond)
         let run = Task { [weak self, send, ask] () -> AIFailure? in
             var silence: Task<Void, Never>?
             // A server that has gone quiet is given up on: the request is cut, which ends the wait for it below.
@@ -327,7 +380,7 @@ final class Talk {
                 }
             }
             defer { silence?.cancel() }
-            expect(within: pace.firstByte)
+            expect(within: pace.firstByte + sending)
             do {
                 let events = try await send(ask, audio)
                 expect(within: pace.nextLine)

@@ -73,6 +73,9 @@ struct Pauses {
     /// Whether the phrase being said holds a voice already.
     var saying: Bool { voice >= Self.voiceLeast }
 
+    /// How long until this silence ends the listening; nil while there is a voice, and before the first word.
+    var silenceLeft: TimeInterval? { spoke && !speaking ? max(0, Self.afterWords - quiet) : nil }
+
     /// One look: the `levels` since the last one, and whether any sound has come through yet (while none has there's no
     /// telling a pause from a voice: listening waits for Done).
     mutating func look(_ levels: [Level], live: Bool, now: TimeInterval) -> Step {

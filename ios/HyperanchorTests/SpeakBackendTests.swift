@@ -94,6 +94,7 @@ final class SpeakBackendTests: XCTestCase {
             (.success((503, "application/json", #"{"error":"not_configured"}"#)), .notConfigured),
             // The site's firewall, and a server that is down for a moment: worth another try.
             (.success((429, "text/plain", "Too many requests")), .busy),
+            (.success((403, "text/plain", "Forbidden")), .busy),
             (.success((502, "text/plain", "")), .busy),
             (.success((413, "application/json", #"{"error":"too_long"}"#)), .failed),
             (.success((400, "application/json", #"{"error":"Invalid talk"}"#)), .failed),

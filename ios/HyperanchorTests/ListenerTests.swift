@@ -86,6 +86,21 @@ final class PausesTests: XCTestCase {
         XCTAssertEqual(pause(0.3).first?.stop, .silence)
     }
 
+    func testHowLongTheSilenceStillHas() {
+        // Not before the first word, nor while there is a voice.
+        _ = pause(3)
+        XCTAssertNil(pauses.silenceLeft)
+        _ = say(1)
+        XCTAssertNil(pauses.silenceLeft)
+        _ = pause(0.5)
+        XCTAssertNil(pauses.silenceLeft, "between two words")
+        _ = pause(5.5)
+        XCTAssertEqual(pauses.silenceLeft ?? 0, 4, accuracy: 0.011)
+        // A word takes it back.
+        _ = say(0.1)
+        XCTAssertNil(pauses.silenceLeft)
+    }
+
     func testListeningEndsWhenItsTimeIsUp() {
         pauses.longest = 5
         XCTAssertTrue(say(4.9).allSatisfy { $0.stop == nil })

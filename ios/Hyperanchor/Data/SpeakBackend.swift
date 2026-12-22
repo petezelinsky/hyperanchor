@@ -8,6 +8,8 @@ import Foundation
 struct SpeakAsk: Encodable, Equatable, Sendable {
     /// The most tasks of one talk the server is told about: far more than a minute holds.
     static let listMax = 60
+    /// The most `words` it takes at once (`DRAFT_TEXT_MAX`, in the web's characters).
+    static let wordsMax = 6000
 
     /// The person's own date and the first day of their week.
     var today: DayKey
@@ -105,10 +107,10 @@ extension HTTPBackend {
             struct Problem: Decodable { let error: String }
             var body = Data()
             for try await byte in bytes.prefix(4096) { body.append(byte) }
-            let failure = (try? JSONDecoder().decode(Problem.self, from: body)).flatMap { AIFailure(rawValue: $0.error) }
-            if let failure, failure == .limit || failure == .notConfigured { throw failure }
-            // (429 without our own word for it is the site's firewall: a moment, and again)
-            throw status >= 500 || status == 429 ? AIFailure.busy : .failed
+            let code = (try? JSONDecoder().decode(Problem.self, from: body))?.error
+            if let failure = code.flatMap(AIFailure.init), failure == .limit || failure == .notConfigured { throw failure }
+            // (429 or 403 without a word of our own is the site's firewall: a moment, and again)
+            throw code != nil && status < 500 ? AIFailure.failed : .busy
         }
         return AsyncThrowingStream { continuation in
             let reading = Task {

@@ -75,6 +75,9 @@ final class Listener {
     /// Whether anything has been said at all.
     var spoke: Bool { pauses?.spoke ?? false }
 
+    /// How long until the silence there is now ends the listening; nil while there is a voice, and before the first word.
+    var silenceLeft: TimeInterval? { over || reason != nil ? nil : pauses?.silenceLeft }
+
     /// Seconds since listening started.
     var elapsed: TimeInterval { pauses.map { CACurrentMediaTime() - $0.started } ?? 0 }
 
@@ -152,7 +155,8 @@ final class Listener {
             let guess = words?.text ?? ""
             guard !guess.isEmpty || Pauses.worthHearing(voice: voice, seconds: seconds, live: live, last: last ? reason : nil, heard: self.heard) else { return }
             guard let data = simulated ? Data(count: 1) : await Task.detached(priority: .userInitiated, operation: { take.encoded() }).value else { return }
-            self.give(n, .recorded(Recording(data: data, seconds: seconds, voice: live ? voice : 0), guess: words?.text ?? ""), last)
+            // (0 is for not knowing: when there was no voice in it, that is said, so that nothing gets made up out of a silence)
+            self.give(n, .recorded(Recording(data: data, seconds: seconds, voice: live ? max(voice, 0.01) : 0), guess: words?.text ?? ""), last)
         }
     }
 

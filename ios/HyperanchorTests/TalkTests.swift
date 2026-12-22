@@ -234,20 +234,20 @@ final class TalkTests: XCTestCase {
         talk.say("call mom")
         for n in 1...4 {
             await until { calls.count == n }
-            calls[n - 1].refuse(.failed)
+            calls[n - 1].refuse(.busy)
         }
-        await until { list.fails == [.failed] }
-        XCTAssertEqual(talk.stuck, .failed)
+        await until { list.fails == [.busy] }
+        XCTAssertEqual(talk.stuck, .busy)
         // Something more is said: one more try, and it isn't said again that it can't go on… until it gets through.
         talk.say("buy bread")
         await until { calls.count == 5 }
         XCTAssertEqual(calls[4].ask.words, "call mom buy bread")
-        XCTAssertEqual(list.fails, [.failed])
+        XCTAssertEqual(list.fails, [.busy])
         calls[4].add("Call mom")
         calls[4].add("Buy bread")
         calls[4].done()
         await until { !talk.pending }
-        XCTAssertEqual(list.fails, [.failed, nil])
+        XCTAssertEqual(list.fails, [.busy, nil])
         XCTAssertNil(talk.stuck)
     }
 
@@ -282,12 +282,13 @@ final class TalkTests: XCTestCase {
     }
 
     func testAPhraseThatCouldntBeWrittenDownIsAskedAgainOnceTheOneBeforeGetsThrough() async {
+        list.online = false
         talk.hear(piece("one"))
         talk.hear(piece("two"), last: true)
         talk.finish()
         await until { calls.count == 2 }
-        calls[1].refuse(.notConfigured)
-        await until { talk.stuck == .notConfigured }
+        calls[1].cut()
+        await until { talk.stuck == .offline }
         calls[0].text("call mom")
         calls[0].add("Call mom")
         calls[0].done()
@@ -300,7 +301,123 @@ final class TalkTests: XCTestCase {
         calls[2].done()
         await until { list.ends == 1 }
         XCTAssertEqual(list.titles, "Call mom, Buy bread")
-        XCTAssertEqual(list.fails, [.notConfigured, nil])
+        XCTAssertEqual(list.fails, [.offline, nil])
+    }
+
+    func testTokensUsedUpWhatTheServerHasTakenAlreadyStillComesThenItIsSaid() async {
+        talk.hear(piece("one"))
+        talk.hear(piece("two"))
+        await until { calls.count == 2 }
+        calls[1].refuse(.limit)
+        try? await Task.sleep(for: .milliseconds(5))
+        XCTAssertEqual(list.fails, [])
+        calls[0].text("call mom")
+        calls[0].add("Call mom")
+        calls[0].done()
+        await until { !list.made.isEmpty && calls.count >= 3 }
+        calls.last?.refuse(.limit)
+        await until { list.fails.count == 1 }
+        XCTAssertEqual(list.titles, "Call mom")
+        XCTAssertEqual(list.fails, [.limit])
+    }
+
+    func testARecordingTheServerCanMakeNothingOfNoLongerHoldsUpTheRest() async {
+        talk.hear(piece("one"))
+        talk.hear(piece("two"), last: true)
+        talk.finish()
+        await until { calls.count == 2 }
+        calls[1].text("buy bread")
+        calls[1].done()
+        for n in [0, 2, 3] {
+            await until { calls.count > n }
+            XCTAssertEqual(calls[n].audio, "one")
+            calls[n].error(.failed)
+        }
+        await until { calls.count == 5 }
+        XCTAssertNil(calls[4].audio)
+        XCTAssertEqual(calls[4].ask.words, "buy bread")
+        XCTAssertTrue(calls[4].ask.last)
+        calls[4].add("Buy bread")
+        calls[4].done()
+        await until { list.ends == 1 }
+        XCTAssertEqual(list.titles, "Buy bread")
+        XCTAssertTrue(talk.refused)
+        XCTAssertEqual(list.fails, [])
+    }
+
+    func testARecordingTheServerCantMakeOutIsSortedByTheWordsThisDeviceHeard() async {
+        talk.hear(piece("one"), guess: "call mom", last: true)
+        talk.finish()
+        await until { calls.count == 1 }
+        calls[0].error(.failed)
+        await until { calls.count == 2 }
+        XCTAssertNil(calls[1].audio)
+        XCTAssertEqual(calls[1].ask.words, "call mom")
+        XCTAssertEqual(list.heard, ["0 call mom"])
+        calls[1].add("Call mom")
+        calls[1].done()
+        await until { list.ends == 1 }
+        XCTAssertEqual(list.titles, "Call mom")
+        XCTAssertFalse(talk.refused)
+    }
+
+    func testAThoughtLeftInTheMiddleWaitsOnPastARecordingNobodyCouldHear() async {
+        talk.say("call mom and tomorrow")
+        await until { calls.count == 1 }
+        calls[0].add("Call mom")
+        calls[0].done(open: "and tomorrow")
+        await until { list.sorted.count == 1 }
+        talk.hear(piece("two"), last: true)
+        talk.finish()
+        for n in 1...3 {
+            await until { calls.count > n }
+            XCTAssertEqual(calls[n].audio, "two")
+            XCTAssertEqual(calls[n].ask.open, "and tomorrow")
+            calls[n].error(.failed)
+        }
+        // It is asked about by itself, and doesn't hold up the end either.
+        for n in 4...6 {
+            await until { calls.count > n }
+            XCTAssertNil(calls[n].audio)
+            XCTAssertEqual([calls[n].ask.words, calls[n].ask.open], ["", "and tomorrow"])
+            calls[n].error(.failed)
+        }
+        await until { list.ends == 1 }
+        XCTAssertEqual(list.titles, "Call mom")
+        XCTAssertTrue(talk.refused)
+    }
+
+    func testWhatAnAnswerCutOffHadAddedIsntAddedAgainThoughThePersonHasDeletedIt() async {
+        talk.say("call mom and buy bread")
+        await until { calls.count == 1 }
+        calls[0].add("Call mom")
+        calls[0].cut()
+        await until { list.titles == "Call mom" }
+        list.remove(list.made[0].id)
+        await until { calls.count == 2 }
+        calls[1].add("Call mom")
+        calls[1].add("Buy bread")
+        calls[1].done()
+        await until { !talk.pending }
+        XCTAssertEqual(list.titles, "Buy bread")
+        talk.say("call mom after all")
+        await until { calls.count == 3 }
+        calls[2].add("Call mom")
+        await until { list.titles == "Buy bread, Call mom" }
+    }
+
+    func testWordsThatWaitTogetherGoInAsManyRequestsAsTheyNeed() async {
+        talk.say("call mom")
+        await until { calls.count == 1 }
+        let (first, second) = (String(repeating: "a", count: 4000), String(repeating: "b", count: 3000))
+        talk.say(first)
+        talk.say(second)
+        calls[0].done()
+        await until { calls.count == 2 }
+        XCTAssertEqual(calls[1].ask.words, first)
+        calls[1].done()
+        await until { calls.count == 3 }
+        XCTAssertEqual(calls[2].ask.words, second)
     }
 
     func testWhatClaudeWontSortIsPassedOver() async {
