@@ -42,7 +42,7 @@ enum VoiceCopy {
         switch why {
         case .refused: sorting(.refused)
         case .silent: nothingHeard
-        case .none: noTasks
+        case .noTasks: noTasks
         }
     }
 

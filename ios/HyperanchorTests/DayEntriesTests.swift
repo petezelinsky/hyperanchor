@@ -99,19 +99,17 @@ final class DayEntriesTests: XCTestCase {
 
     // MARK: Just said (Speak)
 
-    func testWhatWasJustSaidLeadsWithThePlaceOfTheNextOneUnderIt() {
-        let friday = today.adding(days: 3)
+    func testWhatWasJustSaidLeadsInTheOrderItWasSaid() {
         let stored = [task("said", today, position: 1), task("again", today, position: 2), task("old", today, position: 3)]
-        let guest = task("later", friday)
-        let rows = DayEntry.rows(.init(day: today, today: today, stored: stored, spoken: Spoken(day: today, ids: ["said", "later", "again"], waiting: true),
-                                       guests: [guest], newTaskRow: false))
-        XCTAssertEqual(ids(rows), ["said", "later", "again", "coming", "old"])
+        let guest = task("later", today.adding(days: 3))
+        let rows = DayEntry.rows(.init(day: today, today: today, stored: stored, said: ["said", "later", "again"], guests: [guest], newTaskRow: false))
+        XCTAssertEqual(ids(rows), ["said", "later", "again", "old"])
         // The day's own order is what Move up and Move down go by.
         let orders = rows.compactMap { row -> DayEntry.Order? in if case .task(_, let o) = row.kind { o } else { nil } }
         XCTAssertEqual(orders.map(\.up), [false, true, true])
-        // With nothing known yet there is only the place kept for it; no sentence that nothing is planned.
-        XCTAssertEqual(ids(DayEntry.rows(.init(day: today, today: today, stored: [], spoken: Spoken(day: today, waiting: true), newTaskRow: false))), ["coming"])
-        XCTAssertEqual(ids(DayEntry.rows(.init(day: today, today: today, stored: [], spoken: Spoken(day: today), newTaskRow: false))), [])
+        // While more of it is coming, nobody is told that nothing is planned.
+        XCTAssertEqual(ids(DayEntry.rows(.init(day: today, today: today, stored: [], talking: true, newTaskRow: false))), [])
+        XCTAssertEqual(ids(DayEntry.rows(.init(day: today, today: today, stored: [], newTaskRow: false))), ["cleared"])
     }
 
     func testWhatIsMovedByHandMeanwhileStandsWhereItWasPut() {
@@ -130,7 +128,7 @@ final class DayEntriesTests: XCTestCase {
 
     func testAGuestThatIsTickedStandsAmongWhatIsDone() {
         let guest = task("later", today.adding(days: 1), done: true)
-        let rows = DayEntry.rows(.init(day: today, today: today, stored: [task("a", today)], spoken: Spoken(day: today, ids: ["later"]), guests: [guest], newTaskRow: false))
+        let rows = DayEntry.rows(.init(day: today, today: today, stored: [task("a", today)], said: ["later"], guests: [guest], newTaskRow: false))
         XCTAssertEqual(ids(rows), ["a", "fold.done", "later"])
     }
 

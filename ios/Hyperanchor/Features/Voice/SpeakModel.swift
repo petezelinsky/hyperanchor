@@ -24,7 +24,7 @@ final class SpeakModel {
     enum Stage { case off, sky, settling, landing, leaving }
 
     /// Why nothing came of a talk: it couldn't be sorted, nothing was heard, or there is no task in it.
-    enum Nothing { case refused, silent, none }
+    enum Nothing { case refused, silent, noTasks }
 
     /// How long things take. From Done to the list, at least: the words go out first, and the sky takes that in (typed, it
     /// has to open first). At most: with some tasks there already the last ones can come later, softly; with none yet, a
@@ -413,7 +413,7 @@ final class SpeakModel {
     }
 
     private func reason(_ it: Said) -> Nothing {
-        it.talk.refused ? .refused : it.talk.empty ? .silent : .none
+        it.talk.refused ? .refused : it.talk.empty ? .silent : .noTasks
     }
 
     /// The box still holds what this talk was typed from.

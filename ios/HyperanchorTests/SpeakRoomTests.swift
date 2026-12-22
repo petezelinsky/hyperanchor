@@ -2,58 +2,59 @@ import SwiftUI
 import XCTest
 @testable import Hyperanchor
 
-/// Where everything in Speak stands (SpeakRoom): nothing over anything else, on every screen.
+/// Where everything on Speak's screen stands (`SpeakRoom`; the web's room.ts): nothing over anything else, on every
+/// screen and at every text size.
 final class SpeakRoomTests: XCTestCase {
-    private func room(_ width: CGFloat, _ height: CGFloat, top: CGFloat, bottom: CGFloat, from left: CGFloat = 0, phone: Bool = true, line: CGFloat = 32) -> SpeakRoom {
+    private func room(_ width: CGFloat, _ height: CGFloat, top: CGFloat, bottom: CGFloat, line: CGFloat = SpeakRoom.line, buttons: CGFloat = SpeakRoom.button) -> SpeakRoom {
         SpeakRoom(window: CGSize(width: width, height: height), insets: EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0),
-                  column: left...width, phone: phone, bar: phone ? 56 : 0, line: line)
+                  line: line, countLine: SpeakRoom.countLine * line / SpeakRoom.line, buttons: buttons)
     }
 
-    private var upright: [SpeakRoom] {
-        [room(402, 874, top: 62, bottom: 34), room(440, 956, top: 62, bottom: 34), room(375, 667, top: 20, bottom: 0), room(375, 812, top: 50, bottom: 34),
-         room(1194, 834, top: 24, bottom: 20, from: 280, phone: false), room(1024, 1366, top: 24, bottom: 20, from: 280, phone: false)]
-    }
+    /// An iPhone 17, a Pro Max, an SE, a 13 mini, an iPad on its side and an iPad Pro.
+    private let windows: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+        (402, 874, 62, 34), (440, 956, 62, 34), (375, 667, 20, 0), (375, 812, 50, 34), (1194, 834, 24, 20), (1024, 1366, 24, 20),
+    ]
 
-    func testInTheWholeWindowEverythingHasItsPlace() {
-        for r in upright {
-            XCTAssertGreaterThan(r.skyTop, 0)
-            XCTAssertGreaterThan(r.wordsUnder, r.skyTop + r.sky, "the words are under the sky")
-            XCTAssertGreaterThanOrEqual(r.most, 2, "a sentence has room")
-            XCTAssertLessThanOrEqual(r.wordsUnder + CGFloat(r.most) * 32, r.window.height - r.foot - SpeakRoom.button, "and end above the buttons")
-            XCTAssertLessThanOrEqual(r.sky, r.window.width - 40)
+    func testEverythingHasAPlaceOfItsOwn() {
+        for (width, height, top, bottom) in windows {
+            let r = room(width, height, top: top, bottom: bottom)
+            XCTAssertGreaterThanOrEqual(r.skyTop, top + 16)
+            XCTAssertLessThanOrEqual(r.sky, width - 40)
+            XCTAssertGreaterThan(r.wordsTop, r.skyTop + r.sky, "the words are under the sky")
+            XCTAssertGreaterThanOrEqual(r.lines, 3, "a sentence has room")
+            XCTAssertLessThanOrEqual(r.wordsTop + CGFloat(r.lines) * r.line, height - r.count - SpeakRoom.countLine, "and end above the count")
+            XCTAssertGreaterThanOrEqual(r.count, r.buttons + SpeakRoom.button, "which is over the buttons")
+            XCTAssertGreaterThanOrEqual(r.buttons, bottom + 12)
         }
     }
 
-    func testOverTheListTheRestOfTheWindowIsTheLists() {
-        for r in upright {
-            XCTAssertTrue(r.tall)
-            XCTAssertGreaterThan(r.wordsTop, r.smallTop + r.small)
-            XCTAssertGreaterThan(r.reach, r.wordsTop + CGFloat(r.lines) * 32)
-            XCTAssertLessThan(r.reach, r.window.height * 0.36, "the list has most of the window")
-            // The page's top goes right under what is said, and waits a little under the window's foot before that.
-            let top = r.reach - r.gap
-            XCTAssertGreaterThanOrEqual(top, 0)
-            XCTAssertGreaterThan(top + r.parked, r.window.height)
+    /// The web's own numbers where a phone's screen doesn't need others.
+    func testItStandsWhereTheWebHasIt() {
+        let r = room(390, 844, top: 47, bottom: 34)
+        XCTAssertEqual(r.skyTop, 109.7, accuracy: 0.1)
+        XCTAssertEqual(r.sky, 350)
+        XCTAssertEqual(r.wordsTop, 484.2, accuracy: 0.1)
+        XCTAssertEqual(r.lines, 4)
+        XCTAssertEqual(r.buttons, 66)
+        XCTAssertEqual(r.count, 132)
+        XCTAssertEqual(room(1180, 820, top: 24, bottom: 20).sky, 364.9, accuracy: 0.1)
+    }
+
+    func testOnAnIPhoneOnItsSideItStandsCloser() {
+        let r = room(844, 390, top: 0, bottom: 21)
+        XCTAssertEqual(r.buttons, 33)
+        XCTAssertGreaterThanOrEqual(r.sky, 110)
+        XCTAssertGreaterThanOrEqual(r.lines, 2)
+        XCTAssertLessThanOrEqual(r.wordsTop + CGFloat(r.lines) * r.line, 390 - r.count - SpeakRoom.countLine)
+    }
+
+    func testLargeWordsTakeTheirRoomFromTheSky() {
+        for (width, height, top, bottom) in windows {
+            // (one button under the other)
+            let r = room(width, height, top: top, bottom: bottom, line: 68, buttons: 110)
+            XCTAssertGreaterThanOrEqual(r.sky, 110)
+            XCTAssertGreaterThanOrEqual(r.lines, 1)
+            XCTAssertLessThanOrEqual(r.wordsTop + r.words, height - r.count - 42, "they end above the count all the same")
         }
-        XCTAssertEqual(room(375, 667, top: 20, bottom: 0).lines, 2)
-        XCTAssertEqual(room(402, 874, top: 62, bottom: 34, line: 54).lines, 1, "very large words leave the list its room")
-    }
-
-    func testBesideASidebarEverythingStandsInTheMiddleOfTheList() {
-        let pad = room(1194, 834, top: 24, bottom: 20, from: 280, phone: false)
-        XCTAssertEqual(pad.middle(over: false), 597)
-        XCTAssertEqual(pad.middle(over: true), 737)
-        XCTAssertEqual(pad.stars.center.x, 737)
-        XCTAssertEqual(pad.width(over: true), 688)
-    }
-
-    func testAnIPhoneOnItsSideKeepsItsListWhole() {
-        let side = room(874, 402, top: 0, bottom: 21)
-        XCTAssertFalse(side.tall)
-        XCTAssertEqual(side.reach, 0)
-        XCTAssertEqual(side.gap, 0)
-        XCTAssertEqual(side.parked, 0)
-        XCTAssertEqual(side.lines, 1)
-        XCTAssertLessThanOrEqual(side.wordsUnder + CGFloat(side.most) * 32, 402 - side.foot - SpeakRoom.button)
     }
 }

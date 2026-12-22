@@ -25,7 +25,9 @@ final class TalkTests: XCTestCase {
     private func makeTalk(_ change: (inout Talk.Pace) -> Void = { _ in }) -> Talk {
         var pace = Talk.Pace(againAfter: [.milliseconds(10), .milliseconds(10), .milliseconds(10)])
         change(&pace)
-        return Talk(host: list, pace: pace) { [server] ask, audio in try await server!.send(ask, audio) }
+        let talk = Talk(pace: pace) { [server] ask, audio in try await server!.send(ask, audio) }
+        talk.host = list
+        return talk
     }
 
     /// Waits until something is so (or gives up after two seconds).
@@ -53,7 +55,6 @@ final class TalkTests: XCTestCase {
         calls[0].done()
         await until { !talk.pending }
         XCTAssertEqual(list.heard, ["0 call mom"])
-        XCTAssertEqual(list.sorted, ["0"])
         XCTAssertEqual(list.waits, [true, false], "a task was on its way, then nothing more was")
         XCTAssertEqual(list.tokens, [9000])
         XCTAssertEqual(list.ends, 0, "the person may say more")
@@ -140,7 +141,6 @@ final class TalkTests: XCTestCase {
         await until { calls.count == 1 }
         calls[0].done(open: "in the evening I have to")
         await until { !talk.pending }
-        XCTAssertEqual(list.sorted, ["0 open"])
         talk.finish()
         XCTAssertTrue(talk.pending, "something may still come of it")
         await until { calls.count == 2 }
@@ -152,7 +152,6 @@ final class TalkTests: XCTestCase {
         calls[1].done()
         await until { list.ends == 1 }
         XCTAssertEqual(list.titles, "Do something in the evening")
-        XCTAssertEqual(list.sorted, ["0 open", "0"])
         XCTAssertEqual(list.waits, [true, false, true, false])
     }
 
@@ -366,7 +365,7 @@ final class TalkTests: XCTestCase {
         await until { calls.count == 1 }
         calls[0].add("Call mom")
         calls[0].done(open: "and tomorrow")
-        await until { list.sorted.count == 1 }
+        await until { !talk.pending }
         talk.hear(piece("two"), last: true)
         talk.finish()
         for n in 1...3 {
@@ -433,25 +432,6 @@ final class TalkTests: XCTestCase {
         calls[1].done()
         await until { list.ends == 1 }
         XCTAssertEqual(list.titles, "Call mom")
-    }
-
-    func testSpeakingAgainBeforeTheLastTasksHaveComeGoesOnWithTheSameTalk() async {
-        talk.say("call mom")
-        talk.finish()
-        await until { calls.count == 1 }
-        talk.goOn()
-        calls[0].add("Call mom")
-        calls[0].done()
-        await until { !talk.pending }
-        XCTAssertEqual(list.ends, 0)
-        talk.say("tomorrow", last: true)
-        talk.finish()
-        await until { calls.count == 2 }
-        XCTAssertEqual(calls[1].ask.earlier, "call mom")
-        calls[1].change(1, "Call mom", tomorrow)
-        calls[1].done()
-        await until { list.ends == 1 }
-        XCTAssertEqual(list.made[0].draft.date, tomorrow)
     }
 
     func testNothingInAPhraseIsNothingToSort() async {
@@ -581,7 +561,6 @@ private final class TalkList: TalkHost {
     private(set) var ends = 0
     private(set) var out = 0
     private(set) var heard: [String] = []
-    private(set) var sorted: [String] = []
     var online = true
     var titles: String { made.map(\.draft.title).joined(separator: ", ") }
 
@@ -598,5 +577,4 @@ private final class TalkList: TalkHost {
     func end() { ends += 1 }
     func signedOut() { out += 1 }
     func heard(_ n: Int, _ text: String) { heard.append("\(n) \(text)") }
-    func sorted(_ n: Int, open: Bool) { sorted.append(open ? "\(n) open" : "\(n)") }
 }

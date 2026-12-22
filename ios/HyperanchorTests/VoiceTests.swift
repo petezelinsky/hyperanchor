@@ -208,8 +208,8 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(VoiceCopy.sorting(.limit), VoiceCopy.limit)
         XCTAssertEqual(VoiceCopy.sorting(.offline), "You’re offline. What you said is kept: try again when you’re back.")
         XCTAssertEqual(VoiceCopy.stopped(.silence), "Nothing was heard. Try again a little closer to the microphone.")
-        XCTAssertEqual(VoiceCopy.nothing(refused: false, silent: false), "No tasks in that. Say what you need to do, and when.")
-        XCTAssertEqual(VoiceCopy.nothing(refused: false, silent: true), VoiceCopy.stopped(.silence))
-        XCTAssertEqual(VoiceCopy.nothing(refused: true, silent: true), VoiceCopy.sorting(.refused))
+        XCTAssertEqual(VoiceCopy.nothing(.noTasks), "No tasks in that. Say what you need to do, and when.")
+        XCTAssertEqual(VoiceCopy.nothing(.silent), VoiceCopy.stopped(.silence))
+        XCTAssertEqual(VoiceCopy.nothing(.refused), VoiceCopy.sorting(.refused))
     }
 }
