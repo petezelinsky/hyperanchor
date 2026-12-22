@@ -67,6 +67,12 @@ protocol Backend: Sendable {
     func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int)
     /// `POST /api/tasks/parse`: text → task drafts. Throws `AIFailure`.
     func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int)
+    /// `POST /api/voice/speak`: a phrase, recorded (`audio`) or in words → what it changes in the list, event by event as it
+    /// is worked out (SpeakBackend.swift). Throws `AIFailure`.
+    func speak(_ ask: SpeakAsk, audio: Recording?) async throws -> AsyncThrowingStream<SpeakEvent, Error>
+    /// `GET /api/voice/speak`: today's tokens left. Asked as Speak opens: it also wakes the server, so the first phrase
+    /// needn't.
+    func speakLeft() async throws -> Int
     /// `POST /api/summary`: Analytics' numbers for a period → a short summary, kept on the server for that period.
     /// Throws `SummaryLocked` while the period hasn't enough done for one, otherwise `AIFailure`.
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer

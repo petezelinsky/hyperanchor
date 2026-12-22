@@ -2,10 +2,12 @@ import AVFoundation
 import QuartzCore
 import Speech
 
-/// A finished recording: AAC in an M4A file's bytes, and how long it is.
-struct Recording: Sendable {
+/// A phrase, or a whole recording: AAC in an M4A file's bytes, how long it is, and how much of it was a voice (in seconds;
+/// 0: there was no telling).
+struct Recording: Sendable, Equatable {
     let data: Data
     let seconds: Double
+    var voice: Double = 0
 
     /// What the server is told the audio is (it names the file `speech.m4a` for the speech model).
     static let mimeType = "audio/x-m4a"
