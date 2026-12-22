@@ -23,16 +23,18 @@ const GROUPS = [
   ["Text and lines", ["ink", "ink-2", "ink-3", "ink-4", "line", "line-2", "check-ring"]],
   ["Primary buttons", ["primary", "primary-hover", "on-primary"]],
   ["Controls: a two-way choice and a switch", ["groove", "thumb", "knob", "track-off"]],
-  ["Accent", ["on-accent"]],
+  ["Accent", ["on-accent", "heat-0"]],
   ["Rises and drops (analytics), destructive actions", ["green-ink", "green-soft", "red-ink", "red-soft"]],
   ["A goal reached: the material", ["material", "material-top", "material-bottom", "material-light", "material-ink", "material-ink-2", "material-ink-3", "material-well", "material-soft"]],
   ["Speak's starry sky: the stars and the voice's light", ["sky-star", "sky-cloud", "sky-hot"]],
-  ["Analytics: the rhythm's five steps of gray", ["rhythm-0", "rhythm-1", "rhythm-2", "rhythm-3", "rhythm-4"]],
+  ["Analytics: the chart's bars and the rhythm's five steps of gray", ["chart-open", "chart-planned", "rhythm-0", "rhythm-1", "rhythm-2", "rhythm-3", "rhythm-4"]],
   ["The Roadmap's roads", ["road", "road-edge", "road-done"]],
   ["The iPhone app's Roadmap (switched off there): the map's grays, and the edges of what stands over it", ["map-faint", "map-rail", "map-rail-dots", "map-past", "map-dot", "map-ring", "map-tick", "map-band", "map-band-on", "map-edge", "map-bar", "map-button"]],
 ];
+// The app's colors: the shared ones, with its own (`ios`) beside them or in their place. The CSS has the shared ones alone.
+const iosColor = { ...tokens.color, ...tokens.ios.color };
 const grouped = GROUPS.flatMap(([, keys]) => keys);
-const missing = Object.keys(tokens.color).filter((k) => !grouped.includes(k));
+const missing = Object.keys(iosColor).filter((k) => !grouped.includes(k));
 if (missing.length) throw new Error(`Add to GROUPS in scripts/tokens.mjs: ${missing.join(", ")}`);
 
 const accents = tokens.accent.options;
@@ -55,7 +57,7 @@ function themeLines(theme) {
     if (title === "Accent") {
       for (const k of accentKeys) out.push(`--${k}: ${def[k]};${tokens.accent.notes[k] ? ` /* ${tokens.accent.notes[k]} */` : ""}`);
     }
-    for (const k of keys) {
+    for (const k of keys.filter((k) => tokens.color[k])) {
       const c = tokens.color[k];
       out.push(`--${k}: ${c[theme]};${c.note ? ` /* ${c.note} */` : ""}`);
     }
@@ -199,6 +201,7 @@ function swift() {
   p("/// The accent-dependent colors.");
   p("struct AccentPalette: Sendable, Hashable {");
   for (const k of accentKeys) p(`${doc(tokens.accent.notes[k], "    ")}    let ${camel(k)}: ThemeColor`);
+  for (const [k, c] of Object.entries(tokens.ios.accent)) p(`${doc(c.note, "    ")}    let ${camel(k)}: ThemeColor`);
   p("    /// Text and marks drawn on the accent (white, or dark text on a light accent).");
   p("    let onAccent: ThemeColor");
   p("}");
@@ -230,6 +233,7 @@ function swift() {
     p(`        case .${n}:`);
     p("            AccentPalette(");
     accentKeys.forEach((k) => p(`                ${camel(k)}: ${themeColor(accents[n].light[k], accents[n].dark[k])},`));
+    for (const [k, c] of Object.entries(tokens.ios.accent)) p(`                ${camel(k)}: ${themeColor(c.light, c.dark)},`);
     const on = (theme) => accents[n][theme]["on-accent"] ?? tokens.color["on-accent"][theme];
     p(`                onAccent: ${themeColor(on("light"), on("dark"))}`);
     p("            )");
@@ -243,7 +247,7 @@ function swift() {
     p(`    // MARK: ${title}`);
     p();
     for (const k of keys) {
-      const c = tokens.color[k];
+      const c = iosColor[k];
       p(`${doc(c.note, "    ")}    static let ${camel(k)} = ${themeColor(c.light, c.dark)}`);
     }
     p();

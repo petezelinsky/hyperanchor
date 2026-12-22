@@ -629,7 +629,7 @@ struct WeekScene: View {
     private var written: Bool { t >= WeekTimes.written }
     private var column: CGFloat { SceneRoom.column(in: width) }
     /// The chart's plot: shorter on a small iPhone, so the three cards fit there too.
-    private var plot: CGFloat { min(116, max(72, height - 410)) }
+    private var plot: CGFloat { min(116, max(72, height - 400)) }
 
     var body: some View {
         Stage(width: width, height: height, foot: asking, key: asking ? 1 : 0) {
@@ -649,7 +649,9 @@ struct WeekScene: View {
     /// "This week", the number done, and the one comparison (the app's result card).
     private var result: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: "This week").analyticsNote()
+            Text(verbatim: "This week")
+                .type(Tokens.Typography.footnote, weight: .medium)
+                .foregroundStyle(.ink3)
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(verbatim: "\(count)")
                     .font(.system(size: 48, weight: .light))
@@ -667,7 +669,7 @@ struct WeekScene: View {
                     .stroke(.ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                     .frame(width: 10, height: 10)
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                Text(verbatim: "20 more than a week ago")
+                Text(verbatim: "20 more than this time last week")
                     .type(Tokens.Typography.body)
                     .foregroundStyle(.ink2)
                     .lineLimit(1)
@@ -683,62 +685,103 @@ struct WeekScene: View {
         .analyticsCard()
     }
 
-    /// Done per day: the app's own bars, and the week's average behind them.
+    /// Done per day: the app's chart, its scale, the bars, the week's average.
     private var chart: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 14) {
+        let top: CGFloat = 8
+        let plot = plot
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 16) {
                 Text(verbatim: "Done per day").analyticsTitle()
                 Spacer(minLength: 0)
-                legend("Done") { $0.fill(.ink) }
-                legend("Open") { $0.strokeBorder(.checkRing, lineWidth: 1.5) }
+                HStack(spacing: 12) {
+                    legend("Done", Color.ink)
+                    legend("Open", Tokens.chartOpen.color)
+                }
             }
-            .padding(.bottom, 30)
-            ZStack {
-                if shown {
-                    Bars(bars: bars.map { done, open in
-                        Bars.Bar(done: CGFloat(done) / 8, open: CGFloat(open) / 8, number: "\(done)", rest: open > 0 ? "/\(done + open)" : "")
-                    }, round: 5)
-                    .background(alignment: .bottom) {
-                        AverageLine()
-                            .fill(.ink4)
-                            .overlay(alignment: .trailing) {
-                                Text(verbatim: "avg 5.9")
-                                    .type(Tokens.Typography.caption2, weight: .semibold)
-                                    .foregroundStyle(.ink2)
-                                    .fixedSize()
-                                    .frame(width: 0, alignment: .leading)
-                                    .offset(x: 8)
-                            }
-                            .frame(height: 1.5)
-                            .offset(y: -plot * 5.9 / 8)
+            .padding(.leading, 6)
+            .padding(.bottom, 14)
+            GeometryReader { geo in
+                let w = geo.size.width
+                let slot = w / 7
+                let avg = plot * (1 - 5.9 / top)
+                ZStack(alignment: .topLeading) {
+                    ForEach([0, 2, 4, 6, 8], id: \.self) { tick in
+                        let y = plot * (1 - CGFloat(tick) / top)
+                        Rectangle()
+                            .fill(tick == 0 ? Color.line2 : .line)
+                            .frame(width: w, height: 1)
+                            .position(x: w / 2, y: y - 0.5)
+                        Text(verbatim: "\(tick)")
+                            .type(Tokens.Typography.caption2)
+                            .foregroundStyle(.ink3)
+                            .fixedSize()
+                            .frame(width: 0, height: 0, alignment: .trailing)
+                            .position(x: -10, y: y)
                     }
+                    ForEach(bars.indices, id: \.self) { i in
+                        barStack(bars[i], width: min(28, slot * 0.6), unit: plot / top)
+                            .scaleEffect(x: 1, y: shown ? 1 : 0.001, anchor: .bottom)
+                            .animation(Curve.out(0.62).delay(Double(i) * 0.055), value: shown)
+                            .frame(width: slot, height: plot, alignment: .bottom)
+                            .position(x: slot * (CGFloat(i) + 0.5), y: plot / 2)
+                        Text(verbatim: days[i])
+                            .type(Tokens.Typography.caption, weight: i == 6 ? .semibold : .medium)
+                            .foregroundStyle(i == 6 ? .ink : .ink3)
+                            .fixedSize()
+                            .frame(width: 0, height: 0, alignment: .top)
+                            .position(x: slot * (CGFloat(i) + 0.5), y: plot + 10)
+                    }
+                    Group {
+                        Path { p in
+                            p.move(to: CGPoint(x: 0, y: avg))
+                            p.addLine(to: CGPoint(x: w, y: avg))
+                        }
+                        .stroke(Color.ink3, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        Text(verbatim: "avg 5.9")
+                            .type(Tokens.Typography.caption2, weight: .semibold)
+                            .foregroundStyle(.ink2)
+                            .fixedSize()
+                            .frame(width: 0, height: 0, alignment: .leading)
+                            .position(x: w + 8, y: avg)
+                    }
+                    .opacity(shown ? 1 : 0)
+                    .animation(.easeOut(duration: 0.5).delay(0.55), value: shown)
                 }
             }
-            .frame(maxWidth: .infinity)
             .frame(height: plot)
+            .padding(.leading, 30)
             .padding(.trailing, 44)
-            HStack(spacing: 0) {
-                ForEach(days.indices, id: \.self) { i in
-                    Text(verbatim: days[i])
-                        .type(Tokens.Typography.caption, weight: i == 6 ? .semibold : .medium)
-                        .foregroundStyle(i == 6 ? .ink : .ink3)
-                        .fixedSize()
-                        .frame(minWidth: 0, maxWidth: .infinity)
-                }
-            }
-            .padding(.top, 9)
-            .padding(.trailing, 44)
+            .padding(.top, 8)
+            .padding(.bottom, 30)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
+        .padding(.leading, 10)
+        .padding(.trailing, 14)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
         .analyticsCard()
     }
 
-    private func legend(_ name: String, @ViewBuilder _ mark: (RoundedRectangle) -> some View) -> some View {
-        HStack(spacing: 6) {
-            mark(RoundedRectangle(cornerRadius: 3, style: .continuous)).frame(width: 10, height: 10)
-            Text(verbatim: name).type(Tokens.Typography.caption).foregroundStyle(.ink3)
+    private func legend(_ name: String, _ color: Color) -> some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous).fill(color).frame(width: 10, height: 10)
+            Text(verbatim: name).type(Tokens.Typography.caption).foregroundStyle(.ink2)
         }
+    }
+
+    private func barStack(_ day: (Int, Int), width: CGFloat, unit: CGFloat) -> some View {
+        let (done, open) = day
+        let corner: CGFloat = 5
+        return VStack(spacing: 2) {
+            if open > 0 {
+                UnevenRoundedRectangle(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous)
+                    .fill(Tokens.chartOpen.color)
+                    .frame(height: CGFloat(open) * unit - 2)
+            }
+            UnevenRoundedRectangle(topLeadingRadius: open > 0 ? 0 : corner, topTrailingRadius: open > 0 ? 0 : corner, style: .continuous)
+                .fill(.ink)
+                .frame(height: CGFloat(done) * unit)
+        }
+        .frame(width: width)
     }
 
     /// The AI summary, as a card under the chart: its spark breathing while Claude writes, then the line about the week.

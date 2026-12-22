@@ -1,8 +1,8 @@
 import XCTest
 
 /// Not a check of behavior: walks through Analytics — the week, the month and the year; pointing at a bar and at a day
-/// of Rhythm; the summary (a sheet on iPhone, the sidebar on iPad) waiting, written, pulled up or dragged wider, and its
-/// history; large text — and attaches a screenshot of each, for design review. Skipped unless asked for:
+/// of Rhythm; the summary (a sheet on iPhone, the sidebar on iPad) waiting, written, pulled up, and its history; a year before the first day; large text — and
+/// attaches a screenshot of each, for design review. Skipped unless asked for:
 ///   TEST_RUNNER_ANALYTICS_TOUR=1 xcodebuild test … -only-testing:HyperanchorUITests/AnalyticsTour -resultBundlePath Tour.xcresult
 ///   xcrun xcresulttool export attachments --path Tour.xcresult --output-path Screenshots
 @MainActor
@@ -44,13 +44,9 @@ final class AnalyticsTour: XCTestCase {
             sleep(1)
             summarize()
             snap("Landscape \(appearance) 2 last week, written")
-            let edge = app.descendants(matching: .any)["summary.edge"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
-            edge.press(forDuration: 0.1, thenDragTo: edge.withOffset(CGVector(dx: -120, dy: 0)))
-            sleep(1)
-            snap("Landscape \(appearance) 3 summary dragged wider")
             tap(app.buttons["Year"].firstMatch)
             sleep(2)
-            snap("Landscape \(appearance) 4 year")
+            snap("Landscape \(appearance) 3 year")
         }
     }
 
@@ -117,10 +113,12 @@ final class AnalyticsTour: XCTestCase {
             .press(forDuration: 0.4, thenDragTo: rhythm.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3)))
         sleep(1)
         snap("\(appearance) 04 rhythm, a day pointed at")
-        // The summary waits for more done, and says how much.
+        // The summary waits for more done: a tap on its button says why.
         app.swipeDown()
         app.swipeDown()
         openSummary()
+        tap(app.buttons["Summarize"].firstMatch)
+        sleep(1)
         snap("\(appearance) 05 summary waits")
         closeSummary()
 
@@ -156,10 +154,10 @@ final class AnalyticsTour: XCTestCase {
         sleep(2)
         summarize()
         snap("\(appearance) 10 two weeks ago, written")
-        tap(app.buttons["Summary history"].firstMatch)
+        tap(app.buttons["History"].firstMatch)
         sleep(2)
         snap("\(appearance) 11 history")
-        tap(element("Nov 30 – Dec 6"))
+        tap(element("Week, Nov 30"))
         sleep(1)
         snap("\(appearance) 12 history, one open")
         tap(app.buttons["summary.delete"].firstMatch)
@@ -193,5 +191,10 @@ final class AnalyticsTour: XCTestCase {
         app.swipeUp()
         sleep(1)
         snap("\(appearance) 19 year, scrolled")
+        // The year before the first day: nothing planned, and the way back.
+        app.swipeDown()
+        tap(app.buttons["Previous year"].firstMatch)
+        sleep(2)
+        snap("\(appearance) 20 last year, before the first day")
     }
 }

@@ -51,10 +51,6 @@ final class TaskStore {
 
     /// Tasks per day, in the order they were added.
     private(set) var index: [DayKey: [TaskItem]] = [:]
-    /// The days the server has told of at one time or another: this device has their tasks, if not the latest changes.
-    private var known: [ClosedRange<DayKey>] = []
-    /// The person's first day with a task, as the server last said.
-    private var first: DayKey?
     /// Why saving has stopped, while it has.
     private(set) var trouble: SyncTrouble?
     /// Whether the last request reached the server.
@@ -78,7 +74,7 @@ final class TaskStore {
     @ObservationIgnored private var draftTimers: [String: Task<Void, Never>] = [:]
     /// Recently loaded ranges, re-fetched after a failure or when the app comes back.
     @ObservationIgnored private var ranges: [ClosedRange<DayKey>] = []
-    @ObservationIgnored private var loads: [ClosedRange<DayKey>: Task<Void, Never>] = [:]
+    @ObservationIgnored private var loading: Set<ClosedRange<DayKey>> = []
     @ObservationIgnored private var inFlight: UUID?
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
@@ -94,8 +90,6 @@ final class TaskStore {
         if let saved = cache?.load() {
             tasks = Dictionary(saved.tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             index = Self.makeIndex(tasks)
-            known = saved.known ?? []
-            first = saved.first
             outbox = saved.outbox
             pendingCount = outbox.count
         }
@@ -107,18 +101,6 @@ final class TaskStore {
     func tasks(on day: DayKey) -> [TaskItem] { index[day] ?? [] }
 
     func task(_ id: String) -> TaskItem? { tasks[id] }
-
-    /// The person's first day with a task (the server's, or an earlier one written since; nil: none is known).
-    var firstDay: DayKey? { [first, index.keys.min()].compactMap(\.self).min() }
-
-    /// How far back Analytics' arrows go: to the first day, or today for a person without one. Nil: any day, until the
-    /// server has said which it is.
-    func earliest(_ today: DayKey) -> DayKey? { known.isEmpty ? nil : firstDay ?? today }
-
-    /// Whether this device has the tasks of all these days.
-    func knows(_ range: ClosedRange<DayKey>) -> Bool {
-        known.contains { $0.contains(range.lowerBound) && $0.contains(range.upperBound) }
-    }
 
     /// Open tasks from `range`, oldest day first.
     func openTasks(in range: ClosedRange<DayKey>) -> [TaskItem] {
@@ -172,39 +154,17 @@ final class TaskStore {
         ranges.removeAll { $0 == range }
         ranges.append(range)
         if ranges.count > 6 { ranges.removeFirst(ranges.count - 6) }
-        await fetch(range)
-    }
-
-    /// Fetches `range` once, behind what is on screen: not if this device has those days already.
-    func learn(_ range: ClosedRange<DayKey>) async {
-        if !knows(range) { await fetch(range) }
-    }
-
-    /// Days on their way aren't asked for twice; nor are they given up when the page that asked moves on (another may be
-    /// waiting for them).
-    private func fetch(_ range: ClosedRange<DayKey>) async {
-        let load = loads[range] ?? Task {
-            await read(range)
-            if !Task.isCancelled { loads[range] = nil }
-        }
-        loads[range] = load
-        await load.value
-    }
-
-    private func read(_ range: ClosedRange<DayKey>) async {
+        guard !loading.contains(range) else { return }
+        loading.insert(range)
+        defer { loading.remove(range) }
         do {
-            let (fetched, first) = try await backend.fetchTasks(from: range.lowerBound, to: range.upperBound)
-            // (Signed out meanwhile: no one here to keep them for.)
-            guard !Task.isCancelled else { return }
-            if first != self.first { self.first = first }
-            if !knows(range) { know(range) }
+            let fetched = try await backend.fetchTasks(from: range.lowerBound, to: range.upperBound)
             var next: [String: TaskItem] = [:]
             for t in tasks.values where !range.contains(t.date) || isBusy(t.id) { next[t.id] = t }
             for t in fetched where !isBusy(t.id) { next[t.id] = t }
             if next != tasks { replaceAll(next) }
             gotThrough()
             saveSoon()
-        } catch where Task.isCancelled || error.isCancellation {
         } catch APIError.offline {
             fail(.offline)
         } catch APIError.unauthorized {
@@ -212,14 +172,6 @@ final class TaskStore {
         } catch {
             onError?("Couldn’t load your tasks.") { [weak self] in Task { await self?.load(range) } }
         }
-    }
-
-    /// `known`, with `range`: days in one piece, however many answers they came in.
-    private func know(_ range: ClosedRange<DayKey>) {
-        let beside = range.lowerBound.adding(days: -1)...range.upperBound.adding(days: 1)
-        let touching = known.filter { $0.overlaps(beside) } + [range]
-        known.removeAll { $0.overlaps(beside) }
-        known.append(touching.map(\.lowerBound).min()!...touching.map(\.upperBound).max()!)
     }
 
     /// Re-fetches everything loaded recently (coming back to the app, the connection returning).
@@ -312,16 +264,12 @@ final class TaskStore {
         retryTask?.cancel()
         saveTask?.cancel()
         for timer in draftTimers.values { timer.cancel() }
-        for load in loads.values { load.cancel() }
         syncTask = nil
         retryTask = nil
         draftTimers = [:]
         drafts = [:]
         outbox = []
         ranges = []
-        loads = [:]
-        known = []
-        first = nil
         inFlight = nil
         trouble = nil
         paused = false
@@ -765,7 +713,7 @@ final class TaskStore {
     func saveNow() {
         saveTask?.cancel()
         saveTask = nil
-        cache?.save(TaskCache.Snapshot(tasks: Array(tasks.values), outbox: outbox, known: known, first: first))
+        cache?.save(TaskCache.Snapshot(tasks: Array(tasks.values), outbox: outbox))
     }
 }
 

@@ -186,12 +186,6 @@ final class AppModel {
         sizing?.soon()
     }
 
-    /// What Analytics shows, and its AI summary is about.
-    var analytics: AnalyticsPeriod {
-        AnalyticsPeriod(account: session.accountID ?? "", period: router.period, offset: router.periodOffset(clock.today),
-                        today: clock.today, weekStart: prefs.weekStart)
-    }
-
     /// Whether the goals' weekly steps may be asked for: the server plans (it says so) and the person allowed the AI.
     var plansSteps: Bool {
         (AIOffer.shared.usage?.features?.goals ?? true) && AIConsent.shared.granted

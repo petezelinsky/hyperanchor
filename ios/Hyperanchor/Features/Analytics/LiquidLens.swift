@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The liquid lens over Analytics (lens.ts on the web, from the zelinsky-liquid-lens recipe): pressing Summarize drops a
+/// The liquid lens over Progress (lens.ts on the web, from the zelinsky-liquid-lens recipe): pressing Summarize drops a
 /// ring of liquid glass on the page that rolls out from the exact point pressed. A quick press gives a light ring;
 /// holding presses a dent under the finger and lets a deeper, slightly wider ring go on release. About a second for the
 /// ring itself.
@@ -164,10 +164,9 @@ final class LensDriver {
     }
 }
 
-/// The coordinate space of what the ring plays over (the work area with the sidebar, or the sheet): presses are measured
-/// in it.
+/// The coordinate space of the page the ring plays over (the work area under the bar): presses are measured in it.
 enum LensSpace {
-    static let name = "analytics.lens"
+    static let name = "progress.lens"
 }
 
 extension View {
@@ -178,19 +177,16 @@ extension View {
             .onGeometryChange(for: CGRect?.self) { enabled ? $0.frame(in: .global) : nil } action: { frame in
                 if let frame { driver.pageFrame = frame }
             }
-            // (The sheet and the page share the lens: one that leaves doesn't take the window from the other.)
-            .background(WindowReader { if let window = $0 { driver.window = window } })
+            .background(WindowReader { driver.window = $0 })
             .overlay(alignment: .topLeading) {
                 if enabled { LensOverlay(driver: driver) }
             }
             .onDisappear { if enabled { driver.stop(fade: false) } }
     }
 
-    /// What scrolls there: when it moves, the ring stops. (`enabled`: as above.)
-    func lensContent(_ driver: LensDriver, enabled: Bool = true) -> some View {
-        onGeometryChange(for: CGFloat?.self) { enabled ? $0.frame(in: .named(LensSpace.name)).minY : nil } action: { y in
-            if let y { driver.contentMoved(to: y) }
-        }
+    /// What scrolls on that page: when it moves, the ring stops.
+    func lensContent(_ driver: LensDriver) -> some View {
+        onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(LensSpace.name)).minY } action: { driver.contentMoved(to: $0) }
     }
 
     /// Makes this button press the lens: the dent while held, the ring when it's released on the button. A press that

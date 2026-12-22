@@ -1,9 +1,9 @@
 import Foundation
 import Observation
 
-/// What the server offers of the AI (speaking tasks, the summary in Analytics) and how many of today's tokens are left,
+/// What the server offers of the AI (speaking tasks, the summary in Progress) and how many of today's tokens are left,
 /// in one place for the whole app (`GET /api/usage`). Every AI call answers with what is left, and that number lands
-/// here at once, so the account panel, the voice screen and Analytics always show the same, current figure.
+/// here at once, so the account panel, the voice screen and Progress always show the same, current figure.
 /// Asked when the app opens or comes back, when the account panel opens, and before the voice screen listens.
 @MainActor
 @Observable
@@ -18,7 +18,7 @@ final class AIOffer {
     var voice: Bool? { usage.map { $0.features?.voice ?? true } }
     /// Speech written down on the server (any language, worked out from the voice).
     var transcribe: Bool? { usage.map { $0.features?.transcribe ?? true } }
-    /// The summary in Analytics.
+    /// The summary in Progress.
     var summary: Bool? { usage.map { $0.features?.summary ?? true } }
     /// Whether the Speak button is offered (until the server answers it is, as on the web).
     var offered: Bool { SpeakButton.isOffered(usage: usage) }

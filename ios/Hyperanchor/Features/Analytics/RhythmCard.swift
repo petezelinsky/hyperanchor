@@ -1,183 +1,206 @@
 import SwiftUI
 
-/// The rhythm of sixteen weeks, up to the end of the period (or today), as a patch of sky like Speak's: a star a day, larger
-/// and stronger the more got done on it, a quiet point when nothing did (Rhythm.tsx). Days still ahead, and days before the
-/// first one, are small empty rings; today is ringed. Pointing at a star says what its day held; opening it goes there.
-/// Stepping to another period moves the sky along by as many weeks; one with nothing in common comes in anew.
+/// "Rhythm", as the web's Rhythm: the last 16 weeks up to the end of the period (or today), a square a day, a week to a
+/// column: darker for more done (none, 1–2, 3–4, 5–7, 8 or more), outlined for days ahead or before the person's first,
+/// today ringed. Pointing at a square — a tap, touch and hold then slide, or the iPad's pointer — says what that day
+/// held.
 struct RhythmCard: View {
-    let page: Stats.Page
+    let weeks: [Stats.RhythmWeek]
     let today: DayKey
-    let onOpen: (DayKey) -> Void
-    /// The period's tasks are still on their way: the sky waits to come in.
-    var blank = false
-    @ScaledMetric(relativeTo: .caption2) private var row: CGFloat = 18
+    /// A short window (the iPad on its side): smaller squares, closer together, as on the web.
+    var tight = false
+
+    @Environment(\.analyticsWidth) private var room
+    /// The card's width inside its padding (`100cqw` on the web).
+    @State private var inner: CGFloat = 0
+    @State private var pointing = Pointing()
+
+    /// Rhythm's five steps of gray, from nothing done to eight or more.
+    static let grays: [Color] = [Tokens.rhythm0, Tokens.rhythm1, Tokens.rhythm2, Tokens.rhythm3, Tokens.rhythm4].map(\.color)
+
+    private var gap: CGFloat { tight ? 3 : 4 }
+
+    /// The squares' size: as the card's width allows, 9 to 14 points (12 on a short window), so all sixteen weeks
+    /// always fit beside the weekdays' letters.
+    private var size: CGFloat {
+        let fit = (inner - 18 - gap * CGFloat(Stats.rhythmWeeks - 1)) / CGFloat(Stats.rhythmWeeks)
+        return min(tight ? 12 : 14, max(9, fit))
+    }
 
     var body: some View {
-        let days = page.rhythm.flatMap(\.days)
-        ChartCard {
-            Text("Rhythm").analyticsTitle()
-            Text(AnalyticsWords.rhythmNote(page)).analyticsNote()
-        } plot: {
-            HStack(spacing: 0) {
-                weekdays
-                VStack(spacing: 0) {
-                    months
-                    Stars(days: days)
-                }
-                .modifier(SkyComing(first: days[0].start, blank: blank))
-                .overlay {
-                    Pointed(label: "Tasks done each day over 16 weeks", marks: days.enumerated().map { i, day in
-                        Mark(told: AnalyticsWords.told(day, today: today), done: day.tally.done, top: 1 - CGFloat(i % 7) / 7)
-                    }, rows: 7, start: days.firstIndex { $0.when == .now } ?? days.count - 1, reach: .init(room: 88, radius: 7)) {
-                        onOpen(days[$0].start)
-                    }
-                    .padding(.top, row)
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Text("The last 16 weeks, a square a day")
+                .type(Tokens.Typography.footnote)
+                .foregroundStyle(.ink3)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+            grid
+                .padding(.top, tight ? 10 : 12)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { inner = $0 }
+        .padding(.horizontal, room <= Fold.phone ? 18 : room <= Fold.snug ? 20 : 24)
+        .padding(.top, room <= Fold.phone ? 16 : tight ? 14 : 18)
+        .padding(.bottom, room <= Fold.phone || tight ? 12 : 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .analyticsCard()
+        .sensoryFeedback(.selection, trigger: pointing.picked) { _, new in new != nil }
+    }
+
+    private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                Text("Rhythm").analyticsTitle()
+                Spacer(minLength: 0)
+                key
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Rhythm").analyticsTitle()
+                key
+            }
+        }
+    }
+
+    /// Less ■■■■■ More
+    private var key: some View {
+        HStack(spacing: 4) {
+            Text("Less").padding(.trailing, 3)
+            ForEach(Self.grays.indices, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(Self.grays[i])
+                    .frame(width: 10, height: 10)
+            }
+            Text("More").padding(.leading, 3)
+        }
+        .type(Tokens.Typography.caption2)
+        .foregroundStyle(.ink3)
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+
+    // MARK: The squares
+
+    private var grid: some View {
+        let step = size + gap
+        let width = step * CGFloat(Stats.rhythmWeeks) - gap
+        let height = step * 7 - gap
+        let names = Dates.weekdayNames(.letter)
+        let cells = weeks.flatMap(\.cells)
+        return HStack(alignment: .top, spacing: 8) {
+            // Every other weekday's letter, beside its row.
+            VStack(alignment: .leading, spacing: gap) {
+                ForEach(0..<7, id: \.self) { i in
+                    Text(names[i])
+                        .frame(height: size)
+                        .opacity(i % 2 == 0 ? 1 : 0)
                 }
             }
-            .type(Tokens.Typography.caption2)
+            .font(.system(size: 10.5))
             .foregroundStyle(.ink3)
-            .padding(.top, 12)
-        }
-    }
+            .frame(width: 10, alignment: .leading)
+            .padding(.top, 20)
+            .accessibilityHidden(true)
 
-    /// Every other weekday's letter, beside its row.
-    private var weekdays: some View {
-        let letters = Dates.weekdayNames(.letter)
-        return VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: row)
-            ForEach(0..<7, id: \.self) { i in
-                Text(letters[i])
-                    .opacity(i % 2 == 0 ? 1 : 0)
-                    .frame(maxHeight: .infinity)
+            VStack(alignment: .leading, spacing: 6) {
+                // The month that begins in a week, over its column.
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(weeks.enumerated()), id: \.offset) { w, week in
+                        if let month = week.month {
+                            Text(Dates.monthsShort[month - 1])
+                                .fixedSize()
+                                .offset(x: step * CGFloat(w))
+                        }
+                    }
+                }
+                .font(.system(size: 10.5))
+                .foregroundStyle(.ink3)
+                .frame(width: width, height: 14, alignment: .topLeading)
+                .accessibilityHidden(true)
+
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(cells.enumerated()), id: \.element.id) { i, cell in
+                        Square(cell: cell, size: size, picked: pointing.picked == i)
+                            .offset(x: step * CGFloat(i / 7), y: step * CGFloat(i % 7))
+                    }
+                    PointerPad { event in
+                        pointing.apply(event) { p in
+                            let w = Int(p.x / step)
+                            let d = Int(p.y / step)
+                            guard (0..<Stats.rhythmWeeks).contains(w), (0..<7).contains(d) else { return nil }
+                            return cells.indices.contains(w * 7 + d) ? w * 7 + d : nil
+                        }
+                    }
+                    .frame(width: width, height: height)
+                    if let i = pointing.picked, cells.indices.contains(i) {
+                        PointCard(title: AnalyticsWords.tip(cells[i], today: today))
+                            .modifier(PointCardPlacement(
+                                anchor: CGPoint(x: step * CGFloat(i / 7) + size / 2, y: step * CGFloat(i % 7) - 6),
+                                bounds: -18...max(width, inner - 18)
+                            ))
+                            .allowsHitTesting(false)
+                            .transition(.opacity.animation(.easeOut(duration: 0.16)))
+                            .id(i)
+                    }
+                }
+                .frame(width: width, height: height, alignment: .topLeading)
+                .accessibilityElement()
+                .accessibilityLabel("Tasks done each day over the last 16 weeks")
+                .accessibilityChartDescriptor(RhythmGraph(cells: cells, today: today))
             }
         }
-        .frame(width: row, alignment: .leading)
-        .accessibilityHidden(true)
-    }
-
-    /// The month that begins in a week, over its column.
-    private var months: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(page.rhythm.enumerated()), id: \.offset) { _, week in
-                Text(week.month.map { Dates.monthsShort[$0 - 1] } ?? "")
-                    .fixedSize()
-                    .padding(.leading, 4)
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .frame(height: row, alignment: .top)
-        .accessibilityHidden(true)
     }
 }
 
-/// The stars: a place a day, sixteen weeks by seven days across the whole card, each as large as the smaller side of its
-/// place allows. The brightest twinkle, the latest few of them: a few are a sky, all of them a flicker.
-private struct Stars: View {
-    let days: [Stats.Unit]
+/// A day's square: its gray, or an outline for a day that doesn't count; today ringed. Pointed at, a little larger.
+private struct Square: View {
+    let cell: Stats.Cell
+    let size: CGFloat
+    let picked: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// From nothing done to eight tasks or more: how much of its place a star takes, and its gray.
-    private static let sizes: [CGFloat] = [0.2, 0.36, 0.5, 0.64, 0.8]
-    private static let grays = [Tokens.rhythm0, Tokens.rhythm1, Tokens.rhythm2, Tokens.rhythm3, Tokens.rhythm4].map(\.color)
-    private static let twinkling = 8
-
     var body: some View {
-        let bright = Set(reduceMotion ? [] : days.indices.filter { days[$0].level == 4 }.suffix(Self.twinkling))
-        TimelineView(.animation(minimumInterval: 1 / 20, paused: bright.isEmpty)) { timeline in
-            let now = timeline.date.timeIntervalSinceReferenceDate
-            Canvas { context, size in
-                let cell = CGSize(width: size.width / CGFloat(Stats.rhythmWeeks), height: size.height / 7)
-                for (i, day) in days.enumerated() {
-                    let middle = CGPoint(x: (CGFloat(i / 7) + 0.5) * cell.width, y: (CGFloat(i % 7) + 0.5) * cell.height)
-                    /// A circle in the middle of its place, taking `share` of it; `line`: the width of the ring drawn along it.
-                    func circle(_ share: CGFloat, line: CGFloat = 0) -> Path {
-                        let r = max(0, min(cell.width, cell.height) * share - line) / 2
-                        return Path(ellipseIn: CGRect(x: middle.x - r, y: middle.y - r, width: 2 * r, height: 2 * r))
-                    }
-                    if let level = day.level {
-                        let dim = bright.contains(i) ? Self.dimmed(i, at: now) : 0
-                        context.opacity = 1 - 0.3 * dim
-                        context.fill(circle(Self.sizes[level] * (1 - 0.12 * dim)), with: .color(Self.grays[level]))
-                        context.opacity = 1
-                    } else {
-                        context.stroke(circle(0.24, line: 1), with: .color(.line2), lineWidth: 1)
-                    }
-                    if day.when == .now { context.stroke(circle(0.98, line: 1.5), with: .color(.ink), lineWidth: 1.5) }
-                }
+        let radius = size * 0.29
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        Group {
+            if let level = cell.level {
+                shape.fill(RhythmCard.grays[level])
+            } else {
+                shape.strokeBorder(.line, lineWidth: 1)
             }
         }
+        .frame(width: size, height: size)
+        .overlay {
+            if cell.today {
+                RoundedRectangle(cornerRadius: radius + 1.5, style: .continuous)
+                    .strokeBorder(.surface, lineWidth: 1.5)
+                    .padding(-1.5)
+                RoundedRectangle(cornerRadius: radius + 3, style: .continuous)
+                    .strokeBorder(.ink, lineWidth: 1.5)
+                    .padding(-3)
+            }
+        }
+        .scaleEffect(picked && !reduceMotion ? 1.18 : 1)
+        .animation(.easeOut(duration: 0.15), value: picked)
         .accessibilityHidden(true)
     }
-
-    /// How far a twinkling star has dimmed, 0 to 1: each at a pace of its own.
-    private static func dimmed(_ i: Int, at now: TimeInterval) -> Double {
-        let (pace, begin) = (4 + Double(i * 7 % 5) * 0.7, Double(i * 5 % 11) * 0.6)
-        return (1 - cos(2 * .pi * (now + begin) / pace)) / 2
-    }
 }
 
-/// How the sky comes: at first it is wiped in from the left, softly; one with weeks in common with the last moves along by
-/// the weeks between. (Still with Reduce Motion.)
-private struct SkyComing: ViewModifier {
-    /// Its first day.
-    let first: DayKey
-    let blank: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The skies that have come, and how many weeks the last one moves by (0: it is wiped in).
-    @State private var come = 0
-    @State private var weeks = 0
+/// Rhythm for VoiceOver's audio graph and its table: tasks done each day.
+private struct RhythmGraph: AXChartDescriptorRepresentable {
+    let cells: [Stats.Cell]
+    let today: DayKey
 
-    private struct Sky: Equatable {
-        let first: DayKey
-        let blank: Bool
-    }
-
-    /// How far it is on its way: 1, it is there.
-    private struct Way {
-        var wipe: CGFloat = 1
-        var drift: CGFloat = 1
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .keyframeAnimator(initialValue: Way(), trigger: come) { [weeks] sky, way in
-                sky.visualEffect { sky, geo in
-                    sky.offset(x: (1 - way.drift) * CGFloat(weeks) / CGFloat(Stats.rhythmWeeks) * geo.size.width)
-                }
-                .mask { Wipe(way: way.wipe) }
-            } keyframes: { [weeks] _ in
-                let curve = Tokens.Motion.outCurve
-                let out = UnitCurve.bezier(startControlPoint: UnitPoint(x: curve.x1, y: curve.y1), endControlPoint: UnitPoint(x: curve.x2, y: curve.y2))
-                KeyframeTrack(\.wipe) {
-                    MoveKeyframe(weeks == 0 ? 0 : 1)
-                    LinearKeyframe(1, duration: Tokens.Motion.data, timingCurve: out)
-                }
-                KeyframeTrack(\.drift) {
-                    MoveKeyframe(weeks == 0 ? 1 : 0)
-                    LinearKeyframe(1, duration: Tokens.Motion.move, timingCurve: out)
-                }
-            }
-            .onChange(of: Sky(first: first, blank: blank), initial: true) { old, new in
-                guard !blank, !reduceMotion else { return }
-                let by = old.blank ? 0 : new.first.days(since: old.first) / 7
-                weeks = abs(by) < Stats.rhythmWeeks ? by : 0
-                come += 1
-            }
-    }
-}
-
-/// What shows of the sky as it comes in from the left, its edge soft.
-private struct Wipe: View {
-    let way: CGFloat
-
-    var body: some View {
-        GeometryReader { geo in
-            LinearGradient(stops: [.init(color: .black, location: 1 / 3), .init(color: .clear, location: 0.6)], startPoint: .leading, endPoint: .trailing)
-                .frame(width: geo.size.width * 3)
-                .offset(x: -2 * geo.size.width * (1 - way))
-        }
-        .clipped()
-        // (The last month's name reaches past the last week.)
-        .padding(.trailing, -20)
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let days = cells.filter { $0.level != nil }
+        let names = days.map { $0.today ? "Today" : Dates.medium($0.day) }
+        let most = Double(max(1, days.map(\.done).max() ?? 0))
+        let x = AXCategoricalDataAxisDescriptor(title: "Day", categoryOrder: names)
+        let y = AXNumericDataAxisDescriptor(title: "Tasks done", range: 0...most, gridlinePositions: []) { "\(Int($0))" }
+        let series = AXDataSeriesDescriptor(name: "Done", isContinuous: false, dataPoints: zip(days, names).map { day, name in
+            AXDataPoint(x: name, y: Double(day.done))
+        })
+        return AXChartDescriptor(title: "Rhythm", summary: "Tasks done each day over the last 16 weeks", xAxis: x, yAxis: y,
+                                 additionalAxes: [], series: [series])
     }
 }

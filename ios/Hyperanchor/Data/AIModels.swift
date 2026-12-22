@@ -1,7 +1,7 @@
 import Foundation
 
 /// Today's AI allowance (`GET /api/usage`), in tokens, and what the server offers: hearing speech, sorting it into
-/// tasks, the summary in Analytics. Without the server's AI keys the app doesn't offer them (as on the web).
+/// tasks, the summary in Progress. Without the server's AI keys the app doesn't offer them (as on the web).
 struct Usage: Codable, Hashable, Sendable {
     struct Today: Codable, Hashable, Sendable {
         var used: Int
@@ -56,30 +56,31 @@ struct TaskDraft: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-extension Stats.Period {
-    /// Tasks done in a period before its summary can be written, and done again before it can be written anew (`UNLOCK`
-    /// in src/lib/summaries.ts).
-    var unlock: Int {
-        switch self {
-        case .week: 8
-        case .month: 32
-        case .year: 128
-        }
-    }
-
-    /// How many more tasks have to be done in the period before a summary can be written, 0 when it can be now
-    /// (`toUnlock`): `since` is how many were done when the last one was written (nil: never).
-    func toUnlock(done: Int, since: Int?) -> Int { max(0, (since ?? 0) + unlock - done) }
-}
-
 /// What Analytics sends for its AI summary (`SummaryInput` in src/lib/summary.ts).
 struct SummaryInput: Codable, Hashable, Sendable {
+    enum Period: String, Codable, Sendable {
+        case week, month, year
+
+        /// Tasks done in a period before its summary can be written, and done again before it can be written anew
+        /// (`UNLOCK` in src/lib/summaries.ts).
+        var unlock: Int {
+            switch self {
+            case .week: 8
+            case .month: 32
+            case .year: 128
+            }
+        }
+
+        /// How many more tasks have to be done in the period before a summary can be written, 0 when it can be now
+        /// (`toUnlock`): `since` is how many were done when the last one was written (nil: never).
+        func toUnlock(done: Int, since: Int?) -> Int { max(0, (since ?? 0) + unlock - done) }
+    }
     struct Count: Codable, Hashable, Sendable { var done: Int; var planned: Int }
     struct Point: Codable, Hashable, Sendable { var label: String; var done: Int; var planned: Int }
     struct Weekday: Codable, Hashable, Sendable { var day: String; var done: Int; var planned: Int }
     struct OpenTitle: Codable, Hashable, Sendable { var title: String; var date: String }
 
-    var period: Stats.Period
+    var period: Period
     /// The period's first and last day: the server counts the period's done tasks itself and keeps the summary for it.
     var start: DayKey
     var end: DayKey

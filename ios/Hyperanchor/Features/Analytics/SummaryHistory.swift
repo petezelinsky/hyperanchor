@@ -1,120 +1,137 @@
 import SwiftUI
 
-/// Every summary written, newest first, in a sheet (SummaryHistory.tsx): the period each is about and its gist, as little
-/// as it takes to find it again. One opens to be read whole, with when it was written and the way to delete it; in the
-/// list a swipe to the left offers that too, and so does a row's menu. Deleting erases its words; the count of tasks it
-/// was written at stays, so the period's next summary still waits for its turn.
+/// "Summary history" (SummaryHistory.tsx), in a sheet: every summary written, newest first, each as little as it takes
+/// to find it again — the period it's about and its headline. A tap opens one to be read whole (`SummaryReading`), with
+/// when it was written and the way to delete it. In the list, a swipe to the left offers Delete, and so does its menu
+/// (touch and hold). Deleting erases its words; the count of tasks it was written at stays, so the period's next summary
+/// still waits for its turn.
 struct SummaryHistory: View {
+    let today: DayKey
+    /// A summary deleted on the server.
+    let onDeleted: (String) -> Void
+
     @Environment(AppModel.self) private var model
     @Environment(TaskStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var items: [SavedSummary]?
-    @State private var problem: String?
-    /// "all", or a kind of period.
+    @State private var failed = false
+    /// "all", or a period's name.
     @State private var filter = "all"
     /// The summary open to be read.
     @State private var path: [SavedSummary] = []
 
+    private static let periods = ["day", "week", "month", "year"]
+
     var body: some View {
         NavigationStack(path: $path) {
-            list
+            content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(.elevated)
                 .navigationTitle("Summary history")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        CloseToolbarButton { dismiss() }.keyboardShortcut(.cancelAction)
+                        CloseToolbarButton { dismiss() }
+                            .keyboardShortcut(.cancelAction)
                     }
                 }
-                .navigationDestination(for: SavedSummary.self) { saved in
-                    SummaryReading(saved: saved, today: model.clock.today, onClose: { dismiss() }) {
-                        // Back in the list, its row folds away.
-                        path = []
+                .navigationDestination(for: SavedSummary.self) { s in
+                    SummaryReading(saved: s, today: today) {
+                        dismiss()
+                    } onDelete: {
+                        // Back to the list first; the summary leaves it once it's in sight.
+                        path.removeAll()
                         Task {
                             try? await Task.sleep(for: .milliseconds(420))
-                            await delete(saved)
+                            remove(s)
                         }
                     }
                 }
         }
         .sheetSurface(.elevated)
         .tint(.ink)
-        .task {
-            do {
-                items = try await model.session.backend.summaries()
-            } catch APIError.unauthorized {
-                store.onUnauthorized?()
-            } catch {
-                problem = "The history didn’t load. Check your connection and try again."
-            }
+        .task { await load() }
+        // The period picked has no summaries left: back to all of them.
+        .onChange(of: items) { _, list in
+            if filter != "all", let list, !list.contains(where: { $0.period == filter }) { filter = "all" }
         }
     }
 
     // MARK: The list
 
     @ViewBuilder
-    private var list: some View {
-        if let items {
-            let kinds = ["day", "week", "month", "year"].filter { kind in items.contains { $0.period == kind } }
-            // (The kind picked has no summaries left: all of them again.)
-            let active = kinds.contains(filter) ? filter : "all"
-            let shown = items.filter { active == "all" || $0.period == active }
+    private var content: some View {
+        if failed {
+            message("The history didn’t load. Check your connection and try again.")
+        } else if let items {
+            let present = Set(items.map(\.period))
+            let shown = items.filter { filter == "all" || $0.period == filter }
             VStack(spacing: 0) {
-                if kinds.count > 1 {
-                    SegmentedSwitch(label: "Show", options: (["all"] + kinds).map { ($0, $0.capitalized) },
-                                    selection: Binding(get: { active }, set: { filter = $0 }), compact: true)
-                        .padding(.top, 4)
-                        .padding(.bottom, 8)
+                if items.count > 1, present.count > 1 {
+                    SegmentedSwitch(label: "Show", options: [("all", "All")] + Self.periods.filter(present.contains).map {
+                        ($0, AnalyticsWords.periodName($0))
+                    }, selection: $filter.animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion)),
+                                    compact: true)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
                 }
-                if let problem { said(problem) }
                 if shown.isEmpty {
-                    said("No summaries yet.")
+                    message("No summaries yet.")
                 } else {
-                    List(shown) { row($0) }
-                        .listStyle(.plain)
-                        .scrollContentBackground(.hidden)
+                    List {
+                        ForEach(shown) { s in
+                            row(s)
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .environment(\.defaultMinListRowHeight, 0)
                 }
             }
-        } else if let problem {
-            said(problem)
         } else {
+            // While the list is on its way: the shape of three rows.
             VStack(alignment: .leading, spacing: 28) {
-                ForEach(0..<3, id: \.self) { _ in
+                ForEach(0..<3, id: \.self) { i in
                     VStack(alignment: .leading, spacing: 10) {
-                        Skeleton().frame(width: 128, height: 12)
-                        Skeleton().frame(height: 16).padding(.trailing, 72)
+                        Skeleton(delay: Double(i) * 0.12).frame(width: 120, height: 12)
+                        GeometryReader { geo in
+                            Skeleton(delay: Double(i) * 0.12 + 0.06).frame(width: geo.size.width * 0.8, height: 16)
+                        }
+                        .frame(height: 16)
                     }
                 }
             }
             .padding(20)
+            .accessibilityHidden(true)
         }
     }
 
-    private func said(_ words: String) -> some View {
-        Text(words)
+    private func message(_ text: String) -> some View {
+        Text(text)
             .type(Tokens.Typography.callout)
             .foregroundStyle(.ink2)
             .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 20)
-            .padding(.vertical, 24)
+            .padding(.vertical, 40)
     }
 
-    private func row(_ saved: SavedSummary) -> some View {
+    /// A summary: its period over its headline (two lines at most). A tap opens it.
+    private func row(_ s: SavedSummary) -> some View {
         Button {
-            problem = nil
-            path = [saved]
+            path.append(s)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(AnalyticsWords.about(saved, today: model.clock.today))
+                Text(verbatim: "\(AnalyticsWords.periodName(s.period)) · \(s.label)")
                     .type(Tokens.Typography.footnote)
                     .foregroundStyle(.ink3)
-                Text(saved.summary.headline)
-                    .type(Tokens.Typography.callout, weight: .medium)
+                Text(s.summary.headline)
+                    .type(Tokens.Typography.headline)
                     .foregroundStyle(.ink)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 14)
@@ -125,35 +142,55 @@ struct SummaryHistory: View {
         .listRowSeparatorTint(.line)
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            // (Red, as deleting is: the sheet's ink would make it black.)
-            Button(role: .destructive) { Task { await delete(saved) } } label: { Label("Delete", systemImage: "trash") }
+            // Red, as deleting is (the sheet's ink tint would make it black).
+            Button(role: .destructive) { remove(s) } label: { Label("Delete", systemImage: "trash") }
                 .tint(.red)
         }
         .contextMenu {
-            Button(role: .destructive) { Task { await delete(saved) } } label: { DestructiveMenuLabel("Delete", systemImage: "trash") }
+            Button(role: .destructive) { remove(s) } label: { DestructiveMenuLabel("Delete", systemImage: "trash") }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(AnalyticsWords.periodName(s.period)), \(s.label). \(s.summary.headline)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Delete") { remove(s) }
     }
 
-    /// Its row leaves at once; should the server not take it, it comes back, and the list says so.
-    private func delete(_ saved: SavedSummary) async {
-        problem = nil
-        withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { items?.removeAll { $0.id == saved.id } }
-        let backend = model.session.backend
+    // MARK: Loading and deleting
+
+    private func load() async {
         do {
-            try await backend.deleteSummary(id: saved.id)
-            await SummaryBook.shared.forget(backend, account: model.analytics.account, saved)
+            let list = try await model.session.backend.summaries()
+            withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { items = list }
         } catch APIError.unauthorized {
             store.onUnauthorized?()
         } catch {
-            withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) {
-                problem = "The summary wasn’t deleted. Check your connection and try again."
-                items = ((items ?? []) + [saved]).sorted { $0.createdAt > $1.createdAt }
+            failed = true
+        }
+    }
+
+    /// It folds away from the list at once; should the server not take it, it comes back.
+    private func remove(_ s: SavedSummary) {
+        withAnimation(Motion.choose(Motion.in(Tokens.Motion.base), reduceMotion: reduceMotion)) {
+            items?.removeAll { $0.id == s.id }
+        }
+        let backend = model.session.backend
+        Task {
+            do {
+                try await backend.deleteSummary(id: s.id)
+                onDeleted(s.id)
+            } catch APIError.unauthorized {
+                store.onUnauthorized?()
+            } catch {
+                withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) {
+                    items = ((items ?? []) + [s]).sorted { $0.createdAt > $1.createdAt }
+                }
             }
         }
     }
 }
 
-/// One summary from the history, read whole. Delete asks first.
+/// One summary from the history, read whole: which period it's about, the summary as the panel shows it, and when it
+/// was written. Delete (asked first) is beside the sheet's close.
 private struct SummaryReading: View {
     let saved: SavedSummary
     let today: DayKey
@@ -162,30 +199,41 @@ private struct SummaryReading: View {
     @State private var asking = false
 
     var body: some View {
-        let about = AnalyticsWords.about(saved, today: today)
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(about)
-                SummaryBody(of: saved)
-                Text(AnalyticsWords.written(saved, today: today)).padding(.top, 16)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: "\(AnalyticsWords.periodName(saved.period)) · \(saved.label)")
+                    .type(Tokens.Typography.footnote)
+                    .foregroundStyle(.ink3)
+                    .padding(.bottom, 8)
+                SummaryBody(saved: saved)
+                Text("Written \(AnalyticsWords.writtenAt(saved.createdAt, today: today))")
+                    .type(Tokens.Typography.caption)
+                    .foregroundStyle(.ink3)
+                    .padding(.top, 24)
             }
-            .type(Tokens.Typography.footnote)
-            .foregroundStyle(.ink3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(EdgeInsets(top: 12, leading: 20, bottom: 28, trailing: 20))
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 28)
         }
         .background(.elevated)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { asking = true } label: { Image(systemName: "trash") }
-                    .accessibilityLabel("Delete the summary of \(about)")
-                    .accessibilityIdentifier("summary.delete")
-                    .confirmationDialog("Delete this summary?", isPresented: $asking, titleVisibility: .visible) {
-                        Button("Delete", role: .destructive, action: onDelete)
-                    }
+                Button {
+                    asking = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .accessibilityLabel("Delete the summary of \(saved.label)")
+                .accessibilityIdentifier("summary.delete")
+                .confirmationDialog("Delete this summary?", isPresented: $asking, titleVisibility: .visible) {
+                    Button("Delete", role: .destructive, action: onDelete)
+                }
             }
-            ToolbarItem(placement: .topBarTrailing) { CloseToolbarButton(action: onClose).keyboardShortcut(.cancelAction) }
+            ToolbarItem(placement: .topBarTrailing) {
+                CloseToolbarButton(action: onClose)
+            }
         }
     }
 }
