@@ -57,7 +57,7 @@ struct EditableTaskRow: View {
         let wide = !narrow
         let editing = editor.editing == task.id
         let picked = editing || router.selectedTask == task.id
-        let leaving = editor.leaving[task.id]
+        let leaving = editor.leaves(task, actions.store)
         let sized = SizeButton.shows(task, picked: picked)
         // The box, the tag and "…" center on the first line of the title.
         let firstLine = (wide ? 48 : 50) * scale

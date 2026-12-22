@@ -158,7 +158,7 @@ struct KeyboardActions {
             UIResponder.current?.undoManager?.undo()
             return
         }
-        guard let store = model.store, let done = store.undoLast() else { return }
+        guard let store = model.store, let done = animated(TaskActions.motion(Motion.settle), { store.undoLast() }) else { return }
         model.toaster.show(done)
     }
 

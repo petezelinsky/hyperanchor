@@ -6,9 +6,9 @@ import SwiftUI
 ///
 /// A menu's item, a task that has waited, a field's delegate are no events of SwiftUI's. When a change animated there comes
 /// while another still waits to be drawn (a task picked, then its card opened), SwiftUI draws at once, in the middle of it:
-/// the first view told of the change is drawn as it was, and isn't told again. Which view that is differs from launch to
-/// launch, so now and then a card would stay closed, or a deleted task stay in its list. Made as an event of SwiftUI's own,
-/// as a tap makes it, the change reaches every view.
+/// the first row told of the change is drawn as it was, and isn't told again. Which row that is differs from launch to
+/// launch, so now and then "Split into parts" would open nothing. Made as an event of SwiftUI's own, as a tap makes it, the
+/// change reaches every view.
 @MainActor
 @discardableResult
 func animated<Result>(_ animation: Animation?, _ change: () -> Result) -> Result {

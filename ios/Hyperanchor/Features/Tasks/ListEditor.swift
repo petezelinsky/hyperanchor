@@ -18,6 +18,8 @@ final class ListEditor {
     private(set) var settling: Set<String> = []
     /// On their way to another day: still listed (as they were) while they slide 24 pt toward it and fade.
     private(set) var leaving: [String: Leaving] = [:]
+    /// Gone from the list, which is closing over their place.
+    private var left: [String: Leaving] = [:]
 
     struct Leaving {
         let task: TaskItem
@@ -34,6 +36,12 @@ final class ListEditor {
     @ObservationIgnored private var pendingClose: Task<Void, Never>?
 
     func isSettling(_ id: String) -> Bool { settling.contains(id) }
+
+    /// Whether a row is leaving for another day, and which way. One the list has just let go of still is: the list draws it
+    /// until its place has closed, and it must not come back to go a second time. (Taken back meanwhile, it is simply there.)
+    func leaves(_ task: TaskItem, _ store: TaskStore) -> Leaving? {
+        leaving[task.id] ?? left[task.id].flatMap { store.task(task.id)?.date == task.date ? nil : $0 }
+    }
 
     // MARK: Ticking
 
@@ -80,7 +88,9 @@ final class ListEditor {
         actions.move(task, to: date)
         Task {
             try? await Task.sleep(for: .seconds(reduce ? Tokens.Motion.reduced : Tokens.Motion.base))
-            animated(Motion.choose(Motion.settle, reduceMotion: reduce)) { _ = leaving.removeValue(forKey: task.id) }
+            animated(Motion.choose(Motion.settle, reduceMotion: reduce)) { left[task.id] = leaving.removeValue(forKey: task.id) }
+            try? await Task.sleep(for: .seconds(2 * Tokens.Motion.move))
+            left[task.id] = nil
         }
     }
 

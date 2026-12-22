@@ -259,6 +259,8 @@ extension View {
     func toastHost(bottom: CGFloat = 20, lift: CGFloat = 0) -> some View {
         overlayPreferenceValue(ToastInsetKey.self) { inset in
             ToastOverlay(bottom: bottom + (inset ?? lift))
+                // VoiceOver looks under a finger from the last element to the first: over the rows lies the toast.
+                .accessibilitySortPriority(-1)
         }
     }
 

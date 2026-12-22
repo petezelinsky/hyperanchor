@@ -373,14 +373,15 @@ final class FlowTests: XCTestCase {
         if !newTask.exists { title.tap() }
         title.typeText("Buy oat milk\n")
         waitFor(button("Mark “Buy oat milk” as done"))
-        // The row stays open, with the keyboard, for the next one.
+        // The row stays open, with the keyboard, for the next ones: written in one go, they arrive whole.
         waitFor(composer)
-        app.typeText("Water the plants\n")
+        app.typeText("Water the plants\nCall the vet\n")
         waitFor(button("Mark “Water the plants” as done"))
+        waitFor(button("Mark “Call the vet” as done"))
 
         button("Mark “Buy oat milk” as done").tap()
         // The day's count in the bar.
-        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.count' AND label == '3 of 9 done'")).firstMatch)
+        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.count' AND label == '3 of 10 done'")).firstMatch)
         // Ticked, it joins Done at the foot of the list: on a small phone with the keyboard up, below what's in view.
         let reopen = button("Mark “Buy oat milk” as open")
         for _ in 0..<3 where !reopen.waitForExistence(timeout: 1) { app.swipeUp() }
@@ -495,7 +496,10 @@ final class FlowTests: XCTestCase {
         waitFor(part)
         waitFor(app.keyboards.firstMatch)
         XCTAssertTrue(composer.waitForNonExistence(timeout: Self.patience))
-        app.typeText("Find the number\n")
+        // One after another, without waiting: the keyboard stays, and no letter is lost between two parts.
+        app.typeText("Find the number\nAsk about Sunday\n")
+        waitFor(button("Mark “Find the number” as done"))
+        waitFor(button("Mark “Ask about Sunday” as done"))
         app.typeText("\n")
         XCTAssertTrue(part.waitForNonExistence(timeout: Self.patience))
         waitFor(composer)
@@ -628,7 +632,8 @@ final class FlowTests: XCTestCase {
         let row = button("task.Call Mom")
         waitFor(row)
         row.press(forDuration: 1.0)
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Goal'")).firstMatch.tap()
+        // (the menu's line; the page is "Goals")
+        button("Goal").tap()
         let goal = button("taskGoal.Half-marathon in April")
         waitFor(goal)
         XCTAssertTrue(button("taskGoal.No goal").isSelected)

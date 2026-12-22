@@ -74,7 +74,9 @@ struct PlannerActions {
     private func announce(_ notice: TaskStore.Notice?) {
         guard let notice else { return }
         if let step = notice.undo {
-            toaster.show(notice.message, action: "Undo") { [store] in store.undo(step) }
+            toaster.show(notice.message, action: "Undo") { [store] in
+                animated(TaskActions.motion(Motion.settle)) { _ = store.undo(step) }
+            }
         } else {
             toaster.show(notice.message)
         }
