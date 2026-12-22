@@ -129,7 +129,8 @@ enum Pointed {
 ///
 /// `scrubs` (a chart of bars): a finger sliding sideways along the pad points at once, without the wait of a hold, as
 /// charts on iOS do. Only sideways, so the page under it still scrolls; the place takes the swipe to the right from
-/// the side panel (`drawerSwipeYields()` on the pad).
+/// the side panel (`drawerSwipeYields()` on the pad). `holds: false`: a finger resting there means nothing (a goal's
+/// deadline, which a hold before a scroll mustn't change).
 struct PointerPad: UIViewRepresentable {
     enum Event: Equatable {
         case tap(CGPoint)
@@ -143,6 +144,7 @@ struct PointerPad: UIViewRepresentable {
     }
 
     var scrubs = false
+    var holds = true
     let handle: (Event) -> Void
 
     func makeUIView(context: Context) -> Pad {
@@ -151,10 +153,13 @@ struct PointerPad: UIViewRepresentable {
         view.isAccessibilityElement = false
         view.accessibilityElementsHidden = true
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
-        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
-        hold.minimumPressDuration = 0.2
         let hover = UIHoverGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.hovered(_:)))
-        for recognizer in [tap, hold, hover] { view.addGestureRecognizer(recognizer) }
+        for recognizer in [tap, hover] { view.addGestureRecognizer(recognizer) }
+        if holds {
+            let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
+            hold.minimumPressDuration = 0.2
+            view.addGestureRecognizer(hold)
+        }
         if scrubs {
             let slide = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
             slide.maximumNumberOfTouches = 1

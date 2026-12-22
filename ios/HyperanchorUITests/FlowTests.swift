@@ -768,6 +768,33 @@ final class FlowTests: XCTestCase {
         button(action).tap()
     }
 
+    /// Close leaves a goal at once when nothing was written, and asks first when something was; a swipe that sets off up
+    /// or down on the deadline's line scrolls the page and leaves the deadline as it is.
+    func testLeavingAGoalAsksOnlyWhenSomethingWasWritten() {
+        let title = "Half-marathon in April"
+        app.launchArguments += ["-tab", "goals"]
+        app.launch()
+        openGoal(goal("goals.card", title))
+        let line = app.descendants(matching: .any)["goal.byWhen"].firstMatch
+        waitFor(line)
+        let due = line.value as? String
+        let from = line.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 6, dy: -160)))
+        XCTAssertEqual(line.value as? String, due, "a scroll that starts on the line changes nothing")
+        button("goal.close").tap()
+        XCTAssertTrue(button("goal.close").waitForNonExistence(timeout: 3), "nothing was written: it closes at once")
+
+        openGoal(goal("goals.card", title))
+        let notes = app.descendants(matching: .any)["goal.notes"].firstMatch
+        waitFor(notes)
+        notes.tap()
+        app.typeText("With friends")
+        button("goal.close").tap()
+        waitFor(button("Discard changes"))
+        button("Discard changes").tap()
+        XCTAssertTrue(button("goal.close").waitForNonExistence(timeout: 3))
+    }
+
     /// The goals in progress on the grid (or the row), the ones reached on the shelf under it; New goal in the bar; a
     /// goal reached goes from its card to a tile, a tile opens its goal, and Mark as not reached brings the card back;
     /// past a row of them, Show all and Show less.
