@@ -159,7 +159,7 @@ export function PartsList({
   );
 }
 
-/** A box drawn dashed, round like every box: a part that isn't one yet (Claude's offer, the agent's, or the line a new one is written on). */
+/** A box drawn dashed, round like every box: a part that isn't one yet (Claude's offer, or the line a new one is written on). */
 export function DashedBox({ size, fill, className = "" }: { size: number; fill?: boolean; className?: string }) {
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} fill="none" aria-hidden="true" className={`flex-none ${className}`}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { addDays, dayName, formatShort, parseYmd, startOfWeek, ymd } from "@/lib/dates";
+import { addDays, dayDiff, dayName, formatShort, parseYmd, relativeDay, startOfWeek, ymd } from "@/lib/dates";
 import { DEFAULT_SORT, type Sort } from "@/lib/tasks";
 import { PARTS_MAX } from "@/lib/parts";
 import { SIZES, SIZE_TIMES, SIZE_WORDS, sizeOf } from "@/lib/sizes";
@@ -14,7 +14,7 @@ import { SpeakChip } from "../Toolbar";
 import { Accordion, Kbd, Menu, type Anchor, type MenuEntry } from "../ui";
 import { useDrag } from "../drag";
 import { ComposerSize } from "./ComposerSize";
-import { TaskRow } from "./TaskRow";
+import { CARD, COLS, TaskRow } from "./TaskRow";
 import type { Composer, Section, TableActions, TableState } from "./types";
 
 export type MenuState = { task: Task; anchor: Anchor; trigger?: HTMLElement } | null;
@@ -194,6 +194,16 @@ export function NewTaskRow({
   );
 }
 
+/** A task on its way (Speak): its place in the list, kept by a line of stars until its words are known. */
+function ComingRow() {
+  return (
+    <div aria-hidden="true" data-flip="coming" className={`${COLS} min-h-[50px] animate-[fade_var(--duration-base)_var(--ease-out)_both] items-center md:min-h-12 ${CARD}`}>
+      <span className="size-[18px] rounded-full border-[1.5px] border-check-ring" />
+      <span className="star-line" />
+    </div>
+  );
+}
+
 /** A folded group under the list (earlier days, done): a square with a chevron, the name, how many. */
 export function FoldRow({ label, count, open, onToggle }: { label: string; count: number; open: boolean; onToggle: () => void }) {
   return (
@@ -255,6 +265,12 @@ export function TaskTable({
 
   const tomorrow = ymd(addDays(parseYmd(state.todayKey), 1));
   const goalTitles = new Map(state.goals.map((g) => [g.id, g.title]));
+  /** The day of a task shown in another day's list, as short as it can be said. */
+  const dayOf = (date: string) => {
+    const d = parseYmd(date);
+    const ahead = dayDiff(d, parseYmd(state.todayKey));
+    return relativeDay(date, state.todayKey) ?? (ahead > 0 && ahead < 7 ? dayName(d) : formatShort(d));
+  };
   const row = (t: Task, list: string) => (
     <TaskRow
       key={t.id}
@@ -265,10 +281,17 @@ export function TaskTable({
       writing={state.writingPart === t.id}
       tomorrow={tomorrow}
       goal={t.goalId ? goalTitles.get(t.goalId) : undefined}
+      day={t.date === list ? undefined : dayOf(t.date)}
       actions={actions}
       onMenu={openMenu}
     />
   );
+  /** The open tasks of a day. What has just been said leads them, and the next one's place comes right after it. */
+  const openRows = (s: Section) => {
+    const rows = s.tasks.map((t) => row(t, s.date));
+    if (s.spoken?.waiting) rows.splice(s.spoken.count, 0, <ComingRow key="coming" />);
+    return rows;
+  };
   return (
     <div ref={root}>
       <div role="grid" aria-label={tr("Tasks")}>
@@ -328,18 +351,18 @@ export function TaskTable({
               ) : placeholderRow ? (
                 <NewTaskRow onClick={() => actions.openComposer(s.date)} onSpeak={onSpeak} tools={s.tasks.length + (s.completed?.length ?? 0) > 1 ? tools : undefined} />
               ) : null}
-              <div data-list="open" className={`flex flex-col gap-1.5 px-3 md:px-0 ${grouped ? (s.tasks.length ? "pt-1 pb-2" : "") : s.tasks.length ? "pt-1" : ""}`}>
-                {s.tasks.map((t) => row(t, "open"))}
-                {!s.tasks.length && !composing && cleared}
+              <div data-list="open" className={`flex flex-col gap-1.5 px-3 md:px-0 ${grouped ? (s.tasks.length ? "pt-1 pb-2" : "") : s.tasks.length || s.spoken?.waiting ? "pt-1" : ""}`}>
+                {openRows(s)}
+                {!s.tasks.length && !composing && !s.spoken && cleared}
               </div>
-              {grouped && !!s.completed?.length && <div data-list="done" className="flex flex-col gap-1.5 px-3 pb-2 md:px-0">{s.completed.map((t) => row(t, "done"))}</div>}
+              {grouped && !!s.completed?.length && <div data-list="done" className="flex flex-col gap-1.5 px-3 pb-2 md:px-0">{s.completed.map((t) => row(t, s.date))}</div>}
               {!grouped && between}
               {!grouped && !!s.completed?.length && (
                 <>
                   <FoldRow label={tr("Done")} count={s.completed.length} open={completedOpen} onToggle={() => onCompletedOpen?.(!completedOpen)} />
                   <Accordion open={completedOpen}>
                     <div data-list="done" className="flex flex-col gap-1.5 px-3 pb-1 md:px-0">
-                      {s.completed.map((t) => row(t, "done"))}
+                      {s.completed.map((t) => row(t, s.date))}
                     </div>
                   </Accordion>
                 </>

@@ -50,12 +50,12 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
       ],
     },
     {
-      // The map's own keys, once it has the keyboard (a click on it, or Tab); Esc closes what is open, as everywhere.
+      // T comes back to where you are, as it does to today everywhere.
       title: tr("On the Roadmap"),
       items: [
-        ["↑ ↓", tr("Later / earlier")],
-        ["+ −", tr("Zoom in or out")],
-        ["← →", tr("From goal to goal")],
+        ["↑ ↓", tr("From goal to goal")],
+        ["↵", tr("Open a goal")],
+        ["Esc", tr("Close")],
       ],
     },
     {

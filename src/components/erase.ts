@@ -5,24 +5,20 @@ const queues = (account: string) => [`hyperanchor:outbox:${account}`, `hyperanch
 
 /**
  * Forgets what this browser keeps about the person's tasks and goals: changes waiting to be sent, the plan's pause, what
- * was waved away of the suggestions, the goals resting today, and edits to what the agent made. Settings stay.
+ * was waved away of the suggestions, the goals resting today, and today's wishes to the agent. Settings stay.
  */
 export function forgetData(account: string) {
   try {
-    for (const key of [...queues(account), `hyperanchor:goals-plan:${account}`, `hyperanchor:habits-passed:${account}`, "hyperanchor:goals-rested"])
-      localStorage.removeItem(key);
-    const agent = `hyperanchor:agent-outbox:${account}`;
-    const { settings } = JSON.parse(localStorage.getItem(agent) ?? "null") ?? {};
-    if (settings && Object.keys(settings).length) localStorage.setItem(agent, JSON.stringify({ items: {}, settings }));
-    else localStorage.removeItem(agent);
+    const kept = [...queues(account), `hyperanchor:goals-plan:${account}`, `hyperanchor:habits-passed:${account}`, "hyperanchor:goals-rested", `hyperanchor:agent:${account}`];
+    for (const key of kept) localStorage.removeItem(key);
   } catch {
     // Storage isn't available: nothing was kept.
   }
 }
 
 /**
- * Forgets everything this browser keeps for the account, once the account itself is deleted: the data above, the agent's
- * settings still to be sent, and what the person answered about the AI.
+ * Forgets everything this browser keeps for the account, once the account itself is deleted: the data above, and what the
+ * person answered about the AI.
  */
 export function forgetAccount(account: string) {
   forgetData(account);

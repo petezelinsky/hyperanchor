@@ -1,8 +1,9 @@
 import Foundation
 import Observation
 
-/// What the app offers for now. The Agent is on the web only: its page, its mark and its morning stay out of the app
-/// until it is switched on here (everything for it is built and tested, so the switch is all it takes).
+/// What the app offers for now. The Agent is on the web only. The one written here is the first (a morning, drafts), and
+/// the server no longer answers it: the web's was made anew on 2026-12-21, so its page has to be written again before
+/// this is switched on (see ios/README.md).
 enum Features {
     static let agent = false
     /// The Roadmap stays out of the iPhone and iPad app for now (owner's decision, 2026-12-17: too heavy for a phone);

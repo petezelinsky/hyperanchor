@@ -21,7 +21,8 @@ const MODEL = process.env.ANTHROPIC_MODEL || "claude-haiku-5-5";
 /** A Haiku answers without thinking first (the job is small); other models can't turn thinking off, and need the room. */
 const DIRECT = MODEL.includes("haiku");
 
-// MODEL and DIRECT: the agent (agentWork.ts) writes with the same model, the same way.
+// MODEL: the agent (agentPlan.ts) writes with the same one, unless it is given its own.
+// MODEL and DIRECT: Speak (speakWork.ts) sorts what is said with the same model, the same way.
 export { DIRECT, MODEL, SIZE_BATCH, sameTitle };
 /** How many of the person's own sized tasks the model is shown, to size the way they do. */
 const EXAMPLES = 12;

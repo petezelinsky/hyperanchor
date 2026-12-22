@@ -7,7 +7,7 @@ const CONTACT_EMAIL = "privacy@hyperanchor.app";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" effective="December 21, 2026">
+    <LegalPage title="Privacy Policy" effective="December 22, 2026">
       <LegalSection n={1} title="Overview">
         <p>
           Hyperanchor (“we”, “us”) is a task planner. This policy explains what information we collect when you use Hyperanchor, how we use it
@@ -37,20 +37,23 @@ export default function PrivacyPage() {
             steps towards them. If you have allowed the AI features and turn on “Plan with AI” for a goal, once a week its name, note and
             deadline and the titles of a few of its steps (done lately, planned, or suggested before) are sent to our AI provider, which
             suggests a few next steps. We keep those suggestions with the goal: older ones are cleared as new weeks are planned, and all of
-            them when you delete the goal. One becomes a task only when you add it. With “Plan with AI” off, nothing about a goal is sent to
-            the AI provider.
+            them when you delete the goal. One becomes a task only when you add it. With “Plan with AI” off, a goal is not sent for these
+            weekly steps; the obstacles on the Roadmap and the Agent use your goals as described below.
           </li>
           <li>
-            <Strong>What you say or type on the Speak screen.</Strong> While you speak, your browser records your voice; when you are done,
-            the recording is sent to our server and on to our speech-to-text provider, which turns it into text; the titles of your latest
-            tasks go along with it, so the names and words you use are written down right. In Chrome and Edge on a computer, if you allow
-            it, your browser also turns your speech into text as you speak, to show you the words as you say them; that involves the
-            browser maker’s own speech service (for example Google’s in Chrome or Microsoft’s in Edge), and you can turn it off in
-            Settings. Where our speech-to-text isn’t set up, your browser turns your speech into text itself, in the same way (for example
-            with Google’s service in Chrome or Apple’s in Safari). The text, or anything you type on that screen, is then sent to our AI
-            provider to be sorted into tasks. We do not keep the recording or the text: only the tasks found in it are saved, in your list,
-            where you can undo, change or delete them. The screen also reads how loud the microphone is, to move the stars to your voice;
-            that is worked out in your browser and is never sent or kept.
+            <Strong>What you say or type on the Speak screen.</Strong> While you speak, your browser records your voice and, at every
+            pause, sends the phrase you have just said to our server (the iPhone and iPad app sends the whole recording when you are done).
+            The server passes it on to our speech-to-text provider, which turns it into text; the titles of your latest tasks and what you
+            said just before go along with it, so the names and words you use are written down right. In Chrome and Edge on a computer, if
+            you allow it, your browser also turns your speech into text as you speak, to show you the words as you say them and to have
+            your tasks ready sooner; that involves the browser maker’s own speech service (for example Google’s in Chrome or Microsoft’s in
+            Edge), and you can turn it off in Settings. Where our speech-to-text isn’t set up, your browser turns your speech into text
+            itself, in the same way (for example with Google’s service in Chrome or Apple’s in Safari). The text, or anything you type on
+            that screen, is then sent to our AI provider to be sorted into tasks, together with the tasks already made from what you said
+            before, so that “no, on Thursday” changes the right one. We do not keep the recording or the text: only the tasks found in it
+            are saved, in your list, where you can undo, change or delete them. The screen also reads how loud the microphone is, to move
+            the stars to your voice and to hear the pauses; that is worked out in your browser, and all that is sent of it, with the
+            recording, is for how long a voice was heard.
           </li>
           <li>
             <Strong>Size guesses.</Strong> Once you allow the AI features, and unless you turn size guesses off in Settings, the title of a
@@ -74,11 +77,13 @@ export default function PrivacyPage() {
             until you take one off your Roadmap or delete the goal.
           </li>
           <li>
-            <Strong>The Agent.</Strong> Once you allow the AI features, when the Agent goes through your day (once you start it, each
-            morning), the titles and notes of that day’s open tasks are sent to our AI provider, with your name, what you
-            told the Agent about yourself and your answers to its questions; it drafts what it can for each task and asks when it needs
-            to know more. We keep what it made and its questions with the day, until you delete the task or your account. It never sends,
-            buys or books anything.
+            <Strong>The Agent.</Strong> Once you allow the AI features, when you ask the Agent to plan, your request is sent to our AI
+            provider with what it needs to plan the way you do: the titles, dates and sizes of your tasks (those of your last days, the
+            open and planned ones, what you do again and again, and older ones about the same things), your open goals with their notes
+            and deadlines, and what you told the Agent to remember. The tasks it writes are kept like any other task of yours. We keep
+            what it remembers with your account, until you change it or delete your account. Your requests are not kept on our servers;
+            the day’s plans are kept in your browser, so that you can undo them. What an earlier version of the Agent made for your tasks
+            stays with them until you delete the task or your account.
           </li>
           <li>
             <Strong>AI usage.</Strong> We keep a count of how often you use the AI features each day and of what they cost (in tokens), to
@@ -102,8 +107,8 @@ export default function PrivacyPage() {
           <li>
             Once you allow the AI features: to turn what you say or type on the Speak screen into tasks, to guess how big your tasks are
             (unless you turn that off), to suggest steps for the goals you asked the AI to plan, to write the summary in Analytics when you
-            ask for it, to mark where your goals may get hard on the Roadmap (unless you turn that off), and to let the Agent start
-            the tasks of your day.
+            ask for it, to mark where your goals may get hard on the Roadmap (unless you turn that off), and to let the Agent write
+            your tasks for the days you ask it to plan.
           </li>
           <li>To fix problems and keep the service running.</li>
           <li>To tell you about important changes to Hyperanchor or this policy.</li>

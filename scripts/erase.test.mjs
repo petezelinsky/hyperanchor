@@ -11,8 +11,6 @@ const { eraseData, forgetAccount } = await import("../src/components/erase.ts");
 const ME = "google:1";
 const OTHER = "google:12";
 const QUEUES = [`hyperanchor:outbox:${ME}`, `hyperanchor:goals-outbox:${ME}`];
-const AGENT = `hyperanchor:agent-outbox:${ME}`;
-const settings = { agentNotes: "I write short letters" };
 /** What goes with the data. */
 const DATA = {
   [QUEUES[0]]: '[{"kind":"add"}]',
@@ -20,12 +18,12 @@ const DATA = {
   [`hyperanchor:goals-plan:${ME}`]: '{"until":1}',
   [`hyperanchor:habits-passed:${ME}`]: '[{"key":"run"}]',
   "hyperanchor:goals-rested": '{"day":"2026-12-21","goals":["g1"]}',
+  [`hyperanchor:agent:${ME}`]: '{"day":"2026-12-21","runs":[{"words":"Plan tomorrow"}]}',
 };
 /** What is the account's own, but not data. */
 const ACCOUNT = { [`hyperanchor:ai-consent:${ME}`]: "yes", [`hyperanchor:live-words:${ME}`]: "no" };
 /** What belongs to the browser, or to someone else who signs in here. */
 const BROWSER = { "hyperanchor:theme": "dark", "hyperanchor:lang": "pl", [`hyperanchor:outbox:${OTHER}`]: "[1]", [`hyperanchor:ai-consent:${OTHER}`]: "yes" };
-const agentBox = (rest = {}) => JSON.stringify({ items: { t1: { text: "Dear Ann" } }, settings: {}, ...rest });
 
 const real = Object.getOwnPropertyDescriptors(globalThis);
 const stub = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
@@ -47,7 +45,7 @@ beforeEach(() => {
     setItem(k, v) { this[k] = String(v); },
     removeItem(k) { delete this[k]; },
   });
-  stub("localStorage", Object.assign(store, DATA, ACCOUNT, BROWSER, { [AGENT]: agentBox({ settings }) }));
+  stub("localStorage", Object.assign(store, DATA, ACCOUNT, BROWSER));
   stub("navigator", {
     locks: {
       async request(name, work) {
@@ -73,12 +71,6 @@ afterEach(() => {
 });
 
 test("erased: the data goes, the settings, the theme and the consent stay", async () => {
-  assert.equal(await eraseData(ME), true);
-  assert.deepEqual(kept(), { ...ACCOUNT, ...BROWSER, [AGENT]: JSON.stringify({ items: {}, settings }) });
-});
-
-test("erased with no agent settings waiting: its box goes whole", async () => {
-  localStorage.setItem(AGENT, agentBox());
   assert.equal(await eraseData(ME), true);
   assert.deepEqual(kept(), { ...ACCOUNT, ...BROWSER });
 });
@@ -111,7 +103,7 @@ test("the keys are the ones the app keeps its changes under", async () => {
   for (const [path, ...names] of [
     ["useTasks.ts", "outbox"],
     ["goals/useGoals.ts", "goals-outbox", "goals-plan"],
-    ["agent/useAgent.ts", "agent-outbox"],
+    ["agent/useAgent.ts", "agent"],
     ["prefs.ts", "habits-passed"],
   ]) {
     const source = await read(path);
@@ -120,7 +112,7 @@ test("the keys are the ones the app keeps its changes under", async () => {
   assert.ok((await read("prefs.ts")).includes('"hyperanchor:goals-rested"'));
 });
 
-test("the account deleted: nothing of it stays, unsent agent settings and consent included", () => {
+test("the account deleted: nothing of it stays, the consent included", () => {
   forgetAccount(ME);
   assert.deepEqual(kept(), BROWSER);
 });

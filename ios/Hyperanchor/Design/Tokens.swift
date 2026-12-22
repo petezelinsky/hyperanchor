@@ -231,7 +231,16 @@ enum Tokens {
     /// 8 or more done.
     static let rhythm4 = ThemeColor(light: RGBA(hex: 0x161616), dark: RGBA(hex: 0xF2F2F2))
 
-    // MARK: The Roadmap: the map's grays, and the edges of what stands over it
+    // MARK: The Roadmap's roads
+
+    /// The Roadmap (web): every road but the one you are on, and the way behind you.
+    static let road = ThemeColor(light: RGBA(hex: 0xE4E4E4), dark: RGBA(hex: 0x2F2F2F))
+    /// The edges of a road with nothing planned on it yet.
+    static let roadEdge = ThemeColor(light: RGBA(hex: 0xCACACA), dark: RGBA(hex: 0x4D4D4D))
+    /// A check behind you: a step done, a goal reached.
+    static let roadDone = ThemeColor(light: RGBA(hex: 0x949494), dark: RGBA(hex: 0x6E6E6E))
+
+    // MARK: The iPhone app's Roadmap (switched off there): the map's grays, and the edges of what stands over it
 
     /// The Roadmap: its quietest words and marks (the weeks' dates, a goal's name beside a step).
     static let mapFaint = ThemeColor(light: RGBA(hex: 0xA3A3A3), dark: RGBA(hex: 0x5E5E5E))

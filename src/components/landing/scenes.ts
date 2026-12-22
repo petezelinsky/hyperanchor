@@ -14,20 +14,26 @@ const PRESS = 250;
 const during = (t: number, from: number, ms: number) => t >= from && t < from + ms;
 const reached = (times: readonly number[], t: number) => times.filter((at) => t >= at).length;
 
-// ── 1 · Speak: the assistant hears a day said out loud and writes it down; the words become three tasks ────────────
+// ── 1 · Speak: a day said out loud; at every pause what was said falls out of the stars into today's list ──────────
 
-/** What is said, a line a phrase: the words that become a task, the little words between, and the task's day. */
+/** What is said, a line a phrase. */
 export const SAID = [
-  { task: ["Email", "Dana", "the", "slides"], by: [], day: ["today,"] },
-  { task: ["dentist"], by: ["on"], day: ["Tuesday,"] },
-  { task: ["plan", "next", "week"], by: ["on"], day: ["Monday."] },
+  ["Email", "Dana", "the", "slides", "today,"],
+  ["dentist", "on", "Tuesday,"],
+  ["plan", "next", "week", "on", "Monday."],
 ];
 
-/** The tasks found in it (`lead` is what a task adds to the words that were said); sizes index SIZES. */
+/** The task each phrase becomes, and its day (none: today, whose list it is). */
 export const FOUND = [
-  { lead: "", title: "Email Dana the slides", day: "Today", size: 0 },
-  { lead: "Book the ", title: "dentist", day: "Tuesday", size: 0 },
-  { lead: "", title: "Plan next week", day: "Monday", size: 2 },
+  { title: "Email Dana the slides", day: "" },
+  { title: "Book the dentist", day: "Tuesday" },
+  { title: "Plan next week", day: "Monday" },
+];
+
+/** What is on the list already (sizes index SIZES). */
+export const THERE = [
+  { title: "Call the bank", size: 0 },
+  { title: "Gym, 45 minutes", size: 2 },
 ];
 
 export const SPEAK = {
@@ -36,37 +42,41 @@ export const SPEAK = {
   /** When the voice is heard, a phrase at a time… */
   phrases: [
     [910, 2110],
-    [2410, 3110],
-    [3470, 4410],
+    [2950, 3650],
+    [4450, 5390],
   ],
   /** …and when each of its words is written down. */
-  words: [1265, 1527, 1654, 1927, 2204, 2783, 2910, 3204, 3699, 3881, 4074, 4219, 4507],
-  /** Done is pressed, and it looks for tasks in the words. */
-  done: 5050,
-  think: 5250,
-  /** The tasks are found: the words fly into them, and the sky flares and moves up beside them, smaller. */
-  found: 6550,
-  /** Add 3 tasks is pressed. */
-  add: 8550,
-  added: 8750,
-  end: 10300,
+  words: [1265, 1527, 1654, 1927, 2204, 3323, 3450, 3744, 4679, 4861, 5054, 5199, 5487],
+  /** The first pause: the sky moves up, smaller, and the list comes into sight under it. */
+  list: 2600,
+  /** At each pause the list keeps a place for what was said, and a moment later the task falls into it. */
+  coming: [2600, 4100, 5850],
+  landed: [3700, 5200, 6900],
+  /** Done is pressed; the last task is still on its way. */
+  press: 6000,
+  done: 6200,
+  added: 7150,
+  end: 9700,
 };
-/** How small the sky gets once the tasks are found (it moves up beside them, see landing.css). */
+/** How small the sky gets over the list (it moves up too, see landing.css). */
 export const SKY_SMALL = 0.5;
 
-type SpeakPhase = "listen" | "think" | "found" | "added";
+type SpeakPhase = "listen" | "list" | "done";
 
 export function speakAt(t: number) {
-  const phase: SpeakPhase = t < SPEAK.think ? "listen" : t < SPEAK.found ? "think" : t < SPEAK.added ? "found" : "added";
-  const sky: SkyMode = t < SPEAK.listen ? "rest" : t < SPEAK.think ? "voice" : t < SPEAK.found ? "think" : "found";
+  const phase: SpeakPhase = t < SPEAK.list ? "listen" : t < SPEAK.done ? "list" : "done";
+  const sky: SkyMode = t >= SPEAK.listen && t < SPEAK.done ? "voice" : "rest";
   return {
     phase,
     sky,
     /** How many of the words are written under the sky. */
-    heard: phase === "listen" ? reached(SPEAK.words, t) : SPEAK.words.length,
+    heard: reached(SPEAK.words, t),
+    /** How many tasks have their place in the list, and how many are in it. */
+    coming: reached(SPEAK.coming, t),
+    landed: reached(SPEAK.landed, t),
     talking: SPEAK.phrases.some(([from, to]) => t >= from && t < to),
-    pressDone: during(t, SPEAK.done, PRESS),
-    pressAdd: during(t, SPEAK.add, PRESS),
+    press: during(t, SPEAK.press, PRESS),
+    added: t >= SPEAK.added,
   };
 }
 
@@ -109,41 +119,53 @@ export function tasksAt(t: number) {
   };
 }
 
-// ── 3 · The Roadmap: the map draws itself, the next step is ticked off, Claude plans the part with no steps yet ────
+// ── 3 · The Roadmap: the roads draw themselves, the next step is ticked off, Claude plans the part with no steps yet ──
 
-export const ROAD = { draw: 250, tick: 2400, next: 2950, think: 3700, found: 5000, press: 6200, fill: 6400, end: 8600 };
+export const ROAD = { draw: 250, tick: 2400, next: 2950, think: 3900, found: 5100, press: 6300, fill: 6500, end: 8800 };
+
+/** The goals ahead, the nearest first (it is the one you are on the way to): the farther off, the smaller its name. */
+export const GOALS = [
+  { name: "Portfolio site", date: "Jan 20", size: 23 },
+  { name: "Lisbon fund", date: "March", size: 18 },
+  { name: "Half-marathon", date: "Apr 18", size: 15 },
+];
+/** The steps of the nearest one: one done before, the next, and the one after it, in the lines a narrow card needs. */
+export const STEPS = { before: "Choose a template", now: ["Write the", "About page"], next: ["Pick six", "projects"] };
 
 export function roadAt(t: number) {
   return {
     drawn: t >= ROAD.draw,
-    /** The step in the chip is ticked, and the next one takes its place. */
-    ticked: t >= ROAD.tick && t < ROAD.next + 300,
+    ticked: t >= ROAD.tick,
+    /** The step ticked off passes behind you, and the next one takes its place. */
     next: t >= ROAD.next,
-    /** This week gets its dot on the road behind you. */
-    stepDone: t >= ROAD.tick + 150,
-    tip: t >= ROAD.fill + 300 ? "gone" : t >= ROAD.found ? "on" : t >= ROAD.think ? "wait" : "off",
+    tip: t >= ROAD.fill + 150 ? "gone" : t >= ROAD.found ? "on" : t >= ROAD.think ? "wait" : "off",
     press: during(t, ROAD.press, PRESS),
     filled: t >= ROAD.fill,
   };
 }
 
 /**
- * The map in a card `width` wide: the goals' rings stand in a column (at most 268 in), their lanes come up from today
- * and turn to them. The goal you are heading for has its next steps planned to `planned`; the steps Claude suggests
- * stand on the part after it, the first on the way up and two along the turn.
+ * Where everything stands in a card `width` wide: the middle of the road, where a goal's way ends just before its name,
+ * the names' left edge and the dates' right one, and the heights. The next step is the biggest there is room for, on
+ * one line; a narrow card sets it on two, and moves what is above it up.
  */
 export function roadMap(width: number) {
-  const ring = Math.min(268, width - 118);
-  const end = ring - 6;
-  const lane = (x: number, from: number, y: number) => `M${x} ${from}V${y + 8}Q${x} ${y} ${x + 8} ${y}H${end}`;
+  const names = 76;
+  const right = width - 20;
+  const one = (right - names) / 10.6;
+  const wide = one >= 28;
   return {
-    ring,
-    lane,
-    steps: [
-      [126, 222],
-      [127 + (end - 126) / 3, 204],
-      [127 + (2 * (end - 126)) / 3, 204],
-    ],
+    x: 34,
+    end: 62,
+    names,
+    right,
+    wide,
+    big: wide ? Math.min(33, one) : 28,
+    goals: wide ? [132, 78, 34] : [116, 70, 32],
+    tip: wide ? 184 : 161,
+    next: wide ? 238 : 206,
+    you: wide ? 292 : 284,
+    past: wide ? [326, 350] : [322, 348],
   };
 }
 
