@@ -25,9 +25,12 @@ struct EditableTaskRow: View {
     let actions: TaskActions
     /// VoiceOver's Move up / Move down: whether each way is open. Nil: not offered.
     var order: (up: Bool, down: Bool)?
+    /// Its day, in another day's list: what was just said for other days shows there for a moment (Speak).
+    var elsewhere: String?
 
     @Environment(Router.self) private var router
     @Environment(GoalStore.self) private var goals
+    @Environment(SpeakModel.self) private var speak
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Grows the row's measures with the text (Dynamic Type), from the web's 50-point rows (48 on iPad).
@@ -36,12 +39,13 @@ struct EditableTaskRow: View {
     @State private var unfolded: Bool
 
     init(task: TaskItem, editor: ListEditor, focus: FocusState<TaskField?>.Binding, actions: TaskActions,
-         order: (up: Bool, down: Bool)? = nil) {
+         order: (up: Bool, down: Bool)? = nil, elsewhere: String? = nil) {
         self.task = task
         self.editor = editor
         self.focus = focus
         self.actions = actions
         self.order = order
+        self.elsewhere = elsewhere
         _unfolded = State(initialValue: PartsFold.starts(task, card: false))
     }
 
@@ -49,7 +53,7 @@ struct EditableTaskRow: View {
         let wide = !narrow
         let editing = editor.editing == task.id
         let picked = editing || router.selectedTask == task.id
-        let leaving = editor.leaving[task.id]
+        let leaving = editor.leaving[task.id]?.direction ?? (elsewhere == nil ? nil : speak.leaving[task.id])
         // The box, the tag and "…" center on the first line of the title.
         let firstLine = (wide ? 48 : 50) * scale
         let partsOut = PartsFold.shows(task, unfolded: unfolded, writing: router.writingPart == task.id, card: false)
@@ -62,6 +66,16 @@ struct EditableTaskRow: View {
                 .frame(height: firstLine)
             words(picked: picked, editing: editing, padding: (wide ? 13 : 14) * scale, wide: wide)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let elsewhere, !editing {
+                Text(elsewhere)
+                    .font(.token(Tokens.Typography.footnote))
+                    .foregroundStyle(.ink3)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.leading, 8)
+                    .padding(.trailing, SizeButton.shows(task, picked: picked) ? 0 : 6)
+                    .frame(height: firstLine)
+            }
             Group {
                 if editing {
                     finish
@@ -87,7 +101,7 @@ struct EditableTaskRow: View {
         .background { TaskCardFace(done: task.done, picked: picked) }
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: picked)
         .cardShape()
-        .offset(x: leaving.map { reduceMotion ? 0 : CGFloat($0.direction) * 24 } ?? 0)
+        .offset(x: leaving.map { reduceMotion ? 0 : CGFloat($0) * 24 } ?? 0)
         .opacity(leaving == nil ? 1 : 0)
         .modifier(Arriving(id: task.id))
         .cardRow(wide: wide)

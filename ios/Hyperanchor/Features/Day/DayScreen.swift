@@ -14,6 +14,7 @@ struct DayScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(GoalStore.self) private var goals
     @Environment(HabitStore.self) private var habits
+    @Environment(SpeakModel.self) private var speak
     @Environment(\.scenePhase) private var phase
     @Environment(\.narrowWindow) private var narrow
 
@@ -38,8 +39,11 @@ struct DayScreen: View {
 
     /// First visit: a short welcome instead of an empty list (no tasks anywhere yet).
     private var showsWelcome: Bool {
-        !prefs.welcomed && weekLoaded && earlierLoaded && store.tasks.isEmpty
+        !prefs.welcomed && weekLoaded && earlierLoaded && store.tasks.isEmpty && spoken == nil
     }
+
+    /// What was just said into this day (Speak).
+    private var spoken: Spoken? { speak.spoken?.day == day ? speak.spoken : nil }
 
     var body: some View {
         Group {
@@ -165,10 +169,13 @@ struct DayScreen: View {
             }
         case .task(let task, let order):
             EditableTaskRow(task: task, editor: editor, focus: $focus, actions: actions,
-                            order: order.map { (up: $0.up, down: $0.down) })
+                            order: order.map { (up: $0.up, down: $0.down) },
+                            elsewhere: task.date == day ? nil : DayEntry.words(for: task.date, today: today))
                 // Any task can be picked up (a long press, then a drag; the menu shows if it stays), so a row keeps its
                 // identity, and the tick playing in it, as it travels into Done. Only what's left takes a new place.
                 .draggable(task.id)
+        case .coming:
+            ComingRow()
         case .landing(let open):
             LandingRoom(open: open)
         case .cleared(let words):
@@ -213,6 +220,8 @@ struct DayScreen: View {
             stored: stored,
             leaving: editor.leaving.values.map(\.task).filter { $0.date == day && !here.contains($0.id) },
             settling: settling,
+            spoken: spoken,
+            guests: guests,
             newTaskRow: wide,
             landing: wide ? nil : writing,
             composing: editor.composerDay == day,
@@ -226,6 +235,15 @@ struct DayScreen: View {
             earlierShown: earlierShown,
             doneOpen: prefs.completedExpanded
         ))
+    }
+
+    /// Tasks just said here that are for other days: they leave for them once the talk is over. (One the person sends to
+    /// another day themselves leaves at once.)
+    private var guests: [TaskItem] {
+        (spoken?.ids ?? []).compactMap { id in
+            guard let task = editor.leaving[id]?.task ?? store.task(id), task.date != day else { return nil }
+            return editor.leaving[id] != nil || speak.put(task) ? task : nil
+        }
     }
 
     /// What the day could also hold: a step for each goal, then what the person usually does on a day like it.
@@ -299,11 +317,12 @@ struct DayScreen: View {
 
     /// A drag within the day: the task takes the place it was dropped in among the day's open tasks.
     private func drop(_ ids: [String], at index: Int, in entries: [DayEntry]) {
-        guard let id = ids.first, let task = store.task(id), !task.done, task.date == day else { return }
+        guard let id = ids.first, let task = store.task(id), !task.done, task.date == day || spoken?.ids.contains(id) == true else { return }
         let at = entries.prefix(index).reduce(0) { n, entry in
-            guard case .task(let t, _) = entry.kind, !t.done, t.id != id else { return n }
+            guard case .task(let t, _) = entry.kind, !t.done, t.id != id, t.date == day else { return n }
             return n + 1
         }
+        speak.moved(id, before: entries.dropFirst(index).lazy.compactMap(\.visibleTaskID).first { $0 != id })
         actions.place(task, on: day, at: at)
     }
 
@@ -347,6 +366,8 @@ struct DayEntry: Identifiable {
         case newTask
         /// A task; its place in My order when it can move up or down.
         case task(TaskItem, Order?)
+        /// Speak: the place of a task that has been said and isn't known yet.
+        case coming
         /// iPhone: where a task written in the bar at the bottom will land.
         case landing(open: Bool)
         /// One quiet sentence where nothing is left.
@@ -390,6 +411,9 @@ struct DayEntry: Identifiable {
         let down: Bool
     }
 
+    /// The row that keeps the place of a task on its way.
+    static let comingID = "coming"
+
     /// How many tasks from earlier days show at first, and how many more each "Show more" adds.
     static let firstEarlier = 12
     static let moreEarlier = 40
@@ -416,6 +440,9 @@ extension DayEntry {
         var leaving: [TaskItem] = []
         /// Tasks just ticked: they stay with what's left while the tick plays.
         var settling: Set<String> = []
+        /// What was just said into this list (Speak), and the tasks of it that are for other days.
+        var spoken: Spoken?
+        var guests: [TaskItem] = []
         /// "New task" at the top (iPad, as the web); iPhone writes new tasks in the bar at the bottom.
         var newTaskRow = true
         /// The place a new task lands in, after what's left (iPhone), and whether it's open (one is being written).
@@ -437,9 +464,14 @@ extension DayEntry {
         let day = input.day, today = input.today
         let past = day < today
         let isToday = day == today
+        let isOpen = { (task: TaskItem) in !task.done || input.settling.contains(task.id) }
         let sorted = TaskSorting.inOrder(input.stored + input.leaving)
-        let open = sorted.filter { !$0.done || input.settling.contains($0.id) }
-        let done = sorted.filter { $0.done && !input.settling.contains($0.id) }
+        let own = sorted.filter(isOpen)
+        let said = Self.said(input.spoken?.ids ?? [], own: own, guests: input.guests.filter(isOpen))
+        let leading = Set(said.map(\.id))
+        let open = said + own.filter { !leading.contains($0.id) }
+        // (one for another day that is ticked meanwhile is in sight here, too)
+        let done = (sorted + input.guests).filter { !isOpen($0) }
         let leavingIDs = Set(input.leaving.map(\.id))
 
         var out: [DayEntry] = []
@@ -449,16 +481,16 @@ extension DayEntry {
         if input.newTaskRow { out.append(DayEntry(id: "new", kind: .newTask)) }
 
         // A task can go one place up or down among the open ones (not while its tick plays).
-        let reorderable = open.filter { !$0.done && !leavingIDs.contains($0.id) }
-        for task in open {
-            var order: Order?
-            if let at = reorderable.firstIndex(where: { $0.id == task.id }) {
-                order = Order(up: at > 0, down: at < reorderable.count - 1)
-            }
-            out.append(DayEntry(id: task.id, kind: .task(task, order)))
+        let reorderable = own.filter { !$0.done && !leavingIDs.contains($0.id) }
+        var left = open.map { task in
+            let at = reorderable.firstIndex { $0.id == task.id }
+            return DayEntry(id: task.id, kind: .task(task, at.map { Order(up: $0 > 0, down: $0 < reorderable.count - 1) }))
         }
+        // What has just been said leads, and the next one's place comes right after it.
+        if input.spoken?.waiting == true { left.insert(DayEntry(id: comingID, kind: .coming), at: said.count) }
+        out += left
 
-        if open.isEmpty, !input.composing {
+        if open.isEmpty, !input.composing, input.spoken == nil {
             let words = input.stored.isEmpty
                 ? past ? "Nothing was planned." : isToday ? "Nothing planned yet." : "Nothing planned for \(Dates.dayName(day)) yet."
                 : isToday ? "All done for today." : "Everything on this day is done."
@@ -500,6 +532,24 @@ extension DayEntry {
             }
         }
         return out
+    }
+
+    /// What was just said leads the list in the order it was said, whatever day it is for: a task for another day keeps its
+    /// place in that order, and the day's own stand among themselves as they stand in their day, where they can be moved
+    /// by hand meanwhile. One put under tasks that weren't said stays there.
+    static func said(_ ids: [String], own: [TaskItem], guests: [TaskItem]) -> [TaskItem] {
+        let all = Set(ids)
+        var leading = own.prefix { all.contains($0.id) }
+        let places = Set(leading.map(\.id))
+        return ids.compactMap { id in
+            places.contains(id) ? leading.popFirst() : guests.first { $0.id == id }
+        }
+    }
+
+    /// The day of a task shown in another day's list, as short as it can be said: "Tomorrow", "Friday", "Jan 4".
+    static func words(for date: DayKey, today: DayKey) -> String {
+        if let near = Dates.relative(date, today: today) { return near }
+        return (1..<7).contains(date.days(since: today)) ? Dates.dayName(date) : Dates.short(date)
     }
 
     /// What the goals suggest for `day` (`suggested` and `offered` on the web): the steps of the open goals with "Plan

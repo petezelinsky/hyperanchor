@@ -60,7 +60,15 @@ final class SpeakModel {
     private struct Entry {
         let id: String
         var asked: TaskDraft
+        /// The day the talk put it on.
+        var date: DayKey
         var gone = false
+
+        init(id: String, _ draft: TaskDraft) {
+            self.id = id
+            asked = draft
+            date = draft.date
+        }
     }
 
     /// Where the person was when Speak opened.
@@ -315,6 +323,19 @@ final class SpeakModel {
         made.compactMap { $0.gone ? nil : store.task($0.id) }
     }
 
+    /// Whether a task is where the talk put it. (One the person has sent to another day is there already.)
+    func put(_ task: TaskItem) -> Bool {
+        made.contains { $0.id == task.id && $0.date == task.date }
+    }
+
+    /// The person moved a task by hand: put before another one said, it stands among them; elsewhere, in its own day.
+    func moved(_ id: String, before next: String?) {
+        guard let ids = spoken?.ids else { return }
+        var rest = ids.filter { $0 != id }
+        if let at = next.flatMap({ rest.firstIndex(of: $0) }) { rest.insert(id, at: at) } else if rest.count < ids.count { rest.append(id) }
+        if rest != ids { spoken?.ids = rest }
+    }
+
     /// The next place on a day: its top for the first task, right under the one before for the rest.
     private func place(on date: DayKey) -> Double {
         let place = places[date].map { $0 + 1 } ?? TaskSorting.placeBetween(nil, store.openInOrder(on: date).first)
@@ -392,7 +413,7 @@ final class SpeakModel {
 
     private var guests: [TaskItem] {
         guard let spoken else { return [] }
-        return alive.filter { $0.date != spoken.day }
+        return alive.filter { $0.date != spoken.day && put($0) }
     }
 
     private var inHand: Bool {
@@ -464,7 +485,7 @@ extension SpeakModel: TalkHost {
             spoken?.waiting = false
             return id
         }
-        made.append(Entry(id: id, asked: task))
+        made.append(Entry(id: id, task))
         typed = ""
         count += 1
         if undo == nil { undo = store.remember("") { [weak self] in self?.takeBack() ?? false } }
@@ -482,6 +503,7 @@ extension SpeakModel: TalkHost {
         guard let i = made.firstIndex(where: { $0.id == id && !$0.gone }), let now = store.task(id), editing != id,
               now.title == made[i].asked.title, now.notes == made[i].asked.notes, now.date == made[i].asked.date else { return }
         made[i].asked = task
+        made[i].date = task.date
         list {
             store.edit(id, TaskPatch(title: task.title, notes: task.notes, date: task.date,
                                      position: task.date == now.date ? nil : place(on: task.date)))

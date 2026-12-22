@@ -186,6 +186,27 @@ final class SpeakModelTests: XCTestCase {
         XCTAssertEqual(store.task(id)?.title, "Call mom")
     }
 
+    func testATaskMovedByHandGoesWhereItIsPut() async {
+        store.create(title: "Water the plants", date: today)
+        speak.open()
+        say("tomorrow call mom, buy bread")
+        await until { calls.count == 1 }
+        calls[0].add("Call mom", tomorrow)
+        calls[0].add("Buy bread")
+        calls[0].done()
+        await until { titles.count == 2 }
+        let (mom, bread, plants) = (speak.spoken!.ids[0], speak.spoken!.ids[1], store.openInOrder(on: today)[1].id)
+        XCTAssertTrue(speak.put(store.task(mom)!))
+        // Put before another one said, it stands among them; under them all, in its own day.
+        speak.moved(plants, before: bread)
+        XCTAssertEqual(speak.spoken?.ids, [mom, plants, bread])
+        speak.moved(mom, before: nil)
+        XCTAssertEqual(speak.spoken?.ids, [plants, bread, mom])
+        // Sent to another day by hand, it is there already.
+        store.edit(mom, TaskPatch(date: tomorrow.adding(days: 3)))
+        XCTAssertFalse(speak.put(store.task(mom)!))
+    }
+
     func testOneUndoTakesBackEverythingWithWhatIsStillOnItsWay() async {
         speak.open()
         say("call mom, buy bread")
