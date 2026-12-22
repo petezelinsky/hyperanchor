@@ -60,7 +60,7 @@ actor DemoBackend: Backend {
     func createTask(_ task: TaskItem, stepId: String?) async throws {
         try await roundTrip()
         let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, title.count <= TaskItem.titleMax else { throw APIError.server(status: 400, message: "Invalid title") }
+        guard !title.isEmpty, !title.isLonger(than: TaskItem.titleMax) else { throw APIError.server(status: 400, message: "Invalid title") }
         if tasks[task.id] == nil {
             tasks[task.id] = task
             if let stepId, var step = steps[stepId] {

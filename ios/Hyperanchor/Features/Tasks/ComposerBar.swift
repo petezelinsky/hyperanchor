@@ -167,7 +167,7 @@ struct ComposerBar: View {
     /// the next one. One change, one motion: the field empties, the row is there and the list makes room for it in the
     /// same frame. With nothing written, Return puts the keyboard away.
     private func submit() {
-        let title = String(words.prefix(TaskItem.titleMax))
+        let title = words.cut(to: TaskItem.titleMax)
         guard !title.isEmpty else {
             router.draft = ""
             fieldFocused = false

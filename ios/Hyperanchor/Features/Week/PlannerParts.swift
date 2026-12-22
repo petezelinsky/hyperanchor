@@ -48,7 +48,7 @@ struct PlannerActions {
     func create(_ title: String, on day: DayKey, after: String?, size: SizeChange? = nil) -> TaskItem? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
-        return store.createAtTop(title: String(t.prefix(TaskItem.titleMax)), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me,
+        return store.createAtTop(title: t.cut(to: TaskItem.titleMax), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me,
                                  split: SizeGuesser.shared.takenSplit)
     }
 
@@ -59,7 +59,7 @@ struct PlannerActions {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         let last = store.openInOrder(on: day).last
-        return store.create(title: String(t.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil),
+        return store.create(title: t.cut(to: TaskItem.titleMax), date: day, position: TaskSorting.placeBetween(last, nil),
                             size: size?.size, sizeBy: size?.by ?? .me, split: SizeGuesser.shared.takenSplit)
     }
 

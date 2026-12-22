@@ -120,6 +120,7 @@ struct DayScreen: View {
                 guard landing, let last = visible.last(where: { store.arriving[$0] != nil }) else { return }
                 withAnimation(TaskActions.motion(Motion.settle)) { proxy.scrollTo(last, anchor: .bottom) }
             }
+            .showsOpenedCards(proxy)
             // Each day is a list of its own (it starts at the top, and rows never shuffle over from the day before).
             .id(day)
             .keepsLandingInView(writing: writing, day: day, open: store.tasks(on: day).count { !$0.done }, proxy)

@@ -89,18 +89,16 @@ struct AppBar: View {
 /// iPhone, the first row: the round glass menu that opens the side panel (where the pages, the account and Settings
 /// are) at the left edge and the glass switch at the right one, both 44 points tall and 16 from the screen's sides, as
 /// the second row's arrows. Goals has no second row: its name sits in the middle of this one, New goal at the right.
-/// It stays on top while the page scrolls and draws its edge only once something is under it. It keeps its size at
-/// every text size, like iOS's own bars (a long press enlarges a control).
+/// It stays on top while the page scrolls, and what goes under it fades into the page's white, as at the bottom bar. It
+/// keeps its size at every text size, like iOS's own bars (a long press enlarges a control).
 struct PhoneTopBar: View {
     /// Something has scrolled under the row.
     let scrolled: Bool
     @Environment(Router.self) private var router
     @Environment(GoalStore.self) private var goals
     @Environment(TodayClock.self) private var clock
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        let glass = scrolled && Self.usesGlass(reduceTransparency: reduceTransparency)
         Group {
             if router.tab == .goals {
                 let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
@@ -127,39 +125,29 @@ struct PhoneTopBar: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .background { TopRowBackdrop(glass: glass) }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(.line).frame(height: 1).opacity(scrolled && !glass ? 1 : 0)
-        }
+        .background { TopRowBackdrop(scrolled: scrolled) }
         .animation(.easeOut(duration: Tokens.Motion.fast), value: scrolled)
         .dynamicTypeSize(...DynamicTypeSize.large)
     }
-
-    /// iOS 26 and later, unless Reduce Transparency is on: once the page is under the row, Liquid Glass instead of the
-    /// hairline.
-    static func usesGlass(reduceTransparency: Bool) -> Bool {
-        if #available(iOS 26, *) { return !reduceTransparency }
-        return false
-    }
-
 }
 
-/// Behind the first row, up under the status bar: the page's white, or the glass. The glass is there whole before the
-/// white over it fades, so the rows that scroll under it are never seen through a half of each.
+/// Behind the first row, up under the status bar: the page's white. Once something of the page is under the row, the
+/// page fades into that white just below it, with no line and no shadow, as it does above the bar at the bottom.
 private struct TopRowBackdrop: View {
-    let glass: Bool
+    let scrolled: Bool
+
+    private static let fade: CGFloat = 16
 
     var body: some View {
-        ZStack {
-            if #available(iOS 26, *), glass {
-                Color.clear
-                    .glassEffect(.regular, in: .rect)
-                    .transition(.identity)
-            }
+        VStack(spacing: 0) {
             Color.surface
-                .opacity(glass ? 0 : 1)
+            LinearGradient(colors: [.surface, Color.surface.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.fade)
+                .opacity(scrolled ? 1 : 0)
         }
+        .padding(.bottom, -Self.fade)
         .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
     }
 }
 

@@ -154,7 +154,7 @@ final class ListEditor {
             let notes = newNotes.trimmingCharacters(in: .whitespacesAndNewlines)
             let size = guesser.taken
             let added = withAnimation(TaskActions.motion(Motion.out(Tokens.Motion.base))) {
-                store.createAtTop(title: String(title.prefix(TaskItem.titleMax)), notes: String(notes.prefix(TaskItem.notesMax)),
+                store.createAtTop(title: title.cut(to: TaskItem.titleMax), notes: notes.cut(to: TaskItem.notesMax),
                                   date: day, after: lastAdded, size: size?.size, sizeBy: size?.by ?? .me, split: guesser.takenSplit)
             }
             lastAdded = added.id

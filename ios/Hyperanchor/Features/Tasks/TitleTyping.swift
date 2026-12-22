@@ -108,7 +108,7 @@ struct TitleTyping {
     /// spaces.
     static func oneLine(_ text: String) -> String {
         let line = text.contains(where: \.isNewline) ? text.split(whereSeparator: \.isNewline).joined(separator: " ") : text
-        return String(line.prefix(TaskItem.titleMax))
+        return line.cut(to: TaskItem.titleMax)
     }
 
     /// The field wrote `next` over `old`. (A word the keyboard corrects as Return is pressed is written first, the line
@@ -132,7 +132,7 @@ struct TitleTyping {
             consumed = nil
         }
         guard now.contains(where: \.isNewline) else {
-            return now.count > TaskItem.titleMax ? Settled(rest: Self.oneLine(now)) : nil
+            return now.isLonger(than: TaskItem.titleMax) ? Settled(rest: Self.oneLine(now)) : nil
         }
         guard !returned.isEmpty, let consumed else { return Settled(rest: Self.oneLine(now)) }
         let since = now.hasPrefix(consumed) ? String(now.dropFirst(consumed.count)) : ""

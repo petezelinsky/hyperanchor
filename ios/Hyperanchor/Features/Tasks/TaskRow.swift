@@ -84,6 +84,7 @@ struct EditableTaskRow: View {
         .padding(.leading, 12)
         .padding(.trailing, wide ? 0 : 6)
         .frame(minHeight: firstLine)
+        .modifier(GrowingCard())
         .background { TaskCardFace(done: task.done, picked: picked) }
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: picked)
         .cardShape()
@@ -178,6 +179,7 @@ struct EditableTaskRow: View {
 
     private func fold() {
         withAnimation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion)) { unfolded.toggle() }
+        if unfolded { PartsFold.opened(task, router) }
     }
 
     /// The goal the task is a step towards, if the app knows it.
@@ -324,12 +326,12 @@ struct EditableTaskRow: View {
     private var notesBinding: Binding<String> {
         Binding(
             get: { task.notes },
-            set: { actions.store.edit(task.id, TaskPatch(notes: String($0.prefix(TaskItem.notesMax))), debounce: true) }
+            set: { actions.store.edit(task.id, TaskPatch(notes: $0.cut(to: TaskItem.notesMax)), debounce: true) }
         )
     }
 
     private func save(title: String) {
-        actions.store.edit(task.id, TaskPatch(title: String(title.prefix(TaskItem.titleMax))), debounce: true)
+        actions.store.edit(task.id, TaskPatch(title: title.cut(to: TaskItem.titleMax)), debounce: true)
     }
 }
 

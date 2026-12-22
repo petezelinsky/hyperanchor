@@ -158,7 +158,7 @@ struct WeekWork {
         let store = store
         return Binding(
             get: { store.task(id)?.title ?? "" },
-            set: { store.edit(id, TaskPatch(title: $0), debounce: true) }
+            set: { store.edit(id, TaskPatch(title: $0.cut(to: TaskItem.titleMax)), debounce: true) }
         )
     }
 

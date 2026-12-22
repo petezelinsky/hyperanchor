@@ -35,8 +35,8 @@ struct MainView: View {
                 if wide {
                     AppBar()
                 }
-                // iPhone: both rows sit on the page, so it scrolls on under them. The second slides up under the first;
-                // where the first turns to glass (iOS 26), the second fades as it goes, so only the page shows through.
+                // iPhone: both rows sit on the page, so it scrolls on under them. The second slides up under the first and
+                // fades as it goes.
                 // The second row lies over the top of the page, which leaves it room as a margin of what scrolls
                 // (`pageTopMargin`): were that room a safe-area inset, the rows that scroll into it would stop
                 // answering taps (iOS 26 and 27 keep what is under a top inset out of reach).

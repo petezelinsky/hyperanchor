@@ -57,6 +57,110 @@ extension View {
     }
 }
 
+// MARK: - Growing and shrinking
+
+/// A card of a list grows and shrinks around what stands in it: a task picked, its parts unfolded, a goal tied. The
+/// words take their new places at once, from the top, and the card's edge uncovers them or closes over them, with the
+/// rows below moving along (with Reduce Motion the card is its new size at once). A List takes a row's new height in one
+/// step unless the row works it out for every frame.
+struct GrowingCard: ViewModifier {
+    /// What stands in the card, as tall as it is.
+    @State private var height: CGFloat?
+    /// It isn't as tall as it came: the list is told of each new height.
+    @State private var grown = false
+
+    func body(content: Content) -> some View {
+        Grown(height: height, told: grown, content: content
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { now in
+                guard height != nil else { return height = now }
+                grown = true
+                if UIAccessibility.isReduceMotionEnabled {
+                    height = now
+                } else {
+                    withAnimation(Motion.out(Tokens.Motion.base)) { height = now }
+                }
+            })
+    }
+
+    private struct Grown<Words: View>: View, Animatable {
+        var height: CGFloat?
+        let told: Bool
+        let content: Words
+
+        nonisolated var animatableData: CGFloat {
+            get { height ?? 0 }
+            set { if height != nil { height = newValue } }
+        }
+
+        var body: some View {
+            content
+                .frame(height: height, alignment: .top)
+                .clipped()
+                .background { if told, let height { RowMeasure(height: height) } }
+        }
+    }
+}
+
+/// Has the list measure the row it stands in again, each time the row is a new height. By itself a List looks again only
+/// at the rows it opened with: one that came in by scrolling it would leave as it was until the row had done growing.
+struct RowMeasure: UIViewRepresentable {
+    let height: CGFloat
+
+    func makeUIView(context: Context) -> Probe { Probe() }
+
+    func updateUIView(_ probe: Probe, context: Context) { probe.height = height }
+
+    final class Probe: UIView {
+        var height: CGFloat = 0 {
+            didSet { if height != oldValue { tell() } }
+        }
+
+        init() {
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { tell() }
+        }
+
+        private func tell() {
+            var above = superview
+            while let one = above, !(one is UICollectionViewCell) { above = one.superview }
+            guard let row = above else { return }
+            UIView.performWithoutAnimation { row.invalidateIntrinsicContentSize() }
+        }
+    }
+}
+
+extension View {
+    /// A card opened near the bottom would lie half under the bar (Split with it): once it is open, its list brings the
+    /// whole of it into view.
+    func showsOpenedCards(_ proxy: ScrollViewProxy) -> some View { modifier(ShowsOpenedCards(proxy: proxy)) }
+}
+
+private struct ShowsOpenedCards: ViewModifier {
+    let proxy: ScrollViewProxy
+
+    @Environment(Router.self) private var router
+
+    func body(content: Content) -> some View {
+        content.task(id: router.openedCard) {
+            guard let card = router.openedCard else { return }
+            // (Until it has grown, the list would only look for its old size.)
+            try? await Task.sleep(for: .seconds(Tokens.Motion.base))
+            guard router.openedCard == card else { return }
+            router.openedCard = nil
+            withAnimation(TaskActions.motion(Motion.settle)) { proxy.scrollTo(card) }
+        }
+    }
+}
+
 // MARK: - Coming into the list
 
 /// A task just spoken comes into its list once the voice screen is gone: out of a soft blur, settling up 12 points,

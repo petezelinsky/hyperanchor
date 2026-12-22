@@ -81,6 +81,12 @@ struct PartsWork {
 enum PartsFold {
     static func starts(_ task: TaskItem, card: Bool) -> Bool { !card && task.parts != nil && !task.done }
 
+    /// Opened by the person, the card comes wholly into view, unless it is as tall as the page.
+    @MainActor
+    static func opened(_ task: TaskItem, _ router: Router) {
+        if (task.parts?.count ?? Parts.offer(task)?.count ?? 0) <= 8 { router.openedCard = task.id }
+    }
+
     /// The list is out: unfolded (or a part being written) and there is something to show.
     static func shows(_ task: TaskItem, unfolded: Bool, writing: Bool, card: Bool) -> Bool {
         (unfolded || writing) && (task.parts != nil || writing || (!card && Parts.offer(task) != nil))
@@ -97,6 +103,10 @@ struct PartsChip: View {
     let open: Bool
     var card = false
     let toggle: () -> Void
+
+    /// Split, the offer goes before the count comes: they stand in one place.
+    private static let swap = AnyTransition.asymmetric(insertion: .opacity.animation(Motion.out(Tokens.Motion.fast).delay(0.1)),
+                                                       removal: .opacity.animation(Motion.out(0.1)))
 
     var body: some View {
         if let parts = task.parts {
@@ -116,8 +126,10 @@ struct PartsChip: View {
             .contentShape(Rectangle().inset(by: -10))
             .onTapGesture(perform: toggle)
             .help(open ? "Hide the parts" : "Show the parts")
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(of == 1 ? "\(got) of \(of) part done" : "\(got) of \(of) parts done")
             .accessibilityIdentifier("task.partsCount")
+            .transition(Self.swap)
         } else if let offer = Parts.offer(task), !card {
             let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
             HStack(spacing: 5) {
@@ -135,9 +147,11 @@ struct PartsChip: View {
             .fixedSize()
             .contentShape(Rectangle().inset(by: -10))
             .onTapGesture(perform: toggle)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(offer.count == 1 ? "Claude suggests splitting “\(task.title)” into \(offer.count) part"
                                                  : "Claude suggests splitting “\(task.title)” into \(offer.count) parts")
             .accessibilityIdentifier("task.splitOffer")
+            .transition(Self.swap)
         }
     }
 
@@ -227,7 +241,8 @@ struct DashedBox: View {
     }
 }
 
-/// A part Claude offers: its box dashed (it isn't a part yet), its words and its size.
+/// A part Claude offers: its box dashed (it isn't a part yet), its words and its size, each where the part's own will
+/// be, so Split turns the offer into parts in place.
 private struct OfferRow: View {
     let part: SplitPart
 
@@ -244,7 +259,7 @@ private struct OfferRow: View {
             SizeTag(size: part.size)
                 .frame(width: 44)
         }
-        .frame(minHeight: 36)
+        .frame(minHeight: 44)
         .padding(.trailing, narrow ? 0 : PartRow.end)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(part.title), \(SizeTag.spoken(part.size))")
@@ -304,7 +319,7 @@ private struct PartRow: View {
                             field.wrappedValue = .part(part.id)
                         }
                     }
-                    .onChange(of: words) { _, w in if w.count > Parts.titleMax { words = String(w.prefix(Parts.titleMax)) } }
+                    .onChange(of: words) { _, w in if w.isLonger(than: Parts.titleMax) { words = w.cut(to: Parts.titleMax) } }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel("Part")
                     .accessibilityIdentifier("part.field")
@@ -373,6 +388,7 @@ private struct PartSizeButton: View {
             SizeTag(size: part.size, done: part.done)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .transaction { $0.animation = nil }
         }
         .menuOrder(.fixed)
         .menuIndicator(.hidden)
@@ -416,7 +432,7 @@ private struct NewPartRow: View {
                     close()
                     return .handled
                 }
-                .onChange(of: words) { _, w in if w.count > Parts.titleMax { words = String(w.prefix(Parts.titleMax)) } }
+                .onChange(of: words) { _, w in if w.isLonger(than: Parts.titleMax) { words = w.cut(to: Parts.titleMax) } }
                 .accessibilityLabel("New part of “\(task.title)”")
                 .accessibilityIdentifier("part.new")
         }

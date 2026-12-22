@@ -84,7 +84,7 @@ struct ComposerField: UIViewRepresentable {
         func textViewDidChange(_ view: UITextView) {
             if view.markedTextRange == nil {
                 let title = view.text ?? ""
-                if title.count > TaskItem.titleMax || title.contains(where: \.isNewline) { view.text = TitleTyping.oneLine(title) }
+                if title.isLonger(than: TaskItem.titleMax) || title.contains(where: \.isNewline) { view.text = TitleTyping.oneLine(title) }
             }
             telling = true
             field.text = view.text

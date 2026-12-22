@@ -32,7 +32,11 @@ private struct Room: View, Animatable {
         set { height = newValue }
     }
 
-    var body: some View { Color.clear.frame(height: max(0, height)) }
+    var body: some View {
+        Color.clear
+            .frame(height: max(0, height))
+            .background { RowMeasure(height: max(0, height)) }
+    }
 }
 
 extension View {

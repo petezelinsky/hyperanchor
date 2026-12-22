@@ -138,6 +138,8 @@ final class Router {
     var writingPart: String?
     /// A part's words are being written (a new one, or one edited): the bar at the bottom steps aside for the keyboard.
     var typingPart = false
+    /// A task whose card has just been opened: its list brings all of it into view (`showsOpenedCards`).
+    var openedCard: String?
 
     init(today: DayKey, tab: Tab = .day) {
         self.tab = tab

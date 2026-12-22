@@ -240,10 +240,10 @@ struct ComposerRow: View {
         .sizeGuesses()
         .onAppear { SizeGuesser.shared.write(title) }
         .onChange(of: title) { _, t in
-            if t.count > TaskItem.titleMax { title = String(t.prefix(TaskItem.titleMax)) }
+            if t.isLonger(than: TaskItem.titleMax) { title = t.cut(to: TaskItem.titleMax) }
             SizeGuesser.shared.write(title)
         }
-        .onChange(of: notes) { _, n in if n.count > TaskItem.notesMax { notes = String(n.prefix(TaskItem.notesMax)) } }
+        .onChange(of: notes) { _, n in if n.isLonger(than: TaskItem.notesMax) { notes = n.cut(to: TaskItem.notesMax) } }
     }
 
     private func escape() -> KeyPress.Result {

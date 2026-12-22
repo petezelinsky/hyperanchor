@@ -63,7 +63,7 @@ enum Parts {
     /// A part's words as they are kept: one line, spaces run together, at most `titleMax` characters.
     static func clean(_ words: String) -> String {
         let line = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return String(line.prefix(titleMax))
+        return line.cut(to: titleMax)
     }
 
     /// How many of a task's parts are done, and how many it has.
