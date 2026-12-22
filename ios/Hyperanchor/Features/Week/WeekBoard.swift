@@ -264,6 +264,7 @@ private struct LaneCard: View {
                             .foregroundStyle(task.done ? DayInk.quiet : DayInk(.ink))
                             .lineLimit(selected ? nil : compact ? 1 : 2)
                             .truncationMode(.tail)
+                            .modifier(OwnTap { work.tap(task) })
                             .animation(Motion.out(Tokens.Motion.base), value: task.done)
                             .accessibilityLabel(task.title)
                             .accessibilityValue(task.done ? "Done" : "Open")

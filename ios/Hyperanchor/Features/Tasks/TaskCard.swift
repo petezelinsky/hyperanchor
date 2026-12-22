@@ -15,6 +15,8 @@ enum TaskCard {
     static let mark = margin + 12
     /// And to a task's words.
     static let words = mark + 30
+    /// Over a title's words in their 22-point line (`TaskLine`): a field that edits them starts as far down.
+    static let lead: CGFloat = 4 / 3
 }
 
 /// How a task's card looks: an open task is a white card with a pale edge; a finished one has sunk into the page
@@ -319,22 +321,27 @@ struct TaskLine: View {
     var whole = false
     /// The goal's name under the title (iPhone) rather than at the line's end (iPad).
     var goalBelow = false
-    /// The title's size: the lists' 16 points, or a day window's 15.
-    var titleStep = Tokens.Typography.callout
-    /// A tap on the goal's name: it leads to the goal.
+    /// A tap on the goal's name leads to the goal. Nil: the name is a part of the row (on iPhone until the task is picked:
+    /// the first tap anywhere on a card picks it, and doesn't leave the list).
     var openGoal: (() -> Void)?
+    /// A tap on the task's own words, the same as on the row around them. They answer it themselves: SwiftUI gives a
+    /// finger that lands near a small target to that target, so the goal's name and the chip would take the title's taps.
+    var tap: (() -> Void)?
     /// A big task's offer or count, right after its title (the notes follow it).
     var chip: PartsChip?
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The title's line, as high as on the web: the box and the tag are centred on it.
+    @ScaledMetric(relativeTo: .callout) private var line: CGFloat = 22
 
     var body: some View {
-        TaskLineLayout(whole: whole, goalBelow: goalBelow) {
+        TaskLineLayout(whole: whole, goalBelow: goalBelow, line: line) {
             Text(title)
-                .font(.token(titleStep))
+                .font(.token(Tokens.Typography.callout))
                 .foregroundStyle(done ? DayInk.quiet : DayInk(.ink))
                 .lineLimit(whole ? nil : typeSize.isAccessibilitySize ? 3 : 1)
                 .fixedSize(horizontal: false, vertical: whole)
+                .modifier(OwnTap(action: tap))
                 .layoutValue(key: TaskLineLayout.PartKey.self, value: .title)
             if let chip {
                 chip.layoutValue(key: TaskLineLayout.PartKey.self, value: .chip)
@@ -345,6 +352,7 @@ struct TaskLine: View {
                     .foregroundStyle(whole ? DayInk(.ink2) : .quiet)
                     .lineLimit(whole ? nil : 1)
                     .fixedSize(horizontal: false, vertical: whole)
+                    .modifier(OwnTap(action: tap))
                     .layoutValue(key: TaskLineLayout.PartKey.self, value: .notes)
             }
             if let goal {
@@ -355,21 +363,29 @@ struct TaskLine: View {
         .multilineTextAlignment(.leading)
     }
 
-    @ViewBuilder
     private func goalWord(_ goal: String) -> some View {
-        let word = Text(goal)
+        Text(goal)
             .font(.token(Tokens.Typography.footnote))
             .foregroundStyle(DayInk.quiet)
             .lineLimit(1)
-        if let openGoal {
-            word
-                .contentShape(GoalReach())
-                .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: -4))
-                .onTapGesture(perform: openGoal)
-                .hoverEffect(.highlight)
-                .help("Goal: \(goal)")
+            .contentShape(GoalReach())
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: -4))
+            .onTapGesture { openGoal?() }
+            .hoverEffect(.highlight)
+            .help("Goal: \(goal)")
+            .allowsHitTesting(openGoal != nil)
+    }
+}
+
+/// Words that answer a tap themselves, the same as the row around them (see `TaskLine.tap`).
+struct OwnTap: ViewModifier {
+    let action: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let action {
+            content.contentShape(Rectangle().inset(by: -4)).onTapGesture(perform: action)
         } else {
-            word
+            content
         }
     }
 }
@@ -400,6 +416,8 @@ struct TaskLineLayout: Layout {
 
     var whole = false
     var goalBelow = false
+    /// How high the title's first line is: its words stand in the middle of it.
+    var line: CGFloat = 0
     var spacing: CGFloat = 10
 
     /// Notes narrower than this aren't worth showing.
@@ -461,10 +479,11 @@ struct TaskLineLayout: Layout {
         if let i = index(.title) {
             let proposal = ProposedViewSize(width: w.title, height: nil)
             let size = subviews[i].sizeThatFits(proposal)
-            baseline = subviews[i].dimensions(in: proposal)[.firstTextBaseline]
+            let lead = max(0, (line - subviews[i].sizeThatFits(.unspecified).height) / 2)
+            baseline = lead + subviews[i].dimensions(in: proposal)[.firstTextBaseline]
             titleWidth = min(size.width, w.title)
-            frames[i] = CGRect(origin: .zero, size: CGSize(width: titleWidth, height: size.height))
-            height = size.height
+            frames[i] = CGRect(x: 0, y: lead, width: titleWidth, height: size.height)
+            height = lead + size.height
         }
         // The chip right after the title, on its baseline. It is a little taller than the line and reaches into the
         // card's own room above and below, so a card with a chip is as tall as the others.
@@ -494,6 +513,6 @@ struct TaskLineLayout: Layout {
             frames[i] = CGRect(origin: origin, size: CGSize(width: min(size.width, w.notes), height: size.height))
             height = max(height, origin.y + size.height)
         }
-        return Plan(width: width, height: height, frames: frames)
+        return Plan(width: width, height: max(height, line), frames: frames)
     }
 }
