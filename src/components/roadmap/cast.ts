@@ -1,13 +1,13 @@
 /*
- * What stands on the road, in words and in its order: ahead of you the next step, every other one, what Claude sees in
- * the way and the goals themselves; behind you, what got done, what was left on its day and the goals reached. Where
+ * What stands on the road, in words and in its order: ahead of you the next step, every other one, what is in the
+ * way and the goals themselves; behind you, what got done, what was left on its day and the goals reached. Where
  * each of them stands is for layout.ts.
  */
 import { tr, trn } from "@/lib/i18n";
 import { SIZE_TIMES, sizeOf } from "@/lib/sizes";
 import type { Task } from "@/lib/types";
 import type { Cast } from "./layout";
-import { addWords, arrival, dateOf, farOf, forecast, lineDay, midDay, planWords } from "./words";
+import { addWords, arrival, dateOf, farOf, forecast, lineDay, midDay, planWords, snagWords } from "./words";
 import { justBehind, weekOf, type Ahead, type Reached, type Step, type World } from "./world";
 
 /** How many weeks before this one a day's is. */
@@ -37,11 +37,6 @@ export function leadOf(W: World): { step: Step | null; goal: Ahead | null } {
   const q = W.queue[0];
   return { step: q?.step ?? null, goal: q?.goal ?? W.goals[0] ?? null };
 }
-/** What the next step says: its own words, or what to do about it. */
-export function nextWords(W: World): string {
-  const { step, goal } = leadOf(W);
-  return step ? step.title : goal ? addWords(goal) : W.reached.length ? tr("Set the next goal") : tr("Set your first goal");
-}
 
 /** A step's own facts: its goal, and about how long it takes. */
 export function stepFacts(s: Step, goal: string): string {
@@ -59,10 +54,24 @@ export const reachedFacts = (r: Reached) => [arrival(r), r.count > 0 && trn(r.co
 
 export type CastOf = { ahead: Cast[]; behind: Cast[]; lines: ReturnType<typeof justBehind>; last: string | null; weeks: number };
 
-/** Everything on the road, for the page to place. */
-export function castOf(W: World, weeks: number): CastOf {
+/**
+ * Everything on the road, for the page to place. With a goal open (`only`) it is that goal's own road: its next step, its
+ * steps and what is in their way, what got done for it and what it left behind. Of the others only the goals themselves
+ * stay, to go on to; a goal reached has them behind you, one ahead has them ahead.
+ */
+export function castOf(W: World, weeks: number, only: string | null = null): CastOf {
   const { NOW } = W;
-  const { step: first, goal: lead } = leadOf(W);
+  const open = (only && W.by.get(only)) || null;
+  const mine = open?.kind === "goal" ? open : null;
+  const { step: first, goal: lead } = mine ? { step: mine.ahead[0] ?? null, goal: mine } : leadOf(W);
+  const of = (g: Ahead, list: Step[]) => list.map((step) => ({ step, goal: g }));
+  /** The steps after the next one, the ones left on their day, and the one done last. */
+  const rest = mine ? of(mine, mine.ahead.slice(1)) : open ? [] : W.queue.slice(1);
+  const missed = mine ? of(mine, [...mine.missed]) : open ? [] : W.missed;
+  const latest = mine ? (of(mine, mine.done.slice(-1))[0] ?? null) : open ? null : W.last;
+  const reached = mine ? [] : W.reached;
+  /** Whose step it is, unless the page is all about that goal. */
+  const whose = (l: Ahead | Reached) => (l === open ? "" : l.goal.title);
 
   /** A thing ahead with the day it is placed by. */
   type Row = Cast & { n: number; rank: number };
@@ -70,17 +79,19 @@ export function castOf(W: World, weeks: number): CastOf {
   const by = (g: Ahead, n: number) => (g.due === null ? n : Math.min(n, Math.max(g.due, NOW)));
   const rows: Row[] = [];
   const says = new Map<string, number>();
-  for (const { step, goal } of W.queue.slice(1)) {
-    rows.push({ key: step.key, kind: "step", goal: goal.id, days: by(goal, step.n) - NOW, n: step.n, rank: 1, title: step.title || tr("Untitled"), date: "", more: [stepFacts(step, goal.goal.title)] });
+  for (const { step, goal } of rest) {
+    rows.push({ key: step.key, kind: "step", goal: goal.id, days: by(goal, step.n) - NOW, n: step.n, rank: 1, title: step.title || tr("Untitled"), date: "", more: [stepFacts(step, whose(goal))].filter(Boolean) });
     says.set(step.key, step.n);
   }
   for (const g of W.goals) {
-    for (const h of g.hurdles)
-      if (!h.fix) {
-        rows.push({ key: h.id, kind: "snag", goal: g.id, days: by(g, h.n) - NOW, n: h.n, rank: 0, title: h.o.title, date: "", more: [h.o.why, h.o.step && tr("Claude suggests: {step}", { step: h.o.step })].filter((x) => !!x) });
+    for (const h of open && g !== open ? [] : g.hurdles)
+      // (One with a step planned for it is taken care of; one that is here already has no place ahead.)
+      if (!h.fix && h.n > NOW) {
+        const { title, why } = snagWords(h, NOW);
+        rows.push({ key: h.id, kind: "snag", goal: g.id, days: by(g, h.n) - NOW, n: h.n, rank: 0, title, date: "", more: [why, h.remedy?.do === "add" ? tr("Claude suggests: {step}", { step: h.remedy.title }) : ""].filter(Boolean) });
         says.set(h.id, h.n);
       }
-    for (const s of g.ideas) {
+    for (const s of open && g !== open ? [] : g.ideas) {
       rows.push({ key: s.key, kind: "idea", goal: g.id, days: by(g, s.n) - NOW, n: s.n, rank: 1, title: s.title, date: "", more: [tr("Claude suggests")] });
       says.set(s.key, s.n);
     }
@@ -97,9 +108,9 @@ export function castOf(W: World, weeks: number): CastOf {
     days: near,
     n: NOW + near,
     rank: 1,
-    title: nextWords(W) || tr("Untitled"),
+    title: first ? first.title || tr("Untitled") : lead ? addWords(lead) : W.reached.length ? tr("Set the next goal") : tr("Set your first goal"),
     date: "",
-    more: first && lead ? [stepFacts(first, lead.goal.title)] : [],
+    more: first && lead ? [stepFacts(first, whose(lead))].filter(Boolean) : [],
   };
   says.set(next.key, next.n);
   const ahead: Row[] = split < 0 ? [...rows, next] : [...rows.slice(0, split), next, ...rows.slice(split)];
@@ -113,14 +124,15 @@ export function castOf(W: World, weeks: number): CastOf {
   /** What is behind you, with the moment it was. */
   type Gone = Cast & { n: number; at: string };
   const gone: Gone[] = [];
-  const last = W.last?.step.key ?? null;
+  const last = latest?.step.key ?? null;
   for (const l of W.by.values()) {
-    for (const s of l.done) gone.push({ key: s.key, kind: "done", goal: l.id, days: s.n - NOW, n: s.n, at: s.task!.updatedAt, title: s.title || tr("Untitled"), date: "", more: [l.goal.title], week: weeksAgo(s.n, NOW) });
-    if (l.kind === "reached")
+    for (const s of open && l !== open ? [] : l.done)
+      gone.push({ key: s.key, kind: "done", goal: l.id, days: s.n - NOW, n: s.n, at: s.task!.updatedAt, title: s.title || tr("Untitled"), date: "", more: [whose(l)].filter(Boolean), week: weeksAgo(s.n, NOW) });
+    if (l.kind === "reached" && !mine)
       gone.push({ key: l.id, kind: "won", goal: l.id, days: l.n - NOW, n: l.n, at: l.goal.reachedAt!, title: l.goal.title, date: lineDay(l.n, NOW), more: [reachedFacts(l)].filter(Boolean), week: weeksAgo(l.n, NOW) });
   }
   // (A step left on its day has no hour: whatever was done that day came before it.)
-  for (const { step: s, goal } of W.missed) gone.push({ key: s.key, kind: "late", goal: goal.id, days: s.n - NOW, n: s.n, at: "~", title: s.title || tr("Untitled"), date: "", more: [goal.goal.title], week: weeksAgo(s.n, NOW) });
+  for (const { step: s, goal } of missed) gone.push({ key: s.key, kind: "late", goal: goal.id, days: s.n - NOW, n: s.n, at: "~", title: s.title || tr("Untitled"), date: "", more: [whose(goal)].filter(Boolean), week: weeksAgo(s.n, NOW) });
   gone.sort((p, q) => q.n - p.n || (q.at < p.at ? -1 : q.at > p.at ? 1 : 0));
   day = NOW;
   for (const r of gone) {
@@ -129,10 +141,10 @@ export function castOf(W: World, weeks: number): CastOf {
     day = r.n;
   }
   // Several steps left behind are one line, from afar.
-  const late = W.missed.length;
+  const late = missed.length;
   if (late > 1) {
     const i = gone.findIndex((r) => r.kind === "late");
-    const oldest = W.missed[late - 1].step.n;
+    const oldest = missed[late - 1].step.n;
     gone.splice(i, 0, {
       ...gone[i],
       key: "left",
@@ -145,5 +157,5 @@ export function castOf(W: World, weeks: number): CastOf {
   }
 
   const bare = ({ key, kind, goal, days, title, date, more, week, n }: Cast & { n: number }): Cast => ({ key, kind, goal, days, title, date, more, week, real: Number.isFinite(n) ? n - NOW : undefined });
-  return { ahead: ahead.map(bare), behind: gone.map(bare), lines: justBehind(W), last, weeks };
+  return { ahead: ahead.map(bare), behind: gone.map(bare), lines: justBehind({ last: latest, missed, reached }), last, weeks };
 }

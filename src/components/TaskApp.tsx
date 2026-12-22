@@ -372,6 +372,7 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
   }, []);
   const {
     obstacles,
+    waved,
     remove: takeOff,
     restore: putBack,
   } = useObstacles({
@@ -1918,6 +1919,8 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe }: { user: App
                   tasks={tasks}
                   goals={goalStore.goals}
                   obstacles={voice && obstaclesOn ? obstacles : NO_OBSTACLES}
+                  signs={obstaclesOn}
+                  waved={waved}
                   todayKey={todayKey}
                   weekStart={weekStart}
                   ready={covers(...roadmapRange(todayKey)) && goalStore.ready}
