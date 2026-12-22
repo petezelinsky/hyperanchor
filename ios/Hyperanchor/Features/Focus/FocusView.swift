@@ -66,10 +66,11 @@ struct FocusView: View {
         VStack(spacing: 0) {
             FocusBar(done: done, total: all.count, finished: queue.isEmpty, clock: timer, timer: regular, leave: leave)
             stage(queue: queue, done: done, total: all.count)
-            VStack(spacing: 12) {
-                // iPhone: what there is to press, always in this one place under the thumb (it steps aside while a
-                // thought is being written).
-                if !regular, !capturing, !all.isEmpty {
+            VStack(spacing: 0) {
+                // iPhone: what there is to press, always in this one place under the thumb. While a thought is being
+                // written it takes no room and doesn't show, but it stays on the line and goes up and down with it: put
+                // in anew, it would stand at the foot at once, with the line and the keyboard still passing over it.
+                if !regular, !all.isEmpty {
                     ZStack {
                         if finished {
                             BackButton(fill: true, action: leave)
@@ -82,7 +83,11 @@ struct FocusView: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .transition(.opacity)
+                    .padding(.bottom, 12)
+                    .frame(height: capturing ? 0 : nil, alignment: .bottom)
+                    .animation(reduceMotion ? Motion.reduced : capturing ? Motion.exit : Motion.out()) { $0.opacity(capturing ? 0 : 1) }
+                    .allowsHitTesting(!capturing)
+                    .accessibilityHidden(capturing)
                 }
                 ThoughtLine(text: $thought, capturing: $capturing, kept: kept > 0, regular: regular, submit: jot)
             }
