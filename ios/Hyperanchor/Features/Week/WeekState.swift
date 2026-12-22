@@ -44,8 +44,6 @@ struct LaneDropSpot: Equatable {
 final class WeekState {
     /// iPhone: when a day's + last picked the day the bar writes to (that tap keeps the keyboard).
     @ObservationIgnored var pickedDayAt = Date.distantPast
-    /// iPhone: the task the bar added a moment ago (shown again once the keyboard is back).
-    @ObservationIgnored let justWritten = JustWritten()
 
     /// iPad: the day a new task is being written on, at the top of its list.
     var composerDay: DayKey?
@@ -155,10 +153,12 @@ struct WeekWork {
         )
     }
 
-    /// The check in an edited row, and Return: the keyboard goes and the edit ends.
+    /// The check in an edited row, and Return: the keyboard leaves the field, and leaving it ends the edit
+    /// (`focusChanged`). The field never goes while it still has the keyboard (see `ListEditor.endEditing`); where the
+    /// keyboard never came to it, the edit ends here.
     func endEditing() {
-        if focus.wrappedValue != nil { focus.wrappedValue = nil }
-        finishEditing()
+        guard let id = state.editing else { return }
+        if focus.wrappedValue == .title(id) { focus.wrappedValue = nil } else { finishEditing() }
     }
 
     /// The end of an edit: the title is trimmed, an emptied one goes back to what it was, and Undo can restore the words.
@@ -236,21 +236,9 @@ struct WeekWork {
     }
 
     /// iPhone: Return or the arrow in the bar adds the task at the end of the picked day's open tasks (a run keeps
-    /// the order it was written in) and brings it into view just above the bar; the field stays for the next one.
-    func addFromBar(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
-        var created: TaskItem?
-        animate(Motion.out()) { created = actions.createAtEnd(title, on: router.selected, size: size) }
-        guard let created else { return }
-        state.justWritten.note(created.id)
-        let settle = Motion.choose(Motion.settle, reduceMotion: reduceMotion)
-        Task {
-            try? await Task.sleep(for: .milliseconds(60))
-            // The field stays with the keyboard for the next one, whatever the list did meanwhile.
-            if bar.wrappedValue != .newTitle { bar.wrappedValue = .newTitle }
-            // The list moves just enough to show the task above the bar (and again once the keyboard is back, where
-            // Return took it away for a moment: see `JustWritten`).
-            withAnimation(settle) { proxy.scrollTo(created.id) }
-        }
+    /// the order it was written in), in the place kept for it just above the bar; the place moves on for the next one.
+    func addFromBar(_ title: String, size: SizeChange?) {
+        actions.createAtEnd(title, on: router.selected, size: size)
     }
 
     /// iPhone: a tap anywhere in the list while a new task is being written puts the keyboard away; what's written

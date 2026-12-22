@@ -208,9 +208,7 @@ struct EditableTaskRow: View {
     /// tap elsewhere and dragging the list do too).
     private var finish: some View {
         Button {
-            focus.wrappedValue = nil
-            // The edit ends here even where the keyboard never came to the row (leaving a field is what ends it otherwise).
-            editor.finishEditing(store: actions.store)
+            editor.endEditing(store: actions.store, focus: focus)
         } label: {
             Image(systemName: "checkmark")
                 .font(.icon(13))

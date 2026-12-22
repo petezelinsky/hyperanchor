@@ -29,9 +29,9 @@ final class ScreenshotTour: XCTestCase {
         launch()
         snap("02 Today")
         // iPad writes in the row at the top; iPhone in the bar at the bottom, over the keyboard.
-        if pad { app.buttons["newTask"].firstMatch.tap() } else { app.textFields["composer.title"].firstMatch.tap() }
-        if app.textFields["composer.title"].waitForExistence(timeout: 3) {
-            app.textFields["composer.title"].typeText("Book a table for Friday")
+        if pad { app.buttons["newTask"].firstMatch.tap() } else { app.descendants(matching: .any)["composer.title"].firstMatch.tap() }
+        if app.descendants(matching: .any)["composer.title"].firstMatch.waitForExistence(timeout: 3) {
+            app.descendants(matching: .any)["composer.title"].firstMatch.typeText("Book a table for Friday")
         }
         snap("03 New task")
 

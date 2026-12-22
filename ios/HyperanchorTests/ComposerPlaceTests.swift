@@ -77,22 +77,27 @@ final class ComposerPlaceTests: XCTestCase {
             WeekDay(day: tuesday, open: [], done: [task("d", on: tuesday, done: true)]),
             WeekDay(day: wednesday, open: [], done: []),
         ]
-        // After the day's last open task; under its band when nothing is open there (or the day isn't on screen).
-        XCTAssertEqual(WeekListRow.landingID(for: monday, in: days), "b")
-        XCTAssertEqual(WeekListRow.landingID(for: tuesday, in: days), WeekListRow.bandID(tuesday))
-        XCTAssertEqual(WeekListRow.landingID(for: wednesday, in: days), WeekListRow.bandID(wednesday))
-        XCTAssertEqual(WeekListRow.landingID(for: monday.adding(days: 9), in: days), WeekListRow.bandID(monday.adding(days: 9)))
-        // The bands are rows of the list under those ids.
-        let ids = WeekListRow.rows(days, composerDay: nil).map(\.id)
-        XCTAssertEqual(ids, [WeekListRow.bandID(monday), "a", "b", "c", WeekListRow.bandID(tuesday), "d", WeekListRow.bandID(wednesday)])
+        // After the day's last open task, before what's done; under its band when nothing is open there; nowhere when the
+        // day isn't on screen.
+        func ids(_ landing: DayKey?) -> [String] { WeekListRow.rows(days, composerDay: nil, landing: landing).map(\.id) }
+        let (a, b, c) = (WeekListRow.bandID(monday), WeekListRow.bandID(tuesday), WeekListRow.bandID(wednesday))
+        XCTAssertEqual(ids(monday), [a, "a", "b", LandingRoom.id, "c", b, "d", c])
+        XCTAssertEqual(ids(tuesday), [a, "a", "b", "c", b, LandingRoom.id, "d", c])
+        XCTAssertEqual(ids(wednesday), [a, "a", "b", "c", b, "d", c, LandingRoom.id])
+        XCTAssertEqual(ids(monday.adding(days: 9)), [a, "a", "b", "c", b, "d", c])
+        XCTAssertEqual(ids(nil), ids(monday.adding(days: 9)))
     }
 
-    func testATaskJustWrittenIsRememberedForAMoment() {
-        let written = JustWritten()
-        XCTAssertNil(written.task)
-        written.note("t1")
-        XCTAssertEqual(written.task, "t1")
-        written.note("t2")
-        XCTAssertEqual(written.task, "t2")
+    func testTheMonthShowsWhereTheNextTaskWillLand() {
+        func task(_ id: String, at position: Double, done: Bool = false) -> TaskItem {
+            TaskItem(id: id, date: today, title: id, notes: "", done: done, position: position,
+                     createdAt: "2026-11-01T08:00:00.000Z", updatedAt: "2026-11-01T08:00:00.000Z")
+        }
+        func ids(_ tasks: [TaskItem]) -> [String] { MonthNumbersPage.lines(tasks).map(\.id) }
+        XCTAssertEqual(ids([]), [LandingRoom.id])
+        // Done tasks stand among the open ones: a new one goes a thousand after the last open one.
+        XCTAssertEqual(ids([task("a", at: 1000), task("b", at: 2000, done: true), task("c", at: 9000, done: true)]),
+                       ["a", "b", LandingRoom.id, "c"])
+        XCTAssertEqual(ids([task("a", at: 1000, done: true), task("b", at: 2000)]), ["a", "b", LandingRoom.id])
     }
 }

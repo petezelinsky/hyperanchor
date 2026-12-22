@@ -154,6 +154,8 @@ struct PartsList: View {
 
     @Environment(Router.self) private var router
     @FocusState private var field: Field?
+    /// The part being written is this task's (what `typingPart` says for the page, to take it back when the parts go).
+    @State private var typing = false
 
     enum Field: Hashable {
         case part(String)
@@ -194,8 +196,15 @@ struct PartsList: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Parts of “\(task.title)”")
         // A part's words being written: the bar at the bottom steps aside for the keyboard.
-        .onChange(of: field) { _, now in router.typingPart = now != nil }
-        .onDisappear { if field != nil { router.typingPart = false } }
+        .onChange(of: field) { _, now in
+            typing = now != nil
+            router.typingPart = typing
+        }
+        // The parts can go with the keyboard still in them (the task moved, or its day): the bar comes back all the same.
+        .onDisappear {
+            if typing { router.typingPart = false }
+            if router.writingPart == task.id { router.writingPart = nil }
+        }
     }
 }
 
@@ -205,10 +214,9 @@ struct DashedBox: View {
     var fill = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size <= 14 ? 4 : 5, style: .continuous)
-        shape
+        Circle()
             .fill(fill ? Color.surface : .clear)
-            .overlay { shape.strokeBorder(.checkRing, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2.5])) }
+            .overlay { Circle().strokeBorder(.checkRing, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2.5])) }
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

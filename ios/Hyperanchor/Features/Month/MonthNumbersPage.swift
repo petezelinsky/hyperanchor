@@ -12,7 +12,6 @@ struct MonthNumbersPage: View {
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
     @Environment(Toaster.self) private var toaster
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The page's width (what the bar's field has room to say depends on it).
@@ -20,19 +19,18 @@ struct MonthNumbersPage: View {
     @FocusState private var focus: TaskField?
     /// When a day was last picked: that tap keeps the keyboard.
     @State private var picked = PickedDay()
-    /// The task the bar added a moment ago (shown again once the keyboard is back).
-    @State private var justWritten = JustWritten()
 
     var body: some View {
         let grid = Dates.monthGrid(year: month.year, month: month.month)
         let selected = router.selected
+        let writing = focus == .newTitle
         let tasks = TaskSorting.inOrder(store.tasks(on: selected))
         ScrollViewReader { proxy in
             List {
                 MonthNumbers(month: month) { picked.at = .now }
                     .padding(8)
                     .monthRow()
-                MonthDayHead(day: selected, done: tasks.count { $0.done }, total: tasks.count, writing: focus == .newTitle)
+                MonthDayHead(day: selected, done: tasks.count { $0.done }, total: tasks.count, writing: writing)
                     .monthRow(.surface2)
                 if tasks.isEmpty {
                     Text("Nothing planned.")
@@ -43,10 +41,13 @@ struct MonthNumbersPage: View {
                         .padding(.trailing, 16)
                         .padding(.top, 12)
                         .monthRow()
-                } else {
-                    ForEach(tasks) { task in
+                }
+                ForEach(Self.lines(tasks)) { line in
+                    if let task = line.task {
                         MonthTaskRow(task: task, large: true)
                             .monthRow()
+                    } else {
+                        LandingRoom(open: writing)
                     }
                 }
             }
@@ -64,18 +65,12 @@ struct MonthNumbersPage: View {
                     if Date.now.timeIntervalSince(picked.at) > 0.3, focus == .newTitle { focus = nil }
                 }
             })
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                guard let id = justWritten.task else { return }
-                Task {
-                    try? await Task.sleep(for: .milliseconds(80))
-                    withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { proxy.scrollTo(id) }
-                }
-            }
+            .keepsLandingInView(writing: writing, day: selected, open: tasks.count { !$0.done }, proxy)
             .bottomBar {
                 ComposerBar(focus: $focus,
                             placeholder: ComposerPlace.placeholder(for: selected, today: clock.today, room: .init(width: width, typeSize: typeSize)),
                             spoken: ComposerPlace.spoken(for: selected, today: clock.today),
-                            speaks: AIOffer.shared.offered) { add($0, size: $1, proxy) }
+                            speaks: AIOffer.shared.offered) { add($0, size: $1) }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -89,21 +84,25 @@ struct MonthNumbersPage: View {
         }
     }
 
+    /// A line of the day: a task, or (nil) the place the next one will land in.
+    struct Line: Identifiable {
+        var task: TaskItem?
+        var id: String { task?.id ?? LandingRoom.id }
+    }
+
+    /// The day's tasks in their order, done ones among the open ones, and after the last open one the place a task
+    /// written in the bar will land in.
+    static func lines(_ tasks: [TaskItem]) -> [Line] {
+        let place = TaskSorting.placeBetween(tasks.last { !$0.done }, nil)
+        var lines = tasks.map { Line(task: $0) }
+        lines.insert(Line(), at: tasks.firstIndex { TaskSorting.place(of: $0) > place } ?? tasks.count)
+        return lines
+    }
+
     /// Return or the arrow in the bar: the task joins the end of the chosen day's open tasks (a run keeps the order it
-    /// was written in) and comes into view just above the bar; the field stays for the next one.
-    private func add(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
-        let motion = { (animation: Animation) in Motion.choose(animation, reduceMotion: reduceMotion) }
-        let actions = PlannerActions(store: store, toaster: toaster, today: clock.today)
-        guard let added = withAnimation(motion(Motion.out()), { actions.createAtEnd(title, on: router.selected, size: size) }) else { return }
-        justWritten.note(added.id)
-        Task {
-            try? await Task.sleep(for: .milliseconds(60))
-            // The field stays with the keyboard for the next one.
-            if focus != .newTitle { focus = .newTitle }
-            // The list moves just enough to show the task above the bar (and again once the keyboard is back, where
-            // Return took it away for a moment: see `JustWritten`).
-            withAnimation(motion(Motion.settle)) { proxy.scrollTo(added.id) }
-        }
+    /// was written in), in the place kept for it just above the bar; the place moves on for the next one.
+    private func add(_ title: String, size: SizeChange?) {
+        PlannerActions(store: store, toaster: toaster, today: clock.today).createAtEnd(title, on: router.selected, size: size)
     }
 }
 
