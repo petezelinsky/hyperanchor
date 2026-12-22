@@ -4,7 +4,7 @@ import SwiftUI
 /// and date (today's name in the accent), how much is done and + on today and the days ahead, then the day's tasks —
 /// what's left, then what's done, each a card as in Day. A day without tasks is just its head. Swipe right: done (or
 /// open again); swipe left: tomorrow; hold a task for its menu (a narrow iPad window also shows its ⋯); its tag changes
-/// its size.
+/// its size. Days gone by step back a little (`dayGone`).
 ///
 /// iPhone: new tasks are written in the bar at the bottom, where the thumb is, as in Day. They go to the day picked
 /// (`router.selected`), whose + is filled; any other day's + picks that day and puts the keyboard in the bar. A narrow
@@ -22,6 +22,7 @@ struct WeekList: View {
         let chosen = phone ? work.router.selected : nil
         let writing = work.writing
         let rows = WeekListRow.rows(days, composerDay: phone ? nil : work.state.composerDay, landing: chosen)
+        let gone = Set(days.filter(work.stepsBack).map(\.day))
         // While a task is edited in place, or a part written, the bar steps aside, so the keyboard sits right under the
         // list.
         let editing = work.state.editing != nil || work.router.writingPart != nil || work.router.typingPart
@@ -30,13 +31,13 @@ struct WeekList: View {
                 ForEach(rows) { row in
                     switch row.kind {
                     case .header(let day):
-                        BandHeader(day: day, chosen: day.day == chosen, work: work)
+                        BandHeader(day: day, chosen: day.day == chosen, gone: gone.contains(day.day), work: work)
                     case .composer(let day):
                         BandComposer(day: day, work: work)
                     case .landing:
                         LandingRoom(open: writing)
                     case .task(let task, let first, let last):
-                        BandRow(task: task, first: first, last: last, work: work)
+                        BandRow(task: task, first: first, last: last, gone: gone.contains(task.date), work: work)
                     }
                 }
             }
@@ -117,6 +118,8 @@ private struct BandHeader: View {
     let day: WeekDay
     /// iPhone: new tasks go to this day.
     let chosen: Bool
+    /// A day gone by, stepping back.
+    let gone: Bool
     let work: WeekWork
 
     @Environment(\.palette) private var palette
@@ -127,11 +130,12 @@ private struct BandHeader: View {
         let past = day.day < work.today
         let name = Text(isToday ? "Today" : Dates.dayName(day.day))
             .font(.token(Tokens.Typography.footnote, weight: .semibold))
-            .foregroundStyle(isToday ? palette.accentInk : past ? .ink3 : .ink)
+            .foregroundStyle(isToday ? DayInk(palette.accentInk) : past ? .quiet : DayInk(.ink))
         let date = Text(isToday ? "\(Dates.dayName(day.day)), \(Dates.short(day.day))" : Dates.short(day.day))
             .font(.token(Tokens.Typography.footnote))
-            .foregroundStyle(.ink3)
-        HStack(alignment: .bottom, spacing: 12) {
+            .foregroundStyle(DayInk.quiet)
+        // One line of words: the name, the date and the count stand on it, and the + is centred on them.
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Group {
                 if typeSize.isAccessibilitySize {
                     // Large text: the name and the date break between words only.
@@ -148,26 +152,29 @@ private struct BandHeader: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(BandHeader.summary(day, today: work.today))
             .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if day.total > 0 {
                     Text(verbatim: "\(day.finished) of \(day.total)")
                         .font(.token(Tokens.Typography.caption))
                         .monospacedDigit()
-                        .foregroundStyle(.ink3)
+                        .foregroundStyle(DayInk.quiet)
                         .contentTransition(.numericText())
                         .accessibilityHidden(true)
                 }
                 if !past || chosen {
                     DayPlusButton(label: "New task on \(Dates.dayName(day.day))", chosen: chosen) { work.openComposer(on: day.day) }
+                        // (As tall as the words beside it, so every day's head stands the same way over its cards.)
+                        .frame(height: 14)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
                 }
             }
-            .frame(minHeight: 24)
         }
         .padding(.leading, TaskCard.mark)
         .padding(.trailing, TaskCard.margin)
         .padding(.top, typeSize.isAccessibilitySize ? 12 : 0)
         .padding(.bottom, 6)
         .frame(minHeight: 44, alignment: .bottom)
+        .dayGone(gone)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -241,6 +248,8 @@ private struct BandRow: View {
     /// The day's first and last task: a little room toward the heads (the web's 4 above, 8 below).
     let first: Bool
     let last: Bool
+    /// Its day has gone by and steps back.
+    let gone: Bool
     let work: WeekWork
 
     @Environment(GoalStore.self) private var goals
@@ -332,6 +341,7 @@ private struct BandRow: View {
         .cardShape()
         .onTapGesture { work.tap(task) }
         .contextMenu { menu }
+        .dayGone(gone)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button { work.toggle(task) } label: {
                 Label(task.done ? "Open" : "Done", systemImage: "checkmark")

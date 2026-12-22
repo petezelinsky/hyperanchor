@@ -2,8 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// iPad: the whole month as a grid that fills the work area down to its last line, the weekdays on top. The days show
-/// their tasks as text, what's left first — as many as fit, then "+N more"; days of the months around are quiet. A tap
-/// on a day opens it in a small window; a task can be dragged from one day onto another.
+/// their tasks as text, what's left first — as many as fit, then "+N more"; days of the months around are quiet, and
+/// days gone by step back a little (`dayGone`). A tap on a day opens it in a small window; a task can be dragged from one
+/// day onto another.
 struct MonthGrid: View {
     let month: DayKey
 
@@ -56,6 +57,10 @@ struct MonthGrid: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         // Another month on screen: the day that was open belonged to the last one.
         .onChange(of: month) { _, _ in open = nil }
+        // A new task has no field of its own here: it is written in Day, on the day picked.
+        .onChange(of: router.composeRequest, initial: true) { _, asked in
+            if asked, router.tab == .month { router.tab = .day }
+        }
     }
 
     private func weekdays(today: DayKey, narrow: Bool) -> some View {
@@ -108,7 +113,8 @@ final class MonthDrag {
     var hot: DayKey?
 }
 
-/// A day of the grid: its date (today's on a filled tile), then its tasks as text. Tapping it opens its window.
+/// A day of the grid: its date (today's in a filled circle, as everywhere a day is marked), then its tasks as text.
+/// Tapping it opens its window.
 private struct MonthCell: View {
     let day: DayKey
     let month: DayKey
@@ -126,6 +132,8 @@ private struct MonthCell: View {
 
     @Environment(\.palette) private var palette
     @State private var hovering = false
+    /// Today's circle, as large as its number needs.
+    @ScaledMetric(relativeTo: .footnote) private var dot: CGFloat = 24
 
     var body: some View {
         let out = day.month != month.month
@@ -137,16 +145,17 @@ private struct MonthCell: View {
                 .font(.token(Tokens.Typography.footnote, weight: isToday ? .semibold : .medium))
                 .monospacedDigit()
                 .foregroundStyle(isToday ? Color.onPrimary : out ? .ink4 : .ink)
-                .padding(.horizontal, isToday ? 5 : 0)
-                .frame(minWidth: isToday ? 24 : nil, minHeight: 24)
+                .frame(width: isToday ? dot : nil, height: dot)
                 .background {
-                    if isToday { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.primaryFill) }
+                    if isToday { Circle().fill(.primaryFill) }
                 }
+                // The circle reaches a little past the column its number shares with the titles under it.
+                .padding(.leading, isToday ? -4 : 0)
                 .padding(.bottom, 1)
             ForEach(tasks.prefix(shown)) { task in
                 Text(task.title)
                     .font(.token(Tokens.Typography.caption))
-                    .foregroundStyle(task.done || out ? .ink3 : .ink)
+                    .foregroundStyle(task.done || out ? DayInk.quiet : DayInk(.ink))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -161,9 +170,11 @@ private struct MonthCell: View {
             if tasks.count > shown {
                 Text(verbatim: "+\(tasks.count - shown) more")
                     .font(.token(Tokens.Typography.caption))
-                    .foregroundStyle(.ink3)
+                    .foregroundStyle(DayInk.quiet)
             }
         }
+        // Only what is written in the day: the grid's lines keep their weight.
+        .dayGone(day < today && !open && !hot && !hovering)
         .padding(.horizontal, narrow ? 8 : 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -40,7 +40,6 @@ struct GoalsScreen: View {
     /// A card or a tile to bring into view.
     @State private var reveal: Reveal?
     @State private var width: CGFloat = 0
-    @State private var reachedCount = 0
     /// The goals are being read again ("Try again").
     @State private var trying = false
     /// The first goal, just written on the empty card: until its sheet is gone, its card is the one the sheet came from.
@@ -140,7 +139,6 @@ struct GoalsScreen: View {
                 .modifier(GoalZoomIn(id: o.id, namespace: zoom, on: o.zooms))
                 .modifier(GoalSheetSizing())
         }
-        .sensoryFeedback(.success, trigger: reachedCount)
         .onChange(of: router.goalFocus, initial: true) { _, _ in takeFocus() }
         .onChange(of: goals.ready) { _, _ in takeFocus() }
         .onChange(of: router.newGoalRequest) { _, request in if request != nil { newGoal() } }
@@ -525,7 +523,7 @@ struct GoalsScreen: View {
         if on {
             wash = Wash(id: now.id, on: true, reachedAt: TaskItem.timestamp())
             goals.update(now.id, GoalPatch(reached: true))
-            reachedCount += 1
+            Haptics.success()
             Task {
                 try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 1080))
                 guard wash?.id == now.id else { return }

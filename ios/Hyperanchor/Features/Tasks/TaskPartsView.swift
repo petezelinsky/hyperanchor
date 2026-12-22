@@ -18,9 +18,11 @@ struct PartsWork {
     var hold: (String) -> Void = { _ in }
 
     func toggle(_ task: TaskItem, _ part: TaskPart) {
-        run(task, next: task.parts?.map { $0.id == part.id ? TaskPart(id: $0.id, title: $0.title, size: $0.size, done: !$0.done) : $0 }) {
+        let finished = run(task, next: task.parts?.map { $0.id == part.id ? TaskPart(id: $0.id, title: $0.title, size: $0.size, done: !$0.done) : $0 }) {
             store.togglePart(task.id, part: part.id)
         }
+        // (The part that finishes the task is felt as the task done.)
+        if !finished { Haptics.ticked(!part.done) }
     }
 
     func rename(_ task: TaskItem, _ part: TaskPart, to words: String) {
@@ -55,11 +57,14 @@ struct PartsWork {
     }
 
     /// A change to the parts. Where it finishes the task (`next` all done) the task stays a moment, then goes down.
-    private func run(_ task: TaskItem, next: [TaskPart]?, _ change: () -> TaskStore.PartsOutcome) {
+    /// Whether it did.
+    @discardableResult
+    private func run(_ task: TaskItem, next: [TaskPart]?, _ change: () -> TaskStore.PartsOutcome) -> Bool {
         if !task.done, let next, !next.isEmpty, next.allSatisfy(\.done) { hold(task.id) }
         let outcome = withAnimation(TaskActions.motion(Motion.settle)) { change() }
         if outcome.finished { Haptics.done() }
         show(outcome.notice)
+        return outcome.finished
     }
 
     private func show(_ notice: TaskStore.Notice?) {
@@ -104,7 +109,7 @@ struct PartsChip: View {
             }
             .font(.token(card ? Tokens.Typography.caption : Tokens.Typography.footnote))
             .monospacedDigit()
-            .foregroundStyle(.ink3)
+            .foregroundStyle(DayInk.quiet)
             .padding(.horizontal, card ? 4 : 6)
             .frame(height: card ? 22 : 24)
             .fixedSize()
@@ -272,7 +277,6 @@ private struct PartRow: View {
             .padding(.horizontal, card ? -15 : -14)
             .padding(.vertical, card ? -9 : 0)
             .padding(.top, card ? 2 : 0)
-            .sensoryFeedback(trigger: part.done) { _, done in done ? .impact(flexibility: .soft, intensity: 0.6) : .selection }
             .accessibilityLabel(part.done ? "Mark “\(part.title)” as open" : "Mark “\(part.title)” as done")
             .accessibilityValue(part.done ? "Done" : "Open")
             .accessibilityIdentifier("part.checkbox")

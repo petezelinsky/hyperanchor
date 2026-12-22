@@ -127,7 +127,7 @@ struct Checkmark: Shape {
     }
 }
 
-/// A tappable checkbox with a 44-point target, haptics and a VoiceOver label.
+/// A tappable checkbox with a 44-point target and a VoiceOver label. (What it does is felt where it is done: `toggle`.)
 struct TaskCheckbox: View {
     let task: TaskItem
     var size: CGFloat = 20
@@ -140,7 +140,6 @@ struct TaskCheckbox: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .sensoryFeedback(trigger: task.done) { _, done in done ? .impact(flexibility: .soft, intensity: 0.8) : .selection }
         .accessibilityLabel(task.done ? "Mark “\(task.title)” as open" : "Mark “\(task.title)” as done")
         .accessibilityValue(task.done ? "Done" : "Open")
         .accessibilityIdentifier("checkbox")

@@ -109,8 +109,8 @@ struct DayScreen: View {
             // A tap anywhere outside what's being written puts the keyboard away (what's written stays).
             .simultaneousGesture(TapGesture().onEnded { if focus == .newTitle { focus = nil } }, including: wide ? .subviews : .all)
             .modifier(ListKeyboard(tab: .day, ids: visible, editor: editor, focus: $focus, actions: actions, proxy: proxy))
-            .onChange(of: router.composeRequest) { _, _ in
-                if router.tab == .day { openComposer(proxy) }
+            .onChange(of: router.composeRequest, initial: true) { _, _ in
+                if router.takesComposeRequest(.day) { openComposer(proxy) }
             }
             // Tasks just spoken are coming in: the last of this day's is brought into view.
             .onChange(of: store.landing) { _, landing in

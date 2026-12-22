@@ -2,9 +2,9 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// Pieces Week and Month share: the store's undoable actions with the web's messages, long words broken calmly,
-// the card a dragged task becomes, the small square controls of the web's rows and headers, and — on iPhone,
-// where new tasks are written in the bar at the bottom — the words that say which day they go to.
+// Pieces Week and Month share: the store's undoable actions with the web's messages, days gone by stepping back, long
+// words broken calmly, the card a dragged task becomes, the small round controls of the web's rows and headers, and — on
+// iPhone, where new tasks are written in the bar at the bottom — the words that say which day they go to.
 
 /// What Week and Month do with a task: the store's actions, each one undoable, with the web's message and Undo.
 @MainActor
@@ -20,6 +20,7 @@ struct PlannerActions {
     /// Ticks a task or opens it again. As on the web there's no toast: ⌘Z takes it back.
     func toggle(_ task: TaskItem) {
         store.toggle(task.id)
+        Haptics.ticked(!task.done)
     }
 
     func move(_ task: TaskItem, to day: DayKey) {
@@ -79,6 +80,39 @@ struct PlannerActions {
         }
     }
 }
+
+// MARK: - Days gone by
+
+extension EnvironmentValues {
+    /// What is drawn belongs to a day gone by that steps back (`dayGone`).
+    @Entry var dayGone = false
+}
+
+extension View {
+    /// A day gone by (Week, Month) steps back: what's in it is drawn at 80 % (`day-gone` on the web). It comes forward
+    /// again while the person is at work in it.
+    func dayGone(_ gone: Bool) -> some View {
+        environment(\.dayGone, gone)
+            .animation(Motion.out(Tokens.Motion.base)) { $0.opacity(gone ? 0.8 : 1) }
+    }
+}
+
+/// The ink of words that may be a day gone by's: any color as it is, and the quietest gray (`quiet`) a tone stronger
+/// where the day steps back.
+struct DayInk: ShapeStyle {
+    static let quiet = DayInk(own: nil)
+
+    private let own: Color?
+
+    private init(own: Color?) { self.own = own }
+    init(_ color: Color) { own = color }
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        own ?? (environment.dayGone ? .ink3Gone : .ink3)
+    }
+}
+
+// MARK: - Words and cards
 
 /// Long words in narrow columns break with a hyphen, but only words of ten letters or more, and never closer than four
 /// letters to either end: never "li-brary" or "den-tist" (`hyphens-calm` on the web). The breaks are soft hyphens where
@@ -189,21 +223,21 @@ struct TaskDragPreview: View {
     }
 }
 
-/// The small square with + that starts a new task (the mark of the web's "New task" lines).
+/// The small round + that starts a new task (the mark of the web's "New task" lines).
 struct PlusTile: View {
     var body: some View {
         Image(systemName: Icon.plus)
             .font(.icon(11))
             .foregroundStyle(.ink2)
             .frame(width: 18, height: 18)
-            .background(.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.line, lineWidth: 1))
+            .background(.surface2, in: Circle())
+            .overlay(Circle().strokeBorder(.line, lineWidth: 1))
             .accessibilityHidden(true)
     }
 }
 
-/// "+" in a day's head: a quiet plus in a 24-point square (the web's), answering in a 44-point one. On iPhone, where it
-/// picks the day the bar at the bottom writes to, the picked day's is a filled tile.
+/// "+" in a day's head: a quiet plus in a 24-point circle (the web's), answering in a 44-point square. On iPhone, where
+/// it picks the day the bar at the bottom writes to, the picked day's is a filled one.
 struct DayPlusButton: View {
     let label: String
     /// The day new tasks go to (iPhone's Week).

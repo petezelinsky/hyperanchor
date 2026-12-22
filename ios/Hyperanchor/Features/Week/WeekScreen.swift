@@ -46,8 +46,8 @@ struct WeekScreen: View {
         .modifier(WeekKeys(ids: days.flatMap { ($0.open + $0.done).map(\.id) }, work: work, writing: writing))
         .onChange(of: focus) { old, new in work.focusChanged(from: old, to: new) }
         .onChange(of: start) { _, _ in work.reset() }
-        .onChange(of: router.composeRequest) { _, _ in
-            if router.tab == .week { work.openComposer(on: router.selected) }
+        .onChange(of: router.composeRequest, initial: true) { _, _ in
+            if router.takesComposeRequest(.week) { work.openComposer(on: router.selected) }
         }
         .onChange(of: router.toggleRequest) { _, request in
             guard router.tab == .week, let request, let task = store.task(request.id) else { return }
