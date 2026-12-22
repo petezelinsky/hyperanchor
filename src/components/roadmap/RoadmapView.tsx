@@ -1,11 +1,12 @@
 "use client";
 
 /*
- * The Roadmap: one road that goes straight up from where you stand, and a way of its own to every goal ahead. The next
- * step is the biggest thing on it; behind you, what got done. A goal's name opens its way (Opened), with every step on
- * it; closed, only the main things stand here (Rest). Nothing on it moves by itself.
+ * The Roadmap: one road that goes straight up from where you stand, and a way of its own to every goal ahead; behind
+ * you, what got done. From afar only the main things stand on it; coming nearer, the steps and what is in the way come
+ * up (useCamera.ts). Whatever is pointed at says what is known about it, and a click opens it in the panel beside the map.
  *
- * The keyboard: up and down go from goal to goal, Enter opens one, Esc closes it, T comes back to where you are.
+ * The keyboard: + and − come nearer and go further off, 0 shows all of it, up and down go from goal to goal, Enter opens
+ * one, Esc closes it, T comes back to where you are.
  */
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WeekStart } from "@/lib/dates";
@@ -13,29 +14,31 @@ import { tr } from "@/lib/i18n";
 import type { Goal, Obstacle, Task } from "@/lib/types";
 import { useAiGate } from "../AiConsent";
 import type { LoadError } from "../goals/useGoals";
+import { MinusIcon, PlusIcon } from "../icons";
 import { useLang } from "../lang";
+import { reducedMotion } from "../motion";
 import { Button } from "../ui";
-import { frameOf } from "./layout";
-import { Opened, useOpened, type Draft, type GoalMove } from "./Opened";
-import { Rest, useRest } from "./Rest";
+import { frameOf, framing, NEAREST, planOf, seenAt, viewAt, youAt, type Plan } from "./layout";
+import { Panel, type Draft, type GoalMove } from "./Panel";
+import { useCamera } from "./useCamera";
 import { usePage } from "./usePage";
 import { usePlans } from "./usePlans";
-import { buildWorld, dayKey, type Ahead } from "./world";
+import { samePoint, Way, type Point } from "./Way";
+import { castOf, leadOf, weekAt, weeksOf } from "./cast";
+import { buildWorld, dayKey, weekOf, type Ahead } from "./world";
 
 export type RoadmapHandle = {
   /** Back to where you are on it. */
   today: () => void;
-  /** Closes the open goal, if one is. */
+  /** Closes the panel, if it is open. */
   close: () => void;
-  /** With a goal open: on to the one after it (1) or before it (-1). */
-  step: (dir: 1 | -1) => void;
 };
-/** The goal that is open, for the app's bar: its name, whether there is one after it, and one before. */
-export type RoadmapOpen = { title: string; after: boolean; before: boolean };
 /** A step to put into Tasks. */
 export type MapStep = { goalId: string; title: string; date: string; minutes?: number };
 
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+/** How wide the panel beside the map is. */
+const panelWidth = (W: number) => (W >= 1000 ? 364 : 328);
 
 export function RoadmapView({
   ref,
@@ -49,11 +52,9 @@ export function RoadmapView({
   tasksError,
   ai,
   waiting,
-  scroller,
   openId,
   onOpenId,
   onReload,
-  onOpened,
   onTick,
   onMove,
   onAdd,
@@ -78,13 +79,10 @@ export function RoadmapView({
   ai: boolean;
   /** The tasks with changes still to be saved. */
   waiting: () => Set<string>;
-  /** What scrolls the page on a computer. */
-  scroller: React.RefObject<HTMLElement | null>;
-  /** The goal whose way is open. One that is reached (or gone) closes by itself, and an Undo finds it open again. */
+  /** The goal open in the panel, one ahead or one reached. */
   openId: string | null;
   onOpenId: (id: string | null) => void;
   onReload: () => void;
-  onOpened: (open: RoadmapOpen | null) => void;
   onTick: (task: Task) => void;
   onMove: (tasks: Task[], date: string) => void;
   /** `onUndo`: what else to put back when they are taken out again. */
@@ -107,38 +105,185 @@ export function RoadmapView({
   const [shown, setShown] = useState(ready);
   if (ready && !shown) setShown(true);
 
-  const { box, probe, page, top, go } = usePage(scroller);
-  const m = page?.m ?? null;
-  const [width, height] = [page?.W ?? 0, page?.H ?? 0];
-  const F = useMemo(() => (width ? frameOf(width, height) : null), [width, height]);
-  const rest = useRest(W, m, F);
-
-  const goal = W.goals.find((g) => g.id === openId) ?? null;
-  const id = goal?.id ?? null;
-  /** The goal a step is being written for, and the one every step done of is asked for. */
+  /* What is open in the panel. */
+  const line = (openId && W.by.get(openId)) || null;
+  const [weekFirst, setWeekFirst] = useState<number | null>(null);
+  const weeks = useMemo(() => weeksOf(W), [W]);
+  const week = useMemo(() => (line || weekFirst === null ? null : weekAt(W, weekFirst)), [W, line, weekFirst]);
+  const opened = !!(line || week);
+  /** What was clicked on the map: the panel opens at it. */
+  const [clicked, setClicked] = useState<string | null>(null);
   const [writingFor, setWritingFor] = useState<string | null>(null);
-  const [allOf, setAllOf] = useState<string | null>(null);
-  const [writing, all] = [id !== null && writingFor === id, id !== null && allOf === id];
+  /** The page puts the keyboard somewhere by itself: that isn't pointing at it. */
+  const hush = useRef(false);
   /** Steps being written, by goal: one left half written is there again. */
   const drafts = useRef(new Map<string, Draft>());
-  const you = rest.plan ? rest.plan.yYou - rest.plan.above : 0;
-  const open = useOpened(W, goal, m, F, { you, asked: goal ? plans.get(goal.id) : undefined, ai, writing, all });
-  const at = goal ? W.goals.indexOf(goal) : -1;
-  const [before, after] = [at > 0, at >= 0 && at < W.goals.length - 1];
+
+  /* The map in its window: how much room it has, and everything on it. (Over a sheet pulled all the way up there is still
+     room for a toast.) */
+  const { box, map, probe, page, top, go, heard } = usePage();
+  const sheet = useMemo(() => (opened && page && !page.inner ? { half: Math.round(Math.min(440, page.H * 0.56)), full: Math.round(page.H - 60) } : null), [opened, page]);
+  const side = opened && page?.inner ? panelWidth(page.W) : 0;
+  const foot = sheet?.half ?? 0;
+  const F = useMemo(() => (page?.W && shown ? frameOf(page.W - side - page.bar, page.H) : null), [page, side, shown]);
+  const cast = useMemo(() => castOf(W, weeks.length), [W, weeks]);
+  const plan = useMemo(() => (F && page ? planOf(F, page.m, cast) : null), [F, page, cast]);
+  const sheetOf = useRef<HTMLDivElement>(null);
+  const pageOf = useCallback(() => sheetOf.current, []);
+  const cam = useCamera({ plan, H: page?.H ?? 0, foot, pageOf, top, go });
+  const { z, moving, away, hands, frameWay, reveal, fly, nudge, today, scrolled } = cam;
+  useEffect(() => {
+    heard.current = scrolled;
+  }, [heard, scrolled]);
+
+  const [point, setPoint] = useState<Point>(null);
+  const pointAt = useCallback((to: Point) => void (hush.current || setPoint((was) => (samePoint(was, to) ? was : to))), []);
+  const pointed = point && "key" in point ? W.by.get(point.key) : undefined;
+  const lit = pointed?.id ?? null;
+  const v = useMemo(() => plan && viewAt(plan, z, !moving), [plan, z, moving]);
+  const lead = leadOf(W).goal;
+  const only = line?.kind === "goal" ? line.id : null;
+  const seen = useMemo(() => plan && v && seenAt(plan, v, { only, lit: lit ?? only, last: cast.last, still: !moving }), [plan, v, only, lit, cast, moving]);
+
+  // You stay where you are in the window whatever changes on the page meanwhile: it moves under you. A phone turned on
+  // its side, or a window that was at rest, puts you back in your place; and with the way to the open goal just in the
+  // window, it stays all in it, also when it gets longer (a step added, what is in the way come in).
+  const last = useRef<{ plan: Plan; inner: boolean; foot: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!plan || !page) return;
+    const was = last.current;
+    last.current = { plan, inner: page.inner, foot };
+    const you = youAt(plan, z);
+    if (!was || was.inner !== page.inner) return go(you - plan.you);
+    if (was.plan === plan) return;
+    const down = youAt(was.plan, z) - top();
+    const [framed, now] = only ? [framing(was.plan, only, was.foot), framing(plan, only, foot)] : [];
+    if (framed && now && Math.abs(framed.z - z) < 0.001 && Math.abs(framed.down - down) < 2) fly(now.z, cam.you, now.down, 0);
+    go(you - (Math.abs(down - was.plan.you) < 3 && was.plan.F.H !== plan.F.H ? plan.you : down));
+  }, [plan, page, z, foot, only, go, top, fly, cam.you]);
+
+  // The panel opens: the map makes room for it and comes near enough for the way to be told, all of it in the window.
+  // Closed again, it is looked at from where it was before (unless the person has come nearer or gone further off meanwhile).
+  const before = useRef<{ z: number; down: number } | null>(null);
+  const was = useRef<{ id: string | null } | null>(null);
+  const openLine = line?.id ?? null;
+  useLayoutEffect(() => {
+    if (!plan) return;
+    const old = was.current;
+    was.current = { id: openLine };
+    if (opened && !before.current) {
+      before.current = { z, down: old ? youAt(plan, z) - top() : plan.you };
+      hands.current = false;
+    } else if (!opened && before.current) {
+      const { z: z0, down } = before.current;
+      before.current = null;
+      if (!hands.current) fly(z0, cam.you, down);
+    }
+    if (!openLine || old?.id === openLine) return;
+    if (only) frameWay(only, !old);
+    else reveal(openLine);
+  }, [plan, openLine, opened]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The road glides over to make room.
+  const stood = useRef<{ X: number; side: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!F) return;
+    const from = stood.current;
+    stood.current = { X: F.X, side };
+    if (from && from.side !== side && from.X !== F.X && !reducedMotion())
+      sheetOf.current?.animate([{ transform: `translateX(${from.X - F.X}px)` }, { transform: "none" }], { duration: 560, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  }, [F, side]);
 
   const openGoal = useCallback(
-    (to: string, write = false) => {
-      setWritingFor(write || drafts.current.has(to) ? to : null);
-      setAllOf(null);
-      onOpenId(to);
+    (id: string, at: string | null = null, write = false) => {
+      setWritingFor(write || drafts.current.has(id) ? id : null);
+      setClicked(at);
+      setWeekFirst(null);
+      setPoint(null);
+      onOpenId(id);
+    },
+    [onOpenId],
+  );
+  const openWeek = useCallback(
+    (first: number) => {
+      setClicked(null);
+      setPoint(null);
+      setWeekFirst(first);
+      onOpenId(null);
     },
     [onOpenId],
   );
   const close = useCallback(() => {
     setWritingFor(null);
+    setWeekFirst(null);
+    setClicked(null);
+    setPoint(null);
     onOpenId(null);
   }, [onOpenId]);
-  const plan = (g: Ahead) => (gate.allowed ? ask(g) : gate.ask(() => ask(g)));
+
+  // Closed, the keyboard is back on the goal that was open; on the next step, when that goal is no longer there.
+  const read = useRef<string | null>(null);
+  useEffect(() => {
+    if (openId) read.current = openId;
+    else if (read.current) {
+      const [page, id] = [box.current, read.current];
+      read.current = null;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      // (It has just been read about: nothing comes up beside it now.)
+      hush.current = true;
+      (page?.querySelector<HTMLElement>(`[data-goal="${CSS.escape(id)}"]`) ?? page?.querySelector<HTMLElement>("[data-next]"))?.focus({ preventScroll: true });
+      hush.current = false;
+    }
+  }, [openId, box]);
+
+  // On to the next one: a goal further up the road (those reached are behind you), or the week after.
+  const order = useMemo(() => [...W.reached.map((r) => r.id).reverse(), ...W.goals.map((g) => g.id)], [W]);
+  const at = line ? order.indexOf(line.id) : -1;
+  const [canUp, canDown] = line ? [at < order.length - 1, at > 0] : week ? [week.first < weekOf(W.NOW), week.first > (weeks.at(-1)?.first ?? weekOf(W.NOW))] : [false, false];
+  const step = useCallback(
+    (dir: 1 | -1) => {
+      if (!(dir > 0 ? canUp : canDown)) return;
+      if (line) openGoal(order[at + dir]);
+      else if (week) openWeek(weekOf(week.first + 3 + dir * 7));
+    },
+    [canUp, canDown, line, week, order, at, openGoal, openWeek],
+  );
+
+  useImperativeHandle(ref, () => ({ today, close }), [today, close]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || document.querySelector("[data-floating], [aria-modal='true']")) return;
+      if (e.key === "+" || e.key === "=") nudge(1);
+      else if (e.key === "-" || e.key === "_") nudge(-1);
+      else if (e.key === "0") fly(0, cam.you, plan?.you ?? 0);
+      else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey) {
+        const dir = e.key === "ArrowUp" ? 1 : -1;
+        if (opened) step(dir);
+        else {
+          // The farthest goal comes first on the page.
+          const rows = [...(box.current?.querySelectorAll<HTMLElement>("[data-goal]") ?? [])].reverse();
+          const now = rows.indexOf(document.activeElement as HTMLElement);
+          const first = rows.findIndex((r) => W.goals.some((g) => g.id === r.dataset.goal));
+          rows[now < 0 ? Math.max(0, first) : Math.max(0, Math.min(rows.length - 1, now + dir))]?.focus();
+        }
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [opened, step, box, nudge, fly, plan, W, cam.you]);
+
+  // What was clicked often goes, and the next thing takes its place at once: the second click of a double one would tick a
+  // step nobody did. It counts for nothing (a keyboard's clicks all do, those on the zoom, and those in the day picker, over the page).
+  const pressed = useRef({ at: -Infinity, x: 0, y: 0 });
+  const onClickCapture = (e: React.MouseEvent) => {
+    if (!e.detail || !e.currentTarget.contains(e.target as Node) || (e.target as Element).closest("[data-again]")) return;
+    const was = pressed.current;
+    pressed.current = { at: e.timeStamp, x: e.clientX, y: e.clientY };
+    if (e.detail > 1 || (e.timeStamp - was.at < 400 && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 24)) e.stopPropagation();
+  };
+
+  const ask0 = (g: Ahead) => (gate.allowed ? ask(g) : gate.ask(() => ask(g)));
   /** The steps on offer become tasks. Undo takes them out and has them on offer again. */
   const take = (g: Ahead) => {
     const was = plans.get(g.id);
@@ -150,99 +295,91 @@ export function RoadmapView({
     drop(g.id);
   };
 
-  // You stay where you are in the window: opening a goal, closing it, and whatever changes on the page meanwhile, the
-  // page moves under you. Closed again, it is where it was before. A phone turned on its side opens it anew.
-  const above = shown ? (open ?? rest).plan?.above : undefined;
-  const side = page && (page.inner ? "inner" : page.W);
-  const last = useRef<{ id: string | null; above: number; side: typeof side } | null>(null);
-  const kept = useRef(0);
-  useLayoutEffect(() => {
-    if (above === undefined) return;
-    const was = last.current;
-    last.current = { id, above, side };
-    if (!was || was.side !== side) {
-      kept.current = 0;
-      return go(above);
-    }
-    if (was.id === id) {
-      if (was.above !== above) go(top() + above - was.above);
-      return;
-    }
-    if (was.id === null) kept.current = top() - was.above;
-    go(id === null ? above + kept.current : above);
-  }, [id, above, side, go, top]);
-
-  // Closed, the keyboard is back on the goal that was open; on the next step, when that goal is reached now.
-  const opened = useRef<string | null>(null);
-  useEffect(() => {
-    if (id) opened.current = id;
-    else if (opened.current) {
-      const [page, was] = [box.current, opened.current];
-      (page?.querySelector<HTMLElement>(`[data-goal="${CSS.escape(was)}"]`) ?? page?.querySelector<HTMLElement>("[data-next]"))?.focus({ preventScroll: true });
-      opened.current = null;
-    }
-  }, [id, box]);
-
-  const step = useCallback(
-    (dir: 1 | -1) => {
-      const to = W.goals[at + dir];
-      if (at >= 0 && to) openGoal(to.id);
-    },
-    [W, at, openGoal],
-  );
-  useImperativeHandle(ref, () => ({ today: () => above !== undefined && go(above), close, step }), [above, go, close, step]);
-
-  // The app's bar has the way out, and on to the next goal.
-  const title = goal?.goal.title ?? "";
-  useEffect(() => onOpened(id === null || !shown ? null : { title, after, before }), [onOpened, id, shown, title, after, before]);
-  useEffect(() => () => onOpened(null), [onOpened]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e.target)) return;
-      if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || document.querySelector("[data-floating]")) return;
-      const dir = e.key === "ArrowUp" ? 1 : -1;
-      if (id) step(dir);
-      else {
-        // The farthest goal comes first on the page.
-        const rows = [...(box.current?.querySelectorAll<HTMLElement>("[data-goal]") ?? [])].reverse();
-        const now = rows.indexOf(document.activeElement as HTMLElement);
-        rows[now < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, now + dir))]?.focus();
-      }
-      e.preventDefault();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [id, step, box]);
-
-  // What was clicked often goes, and the next thing takes its place at once: the second click of a double one would tick a
-  // step nobody did. It counts for nothing (a keyboard's clicks all do, and those in the day picker, over the page).
-  const clicked = useRef({ at: -Infinity, x: 0, y: 0 });
-  const onClickCapture = (e: React.MouseEvent) => {
-    if (!e.detail || !e.currentTarget.contains(e.target as Node)) return;
-    const was = clicked.current;
-    clicked.current = { at: e.timeStamp, x: e.clientX, y: e.clientY };
-    if (e.detail > 1 || (e.timeStamp - was.at < 400 && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 24)) e.stopPropagation();
-  };
-
   const trouble = loadError ?? tasksError;
+  const H = (page?.H ?? 0) - foot;
+  const drawn = plan && v && seen && page;
   return (
-    <div ref={box} className="rd" aria-busy={!shown && !trouble} onClickCapture={onClickCapture}>
+    <div
+      ref={box}
+      className="rd"
+      style={page?.inner ? ({ height: page.H, "--rd-side": `${side}px` } as React.CSSProperties) : undefined}
+      aria-busy={!shown && !trouble}
+      onClickCapture={onClickCapture}
+    >
       <i ref={probe} className="rd-probe" aria-hidden="true" />
-      {!shown ? (
-        trouble && <Trouble offline={trouble === "offline"} what={loadError ? tr("Couldn’t load your goals.") : tr("Couldn’t load your tasks.")} onReload={onReload} />
-      ) : open && m ? (
-        <Opened
-          key={open.g.id}
+      <div className="rd-stage">
+        <div ref={map} className="rd-map" data-moving={moving || undefined}>
+          {!shown
+            ? trouble && <Trouble offline={trouble === "offline"} what={loadError ? tr("Couldn’t load your goals.") : tr("Couldn’t load your tasks.")} onReload={onReload} />
+            : drawn && (
+                <div ref={sheetOf} className="rd-page" data-phone={v.F.phone} style={{ height: Math.max(Math.ceil(v.height) + foot, page.H), width: v.F.W }}>
+                  <Way
+                    W={W}
+                    m={page.m}
+                    p={plan}
+                    v={v}
+                    seen={seen}
+                    weeks={weeks}
+                    lead={lead}
+                    open={line?.id ?? null}
+                    lit={lit}
+                    openWeek={week?.first ?? null}
+                    point={moving ? null : point}
+                    onPoint={pointAt}
+                    shows={{ from: cam.top - H * 0.9, to: cam.top + H * 1.9, top: top(), H }}
+                    act={{
+                      onGoal: openGoal,
+                      onWeek: openWeek,
+                      onWrite: (id) => openGoal(id, null, true),
+                      onNewGoal,
+                      onTick,
+                      onCatchUp: (list) => onMove(list, todayKey),
+                      onUnfold: cam.back,
+                    }}
+                  />
+                </div>
+              )}
+        </div>
+        {drawn && W.by.size > 0 && (
+          <div className="rd-tools" data-again="" style={foot ? { bottom: foot + 14 } : undefined}>
+            {away !== 0 && (
+              <button type="button" className="rd-tool rd-home" aria-label={tr("Back to today")} data-tip={`${tr("Back to today")} (T)`} onClick={today}>
+                <svg width="16" height="16" viewBox="-11 -11 22 22" aria-hidden="true" style={away < 0 ? { transform: "scaleY(-1)" } : undefined}>
+                  <path d="M0 10 8.4-7.6 0-3.6-8.4-7.6Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                </svg>
+              </button>
+            )}
+            <div role="group" aria-label={tr("Zoom")} className="rd-zoom">
+              <button type="button" className="rd-tool" aria-label={tr("Zoom in")} data-tip={`${tr("Zoom in")} (+)`} aria-disabled={z >= NEAREST || undefined} onClick={() => nudge(1)}>
+                <PlusIcon size={16} />
+              </button>
+              <button type="button" className="rd-tool" aria-label={tr("Zoom out")} data-tip={`${tr("Zoom out")} (−)`} aria-disabled={z <= 0 || undefined} onClick={() => nudge(-1)}>
+                <MinusIcon size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+      {drawn && opened && (
+        <Panel
           W={W}
-          m={m}
-          open={open}
-          writing={writing}
-          onWriting={(on) => setWritingFor((was) => (on ? open.g.id : was === open.g.id ? null : was))}
-          draft={drafts.current.get(open.g.id)}
-          onDraft={(d) => void (d ? drafts.current.set(open.g.id, d) : drafts.current.delete(open.g.id))}
+          line={line}
+          week={week}
+          at={clicked}
+          sheet={sheet}
+          todayKey={todayKey}
+          ai={ai}
+          asked={line ? plans.get(line.id) : undefined}
+          writing={!!line && writingFor === line.id}
+          onWriting={(on) => setWritingFor((was) => (on ? (line?.id ?? null) : was === line?.id ? null : was))}
+          draft={line ? drafts.current.get(line.id) : undefined}
+          onDraft={(d) => void (line && (d ? drafts.current.set(line.id, d) : drafts.current.delete(line.id)))}
+          onStep={step}
+          after={canUp}
+          before={canDown}
+          onClose={close}
+          onPoint={(key) => setPoint(key ? { key, from: "panel" } : null)}
           act={{
-            onOther: openGoal,
             onTick,
             onTask: onOpenTask,
             onMove,
@@ -250,32 +387,12 @@ export function RoadmapView({
             onChange,
             onGoal: onOpenGoal,
             onRemoveObstacle,
-            onPlan: plan,
+            onPlan: ask0,
             onTake: take,
             onDrop: (g) => drop(g.id),
-            onAll: () => setAllOf(open.g.id),
+            onOpenWeek: (first) => onOpenWeek(dayKey(first)),
           }}
         />
-      ) : (
-        rest.plan &&
-        m && (
-          <Rest
-            W={W}
-            m={m}
-            rest={rest}
-            plan={rest.plan}
-            act={{
-              onOpen: openGoal,
-              onWrite: (to) => openGoal(to, true),
-              onNewGoal,
-              onReached: onOpenGoal,
-              onTick,
-              onTask: onOpenTask,
-              onCatchUp: (list) => onMove(list, todayKey),
-              onWeek: (first) => onOpenWeek(dayKey(first)),
-            }}
-          />
-        )
       )}
     </div>
   );
