@@ -22,10 +22,10 @@ actor RecordingBackend: Backend {
         if let e = failNext { failNext = nil; throw e }
     }
 
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] {
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) {
         try check()
         calls.append(.fetch)
-        return serverTasks.values.filter { $0.date >= from && $0.date <= to }
+        return (serverTasks.values.filter { $0.date >= from && $0.date <= to }, serverTasks.values.map(\.date).min())
     }
 
     func createTask(_ task: TaskItem, stepId: String?) async throws {
@@ -171,6 +171,60 @@ final class TaskStoreTests: XCTestCase {
         await store.load(day...day)
         XCTAssertNil(store.task(local.id))
         XCTAssertNotNil(store.task(other.id))
+    }
+
+    /// Analytics counts from the person's first day, which only the server knows for sure.
+    func testTheFirstDayIsTheServersOrAnEarlierOneWrittenSince() async {
+        let store = makeStore()
+        XCTAssertNil(store.earliest(day), "not known yet: any day")
+        await store.load(day...day)
+        XCTAssertNil(store.firstDay)
+        XCTAssertEqual(store.earliest(day), day, "no task at all: no further back than today")
+
+        let (first, now) = (day.adding(days: -700), TaskItem.timestamp())
+        await backend.put(TaskItem(id: TaskItem.newID(), date: first, title: "Long ago", notes: "", done: true, createdAt: now, updatedAt: now))
+        await store.load(day...day)
+        XCTAssertEqual(store.tasks(on: first), [], "not loaded, but known of")
+        XCTAssertEqual(store.earliest(day), first)
+        store.create(title: "Earlier still", date: first.adding(days: -1))
+        XCTAssertEqual(store.earliest(day), first.adding(days: -1))
+    }
+
+    /// Days asked for twice at once come once, for both; a page that moved on meanwhile hears nothing of it.
+    func testDaysOnTheirWayAreAskedForOnce() async {
+        let store = makeStore()
+        var errors: [String] = []
+        store.onError = { message, _ in errors.append(message) }
+        let page = Task { await store.load(day...day) }
+        page.cancel()
+        await store.load(day...day)
+        await page.value
+        let calls = await backend.calls
+        XCTAssertEqual(calls, [.fetch])
+        XCTAssertEqual(errors, [])
+        XCTAssertTrue(store.knows(day...day))
+    }
+
+    /// What the server has told of stays known across launches, so a page of those days is there at once.
+    func testTheDaysAlreadyKnownSurviveARelaunch() async {
+        let store = makeStore()
+        let week = day...day.adding(days: 6)
+        XCTAssertFalse(store.knows(week))
+        await store.load(day...day.adding(days: 3))
+        XCTAssertFalse(store.knows(week), "a part of it only")
+        await store.load(day.adding(days: 4)...day.adding(days: 9))
+        XCTAssertTrue(store.knows(week), "two answers side by side are one stretch of days")
+        await store.learn(week)
+        let calls = await backend.calls
+        XCTAssertEqual(calls.count, 2, "known already")
+        store.saveNow()
+        await settle(100) // the cache writes in the background
+
+        let relaunched = makeStore()
+        XCTAssertTrue(relaunched.knows(week))
+        XCTAssertEqual(relaunched.earliest(day), day, "and so does the first day")
+        relaunched.reset()
+        XCTAssertFalse(relaunched.knows(week))
     }
 
     func testARefusedChangeIsDroppedReportedAndReloaded() async {

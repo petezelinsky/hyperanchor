@@ -7,6 +7,10 @@ final class TaskCache: Sendable {
         var version = 1
         var tasks: [TaskItem]
         var outbox: [PendingOperation]
+        /// The days the server has told of, and the person's first day with a task (missing in files saved before they
+        /// were kept).
+        var known: [ClosedRange<DayKey>]?
+        var first: DayKey?
     }
 
     let url: URL

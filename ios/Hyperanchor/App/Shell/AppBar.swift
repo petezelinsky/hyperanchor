@@ -16,12 +16,13 @@ import SwiftUI
 struct AppBar: View {
     @Environment(Router.self) private var router
     @Environment(GoalStore.self) private var goals
+    @Environment(TaskStore.self) private var store
     @Environment(TodayClock.self) private var clock
     @Environment(Preferences.self) private var prefs
     @State private var width: CGFloat = 1000
 
     var body: some View {
-        let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
+        let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count, earliest: store.earliest(clock.today))
         // The Roadmap's zoom stands at the foot of the map here (a phone has it in the bar).
         let hasSwitch = router.tab.isPlanner || router.tab == .analytics
         Group {
@@ -176,10 +177,11 @@ private struct TopRowBackdrop: View {
 struct PhoneDateBar: View {
     @Environment(Router.self) private var router
     @Environment(GoalStore.self) private var goals
+    @Environment(TaskStore.self) private var store
     @Environment(TodayClock.self) private var clock
 
     var body: some View {
-        let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
+        let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count, earliest: store.earliest(clock.today))
         HStack(spacing: 12) {
             BarLeading(bar: bar, wide: false, narrow: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -205,6 +207,7 @@ struct BarLeading: View {
     /// A bar under 640 points (a phone's, a narrow window's): a day far from today is named in one piece.
     var narrow = false
     @Environment(Router.self) private var router
+    @Environment(TaskStore.self) private var store
     @Environment(TodayClock.self) private var clock
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -232,7 +235,7 @@ struct BarLeading: View {
 
     private func step(_ direction: Int) {
         router.selectedTask = nil
-        router.step(direction)
+        router.step(direction, today: clock.today, earliest: store.earliest(clock.today))
     }
 }
 
@@ -323,7 +326,7 @@ struct BarSwitch: View {
     var body: some View {
         if router.tab == .analytics {
             SegmentedSwitch(label: "Period", options: Stats.Period.allCases.map { ($0, $0.label) },
-                            selection: Binding(get: { router.period }, set: { router.period = $0; router.periodOffset = 0 }),
+                            selection: Binding(get: { router.period }, set: { router.period = $0 }),
                             compact: compact)
                 .accessibilityIdentifier("periodSwitch")
         } else if router.tab == .roadmap {
@@ -347,14 +350,13 @@ struct BarActions: View {
     @Environment(Router.self) private var router
 
     @Environment(Preferences.self) private var prefs
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    private let dock = SummaryDock.shared
 
     var body: some View {
         if router.tab.isPlanner {
             if count { BarCount() }
             if focus { FocusButton(wide: wide) }
-        } else if router.tab == .analytics, AIOffer.shared.summary != false,
-                  SummaryDock.shared.context != nil, sizeClass != .regular || !prefs.summaryOpen {
+        } else if router.tab == .analytics, AIOffer.shared.summary != false, dock.place == .sheet || !dock.open(prefs) {
             // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
             SummaryToggle()
         } else if router.tab == .agent {

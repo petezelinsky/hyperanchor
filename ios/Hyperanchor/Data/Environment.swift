@@ -119,7 +119,7 @@ final class Preferences {
         didSet { defaults.set(completedExpanded, forKey: "completedExpanded") }
     }
 
-    /// The first day of the week: 1 = Monday (the default), 0 = Sunday. In Week, Month and Progress.
+    /// The first day of the week: 1 = Monday (the default), 0 = Sunday. In Week, Month and Analytics.
     var weekStart: Int {
         didSet {
             defaults.set(weekStart, forKey: "weekStart")
@@ -185,9 +185,12 @@ final class Preferences {
         didSet { defaults.set(showBadge, forKey: "showBadge") }
     }
 
-    /// iPad: the AI summary's sidebar on Analytics was left open (the web remembers it on a computer).
+    /// iPad: the AI summary beside Analytics was left open, and how wide its edge was dragged to.
     var summaryOpen: Bool {
         didSet { defaults.set(summaryOpen, forKey: "summaryOpen") }
+    }
+    var summaryWidth: CGFloat {
+        didSet { defaults.set(Double(summaryWidth), forKey: "summaryWidth") }
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -207,6 +210,8 @@ final class Preferences {
         sidebarShownNarrow = defaults.bool(forKey: "sidebarShownNarrow")
         welcomed = defaults.bool(forKey: "welcomed")
         summaryOpen = defaults.bool(forKey: "summaryOpen")
+        let width = CGFloat(defaults.double(forKey: "summaryWidth"))
+        summaryWidth = SummaryWidth.range.contains(width) ? width : SummaryWidth.usual
         DayKey.weekStart = weekStart
     }
 }

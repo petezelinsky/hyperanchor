@@ -67,6 +67,17 @@ enum Dates {
         return end.year != thisYear ? "\(span), \(end.year)" : span
     }
 
+    /// A period of Analytics by its dates: "Dec 7 – 13", "December 2026", "2026" (with the year where it isn't
+    /// `thisYear`); nil: a single day (`datesOf` on the web).
+    static func period(_ period: Stats.Period?, _ start: DayKey, _ end: DayKey, thisYear: Int) -> String {
+        switch period {
+        case .week: shortRange(start, end, thisYear: thisYear)
+        case .month: "\(months[start.month - 1]) \(start.year)"
+        case .year: String(start.year)
+        case nil: start.year == thisYear ? short(start) : "\(short(start)), \(start.year)"
+        }
+    }
+
     /// "1 task", "3 tasks"
     static func plural(_ n: Int, _ word: String) -> String { "\(n) \(n == 1 ? word : word + "s")" }
 }

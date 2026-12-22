@@ -148,6 +148,28 @@ final class FlowTests: XCTestCase {
         waitForTitle("Today")
     }
 
+    /// iPad on its side: the AI summary's sidebar is dragged wider by its edge, and a double tap on the edge sets it back.
+    func testTheSummarysEdgeOnIPad() throws {
+        try XCTSkipUnless(pad, "On iPhone the summary is a sheet")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        page("analytics").tap()
+        button("summary.toggle").tap()
+        let edge = app.descendants(matching: .any)["summary.edge"].firstMatch
+        waitFor(edge)
+        let width = { Double(edge.value as? String ?? "") ?? 0 }
+        XCTAssertEqual(width(), 380)
+        let grip = edge.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(CGVector(dx: -60, dy: 0)))
+        XCTAssertEqual(width(), 440, accuracy: 2)
+        edge.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).doubleTap()
+        XCTAssertEqual(width(), 380)
+        button("Hide AI summary").tap()
+        XCTAssertTrue(edge.waitForNonExistence(timeout: 3))
+        waitFor(button("summary.toggle"))
+    }
+
     // MARK: Settings
 
     func testSettings() {

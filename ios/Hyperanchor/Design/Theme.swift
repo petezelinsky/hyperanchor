@@ -70,8 +70,6 @@ struct Palette: Equatable, Sendable {
     let accentInk: Color
     let accentSoft: Color
     let accentTrack: Color
-    /// Activity heatmap levels 0…4 (0: nothing done).
-    let heat: [Color]
     let accentUIColor: UIColor
 
     init(_ choice: AccentChoice) {
@@ -83,7 +81,6 @@ struct Palette: Equatable, Sendable {
         accentInk = p.accentInk.color
         accentSoft = p.accentSoft.color
         accentTrack = p.accentTrack.color
-        heat = [Tokens.heat0, p.heat1, p.heat2, p.heat3, p.heat4].map(\.color)
         accentUIColor = p.accent.uiColor
     }
 
