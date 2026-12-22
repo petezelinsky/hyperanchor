@@ -258,18 +258,11 @@ struct ToastOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown: Toaster.Toast?
     @State private var leaving = false
-    @State private var width: CGFloat = 390
-
-    /// How wide the words may run: as wide as the screen allows beside the button (the web's `100vw - 9rem`, `- 4rem`
-    /// without one), 420 at most.
-    static func textWidth(in width: CGFloat, button: Bool) -> CGFloat {
-        max(120, min(420, width - (button ? 144 : 64)))
-    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             if let toast = shown {
-                ToastCard(toast: toast, textWidth: Self.textWidth(in: width, button: toast.actionLabel != nil)) { toaster.runAction() }
+                ToastCard(toast: toast) { toaster.runAction() }
                     .id(toast.id)
                     .opacity(leaving ? 0 : 1)
                     .offset(y: leaving && !reduceMotion ? 6 : 0)
@@ -280,7 +273,6 @@ struct ToastOverlay: View {
         .padding(.horizontal, 16)
         .padding(.bottom, bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onAppear { shown = toaster.current }
         .onChange(of: toaster.current) { _, next in
             if let next {
@@ -304,7 +296,6 @@ struct ToastOverlay: View {
 /// capsule instead, its button glass too.
 private struct ToastCard: View {
     let toast: Toaster.Toast
-    let textWidth: CGFloat
     let act: () -> Void
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -322,19 +313,22 @@ private struct ToastCard: View {
     }
 
     private var message: some View {
-        Text(toast.message)
-            .font(.token(Tokens.Typography.footnote))
-            .lineLimit(3)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: textWidth, alignment: .leading)
-            .fixedSize(horizontal: true, vertical: false)
+        ToastWords {
+            Text(toast.message)
+                .font(.token(Tokens.Typography.footnote))
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @available(iOS 26, *)
     private var glass: some View {
         GlassEffectContainer {
             HStack(spacing: 10) {
-                message.foregroundStyle(.ink)
+                message
+                    .foregroundStyle(.ink)
+                    // (one line stands in the 44 points; more of them keep clear of the edge)
+                    .padding(.vertical, 6)
                 if let label = toast.actionLabel {
                     Button(action: act) {
                         Text(label)
@@ -343,6 +337,7 @@ private struct ToastCard: View {
                     }
                     .buttonStyle(.glass)
                     .tint(.ink)
+                    .layoutPriority(1)
                     .contentShape(Rectangle().inset(by: -6))
                     .accessibilityIdentifier("toast.action")
                 }
@@ -368,6 +363,7 @@ private struct ToastCard: View {
                     .background(Color.surface.opacity(0.12), in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
                     .contentShape(Rectangle().inset(by: -8))
                     .buttonStyle(PressableStyle())
+                    .layoutPriority(1)
                     .accessibilityIdentifier("toast.action")
             }
         }
@@ -377,6 +373,18 @@ private struct ToastCard: View {
         .frame(minHeight: 40)
         .background(.ink, in: shape)
         .elevation(Tokens.Shadow.float, in: shape)
+    }
+}
+
+/// A toast's words: as wide as they are, up to the room beside the button and to 420 points (as on the web); past that
+/// they wrap, and the toast is as tall as they come out.
+private struct ToastWords: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(ProposedViewSize(width: min(proposal.width ?? 420, 420), height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 

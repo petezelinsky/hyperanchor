@@ -5,15 +5,16 @@ import UIKit
 /// edge to its right, and every piece of it floats up and away as a dot — round dots in the same mix of sizes and
 /// strengths as the voice's sky. What hasn't come apart yet stays whole, so the card dissolves rather than flickering
 /// out. The card is drawn once into a picture (its face, its box, its words) and that picture is what dissolves: a few
-/// thousand dots in one Canvas over the screen, gone in about a second. With Reduce Motion the picture simply fades.
-struct Dust: Identifiable {
+/// thousand dots in a Canvas, gone in about a second. The picture is cut up ahead of time, away from the main thread.
+/// With Reduce Motion it simply fades.
+struct Dust: Identifiable, Sendable {
     let id = UUID()
-    /// Where the card was, in screen points.
-    let frame: CGRect
+    /// Where the card is, in screen points.
+    var frame: CGRect
     let picture: Image
-    let start: Date
     let reduced: Bool
-    /// Seconds from the start until the last dot is gone.
+    /// Seconds from the start until nothing of the card stands whole any more, and until the last dot is gone.
+    let crossing: Double
     let duration: Double
 
     // The picture in cells: each comes apart at its moment (seconds after the start), the left first, along a ragged edge.
@@ -45,7 +46,6 @@ struct Dust: Identifiable {
         guard w >= 4, h >= 4 else { return nil }
         self.frame = frame
         picture = Image(decorative: image, scale: scale)
-        start = .now
         self.reduced = reduced
         guard !reduced else {
             self.step = 0
@@ -57,6 +57,7 @@ struct Dust: Identifiable {
             self.motes = []
             self.tones = []
             self.byTone = []
+            self.crossing = Self.fade
             self.duration = Self.fade
             return
         }
@@ -113,8 +114,8 @@ struct Dust: Identifiable {
                 let big = random.next() < 0.12
                 byTone[tone].append(Int32(motes.count))
                 motes.append(Mote(
-                    x: Float(frame.minX) + x,
-                    y: Float(frame.minY) + y,
+                    x: x,
+                    y: y,
                     at: at,
                     vx: -8 + random.next() * 78,
                     vy: -18 - random.next() * 62,
@@ -137,24 +138,34 @@ struct Dust: Identifiable {
         self.motes = motes
         self.tones = tones
         self.byTone = byTone
+        crossing = Double(lastMoment)
         duration = Double(max(lastMoment, motes.map { $0.at + $0.life }.max() ?? 0)) + 0.05
     }
 
-    /// Draws the card as it is `date`: what's left of the picture, and the dots on their way.
-    func draw(in context: inout GraphicsContext, at date: Date) {
-        let t = max(0, date.timeIntervalSince(start))
+    /// How far from the card its dots can get.
+    private static let room = EdgeInsets(top: 194, leading: 20, bottom: 2, trailing: 88)
+    /// The part of the screen the cloud needs.
+    var reach: CGRect {
+        CGRect(x: frame.minX - Self.room.leading, y: frame.minY - Self.room.top,
+               width: frame.width + Self.room.leading + Self.room.trailing, height: frame.height + Self.room.top + Self.room.bottom)
+    }
+
+    /// Draws the card as it is `time` seconds after the start, in the part of the screen it needs (`reach`): what's left
+    /// of the picture, and the dots on their way.
+    func draw(in canvas: GraphicsContext, at time: Double) {
+        var context = canvas
+        context.translateBy(x: Self.room.leading, y: Self.room.top)
+        let card = CGRect(origin: .zero, size: frame.size)
         if reduced {
-            guard t < Self.fade else { return }
-            var faded = context
-            faded.opacity = 1 - t / Self.fade
-            faded.draw(picture, in: frame)
+            context.opacity = max(0, 1 - time / Self.fade)
+            context.draw(picture, in: card)
             return
         }
-        let now = Float(t)
+        let now = Float(time)
 
         // What hasn't come apart yet: the picture, without the cells whose moment has come.
         if now < firstMoment {
-            context.draw(picture, in: frame)
+            context.draw(picture, in: card)
         } else if now < lastMoment {
             var whole = Path()
             for row in 0..<rows {
@@ -165,7 +176,7 @@ struct Dust: Identifiable {
                         if run < 0 { run = column }
                     } else if run >= 0 {
                         // A little over each edge, so neighboring runs leave no seam.
-                        whole.addRect(CGRect(x: frame.minX + CGFloat(run) * step - 0.5, y: frame.minY + CGFloat(row) * step - 0.5,
+                        whole.addRect(CGRect(x: CGFloat(run) * step - 0.5, y: CGFloat(row) * step - 0.5,
                                              width: CGFloat(column - run) * step + 1, height: step + 1))
                         run = -1
                     }
@@ -173,7 +184,7 @@ struct Dust: Identifiable {
             }
             var rest = context
             rest.clip(to: whole)
-            rest.draw(picture, in: frame)
+            rest.draw(picture, in: card)
         }
 
         // The dots: each rises from its cell with its own drift and sway, shrinking and fading as it goes.
@@ -199,7 +210,7 @@ struct Dust: Identifiable {
         }
     }
 
-    /// One dot: where it starts (screen points) and when (seconds), how it drifts, sways and lifts, how long it lasts.
+    /// One dot: where on the card it starts and when (seconds), how it drifts, sways and lifts, how long it lasts.
     private struct Mote {
         let x: Float
         let y: Float
@@ -228,22 +239,57 @@ struct Dust: Identifiable {
     }
 }
 
-/// Where dust is drawn: one Canvas over the whole screen, running only while something is turning to dust.
+/// A cloud's own time, in seconds. It starts with the first frame drawn, and a frame that comes late moves it on by no
+/// more than a twentieth of a second: on a busy phone the card comes apart a little slower, it never skips ahead.
+final class DustClock {
+    private var last: Date?
+    private var time = 0.0
+
+    func time(at frame: Date) -> Double {
+        if let last { time += min(max(0, frame.timeIntervalSince(last)), 0.05) }
+        last = frame
+        return time
+    }
+}
+
+/// Where dust is drawn: over the whole screen, each cloud where its card was. Nothing runs here while there is none.
 struct DustLayer: View {
     let clouds: [Dust]
+    /// Nothing of the card stands whole any more; its last dot is gone.
+    let crossed: (Dust) -> Void
+    let gone: (Dust) -> Void
     /// The layer's own place on the screen (the clouds are in screen points).
     @State private var origin: CGPoint = .zero
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: clouds.isEmpty)) { timeline in
-            Canvas { context, _ in
-                context.translateBy(x: -origin.x, y: -origin.y)
-                for cloud in clouds { cloud.draw(in: &context, at: timeline.date) }
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(clouds) { cloud in
+                DustCloud(dust: cloud, crossed: { crossed(cloud) }, gone: { gone(cloud) })
+                    .offset(x: cloud.reach.minX - origin.x, y: cloud.reach.minY - origin.y)
+                    .transition(.identity)
             }
         }
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin = $0 }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+private struct DustCloud: View {
+    let dust: Dust
+    let crossed: () -> Void
+    let gone: () -> Void
+    @State private var clock = DustClock()
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let time = clock.time(at: timeline.date)
+            Canvas { context, _ in dust.draw(in: context, at: time) }
+                .onChange(of: time >= dust.crossing) { _, _ in crossed() }
+                .onChange(of: time >= dust.duration) { _, _ in gone() }
+        }
+        .frame(width: dust.reach.width, height: dust.reach.height)
     }
 }

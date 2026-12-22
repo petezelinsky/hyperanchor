@@ -301,9 +301,18 @@ extension View {
     /// A plain inset on purpose: iOS 26's `safeAreaBar` loses track of a text field's focus inside it (26.3).
     /// Like the system's bars it grows with the text only so far: past the largest of the standard sizes its round
     /// buttons would crowd the field out. (Said here, around the bar, so the bar's own measures follow it too.)
-    func bottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+    ///
+    /// `away`: the bar steps aside, as while a row of the list is written in, and the keyboard comes right under the list.
+    /// Only the bar itself is seen going; the room it leaves changes at once. Were that room animated, the list would be
+    /// cut short for as long, and the rows lower down would vanish before the keyboard is there to cover them.
+    func bottomBar<Bar: View>(away: Bool = false, @ViewBuilder _ bar: () -> Bar) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
-            bar().dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            if !away {
+                bar()
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .transition((UIAccessibility.isReduceMotionEnabled ? AnyTransition.opacity : .move(edge: .bottom).combined(with: .opacity))
+                        .animation(TaskActions.motion(Motion.out(Tokens.Motion.fast))))
+            }
         }
     }
 }

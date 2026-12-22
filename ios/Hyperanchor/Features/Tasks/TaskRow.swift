@@ -89,6 +89,7 @@ struct EditableTaskRow: View {
                     Color.clear.frame(width: 44)
                 }
             }
+            .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: editing)
             .frame(height: firstLine)
             if wide, !editing {
                 more.frame(height: firstLine)

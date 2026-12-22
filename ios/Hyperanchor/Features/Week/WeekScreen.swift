@@ -96,7 +96,10 @@ private struct WeekKeys: ViewModifier {
                 }
                 return .handled
             }
-            .onAppear { focused = true }
+            .task {
+                await NextFrame.drawn()
+                if work.focus.wrappedValue == nil, !writing, !TypingWatch.shared.active { focused = true }
+            }
             .onChange(of: work.focus.wrappedValue) { _, field in if field == nil, !writing { focused = true } }
             .onChange(of: writing) { _, writing in if !writing, work.focus.wrappedValue == nil { focused = true } }
             .onChange(of: work.router.typingPart) { _, typing in if !typing, !TypingWatch.shared.active { focused = true } }

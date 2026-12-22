@@ -265,7 +265,11 @@ struct ListKeyboard: ViewModifier {
                 }
                 return .handled
             }
-            .onAppear { listFocused = true }
+            .task {
+                // The page is drawn first: finding the keyboards for the first focus holds the launch up.
+                await NextFrame.drawn()
+                if focus.wrappedValue == nil, !TypingWatch.shared.active { listFocused = true }
+            }
             .onChange(of: focus.wrappedValue) { _, field in if field == nil { listFocused = true } }
             .onChange(of: router.typingPart) { _, typing in if !typing, !TypingWatch.shared.active { listFocused = true } }
             .onChange(of: router.tab) { _, t in if t == tab { listFocused = true } }

@@ -153,6 +153,7 @@ struct RowMeasure: UIViewRepresentable {
             UIView.performWithoutAnimation {
                 row.invalidateIntrinsicContentSize()
                 if inView, let list = row.superview as? UICollectionView { follow(row, in: list) }
+                KeyboardRide.shared.grew(row, to: height + TaskCard.gap)
             }
         }
 

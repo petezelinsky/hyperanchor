@@ -60,17 +60,13 @@ struct WeekList: View {
             }
             // The keyboard takes half the screen: where the next task will land comes into view above the bar.
             .keepsLandingInView(writing: writing, day: work.router.selected, open: days.first { $0.day == chosen }?.open.count ?? 0, proxy)
-            .bottomBar {
-                if phone, !editing {
-                    ComposerBar(focus: work.bar,
-                                placeholder: ComposerPlace.placeholder(for: work.router.selected, today: work.today, week: work.week,
-                                                                       room: .init(width: width, typeSize: typeSize)),
-                                spoken: ComposerPlace.spoken(for: work.router.selected, today: work.today, week: work.week),
-                                speaks: AIOffer.shared.offered) { work.addFromBar($0, size: $1) }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+            .bottomBar(away: !phone || editing) {
+                ComposerBar(focus: work.bar,
+                            placeholder: ComposerPlace.placeholder(for: work.router.selected, today: work.today, week: work.week,
+                                                                   room: .init(width: width, typeSize: typeSize)),
+                            spoken: ComposerPlace.spoken(for: work.router.selected, today: work.today, week: work.week),
+                            speaks: AIOffer.shared.offered) { work.addFromBar($0, size: $1) }
             }
-            .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: work.reduceMotion), value: editing)
         }
     }
 }
@@ -299,35 +295,38 @@ private struct BandRow: View {
             .frame(maxWidth: .infinity, minHeight: line, alignment: .topLeading)
             .padding(.trailing, 8)
             // The tag (the check while editing) answers in a 44-point column.
-            if editing {
-                EditDoneButton { work.endEditing() }
-                    .frame(height: line)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-            } else {
-                if SizeButton.shows(task, picked: selected) {
-                    SizeButton(task: task, height: 44) { work.setSize(task, $0) }
+            Group {
+                if editing {
+                    EditDoneButton { work.endEditing() }
                         .frame(height: line)
-                }
-                if !work.phone {
-                    Menu {
-                        menu
-                    } label: {
-                        Image(systemName: Icon.more)
-                            .font(.icon(14))
-                            .foregroundStyle(.ink2)
-                            // As in Day: 12 points from the card's edge, the parts' × under it.
-                            .frame(width: 28, height: 44)
-                            .padding(.trailing, 12)
-                            .contentShape(Rectangle())
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                } else {
+                    if SizeButton.shows(task, picked: selected) {
+                        SizeButton(task: task, height: 44) { work.setSize(task, $0) }
+                            .frame(height: line)
                     }
-                    .menuOrder(.fixed)
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .frame(height: line)
-                    .accessibilityLabel("More actions")
-                    .accessibilityIdentifier("task.more")
+                    if !work.phone {
+                        Menu {
+                            menu
+                        } label: {
+                            Image(systemName: Icon.more)
+                                .font(.icon(14))
+                                .foregroundStyle(.ink2)
+                                // As in Day: 12 points from the card's edge, the parts' × under it.
+                                .frame(width: 28, height: 44)
+                                .padding(.trailing, 12)
+                                .contentShape(Rectangle())
+                        }
+                        .menuOrder(.fixed)
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .frame(height: line)
+                        .accessibilityLabel("More actions")
+                        .accessibilityIdentifier("task.more")
+                    }
                 }
             }
+            .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: editing)
         }
             if partsOut {
                 // As in Day, a finger's height each and with their sizes.
