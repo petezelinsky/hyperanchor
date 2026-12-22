@@ -98,7 +98,7 @@ private struct GeneralSettings: View {
                     .accessibilityIdentifier("settings.usage")
                 }
                 NavigationLink(value: Router.SettingsPage.claude) {
-                    SettingsGoRow(title: "Hyperanchor in Claude", trail: connections.connected ? "Connected" : nil)
+                    SettingsGoRow(title: "Hyperanchor in Claude", trail: connections.inClaude ? "Connected" : nil)
                 }
                 .buttonStyle(SettingsGoStyle(last: !ai))
                 .accessibilityIdentifier("settings.claude")
@@ -119,7 +119,7 @@ private struct GeneralSettings: View {
                 NavigationLink(value: Router.SettingsPage.account) {
                     // iPhone: the email under the name; iPad: at the end of the line.
                     SettingsGoRow(title: user.name, hint: isPad ? nil : user.email, trail: isPad ? user.email : nil) {
-                        Avatar(user: user, size: 28)
+                        Avatar(user: user, size: isPad ? 28 : 36)
                     }
                 }
                 .buttonStyle(SettingsGoStyle(last: true))

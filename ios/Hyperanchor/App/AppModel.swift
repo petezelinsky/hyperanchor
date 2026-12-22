@@ -23,8 +23,10 @@ enum AppConfig {
 /// Launch arguments for working without a server: `-demo` (sample data, signed in), `-uitest` (the same,
 /// with fresh preferences), plus `-signedOut`, `-offline`, `-today YYYY-MM-DD`, `-appearance light|dark`,
 /// `-tab day|week|month|goals|roadmap|analytics|agent`, `-speak` (with `-demo`: Speak open at launch), `-quickFocus`
-/// (with `-demo`: the focus timer's minutes last a second), `-aiLeft N` (with `-demo`: today's AI tokens left, for the Agent's "out of tokens") and `-aiConsent ask|yes|no` (with `-demo`: the answer to the AI question for this launch; yes unless named,
-/// since the demo's server is in memory and sends nothing anywhere) for tests and screenshots.
+/// (with `-demo`: the focus timer's minutes last a second), `-aiLeft N` (with `-demo`: today's AI tokens left, for the
+/// Agent's "out of tokens"), `-connected claude,cursor` (with `-demo`: the apps connected through the connector) and
+/// `-aiConsent ask|yes|no` (with `-demo`: the answer to the AI question for this launch; yes unless named, since the
+/// demo's server is in memory and sends nothing anywhere) for tests and screenshots.
 struct LaunchOptions {
     let demo: Bool
     let uiTest: Bool
@@ -38,6 +40,8 @@ struct LaunchOptions {
     let speak: Bool
     /// With `-demo`: today's AI tokens left at launch.
     let aiLeft: Int?
+    /// With `-demo`: the apps connected through the connector.
+    let connected: [String]
     /// The demo's answer to the AI question (`.some(nil)`: asked); nil off the demo, where the person's own answer counts.
     let aiConsent: AIConsent.Answer??
 
@@ -56,6 +60,7 @@ struct LaunchOptions {
         quickFocus = demo && arguments.contains("-quickFocus")
         speak = demo && arguments.contains("-speak")
         aiLeft = demo ? value("-aiLeft").flatMap { Int($0) } : nil
+        connected = demo ? value("-connected")?.split(separator: ",").map(String.init) ?? [] : []
         switch demo ? value("-aiConsent") ?? "yes" : nil {
         case "ask": aiConsent = .some(nil)
         case "no": aiConsent = .some(.no)
@@ -101,6 +106,9 @@ final class AppModel {
         session = Session(backend: backend, keychain: launch.demo ? nil : Keychain(), signedIn: launch.demo && !launch.signedOut ? DemoBackend.user : nil)
         if let left = launch.aiLeft, let demo = backend as? DemoBackend {
             Task { await demo.setTokensLeft(left) }
+        }
+        if !launch.connected.isEmpty, let demo = backend as? DemoBackend {
+            Task { [apps = launch.connected] in await demo.setConnected(apps) }
         }
 
         if launch.uiTest {
