@@ -193,7 +193,7 @@ struct TaskLine: View {
     var openGoal: (() -> Void)?
     /// A big task's offer or count, right after its title (the notes follow it).
     var chip: PartsChip?
-    /// The task's id, where it may have been said just now (Speak): its words then come out of the stars.
+    /// The task's id, where it may have been said just now (Speak): its words then come up under the stars.
     var said: String?
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -205,7 +205,7 @@ struct TaskLine: View {
                 .foregroundStyle(done ? .ink3 : .ink)
                 .lineLimit(whole ? nil : typeSize.isAccessibilitySize ? 3 : 1)
                 .fixedSize(horizontal: false, vertical: whole)
-                .arrives(said, title: title)
+                .arrives(said, .title(title))
                 .layoutValue(key: TaskLineLayout.PartKey.self, value: .title)
             if let chip {
                 chip.layoutValue(key: TaskLineLayout.PartKey.self, value: .chip)
@@ -216,7 +216,7 @@ struct TaskLine: View {
                     .foregroundStyle(whole ? .ink2 : .ink3)
                     .lineLimit(whole ? nil : 1)
                     .fixedSize(horizontal: false, vertical: whole)
-                    .arrivesAfterTitle(said)
+                    .arrives(said, .notes)
                     .layoutValue(key: TaskLineLayout.PartKey.self, value: .notes)
             }
             if let goal {

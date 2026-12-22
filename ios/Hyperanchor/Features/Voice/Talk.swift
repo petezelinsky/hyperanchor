@@ -6,7 +6,7 @@ struct Made: Equatable {
     var draft: TaskDraft
 }
 
-/// The list a talk writes into, and whoever shows it (`TalkHost` and `TalkListener` in src/components/voice/talk.ts).
+/// The list a talk writes into, and whoever shows what was said (`TalkHost` in src/components/voice/talk.ts).
 @MainActor
 protocol TalkHost: AnyObject {
     /// What goes with every request: the person's date, the day of a task said without one, their latest task titles.
@@ -31,8 +31,6 @@ protocol TalkHost: AnyObject {
 
     /// Phrase `n` (they count from 0) has been written down ("": there was nothing in it).
     func heard(_ n: Int, _ text: String)
-    /// Everything up to phrase `n` is in the list. `open`: it stops in the middle of a thought, and waits for the rest.
-    func sorted(_ n: Int, open: Bool)
 }
 
 /// What the person says becomes tasks in their list, phrase by phrase, while they are still talking
@@ -82,7 +80,7 @@ final class Talk {
         }
     }
 
-    private weak var host: TalkHost?
+    weak var host: TalkHost?
     private let send: Send
     private let pace: Pace
     private var phrases: [Phrase] = []
@@ -103,8 +101,7 @@ final class Talk {
     /// Some of what was said couldn't be sorted at all (Claude won't, or the server can't): it was passed over.
     private(set) var refused = false
 
-    init(host: TalkHost, pace: Pace = Pace(), send: @escaping Send) {
-        self.host = host
+    init(pace: Pace = Pace(), send: @escaping Send) {
         self.pace = pace
         self.send = send
     }
@@ -143,12 +140,6 @@ final class Talk {
     func finish() {
         ended = true
         pump()
-    }
-
-    /// They have more to say after all (Speak was pressed again before the last tasks had come).
-    func goOn() {
-        ended = false
-        again()
     }
 
     /// Tries again after it couldn't go on.
@@ -264,7 +255,6 @@ final class Talk {
                 self.landed = []
                 self.tries = 0
                 self.through()
-                self.host?.sorted(upTo, open: !self.unfinished.isEmpty)
             } else if why == .failed, self.passOver(sorted) {
                 if sorted.allSatisfy(\.done) { self.landed = [] }
             } else if let why {
@@ -296,7 +286,6 @@ final class Talk {
         for phrase in hopeless {
             phrase.done = true
             phrase.text = phrase.text ?? ""
-            host?.sorted(place(phrase), open: false)
         }
         refused = true
         tries = 0

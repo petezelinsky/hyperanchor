@@ -5,12 +5,9 @@ import SwiftUI
 struct SpeakTyping: View {
     let screen: SpeakScreen
     let room: SpeakRoom
-    let cancel: () -> Void
 
     @Environment(SpeakModel.self) private var speak
     @FocusState private var focused: Bool
-
-    private var empty: Bool { speak.typed.allSatisfy(\.isWhitespace) }
 
     var body: some View {
         @Bindable var speak = speak
@@ -21,9 +18,7 @@ struct SpeakTyping: View {
                     .tracking(-0.4)
                     .foregroundStyle(.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text(screen.hears
-                     ? "In any order, as it comes. Each thing to do becomes a task on its day."
-                     : "Listening isn’t available here, so type or paste. Each thing to do becomes a task on its day.")
+                Text(hint)
                     .font(.token(Tokens.Typography.body))
                     .foregroundStyle(.ink2)
                     .padding(.top, 4)
@@ -50,14 +45,16 @@ struct SpeakTyping: View {
                         if words.count > SpeakScreen.textMax { speak.typed = String(words.prefix(SpeakScreen.textMax)) }
                     }
                 SpeakButtons {
-                    SpeakStep("Cancel", key: "Esc", identifier: "speak.cancel", action: cancel)
+                    SpeakStep("Cancel", key: "Esc", identifier: "speak.cancel", action: speak.cancel)
                         .keyboardShortcut(.cancelAction)
-                    SpeakStep("Sort into tasks", key: "⌘↵", primary: true, identifier: "speak.sort", action: screen.send)
+                    SpeakStep(screen.written || speak.count == 0 ? "Sort into tasks" : "Done", key: "⌘↵", primary: true, identifier: "speak.sort", action: screen.send)
                         .keyboardShortcut(.return, modifiers: .command)
-                        .disabled(empty)
+                        .disabled(!screen.written && speak.count == 0)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 20)
+                SpeakLine(text: screen.inList)
+                    .padding(.top, 16)
             }
             .frame(maxWidth: 600)
             .padding(.horizontal, 24)
@@ -67,7 +64,14 @@ struct SpeakTyping: View {
         .contentMargins(.top, room.typingTop, for: .scrollContent)
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
-        .onAppear { focused = true }
-        .transition(.opacity)
+        // (after Done the keyboard goes with the words; it is back when they have to be said another way)
+        .onChange(of: speak.stage == .sky, initial: true) { _, there in focused = there }
+    }
+
+    /// Why nothing came of the words, or how to write them.
+    private var hint: String {
+        screen.message ?? (screen.hears
+            ? "In any order, as it comes. Each thing to do becomes a task on its day."
+            : "Listening isn’t available here, so type or paste. Each thing to do becomes a task on its day.")
     }
 }

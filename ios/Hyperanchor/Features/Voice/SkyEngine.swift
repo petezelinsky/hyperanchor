@@ -22,10 +22,16 @@ enum SkyMode: Sendable {
 /// gone. It is a piece of night sky: most dots are faint stars, a few are bright, and they twinkle, each at its own pace;
 /// on paper it is the same sky printed in night ink, like a star atlas. Nothing switches: every dot changes color and size
 /// without a step, and one state eases into the next. `size` makes the circle smaller without touching the dots; the stars
-/// come out from the middle when it first shows. With Reduce Motion nothing drifts and nothing sparkles: the clouds stay
-/// where they are and only brighten and dim with the voice.
+/// come out from the middle when it first shows, and fold back into it when it isn't `shown`. With Reduce Motion nothing
+/// drifts and nothing sparkles: the clouds stay where they are and only brighten and dim with the voice.
 @MainActor
 final class SkyEngine {
+    /// A dot as it stands in the last frame: where (from the sky's corner), its radius, and its strength in the ink of the
+    /// app's words: one of another gray is as much fainter as it stands out less from the page.
+    struct Dot {
+        let x, y, r, a: Double
+    }
+
     nonisolated static let bands = 16
 
     /// Asked once a frame while the mode is `.voice`: 16 values 0…1, low to high (~90 Hz…5 kHz), or nil in silence.
@@ -56,7 +62,7 @@ final class SkyEngine {
     /// Quiet dots are drawn in batches, one path per step of strength; lit ones per color and strength.
     private static let batches = 128
     private static let litSteps = 24
-    private static let openS = 0.9, closeS = 0.42, moveS = 0.85
+    private static let openS = 1.1, closeS = 0.42, moveS = 0.85
     private static let moveEase = SkyMath.bezier(0.65, 0, 0.15, 1)
     private static let idleS = 8.0, dozeS = 2.4, wakeS = 0.6
     /// How many seconds after it is found a flare can still be seen.
@@ -74,6 +80,8 @@ final class SkyEngine {
     private var t = 0.0, vz = 0.0, zc = 0.0, tw = 0.0, dz = 0.0, dt = 1.0 / 60
     /// When it started to think, and when it found what it was looking for.
     private var tk = 0.0, tg = -99.0
+    /// How bright the last flare is (1: as "found").
+    private var flash = 1.0
 
     private var wt: [Double] = [1, 0, 0, 0]
     private var ws: [Double] = [1, 0, 0, 0]
@@ -98,6 +106,8 @@ final class SkyEngine {
     private var fall = [Double](repeating: 0, count: 8)
 
     private var colors: [Color] = []
+    /// How much each of them stands out from the page, against the ink of the app's words.
+    private var share: [Double] = []
     private var inkA = 0.3, litA = 1.25
     private var last: Date?
     private var restFor = 0.0, pace = 1.0
@@ -106,6 +116,9 @@ final class SkyEngine {
     /// Nothing moves any more (at rest after a while with nothing new, the twinkle slowed to a stop; off; with Reduce
     /// Motion, at rest): no frame needs drawing until something changes (`set`, `paint`, `slow`).
     private(set) var settled = false
+    /// The dots of each frame are written down, for what the sky is about to turn into.
+    var keeps = false
+    private(set) var dots: [Dot] = []
 
     init(mode: SkyMode = .rest, size: Double = 1) {
         self.mode = mode
@@ -125,7 +138,7 @@ final class SkyEngine {
         if let mode, mode != self.mode {
             // the light starts flowing from where it is; the stars flare from the moment it is found
             if mode == .think { tk = t }
-            if mode == .found { tg = t }
+            if mode == .found { flare() }
             self.mode = mode
         }
         if let size {
@@ -142,20 +155,10 @@ final class SkyEngine {
         if was.0 != self.mode || was.1 != sizeTo || was.2 != self.shown { restFor = 0 }
     }
 
-    /// The circle's size at this moment, where something else moves it (Speak: it goes with the screen's own movement).
-    func follow(_ size: Double) {
-        let now = min(1, max(0.05, size))
-        guard now != self.size else { return }
-        self.size = now
-        sizeFrom = now
-        sizeTo = now
-        sizeQ = 1
-        restFor = 0
-    }
-
     /// The stars flare, each at its own moment, whatever the sky is doing (Speak: a task has come out of it).
-    func flare() {
+    func flare(_ bright: Double = 1) {
         tg = t
+        flash = bright
         restFor = 0
     }
 
@@ -167,9 +170,10 @@ final class SkyEngine {
         let night = SkyMath.oklab((star.red, star.green, star.blue)).0 > 0.6
         inkA = night ? 0.24 : 0.3
         litA = night ? 1.6 : 1.25
-        colors = SkyMath.palette(ink: star, cool: pick(Tokens.skyCloud), hot: pick(Tokens.skyHot)).map {
-            Color(.sRGB, red: Double($0.0) / 255, green: Double($0.1) / 255, blue: Double($0.2) / 255)
-        }
+        let palette = SkyMath.palette(ink: star, cool: pick(Tokens.skyCloud), hot: pick(Tokens.skyHot))
+        colors = palette.map { Color(.sRGB, red: Double($0.0) / 255, green: Double($0.1) / 255, blue: Double($0.2) / 255) }
+        let paper = pick(Tokens.surface).green, ink = pick(Tokens.ink).green
+        share = palette.map { min(1, max(0, (Double($0.1) / 255 - paper) / (ink - paper))) }
     }
 
     // MARK: A frame
@@ -370,6 +374,8 @@ final class SkyEngine {
         let qmax = Double(Self.batches - 1)
         var quiet = [Path](repeating: Path(), count: Self.batches)
         var lit: [Int: Path] = [:]
+        let keeps = self.keeps
+        dots.removeAll(keepingCapacity: keeps)
         let vz = self.vz
         let wz = vz * 0.7 + dz * 0.03
         let tw = self.tw
@@ -533,7 +539,7 @@ final class SkyEngine {
                     let u = tg - (slow ? 0 : dl[k] * O.burst)
                     let fl = slow ? S.smooth(0, 0.2, tg) * (1 - S.smooth(0.5, 1.3, tg))
                         : S.smooth(0, 0.09, u) * exp(-max(0, u - 0.09) / O.flare)
-                    sp = fl * (0.22 + 0.9 * min(1, max(0, mg * 2.2))) * gk
+                    sp = flash * fl * (0.22 + 0.9 * min(1, max(0, mg * 2.2))) * gk
                     E += sp
                     H += sp
                 }
@@ -587,6 +593,7 @@ final class SkyEngine {
                 if a < 0.004 || r < 0.05 { continue }
                 let rect = CGRect(x: x - r, y: y0 - r, width: 2 * r, height: 2 * r)
                 if ev < 0.004 {
+                    if keeps { dots.append(Dot(x: x, y: y0, r: r, a: min(1, a) * share[0])) }
                     // quiet dots: finer steps where they are faint, so a slow twinkle never steps
                     let qq = Int(((a > 1 ? 1 : a).squareRoot() * qmax).rounded())
                     if qq < 1 { continue }
@@ -597,6 +604,7 @@ final class SkyEngine {
                 let ce = ev + O.starHot * stars * mg * (0.6 + 0.6 * tq) * S.smooth(0.03, 0.25, ev) + O.glint * hh
                 let row = Int((al / (aq * O.take + al) * Double(take - 1)).rounded())
                 let color = row * heat + Int((S.smooth(0.05, O.heat, ce) * Double(heat - 1)).rounded())
+                if keeps { dots.append(Dot(x: x, y: y0, r: r, a: min(1, a) * share[color])) }
                 let step = max(1, Int(((a > 1 ? 1 : a) * Double(Self.litSteps)).rounded()))
                 lit[color * (Self.litSteps + 1) + step, default: Path()].addEllipse(in: rect)
             }
@@ -642,8 +650,9 @@ final class SkyEngine {
 struct SkyView: View {
     let engine: SkyEngine
     var mode: SkyMode = .rest
-    /// The circle's size it goes to by itself (nil: something else moves it, or it stays whole).
-    var size: Double?
+    var size: Double = 1
+    /// Not shown, its stars fold back into the middle.
+    var shown = true
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -665,6 +674,7 @@ struct SkyView: View {
         }
         .onChange(of: mode, initial: true) { _, mode in wake { engine.set(mode: mode) } }
         .onChange(of: size, initial: true) { _, size in wake { engine.set(size: size) } }
+        .onChange(of: shown, initial: true) { _, shown in wake { engine.set(shown: shown) } }
         .onChange(of: scheme, initial: true) { _, scheme in wake { engine.paint(dark: scheme == .dark) } }
         .onChange(of: reduceMotion, initial: true) { _, reduced in wake { engine.slow = reduced } }
         .accessibilityHidden(true)

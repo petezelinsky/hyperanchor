@@ -92,9 +92,6 @@ struct AppBar: View {
 /// It stays on top while the page scrolls and draws its edge only once something is under it. It keeps its size at
 /// every text size, like iOS's own bars (a long press enlarges a control).
 struct PhoneTopBar: View {
-    /// It keeps its size at every text size.
-    static let height: CGFloat = 56
-
     /// Something has scrolled under the row.
     let scrolled: Bool
     @Environment(Router.self) private var router

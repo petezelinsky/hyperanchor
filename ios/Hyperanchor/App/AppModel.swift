@@ -345,6 +345,7 @@ final class AppModel {
     /// Back in the foreground: a new day may have started, and the server may have news.
     func becameActive() {
         clock.refresh()
+        speak?.becameActive()
         guard let store else { return }
         Task { await store.refresh() }
         if let goals { Task { await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: plansSteps) } }

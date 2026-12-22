@@ -22,6 +22,8 @@ enum VoiceCopy {
     static let offline = "You’re offline. What you said is kept: try again when you’re back."
     static let nothingHeard = "Nothing was heard. Try again a little closer to the microphone."
     static let noTasks = "No tasks in that. Say what you need to do, and when."
+    /// Some of it is in the list, and some couldn't be sorted at all.
+    static let partly = "Part of what you said couldn’t be sorted."
 
     /// Sorting into tasks didn't work.
     static func sorting(_ failure: AIFailure) -> String {
@@ -35,9 +37,13 @@ enum VoiceCopy {
         }
     }
 
-    /// Nothing came of what was said: it wasn't sorted (`refused`), nothing was heard (`silent`), or there is no task in it.
-    static func nothing(refused: Bool, silent: Bool) -> String {
-        refused ? sorting(.refused) : silent ? nothingHeard : noTasks
+    /// Nothing came of what was said.
+    static func nothing(_ why: SpeakModel.Nothing) -> String {
+        switch why {
+        case .refused: sorting(.refused)
+        case .silent: nothingHeard
+        case .none: noTasks
+        }
     }
 
     /// Listening ended with nothing to go on.

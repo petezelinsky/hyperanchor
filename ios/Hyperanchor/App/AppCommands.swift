@@ -102,9 +102,9 @@ struct KeyboardActions {
     var signedIn: Bool { model.store != nil }
     private var router: Router { model.router }
 
-    /// Something covers the page: a sheet (Settings, the month to pick a day from, a goal), or Speak before the list is in
-    /// sight. Focus is not counted: it takes its own keys (Space, N, F, Esc).
-    var covered: Bool { router.showSettings || router.showDayPicker || model.speak?.stage == .sky || router.showAccount || router.showDrawer || router.goalOpen || router.goalPick != nil }
+    /// Something covers the page: a sheet (Settings, the month to pick a day from, a goal) or Speak.
+    /// Focus is not counted: it takes its own keys (Space, N, F, Esc).
+    var covered: Bool { router.showSettings || router.showDayPicker || router.showSpeak || router.showAccount || router.showDrawer || router.goalOpen || router.goalPick != nil }
     /// The page itself has the keyboard: nothing over it, not even focus.
     var onPage: Bool { !covered && !router.focus }
     var speakOffered: Bool { AIOffer.shared.voice == true }

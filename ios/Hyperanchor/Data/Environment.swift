@@ -84,7 +84,7 @@ final class Toaster {
     }
 
     /// A message that stays until it is acted on, or taken back with the id this answers (`dismiss`).
-    func keep(_ message: String, action: String, perform: @escaping @MainActor () -> Void) -> UUID {
+    func keep(_ message: String, action: String? = nil, perform: (@MainActor () -> Void)? = nil) -> UUID {
         present(message, action, perform)
     }
 
@@ -97,8 +97,10 @@ final class Toaster {
     }
 
     func runAction() {
-        current?.action?()
+        let action = current?.action
+        // (first, so that what the action has to say stays)
         dismiss()
+        action?()
     }
 
     func dismiss() {

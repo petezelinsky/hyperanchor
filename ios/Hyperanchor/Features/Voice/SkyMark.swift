@@ -82,19 +82,3 @@ private struct SkyMarkWaker: ViewModifier {
             }
     }
 }
-
-/// The Speak sign and a button's words ("Speak more"); the words alone where both don't fit on one line — two buttons
-/// side by side on a narrow phone — so a button never grows a second line beside a button of one.
-struct SkyLabel: View {
-    let text: String
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                SkyMark()
-                Text(text).lineLimit(1)
-            }
-            Text(text)
-        }
-    }
-}

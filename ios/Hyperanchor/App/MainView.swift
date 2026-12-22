@@ -3,8 +3,8 @@ import WidgetKit
 
 /// Edge to edge, as on the web: on iPad the sidebar on the left (it can be hidden) and the work area beside it with one
 /// bar on top; on iPhone the bar's two rows on top — the first stays put, the second scrolls away with the page — and the
-/// page under them. Focus, Settings and the month to pick a day from open over it; Speak lies over it, and the page comes
-/// up under what is said.
+/// page under them. Focus, Settings and the month to pick a day from open over it; Speak lies over it, and what was said
+/// comes into the page out of its sky.
 struct MainView: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -51,12 +51,10 @@ struct MainView: View {
                         if dateBar { SlidingDateBar(scroll: scroll, height: $dateBarHeight) }
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if !wide { TopRow(scroll: scroll).givesWayToSpeak() }
+                        if !wide { TopRow(scroll: scroll) }
                     }
                     .tracksPageScroll(scroll, enabled: !wide)
             }
-            // While the person speaks over their list, the work area stands lower, under what is said.
-            .makesRoomForSpeak()
             // iPhone's Day keeps New task and Speak in a bar at the bottom: toasts float above it.
             .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0)
             // iPad, on Analytics: the AI summary's sidebar on the right of the work area (and the lens over both).
@@ -78,7 +76,7 @@ struct MainView: View {
         }
         .taskGoalSheet()
         .fullScreenCover(isPresented: $router.focus) {
-            FocusView()
+            FocusView().speaksOver(inFocus: true)
         }
         // The AI question (AIConsent): once, when the server offers the AI and this account hasn't answered on this
         // device — nothing goes to the AI before that; and before Speak while the AI is off, which opens once allowed.
@@ -148,7 +146,7 @@ struct MainView: View {
             try? await Task.sleep(for: .milliseconds(800))
             speak.open()
         }
-        .speaksOver(phone: !wide)
+        .speaksOver(bar: wide ? 0 : 64)
     }
 
     /// The first AI question is due: the server offers the AI, this account hasn't answered on this device, and nothing

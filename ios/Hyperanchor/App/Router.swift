@@ -98,7 +98,7 @@ final class Router {
     var showShortcuts = false
     /// The page Settings opens on.
     var settingsPage: SettingsPage = .settings
-    /// Speak is on the screen: the whole of it, or over the day's list (SpeakModel says).
+    /// Speak has the whole window (SpeakModel says).
     var showSpeak = false
     /// Opens it (AppModel sets this: Speak is one for each account).
     @ObservationIgnored var openSpeak: () -> Void = {}

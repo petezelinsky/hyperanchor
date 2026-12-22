@@ -30,7 +30,6 @@ struct EditableTaskRow: View {
 
     @Environment(Router.self) private var router
     @Environment(GoalStore.self) private var goals
-    @Environment(SpeakModel.self) private var speak
     @Environment(\.narrowWindow) private var narrow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Grows the row's measures with the text (Dynamic Type), from the web's 50-point rows (48 on iPad).
@@ -53,7 +52,7 @@ struct EditableTaskRow: View {
         let wide = !narrow
         let editing = editor.editing == task.id
         let picked = editing || router.selectedTask == task.id
-        let leaving = editor.leaving[task.id]?.direction ?? (elsewhere == nil ? nil : speak.leaving[task.id])
+        let leaving = editor.leaving[task.id]
         // The box, the tag and "…" center on the first line of the title.
         let firstLine = (wide ? 48 : 50) * scale
         let partsOut = PartsFold.shows(task, unfolded: unfolded, writing: router.writingPart == task.id, card: false)
@@ -72,7 +71,7 @@ struct EditableTaskRow: View {
                     .foregroundStyle(.ink3)
                     .lineLimit(1)
                     .fixedSize()
-                    .arrivesAfterTitle(task.id)
+                    .arrives(task.id, .day)
                     .padding(.leading, 8)
                     .padding(.trailing, SizeButton.shows(task, picked: picked) ? 0 : 6)
                     .frame(height: firstLine)
@@ -102,7 +101,7 @@ struct EditableTaskRow: View {
         .background { TaskCardFace(done: task.done, picked: picked) }
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: picked)
         .cardShape()
-        .offset(x: leaving.map { reduceMotion ? 0 : CGFloat($0) * 24 } ?? 0)
+        .offset(x: leaving.map { reduceMotion ? 0 : CGFloat($0.direction) * 24 } ?? 0)
         .opacity(leaving == nil ? 1 : 0)
         .cardRow(wide: wide)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {

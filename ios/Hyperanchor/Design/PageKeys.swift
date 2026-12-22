@@ -34,6 +34,8 @@ struct PageKeys: UIViewRepresentable {
     let keys: [Key]
     /// Off while something else has the keyboard: a field being typed in, a window over the page.
     let active: Bool
+    /// It lies over a page with keys of its own (Speak): that one gets them back once this is over, and not before.
+    var holds = false
     let press: (Key) -> Void
 
     func makeUIView(context: Context) -> Responder {
@@ -44,15 +46,20 @@ struct PageKeys: UIViewRepresentable {
         view.keys = keys
         view.press = press
         view.active = active
-        if active { view.claim() } else if view.isFirstResponder { view.resignFirstResponder() }
+        view.holds = holds
+        if active { view.claim() } else { view.release() }
     }
 
     final class Responder: UIView {
         var keys: [Key] = []
         var press: ((Key) -> Void)?
         var active = true
+        var holds = false
+        /// What had the keyboard before this did (`holds`).
+        private weak var before: UIResponder?
 
         override var canBecomeFirstResponder: Bool { active }
+        override var canResignFirstResponder: Bool { !(active && holds) }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -69,9 +76,21 @@ struct PageKeys: UIViewRepresentable {
                 for attempt in 0..<5 {
                     if attempt > 0 { try? await Task.sleep(for: .milliseconds(200)) }
                     guard let self, self.active, self.window != nil, !self.isFirstResponder else { return }
-                    if UIResponder.current is UITextInput || self.becomeFirstResponder() { return }
+                    let current = UIResponder.current
+                    if current is UITextInput { return }
+                    if self.becomeFirstResponder() {
+                        self.before = self.holds ? current : nil
+                        return
+                    }
                 }
             }
+        }
+
+        /// Lets go of the keyboard: whatever had it before gets it back.
+        func release() {
+            guard isFirstResponder else { return }
+            if before?.becomeFirstResponder() != true { resignFirstResponder() }
+            before = nil
         }
 
         override var keyCommands: [UIKeyCommand]? {
