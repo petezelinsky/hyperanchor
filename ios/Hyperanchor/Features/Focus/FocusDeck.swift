@@ -6,6 +6,7 @@ import UIKit
 
 /// The cards of the deck, the first on top. The two under it are the same card a step down and a step smaller each, so
 /// their edges show as even strips; their words don't show. A card put off for later beyond the deck sinks behind it.
+/// With no cards left, the last one's room stays (it is turning to dust there).
 struct FocusDeck: View {
     /// Up to three tasks, the first on top.
     let cards: [TaskItem]
@@ -49,9 +50,14 @@ struct FocusDeck: View {
                     .transition(.identity)
             }
         }
+        .frame(maxWidth: .infinity, minHeight: cards.isEmpty ? topHeight : nil)
         // The timer's line goes round the top card; it belongs to the deck, so it carries on as cards come and go.
         .overlay(alignment: .top) {
-            if let topHeight { FocusFuse(clock: clock).frame(height: topHeight) }
+            if let topHeight {
+                FocusFuse(clock: clock)
+                    .frame(height: topHeight)
+                    .opacity(cards.isEmpty ? 0 : 1)
+            }
         }
         .frame(maxWidth: 560)
         .animation(reduceMotion ? nil : Motion.travel, value: cards.map(\.id))
@@ -95,7 +101,7 @@ struct FocusCardSurface: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: FocusCardFace.radius, style: .continuous)
+        let shape = FocusCardFace.shape
         let top = depth == 0
         shape
             .fill(fill)
@@ -170,7 +176,8 @@ private struct SinkingCard: View {
 /// Ticking it fills the box and draws the tick, and the words are crossed out. The same face, drawn already ticked, is
 /// the picture that turns to dust.
 struct FocusCardFace: View {
-    nonisolated static let radius: CGFloat = 18
+    /// The card's outline, for its surface and for the timer's line along its edge.
+    nonisolated static let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
     let task: TaskItem
     /// Ticked just now in focus: the box fills, the tick draws itself and the words are crossed out.
@@ -208,7 +215,7 @@ struct FocusCardFace: View {
     private var box: some View {
         if let tick {
             Button(action: tick) {
-                FocusBox(checked: finished)
+                FocusBox(checked: finished, progress: Parts.progress(task))
                     .padding(9) // a 44-point target around the 26-point box, without taking room
                     .contentShape(Rectangle())
             }
@@ -217,7 +224,7 @@ struct FocusCardFace: View {
             .accessibilityLabel(finished ? "“\(task.title)” is done" : "Mark “\(task.title)” as done")
             .accessibilityIdentifier("focus.checkbox")
         } else {
-            FocusBox(checked: finished)
+            FocusBox(checked: finished, progress: Parts.progress(task))
         }
     }
 
@@ -299,20 +306,24 @@ private struct StruckTitle: View {
 }
 
 /// The box at the size of the focus card (the web's `Checkbox` at 26), round as every box of the app: an outline when
-/// open; filled with the accent and ticked when done. Ticked here, it pops and the tick draws itself, quickly enough to have finished by the
-/// time the card turns to dust (no ripple: the dust follows).
+/// open, with how far along a task in parts is drawn round it, as in the list; filled with the accent and ticked when
+/// done. Ticked here, it pops and the tick draws itself, quickly enough to have finished by the time the card turns to
+/// dust (no ripple: the dust follows).
 struct FocusBox: View {
     let checked: Bool
     var size: CGFloat = 26
+    /// A task in parts: how far along it is (0 to 1).
+    var progress: Double?
 
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawn: CGFloat
     @State private var pops = 0
 
-    init(checked: Bool, size: CGFloat = 26) {
+    init(checked: Bool, size: CGFloat = 26, progress: Double? = nil) {
         self.checked = checked
         self.size = size
+        self.progress = progress
         _drawn = State(initialValue: checked ? 1 : 0)
     }
 
@@ -323,6 +334,12 @@ struct FocusBox: View {
                 .fill(.surface)
                 .strokeBorder(.checkRing, lineWidth: 1.5)
                 .opacity(checked ? 0 : 1)
+            if let progress {
+                BoxRing(radius: size / 2)
+                    .trim(from: 0, to: max(0, min(1, progress)))
+                    .stroke(palette.accent, lineWidth: 1.5)
+                    .opacity(checked ? 0 : 1)
+            }
             shape
                 .fill(palette.accent)
                 .opacity(checked ? 1 : 0)

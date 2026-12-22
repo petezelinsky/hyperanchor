@@ -1,3 +1,5 @@
+import AVFoundation
+import SwiftUI
 import XCTest
 @testable import Hyperanchor
 
@@ -30,12 +32,96 @@ final class UsageAndFocusTests: XCTestCase {
         XCTAssertEqual(clock.share(at: start), 0, accuracy: 0.0001)
         XCTAssertEqual(clock.share(at: start.addingTimeInterval(750)), 0.5, accuracy: 0.0001)
         XCTAssertEqual(clock.share(at: start.addingTimeInterval(2000)), 1)
-        XCTAssertEqual(clock.left(at: start.addingTimeInterval(60)), 1440, accuracy: 0.0001)
+        XCTAssertEqual(clock.left(at: start.addingTimeInterval(60), picked: 25), 1440, accuracy: 0.0001)
+        // A length picked meanwhile is for the next round.
+        XCTAssertEqual(clock.left(at: start.addingTimeInterval(60), picked: 45), 1440, accuracy: 0.0001)
         // Stopping isn't a pause: the next round starts from the full length.
         clock.stop()
         XCTAssertFalse(clock.running)
         XCTAssertEqual(clock.share(at: .now), 0)
-        XCTAssertEqual(clock.left(at: .now), 1500)
+        XCTAssertEqual(clock.left(at: .now, picked: 25), 1500)
+    }
+
+    func testAtRestTheClockShowsTheLengthPicked() {
+        let clock = FocusClock()
+        // Before the first round…
+        XCTAssertEqual(clock.left(at: .now, picked: 45), 2700)
+        XCTAssertEqual(clock.left(at: .now, picked: 10), 600)
+        // …and after one of another length.
+        clock.start(minutes: 25)
+        clock.stop()
+        XCTAssertEqual(clock.left(at: .now, picked: 37), 2220)
+        XCTAssertEqual(clock.left(at: .now, picked: 180), 10_800)
+    }
+
+    func testTheScreenStaysAwakeOnlyWhileARoundRuns() async throws {
+        let minute = FocusClock.minute
+        defer { FocusClock.minute = minute }
+        let clock = FocusClock()
+        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
+        clock.start(minutes: 25)
+        XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)
+        clock.stop()
+        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
+        // A round that ends by itself lets it sleep too.
+        FocusClock.minute = 0.1
+        clock.start(minutes: 1)
+        XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)
+        for _ in 0..<100 where !clock.over { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(clock.over)
+        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
+        clock.stop()
+    }
+
+    func testTheLineRunsOnTheCardsOwnEdge() throws {
+        let size = CGSize(width: 361, height: 148)
+        let line = FocusFuse.edge(of: size)
+        func place(_ share: CGFloat) throws -> CGPoint { try XCTUnwrap(line.trimmedPath(from: 0, to: share).currentPoint) }
+        // It sets off from the middle of the top and goes clockwise: the right side, the middle of the bottom, the left.
+        XCTAssertEqual(try place(0.0001).x, 180.5, accuracy: 0.2)
+        XCTAssertEqual(try place(0.0001).y, 0.5, accuracy: 0.01)
+        XCTAssertEqual(try place(0.25).x, 360.5, accuracy: 0.01)
+        XCTAssertEqual(try place(0.5).x, 180.5, accuracy: 0.2)
+        XCTAssertEqual(try place(0.5).y, 147.5, accuracy: 0.01)
+        XCTAssertEqual(try place(0.75).x, 0.5, accuracy: 0.01)
+        // All the way it is on the card's hairline, corners included.
+        let hairline = FocusCardFace.shape.inset(by: 0.5).path(in: CGRect(origin: .zero, size: size))
+            .strokedPath(StrokeStyle(lineWidth: 0.2))
+        for step in 1...200 {
+            let point = try place(CGFloat(step) / 200)
+            XCTAssertTrue(hairline.contains(point), "\(point) is off the edge")
+        }
+    }
+
+    func testTheTapeStandsOnWholeMinutes() {
+        XCTAssertEqual(TapeView.range, 1...180)
+        for width: CGFloat in [260, 353] {
+            for minute in [1, 25, 37, 180] {
+                XCTAssertEqual(TapeView.minute(at: TapeView.offset(of: minute, width: width), width: width), minute)
+            }
+            // Between two ticks, the nearer; past an end, the last.
+            let place = TapeView.offset(of: 37, width: width)
+            XCTAssertEqual(TapeView.minute(at: place + 0.4 * TapeView.gap, width: width), 37)
+            XCTAssertEqual(TapeView.minute(at: place + 0.6 * TapeView.gap, width: width), 38)
+            XCTAssertEqual(TapeView.minute(at: -10_000, width: width), 1)
+            XCTAssertEqual(TapeView.minute(at: 10_000, width: width), 180)
+        }
+    }
+
+    func testTheTimersWords() {
+        // The menu names a length of the person's own; the six on offer are lines of their own.
+        XCTAssertEqual(FocusTimer.lengths, [5, 10, 15, 25, 45, 60])
+        XCTAssertEqual(FocusTimer.own(25), "Custom…")
+        XCTAssertEqual(FocusTimer.own(37), "Custom: 37 min")
+        XCTAssertEqual(FocusTimer.own(1), "Custom: 1 min")
+        XCTAssertEqual(FocusTimer.up(25), "25 minutes are up")
+        XCTAssertEqual(FocusTimer.up(1), "1 minute is up")
+    }
+
+    func testTheChimeLeavesTheMusicAlone() async {
+        await Chime.shared.make()
+        XCTAssertEqual(AVAudioSession.sharedInstance().category, .ambient)
+        XCTAssertTrue(AVAudioSession.sharedInstance().categoryOptions.contains(.mixWithOthers))
     }
 
     func testTheClockTicksOnTheRoundsWholeSeconds() {
