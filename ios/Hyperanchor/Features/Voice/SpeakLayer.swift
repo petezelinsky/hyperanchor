@@ -71,14 +71,14 @@ struct SpeakLayer: View {
             .opacity(there ? 1 : 0)
             .animation(.easeInOut(duration: Takes.clear), value: there)
             .allowsHitTesting(there)
-            .accessibilityHidden(!there)
+            .outOfReach(!there)
             sorting(room)
         }
         .frame(width: window.size.width, height: window.size.height, alignment: .topLeading)
         .allowsHitTesting(speak.covers)
         .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-        .accessibilityHidden(!speak.covers)
+        .accessibilityAddTraits(speak.covers ? .isModal : [])
+        .outOfReach(!speak.covers)
         .accessibilityAction(.escape, back)
         .background {
             PageKeys(keys: [.escape, .enter], active: speak.covers && !(there && step == .type), holds: true) {
@@ -134,10 +134,10 @@ struct SpeakLayer: View {
         ZStack(alignment: .top) {
             if step == .listen {
                 ZStack(alignment: .top) {
-                    ListeningNote(lost: screen.lost, line: room.line)
-                        .opacity(screen.words.isEmpty ? 1 : 0)
-                        .animation(.easeOut(duration: 0.26), value: screen.words.isEmpty)
-                        .accessibilityHidden(!screen.words.isEmpty)
+                    if screen.words.isEmpty {
+                        ListeningNote(lost: screen.lost, line: room.line)
+                            .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.26))))
+                    }
                     SpokenWords(words: screen.words, lines: room.lines(over: note), line: room.line)
                 }
                 .transition(Self.makesWay)
@@ -301,13 +301,14 @@ private struct ListeningNote: View {
                 .frame(height: line)
                 // (a moment later: the first word may be there already)
                 .modifier(FadesIn(takes: 0.6, after: 0.6))
-            Text("“Call the bank tomorrow morning, book the dentist on Friday.”")
-                .font(.token(Tokens.Typography.headline))
-                .opacity(lost ? 1 : 0)
-                .animation(.easeInOut(duration: 0.6), value: lost)
-                .accessibilityHidden(!lost)
+            if lost {
+                Text("“Call the bank tomorrow morning, book the dentist on Friday.”")
+                    .font(.token(Tokens.Typography.headline))
+                    .transition(.opacity)
+            }
         }
         .foregroundStyle(.ink3)
+        .animation(.easeInOut(duration: 0.6), value: lost)
     }
 }
 
@@ -321,6 +322,7 @@ struct SpeakLine: View {
             if !text.isEmpty {
                 Text(text)
                     .foregroundStyle(strong ? .ink2 : .ink3)
+                    .accessibilityIdentifier("speak.note")
                     .id(text)
                     .transition(.opacity)
             }
@@ -330,7 +332,6 @@ struct SpeakLine: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .animation(.easeInOut(duration: 0.42), value: text)
-        .accessibilityIdentifier("speak.note")
     }
 }
 

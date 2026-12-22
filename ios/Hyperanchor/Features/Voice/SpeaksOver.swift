@@ -4,6 +4,14 @@ extension View {
     /// Speak opens over this, the whole of the app's window. `inFocus`: this is Focus, which lies over the rest: opened there,
     /// Speak leaves them there. `bar`: how high the bar at the foot of the day's list is.
     func speaksOver(inFocus: Bool = false, bar: CGFloat = 0) -> some View { modifier(SpeaksOver(inFocus: inFocus, bar: bar)) }
+
+    /// VoiceOver doesn't find what is in here while `away`; otherwise each thing says for itself whether it is there. (A plain
+    /// `accessibilityHidden(false)` around them would bring back the ones that are hidden, a closed drawer's rows, say.
+    /// Before iOS 18 there is no other: Speak being modal keeps VoiceOver to itself.)
+    @ViewBuilder
+    func outOfReach(_ away: Bool) -> some View {
+        if #available(iOS 18, *) { accessibilityHidden(true, isEnabled: away) } else { self }
+    }
 }
 
 private struct SpeaksOver: ViewModifier {
@@ -18,7 +26,7 @@ private struct SpeaksOver: ViewModifier {
         let here = speak.inFocus == inFocus
         content
             // While Speak has the whole window, the page behind it is out of reach.
-            .accessibilityHidden(here && speak.covers)
+            .outOfReach(here && speak.covers)
             .background {
                 Color.clear
                     .onGeometryChange(for: SpeakWindow.self) { SpeakWindow($0) } action: { window = $0 }
