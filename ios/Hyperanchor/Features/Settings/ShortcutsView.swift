@@ -40,7 +40,7 @@ struct ShortcutsView: View {
             ]),
             // `PageKeys` on the page and on a goal open.
             ("In Goals", [
-                ("← → ↑ ↓", "Go through the cards"),
+                ("← → ↑ ↓", "From card to card"),
                 ("↵", "Open a goal"),
                 ("↓", "What was done, in an open goal"),
                 ("N", "New goal"),
