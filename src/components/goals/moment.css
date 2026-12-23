@@ -1,7 +1,7 @@
 /*
  * The moment a goal is reached (Moment.tsx): what it is made of. Everything that moves is moved by its engine
- * (momentEngine.ts), frame by frame; here is only how it looks. It is the page's own paper in both themes, and its ink
- * for the ring; the only colors of its own are a black and a white, for the shade and the light on the card as it turns.
+ * (momentEngine.ts), frame by frame; here is only how it looks. It is the card alone on the page's own paper, in both
+ * themes; the only colors of its own are a black and a white, for the shade and the light on the card as it turns.
  */
 .mo {
   --mo-dark: #040404;
@@ -26,15 +26,6 @@
   inset: 0;
   background: var(--surface);
   opacity: 0;
-}
-/* What the ring behind the card is drawn on (ring.ts), in this ink: it goes with the card's middle. */
-.mo-ring {
-  position: absolute;
-  left: 0;
-  top: 0;
-  display: block;
-  color: var(--ink);
-  will-change: transform;
 }
 /* The card: a slab with two sides, which turns as one, in a place that moves over the screen. */
 .mo-place {
@@ -115,9 +106,11 @@
 .mo-card.home .mo-corner {
   visibility: hidden;
 }
-/* What is on a side: a card's face at its full size, set as large as the card is (not stretched, so the words stay sharp). */
+/* What is on a side: a card's face at its full size, set as large as the card is (not stretched, so the words stay sharp).
+ * It keeps its levels to itself (the weeks lie above the rest of a face): the shade and the light go over all of it. */
 .mo-page {
   position: absolute;
+  isolation: isolate;
   left: 0;
   top: 0;
   width: 300px;

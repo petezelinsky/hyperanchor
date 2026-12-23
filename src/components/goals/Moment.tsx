@@ -21,10 +21,10 @@ const LAYERS = Array.from({ length: THICK - 1 }, (_, i) => i + 1 - THICK / 2);
 
 /**
  * The moment a goal is reached (momentEngine.ts says what happens): over everything, its card turns to its other side,
- * a ring opens behind it (ring.ts), and it goes to its place on the shelf. A click or a key cuts it short. The page keeps the goal's
- * card out of sight meanwhile, makes room for the goal among those reached when it is asked to (`onHome`, then `home`),
- * and says where its tile stands (`landing`). Where there is no shelf (the Roadmap), none of that is given, and the card
- * goes out.
+ * and goes to its place on the shelf; there is nothing on the page but the card meanwhile. A click or a key cuts it short.
+ * The page keeps the goal's card out of sight, makes room for the goal among those reached when it is asked to (`onHome`,
+ * then `home`), and says where its tile stands (`landing`). Where there is no shelf (the Roadmap), none of that is given,
+ * and the card goes out.
  */
 export function Moment({
   goal,
@@ -55,7 +55,6 @@ export function Moment({
   const parts = {
     root: useRef<HTMLDivElement>(null),
     veil: useRef<HTMLDivElement>(null),
-    ring: useRef<HTMLCanvasElement>(null),
     place: useRef<HTMLDivElement>(null),
     shadow: useRef<HTMLElement>(null),
     card: useRef<HTMLDivElement>(null),
@@ -165,7 +164,6 @@ export function Moment({
       onClick={(e) => e.stopPropagation()}
     >
       <div ref={parts.veil} className="mo-veil" />
-      <canvas ref={parts.ring} className="mo-ring" />
       <div ref={parts.place} className="mo-place" inert>
         <i ref={parts.shadow} className="mo-shadow" />
         <div ref={parts.card} className="mo-card">
