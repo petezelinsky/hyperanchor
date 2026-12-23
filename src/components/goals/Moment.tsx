@@ -6,24 +6,25 @@ import { formatShort, parseYmd } from "@/lib/dates";
 import type { GoalProgress } from "@/lib/goals";
 import { num, tr, trn } from "@/lib/i18n";
 import type { Goal } from "@/lib/types";
-import { Eclipse } from "./eclipse";
 import { Face, Tile } from "./Face";
 import { CARD_H, CARD_W } from "./grid";
-import "./eclipse.css";
+import { MomentEngine } from "./momentEngine";
+import "./moment.css";
 
 /** The card stands on the screen at this size (1: as an open goal), as much of it as the window has room for. */
 const LARGEST = 1.3;
 const sizeFor = (w: number, h: number) => Math.max(0.7, Math.min(LARGEST, (w - 72) / CARD_W, (h - 190) / CARD_H));
 
-/** The slab the card is: so thick, in so many layers. */
+/** The slab the card is: so thick, its round corners in so many layers. */
 const THICK = 7;
 const LAYERS = Array.from({ length: THICK - 1 }, (_, i) => i + 1 - THICK / 2);
 
 /**
- * The moment a goal is reached (eclipse.ts says what happens): over everything, its card turns to its other side before a
- * light, and then goes to its place on the shelf. A click or a key cuts it short. The page keeps the goal's card out of
- * sight meanwhile, makes room for the goal among those reached when it is asked to (`onHome`, then `home`), and says where
- * its tile stands (`landing`). Where there is no shelf (the Roadmap), none of that is given, and the card goes out.
+ * The moment a goal is reached (momentEngine.ts says what happens): over everything, its card turns to its other side
+ * under a night sky, and then goes to its place on the shelf. A click or a key cuts it short. The page keeps the goal's
+ * card out of sight meanwhile, makes room for the goal among those reached when it is asked to (`onHome`, then `home`),
+ * and says where its tile stands (`landing`). Where there is no shelf (the Roadmap), none of that is given, and the card
+ * goes out.
  */
 export function Moment({
   goal,
@@ -54,17 +55,19 @@ export function Moment({
   const parts = {
     root: useRef<HTMLDivElement>(null),
     veil: useRef<HTMLDivElement>(null),
-    light: useRef<HTMLCanvasElement>(null),
-    stars: useRef<HTMLCanvasElement>(null),
+    sky: useRef<HTMLDivElement>(null),
     place: useRef<HTMLDivElement>(null),
     card: useRef<HTMLDivElement>(null),
     shade: useRef<HTMLElement>(null),
+    dusk: useRef<HTMLElement>(null),
+    glint: useRef<HTMLElement>(null),
     back: useRef<HTMLDivElement>(null),
     words: useRef<HTMLDivElement>(null),
     sheen: useRef<HTMLElement>(null),
+    rim: useRef<HTMLElement>(null),
     tile: useRef<HTMLDivElement>(null),
   };
-  const engine = useRef<Eclipse | null>(null);
+  const engine = useRef<MomentEngine | null>(null);
   /** Gives the browser's own bars their color back. */
   const lights = useRef(() => {});
   const [size] = useState(() => sizeFor(window.innerWidth, window.innerHeight));
@@ -79,8 +82,8 @@ export function Moment({
   useLayoutEffect(() => {
     const el = Object.fromEntries(Object.entries(parts).map(([name, ref]) => [name, ref.current!])) as { [K in keyof typeof parts]: NonNullable<(typeof parts)[K]["current"]> };
     const radius = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--radius-card")) || 16;
-    const e = new Eclipse(
-      { ...el, count: () => el.back.querySelector("[data-count]"), weeks: () => [...el.back.querySelectorAll<HTMLElement>(".ec-page .gl-sq i")], tile: () => parts.tile.current },
+    const e = new MomentEngine(
+      { ...el, count: () => el.back.querySelector("[data-count]"), weeks: () => [...el.back.querySelectorAll<HTMLElement>(".mo-page .gl-sq i")], tile: () => parts.tile.current },
       {
         from: from && { x: from.left, y: from.top, w: from.width, h: from.height },
         w,
@@ -88,6 +91,7 @@ export function Moment({
         thick: THICK,
         radius: radius * size,
         steps: total,
+        seed: parseInt(goal.id.replace(/\D/g, "").slice(-9), 10) || 1,
         words: num,
         onHome: () => (live.current.onHome ? live.current.onHome() : e.land(null)),
         onDone: () => live.current.onDone(),
@@ -149,7 +153,7 @@ export function Moment({
   };
 
   const face = { id: goal.id, title: goal.title, description: goal.description, due: goal, ai: false, reachedAt: goal.reachedAt, weeks, inWeeks, todayKey };
-  const page = (inside: React.ReactNode) => <div className="ec-page">{inside}</div>;
+  const page = (inside: React.ReactNode) => <div className="mo-page">{inside}</div>;
   return createPortal(
     <div
       ref={parts.root}
@@ -157,8 +161,8 @@ export function Moment({
       aria-label={`${tr("Goal reached")}: ${goal.title}`}
       tabIndex={-1}
       data-floating=""
-      className="ec gl-scope"
-      style={{ "--ec-s": size } as CSSProperties}
+      className="mo gl-scope"
+      style={{ "--mo-s": size, "--mo-thick": `${THICK}px` } as CSSProperties}
       onPointerDown={(e) => {
         e.stopPropagation();
         down.current = { x: e.clientX, y: e.clientY };
@@ -174,28 +178,33 @@ export function Moment({
       }}
       onClick={(e) => e.stopPropagation()}
     >
-      <div ref={parts.veil} className="ec-veil" />
-      <canvas ref={parts.light} />
-      <canvas ref={parts.stars} />
-      <div ref={parts.place} className="ec-place" inert>
-        <div ref={parts.card} className="ec-card">
-          <div className="ec-side" style={{ transform: `translateZ(${THICK / 2}px)` }}>
+      <div ref={parts.veil} className="mo-veil" />
+      <div ref={parts.sky} className="mo-sky" />
+      <div ref={parts.place} className="mo-place" inert>
+        <div ref={parts.card} className="mo-card">
+          <div className="mo-side" style={{ transform: `translateZ(${THICK / 2}px)` }}>
             {page(<Face {...face} ai={ai && goal.ai} even={even} ticked />)}
-            <i ref={parts.shade} className="ec-shade" />
+            <i ref={parts.shade} className="mo-shade" />
           </div>
           {LAYERS.map((z) => (
-            <i key={z} className="ec-edge" style={{ transform: `translateZ(${z}px)` }} />
+            <i key={z} className="mo-corner" style={{ transform: `translateZ(${z}px)` }} />
           ))}
-          <div ref={parts.back} className="ec-side ec-back gl-won" style={{ transform: `rotateY(180deg) translateZ(${THICK / 2}px)` }}>
+          <i className="mo-edge" style={{ transform: "rotateY(-90deg)" }}>
+            <i ref={parts.glint} className="mo-glint" />
+          </i>
+          <i className="mo-edge right" style={{ transform: "rotateY(90deg)" }} />
+          <div ref={parts.back} className="mo-side mo-back gl-won" style={{ transform: `rotateY(180deg) translateZ(${THICK / 2}px)` }}>
             <div ref={parts.words}>
               {page(<Face {...face} won took={{ steps: total, over: total > inWeeks ? tr("since {date}", { date: formatShort(parseYmd(goal.createdAt.slice(0, 10))) }) : trn(weeks.length, "in {n} week", "in {n} weeks") }} />)}
             </div>
             {tile && (
-              <div ref={parts.tile} className="ec-tile" style={{ width: tile.w, height: tile.h, transform: `scale(${w / tile.w})`, "--gl-k": tile.k } as CSSProperties}>
+              <div ref={parts.tile} className="mo-tile" style={{ width: tile.w, height: tile.h, transform: `scale(${w / tile.w})`, "--gl-k": tile.k } as CSSProperties}>
                 <Tile goal={goal} weeks={weeks.length} inWeeks={inWeeks} todayKey={todayKey} />
               </div>
             )}
-            <i ref={parts.sheen} className="ec-sheen" />
+            <i ref={parts.sheen} className="mo-sheen" />
+            <i ref={parts.dusk} className="mo-shade" />
+            <i ref={parts.rim} className="mo-rim" />
           </div>
         </div>
       </div>

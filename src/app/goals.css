@@ -48,7 +48,7 @@
 .gl-wash.gl-won,
 .gl-cover.gl-won,
 .gl-top.gl-won,
-.ec-back.gl-won {
+.mo-back.gl-won {
   background:
     radial-gradient(130% 100% at 100% 0%, var(--material-light) 0%, color-mix(in srgb, var(--material-light) 47%, transparent) 26%, transparent 66%),
     linear-gradient(165deg, var(--material-top) 0%, var(--material) 60%, var(--material-bottom) 100%);
@@ -58,7 +58,7 @@
 .gl-wash.gl-won::before,
 .gl-cover.gl-won::before,
 .gl-top.gl-won::before,
-.ec-back.gl-won::before {
+.mo-back.gl-won::before {
   content: "";
   position: absolute;
   inset: 0;
