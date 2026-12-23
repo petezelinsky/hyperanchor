@@ -6,7 +6,7 @@ import { register } from "node:module";
 
 register("./web-modules.mjs", import.meta.url);
 const { addDays, parseYmd, setWeekStart, startOfWeek, ymd } = await import("../src/lib/dates.ts");
-const { analytics, analyticsRange } = await import("../src/components/analytics/numbers.ts");
+const { analytics, analyticsRange, days, doneOfSize, reading } = await import("../src/components/analytics/numbers.ts");
 
 /** A day with one task, done. */
 const done = (date) => [{ date, title: "Task", done: true, size: 1 }];
@@ -47,4 +47,23 @@ test("the page has all sixteen weeks of the rhythm loaded, and the period before
         assert.ok(from <= stars[0].key && to >= stars.at(-1).key, `${view} ${offset} of ${today}: the rhythm`);
         assert.ok(from <= p.units[0].key && to >= ymd(p.end), `${view} ${offset} of ${today}: the period`);
       }
+});
+
+test("what a mark opens on agrees with the page: a month's days with its bar, a size's tasks with its count", () => {
+  process.env.TZ = "Europe/Warsaw";
+  const today = "2026-12-23";
+  // So many tasks a day as its date divided by four, of the sizes in turn; the last of a day is left open.
+  const byDate = (date) => Array.from({ length: Math.floor(Number(date.slice(8)) / 4) }, (_, i, all = Number(date.slice(8)) / 4) => ({ id: `${date}-${i}`, date, title: "Task", done: date < today && i < Math.floor(all) - 1, size: i % 6 }));
+  const year = analytics("year", 0, today, "2026-03-02", byDate);
+  const { star } = reading(today, "2026-03-02", byDate);
+  for (const month of year.units) {
+    const stars = Array.from(days(month.start, month.end), star);
+    assert.equal(stars.length, new Date(2026, month.start.getMonth() + 1, 0).getDate());
+    for (const what of ["done", "open", "planned", "effort", "days", "active"]) assert.equal(stars.reduce((n, s) => n + s.tally[what], 0), month.tally[what], `${month.key}: ${what}`);
+  }
+  for (let size = 0; size < 6; size++) {
+    const tasks = doneOfSize(size, year.start, year.end, byDate);
+    assert.equal(tasks.length, year.total.levels[size], `size ${size}`);
+    assert.ok(tasks.every((t, i) => t.done && t.size === size && (!i || t.date <= tasks[i - 1].date)), "the latest first");
+  }
 });

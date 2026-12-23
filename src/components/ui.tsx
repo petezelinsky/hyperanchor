@@ -359,15 +359,20 @@ export function Burst({ active, children }: { active: boolean; children: React.R
 
 export type Anchor = DOMRect | HTMLElement | { x: number; y: number };
 
-/** `below` its anchor or over it; `right`: by its right edge, or by its left one. */
-type Place = { left: number; top: number; below: boolean; right: boolean };
+/**
+ * How a panel stands by its anchor: under it (or over it), by its left edge ("start") or its right one ("end"); or next to
+ * it, level with its middle ("side"), so that what it tells of stays in sight.
+ */
+type Align = "start" | "end" | "side";
+/** `below` its anchor or over it; `right`: by its right edge, or by its left one. `from`: the height it grows from, at its side. */
+type Place = { left: number; top: number; below: boolean; right: boolean; from?: number };
 
 /**
  * Positions a floating panel next to an anchor (or at a point), flipped and clamped into the viewport. Beside an element
  * it stays with it as the window changes size (a tablet's keyboard coming up, say). `page`: which of its pages a panel
  * shows; another one may be of another size, so it is placed again, on the side it opened on.
  */
-export function useFloating(anchorAt: Anchor, align: "start" | "end", page?: number | null) {
+export function useFloating(anchorAt: Anchor, align: Align, page?: number | null) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<Place | null>(null);
 
@@ -389,7 +394,7 @@ export function useFloating(anchorAt: Anchor, align: "start" | "end", page?: num
     style: {
       left: pos?.left ?? 0,
       top: pos?.top ?? 0,
-      transformOrigin: pos ? `${pos.right ? "right" : "left"} ${pos.below ? "top" : "bottom"}` : undefined,
+      transformOrigin: pos ? `${pos.right ? "right" : "left"} ${pos.from !== undefined ? `${pos.from}px` : pos.below ? "top" : "bottom"}` : undefined,
       visibility: pos ? "visible" : "hidden",
     } as const,
   };
@@ -399,7 +404,7 @@ export function useFloating(anchorAt: Anchor, align: "start" | "end", page?: num
  * Where a panel goes beside its anchor: under it, or over it where there's no room under, and never off the screen. One
  * that already stands there (`was`) keeps its side.
  */
-function beside(el: HTMLElement, anchor: DOMRect | { x: number; y: number }, align: "start" | "end", was: Place | null): Place {
+function beside(el: HTMLElement, anchor: DOMRect | { x: number; y: number }, align: Align, was: Place | null): Place {
   // Layout size, not getBoundingClientRect: the panel is mid scale-in animation here.
   const w = el.offsetWidth;
   const h = el.offsetHeight;
@@ -410,6 +415,14 @@ function beside(el: HTMLElement, anchor: DOMRect | { x: number; y: number }, ali
   let top: number;
   let below = was?.below;
   let right = was?.right;
+  if ("width" in anchor && align === "side") {
+    // (to its right; to its left where there is no room there)
+    right ??= anchor.right + 8 + w > vw - m && anchor.left - 8 - w >= m;
+    const middle = anchor.top + anchor.height / 2;
+    top = Math.max(m, Math.min(middle - h / 2, vh - h - m));
+    left = right ? anchor.left - 8 - w : anchor.right + 8;
+    return { left: Math.max(m, Math.min(left, vw - w - m)), top, below: true, right, from: Math.round(Math.max(0, Math.min(h, middle - top))) };
+  }
   if ("width" in anchor) {
     below ??= anchor.bottom + 6 + h <= vh - m || anchor.top - h - 6 <= m;
     top = below ? anchor.bottom + 6 : anchor.top - h - 6;
@@ -594,7 +607,7 @@ export function Popover({
   anchor: Anchor;
   /** Given the event that asks for it (a press beside it, Esc, a scroll). */
   onClose: (e?: Event) => void;
-  align?: "start" | "end";
+  align?: Align;
   className?: string;
   label: string;
   trigger?: HTMLElement | null;
