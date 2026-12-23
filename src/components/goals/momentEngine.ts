@@ -2,16 +2,16 @@
 
 /**
  * The moment a goal is reached: the page makes way, and the goal's card comes to the middle of the window and turns over.
- * Behind it the starry sky comes out, the one that listens in Speak, in a make light enough for its size here
- * (../sky/wide): a circle of dots so large that they stand all around the card. When the card has closed on the steps
- * done for the goal, the stars flare once, each at its own moment, as they do in Speak when a task is found, and settle.
- * The card stands there a while (it leans after the pointer), then flies to its place on the shelf as the page comes back.
+ * As its other side comes round, its outline opens out from behind it like a fan, a part of it for every step done, and
+ * closes to a ring (./ring), while the number on the card counts the steps as the ring gets to them. The card stands
+ * there a while (it leans after the pointer, and the ring with it); then the ring folds into it again, and it flies to its
+ * place on the shelf as the page comes back.
  *
- * It is all the app's own: its paper, its ink, its sky. One clock moves the card and the sky, and all a frame does to the
- * card is move what is drawn already.
+ * It is all made of the card and the page: the page's paper, its ink, the card's own shape. One clock moves the card, the
+ * number and the ring, and all a frame does to the card is move what is drawn already.
  */
-import { WideSky } from "../sky/wide";
 import { bezier, clamp, smooth } from "../sky/noise";
+import { Ring } from "./ring";
 
 /** A box on the screen. */
 export type Box = { x: number; y: number; w: number; h: number };
@@ -20,8 +20,8 @@ export type Box = { x: number; y: number; w: number; h: number };
 export type Parts = {
   root: HTMLElement;
   veil: HTMLElement;
-  /** What the sky is drawn on. */
-  sky: HTMLCanvasElement;
+  /** What the ring is drawn on. */
+  ring: HTMLCanvasElement;
   /** Where the card is, which moves over the screen; in it the card's shadow on the page behind, and the card, which turns: its two sides (and how dark each is), the light on its edge, and what is on the side that comes up. */
   place: HTMLElement;
   shadow: HTMLElement;
@@ -68,13 +68,10 @@ const PLAY = 1300;
 const HOME = 780;
 /** A click right after the one that began it is that one's second half, and changes nothing. */
 const DOUBLE = 420;
-/** The number counts up, and the weeks rise one after another. */
-const COUNT = 900;
-/** The sky comes out as the card begins to turn. Its stars flare when the card has closed, about half as brightly as in Speak: there they are what one looks at, here they stand behind the card. */
-const SKY_AT = 520;
-const FLARE = 0.55;
-/** How large the sky is: its circle's radius, in the card's own (from its middle to a corner). Its dots fade toward the edge from halfway out, which is about where the card ends. */
-const SKY = 1.6;
+/** The ring opens, from when the card stands on its edge; and it folds again, the most of it before the card leaves. */
+const OPEN = 1350;
+const FOLD = 460;
+const FOLD_BEFORE = 380;
 /** How far away the eye is, in px: nearer, and the card would look bent as it turns. */
 const EYE = 1500;
 
@@ -87,19 +84,21 @@ const along = bezier(0.42, 0, 0.14, 1);
 /** It draws back a little before it turns, is quick on its edge, and closes slowly. */
 const turning = bezier(0.52, -0.1, 0.12, 1);
 const homing = bezier(0.5, 0, 0.12, 1);
+/** The ring sets off softly and closes slowly; it folds in one go. */
+const opening = bezier(0.42, 0, 0.16, 1);
+const folding = bezier(0.5, 0, 0.3, 1);
 
-type Pose = { x: number; y: number; s: number; turn: number; tip: number; near: number };
+/** How the card stands: where its middle is on the screen, how large it is, how far it has turned and leans back (degrees), how much nearer than the page it is. */
+export type Pose = { x: number; y: number; s: number; turn: number; tip: number; near: number };
 
 export class MomentEngine {
   private readonly el: Parts;
   private readonly o: Options;
-  private readonly sky: WideSky;
-  /** The sky is out; its stars have flared. */
-  private out = false;
-  private flared = false;
+  private readonly ring: Ring;
   private W = window.innerWidth;
   private H = window.innerHeight;
-  /** When the card's other side has all but closed: it says how much was done from then on. */
+  /** When the card stands on its edge, and when its other side has all but closed. */
+  private readonly edge: number;
   private readonly shut: number;
   private start = 0;
   private last = 0;
@@ -110,6 +109,8 @@ export class MomentEngine {
   /** On its way home: since when, from where, to where. */
   private home: { at: number; pose: Pose; to: (Box & { radius: number }) | null } | null = null;
   private leaving = false;
+  /** Since when the ring folds. */
+  private fold: number | null = null;
   private counted = -1;
   private told = false;
   private raf = 0;
@@ -117,24 +118,24 @@ export class MomentEngine {
   constructor(el: Parts, o: Options) {
     this.el = el;
     this.o = o;
-    this.sky = new WideSky(el.sky);
-    this.fit();
+    this.ring = new Ring(el.ring, { w: o.w, h: o.h, radius: o.radius, steps: o.steps, eye: EYE });
     // (The eye is the place's: Safari's engine doesn't draw a card with two sides whose own transform has it.)
     el.place.style.perspective = `${EYE}px`;
     this.pose = this.at(0);
+    this.edge = this.when(90);
     this.shut = this.when(168);
     this.raf = requestAnimationFrame(this.frame);
   }
 
   destroy() {
     cancelAnimationFrame(this.raf);
-    this.sky.destroy();
+    this.ring.destroy();
   }
 
   /** The pointer over the card, from its middle to its edges (-1…1 each way): the card leans after it, and stays. */
   point(x: number, y: number) {
     this.lean = { x: clamp(x, -1, 1), y: clamp(y, -1, 1) };
-    if (!this.leaving) this.until = Math.max(this.until, this.last - this.start + PLAY);
+    if (this.fold === null) this.until = Math.max(this.until, this.last - this.start + PLAY);
   }
   /** The pointer is elsewhere: the card straightens. */
   rest() {
@@ -144,12 +145,11 @@ export class MomentEngine {
   skip() {
     if (this.last - this.start > DOUBLE) this.leave();
   }
-  /** The window has another size (a phone's keyboard went away, say): the middle is elsewhere now, and the sky with it. */
+  /** The window has another size (a phone's keyboard went away, say): the middle is elsewhere now. */
   resize() {
     if (window.innerWidth === this.W && window.innerHeight === this.H) return;
     this.W = window.innerWidth;
     this.H = window.innerHeight;
-    this.fit();
     // (no room for the card any more, as when a phone is turned on its side)
     if (this.W < this.o.w || this.H < this.o.h) this.leave();
   }
@@ -165,12 +165,8 @@ export class MomentEngine {
   private leave() {
     if (this.leaving) return;
     this.leaving = true;
+    this.fold ??= this.last - this.start;
     this.o.onHome();
-  }
-
-  /** The sky stands around the middle of the window. */
-  private fit() {
-    this.sky.fit(this.W / 2, this.H / 2, (SKY * Math.hypot(this.o.w, this.o.h)) / 2, this.W, this.H);
   }
 
   // ── The card ──
@@ -231,6 +227,7 @@ export class MomentEngine {
     this.tilt.x += (this.lean.x - this.tilt.x) * ease;
     this.tilt.y += (this.lean.y - this.tilt.y) * ease;
     if (this.home) return this.goHome(now, t);
+    if (t >= this.until - FOLD_BEFORE) this.fold ??= t;
     if (t >= this.until) this.leave();
 
     const p = (this.pose = this.at(t));
@@ -239,24 +236,20 @@ export class MomentEngine {
     this.el.shadow.style.opacity = `${soft(t, 0, RISE * 0.6)}`;
     this.place(p);
     this.tell(t);
-    this.stars(t);
-    if (this.sky.still) this.el.sky.style.opacity = `${this.sky.shown(t)}`;
+    this.open(t, p);
   };
 
-  /** The sky: its stars come out from behind the card, and flare once when the card has closed (`leaving`: the card is on its way home, and nothing begins any more). */
-  private stars(t: number, leaving = false) {
-    if (!this.out && !leaving && t > SKY_AT) {
-      this.out = true;
-      this.sky.open(t);
-    }
-    if (this.out && !this.flared && !leaving && t > this.shut) {
-      this.flared = true;
-      this.sky.flare(t, FLARE);
-    }
-    this.sky.draw(t);
+  /** How far the ring has opened by `t`: 0 (behind the card) … 1 (a ring). */
+  private opened(t: number) {
+    return opening((t - this.edge) / OPEN);
+  }
+  /** The ring around the card, as far open as it is by now (`ink`: fainter than it is). */
+  private open(t: number, p: Pose, ink = 1) {
+    const folded = this.fold === null ? 0 : folding((t - this.fold) / FOLD);
+    this.ring.draw(this.opened(t) * (1 - folded), t - this.edge, p, ink);
   }
 
-  /** Home: the stars go out, the page comes back, and the card flies to its place, getting its shape on the way. */
+  /** Home: the page comes back, and the card flies to its place, getting its shape on the way. */
   private goHome(now: number, t: number) {
     const { at, pose, to } = this.home!;
     const { w, h, radius } = this.o;
@@ -276,9 +269,10 @@ export class MomentEngine {
         near: mix(pose.near, -this.o.thick / 2, k),
       };
       this.pose = p;
-      this.place(p);
       // Its lower part folds away, down to the height of a tile; the tile's words come up in place of the card's.
-      this.el.back.style.height = `${mix(h, to.h / s, k)}px`;
+      const tall = mix(h, to.h / s, k);
+      this.place(p, tall);
+      this.el.back.style.height = `${tall}px`;
       this.el.back.style.borderRadius = `${mix(radius, to.radius / s, k)}px`;
       this.el.words.style.opacity = `${1 - soft(u, HOME * 0.12, HOME * 0.44)}`;
       const tile = this.el.tile();
@@ -291,22 +285,21 @@ export class MomentEngine {
       this.place(p);
       this.el.root.style.opacity = `${1 - soft(u, 60, 420)}`;
     }
-    // (the sky is gone before the page is back: from then on nothing is drawn behind the card)
-    const gone = soft(u, 0, 300);
-    if (gone < 1) this.stars(t, true);
-    this.el.sky.style.opacity = `${(this.sky.still ? this.sky.shown(t) : 1) * (1 - gone)}`;
+    // (cut short, the card leaves with its ring still open: that is gone before the card has another shape)
+    this.open(t, this.pose, 1 - soft(u, 90, 300));
     if (u < HOME) return;
     cancelAnimationFrame(this.raf);
     this.o.onDone();
   }
 
-  /** Puts the card there. */
-  private place(p: Pose) {
+  /** Puts the card there (`tall`: as much of its height as there is of it). */
+  private place(p: Pose, tall = this.o.h) {
     const { w, h } = this.o;
     this.el.place.style.transform = `translate(${(p.x - w / 2).toFixed(2)}px, ${(p.y - h / 2).toFixed(2)}px)`;
     this.el.card.style.transform = `translateZ(${p.near.toFixed(2)}px) rotateX(${p.tip.toFixed(3)}deg) rotateY(${p.turn.toFixed(3)}deg) scale(${p.s.toFixed(4)})`;
-    // Its shadow is as wide as the card is seen: a line when it stands on its edge.
-    this.el.shadow.style.transform = `scale(${(p.s * Math.max(0.02, Math.abs(Math.cos((p.turn * Math.PI) / 180)))).toFixed(4)}, ${p.s.toFixed(4)})`;
+    // Its shadow is as wide as the card is seen (a line when it stands on its edge), and as tall.
+    const wide = Math.max(0.02, Math.abs(Math.cos((p.turn * Math.PI) / 180)));
+    this.el.shadow.style.transform = `translateY(${(((tall - h) / 2) * p.s).toFixed(2)}px) scale(${(p.s * wide).toFixed(4)}, ${((p.s * tall) / h).toFixed(4)})`;
     // A side is darker the further it is turned from the eye.
     this.el.shade.style.opacity = `${soft(p.turn, 4, 88) * 0.8}`;
     this.el.dusk.style.opacity = `${(1 - soft(p.turn, 92, 168)) * 0.7}`;
@@ -317,18 +310,18 @@ export class MomentEngine {
     this.el.sheen.style.transform = `translateX(${Math.round(sheen * 4) / 4}%)`;
   }
 
-  /** The number counts up to the steps done, and the weeks rise, as the card closes. */
+  /** The number counts the steps as the ring gets to them, and the weeks rise one after another as the card closes. */
   private tell(t: number) {
-    const from = this.shut - 420;
-    if (this.told || (t < from - 60 && this.counted === 0)) return;
+    if (this.told || (t < this.edge && this.counted === 0)) return;
     const el = this.el.count();
     if (el) {
-      const n = Math.round(this.o.steps * (1 - (1 - clamp((t - from) / COUNT, 0, 1)) ** 3));
+      const n = this.ring.passed(this.opened(t));
       if (n !== this.counted) el.textContent = this.o.words(n);
       this.counted = n;
     }
+    const from = this.shut - 420;
     const weeks = this.el.weeks();
     weeks.forEach((week, i) => (week.style.transform = `scaleY(${along((t - from - i * 38) / 560)})`));
-    this.told = t > from + Math.max(COUNT, weeks.length * 38 + 560);
+    this.told = t > Math.max(this.edge + OPEN, from + weeks.length * 38 + 560);
   }
 }

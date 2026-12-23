@@ -1,7 +1,7 @@
 /*
  * The moment a goal is reached (Moment.tsx): what it is made of. Everything that moves is moved by its engine
- * (momentEngine.ts), frame by frame; here is only how it looks. It is the app's own paper in both themes, with Speak's
- * sky on it; the only colors of its own are a black and a white, for the shade and the light on the card as it turns.
+ * (momentEngine.ts), frame by frame; here is only how it looks. It is the page's own paper in both themes, and its ink
+ * for the ring; the only colors of its own are a black and a white, for the shade and the light on the card as it turns.
  */
 .mo {
   --mo-dark: #040404;
@@ -27,12 +27,14 @@
   background: var(--surface);
   opacity: 0;
 }
-/* The sky: its engine lays it over the part of its circle the window shows. (A layer of its own: where it stands
- * still, showing it stronger or fainter repaints nothing.) */
-.mo-sky {
+/* What the ring behind the card is drawn on (ring.ts), in this ink: it goes with the card's middle. */
+.mo-ring {
   position: absolute;
+  left: 0;
+  top: 0;
   display: block;
-  will-change: opacity;
+  color: var(--ink);
+  will-change: transform;
 }
 /* The card: a slab with two sides, which turns as one, in a place that moves over the screen. */
 .mo-place {
@@ -75,7 +77,7 @@
 }
 /* Its edge is polished, and a glint runs down it as it turns to the eye. The straight part of it is a strip that stands
  * upright between the two sides; at the corners, which are round, it is cut out of a few layers. (All of it narrow, for a
- * computer without a graphics card: layers as large as the card would cost it more than the whole sky.) */
+ * computer without a graphics card: layers as large as the card would cost it more than all the rest.) */
 .mo-edge,
 .mo-corner {
   --mo-r: calc(var(--radius-card) * var(--mo-s));
