@@ -1,12 +1,17 @@
 # Hyperanchor в App Store
 
-Всё, что нужно для первой версии: тексты карточки (их вставляют в App Store Connect как есть), ответы на анкеты,
-скриншоты и порядок шагов. Скриншоты в `Screenshots/` — приложение на образцовых данных (`-uitest`) на симуляторах
-нужных размеров (iPhone 17 Pro Max 6.9″ — 1320×2868, iPad Pro 13″ — 2064×2752, время 9:41): Today, Goals, Speak,
-Week, Analytics и Today в тёмной теме. Roadmap и Agent в приложении пока выключены (`Features` в `App/Router.swift`) —
-ни в текстах, ни на снимках их нет. Переснять: запустить приложение с `-uitest -aiConsent yes -appearance
-light -tab <страница>` (Speak — ещё `-speak`, снимок через 14 секунд, когда задачи найдены) и `xcrun simctl io <udid> screenshot`, строка состояния — `xcrun simctl status_bar … override
---time 9:41`.
+Всё, что нужно для карточки и для каждого обновления: тексты (их вставляют в App Store Connect как есть), ответы на анкеты,
+заметки для ревьюера, скриншоты и порядок шагов. Скриншоты в `Screenshots/` — приложение на образцовых данных (`-uitest`) на
+симуляторах нужных размеров: iPhone 17 (6.3″, 1206×2622) — обязательный слот «iPhone with Dynamic Island (medium display)»,
+iPhone 17 Pro Max (6.9″, 1320×2868) — необязательный «large display», iPad Pro 13″ (2064×2752). Время 9:41, экраны: Today, Goals,
+Speak, Week, Analytics и Today в тёмной теме; сняты с 1.0.1. Roadmap и Agent в приложении пока выключены (`Features` в
+`App/Router.swift`) — ни в текстах, ни на снимках их нет.
+
+Переснять (с каждой версией, где экраны изменились): запустить приложение с `-uitest -aiConsent yes -appearance light -tab
+<страница>` (Speak — ещё `-speak`, снимок на 10–12-й секунде, когда вся фраза сказана и внизу «3 tasks in your list»), подождать
+секунд пять, `xcrun simctl io <udid> screenshot`; строка состояния — `xcrun simctl status_bar <udid> override --time 9:41
+--wifiBars 3 --cellularBars 4 --batteryState discharging --batteryLevel 100`. В углу снимка iPhone симулятор оставляет точку
+4×4 px — закрасить. Загрузка — Media Manager версии (один файл за раз, до 10 МБ).
 
 ## Карточка (App Store Connect → App Information / Version)
 
@@ -100,24 +105,27 @@ Settings → AI features. Тот же вопрос задаёт сайт, где
 
 **Экран Speak — что куда уходит** (для ответов выше и для вопросов ревьюера):
 
-- Speak открывается только после согласия на AI (см. выше): до него не пишется и не уходит ничего.
-- Пока человек говорит, приложение пишет голос в файл (AAC, M4A) во временной папке. Когда он закончил, файл
-  отправляется на наш сервер (`POST /api/voice/transcribe`) и удаляется с устройства. Сервер ничего не сохраняет:
-  запись проходит дальше в OpenAI (speech-to-text) вместе с несколькими последними названиями задач (подсказка для
-  слов), обратно приходит только текст. Провайдеру не передаются ни имя, ни ID, ни email — поэтому Audio Data «not
-  linked».
-- Текст (расшифровка или набранное вручную) уходит на сервер (`POST /api/tasks/parse`) и дальше в Anthropic (Claude),
-  который раскладывает его на задачи. Сохраняются только задачи, которые человек добавил, — это Other User Content.
+- Speak открывается только после согласия на AI (см. выше): до него не пишется и не уходит ничего. Первый раз iOS спрашивает
+  микрофон и распознавание речи.
+- Пока человек говорит, каждая фраза после паузы уходит на наш сервер записью (`POST /api/voice/speak`); запись есть только в
+  памяти и во временном файле. Сервер ничего не сохраняет: запись проходит дальше в OpenAI (speech-to-text) вместе с несколькими
+  последними названиями задач (подсказка для слов), обратно приходит только текст. Провайдеру не передаются ни имя, ни ID, ни
+  email — поэтому Audio Data «not linked». Версия 1.0 отправляла всю запись после Done (`/api/voice/transcribe`,
+  `/api/tasks/parse` — на сервере они остаются, пока ею пользуются).
+- Слова, которые видны по ходу речи, пишет Apple Speech на самом устройстве (`requiresOnDeviceRecognition`), на языках, которые
+  оно умеет без сети; Apple речь не получает. Этот текст уходит с записью на наш сервер как подсказка.
+- Текст (расшифровка или набранное вручную) сервер передаёт в Anthropic (Claude), который раскладывает его на задачи. Сохраняются
+  только задачи — это Other User Content; лишние человек отменяет одним Undo.
 - Почему Audio Data всё же «collected»: по определению Apple данные собраны, если они доступны вам или партнёрам
   дольше, чем нужно для ответа на запрос. API-провайдеры хранят содержимое запросов ограниченное время для контроля
   злоупотреблений (и не обучают на нём модели). Если для ключа OpenAI включено zero data retention, Audio Data можно
   отметить как Not collected.
-- Если на сервере нет расшифровки (нет ключа OpenAI), слова распознаёт сам iPhone через Apple Speech — на устройстве,
-  где это возможно; это обработка Apple, разработчик эти данные не получает.
-- Громкость и спектр для шара считаются на устройстве и никуда не отправляются. Расход ИИ сервер считает в токенах,
-  без слов.
-- Разрешения: микрофон (`NSMicrophoneUsageDescription`) и распознавание речи (`NSSpeechRecognitionUsageDescription`,
-  спрашивается только там, где слушает само устройство).
+- Если на сервере нет расшифровки (нет ключа OpenAI), слова для задач тоже пишет Apple Speech — на устройстве, где это
+  возможно, иначе на серверах Apple; это обработка Apple, разработчик записи не получает.
+- Громкость и спектр для шара считаются на устройстве; с записью уходит только её длина и сколько секунд звучал голос.
+  Расход ИИ сервер считает в токенах, без слов.
+- Разрешения: микрофон (`NSMicrophoneUsageDescription`) и распознавание речи (`NSSpeechRecognitionUsageDescription`, для слов
+  по ходу речи; без него Speak работает, слова просто не видны).
 
 ## Export Compliance
 
@@ -125,14 +133,53 @@ Settings → AI features. Тот же вопрос задаёт сайт, где
 
 ## App Review Information
 
-- Sign-in required: **Yes**. Demo account не нужен — Notes for review:
-  > Sign in with Apple works with any Apple ID; there is no separate account to create. Google sign-in is also offered.
-  > Account deletion: Settings → Account → Delete account (also revokes Sign in with Apple).
-  > AI features (size guesses, Speak, Plan with AI, AI summary) send the user's words
-  > to Anthropic's Claude, and Speak's recording to OpenAI. The app asks for consent before anything is sent — a sheet after sign-in, and again when one of
-  > these features is used while AI is off — and Settings → AI features turns it on or off. Without consent the app
-  > works fully, with these features off.
+- Sign-in required: **No** (в форме просят логин и пароль, а вход — через Apple или Google).
 - Contact: имя, телефон и email человека, с которым Apple свяжется при вопросах.
+
+**Notes (≤4000), версия 1.0.1** — обновлять с каждой версией: первый раздел и пути в приложении:
+
+```text
+Hello,
+
+Thank you for reviewing this update to Hyperanchor. Version 1.0 was approved on December 21, 2026.
+
+1. What is new in 1.0.1
+- Speak adds tasks right away. The words show up as the person talks and the tasks go straight to the list, with no review step. One Undo takes them back.
+- Focus has a timer from 1 minute to 3 hours, and a task finished by mistake can be undone.
+- Settings are rebuilt. "Erase all data…" is new: it deletes every task, goal and summary and keeps the account.
+- Tasks can be dragged to a new place in the day, and the day suggests goal steps and habits in one group.
+- The AI features, who receives what, and the consent question are the same as in 1.0. Speak now sends each phrase at a pause instead of the whole recording at the end.
+
+2. Purpose and audience
+Hyperanchor is a personal day planner for anyone who wants calmer, more focused days. Every task belongs to a day, so each day stays short and realistic. People can also set goals and get small weekly steps toward them, add tasks by saying them out loud, and see their progress in Analytics. The same account works on iPhone, iPad and the web (hyperanchor.app), which is why sign-in is needed: the plan stays in sync.
+
+3. Setup and main features
+No demo account or sample files are needed. "Continue with Apple" (any Apple ID) or "Continue with Google" creates a new, empty account, and "Try it with three examples" on the welcome screen adds sample tasks. On iPad the menu is the sidebar.
+- AI consent: right after the first sign-in, "Allow AI features?" lists what each feature sends and to whom. Nothing is sent until the person taps Allow, the app works fully without it, and Settings > AI features changes it later.
+- Tasks: type in "New task" and press Return. Tap the circle or swipe right to complete a task, swipe left to move it to tomorrow, touch and hold for more actions. Day, Week and Month are at the top.
+- Speak: with "New task" empty, tap the round button next to it (on iPad, "Speak" at the top of the list). Allow the microphone and speech recognition, speak and tap Done.
+- Goals: Menu (top left) > Goals > +. Name the goal, turn on "Plan with AI" and tap Save. Suggested steps appear on the goal's page and in Tasks under "Suggested for today", and one tap adds a step.
+- Analytics: Menu > Analytics. The star button at the top right, then "Summarize", writes an optional AI summary.
+- Account deletion: the round button with your initials at the bottom of the menu opens Settings. Then your name > Delete account… > Delete for good, and confirm with Apple. This permanently deletes the account and all its data and revokes Sign in with Apple.
+
+4. External services
+- Sign in with Apple and Google Sign-In, for signing in.
+- OpenAI speech-to-text turns a Speak recording into text. Hyperanchor does not keep the recording. The words shown while the person talks are written down on the device by Apple's speech recognition.
+- Anthropic's Claude turns the text into tasks, estimates task sizes, suggests steps for goals and writes the summary.
+- Vercel hosts the website and API, and Supabase (PostgreSQL) stores accounts and tasks.
+- Optional: Settings > Hyperanchor in Claude connects a person's own account to Claude (claude.ai), only with their approval.
+The AI features are free, with a daily allowance per person. The iOS app has no third-party SDKs and no ads, analytics or tracking.
+
+5. Other
+The app works the same in every country where it is available, and its interface is in English. It is not offered in mainland China. No regulated industry, no third-party material, no In-App Purchases or subscriptions: the app is completely free.
+
+Privacy Policy: https://hyperanchor.app/privacy
+Terms of Use: https://hyperanchor.app/terms
+Support: https://hyperanchor.app/support (support@hyperanchor.app)
+
+Best regards,
+Pete Zelinsky
+```
 
 ## Порядок шагов
 
