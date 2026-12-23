@@ -17,19 +17,18 @@ type Floating = { rect: DOMRect; trigger: HTMLElement } | null;
 /** A button that opens something beside it (a menu, the calendar), and closes it when pressed again. */
 const beside = (el: HTMLElement) => (open: Floating): Floating => (open ? null : { rect: el.getBoundingClientRect(), trigger: el });
 
-// ── The sheet's tools: its menu (reached, delete) and Close ──
+// ── The sheet's tools: its menu (delete; a goal reached can be opened again) and Close ──
 
 export function GoalTools({
   existing,
-  reached,
-  onReach,
+  onReopen,
   onAskDelete,
   onClose,
 }: {
-  /** A goal that is already kept (a new one has nothing to mark or delete yet). */
+  /** A goal that is already kept (a new one has nothing to delete yet). */
   existing: boolean;
-  reached: boolean;
-  onReach: () => void;
+  /** A goal reached: marks it as not reached after all. (Reaching one is the ring at the head of its card.) */
+  onReopen?: () => void;
   onAskDelete: () => void;
   onClose: () => void;
 }) {
@@ -53,12 +52,7 @@ export function GoalTools({
           className="min-w-[200px]"
           onClose={() => setMenu(null)}
           entries={[
-            {
-              label: reached ? tr("Mark as not reached") : tr("Mark as reached"),
-              icon: <CheckIcon size={12} />,
-              onSelect: onReach,
-            },
-            { separator: true },
+            ...(onReopen ? [{ label: tr("Mark as not reached"), icon: <CheckIcon size={12} />, onSelect: onReopen }, { separator: true as const }] : []),
             { label: tr("Delete goal"), icon: <TrashIcon size={15} />, destructive: true, onSelect: onAskDelete },
           ]}
         />

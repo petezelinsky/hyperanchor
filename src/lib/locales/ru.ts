@@ -440,6 +440,7 @@ export const ru: Dict = {
   "Each week, AI suggests small steps for this goal in Tasks.": "Каждую неделю AI предлагает небольшие шаги к этой цели в «Задачах».",
   "Save": "Сохранить",
   "Mark as reached": "Отметить как достигнутую",
+  "Mark as reached|button": "Цель достигнута",
   "Mark as not reached": "Снять отметку «достигнута»",
   "Delete goal": "Удалить цель",
   "Delete this goal?": "Удалить цель?",
@@ -508,6 +509,7 @@ export const ru: Dict = {
   "a day or more": "день и больше",
   "day left": ["день остался", "дня осталось", "дней осталось"],
   "day overdue": ["день после срока", "дня после срока", "дней после срока"],
+  "step done": ["шаг сделан", "шага сделано", "шагов сделано"],
   "As many goals as you need. Each one moves by small steps you tick off in Tasks.": "Столько целей, сколько нужно. Каждая движется небольшими шагами, которые вы отмечаете в «Задачах».",
   // Task sizes in Tasks
   "How big is it?": "Какой размер?",

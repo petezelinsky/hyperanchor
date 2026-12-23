@@ -6,7 +6,8 @@
  * card's own: it is one object, 300 × 424, scaled as a whole to fit its column (--gl-k: how far).
  */
 .gl,
-.gl-flow {
+.gl-flow,
+.gl-scope {
   --gl-paper: var(--elevated);
   --gl-paper-2: var(--canvas); /* the lower pages: quieter paper for what is looked up, not worked on */
   --gl-ink: var(--ink);
@@ -19,7 +20,8 @@
   --gl-shade: 0.23; /* a turning page catches a little less light */
 }
 :root[data-theme="dark"] .gl,
-:root[data-theme="dark"] .gl-flow {
+:root[data-theme="dark"] .gl-flow,
+:root[data-theme="dark"] .gl-scope {
   --gl-well: var(--line-2);
   --gl-shade: 0.58;
 }
@@ -45,7 +47,8 @@
 .gl-tile.gl-won,
 .gl-wash.gl-won,
 .gl-cover.gl-won,
-.gl-top.gl-won {
+.gl-top.gl-won,
+.ec-back.gl-won {
   background:
     radial-gradient(130% 100% at 100% 0%, var(--material-light) 0%, color-mix(in srgb, var(--material-light) 47%, transparent) 26%, transparent 66%),
     linear-gradient(165deg, var(--material-top) 0%, var(--material) 60%, var(--material-bottom) 100%);
@@ -54,7 +57,8 @@
 .gl-tile.gl-won::before,
 .gl-wash.gl-won::before,
 .gl-cover.gl-won::before,
-.gl-top.gl-won::before {
+.gl-top.gl-won::before,
+.ec-back.gl-won::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -80,8 +84,8 @@
 .gl-grid {
   display: grid;
   align-content: start;
-  gap: 20px;
-  padding: 20px 16px 24px;
+  gap: 12px;
+  padding: 16px 16px 20px;
 }
 .gl-grid,
 .gl-shelf {
@@ -99,7 +103,7 @@
   flex: none;
   transition: scale var(--duration-fast) ease;
 }
-.gl-slot:active {
+.gl-slot:active:not(:has(.gl-do button:active)) {
   scale: 0.985;
 }
 .gl-card {
@@ -138,8 +142,7 @@
   visibility: hidden;
   transition: none;
 }
-/* A goal on its way out, a picture of it where it was: a deleted one drops out; a reached one's card fades as its tile
- * flies to the shelf. */
+/* A goal just deleted, a picture of it where it was, dropping out. */
 .gl-gone {
   position: absolute;
   z-index: 1;
@@ -147,9 +150,6 @@
   animation:
     gl-out 180ms ease both,
     gl-sink 300ms var(--ease-in) both;
-}
-.gl-gone.fade {
-  animation: gl-out var(--duration-base) ease both;
 }
 .gl-gone .gl-card,
 .gl-gone .gl-tile {
@@ -197,8 +197,8 @@
 }
 .gl-tiles {
   display: grid;
-  gap: 20px;
-  margin-top: 14px;
+  gap: 12px;
+  margin-top: 12px;
 }
 .gl-tile {
   position: relative;
@@ -252,6 +252,37 @@
 .gl-tile:active {
   scale: 0.985;
 }
+/* Its place, kept for the card that is flying there; and, once it has landed, its shadow, and light running over it once.
+ * (It stays the one that landed last: with this taken off again, it would be dealt out like the rest.) */
+.gl-tile.held {
+  visibility: hidden;
+  animation: none;
+  box-shadow: none;
+}
+.gl-tile.lit {
+  animation: none;
+  transition:
+    translate var(--duration-base) var(--ease-out),
+    scale var(--duration-fast) ease,
+    box-shadow var(--duration-move) ease;
+}
+.gl-tile.lit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(104deg, transparent 42%, color-mix(in srgb, var(--material-light) 90%, transparent) 50%, transparent 58%) no-repeat 200% 0 / 300% 100%;
+  animation: gl-lit 900ms var(--ease-out) both;
+  pointer-events: none;
+}
+@keyframes gl-lit {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
 /* The whole card opens its goal; the weeks at its foot open what was done. Both are plain buttons over the face. */
 .gl-hit {
   position: absolute;
@@ -263,7 +294,7 @@
 .gl-hit:focus-visible {
   outline-offset: 3px;
 }
-/* Ink rising through a card as its goal is reached (and draining when it is opened again). */
+/* Ink in the card of a goal that is opened again: it drains. */
 .gl-wash {
   position: absolute;
   inset: 0;
@@ -271,14 +302,9 @@
   border-radius: var(--radius-card);
   background: var(--gl-paper);
   pointer-events: none;
-  clip-path: inset(100% 0 0 0 round var(--radius-card));
 }
 .gl-wash.full {
   clip-path: inset(0 0 0 0 round var(--radius-card));
-}
-.gl-wash.rise {
-  clip-path: inset(0 0 0 0 round var(--radius-card));
-  transition: clip-path 1050ms cubic-bezier(0.22, 0.7, 0.2, 1);
 }
 .gl-wash.drain {
   clip-path: inset(100% 0 0 0 round var(--radius-card));
@@ -313,6 +339,148 @@
 }
 .gl-won .gl-kind {
   color: var(--gl-ink);
+}
+/*
+ * The ring at its head, as a task has its circle: open while the goal is in progress, filled and ticked once it is
+ * reached. It is a button over the card. In an open goal the button is the ring and the words beside it.
+ */
+.gl-kind:has(.gl-ring) {
+  gap: 8px;
+}
+.gl-ring {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-block: -2px; /* the line stays as tall as its words */
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--check-ring);
+  color: transparent;
+  transition:
+    box-shadow var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+.gl-ring svg {
+  width: 72%;
+  height: 72%;
+}
+.gl-ring.on {
+  background: var(--gl-ink);
+  box-shadow: none;
+  color: var(--gl-paper);
+}
+.gl-ring.just {
+  animation: check-pop var(--duration-move) var(--ease-out);
+}
+.gl-ring.just path {
+  stroke-dasharray: 16;
+  animation: check-draw var(--duration-base) 60ms var(--ease-out) both;
+}
+.gl-tile .gl-ring {
+  width: 16px;
+  height: 16px;
+  margin-block: -1px;
+}
+.gl-do {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+.gl-do button {
+  display: block;
+  cursor: pointer;
+  pointer-events: auto;
+  outline: 0;
+}
+.gl-do button::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -9px;
+  width: 38px;
+  height: 38px;
+  border-radius: 19px;
+  translate: 0 -50%;
+  box-shadow: inset 0 0 0 1px transparent;
+  transition:
+    background-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
+}
+.gl-do button:focus-visible .gl-ring {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.gl-do button:active .gl-ring:not(.on) {
+  background: var(--gl-soft);
+}
+@media (hover: hover) {
+  .gl-do button:hover .gl-ring:not(.on) {
+    box-shadow: inset 0 0 0 1.5px var(--gl-ink);
+    color: var(--ink-4);
+  }
+}
+@media (pointer: coarse) {
+  .gl-do button::before {
+    left: -12px;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+  }
+}
+.gl-word {
+  position: relative;
+  display: grid;
+}
+.gl-word > span {
+  grid-area: 1 / 1;
+  transition: opacity var(--duration-fast) ease;
+}
+.gl-word > span + span {
+  opacity: 0;
+  color: var(--gl-ink);
+}
+.gl-sheet.open:not(.turn) .gl-do button::before,
+.gl-flow .gl-do button::before {
+  right: -13px;
+  left: -7px;
+  width: auto;
+  height: 34px;
+  border-radius: 17px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.gl-sheet.open:not(.turn) .gl-word > span:first-child:not(:last-child),
+.gl-flow .gl-word > span:first-child:not(:last-child) {
+  opacity: 0;
+}
+.gl-sheet.open:not(.turn) .gl-word > span + span,
+.gl-flow .gl-word > span + span {
+  opacity: 1;
+}
+.gl-sheet.open:not(.turn) .gl-do button::before,
+.gl-sheet.open:not(.turn) .gl-word > span {
+  transition-duration: var(--duration-base);
+}
+.gl-sheet.open .gl-do button:focus-visible .gl-ring,
+.gl-flow .gl-do button:focus-visible .gl-ring {
+  outline: 0;
+}
+.gl-sheet.open .gl-do button:focus-visible::before,
+.gl-flow .gl-do button:focus-visible::before {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .gl-sheet.open:not(.turn) .gl-do button:hover::before,
+  .gl-flow .gl-do button:hover::before {
+    background: var(--gl-soft);
+  }
+}
+.gl-sheet.open:not(.turn) .gl-do button:active::before,
+.gl-flow .gl-do button:active::before {
+  background: var(--gl-soft);
 }
 .gl-body {
   display: flex;
@@ -1172,8 +1340,8 @@ textarea.gl-t::placeholder {
  */
 .gl-rail {
   display: flex;
-  gap: 12px;
-  padding: 20px 16px 24px;
+  gap: 10px;
+  padding: 16px 16px 20px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;

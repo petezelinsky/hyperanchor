@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from "react-dom";
 import { addDays, dayDiff, dayName, formatDayMonth, formatLong, formatMedium, formatShort, midSentence, monthGrid, MONTHS, MONTHS_SHORT, otherYear, parseYmd, relativeDay, setWeekStart, shortRange, startOfWeek, type WeekStart, ymd } from "@/lib/dates";
 import { periodBounds, periodOffset, periodShift, type Period } from "@/lib/stats";
+import { goalProgress } from "@/lib/goals";
 import { placeBetween, placeOf, sortTasks } from "@/lib/tasks";
 import type { AppUser, Goal, GoalStep, Obstacle, Part, Task, Usage } from "@/lib/types";
 import { mergeParts, offerOf, partsFrom, sameParts, settleParts, SPLIT_FROM } from "@/lib/parts";
@@ -28,6 +29,7 @@ import { eraseData } from "./erase";
 import { FocusPanel } from "./FocusPanel";
 import { useLang } from "./lang";
 import { GoalsView, NEW as NEW_GOAL, type GoalsHandle } from "./goals/GoalsView";
+import { Moment } from "./goals/Moment";
 import { RoadmapView, type MapStep, type RoadmapHandle } from "./roadmap/RoadmapView";
 import { useObstacles } from "./roadmap/useObstacles";
 import { stepsOnOffer } from "./roadmap/usePlans";
@@ -35,7 +37,7 @@ import { useGoals } from "./goals/useGoals";
 import { FocusIcon, PlusIcon } from "./icons";
 import { matches, PHONE, TOUCH, useMedia } from "./media";
 import { MonthView } from "./MonthView";
-import { appearOnRender, cancelLeaving, carryFlip, foldAway, followOnRender, playFlip, prepareFlip, pulseDayOnRender, slideAway, unfoldOnRender } from "./motion";
+import { appearOnRender, cancelLeaving, carryFlip, foldAway, followOnRender, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
 import { readObstacles, readPassed, readRested, readSizeGuesses, readWeekStart, savePassed, saveRested, saveWeekStart, withoutPasses, withPass, type Passed } from "./prefs";
 import { afterPress, watchPresses } from "./press";
 import { SearchPalette } from "./SearchPalette";
@@ -1348,19 +1350,26 @@ function TaskAppBody({
     },
     [placesFromMap, edit, remember, undoThis, notify, dayLabel],
   );
-  /** A goal changed from the Roadmap (reached, or due on another day), with a way back. */
   const { update: updateGoal } = goalStore;
-  const changeFromMap = useCallback(
-    (goal: Goal, change: { reached: boolean } | { due: string; dueKind: "day" }) => {
-      updateGoal(goal.id, change);
-      const reached = "reached" in change;
-      const u = remember(
-        () => (updateGoal(goal.id, reached ? { reached: !change.reached } : { due: goal.due, dueKind: goal.dueKind }), true),
-        reached ? tr("Goal is open again") : tr("Date put back"),
-      );
-      notify(reached ? tr("Goal reached") : tr("Moved to {day}", { day: dayLabel(change.due) }), { label: tr("Undo"), run: () => undoThis(u) });
+  /** A goal marked as reached, said with a way back (on the Goals page its card comes back from the shelf). */
+  const reachedGoal = useCallback(
+    (goal: Goal) => {
+      const u = remember(() => (goalsRef.current ? goalsRef.current.reopen(goal.id) : updateGoal(goal.id, { reached: false }), true), tr("Goal is open again"));
+      notify(tr("Goal reached"), { label: tr("Undo"), run: () => undoThis(u) });
     },
-    [updateGoal, remember, undoThis, notify, dayLabel],
+    [updateGoal, remember, undoThis, notify],
+  );
+  /** A goal marked as reached on the Roadmap, while its moment lasts (it is said once that is over). */
+  const [onMap, setOnMap] = useState<Goal | null>(null);
+  /** A goal changed from the Roadmap (reached, or due on another day), with a way back. */
+  const changeFromMap = useCallback(
+    (goal: Goal, change: { reached: true } | { due: string; dueKind: "day" }) => {
+      updateGoal(goal.id, change);
+      if ("reached" in change) return reducedMotion() ? reachedGoal(goal) : setOnMap({ ...goal, reachedAt: new Date().toISOString() });
+      const u = remember(() => (updateGoal(goal.id, { due: goal.due, dueKind: goal.dueKind }), true), tr("Date put back"));
+      notify(tr("Moved to {day}", { day: dayLabel(change.due) }), { label: tr("Undo"), run: () => undoThis(u) });
+    },
+    [updateGoal, reachedGoal, remember, undoThis, notify, dayLabel],
   );
   /** An obstacle that isn't the person's, taken off the Roadmap. Undo puts it back. */
   const removeObstacle = useCallback(
@@ -2057,6 +2066,7 @@ function TaskAppBody({
                   onCreate={goalStore.create}
                   onUpdate={goalStore.update}
                   onRemove={goalStore.remove}
+                  onReached={reachedGoal}
                   onAddStep={addStep}
                   onNewStep={newStep}
                   onOpenTasks={() => {
@@ -2148,6 +2158,19 @@ function TaskAppBody({
           )}
         </div>
       </div>
+
+      {onMap && (
+        <Moment
+          goal={onMap}
+          progress={goalProgress(onMap, Object.values(tasks).filter((t) => t.goalId === onMap.id), todayKey)}
+          todayKey={todayKey}
+          ai={voice}
+          onDone={() => {
+            setOnMap(null);
+            reachedGoal(onMap);
+          }}
+        />
+      )}
 
       {focus && (
         <FocusPanel

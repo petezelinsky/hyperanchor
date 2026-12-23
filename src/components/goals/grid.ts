@@ -9,12 +9,12 @@ export const CARD_W = 300;
 export const CARD_H = 424;
 /** On the grid no card is narrower than this: as many stand in a row as fit at this width or more. */
 const CARD_MIN = 255;
-/** From the edge of the page to the first card, from one card to the next, and above the first row. */
+/** From the edge of the page to the first card and above the first row, and from one card to the next (goals.css has the same). */
 export const SIDE = 16;
-const GAP = 20;
-const TOP = 20;
+const TOP = 16;
+const GAP = 12;
 /** Phones: from one card to the next in the row, and at least this much of the next card in view. */
-const RAIL_GAP = 12;
+const RAIL_GAP = 10;
 const EDGE = 40;
 /** Phones: how many goals reached the shelf shows before Show all. */
 export const PHONE_TILES = 3;

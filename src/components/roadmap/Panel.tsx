@@ -26,7 +26,7 @@ import type { Plan } from "./usePlans";
 import { farOf, forecast, fullDay, lineDay, midDay, planWords, remedyWords, shortDay, snagWords, stretchToPlan, weekDays, weekWords } from "./words";
 import { dayDate, dayKey, dayNum, weekOf, type Ahead, type Line, type Step, type World } from "./world";
 
-export type GoalMove = { reached: boolean } | { due: string; dueKind: "day" };
+export type GoalMove = { reached: true } | { due: string; dueKind: "day" };
 /** What a step being written says so far, and its day. */
 export type Draft = { text: string; day: number };
 export type PanelActions = {
