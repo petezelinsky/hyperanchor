@@ -7,7 +7,7 @@ const CONTACT_EMAIL = "privacy@hyperanchor.app";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" effective="December 22, 2026">
+    <LegalPage title="Privacy Policy" effective="December 23, 2026">
       <LegalSection n={1} title="Overview">
         <p>
           Hyperanchor (“we”, “us”) is a task planner. This policy explains what information we collect when you use Hyperanchor, how we use it
@@ -41,19 +41,20 @@ export default function PrivacyPage() {
             weekly steps; the obstacles on the Roadmap and the Agent use your goals as described below.
           </li>
           <li>
-            <Strong>What you say or type on the Speak screen.</Strong> While you speak, your browser records your voice and, at every
-            pause, sends the phrase you have just said to our server (the iPhone and iPad app sends the whole recording when you are done).
-            The server passes it on to our speech-to-text provider, which turns it into text; the titles of your latest tasks and what you
-            said just before go along with it, so the names and words you use are written down right. In Chrome and Edge on a computer, if
-            you allow it, your browser also turns your speech into text as you speak, to show you the words as you say them and to have
+            <Strong>What you say or type on the Speak screen.</Strong> While you speak, your browser or the iPhone and iPad app records your
+            voice and, at every pause, sends the phrase you have just said to our server (version 1.0 of the app sends the whole recording when
+            you are done). The server passes it on to our speech-to-text provider, which turns it into text; the titles of your latest tasks and
+            what you said just before go along with it, so the names and words you use are written down right. In Chrome and Edge on a computer,
+            if you allow it, your browser also turns your speech into text as you speak, to show you the words as you say them and to have
             your tasks ready sooner; that involves the browser maker’s own speech service (for example Google’s in Chrome or Microsoft’s in
-            Edge), and you can turn it off in Settings. Where our speech-to-text isn’t set up, your browser turns your speech into text
-            itself, in the same way (for example with Google’s service in Chrome or Apple’s in Safari). The text, or anything you type on
-            that screen, is then sent to our AI provider to be sorted into tasks, together with the tasks already made from what you said
-            before, so that “no, on Thursday” changes the right one. We do not keep the recording or the text: only the tasks found in it
-            are saved, in your list, where you can undo, change or delete them. The screen also reads how loud the microphone is, to move
-            the stars to your voice and to hear the pauses; that is worked out in your browser, and all that is sent of it, with the
-            recording, is for how long a voice was heard.
+            Edge), and you can turn it off in Settings. The iPhone and iPad app does the same if you allow speech recognition, but only on your
+            device, in the languages it can write down by itself: your speech is not sent to Apple for it. Where our speech-to-text isn’t set
+            up, your browser or the app turns your speech into text itself (for example with Google’s service in Chrome or Apple’s in Safari and
+            in the app). The text, or anything you type on that screen, is then sent to our AI provider to be sorted into tasks, together with
+            the tasks already made from what you said before, so that “no, on Thursday” changes the right one. We do not keep the recording or
+            the text: only the tasks found in it are saved, in your list, where you can undo, change or delete them. The screen also reads how
+            loud the microphone is, to move the stars to your voice and to hear the pauses; that is worked out in your browser or in the app,
+            and all that is sent of it, with the recording, is for how long a voice was heard.
           </li>
           <li>
             <Strong>Size guesses.</Strong> Once you allow the AI features, and unless you turn size guesses off in Settings, the title of a
