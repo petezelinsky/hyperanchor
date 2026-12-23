@@ -196,17 +196,17 @@ export function AgentView({
           // (set a little looser than a title, and the hint a little in: the caret stands clear of the letters)
           className={`min-w-0 flex-1 text-title-2 font-medium tracking-[0.01em] caret-ink placeholder:indent-[2px] ${aim ? "placeholder:text-ink-2" : "placeholder:text-ink-3"} ${doing ? "text-ink-3" : "text-ink"}`}
         />
-        {(wish || next) && !doing && (
-          <button
-            type="button"
-            onClick={send}
-            aria-label={tr("Send")}
-            data-tip={wish || !next ? tr("Send") : wordsOf(next)}
-            className="tap relative flex h-7 flex-none animate-pop-in items-center"
-          >
-            <Kbd>↵</Kbd>
-          </button>
-        )}
+        {/* (Its place is always kept, and it comes and goes without an animation: one that moves would have the browser cut
+            the days and the tasks below into layers anew each time, and they would tremble.) */}
+        <button
+          type="button"
+          onClick={send}
+          aria-label={tr("Send")}
+          data-tip={wish || !next ? tr("Send") : wordsOf(next)}
+          className={`tap relative flex h-7 flex-none items-center ${(wish || next) && !doing ? "" : "invisible"}`}
+        >
+          <Kbd>↵</Kbd>
+        </button>
       </div>
 
       <div className="mt-6 md:mt-7">
@@ -230,7 +230,7 @@ export function AgentView({
 
       <p role="status" className={`px-6 text-body text-pretty text-ink-2 md:px-3 ${looked && !says ? "" : "mt-5 min-h-5"}`}>
         {says ? (
-          <span key={says} className={`animate-[fade_var(--duration-base)_var(--ease-out)_both] ${doing && !doing.said ? "text-ink-3" : ""}`}>
+          <span key={says} className={`animate-[fade_var(--duration-base)_var(--ease-out)] ${doing && !doing.said ? "text-ink-3" : ""}`}>
             {says}
           </span>
         ) : (
@@ -257,7 +257,7 @@ export function AgentView({
 function Knows({ page }: { page: NonNullable<Agent["page"]> }) {
   const tasks = trn(page.tasks, "{n} task", "{n} tasks");
   return (
-    <span className="animate-[fade_var(--duration-base)_var(--ease-out)_both] text-ink-3">
+    <span className="animate-[fade_var(--duration-base)_var(--ease-out)] text-ink-3">
       {page.goals ? tr("It knows all your {tasks} and {goals}", { tasks, goals: trn(page.goals, "{n} goal", "{n} goals") }) : tr("It knows all your {tasks}", { tasks })}
     </span>
   );
@@ -302,7 +302,7 @@ function Memory({ notes, onSave, className }: { notes: string; onSave: (notes: s
           className="text-[16px] leading-[22px] text-ink md:text-body"
         />
       ) : (
-        <button type="button" onClick={() => setText(notes)} data-tip={tr("Edit")} className="tap relative animate-rise text-left text-pretty text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink">
+        <button type="button" onClick={() => setText(notes)} data-tip={tr("Edit")} className="tap relative animate-[fade_var(--duration-base)_var(--ease-out)] text-left text-pretty text-ink-3 transition-colors duration-(--duration-fast) hover:text-ink">
           {rich("Remembers: {notes}", { notes })}
         </button>
       )}

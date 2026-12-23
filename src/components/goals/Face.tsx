@@ -6,7 +6,7 @@ import { WEEK_STEPS, type Due, type GoalWeek } from "@/lib/goals";
 import { num, tr, trn } from "@/lib/i18n";
 import type { Goal } from "@/lib/types";
 import { GOAL_TITLE_MAX } from "@/lib/validate";
-import { CheckIcon, ChevronDown, SparkIcon } from "../icons";
+import { ChevronDown, SparkIcon } from "../icons";
 import { dueShort, reachedOn } from "./words";
 
 // The title's sizes, largest first, each with the note's beside it: the first pair that fits the card is the one used.
@@ -106,14 +106,32 @@ export type FaceProps = {
   flow?: boolean;
   /** At the grid's sizes, like every card on it, instead of the largest that fit. */
   even?: boolean;
+  /** A goal in progress: the ring at its head marks it as reached (`ticked`: it just did). */
+  onReach?: () => void;
+  ticked?: boolean;
+  /** What it took, in place of the days left, on a goal just reached (Moment.tsx): the steps, and over how long. (Nothing of it for a goal without steps.) */
+  took?: { steps: number; over: string };
 };
+
+/**
+ * The ring of a goal, as a task has its circle: open while the goal is in progress, filled and ticked once it is reached
+ * (`just`: at this very moment, so the tick is seen being drawn).
+ */
+const Ring = ({ on = false, just = false }: { on?: boolean; just?: boolean }) => (
+  <i className={`gl-ring${on ? " on" : ""}${just ? " just" : ""}`} aria-hidden="true">
+    <svg viewBox="0 0 12 12" fill="none">
+      <path d="M2.6 6.3 5 8.6 9.4 3.7" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  </i>
+);
 
 /**
  * The face of a goal: what it is, why, how many days are left (large: the one number a card is read for), and its
  * weeks, a bar a week as tall as what was done in it. The same face is a card on the grid, the cover of the open
- * sheet, and the material that rises through a card when its goal is reached.
+ * sheet, and both sides of the card that turns over when its goal is reached. At its head is the ring that marks the goal
+ * as reached; in an open goal the ring has the words beside it, as one button.
  */
-export const Face = memo(function Face({ id, title, description, due, ai, reachedAt, weeks, inWeeks, todayKey, won = false, empty = false, edit, titleRef, onWeeks, weeksLabel, weeksOpen, flow = false, even = false }: FaceProps) {
+export const Face = memo(function Face({ id, title, description, due, ai, reachedAt, weeks, inWeeks, todayKey, won = false, empty = false, edit, titleRef, onWeeks, weeksLabel, weeksOpen, flow = false, even = false, onReach, ticked = false, took }: FaceProps) {
   const ref = useRef<HTMLDivElement>(null);
   // The sizes it was last fitted at: the sheet's cover glides from the grid's sizes to its own, and back.
   const wasEven = useRef(even);
@@ -151,15 +169,7 @@ export const Face = memo(function Face({ id, title, description, due, ai, reache
         ))}
       </span>
       <span className="gl-cap">
-        <span className="min-w-0 flex-1 truncate">
-          {inWeeks ? (
-            <>
-              <b>{num(inWeeks)}</b> {trn(weeks.length, "done in {n} week", "done in {n} weeks")}
-            </>
-          ) : (
-            tr("Nothing done yet")
-          )}
-        </span>
+        <span className="min-w-0 flex-1 truncate">{took ? took.over : <Done n={inWeeks} weeks={weeks.length} won={won} />}</span>
         {ai && (
           <span className="gl-aim">
             <SparkIcon size={12} />
@@ -178,10 +188,35 @@ export const Face = memo(function Face({ id, title, description, due, ai, reache
   return (
     <div ref={ref} className={`gl-face font-sans${even ? " even" : ""}`}>
       <div className="gl-meta">
-        <span className="gl-kind">
-          {won && <CheckIcon size={11} />}
-          <span>{won ? tr("Reached") : tr("Goal")}</span>
-        </span>
+        {won ? (
+          <span className="gl-kind">
+            <Ring on />
+            <span>{tr("Reached")}</span>
+          </span>
+        ) : onReach || ticked ? (
+          <span className="gl-kind gl-do">
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={ticked}
+              aria-label={tr("Mark as reached")}
+              // (in an open goal the words are there to be read)
+              data-tip={edit ? undefined : tr("Mark as reached")}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!ticked) onReach?.();
+              }}
+            >
+              <Ring on={ticked} just={ticked} />
+            </button>
+            <span className="gl-word" aria-hidden="true">
+              <span>{tr("Goal")}</span>
+              {edit && <span>{tr("Mark as reached|button")}</span>}
+            </span>
+          </span>
+        ) : (
+          <span className="gl-kind">{tr("Goal")}</span>
+        )}
         <span className="tabular">{won && reachedAt ? reachedOn(reachedAt, todayKey) : dueShort(due, todayKey)}</span>
       </div>
       <div className="gl-body">
@@ -215,13 +250,20 @@ export const Face = memo(function Face({ id, title, description, due, ai, reache
           {description}
         </p>
       </div>
-      {left !== null && (
+      {took ? (
+        took.steps > 0 && (
+          <p className={`gl-big${took.steps >= 1000 ? " long" : ""}`}>
+            <b data-count="">{num(took.steps)}</b>
+            <span>{trn(took.steps, "step done", "steps done")}</span>
+          </p>
+        )
+      ) : left !== null && (
         <p className={`gl-big${Math.abs(left) >= 1000 ? " long" : ""}`}>
           <b>{num(Math.abs(left))}</b>
           <span>{left >= 0 ? trn(left, "day left", "days left") : trn(-left, "day overdue", "days overdue")}</span>
         </p>
       )}
-      {onWeeks ? (
+      {took?.steps === 0 ? null : onWeeks ? (
         <button type="button" className="gl-weeks" onClick={onWeeks} aria-label={weeksLabel} aria-expanded={weeksOpen}>
           {squares}
         </button>
@@ -234,17 +276,27 @@ export const Face = memo(function Face({ id, title, description, due, ai, reache
   );
 });
 
+/** How many steps are done, and in how many weeks. (A goal reached without any has nothing to say about that.) */
+function Done({ n, weeks, won }: { n: number; weeks: number; won: boolean }) {
+  if (!n) return won ? null : tr("Nothing done yet");
+  return (
+    <>
+      <b>{num(n)}</b> {trn(weeks, "done in {n} week", "done in {n} weeks")}
+    </>
+  );
+}
+
 /**
  * A goal reached, on the shelf: its card folded down to a tile of the same material, with what the card says first
  * (Reached, the day), the goal, and the steps done. The whole tile opens the goal (without `onOpen`, it is a picture of
- * one on its way out).
+ * one on its way). `held`: its place is kept, out of sight, for the card that is flying there; `lit`: it has just landed.
  */
-export function Tile({ ref, goal, weeks, inWeeks, todayKey, onOpen }: { ref?: Ref<HTMLButtonElement>; goal: Goal; weeks: number; inWeeks: number; todayKey: string; onOpen?: () => void }) {
+export function Tile({ ref, goal, weeks, inWeeks, todayKey, onOpen, held, lit }: { ref?: Ref<HTMLButtonElement>; goal: Goal; weeks: number; inWeeks: number; todayKey: string; onOpen?: () => void; held?: boolean; lit?: boolean }) {
   return (
-    <button ref={ref} type="button" data-goal={goal.id} className="gl-tile gl-won" aria-label={tr("Open “{title}”", { title: goal.title })} onClick={onOpen}>
+    <button ref={ref} type="button" data-goal={goal.id} className={`gl-tile gl-won${held ? " held" : ""}${lit ? " lit" : ""}`} aria-label={tr("Open “{title}”", { title: goal.title })} onClick={onOpen}>
       <span className="gl-meta">
         <span className="gl-kind">
-          <CheckIcon size={11} />
+          <Ring on />
           <span>{tr("Reached")}</span>
         </span>
         {goal.reachedAt && <span className="tabular">{reachedOn(goal.reachedAt, todayKey)}</span>}
@@ -254,13 +306,7 @@ export function Tile({ ref, goal, weeks, inWeeks, todayKey, onOpen }: { ref?: Re
       </span>
       <span className="gl-cap">
         <span className="min-w-0 flex-1 truncate">
-          {inWeeks ? (
-            <>
-              <b>{num(inWeeks)}</b> {trn(weeks, "done in {n} week", "done in {n} weeks")}
-            </>
-          ) : (
-            tr("Nothing done yet")
-          )}
+          <Done n={inWeeks} weeks={weeks} won />
         </span>
       </span>
     </button>

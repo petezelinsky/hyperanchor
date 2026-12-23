@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { m, num, tr } from "@/lib/i18n";
 import type { Period } from "@/lib/stats";
 import { Bar } from "./Bar";
@@ -20,13 +20,13 @@ const PLAN: Record<Period, string> = { week: m("Plan your week"), month: m("Plan
  * The period as bars, one a day (a month, for a year): done in ink, what isn't an empty outline, each with its number on
  * top. A month has too many bars for that (and a very busy year too long numbers), so there light lines carry the scale,
  * its numbers beside the chart. The average is a dashed line behind the bars. Pointing at a bar says what it holds;
- * opening it goes to that day, or that month of the year.
+ * opened, it tells more of that day, or that month of the year, right there.
  */
 export function DoneChart({
   page,
   todayKey,
   dates,
-  onOpen,
+  inside,
   onPlan,
   onBack,
 }: {
@@ -34,7 +34,8 @@ export function DoneChart({
   todayKey: string;
   /** The period's dates, for the chart's description. */
   dates: string;
-  onOpen: (u: Unit) => void;
+  /** What a bar holds, in brief. */
+  inside: (u: Unit, close: () => void) => ReactNode;
   onPlan: () => void;
   onBack: () => void;
 }) {
@@ -42,7 +43,7 @@ export function DoneChart({
   const up = (n: number) => (n / scale.top) * 100;
   const title = view === "year" ? tr("Done per month") : tr("Done per day");
   const marks = useMemo(
-    () => units.map((u) => ({ ...told(u, todayKey, view === "year"), top: ((u.tally.done + u.tally.open + u.tally.planned) / scale.top) * 100 })),
+    () => units.map((u) => ({ ...told(u, todayKey, view === "year"), top: ((u.tally.done + u.tally.open + u.tally.planned) / scale.top) * 100, bare: u.when === "before" })),
     [units, todayKey, view, scale],
   );
   const left = total.open + total.planned > 0;
@@ -93,7 +94,7 @@ export function DoneChart({
           label={`${view === "year" ? tr("Tasks done per month") : tr("Tasks done per day")}, ${dates}.${pace ? ` ${tr("Average")} ${often(pace)}.` : ""}`}
           marks={marks}
           start={units.findIndex((u) => u.when === "now")}
-          onOpen={(i) => onOpen(units[i])}
+          inside={(i, close) => inside(units[i], close)}
         >
           {lines.map((n) => (
             <span key={n} aria-hidden="true" className="an-line" style={vars({ "--y": up(n) })}>

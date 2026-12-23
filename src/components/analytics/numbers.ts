@@ -120,14 +120,13 @@ export function analyticsRange(view: Period, offset: number, todayKey: string): 
 }
 
 /**
- * The page's numbers for a period. `firstDay` is the person's first day with a task (null: none yet, so today is their
- * first); `byDate` gives a day's tasks.
+ * Reads a person's tasks into numbers, a day at a time (each day once). `firstDay` is their first day with a task (null:
+ * none yet, so today is their first); `byDate` gives a day's tasks.
  */
-export function analytics(view: Period, offset: number, todayKey: string, firstDay: string | null, byDate: (key: string) => Task[]): Page {
+export function reading(todayKey: string, firstDay: string | null, byDate: (key: string) => Task[]) {
   const joined = firstDay && firstDay < todayKey ? firstDay : todayKey;
   const first = parseYmd(joined);
   const today = parseYmd(todayKey);
-  const yesterday = addDays(today, -1);
 
   const memo = new Map<string, Tally>();
   const day = (d: Date): Tally => {
@@ -166,6 +165,27 @@ export function analytics(view: Period, offset: number, todayKey: string, firstD
     when: end < first ? "before" : end < today ? "past" : start <= today ? "now" : "ahead",
     tally: count(start, end),
   });
+  const star = (d: Date): Star => {
+    const u = unit(d);
+    return { ...u, level: u.when === "before" || u.when === "ahead" ? null : STEPS.findLastIndex((n) => u.tally.done >= n) };
+  };
+  return { first, today, day, count, unit, star };
+}
+
+/** The done tasks of some days that are of one size, the latest first. */
+export function doneOfSize(size: number, from: Date, to: Date, byDate: (key: string) => Task[]): Task[] {
+  return Array.from(days(from, to), (d) => byDate(ymd(d)).filter((t) => t.done && sizeOf(t) === size))
+    .reverse()
+    .flat();
+}
+
+/**
+ * The page's numbers for a period. `firstDay` is the person's first day with a task (null: none yet, so today is their
+ * first); `byDate` gives a day's tasks.
+ */
+export function analytics(view: Period, offset: number, todayKey: string, firstDay: string | null, byDate: (key: string) => Task[]): Page {
+  const { first, today, day, count, unit, star } = reading(todayKey, firstDay, byDate);
+  const yesterday = addDays(today, -1);
 
   const b = periodBounds(view, offset, todayKey);
   const prev = periodBounds(view, offset - 1, todayKey);
@@ -205,10 +225,7 @@ export function analytics(view: Period, offset: number, todayKey: string, firstD
     const last = addDays(start, 6);
     return {
       month: last.getDate() <= 7 ? last.getMonth() : w === 0 ? start.getMonth() : null,
-      days: Array.from(days(start, last), (d): Star => {
-        const u = unit(d);
-        return { ...u, level: u.when === "before" || u.when === "ahead" ? null : STEPS.findLastIndex((n) => u.tally.done >= n) };
-      }),
+      days: Array.from(days(start, last), star),
     };
   });
   if (rhythm[1].month !== null || rhythm[2].month !== null) rhythm[0].month = null;

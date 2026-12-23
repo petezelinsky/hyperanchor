@@ -10,6 +10,7 @@ import { reducedMotion } from "../motion";
 import { Button } from "../ui";
 import { Face, Tile } from "./Face";
 import { CARD_H, CARD_W, gridOf, PHONE_TILES, railScale, SIDE, slotOf, step, type Arrow } from "./grid";
+import { Moment } from "./Moment";
 import { DetailsPage, GoalFoot, GoalTools, HistoryPage, NextPage } from "./pages";
 import type { GoalChange, GoalDraft, LoadError, Planning } from "./useGoals";
 
@@ -49,14 +50,14 @@ function cardMotion() {
 /**
  * The open sheet. `key`: the goal it shows (null: a new one). `R`, `D`: which halves are unfolded. It first lies where
  * it opened from (`lie`), then moves to the middle of the screen and unfolds (`open`), and folds back (`back`) onto its
- * card. The corner page hangs on the bottom edge (`hx`) or the right one (`hy`): whichever was unfolded last. `still`:
+ * card; or, its goal being reached, it folds where it is (`turn`), and its card turns over from there. The corner page hangs on the bottom edge (`hx`) or the right one (`hy`): whichever was unfolded last. `still`:
  * one frame without motion, in which the sheet is laid down or the corner page changes edges.
  */
 type Sheet = {
   key: string | null;
   R: boolean;
   D: boolean;
-  phase: "lie" | "open" | "back";
+  phase: "lie" | "open" | "back" | "turn";
   hinge: "hx" | "hy";
   still: boolean;
   /** Folding back from fully open: the right page waits for the bottom row. */
@@ -81,16 +82,16 @@ const blank: GoalDraft = { title: "", description: "", due: null, dueKind: null,
 const draftOf = (g: Goal | null): GoalDraft => (g ? { title: g.title, description: g.description, due: g.due, dueKind: g.dueKind, ai: g.ai } : blank);
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
 
-/** What the page bar asks of Goals: New goal (as N does). */
-export type GoalsHandle = { newGoal: () => void };
+/** What the page bar asks of Goals: New goal (as N does); and what Undo does: a goal just reached is open again. */
+export type GoalsHandle = { newGoal: () => void; reopen: (id: string) => void };
 
 /**
  * Goals: as many as a person needs, each a card. The goals in progress stand on one grid, upright and whole, in the
  * order they were written down, lined up with the page's title and with New goal in the bar; under them, on a shelf,
  * the goals reached, the latest first, a tile each (one row of them; Show all for the rest). New goal (or N) opens an
  * empty sheet; with nothing in progress an empty card stands first on the grid. A click opens a goal as a sheet that
- * unfolds to the right (its details), downward (what was done) or both ways (with what is next in the corner). On a
- * phone the cards are a row to swipe, the tiles lie one above another, and a goal opens as a page.
+ * unfolds to the right (its details), downward (what was done) or both ways (with what is next in the corner). The ring
+ * at the head of a card marks its goal as reached, and that is a moment of its own (Moment.tsx). On a phone the cards are a row to swipe, the tiles lie one above another, and a goal opens as a page.
  */
 export function GoalsView({
   ref,
@@ -109,6 +110,7 @@ export function GoalsView({
   onCreate,
   onUpdate,
   onRemove,
+  onReached,
   onAddStep,
   onNewStep,
   onOpenTasks,
@@ -135,6 +137,8 @@ export function GoalsView({
   onCreate: (draft: GoalDraft) => string;
   onUpdate: (id: string, change: GoalChange) => void;
   onRemove: (id: string) => void;
+  /** A goal was marked as reached, and has its place on the shelf now. */
+  onReached: (goal: Goal) => void;
   onAddStep: (step: GoalStep) => void;
   onNewStep: (goal: Goal, title: string) => void;
   onOpenTasks: () => void;
@@ -158,11 +162,16 @@ export function GoalsView({
   const queued = useRef<Sheet | null>(null);
   const [draft, setDraft] = useState<GoalDraft>(blank);
   const [foot, setFoot] = useState<"save" | "delete">("save");
-  // A goal being marked reached (ink rises through its card), or opened again (its card comes back inked, and the ink
-  // drains). `was`: when it had been reached, for the inked face.
-  const [wash, setWash] = useState<{ id: string; ink: "rise" | "full" | "drain"; was: string | null } | null>(null);
-  // A goal leaving its place: a deleted one drops out; a reached one's card fades as its tile flies to the shelf.
-  const [gone, setGone] = useState<{ goal: Goal; at: Box; tile: boolean; fade: boolean } | null>(null);
+  // A goal opened again: its card comes back to the grid inked, and the ink drains. (With reduced motion a goal being
+  // reached has its card inked for a while, before it is a tile.) `was`: when it had been reached, for the inked face.
+  const [wash, setWash] = useState<{ id: string; ink: "full" | "drain"; was: string | null } | null>(null);
+  // A goal just reached, while its moment lasts (Moment.tsx): its card, out of sight, was at `from`, with the words of the
+  // grid's sizes or the sheet's (`even`). `home`: it has its place on the shelf now, and the card is on its way there.
+  // Then the light runs over its tile once (`lit`).
+  const [moment, setMoment] = useState<{ goal: Goal; from: DOMRect | null; even: boolean; home: boolean } | null>(null);
+  const [lit, setLit] = useState<string | null>(null);
+  // A goal just deleted, dropping out of its place.
+  const [gone, setGone] = useState<{ goal: Goal; at: Box; tile: boolean } | null>(null);
   // Where every goal was on screen just before a change, and the one that changes rows: each goes from there to its place.
   const flip = useRef<{ at: Map<string, DOMRect>; mover: string | null } | null>(null);
   // Every goal reached in view, not only the latest row of them.
@@ -181,8 +190,8 @@ export function GoalsView({
   }, []);
 
   // ── What there is ──────────────────────────────────────────────────────────────
-  // While ink rises (or drains), a goal stays on the grid; it moves to the shelf once its card is inked through.
-  const isReached = (g: Goal) => !!g.reachedAt && wash?.id !== g.id;
+  // A goal just reached keeps its place on the grid until its card has turned over; then it moves to the shelf.
+  const isReached = (g: Goal) => !!g.reachedAt && wash?.id !== g.id && (moment?.goal.id !== g.id || moment.home);
   const active = goals.filter((g) => !isReached(g));
   const reached = goals.filter(isReached).sort(latestReached);
   // A new goal's sheet opened from its place on the grid: the place is kept for it (an empty card, out of sight).
@@ -446,33 +455,85 @@ export function GoalsView({
     stage.current?.querySelectorAll<HTMLElement>(MOVERS).forEach((el) => at.set(el.dataset.goal ?? "", el.getBoundingClientRect()));
     flip.current = { at, mover };
   };
-  /** A goal leaves its place: a picture of it stays a moment, dropping out (`fade`: only fading). */
-  const leave = (g: Goal, fade: boolean) => {
+  /** A goal leaves its place: a picture of it stays a moment, dropping out. */
+  const leave = (g: Goal) => {
     const tile = tileEls.current.get(g.id);
     const el = tile ?? cardEls.current.get(g.id);
     const at = el && boxOf(el);
-    if (at) setGone({ goal: g, at, tile: !!tile, fade });
-    later(fade ? 260 : 360, () => setGone((x) => (x?.goal.id === g.id ? null : x)));
+    if (at) setGone({ goal: g, at, tile: !!tile });
+    later(360, () => setGone((x) => (x?.goal.id === g.id ? null : x)));
   };
 
   /**
-   * Reached: once the sheet is back, ink rises through the card; then the card folds down to a tile that takes the first
-   * place on the shelf. Opened again: from its tile the card comes back to its place on the grid, inked, and the ink
-   * drains.
+   * Reached: it is kept as such at once, and its moment begins, its card setting off from `from`. With reduced motion the
+   * card only turns black, and after a while it is a tile on the shelf.
    */
+  const begin = (g: Goal, from: DOMRect | null, even: boolean) => {
+    onUpdate(g.id, { reached: true });
+    if (!reducedMotion()) return setMoment({ goal: { ...g, reachedAt: new Date().toISOString() }, from, even, home: false });
+    setWash({ id: g.id, ink: "full", was: null });
+    timers.current.push(
+      setTimeout(() => {
+        setWash(null);
+        onReached(g);
+      }, 1200),
+    );
+  };
+  /** Its ring was pressed: on its card, on the open sheet (which folds up first), or on its page on a phone. */
   const reach = (g: Goal) => {
-    const on = !g.reachedAt;
+    if (moment || wash || busy.current) return;
+    if (!sheet && !page) return begin(g, cardEls.current.get(g.id)?.getBoundingClientRect() ?? null, true);
+    // What was written in it and not saved yet is kept.
+    const now = { ...g, ...changes() };
+    if (page) {
+      keep(g);
+      // (its page is put away once it is dark)
+      later(700, () => setPage(null));
+      return begin(now, null, true);
+    }
+    if (sheet?.phase !== "open") return;
+    keep(g);
+    const both = sheet.R && sheet.D;
+    busy.current = true;
+    const folding: Sheet = { ...sheet, R: false, D: false, phase: "turn", late: both, hinge: both ? "hx" : sheet.hinge, still: false };
+    if (both && sheet.hinge !== "hx") stageTo({ ...sheet, hinge: "hx", still: true }, folding);
+    else setSheet(folding);
+    later(both ? 600 : 470, () => {
+      const at = sheetEl.current?.querySelector(".gl-cover")?.getBoundingClientRect() ?? null;
+      busy.current = false;
+      setSheet(null);
+      begin(now, at, false);
+    });
+  };
+  /** The card has turned over and stood there: its goal takes the first place on the shelf, and the rest close up. */
+  const home = () => {
+    if (!moment) return;
+    snap(null);
+    flip.current?.at.delete(moment.goal.id);
+    setMoment({ ...moment, home: true });
+  };
+  /** Where it lands: its tile, which the page shows first. */
+  const landing = () => {
+    const tile = moment ? tileEls.current.get(moment.goal.id) : null;
+    const at = tile && boxOf(tile);
+    const host = scroller.current;
+    if (!tile || !at) return null;
+    if (size.desk && host) host.scrollTop = viewFor(at.y, at.h, host.scrollTop, host.clientHeight);
+    else tile.scrollIntoView({ block: "nearest" });
+    return tile;
+  };
+  const landed = () => {
+    if (!moment) return;
+    const { goal } = moment;
+    refocus.current = tileEls.current.get(goal.id) ?? null;
+    setMoment(null);
+    setLit(goal.id);
+    // (if it could not be kept, it is back on the grid by now, and that has been said)
+    if (goals.some((g) => g.id === goal.id && g.reachedAt)) onReached(goal);
+  };
+  /** Opened again: from its tile the card comes back to its place on the grid, inked, and the ink drains. */
+  const reopen = (g: Goal) => {
     const run = () => {
-      if (on) {
-        setWash({ id: g.id, ink: "rise", was: null });
-        onUpdate(g.id, { reached: true });
-        later(1080, () => {
-          snap(g.id);
-          leave({ ...g, reachedAt: new Date().toISOString() }, true);
-          setWash(null);
-        });
-        return;
-      }
       snap(g.id);
       setWash({ id: g.id, ink: "full", was: g.reachedAt });
       onUpdate(g.id, { reached: false });
@@ -482,11 +543,15 @@ export function GoalsView({
     if (sheet) close(true, run);
     else run();
   };
+  const undo = (id: string) => {
+    const g = goals.find((x) => x.id === id);
+    if (g?.reachedAt) reopen(g);
+  };
   /** Deleted: the sheet folds back, the goal drops out, and the rest close up behind it. */
   const drop = (g: Goal) => {
     const run = () => {
       snap(null);
-      leave(g, false);
+      leave(g);
       onRemove(g.id);
     };
     if (sheet) close(false, run);
@@ -591,11 +656,11 @@ export function GoalsView({
     next.focus({ preventScroll: true });
     (next.closest(".gl-slot") ?? next).scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
   };
-  const live = useRef({ close, save, unfoldD, unfoldR, foldD, setFoot, newGoal, go });
-  live.current = { close, save, unfoldD, unfoldR, foldD, setFoot, newGoal, go };
+  const live = useRef({ close, save, unfoldD, unfoldR, foldD, setFoot, newGoal, go, undo });
+  live.current = { close, save, unfoldD, unfoldR, foldD, setFoot, newGoal, go, undo };
   const state = useRef({ sheet, foot, wide, page });
   state.current = { sheet, foot, wide, page };
-  useImperativeHandle(ref, () => ({ newGoal: () => live.current.newGoal() }), []);
+  useImperativeHandle(ref, () => ({ newGoal: () => live.current.newGoal(), reopen: (id) => live.current.undo(id) }), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // A menu or a popover (the calendar, the sheet's menu) handles its own keys.
@@ -667,10 +732,10 @@ export function GoalsView({
             if (el) cardEls.current.set(it.key, el);
             else cardEls.current.delete(it.key);
           }}
-          className={`gl-card${it.key === heldKey ? " hold" : ""}`}
+          className={`gl-card${it.key === heldKey || (moment && !moment.home && it.key === moment.goal.id) ? " hold" : ""}`}
           style={{ transform: `scale(${Math.round(k * 10000) / 10000})` }}
         >
-          <Face {...faceOf(g)} even onWeeks={g ? () => openCard(it, "d") : undefined} weeksLabel={tr("What was done")} weeksOpen={false} />
+          <Face {...faceOf(g)} even onReach={g ? () => reach(g) : undefined} onWeeks={g ? () => openCard(it, "d") : undefined} weeksLabel={tr("What was done")} weeksOpen={false} />
           <button type="button" className="gl-hit" aria-label={openTitle(g)} onClick={() => openCard(it, "r")} />
           {g && wash?.id === g.id && (
             <Wash ink={wash.ink}>
@@ -710,6 +775,8 @@ export function GoalsView({
             inWeeks={progressOf(g).inWeeks}
             todayKey={todayKey}
             onOpen={() => openTile(g)}
+            held={moment?.goal.id === g.id}
+            lit={lit === g.id}
           />
         ))}
       </div>
@@ -717,7 +784,7 @@ export function GoalsView({
   );
   /** A goal on its way out: a picture of its card or its tile, where it was. */
   const leaving = gone && (
-    <div key={gone.goal.id} aria-hidden="true" inert className={`gl-gone${gone.fade ? " fade" : ""}`} style={{ left: gone.at.x, top: gone.at.y, width: gone.at.w, height: gone.at.h }}>
+    <div key={gone.goal.id} aria-hidden="true" inert className="gl-gone" style={{ left: gone.at.x, top: gone.at.y, width: gone.at.w, height: gone.at.h }}>
       {gone.tile ? (
         <Tile goal={gone.goal} weeks={progressOf(gone.goal).weeks.length} inWeeks={progressOf(gone.goal).inWeeks} todayKey={todayKey} />
       ) : (
@@ -728,10 +795,28 @@ export function GoalsView({
     </div>
   );
 
+  const reaching = moment && (
+    <Moment
+      key={moment.goal.id}
+      goal={moment.goal}
+      progress={progressOf(moment.goal)}
+      todayKey={todayKey}
+      ai={ai}
+      from={moment.from}
+      even={moment.even}
+      home={moment.home}
+      landing={landing}
+      onHome={home}
+      onDone={landed}
+    />
+  );
+
   // ── Phones: the cards a row to swipe, the goals reached one above another; a goal opens as a page ──
   if (!wide) {
     const k = railScale(size.w);
     const pageGoal = page?.key ? (goals.find((g) => g.id === page.key) ?? null) : null;
+    // (the page of a goal just reached stays as it is until it is put away)
+    const pageWon = !!pageGoal?.reachedAt && !moment && !wash;
     return (
       <div ref={stage} className="gl gl-phone" style={{ minHeight: size.h || undefined, "--gl-k": k, "--gl-pad": `${size.pad}px` } as CSSProperties}>
         {size.w > 0 && (
@@ -748,6 +833,7 @@ export function GoalsView({
             {leaving}
           </>
         )}
+        {reaching}
         {page && (
           <PhonePage
             title={pageGoal ? tr("Goal") : tr("New goal")}
@@ -756,13 +842,15 @@ export function GoalsView({
             tools={
               <GoalTools
                 existing={!!pageGoal}
-                reached={!!pageGoal?.reachedAt}
-                onReach={() => {
-                  if (!pageGoal) return;
-                  keep(pageGoal);
-                  setPage(null);
-                  later(260, () => reach(pageGoal));
-                }}
+                onReopen={
+                  pageGoal?.reachedAt
+                    ? () => {
+                        keep(pageGoal);
+                        setPage(null);
+                        later(260, () => reopen(pageGoal));
+                      }
+                    : undefined
+                }
                 onAskDelete={() => setFoot("delete")}
                 onClose={() => setPage(null)}
               />
@@ -790,7 +878,7 @@ export function GoalsView({
               />
             }
           >
-            <div className={`gl-top relative px-5 pt-5 pb-3${pageGoal?.reachedAt ? " gl-won" : ""}`}>
+            <div className={`gl-top relative px-5 pt-5 pb-3${pageWon ? " gl-won" : ""}`}>
               <Face
                 {...faceOf(pageGoal)}
                 title={draft.title}
@@ -798,7 +886,9 @@ export function GoalsView({
                 due={{ due: draft.due, dueKind: draft.dueKind }}
                 ai={ai && draft.ai}
                 empty={false}
-                won={!!pageGoal?.reachedAt}
+                won={pageWon}
+                onReach={pageGoal ? () => reach(pageGoal) : undefined}
+                ticked={!!moment}
                 flow
                 titleRef={titleEl}
                 edit={{ onChange: (title) => setDraft((d) => ({ ...d, title })), onEnter: () => notesEl.current?.focus() }}
@@ -840,9 +930,10 @@ export function GoalsView({
 
   // ── Computers: the grid, the shelf under it, and the sheet ─────────────────────
   const fit = sheet ? fitOf(sheet.R, sheet.D, sheet.view) : null;
-  const home = !sheet ? null : sheet.from === "tile" || heldAt < 0 ? sheet.lie : slotOf(grid, heldAt);
-  const transform = !sheet || !home ? undefined : sheet.phase === "lie" ? placed(sheet.lie) : sheet.phase === "open" && fit ? placed(fit) : placed(home);
-  const minHeight = Math.max(size.h, sheet?.phase === "open" && fit ? fit.need : 0, sheet?.phase === "back" ? sheet.need : 0);
+  const back = !sheet ? null : sheet.from === "tile" || heldAt < 0 ? sheet.lie : slotOf(grid, heldAt);
+  const up = sheet?.phase === "open" || sheet?.phase === "turn";
+  const transform = !sheet || !back ? undefined : sheet.phase === "lie" ? placed(sheet.lie) : up && fit ? placed(fit) : placed(back);
+  const minHeight = Math.max(size.h, up && fit ? fit.need : 0, sheet?.phase === "back" ? sheet.need : 0);
   const patch = (c: Partial<GoalDraft>) => setDraft((d) => ({ ...d, ...c }));
   const coverWon = !!sheetGoal?.reachedAt && wash?.id !== sheetGoal.id;
   // Rising from a tile, or from the place a new card will take: neither is a card to lie on, so the sheet fades in as
@@ -852,7 +943,8 @@ export function GoalsView({
   return (
     <div
       ref={stage}
-      className={`gl gl-desk${sheet?.phase === "open" || sheet?.phase === "lie" ? " gl-open" : ""}`}
+      // (a goal reached on its open sheet: the page has stepped back already, and comes back when the lights do)
+      className={`gl gl-desk${up || sheet?.phase === "lie" || (moment && !moment.even && !moment.home) ? " gl-open" : ""}`}
       style={{ minHeight: size.h ? minHeight : "100%", "--gl-k": grid.k } as CSSProperties}
       onClick={(e) => {
         // A click beside the open sheet folds it back, unless something was written and not saved. (A click in a menu
@@ -870,14 +962,15 @@ export function GoalsView({
           </section>
           {reached.length > 0 && shelf(columns)}
           {leaving}
+          {reaching}
 
           <div
             ref={sheetEl}
             role={sheet ? "dialog" : undefined}
             aria-label={sheet ? (sheetGoal?.title ?? tr("New goal")) : undefined}
             data-goal-sheet=""
-            data-floating={sheet?.phase === "open" ? "" : undefined}
-            className={`gl-sheet${sheet ? " live" : ""}${sheet?.phase === "open" ? " open move" : ""}${sheet?.phase === "back" ? ` back${sheet.late ? " late" : ""}` : ""}${sheet?.R ? " R" : ""}${sheet?.D ? " D" : ""}${
+            data-floating={up ? "" : undefined}
+            className={`gl-sheet${sheet ? " live" : ""}${up ? " open move" : ""}${sheet?.phase === "turn" ? " turn" : ""}${sheet?.phase === "back" ? ` back${sheet.late ? " late" : ""}` : ""}${sheet?.R ? " R" : ""}${sheet?.D ? " D" : ""}${
               sheet && !sheet.key ? " nog" : ""
             }${sheet?.still ? " still" : ""}${fade ? " fade" : ""}`}
             style={{ transform, perspectiveOrigin: sheet?.persp, "--gl-rdelay": sheet?.late ? "120ms" : undefined } as CSSProperties}
@@ -902,8 +995,10 @@ export function GoalsView({
                   ai={ai && draft.ai}
                   empty={false}
                   won={coverWon}
+                  onReach={sheetGoal ? () => reach(sheetGoal) : undefined}
+                  ticked={sheet.phase === "turn"}
                   // Lying on a card, it has the card's sizes; open, its own.
-                  even={sheet.from !== "tile" && sheet.phase !== "open"}
+                  even={sheet.from !== "tile" && !up}
                   titleRef={titleEl}
                   edit={{ onChange: (title) => patch({ title }), onEnter: () => notesEl.current?.focus({ preventScroll: true }), locked: !(sheet.phase === "open" && sheet.R) }}
                   onWeeks={sheetGoal ? () => (sheet.D ? (sheet.R ? foldD() : close(false)) : unfoldD()) : undefined}
@@ -929,8 +1024,7 @@ export function GoalsView({
                     tools={
                       <GoalTools
                         existing={!!sheetGoal}
-                        reached={!!sheetGoal?.reachedAt}
-                        onReach={() => sheetGoal && reach(sheetGoal)}
+                        onReopen={sheetGoal?.reachedAt ? () => reopen(sheetGoal) : undefined}
                         onAskDelete={() => setFoot("delete")}
                         onClose={() => close(false)}
                       />
@@ -974,22 +1068,14 @@ export function GoalsView({
 }
 
 /**
- * Ink in a card: rising through it as its goal is reached; and, as it is opened again, full while the card comes back
- * to the grid, then draining. A second, reached face, uncovered from the bottom up.
+ * Ink in the card of a goal opened again: full while the card comes back to the grid, then draining. A second, reached
+ * face, covered from the top down.
  */
-function Wash({ ink, children }: { ink: "rise" | "full" | "drain"; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [go, setGo] = useState(false);
-  useLayoutEffect(() => {
-    void ref.current?.offsetWidth;
-    setGo(true);
-  }, []);
-  return (
-    <div ref={ref} aria-hidden="true" className={`gl-wash gl-won${ink === "rise" ? (go ? " rise" : "") : ` ${ink}`}`}>
-      {children}
-    </div>
-  );
-}
+const Wash = ({ ink, children }: { ink: "full" | "drain"; children: ReactNode }) => (
+  <div aria-hidden="true" className={`gl-wash gl-won ${ink}`}>
+    {children}
+  </div>
+);
 
 /** Phones: a goal as a page of its own, over the app: its bar on top, everything about it below, Save at the foot. */
 function PhonePage({ title, to, tools, foot, onClose, children }: { title: string; to?: "done"; tools: ReactNode; foot: ReactNode; onClose: () => void; children: ReactNode }) {

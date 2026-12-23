@@ -8,7 +8,8 @@ import type { Task } from "@/lib/types";
 import { DoneChart } from "./DoneChart";
 import { Effort } from "./Effort";
 import { Head } from "./Head";
-import { analytics, type When } from "./numbers";
+import { DayInside, MonthInside, SizeInside } from "./Inside";
+import { analytics, reading, type Unit, type When } from "./numbers";
 import { Rhythm } from "./Rhythm";
 import { periodWords } from "./words";
 
@@ -22,8 +23,9 @@ const FOLDS = [920, 808, 640, 580];
 /**
  * Analytics: one screen on a computer, made to be read at a glance. First the period's result, how it compares, and four
  * plain numbers; then, sharing the rest of the screen half and half, the chart and, under it, the effort of the period
- * beside the rhythm of the last sixteen weeks. Pointing at anything in the three charts says what it holds, a click goes
- * there. The page's name, its dates, the period switch and the arrows are in the bar above.
+ * beside the rhythm of the last sixteen weeks. Pointing at anything in the three charts says what it holds, and a click
+ * tells more of it in a small window right there; only a button in it that says so leads on, to the day or the month. The
+ * page's name, its dates, the period switch and the arrows are in the bar above.
  *
  * It is one page that changes, never a new one: another period's bars grow and shrink into their new heights. Until that
  * period's tasks have come, the last one stays (dimmed); at the very first, the page stands there with nothing on it.
@@ -86,6 +88,35 @@ export function AnalyticsView({
     return () => ro.disconnect();
   }, []);
 
+  // What a mark holds, in brief: a day, a month of the year, or a size.
+  const numbers = useMemo(() => reading(todayKey, firstDay, byDate), [todayKey, weekStart, firstDay, byDate]);
+  const day = (u: Unit, close: () => void) => (
+    <DayInside
+      unit={u}
+      todayKey={todayKey}
+      tasks={byDate(u.key)}
+      onOpen={() => {
+        close();
+        onOpenDay(u.key);
+      }}
+      onClose={close}
+    />
+  );
+  const month = (u: Unit, close: () => void) => (
+    <MonthInside
+      unit={u}
+      todayKey={todayKey}
+      read={numbers}
+      byDate={byDate}
+      onOpen={() => {
+        close();
+        stay();
+        onOpenMonth(u.key, u.when);
+      }}
+      onClose={close}
+    />
+  );
+
   return (
     <div ref={area} tabIndex={-1} className="an">
       {/* (As wide as the page, and of no height: how high the page is doesn't count.) */}
@@ -98,11 +129,7 @@ export function AnalyticsView({
           page={page}
           todayKey={todayKey}
           dates={dates}
-          onOpen={(u) => {
-            if (page.view !== "year") return onOpenDay(u.key);
-            stay();
-            onOpenMonth(u.key, u.when);
-          }}
+          inside={page.view === "year" ? month : day}
           onPlan={onPlan}
           onBack={() => {
             stay();
@@ -110,8 +137,8 @@ export function AnalyticsView({
           }}
         />
         <div className="an-two">
-          <Effort total={page.total} />
-          <Rhythm page={page} todayKey={todayKey} onOpen={onOpenDay} />
+          <Effort total={page.total} inside={(size, close) => <SizeInside size={size} page={page} byDate={byDate} onClose={close} />} />
+          <Rhythm page={page} todayKey={todayKey} inside={day} />
         </div>
       </div>
       <p role="status" className="sr-only">

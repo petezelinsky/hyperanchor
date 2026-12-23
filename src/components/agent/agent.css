@@ -69,14 +69,14 @@
 .ag-line[data-look="new"] {
   background: var(--ink);
 }
-/* (the place of one that is about to come) */
+/* (the place of one that is about to come; it fades in by its color, which, unlike opacity, needs no layer of its own) */
 .ag-empty {
   background: color-mix(in srgb, var(--ink) 11%, transparent);
   animation: ag-place var(--duration-fast) var(--ease-out);
 }
 @keyframes ag-place {
   from {
-    opacity: 0;
+    background-color: transparent;
   }
 }
 /* The agent is at this day: the places it is going to fill wait their turn. */

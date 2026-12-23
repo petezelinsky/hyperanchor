@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { dayDiff, formatShort, MONTHS_SHORT, weekdayNames } from "@/lib/dates";
 import { tr } from "@/lib/i18n";
-import { RHYTHM_WEEKS, type Page } from "./numbers";
+import { RHYTHM_WEEKS, type Page, type Unit } from "./numbers";
 import { Pointed, vars } from "./Pointed";
 import { told } from "./words";
 
@@ -13,13 +13,13 @@ const TWINKLE = 8;
 /**
  * The rhythm of sixteen weeks, up to the end of the period (or today), as a patch of sky like Speak's: a star a day,
  * larger and stronger the more got done on it, a quiet point when nothing did. Days still ahead, and days before the
- * first one, are small empty rings; today is ringed. Pointing at a star says what its day held; opening it goes there.
+ * first one, are small empty rings; today is ringed. Pointing at a star says what its day held; opened, it shows the day.
  * Stepping to another period moves the sky along by as many weeks; one with nothing in common comes in anew.
  */
-export function Rhythm({ page, todayKey, onOpen }: { page: Page; todayKey: string; onOpen: (key: string) => void }) {
+export function Rhythm({ page, todayKey, inside }: { page: Page; todayKey: string; inside: (u: Unit, close: () => void) => ReactNode }) {
   const { rhythm, current, end } = page;
   const stars = useMemo(() => rhythm.flatMap((w) => w.days), [rhythm]);
-  const marks = useMemo(() => stars.map((s, i) => ({ ...told(s, todayKey), top: ((7 - (i % 7)) / 7) * 100 })), [stars, todayKey]);
+  const marks = useMemo(() => stars.map((s, i) => ({ ...told(s, todayKey), top: ((7 - (i % 7)) / 7) * 100, bare: s.when === "before" })), [stars, todayKey]);
   const bright = useMemo(() => new Set(stars.filter((s) => s.level === 4).slice(-TWINKLE)), [stars]);
   const now = stars.findIndex((s) => s.when === "now");
   const first = stars[0];
@@ -41,7 +41,7 @@ export function Rhythm({ page, todayKey, onOpen }: { page: Page; todayKey: strin
             <span key={i}>{letter}</span>
           ))}
         </div>
-        <Pointed label={tr("Tasks done each day over 16 weeks")} marks={marks} rows={7} start={now < 0 ? marks.length - 1 : now} onOpen={(i) => onOpen(stars[i].key)}>
+        <Pointed label={tr("Tasks done each day over 16 weeks")} marks={marks} rows={7} start={now < 0 ? marks.length - 1 : now} inside={(i, close) => inside(stars[i], close)}>
           <div key={first.key} {...drift} aria-hidden="true" className="an-stars">
             {stars.map((s, i) => (
               <i

@@ -293,13 +293,16 @@ export const TaskRow = memo(function TaskRow({
   );
   // What waits for the pointer at the end of a row: under it, it becomes a white tile with an edge, so it shows on any
   // row (done ones too). A picked row shows it, and so does every row on touch (a card, narrow as it is, once picked).
-  const tile = `text-ink-2! hover:bg-surface! hover:text-ink! hover:shadow-[inset_0_0_0_1px_var(--line-2)] active:bg-line! ${
+  // (It comes in by its color, never by opacity: see the grip in globals.css.)
+  const tile = `hover:bg-surface! hover:text-ink! hover:shadow-[inset_0_0_0_1px_var(--line-2)] active:bg-line! ${
     active
-      ? "bg-surface! text-ink! shadow-[inset_0_0_0_1px_var(--line-2)] opacity-100"
+      ? "bg-surface! text-ink! shadow-[inset_0_0_0_1px_var(--line-2)]"
       : picked
-        ? "opacity-100"
-        : `opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 ${card ? "pointer-coarse:hidden" : "pointer-coarse:opacity-100"}`
+        ? "text-ink-2!"
+        : `text-transparent! group-hover/row:text-ink-2! focus-visible:text-ink-2! ${card ? "pointer-coarse:hidden" : "pointer-coarse:text-ink-2!"}`
   }`;
+  // (over the corner of a card it covers the end of the title)
+  const cover = picked || active ? "bg-(--row-bg)" : "group-hover/row:bg-(--row-bg) focus-visible:bg-(--row-bg)";
   const menu = from ? (
     <IconButton
       label={tr("Delete “{title}”", { title: task.title })}
@@ -325,7 +328,7 @@ export const TaskRow = memo(function TaskRow({
         e.stopPropagation();
         onMenu(task, e.currentTarget.getBoundingClientRect(), e.currentTarget);
       }}
-      className={`${tile} ${card ? "size-6! bg-(--row-bg)" : ""}`}
+      className={`${tile} ${card ? `size-6! ${cover}` : ""}`}
     >
       <EllipsisIcon size={card ? 14 : 16} />
     </IconButton>
@@ -424,8 +427,8 @@ export const TaskRow = memo(function TaskRow({
           {/* Under the pointer the title fades out before the ⋯, rather than running under it. */}
           <span
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-y-0 right-full w-5 bg-[linear-gradient(to_right,transparent,var(--row-bg))] transition-opacity duration-(--duration-fast) pointer-coarse:hidden ${
-              picked ? "opacity-100" : "opacity-0 group-hover/row:opacity-100"
+            className={`pointer-events-none absolute inset-y-0 right-full w-5 bg-[linear-gradient(to_right,transparent,currentColor)] transition-colors duration-(--duration-fast) pointer-coarse:hidden ${
+              picked ? "text-(--row-bg)" : "text-transparent group-hover/row:text-(--row-bg)"
             }`}
           />
           {menu}
