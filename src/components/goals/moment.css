@@ -1,10 +1,12 @@
 /*
  * The moment a goal is reached (Moment.tsx): what it is made of. Everything that moves is moved by its engine
- * (momentEngine.ts), frame by frame; here is only how it looks. It is night in both themes.
+ * (momentEngine.ts), frame by frame; here is only how it looks. It is the app's own paper in both themes, with Speak's
+ * sky on it; the only colors of its own are a black and a white, for the shade and the light on the card as it turns.
  */
 .mo {
   --mo-dark: #040404;
   --mo-light: #ffffff;
+  --mo-hair: rgb(0 0 0 / 0.045);
   position: fixed;
   inset: 0;
   z-index: 130;
@@ -16,15 +18,21 @@
   touch-action: none;
   overscroll-behavior: contain;
 }
+:root[data-theme="dark"] .mo {
+  --mo-hair: rgb(255 255 255 / 0.05);
+}
 .mo-veil {
   position: absolute;
   inset: 0;
-  background: var(--mo-dark);
+  background: var(--surface);
   opacity: 0;
 }
+/* The sky: its engine lays it over the part of its circle the window shows. (A layer of its own: where it stands
+ * still, showing it stronger or fainter repaints nothing.) */
 .mo-sky {
   position: absolute;
-  inset: 0;
+  display: block;
+  will-change: opacity;
 }
 /* The card: a slab with two sides, which turns as one, in a place that moves over the screen. */
 .mo-place {
@@ -34,6 +42,15 @@
   width: calc(300px * var(--mo-s));
   height: calc(424px * var(--mo-s));
   will-change: transform;
+}
+/* The card's shadow on the page behind it: it stays there, flat, while the card turns. */
+.mo-shadow {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--radius-card) * var(--mo-s));
+  box-shadow: var(--shadow-material);
+  opacity: 0;
+  will-change: transform, opacity;
 }
 .mo-card {
   position: absolute;
@@ -51,8 +68,8 @@
   border-radius: calc(var(--radius-card) * var(--mo-s));
   overflow: hidden;
   background: var(--gl-paper);
-  /* (Too faint to be seen. Its picture ends with this, and not with the side itself: Firefox doesn't smooth the end of a picture that is turned.) */
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.01);
+  /* The hairline a card has on the page. (Its picture ends with this, and not with the side itself: Firefox doesn't smooth the end of a picture that is turned.) */
+  box-shadow: 0 0 0 1px var(--mo-hair);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }

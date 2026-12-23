@@ -21,7 +21,7 @@ const LAYERS = Array.from({ length: THICK - 1 }, (_, i) => i + 1 - THICK / 2);
 
 /**
  * The moment a goal is reached (momentEngine.ts says what happens): over everything, its card turns to its other side
- * under a night sky, and then goes to its place on the shelf. A click or a key cuts it short. The page keeps the goal's
+ * in front of Speak's sky, and then goes to its place on the shelf. A click or a key cuts it short. The page keeps the goal's
  * card out of sight meanwhile, makes room for the goal among those reached when it is asked to (`onHome`, then `home`),
  * and says where its tile stands (`landing`). Where there is no shelf (the Roadmap), none of that is given, and the card
  * goes out.
@@ -55,8 +55,9 @@ export function Moment({
   const parts = {
     root: useRef<HTMLDivElement>(null),
     veil: useRef<HTMLDivElement>(null),
-    sky: useRef<HTMLDivElement>(null),
+    sky: useRef<HTMLCanvasElement>(null),
     place: useRef<HTMLDivElement>(null),
+    shadow: useRef<HTMLElement>(null),
     card: useRef<HTMLDivElement>(null),
     shade: useRef<HTMLElement>(null),
     dusk: useRef<HTMLElement>(null),
@@ -68,8 +69,6 @@ export function Moment({
     tile: useRef<HTMLDivElement>(null),
   };
   const engine = useRef<MomentEngine | null>(null);
-  /** Gives the browser's own bars their color back. */
-  const lights = useRef(() => {});
   const [size] = useState(() => sizeFor(window.innerWidth, window.innerHeight));
   // What the card becomes on the shelf: a tile of this size (`k`: how much smaller than full its paddings are).
   const [tile, setTile] = useState<{ w: number; h: number; k: string } | null>(null);
@@ -91,7 +90,6 @@ export function Moment({
         thick: THICK,
         radius: radius * size,
         steps: total,
-        seed: parseInt(goal.id.replace(/\D/g, "").slice(-9), 10) || 1,
         words: num,
         onHome: () => (live.current.onHome ? live.current.onHome() : e.land(null)),
         onDone: () => live.current.onDone(),
@@ -99,18 +97,7 @@ export function Moment({
     );
     engine.current = e;
     el.root.focus({ preventScroll: true });
-    // The browser's own bars go dark with the page (phones).
-    const bars = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    const was = bars?.content;
-    if (bars) bars.content = getComputedStyle(el.veil).backgroundColor;
-    lights.current = () => {
-      if (bars && was) bars.content = was;
-      lights.current = () => {};
-    };
-    return () => {
-      lights.current();
-      e.destroy();
-    };
+    return () => e.destroy();
     // (one moment, from its beginning to its end: what it is about doesn't change)
   }, []);
 
@@ -121,7 +108,6 @@ export function Moment({
     const r = el?.getBoundingClientRect();
     const css = el && getComputedStyle(el);
     if (r && css) setTile({ w: r.width, h: r.height, k: css.getPropertyValue("--gl-k") || "1" });
-    lights.current();
     engine.current?.land(r && css ? { x: r.left, y: r.top, w: r.width, h: r.height, radius: parseFloat(css.borderTopLeftRadius) || 0 } : null);
   }, [home]);
 
@@ -179,8 +165,9 @@ export function Moment({
       onClick={(e) => e.stopPropagation()}
     >
       <div ref={parts.veil} className="mo-veil" />
-      <div ref={parts.sky} className="mo-sky" />
+      <canvas ref={parts.sky} className="mo-sky" />
       <div ref={parts.place} className="mo-place" inert>
+        <i ref={parts.shadow} className="mo-shadow" />
         <div ref={parts.card} className="mo-card">
           <div className="mo-side" style={{ transform: `translateZ(${THICK / 2}px)` }}>
             {page(<Face {...face} ai={ai && goal.ai} even={even} ticked />)}

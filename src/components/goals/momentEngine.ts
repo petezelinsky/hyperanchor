@@ -1,15 +1,16 @@
 "use client";
 
 /**
- * The moment a goal is reached: the lights go down, and its card comes to the middle of the screen and turns over. The
- * night sky turns with it, its stars drawing arcs, and stands still when the card does (sky/night.ts). As the card counts
- * the steps done for the goal, a star is lit for each; then the faint stars come out, and one falls. The card stands
- * there a while (it leans after the pointer), then flies to its place on the shelf as the lights come up again.
+ * The moment a goal is reached: the page makes way, and the goal's card comes to the middle of the window and turns over.
+ * Behind it the starry sky comes out, the one that listens in Speak, in a make light enough for its size here
+ * (../sky/wide): a circle of dots so large that they stand all around the card. When the card has closed on the steps
+ * done for the goal, the stars flare once, each at its own moment, as they do in Speak when a task is found, and settle.
+ * The card stands there a while (it leans after the pointer), then flies to its place on the shelf as the page comes back.
  *
- * One clock moves it all, so the card and the sky agree in every frame; and all it does in a frame is move what is drawn
- * already, so it runs smoothly on a slow computer, too.
+ * It is all the app's own: its paper, its ink, its sky. One clock moves the card and the sky, and all a frame does to the
+ * card is move what is drawn already.
  */
-import { NightSky } from "../sky/night";
+import { WideSky } from "../sky/wide";
 import { bezier, clamp, smooth } from "../sky/noise";
 
 /** A box on the screen. */
@@ -19,10 +20,11 @@ export type Box = { x: number; y: number; w: number; h: number };
 export type Parts = {
   root: HTMLElement;
   veil: HTMLElement;
-  /** Where the sky is drawn. */
-  sky: HTMLElement;
-  /** Where the card is, which moves over the screen; in it the card, which turns: its two sides (and how dark each is), the light on its edge, and what is on the side that comes up. */
+  /** What the sky is drawn on. */
+  sky: HTMLCanvasElement;
+  /** Where the card is, which moves over the screen; in it the card's shadow on the page behind, and the card, which turns: its two sides (and how dark each is), the light on its edge, and what is on the side that comes up. */
   place: HTMLElement;
+  shadow: HTMLElement;
   card: HTMLElement;
   shade: HTMLElement;
   dusk: HTMLElement;
@@ -45,10 +47,8 @@ export type Options = {
   h: number;
   thick: number;
   radius: number;
-  /** The steps done for the goal: a star each. */
+  /** The steps done for the goal. */
   steps: number;
-  /** Every goal has a sky of its own. */
-  seed: number;
   words: (n: number) => string;
   /** The card is about to leave: the page makes room for it, and `land` is told where. */
   onHome: () => void;
@@ -56,7 +56,7 @@ export type Options = {
 };
 
 // ── The clock (ms) ──
-/** The lights go down; the card comes to the middle; it turns over. */
+/** The page makes way; the card comes to the middle; it turns over. */
 const DARK = 640;
 const RISE = 980;
 const TURN_AT = 360;
@@ -64,19 +64,17 @@ const TURN = 1780;
 /** It stands there this long once it has turned; and this long after the pointer last moved over it. */
 const REST = 2300;
 const PLAY = 1300;
-/** It flies to its place, and the lights come up. */
+/** It flies to its place, and the page comes back. */
 const HOME = 780;
 /** A click right after the one that began it is that one's second half, and changes nothing. */
 const DOUBLE = 420;
 /** The number counts up, and the weeks rise one after another. */
 const COUNT = 900;
-/** Once all is still, a star falls: the wish has come true. */
-const FALL_AT = TURN_AT + TURN + 420;
-/** The most stars there are for steps. */
-const MOST = 160;
-/** The sky turns this far with the card (radians), and its stars are seen as they were for so long (ms). */
-const SKY_TURN = 1.9;
-const SHUTTER = 230;
+/** The sky comes out as the card begins to turn. Its stars flare when the card has closed, about half as brightly as in Speak: there they are what one looks at, here they stand behind the card. */
+const SKY_AT = 520;
+const FLARE = 0.55;
+/** How large the sky is: its circle's radius, in the card's own (from its middle to a corner). Its dots fade toward the edge from halfway out, which is about where the card ends. */
+const SKY = 1.6;
 /** How far away the eye is, in px: nearer, and the card would look bent as it turns. */
 const EYE = 1500;
 
@@ -95,12 +93,14 @@ type Pose = { x: number; y: number; s: number; turn: number; tip: number; near: 
 export class MomentEngine {
   private readonly el: Parts;
   private readonly o: Options;
-  private readonly sky: NightSky;
+  private readonly sky: WideSky;
+  /** The sky is out; its stars have flared. */
+  private out = false;
+  private flared = false;
   private W = window.innerWidth;
   private H = window.innerHeight;
   /** When the card's other side has all but closed: it says how much was done from then on. */
   private readonly shut: number;
-  private readonly stars: number;
   private start = 0;
   private last = 0;
   private until = TURN_AT + TURN + REST;
@@ -117,8 +117,8 @@ export class MomentEngine {
   constructor(el: Parts, o: Options) {
     this.el = el;
     this.o = o;
-    this.stars = Math.min(MOST, o.steps);
-    this.sky = new NightSky(el.sky, { width: this.W, height: this.H, dark: getComputedStyle(el.veil).backgroundColor, clear: { w: o.w, h: o.h }, own: this.stars, seed: o.seed });
+    this.sky = new WideSky(el.sky);
+    this.fit();
     // (The eye is the place's: Safari's engine doesn't draw a card with two sides whose own transform has it.)
     el.place.style.perspective = `${EYE}px`;
     this.pose = this.at(0);
@@ -144,12 +144,12 @@ export class MomentEngine {
   skip() {
     if (this.last - this.start > DOUBLE) this.leave();
   }
-  /** The window has another size (a phone's keyboard went away, say): the middle is elsewhere now, and the sky is drawn for it. */
+  /** The window has another size (a phone's keyboard went away, say): the middle is elsewhere now, and the sky with it. */
   resize() {
     if (window.innerWidth === this.W && window.innerHeight === this.H) return;
     this.W = window.innerWidth;
     this.H = window.innerHeight;
-    this.sky.resize(this.W, this.H);
+    this.fit();
     // (no room for the card any more, as when a phone is turned on its side)
     if (this.W < this.o.w || this.H < this.o.h) this.leave();
   }
@@ -166,6 +166,11 @@ export class MomentEngine {
     if (this.leaving) return;
     this.leaving = true;
     this.o.onHome();
+  }
+
+  /** The sky stands around the middle of the window. */
+  private fit() {
+    this.sky.fit(this.W / 2, this.H / 2, (SKY * Math.hypot(this.o.w, this.o.h)) / 2, this.W, this.H);
   }
 
   // ── The card ──
@@ -231,30 +236,27 @@ export class MomentEngine {
     const p = (this.pose = this.at(t));
     this.el.veil.style.opacity = `${soft(t, 0, DARK)}`;
     if (!this.o.from) this.el.place.style.opacity = `${soft(t, 0, 320)}`;
+    this.el.shadow.style.opacity = `${soft(t, 0, RISE * 0.6)}`;
     this.place(p);
     this.tell(t);
-    this.night(t);
+    this.stars(t);
+    if (this.sky.still) this.el.sky.style.opacity = `${this.sky.shown(t)}`;
   };
 
-  /** The sky, which turns as the card does (`seen`: how much of it there still is as the lights come up). */
-  private night(t: number, seen = 1) {
-    // (what takes time is done on the card's way to the middle, before the first stars are seen)
-    if (t > 60) this.sky.make(5);
-    const turn = (at: number) => SKY_TURN * (1 - turning((at - TURN_AT) / TURN));
-    // (the shutter closes sooner and sooner, so that every arc has shortened into a point when the card stands still)
-    const open = SHUTTER * (1 - soft(t, this.shut - 250, this.shut + 520));
-    this.sky.draw({
-      turn: turn(t),
-      opened: turn(t - open),
-      stars: soft(t, 420, 1000) * seen,
-      faint: soft(t, this.shut - 150, this.shut + 850) * seen,
-      fall: t - FALL_AT,
-      lit: (i) => t - this.shut + 420 - COUNT * (1 - (1 - (i + 0.5) / this.stars) ** (1 / 3)),
-      t: t / 1000,
-    });
+  /** The sky: its stars come out from behind the card, and flare once when the card has closed (`leaving`: the card is on its way home, and nothing begins any more). */
+  private stars(t: number, leaving = false) {
+    if (!this.out && !leaving && t > SKY_AT) {
+      this.out = true;
+      this.sky.open(t);
+    }
+    if (this.out && !this.flared && !leaving && t > this.shut) {
+      this.flared = true;
+      this.sky.flare(t, FLARE);
+    }
+    this.sky.draw(t);
   }
 
-  /** Home: the stars go out, the lights come up, and the card flies to its place, getting its shape on the way. */
+  /** Home: the stars go out, the page comes back, and the card flies to its place, getting its shape on the way. */
   private goHome(now: number, t: number) {
     const { at, pose, to } = this.home!;
     const { w, h, radius } = this.o;
@@ -282,13 +284,17 @@ export class MomentEngine {
       const tile = this.el.tile();
       if (tile) tile.style.opacity = `${soft(u, HOME * 0.3, HOME * 0.68)}`;
       this.el.sheen.style.opacity = this.el.rim.style.opacity = `${1 - k}`;
+      this.el.shadow.style.opacity = `${1 - soft(u, 0, HOME * 0.7)}`;
     } else {
       const p = { ...pose, y: pose.y - 34 * k, s: pose.s * mix(1, 0.94, k) };
       this.pose = p;
       this.place(p);
       this.el.root.style.opacity = `${1 - soft(u, 60, 420)}`;
     }
-    this.night(t, 1 - soft(u, 0, 300));
+    // (the sky is gone before the page is back: from then on nothing is drawn behind the card)
+    const gone = soft(u, 0, 300);
+    if (gone < 1) this.stars(t, true);
+    this.el.sky.style.opacity = `${(this.sky.still ? this.sky.shown(t) : 1) * (1 - gone)}`;
     if (u < HOME) return;
     cancelAnimationFrame(this.raf);
     this.o.onDone();
@@ -299,6 +305,8 @@ export class MomentEngine {
     const { w, h } = this.o;
     this.el.place.style.transform = `translate(${(p.x - w / 2).toFixed(2)}px, ${(p.y - h / 2).toFixed(2)}px)`;
     this.el.card.style.transform = `translateZ(${p.near.toFixed(2)}px) rotateX(${p.tip.toFixed(3)}deg) rotateY(${p.turn.toFixed(3)}deg) scale(${p.s.toFixed(4)})`;
+    // Its shadow is as wide as the card is seen: a line when it stands on its edge.
+    this.el.shadow.style.transform = `scale(${(p.s * Math.max(0.02, Math.abs(Math.cos((p.turn * Math.PI) / 180)))).toFixed(4)}, ${p.s.toFixed(4)})`;
     // A side is darker the further it is turned from the eye.
     this.el.shade.style.opacity = `${soft(p.turn, 4, 88) * 0.8}`;
     this.el.dusk.style.opacity = `${(1 - soft(p.turn, 92, 168)) * 0.7}`;
