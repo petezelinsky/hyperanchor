@@ -108,8 +108,12 @@ export function Days({
     return { day, more: Math.min(rows - have, Math.max(1, more)) };
   };
 
+  /** Off the days, or over what can't be filled. (Between two of them the mouse still means the one it came from, so that
+      nothing flickers on the way.) */
+  const off = (e: React.PointerEvent) => e.pointerType === "mouse" && onAim(null, { x: e.clientX, y: e.clientY });
+
   return (
-    <div ref={root} onKeyDown={onKey} className="ag-days" style={{ "--pitch": `${pitch}px` } as React.CSSProperties}>
+    <div ref={root} onKeyDown={onKey} onPointerLeave={off} className="ag-days" style={{ "--pitch": `${pitch}px` } as React.CSSProperties}>
       {weeks.map((days, w) => (
         <div key={days[0]} data-week="" className="ag-week">
           {days.map((day, i) => {
@@ -130,6 +134,7 @@ export function Days({
                   data-day={day}
                   tabIndex={day === stop ? 0 : -1}
                   onFocus={() => setActive(day)}
+                  onPointerEnter={off}
                   onClick={() => onOpen(day)}
                   aria-label={`${formatLong(d)}${tasks.length ? `, ${trn(tasks.length, "{n} task", "{n} tasks")}` : ""}`}
                   aria-pressed={open === day}
@@ -157,11 +162,11 @@ export function Days({
                   style={{ height }}
                   onPointerDown={(e) => (touch.current = e.pointerType !== "mouse")}
                   onPointerMove={(e) => {
-                    if (past || working || !fillable || drag.dragging || e.pointerType !== "mouse") return;
+                    if (past || working || !fillable || drag.dragging) return void off(e);
+                    if (e.pointerType !== "mouse") return;
                     touch.current = false;
                     onAim(fillAt(e, day, lines.length), { x: e.clientX, y: e.clientY });
                   }}
-                  onPointerLeave={(e) => e.pointerType === "mouse" && onAim(null, { x: e.clientX, y: e.clientY })}
                   onClick={(e) => {
                     if (working) return;
                     if (past || !fillable) return onOpen(day);

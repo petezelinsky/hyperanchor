@@ -337,9 +337,9 @@ function PartRow({
             e.stopPropagation();
             takeOut(e.detail ? undefined : "[data-remove]");
           }}
-          className={`size-6! text-ink-3! hover:bg-surface! hover:text-ink! hover:shadow-[inset_0_0_0_1px_var(--line-2)] ${
-            selected ? "pointer-fine:opacity-0 pointer-fine:group-hover/part:opacity-100" : "opacity-0 group-hover/part:opacity-100 pointer-coarse:hidden"
-          } focus-visible:opacity-100!`}
+          className={`size-6! text-transparent! group-hover/part:text-ink-3! hover:bg-surface! hover:text-ink! hover:shadow-[inset_0_0_0_1px_var(--line-2)] focus-visible:text-ink-3! ${
+            selected ? "pointer-coarse:text-ink-3!" : "pointer-coarse:hidden"
+          }`}
         >
           <XIcon size={12} />
         </IconButton>

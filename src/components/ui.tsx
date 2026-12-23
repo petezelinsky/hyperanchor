@@ -265,7 +265,7 @@ export function Checkbox({
       )}
       {/* Under the pointer an open box shows the tick it would get. */}
       {!checked && (
-        <svg width={size * 0.72} height={size * 0.72} viewBox="0 0 12 12" fill="none" aria-hidden="true" className="opacity-0 transition-opacity duration-(--duration-fast) pointer-fine:group-hover/check:opacity-100">
+        <svg width={size * 0.72} height={size * 0.72} viewBox="0 0 12 12" fill="none" aria-hidden="true" className="text-transparent transition-colors duration-(--duration-fast) pointer-fine:group-hover/check:text-ink-4">
           <path d="M2.6 6.3 5 8.6 9.4 3.7" stroke="currentColor" strokeWidth={tick} strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )}

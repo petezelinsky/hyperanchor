@@ -563,7 +563,9 @@ svg[data-icon] * {
 }
 
 /* Order is made by hand: under the pointer an open task shows a grip in the margin, to carry it by (drag.tsx lifts it
-   from anywhere on its card; the grip shows that it can be). Only with a mouse on a wide screen, where the margin is. */
+   from anywhere on its card; the grip shows that it can be). Only with a mouse on a wide screen, where the margin is.
+   What waits for the pointer in a list comes in by its color, never by opacity: Safari gives anything that fades a layer
+   of its own, and every row below with it, so the whole list trembled under the mouse. */
 @utility grip {
   @media (pointer: fine) and (width >= 48rem) {
     &::before {
@@ -575,13 +577,13 @@ svg[data-icon] * {
       height: 18px;
       box-sizing: border-box;
       padding: 0 8px 0 3px;
-      background: radial-gradient(circle at 50% 50%, var(--ink-3) 0 1.05px, transparent 1.4px) 0 0 / 5.5px 6px content-box content-box;
-      opacity: 0;
+      background: radial-gradient(circle at 50% 50%, currentColor 0 1.05px, transparent 1.4px) 0 0 / 5.5px 6px content-box content-box;
+      color: transparent;
       cursor: grab;
-      transition: opacity var(--duration-fast) ease;
+      transition: color var(--duration-fast) ease;
     }
     &:hover::before {
-      opacity: 0.7;
+      color: color-mix(in srgb, var(--ink-3) 70%, transparent);
     }
   }
 }

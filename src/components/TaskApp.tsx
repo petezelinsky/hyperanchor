@@ -2005,13 +2005,13 @@ function TaskAppBody({
               accountOpen={!!accountMenu}
             />
             {unread && <NotLoaded why={unread} onRetry={reload} />}
-            {/* Computers: the work area scrolls inside (Day keeps the scroll bar's place, so nothing shifts when it comes).
+            {/* Computers: the work area scrolls inside (Day and Agent keep the scroll bar's place, so nothing shifts when it comes).
                 Phones: the page scrolls, and ends clear of what the app says at the foot. What is brought into view stops
                 short of the top edge, and of the heads that stay there on the week board. */}
             <main
               ref={scroller}
               className={`min-h-0 flex-1 overflow-x-clip pb-[calc(env(safe-area-inset-bottom)+72px)] md:scroll-pt-4 md:overflow-y-auto md:pb-0 md:has-[[data-board]]:scroll-pt-[84px] ${
-                view === "day" ? "md:[scrollbar-gutter:stable]" : ""
+                view === "day" || view === "agent" ? "md:[scrollbar-gutter:stable]" : ""
               }`}
             >
               {view === "day" && (
