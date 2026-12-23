@@ -2,16 +2,13 @@
 
 /**
  * The moment a goal is reached: the page makes way, and the goal's card comes to the middle of the window and turns over.
- * As its other side comes round, its outline opens out from behind it like a fan, a part of it for every step done, and
- * closes to a ring (./ring), while the number on the card counts the steps as the ring gets to them. The card stands
- * there a while (it leans after the pointer, and the ring with it); then the ring folds into it again, and it flies to its
- * place on the shelf as the page comes back.
+ * On its other side the number counts up to the steps done for the goal, and the weeks rise. The card stands there a while
+ * (it leans after the pointer), then flies to its place on the shelf as the page comes back.
  *
- * It is all made of the card and the page: the page's paper, its ink, the card's own shape. One clock moves the card, the
- * number and the ring, and all a frame does to the card is move what is drawn already.
+ * The card is all there is to see: behind it is the page's own paper, with nothing on it. One clock moves it, and all a
+ * frame does is move what is drawn already.
  */
 import { bezier, clamp, smooth } from "../sky/noise";
-import { Ring } from "./ring";
 
 /** A box on the screen. */
 export type Box = { x: number; y: number; w: number; h: number };
@@ -20,8 +17,6 @@ export type Box = { x: number; y: number; w: number; h: number };
 export type Parts = {
   root: HTMLElement;
   veil: HTMLElement;
-  /** What the ring is drawn on. */
-  ring: HTMLCanvasElement;
   /** Where the card is, which moves over the screen; in it the card's shadow on the page behind, and the card, which turns: its two sides (and how dark each is), the light on its edge, and what is on the side that comes up. */
   place: HTMLElement;
   shadow: HTMLElement;
@@ -68,10 +63,8 @@ const PLAY = 1300;
 const HOME = 780;
 /** A click right after the one that began it is that one's second half, and changes nothing. */
 const DOUBLE = 420;
-/** The ring opens, from when the card stands on its edge; and it folds again, the most of it before the card leaves. */
-const OPEN = 1350;
-const FOLD = 460;
-const FOLD_BEFORE = 380;
+/** The number counts up, and the weeks rise one after another. */
+const COUNT = 900;
 /** How far away the eye is, in px: nearer, and the card would look bent as it turns. */
 const EYE = 1500;
 
@@ -84,21 +77,16 @@ const along = bezier(0.42, 0, 0.14, 1);
 /** It draws back a little before it turns, is quick on its edge, and closes slowly. */
 const turning = bezier(0.52, -0.1, 0.12, 1);
 const homing = bezier(0.5, 0, 0.12, 1);
-/** The ring sets off softly and closes slowly; it folds in one go. */
-const opening = bezier(0.42, 0, 0.16, 1);
-const folding = bezier(0.5, 0, 0.3, 1);
 
 /** How the card stands: where its middle is on the screen, how large it is, how far it has turned and leans back (degrees), how much nearer than the page it is. */
-export type Pose = { x: number; y: number; s: number; turn: number; tip: number; near: number };
+type Pose = { x: number; y: number; s: number; turn: number; tip: number; near: number };
 
 export class MomentEngine {
   private readonly el: Parts;
   private readonly o: Options;
-  private readonly ring: Ring;
   private W = window.innerWidth;
   private H = window.innerHeight;
-  /** When the card stands on its edge, and when its other side has all but closed. */
-  private readonly edge: number;
+  /** When the card's other side has all but closed: it says how much was done from about then on. */
   private readonly shut: number;
   private start = 0;
   private last = 0;
@@ -109,8 +97,6 @@ export class MomentEngine {
   /** On its way home: since when, from where, to where. */
   private home: { at: number; pose: Pose; to: (Box & { radius: number }) | null } | null = null;
   private leaving = false;
-  /** Since when the ring folds. */
-  private fold: number | null = null;
   private counted = -1;
   private told = false;
   private raf = 0;
@@ -118,24 +104,21 @@ export class MomentEngine {
   constructor(el: Parts, o: Options) {
     this.el = el;
     this.o = o;
-    this.ring = new Ring(el.ring, { w: o.w, h: o.h, radius: o.radius, steps: o.steps, eye: EYE });
     // (The eye is the place's: Safari's engine doesn't draw a card with two sides whose own transform has it.)
     el.place.style.perspective = `${EYE}px`;
     this.pose = this.at(0);
-    this.edge = this.when(90);
     this.shut = this.when(168);
     this.raf = requestAnimationFrame(this.frame);
   }
 
   destroy() {
     cancelAnimationFrame(this.raf);
-    this.ring.destroy();
   }
 
   /** The pointer over the card, from its middle to its edges (-1…1 each way): the card leans after it, and stays. */
   point(x: number, y: number) {
     this.lean = { x: clamp(x, -1, 1), y: clamp(y, -1, 1) };
-    if (this.fold === null) this.until = Math.max(this.until, this.last - this.start + PLAY);
+    if (!this.leaving) this.until = Math.max(this.until, this.last - this.start + PLAY);
   }
   /** The pointer is elsewhere: the card straightens. */
   rest() {
@@ -165,7 +148,6 @@ export class MomentEngine {
   private leave() {
     if (this.leaving) return;
     this.leaving = true;
-    this.fold ??= this.last - this.start;
     this.o.onHome();
   }
 
@@ -227,7 +209,6 @@ export class MomentEngine {
     this.tilt.x += (this.lean.x - this.tilt.x) * ease;
     this.tilt.y += (this.lean.y - this.tilt.y) * ease;
     if (this.home) return this.goHome(now, t);
-    if (t >= this.until - FOLD_BEFORE) this.fold ??= t;
     if (t >= this.until) this.leave();
 
     const p = (this.pose = this.at(t));
@@ -236,18 +217,7 @@ export class MomentEngine {
     this.el.shadow.style.opacity = `${soft(t, 0, RISE * 0.6)}`;
     this.place(p);
     this.tell(t);
-    this.open(t, p);
   };
-
-  /** How far the ring has opened by `t`: 0 (behind the card) … 1 (a ring). */
-  private opened(t: number) {
-    return opening((t - this.edge) / OPEN);
-  }
-  /** The ring around the card, as far open as it is by now (`ink`: fainter than it is). */
-  private open(t: number, p: Pose, ink = 1) {
-    const folded = this.fold === null ? 0 : folding((t - this.fold) / FOLD);
-    this.ring.draw(this.opened(t) * (1 - folded), t - this.edge, p, ink);
-  }
 
   /** Home: the page comes back, and the card flies to its place, getting its shape on the way. */
   private goHome(now: number, t: number) {
@@ -285,11 +255,26 @@ export class MomentEngine {
       this.place(p);
       this.el.root.style.opacity = `${1 - soft(u, 60, 420)}`;
     }
-    // (cut short, the card leaves with its ring still open: that is gone before the card has another shape)
-    this.open(t, this.pose, 1 - soft(u, 90, 300));
     if (u < HOME) return;
     cancelAnimationFrame(this.raf);
     this.o.onDone();
+  }
+
+  /** The upright box that fits inside the card as the eye sees it (turned, its far side looks shorter than the near one): its middle, from the card's, and its size. */
+  private inside(p: Pose, tall: number): Box {
+    const [turn, tip] = [(p.turn * Math.PI) / 180, (p.tip * Math.PI) / 180];
+    const seen = (x: number, y: number) => {
+      const z = -x * Math.sin(turn);
+      const k = EYE / (EYE - p.near - y * Math.sin(tip) - z * Math.cos(tip));
+      return { x: x * Math.cos(turn) * k, y: (y * Math.cos(tip) - z * Math.sin(tip)) * k };
+    };
+    const side = (this.o.w / 2) * p.s;
+    const top = (-this.o.h / 2) * p.s;
+    const corners = [-side, side].flatMap((x) => [seen(x, top), seen(x, top + tall * p.s)]);
+    const [, left, right] = corners.map((c) => c.x).sort((a, b) => a - b);
+    const [, upper, lower] = corners.map((c) => c.y).sort((a, b) => a - b);
+    // (a hair smaller: a line of light would show along the card's own soft edge)
+    return { x: (left + right) / 2, y: (upper + lower) / 2, w: Math.max(1, right - left - 2), h: Math.max(1, lower - upper - 2) };
   }
 
   /** Puts the card there (`tall`: as much of its height as there is of it). */
@@ -297,9 +282,9 @@ export class MomentEngine {
     const { w, h } = this.o;
     this.el.place.style.transform = `translate(${(p.x - w / 2).toFixed(2)}px, ${(p.y - h / 2).toFixed(2)}px)`;
     this.el.card.style.transform = `translateZ(${p.near.toFixed(2)}px) rotateX(${p.tip.toFixed(3)}deg) rotateY(${p.turn.toFixed(3)}deg) scale(${p.s.toFixed(4)})`;
-    // Its shadow is as wide as the card is seen (a line when it stands on its edge), and as tall.
-    const wide = Math.max(0.02, Math.abs(Math.cos((p.turn * Math.PI) / 180)));
-    this.el.shadow.style.transform = `translateY(${(((tall - h) / 2) * p.s).toFixed(2)}px) scale(${(p.s * wide).toFixed(4)}, ${((p.s * tall) / h).toFixed(4)})`;
+    // Its shadow is cast by the box that fits inside it as it is seen: were it larger anywhere, one would look into the shadow there, and it is hollow.
+    const box = this.inside(p, tall);
+    this.el.shadow.style.transform = `translate(${box.x.toFixed(2)}px, ${box.y.toFixed(2)}px) scale(${(box.w / w).toFixed(4)}, ${(box.h / h).toFixed(4)})`;
     // A side is darker the further it is turned from the eye.
     this.el.shade.style.opacity = `${soft(p.turn, 4, 88) * 0.8}`;
     this.el.dusk.style.opacity = `${(1 - soft(p.turn, 92, 168)) * 0.7}`;
@@ -310,18 +295,18 @@ export class MomentEngine {
     this.el.sheen.style.transform = `translateX(${Math.round(sheen * 4) / 4}%)`;
   }
 
-  /** The number counts the steps as the ring gets to them, and the weeks rise one after another as the card closes. */
+  /** The number counts up to the steps done, and the weeks rise, as the card closes. */
   private tell(t: number) {
-    if (this.told || (t < this.edge && this.counted === 0)) return;
+    const from = this.shut - 420;
+    if (this.told || (t < from - 60 && this.counted === 0)) return;
     const el = this.el.count();
     if (el) {
-      const n = this.ring.passed(this.opened(t));
+      const n = Math.round(this.o.steps * (1 - (1 - clamp((t - from) / COUNT, 0, 1)) ** 3));
       if (n !== this.counted) el.textContent = this.o.words(n);
       this.counted = n;
     }
-    const from = this.shut - 420;
     const weeks = this.el.weeks();
     weeks.forEach((week, i) => (week.style.transform = `scaleY(${along((t - from - i * 38) / 560)})`));
-    this.told = t > Math.max(this.edge + OPEN, from + weeks.length * 38 + 560);
+    this.told = t > from + Math.max(COUNT, weeks.length * 38 + 560);
   }
 }
