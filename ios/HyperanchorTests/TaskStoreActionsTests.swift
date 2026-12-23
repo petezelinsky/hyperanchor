@@ -28,6 +28,17 @@ final class TaskStoreActionsTests: XCTestCase {
         XCTAssertEqual(titles(store, on: today).first, "D")
     }
 
+    /// A long run written in one go (the web's `createAtTop`): halving the gap each time would run out after some twenty.
+    func testALongRunOfNewTasksKeepsItsOrder() {
+        let store = makeStore()
+        store.create(title: "Old", date: today)
+        var after: String?
+        for i in 1...100 { after = store.createAtTop(title: "\(i)", date: today, after: after).id }
+        XCTAssertEqual(titles(store, on: today), (1...100).map(String.init) + ["Old"])
+        let places = store.openInOrder(on: today).map(TaskSorting.place(of:))
+        XCTAssertEqual(Set(places).count, places.count, "every task keeps a place of its own")
+    }
+
     func testPlacingRenumbersWhenTheGapRunsOut() {
         let store = makeStore()
         let ids = ["1", "2", "3"].map { store.create(title: $0, date: today, position: Double($0)! * 0.000_000_1).id }
@@ -43,6 +54,21 @@ final class TaskStoreActionsTests: XCTestCase {
         XCTAssertEqual(Set(places).count, 3, "every task keeps a place of its own")
     }
 
+    /// Tasks written by hand can be taken back like anything else: a run of them one by one, a handful at once together.
+    func testTasksJustWrittenCanBeTakenBack() {
+        let store = makeStore()
+        for title in ["A", "B"] { store.rememberAdded([store.create(title: title, date: today).id]) }
+        XCTAssertEqual(store.undoLast(), "Task removed")
+        XCTAssertEqual(titles(store, on: today), ["A"])
+        let more = ["C", "D", "E"].map { store.create(title: $0, date: today).id }
+        store.rememberAdded(more)
+        store.remove(more[1])
+        XCTAssertEqual(store.undoLast(), "3 tasks removed")
+        XCTAssertEqual(titles(store, on: today), ["A"])
+        XCTAssertEqual(store.undoLast(), "Task removed")
+        XCTAssertEqual(titles(store, on: today), [])
+    }
+
     func testMovingToAnotherDayAndUndo() {
         let store = makeStore()
         let t = store.create(title: "Call Mom", date: today)
@@ -52,6 +78,33 @@ final class TaskStoreActionsTests: XCTestCase {
         XCTAssertEqual(store.undoLast(), "Moved back to today")
         XCTAssertEqual(store.task(t.id)?.date, today)
         XCTAssertNil(store.undoLast())
+    }
+
+    /// A task moved goes to the end of the day it moves to; Undo puts it back in the place it had.
+    func testAMovedTaskGoesToTheEndAndBackToItsOwnPlace() {
+        let store = makeStore()
+        let tomorrow = today.adding(days: 1)
+        let ids = ["A", "B", "C"].map { store.create(title: $0, date: today).id }
+        for title in ["X", "Y"] { store.create(title: title, date: tomorrow) }
+        _ = store.moveTo(ids[1], tomorrow, today: today)
+        XCTAssertEqual(titles(store, on: today), ["A", "C"])
+        XCTAssertEqual(titles(store, on: tomorrow), ["X", "Y", "B"])
+        store.undoLast()
+        XCTAssertEqual(titles(store, on: today), ["A", "B", "C"])
+        XCTAssertEqual(titles(store, on: tomorrow), ["X", "Y"])
+        XCTAssertNil(store.moveTo(ids[1], today, today: today), "it is there already")
+    }
+
+    func testAMessageQuotesALongTitleShort() {
+        XCTAssertEqual(TaskStore.quoted("Gym"), "Gym")
+        let whole = String(repeating: "a", count: 60)
+        XCTAssertEqual(TaskStore.quoted(whole), whole)
+        // 58 of its characters, less the space it was cut at.
+        XCTAssertEqual(TaskStore.quoted(String(repeating: "b", count: 57) + " and so on"), String(repeating: "b", count: 57) + "…")
+        let store = makeStore()
+        let t = store.create(title: whole + whole, date: today)
+        XCTAssertEqual(store.delete(t.id)?.message, "Deleted “" + String(repeating: "a", count: 58) + "…”")
+        XCTAssertEqual(store.undoLast(), "Restored “" + String(repeating: "a", count: 58) + "…”")
     }
 
     func testDeleteAndRestoreKeepTheTask() {
@@ -87,22 +140,29 @@ final class TaskStoreActionsTests: XCTestCase {
         XCTAssertEqual(store.undoCount, 20)
     }
 
-    func testMoveAllToTodayAndAddDraftsAreOneStepEach() {
+    func testMoveAllToTodayIsOneStep() {
         let store = makeStore()
         let old = (1...3).map { store.create(title: "Old \($0)", date: today.adding(days: -$0)).id }
         let moved = store.moveAllToToday(old, today: today)
         XCTAssertEqual(moved?.message, "Moved 3 tasks to today")
         XCTAssertTrue(old.allSatisfy { store.task($0)?.date == today })
 
-        let added = store.addDrafts([TaskDraft(title: "Buy oat milk", date: today.adding(days: 1)),
-                                     TaskDraft(title: "Call the dentist", date: today.adding(days: 1))], today: today)
-        XCTAssertEqual(added?.message, "Added 2 tasks for tomorrow")
-        XCTAssertEqual(titles(store, on: today.adding(days: 1)), ["Buy oat milk", "Call the dentist"])
-
-        XCTAssertEqual(store.undoLast(), "2 tasks removed")
-        XCTAssertTrue(store.tasks(on: today.adding(days: 1)).isEmpty)
         XCTAssertEqual(store.undoLast(), "Moved 3 tasks back")
         XCTAssertEqual(old.compactMap { store.task($0)?.date }, [-1, -2, -3].map { today.adding(days: $0) })
+    }
+
+    /// They come after today's own, in the order they stood in; one ticked a moment ago is done where it was.
+    func testWhatComesToTodayStandsAtItsEnd() {
+        let store = makeStore()
+        store.create(title: "Own", date: today)
+        let old = (1...3).map { store.create(title: "Old \($0)", date: today.adding(days: -$0)).id }
+        store.toggle(old[1])
+        XCTAssertEqual(store.moveAllToToday(old, today: today)?.message, "Moved 2 tasks to today")
+        XCTAssertEqual(titles(store, on: today), ["Own", "Old 1", "Old 3"])
+        XCTAssertEqual(store.task(old[1])?.date, today.adding(days: -2))
+        store.undoLast()
+        XCTAssertEqual(titles(store, on: today), ["Own"])
+        XCTAssertNil(store.moveAllToToday([old[1]], today: today), "nothing is left to bring")
     }
 
     func testEditUndoRestoresTheWords() {
@@ -124,7 +184,6 @@ final class TaskStoreActionsTests: XCTestCase {
         store.sync()
         try? await Task.sleep(for: .milliseconds(100))
         await store.loadEarlier(before: today)
-        XCTAssertEqual(store.earlierLoaded, today)
         XCTAssertEqual(store.openBefore(today).map(\.id), [recent.id, long.id], "most recent first, done ones left out")
     }
 

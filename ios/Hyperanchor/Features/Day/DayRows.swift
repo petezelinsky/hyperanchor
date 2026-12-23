@@ -1,10 +1,10 @@
 import SwiftUI
 
-// The day's rows other than its tasks, as the web's: "New task" (with the order and Speak), the folds, the quiet lines,
-// the steps the goals suggest and the tasks from earlier days. Every row lines up with the task cards: its mark where
-// their box is (24 points in on iPhone, 12 on iPad), its words where theirs start (54 and 42).
+// The day's rows other than its tasks, as the web's: "New task" (with Speak), the groups that fold and the quiet lines.
+// Every row lines up with the task cards: its mark where their box is (28 points in on iPhone, 12 on iPad), its words where
+// theirs start (58 and 42).
 
-/// The first row: a new task starts here, at the top; the order of the tasks and speaking them are at its other end.
+/// The first row: a new task starts here, at the top; speaking them is at its other end.
 struct DayNewTaskRow: View {
     let speaks: Bool
     let open: () -> Void
@@ -17,17 +17,11 @@ struct DayNewTaskRow: View {
         HStack(spacing: 8) {
             Button(action: open) {
                 HStack(spacing: 0) {
-                    Image(systemName: Icon.plus)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.ink2)
-                        .frame(width: 18, height: 18)
-                        .background(.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.line, lineWidth: 1))
+                    MarkTile(Icon.plus)
                         .frame(width: 30, alignment: .leading)
-                        .accessibilityHidden(true)
                     Text("New task")
                         .font(.token(Tokens.Typography.callout))
-                        .foregroundStyle(.ink3)
+                        .foregroundStyle(.ink2)
                     Spacer(minLength: 0)
                 }
                 .frame(minHeight: (wide ? 48 : 50) * scale)
@@ -39,65 +33,116 @@ struct DayNewTaskRow: View {
             // At the end of the line: Speak — the web's chip with its word (the round button is the iPhone bar's).
             if speaks { SpeakButton(.full) }
         }
-        .padding(.horizontal, wide ? 12 : 24)
+        .padding(.horizontal, wide ? 12 : TaskCard.mark)
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: TaskCard.gap / 2, trailing: 0))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
     }
 }
 
-/// A folded group under the list (the goals' steps, earlier days, done): a square with a chevron where the tasks' boxes
-/// are, the name, how many.
+/// A group under the list that folds (what is suggested, earlier days, done): a circle with a chevron where the tasks'
+/// boxes are, the name, and at its end how many it holds or, while it is open, what can be done with all of them (`whole`).
 struct DayFoldRow: View {
+    /// What can be done with all of a group at once.
+    enum Whole {
+        /// "Add all": everything suggested becomes a task of the day.
+        case add(() -> Void)
+        /// "Move all to today": every task left open on an earlier day.
+        case move(() -> Void)
+    }
+
     let label: String
     let count: Int
     let open: Bool
     let identifier: String
     let toggle: () -> Void
+    var whole: Whole?
 
     @Environment(\.narrowWindow) private var narrow
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @TextScale(relativeTo: .footnote) private var scale: CGFloat
 
     var body: some View {
-        let wide = !narrow
+        // Large text: what can be done with all of it gets a line of its own.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        let whole = open ? whole : nil
+        layout {
+            fold(counts: whole == nil)
+            if let whole {
+                button(whole)
+                    .padding(.trailing, (narrow ? TaskCard.mark : 12) - QuietButtonStyle.inset)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: open)
+        .listRowInsets(EdgeInsets(top: 8 - TaskCard.gap / 2, leading: 0, bottom: TaskCard.gap / 2, trailing: 0))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    @ViewBuilder
+    private func button(_ whole: Whole) -> some View {
+        switch whole {
+        case .add(let add):
+            Button(action: add) {
+                HStack(spacing: 4) {
+                    Image(systemName: Icon.plus)
+                        .font(.icon(11))
+                        .accessibilityHidden(true)
+                    Text("Add all")
+                }
+            }
+            .buttonStyle(QuietButtonStyle())
+            .accessibilityIdentifier("offers.addAll")
+        case .move(let move):
+            DayMoveButton(label: "Move all to today", action: move)
+                .accessibilityIdentifier("moveToToday")
+        }
+    }
+
+    /// `counts`: how many there are, at the line's end.
+    private func fold(counts: Bool) -> some View {
         Button(action: toggle) {
             HStack(spacing: 0) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.ink2)
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .frame(width: 18, height: 18)
-                    .background(.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.line, lineWidth: 1))
+                MarkTile("chevron.right", turned: open ? 90 : 0)
                     .frame(width: 30, alignment: .leading)
-                    .accessibilityHidden(true)
                 Text(label)
                     .font(.token(Tokens.Typography.footnote, weight: .medium))
                     .foregroundStyle(.ink2)
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                Text(verbatim: "\(count)")
-                    .font(.token(Tokens.Typography.caption))
-                    .monospacedDigit()
-                    .foregroundStyle(.ink3)
-                    .contentTransition(.numericText())
+                if counts {
+                    Text(verbatim: "\(count)")
+                        .font(.token(Tokens.Typography.caption))
+                        .monospacedDigit()
+                        .foregroundStyle(.ink3)
+                        .contentTransition(.numericText())
+                        .transition(.opacity)
+                }
             }
-            .padding(.horizontal, wide ? 12 : 24)
-            .frame(minHeight: max(44, (wide ? 40 : 42) * scale))
+            .padding(.leading, narrow ? TaskCard.mark : 12)
+            .padding(.trailing, !counts ? 0 : narrow ? TaskCard.mark : 12)
+            .frame(minHeight: max(44, (narrow ? 42 : 40) * scale))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel("\(label), \(count)")
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityIdentifier(identifier)
-        .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: open)
-        .listRowInsets(EdgeInsets(top: 8 - TaskCard.gap / 2, leading: 0, bottom: TaskCard.gap / 2, trailing: 0))
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
     }
 }
 
-/// A past day with tasks still open: one quiet line above the list, with the way to bring them to today.
+extension Preferences {
+    /// "Done" under a day's list opens or folds away, on every day alike.
+    func foldCompleted() {
+        let opening = !completedExpanded
+        animated(TaskActions.motion(opening ? Motion.out() : Motion.in(Tokens.Motion.base))) { completedExpanded = opening }
+    }
+}
+
+/// A past day with tasks still open: one quiet line above the list, its words where the boxes are, with the way to bring
+/// them to today.
 struct DayLeftOpenNotice: View {
     let count: Int
     let move: () -> Void
@@ -114,15 +159,15 @@ struct DayLeftOpenNotice: View {
                 DayMoveButton(label: "Move to today", action: move)
                 Spacer(minLength: 0)
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 0) {
                 words
                 DayMoveButton(label: "Move to today", action: move)
+                    .padding(.leading, -QuietButtonStyle.inset)
             }
         }
-        .frame(minHeight: 32)
-        .padding(.horizontal, narrow ? 16 : 12)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .frame(minHeight: 44)
+        .padding(.leading, narrow ? TaskCard.mark : 12)
+        .padding(.trailing, narrow ? TaskCard.margin : 12)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -142,7 +187,7 @@ struct DayClearedLine: View {
             .font(.token(Tokens.Typography.body))
             .foregroundStyle(.ink3)
             .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-            .padding(.leading, narrow ? 54 : 42)
+            .padding(.leading, narrow ? TaskCard.words : 42)
             .padding(.trailing, 16)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
@@ -150,127 +195,8 @@ struct DayClearedLine: View {
     }
 }
 
-/// The earlier days' first line, inside the fold: how the list is ordered, and the way to bring everything along.
-struct DayEarlierHead: View {
-    let count: Int
-    let moveAll: () -> Void
-
-    @Environment(\.narrowWindow) private var narrow
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        let wide = !narrow
-        // Large text: the button gets a line of its own.
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            Text("Most recent first. Tick off, bring to today, or let go.")
-                .font(.token(Tokens.Typography.footnote))
-                .foregroundStyle(.ink3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            // Bringing everything along is a choice made while looking at the list, not a button that's always there.
-            DayMoveButton(label: count == 1 ? "Move to today" : "Move all to today", action: moveAll)
-                .accessibilityIdentifier("moveToToday")
-        }
-        .frame(minHeight: 36)
-        .padding(.leading, wide ? 12 : 24)
-        .padding(.trailing, wide ? 2 : 14)
-        .padding(.top, 4)
-        .padding(.bottom, 4 - TaskCard.gap / 2)
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
-    }
-}
-
-/// A task from an earlier day, as a card of its own: its box, its title and when it was planned, "Today →" and delete
-/// (as the web's: no size here).
-struct DayEarlierRow: View {
-    let task: TaskItem
-    let today: DayKey
-    /// The list's last card: the fold's space follows it.
-    let foot: Bool
-    let toggle: () -> Void
-    let bring: () -> Void
-    let delete: () -> Void
-
-    @Environment(\.narrowWindow) private var narrow
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        let wide = !narrow
-        Group {
-            if typeSize.isAccessibilitySize {
-                // Large text: the title gets the width, the buttons a line under it.
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .top, spacing: 12) {
-                        box
-                        words
-                    }
-                    HStack(spacing: 12) {
-                        Spacer(minLength: 0)
-                        buttons
-                    }
-                }
-            } else {
-                HStack(spacing: 12) {
-                    box
-                    words
-                    buttons
-                }
-            }
-        }
-        .padding(.vertical, 6)
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .frame(minHeight: 50)
-        .background { TaskCardFace(done: task.done, picked: false) }
-        .cardShape()
-        .cardRow(wide: wide, bottom: foot ? 12 : TaskCard.gap / 2)
-    }
-
-    private var box: some View {
-        TaskCheckbox(task: task, size: 18, toggle: toggle)
-            .padding(-13)
-    }
-
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(task.title)
-                .font(.token(Tokens.Typography.body))
-                .foregroundStyle(task.done ? .ink3 : .ink)
-                .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
-            Text(when)
-                .font(.token(Tokens.Typography.caption))
-                .foregroundStyle(.ink3)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private var buttons: some View {
-        DayMoveButton(label: "Today", action: bring)
-            .accessibilityLabel("Move “\(task.title)” to today")
-        Button(action: delete) {
-            Image(systemName: "trash")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.ink2)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .padding(-8)
-        .accessibilityLabel("Delete “\(task.title)”")
-    }
-
-    /// "Yesterday", "Wed, Nov 11", or "Mon, Oct 20, 2025" from another year.
-    private var when: String {
-        let d = task.date
-        return Dates.relative(d, today: today) ?? Dates.medium(d) + (d.year != today.year ? ", \(d.year)" : "")
-    }
-}
-
-/// "Show 40 more": the next of the earlier days' tasks (hundreds of old tasks cost nothing until someone asks).
+/// "Show 40 more": the next of the earlier days' tasks (hundreds of old tasks cost nothing until someone asks), where the
+/// words of a task would start.
 struct DayShowMore: View {
     let count: Int
     let more: () -> Void
@@ -278,26 +204,18 @@ struct DayShowMore: View {
     @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
-        Button(action: more) {
-            Text("Show \(count) more")
-                .font(.token(Tokens.Typography.caption, weight: .medium))
-                .underline(color: .ink4)
-                .foregroundStyle(.ink2)
-                .frame(minHeight: 28, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, narrow ? 24 : 12)
-        .padding(.top, 4)
-        .padding(.bottom, 12)
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
+        Button("Show \(count) more", action: more)
+            .buttonStyle(QuietButtonStyle())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, (narrow ? TaskCard.words : 42) - QuietButtonStyle.inset)
+            .padding(.bottom, 8)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 }
 
-/// A quiet button that brings tasks to today: "Move to today →" (the web's small plain button, in ink).
+/// The way to today for tasks of another day: "Move to today →".
 struct DayMoveButton: View {
     let label: String
     let action: () -> Void
@@ -307,17 +225,10 @@ struct DayMoveButton: View {
             HStack(spacing: 4) {
                 Text(label)
                 Image(systemName: "arrow.right")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.icon(11))
+                    .accessibilityHidden(true)
             }
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(.ink)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 10)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(PressableStyle())
-        .padding(.vertical, -8)
+        .buttonStyle(QuietButtonStyle())
     }
 }

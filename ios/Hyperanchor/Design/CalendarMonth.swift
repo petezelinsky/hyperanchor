@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The month to pick a day from, one look everywhere (Tasks' day, a goal's deadline): the month and year with the glass
-/// arrows, the weekday letters, and round days. Today is the filled circle in the accent, the picked day a ring in ink;
-/// with `busy`, days with something still to do are dark and the rest quiet. Days before `earliest` are out of reach.
+/// arrows, the weekday letters, and round days. Today is a filled circle, another day picked an outlined one; with `busy`,
+/// days with something still to do are dark and the rest quiet. Days before `earliest` are out of reach.
 struct CalendarMonth: View {
     let picked: DayKey?
     let today: DayKey
@@ -73,8 +73,10 @@ struct CalendarMonth: View {
         let hasWork = busy?(day) ?? true
         let tile: CGFloat = large ? 44 : 34
         let ink: Color = isToday ? Color.onPrimary
-            : gone || !inMonth ? .ink4
-            : isPicked || hasWork ? .ink : .ink3
+            : gone ? .ink4
+            : isPicked ? .ink
+            : !inMonth ? .ink3
+            : hasWork ? .ink : .ink2
         return Button {
             onPick(day)
         } label: {
@@ -87,7 +89,6 @@ struct CalendarMonth: View {
                 .background {
                     if isToday {
                         Circle().fill(Color.primaryFill)
-                            .overlay { if isPicked { Circle().strokeBorder(.ink, lineWidth: 2).padding(-3) } }
                     } else if isPicked {
                         Circle().strokeBorder(.ink, lineWidth: 1.5)
                     }

@@ -101,8 +101,7 @@ final class AIConsentTests: XCTestCase {
                                  done: 8, planned: 8, upcoming: 0, activeDays: 1, elapsedDays: 1, previous: nil, series: [],
                                  weekdays: [], doneTitles: ["Water the plants"], openTitles: [])
         let calls: [(String, () async throws -> Void)] = [
-            ("transcribe", { _ = try await backend.transcribe(audio: Data([0]), mimeType: "audio/m4a", seconds: 1, context: "") }),
-            ("parseTasks", { _ = try await backend.parseTasks(text: "Call mom", today: today, weekStart: 1) }),
+            ("speak", { _ = try await backend.speak(SpeakAsk(today: today, weekStart: 1, day: today, words: "Call mom"), audio: nil) }),
             ("summarize", { _ = try await backend.summarize(input) }),
             ("guessSize", { _ = try await backend.guessSize(title: "Water the plants") }),
             ("guessSizes", { _ = try await backend.guessSizes(ids: ["a"]) }),
@@ -141,7 +140,7 @@ final class AIConsentTests: XCTestCase {
 private actor CountingPlans: Backend {
     let goal = Goal(title: "Run a half marathon", ai: true)
     private(set) var plans = 0
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] { [] }
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) { ([], nil) }
     func createTask(_ task: TaskItem, stepId: String?) async throws {}
     func updateTask(id: String, patch: TaskPatch) async throws {}
     func deleteTask(id: String, stepBack: Bool) async throws {}

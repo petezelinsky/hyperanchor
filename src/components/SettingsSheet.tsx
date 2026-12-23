@@ -8,6 +8,7 @@ import type { AppUser, Usage } from "@/lib/types";
 import { LANGS, num, setLang, tr } from "@/lib/i18n";
 import { NAME_MAX } from "@/lib/validate";
 import { Avatar } from "./Avatar";
+import { forgetAccount } from "./erase";
 import { CheckIcon, ChevronUpDownIcon, DownloadIcon, OpenIcon } from "./icons";
 import { useLang } from "./lang";
 import { applyTheme, readObstacles, readSizeGuesses, readSounds, readTheme, saveObstacles, saveSizeGuesses, saveSounds, type Theme } from "./prefs";
@@ -98,16 +99,18 @@ function shortcuts(voice: boolean): { title: string; items: [string, string][] }
  * app's language and the one it listens in, the first day of the week, sounds), Claude (Usage and Hyperanchor in Claude,
  * one level down; the AI features, which ask first when turned on (AiConsent.tsx), then the size guesses, the obstacles on the
  * Roadmap and, where the browser can, the words shown while speaking) and the account, one level down too: the name, exporting the
- * tasks, signing out and, last, deleting it. The keyboard shortcuts open from the foot, or with ? from any page. One
+ * tasks or erasing everything, signing out and, last, deleting it. The keyboard shortcuts open from the foot, or with ? from any page. One
  * margin all round: the cross, the arrows and every control end on the line the text keeps to. The sheet hugs its page and
  * moves its edge as the page changes; phones get the whole screen.
  */
 export function SettingsSheet({
   tab,
   user,
+  account,
   weekStart,
   onWeekStart,
   onRename,
+  onErase,
   voice,
   usage,
   ai,
@@ -120,10 +123,14 @@ export function SettingsSheet({
 }: {
   tab: SettingsTab;
   user: AppUser;
+  /** Whose data this browser keeps (changes waiting to be sent, what was waved away). */
+  account: string;
   weekStart: WeekStart;
   onWeekStart: (w: WeekStart) => void;
   /** The name the person gave themselves, shown everywhere at once (or the one before, if saving it failed). */
   onRename: (name: string) => void;
+  /** Erases every task, goal and summary; the app then starts afresh and this window goes with it. False: it didn't work. */
+  onErase: () => Promise<boolean>;
   /** Whether the AI is offered (the size guesses, the obstacles and the Speak shortcut are listed only then). */
   voice: boolean;
   /** What's left of today's AI tokens, on the Usage line (null while it loads). */
@@ -373,7 +380,7 @@ export function SettingsSheet({
           ) : page === "usage" ? (
             <UsagePage />
           ) : page === "account" ? (
-            <AccountPage user={user} onRename={onRename} />
+            <AccountPage user={user} account={account} onRename={onRename} onErase={onErase} />
           ) : (
             <Shortcuts voice={voice} />
           )}
@@ -488,9 +495,24 @@ function Shortcuts({ voice }: { voice: boolean }) {
   );
 }
 
-/** The account, one level down: the name (yours to change), the email, the tasks as a file, signing out and, last, deleting it. */
-function AccountPage({ user, onRename }: { user: AppUser; onRename: (name: string) => void }) {
+/**
+ * The account, one level down: the name (yours to change) and the email; the tasks as a file, and erasing everything while
+ * the account stays; signing out and, last, deleting the account with everything in it.
+ */
+function AccountPage({ user, account, onRename, onErase }: { user: AppUser; account: string; onRename: (name: string) => void; onErase: () => Promise<boolean> }) {
   const [, startSignOut] = useTransition();
+  // One question at a time: asked from another row, the one that was open closes.
+  const [asking, setAsking] = useState<"erase" | "delete" | null>(null);
+
+  const deleteAccount = async () => {
+    const res = await fetch("/api/account", { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) return false;
+    // Nothing of the account stays in this browser either.
+    forgetAccount(account);
+    await signOutAction();
+    return true;
+  };
+
   return (
     <>
       <Group label={tr("Profile")} className="mt-1">
@@ -501,12 +523,33 @@ function AccountPage({ user, onRename }: { user: AppUser; onRename: (name: strin
       </Group>
       <Group label={tr("Your data")}>
         <ExportRow />
+        <Danger
+          row={tr("Erase all data…")}
+          title={tr("Erase all data?")}
+          text={tr("Every task, goal and summary is deleted for good. Your account stays, and you stay signed in.")}
+          confirm={tr("Erase everything")}
+          working={tr("Erasing…")}
+          problem={tr("Couldn’t erase the data. Check the connection and try again.")}
+          asking={asking === "erase"}
+          onAsk={(on) => setAsking(on ? "erase" : null)}
+          run={onErase}
+        />
       </Group>
       <Group label={tr("Sign out or delete the account")} hidden className="mt-3.5">
         <Go onClick={() => startSignOut(() => signOutAction())}>
           <span className="min-w-0 flex-1 truncate text-body font-medium text-ink">{tr("Sign out")}</span>
         </Go>
-        <DeleteAccount />
+        <Danger
+          row={tr("Delete account…")}
+          title={tr("Delete your account?")}
+          text={tr("Every task is erased right away, here and in the iPhone app, and you’re signed out. This can’t be undone, so export your tasks first if you might want them.")}
+          confirm={tr("Delete for good")}
+          working={tr("Deleting…")}
+          problem={tr("Couldn’t delete your account. Check your connection and try again.")}
+          asking={asking === "delete"}
+          onAsk={(on) => setAsking(on ? "delete" : null)}
+          run={deleteAccount}
+        />
       </Group>
     </>
   );
@@ -645,11 +688,35 @@ function ExportRow() {
   );
 }
 
-/** Deleting the account takes a second, deliberate step (Escape takes it back); then everything goes and you're signed out. */
-function DeleteAccount() {
-  const [asking, setAsking] = useState(false);
+/**
+ * Something that can't be undone takes a second, deliberate step: the row (never the first of its group) turns into its
+ * question, Escape or Cancel takes it back, and if it fails the question says so.
+ */
+function Danger({
+  row,
+  title,
+  text,
+  confirm,
+  working,
+  problem,
+  asking,
+  onAsk,
+  run,
+}: {
+  row: string;
+  title: string;
+  text: string;
+  /** The confirming button, what it says while it works, and what the question says if it failed. */
+  confirm: string;
+  working: string;
+  problem: string;
+  asking: boolean;
+  onAsk: (on: boolean) => void;
+  /** False: it didn't work. */
+  run: () => Promise<boolean>;
+}) {
   const [failed, setFailed] = useState(false);
-  const [busy, startDelete] = useTransition();
+  const [busy, start] = useTransition();
   const ask = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const answered = useRef(false);
@@ -658,53 +725,55 @@ function DeleteAccount() {
   useEffect(() => {
     if (asking) cancel.current?.focus();
     else if (answered.current) ask.current?.focus();
+    answered.current = false;
   }, [asking]);
   const leaveIt = () => {
     if (busy) return;
     answered.current = true;
-    setAsking(false);
+    onAsk(false);
   };
   useEscape(leaveIt, asking);
 
-  const erase = () =>
-    startDelete(async () => {
-      setFailed(false);
-      const res = await fetch("/api/account", { method: "DELETE" }).catch(() => null);
-      if (!res?.ok) return setFailed(true);
-      // Nothing of the account stays in this browser either: changes waiting to be sent (tasks, goals), summaries and
-      // the agent's plans kept here.
-      try {
-        const own = ["hyperanchor:outbox:", "hyperanchor:goals-outbox:", "hyperanchor:goals-plan:", "hyperanchor:summary:", "hyperanchor:agent"];
-        for (const key of Object.keys(localStorage)) if (own.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
-      } catch {}
-      await signOutAction();
-    });
-
   if (!asking)
     return (
-      <button ref={ask} type="button" onClick={() => setAsking(true)} className={goRow(true)}>
-        <span className="min-w-0 flex-1 truncate text-body font-medium text-red-ink">{tr("Delete account…")}</span>
+      <button
+        ref={ask}
+        type="button"
+        onClick={() => {
+          setFailed(false);
+          onAsk(true);
+        }}
+        className={goRow(true)}
+      >
+        <span className="min-w-0 flex-1 truncate text-body font-medium text-red-ink">{row}</span>
       </button>
     );
   return (
     <div role="group" aria-labelledby={titleId} className="mt-2 mb-3 animate-[fade_var(--duration-fast)_var(--ease-out)_both] rounded-lg bg-red-soft p-4">
       <div id={titleId} className="text-body font-semibold text-red-ink">
-        {tr("Delete your account?")}
+        {title}
       </div>
-      <p className="mt-1 text-footnote text-pretty text-ink-2">
-        {tr("Every task is erased right away, here and in the iPhone app, and you’re signed out. This can’t be undone, so export your tasks first if you might want them.")}
-      </p>
+      <p className="mt-1 text-footnote text-pretty text-ink-2">{text}</p>
       {failed && (
         <p role="alert" className="mt-2 text-footnote font-medium text-red-ink">
-          {tr("Couldn’t delete your account. Check your connection and try again.")}
+          {problem}
         </p>
       )}
       <div className="mt-4 flex justify-end gap-2">
         <Button ref={cancel} onClick={leaveIt} disabled={busy}>
           {tr("Cancel")}
         </Button>
-        <Button variant="danger" onClick={erase} disabled={busy}>
-          {busy ? tr("Deleting…") : tr("Delete for good")}
+        <Button
+          variant="danger"
+          onClick={() =>
+            start(async () => {
+              setFailed(false);
+              if (!(await run())) setFailed(true);
+            })
+          }
+          disabled={busy}
+        >
+          {busy ? working : confirm}
         </Button>
       </div>
     </div>

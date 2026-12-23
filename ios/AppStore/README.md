@@ -31,6 +31,17 @@ Plan the day, set goals and take the steps toward them, and just say your tasks 
 **Keywords (≤100):**
 planner,to do,todo,tasks,daily,weekly,goals,focus,productivity,habit,calendar,schedule,voice
 
+**What's New in 1.0.1 (≤4000)** — поле версии «What's New in This Version»; в описании выше поменялись абзацы SPEAK и
+FOCUS:
+
+- Speak adds your tasks right away. Your words show up as you talk, and when you tap Done the tasks land in your list. No extra step to review them.
+- Focus is calmer and easier to use. Set a timer of any length, and undo a task you finished by mistake.
+- Settings are rebuilt. Your account comes first, Sign out is easy to find, and you can erase all your data while keeping your account.
+- Drag a task to a new place in its day.
+- Suggestions for the day: your goals' next steps and your habits, in one group.
+- Gentle haptics when you add, finish and move things.
+- Many fixes for the keyboard, larger text sizes, VoiceOver and iPad.
+
 **Description:**
 
 Hyperanchor is a calm, fast planner for your day, week and month — and for the goals they lead to.
@@ -39,13 +50,13 @@ TODAY
 Write down what matters, check it off, move the rest to tomorrow with a swipe. Split a big task into parts and tick them off one by one. Tasks left open on earlier days wait for you in one tap.
 
 SPEAK YOUR TASKS
-Say what you need to do, and when, in your own words and in your own language. It comes back as tasks on their days: reword one, move it to another day or leave it out, then add them all at once. Typing or pasting works the same way.
+Say what you need to do, and when, in your own words and in your own language. Your words show up as you talk, and when you tap Done they land in your list as tasks on their days. Typing or pasting works the same way, and one Undo takes them all back.
 
 GOALS
 Write down what you want to reach and by when. Each goal shows the days left and what you did for it week by week; reached goals go on a shelf of their own. Tasks can be steps towards a goal, and Plan with AI suggests the next ones.
 
 FOCUS
-One task at a time. Done lifts it away and the next one rises; Not now sends it to the back. Jot down a stray thought without leaving.
+One task at a time. Done lifts it away and the next one rises; Later sends it to the back. Set a timer of any length, and jot down a stray thought without leaving.
 
 WEEK AND MONTH
 See the whole week day by day, and the month as a calendar with what's planned and what's done.

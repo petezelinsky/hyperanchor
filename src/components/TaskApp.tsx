@@ -20,10 +20,11 @@ import { AnalyticsView } from "./analytics/AnalyticsView";
 import { analyticsRange } from "./analytics/numbers";
 import { useSummaryDock } from "./analytics/SummaryDock";
 import { SummaryToggle } from "./analytics/SummaryToggle";
-import { summaryKey, writingSummary } from "./analytics/summaryStore";
+import { forgetSummaries, summaryKey, writingSummary } from "./analytics/summaryStore";
 import { PERIODS, periodWords } from "./analytics/words";
 import { DayView, habitRow, type Focus, type Welcome } from "./DayView";
 import { DragProvider, type DropTarget } from "./drag";
+import { eraseData } from "./erase";
 import { FocusPanel } from "./FocusPanel";
 import { useLang } from "./lang";
 import { GoalsView, NEW as NEW_GOAL, type GoalsHandle } from "./goals/GoalsView";
@@ -156,20 +157,68 @@ const WIDE = "(width >= 64rem)";
 // The language kept on this device, read before anything is drawn (the app is drawn in the browser only).
 initLang();
 
-/** The app, inside the person's consent to the AI (AiConsent.tsx): nothing goes to Claude or OpenAI until they allow it. */
-export function TaskApp(props: { user: AppUser; account: string; voice: boolean; transcribe: boolean; version: string }) {
+type AppProps = { user: AppUser; account: string; voice: boolean; transcribe: boolean; version: string };
+
+/**
+ * The app, inside the person's consent to the AI (AiConsent.tsx): nothing goes to Claude or OpenAI until they allow it.
+ * Once all data is erased it starts afresh, here and in the other tabs: every page, list and Undo of what is gone goes at
+ * once, on the page the person was on.
+ */
+export function TaskApp({ user: signedIn, account, voice, transcribe, version }: AppProps) {
+  // Who is signed in; the name changes in Settings → Account.
+  const [user, setUser] = useState(signedIn);
+  const [start, setStart] = useState<{ n: number; word?: string }>({ n: 0 });
+  const tabs = useRef<BroadcastChannel>(undefined);
+  const startAfresh = useCallback((word?: string) => {
+    forgetSummaries();
+    setStart(({ n }) => ({ n: n + 1, word }));
+  }, []);
+  useEffect(() => {
+    const channel = new BroadcastChannel(`hyperanchor:erased:${account}`);
+    channel.onmessage = () => startAfresh();
+    tabs.current = channel;
+    return () => channel.close();
+  }, [account, startAfresh]);
+  const erase = useCallback(async () => {
+    if (!(await eraseData(account))) return false;
+    tabs.current?.postMessage(null);
+    startAfresh(tr("All data erased"));
+    return true;
+  }, [account, startAfresh]);
   return (
-    <AiConsentProvider account={props.account} offered={props.voice}>
-      <TaskAppBody {...props} />
+    <AiConsentProvider account={account} offered={voice}>
+      <TaskAppBody
+        key={start.n}
+        user={user}
+        account={account}
+        voice={voice}
+        transcribe={transcribe}
+        version={version}
+        word={start.word}
+        onRename={(name) => setUser((u) => ({ ...u, name }))}
+        onErase={erase}
+      />
     </AiConsentProvider>
   );
 }
 
-function TaskAppBody({ user: signedIn, account, voice, transcribe, version }: Parameters<typeof TaskApp>[0]) {
+function TaskAppBody({
+  user,
+  account,
+  voice,
+  transcribe,
+  version,
+  word,
+  onRename,
+  onErase,
+}: AppProps & {
+  /** What the app says as it starts (it starts afresh after all data is erased). */
+  word?: string;
+  onRename: (name: string) => void;
+  onErase: () => Promise<boolean>;
+}) {
   // Everything below is drawn again when the language changes.
   const lang = useLang();
-  // Who is signed in; the name changes in Settings → Account.
-  const [user, setUser] = useState(signedIn);
   const todayKey = useTodayKey();
   const [address] = useState(() => fromAddress(voice));
   const [view, setView] = useState<View>(address.view);
@@ -280,6 +329,9 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe, version }: Pa
     setAccountMenu(null);
   }, [onPhone]);
   const { toast, notify, hush, gone: toastGone, said, say } = useToast();
+  useEffect(() => {
+    if (word) notify(word);
+  }, [word, notify]);
   const scroller = useRef<HTMLElement>(null);
   // The page with its bar (without the AI summary beside it): what the app says stands at the foot of it.
   const [column, setColumn] = useState<HTMLElement | null>(null);
@@ -2138,7 +2190,9 @@ function TaskAppBody({ user: signedIn, account, voice, transcribe, version }: Pa
           user={user}
           weekStart={weekStart}
           onWeekStart={changeWeekStart}
-          onRename={(name) => setUser((u) => ({ ...u, name }))}
+          account={account}
+          onRename={onRename}
+          onErase={onErase}
           voice={voice}
           usage={usage}
           ai={ai}

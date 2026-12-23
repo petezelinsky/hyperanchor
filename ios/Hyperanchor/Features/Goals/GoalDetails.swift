@@ -70,7 +70,8 @@ struct GoalDetails: View {
                 .accessibilityLabel("Pick a day")
                 .accessibilityIdentifier("goal.calendar")
                 .popover(isPresented: $calendar) {
-                    GoalDayPicker(day: exact ? draft.due.due : nil, around: draft.due.due ?? today, today: today, phone: phone) { day in
+                    // A deadline gone by: the month to pick a new day in is this one, not the one where every day is gone.
+                    GoalDayPicker(day: exact ? draft.due.due : nil, around: max(draft.due.due ?? today, today), today: today, phone: phone) { day in
                         draft.due = GoalMath.Due(day, .day)
                         Task {
                             try? await Task.sleep(for: .milliseconds(180))
@@ -89,8 +90,9 @@ struct GoalDetails: View {
     }
 }
 
-/// "By when": a thin line with a mark at each stop and a ring on the one picked. Tap or drag anywhere along it. Faded
-/// while an exact day is picked (moving it makes the deadline rough again).
+/// "By when": a thin line with a mark at each stop and a ring on the one picked. Tap anywhere along it or slide sideways:
+/// a finger that rests on it, or sets off up or down, scrolls the page and changes nothing. Faded while an exact day is
+/// picked (moving it makes the deadline rough again).
 struct GoalDueSlider: View {
     let count: Int
     let stop: Int
@@ -99,7 +101,7 @@ struct GoalDueSlider: View {
     let value: String
     let onPick: (Int) -> Void
     @State private var width: CGFloat = 0
-    @GestureState private var held = false
+    @State private var held = false
 
     var body: some View {
         let travel = max(1, width - 16)
@@ -128,15 +130,18 @@ struct GoalDueSlider: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .opacity(exact ? 0.45 : 1)
         .animation(.easeOut(duration: Tokens.Motion.base), value: exact)
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .updating($held) { _, held, _ in held = true }
-                .onChanged { v in
-                    let i = Int(((v.location.x - 8) / travel * CGFloat(count - 1)).rounded())
-                    let picked = min(count - 1, max(0, i))
-                    if picked != stop || exact { onPick(picked) }
+        .overlay {
+            PointerPad(scrubs: true, holds: false) { event in
+                switch event {
+                case .tap(let point): pick(at: point.x, of: travel)
+                case .hold(let point):
+                    held = true
+                    pick(at: point.x, of: travel)
+                case .lift: held = false
+                case .hover, .leave, .away: break
                 }
-        )
+            }
+        }
         .sensoryFeedback(.selection, trigger: stop)
         .accessibilityElement()
         .accessibilityLabel("By when")
@@ -149,6 +154,13 @@ struct GoalDueSlider: View {
             }
         }
         .accessibilityIdentifier("goal.byWhen")
+    }
+
+    /// The stop nearest to `x` on the line.
+    private func pick(at x: CGFloat, of travel: CGFloat) {
+        let i = Int(((x - 8) / travel * CGFloat(count - 1)).rounded())
+        let picked = min(count - 1, max(0, i))
+        if picked != stop || exact { onPick(picked) }
     }
 }
 

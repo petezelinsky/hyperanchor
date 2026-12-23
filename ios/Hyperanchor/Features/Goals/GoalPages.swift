@@ -112,7 +112,7 @@ struct GoalDonePage: View {
                 case .step(let task):
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .regular))
+                            .font(.icon(10))
                             .foregroundStyle(.ink3)
                             .frame(width: 14, height: 16)
                         Text(task.title)
@@ -254,7 +254,9 @@ struct GoalNextPage: View {
     @Environment(GoalStore.self) private var goals
     @Environment(TaskStore.self) private var tasks
     @Environment(Toaster.self) private var toaster
+    @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var title = ""
     /// Steps just added: their + turns into a tick for a moment before they become tasks of the list.
     @State private var adding: Set<String> = []
@@ -349,8 +351,7 @@ struct GoalNextPage: View {
     private func stepRow(_ step: GoalStep) -> some View {
         let added = adding.contains(step.id)
         return HStack(spacing: 10) {
-            Image(systemName: Icon.agent)
-                .font(.system(size: 11))
+            Spark(size: 12)
                 .foregroundStyle(.ink3)
                 .frame(width: 18, height: 18)
             rowWords(step.title, "\(GoalWords.stepDay(max(step.day, today), today: today)) · \(GoalWords.minutes(step.minutes))")
@@ -359,12 +360,12 @@ struct GoalNextPage: View {
             } label: {
                 ZStack {
                     Image(systemName: Icon.plus)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.icon(12))
                         .opacity(added ? 0 : 1)
                         .rotationEffect(.degrees(added ? 90 : 0))
                         .scaleEffect(added ? 0.6 : 1)
                     Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.icon(11))
                         .opacity(added ? 1 : 0)
                         .scaleEffect(added ? 1 : 0.6)
                 }
@@ -381,7 +382,6 @@ struct GoalNextPage: View {
             .disabled(added)
             .padding(.trailing, -9)
             .accessibilityLabel("Add “\(step.title)” to Tasks")
-            .sensoryFeedback(.impact(weight: .light), trigger: added) { _, now in now }
         }
         .frame(minHeight: 46)
     }
@@ -422,7 +422,7 @@ struct GoalNextPage: View {
                     .foregroundStyle(.ink2)
                 Button(action: onTurnOn) {
                     HStack(spacing: 4) {
-                        Image(systemName: Icon.agent).font(.system(size: 10, weight: .medium))
+                        Spark(size: 11)
                         Text("Turn it on").underline(color: .ink4)
                     }
                     .type(Tokens.Typography.caption, weight: .medium)
@@ -436,8 +436,7 @@ struct GoalNextPage: View {
             .padding(.top, 8)
         case .busy:
             HStack(spacing: 6) {
-                Image(systemName: Icon.agent)
-                    .font(.system(size: 10))
+                Spark(size: 11)
                     .modifier(Breathing(active: !reduceMotion))
                 Text("Planning this week’s steps…")
             }
@@ -457,12 +456,14 @@ struct GoalNextPage: View {
         }
     }
 
-    /// A step of one's own for today, and the way to Tasks.
+    /// A step of one's own for today, and the way to Tasks (under it, at the largest text: side by side the field would
+    /// be a few letters wide).
     private var foot: some View {
-        HStack(spacing: 12) {
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
+        return row {
             HStack(spacing: 8) {
                 Image(systemName: Icon.plus)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.icon(11))
                     .foregroundStyle(.ink2)
                     .frame(width: 18, height: 18)
                     .background(.elevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -482,7 +483,7 @@ struct GoalNextPage: View {
             Button(action: onOpenTasks) {
                 HStack(spacing: 4) {
                     Text("Open Tasks")
-                    Image(systemName: "arrow.right").font(.system(size: 10, weight: .medium))
+                    Image(systemName: "arrow.right").font(.icon(10))
                 }
                 .type(Tokens.Typography.caption, weight: .medium)
                 .foregroundStyle(.ink2)
@@ -498,15 +499,21 @@ struct GoalNextPage: View {
     // MARK: Doing
 
     /// A suggested step: its + turns into a tick, and a moment later it is a task at the top of its day (today, for a
-    /// day gone by), tied to the goal, with Undo. Closing the sheet meanwhile doesn't lose it.
+    /// day gone by), tied to the goal, with Undo; Tasks then offers no other step of this goal today. Closing the sheet
+    /// meanwhile doesn't lose it.
     private func take(_ step: GoalStep) {
         guard !adding.contains(step.id) else { return }
         adding.insert(step.id)
-        let tasks = tasks, goals = goals, toaster = toaster, today = today
+        Haptics.add()
+        let tasks = tasks, goals = goals, toaster = toaster, today = today, habits = model.habits
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(480))
-            let notice = tasks.takeStep(step, today: today) { goals.giveBack(step) }
+            let notice = tasks.takeStep(step, today: today) {
+                goals.giveBack(step)
+                habits?.rest(step.goalId, today: today, false)
+            }
             goals.take(step)
+            habits?.rest(step.goalId, today: today, true)
             if let undo = notice.undo {
                 toaster.show(notice.message, action: "Undo") { _ = tasks.undo(undo) }
             } else {
@@ -520,12 +527,8 @@ struct GoalNextPage: View {
     private func addOwn() {
         let words = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !words.isEmpty else { return }
-        let task = tasks.createAtTop(title: words, date: today, goalId: goal.id)
-        tasks.remember("Task removed") { [weak tasks] in
-            guard let tasks, tasks.tasks[task.id] != nil else { return false }
-            tasks.remove(task.id)
-            return true
-        }
+        Haptics.add()
+        tasks.rememberAdded([tasks.createAtTop(title: words, date: today, goalId: goal.id).id])
         title = ""
     }
 }

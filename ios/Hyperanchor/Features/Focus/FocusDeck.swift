@@ -5,14 +5,24 @@ import UIKit
 // more of the same size whose edges show as even strips. When the top card goes, the rest move up into its place.
 
 /// The cards of the deck, the first on top. The two under it are the same card a step down and a step smaller each, so
-/// their edges show as even strips; their words don't show. A card put off for later beyond the deck sinks behind it.
+/// their edges show as even strips; their words don't show. A card put off for later beyond the deck sinks behind it
+/// (with Reduce Motion any card put off just fades from over the next one). With no cards left, the last one's room
+/// stays (it is turning to dust there).
 struct FocusDeck: View {
+    /// A card that came up from under a finished one, and that one's dust.
+    struct Uncovered: Equatable {
+        let task: String
+        let dust: UUID
+    }
+
     /// Up to three tasks, the first on top.
     let cards: [TaskItem]
     /// The top card's task was just ticked: its tick plays before it turns to dust.
     let finishing: String?
     /// A card put off for later that leaves the deck, sinking behind it as it goes.
     let sinking: TaskItem?
+    /// The card the last dust came off: its words show behind the dust's edge.
+    var uncovered: Uncovered?
     /// The timer, whose running round draws a line round the top card.
     let clock: FocusClock
     /// "Task 3 of 5", for VoiceOver.
@@ -30,31 +40,41 @@ struct FocusDeck: View {
     var body: some View {
         ZStack(alignment: .top) {
             ForEach(Array(cards.enumerated()), id: \.element.id) { index, task in
-                DeckCard(task: task, index: index, finishing: finishing == task.id, height: topHeight, position: position,
+                DeckCard(task: task, index: index, finishing: finishing == task.id,
+                         uncovered: uncovered?.task == task.id ? uncovered?.dust : nil, height: topHeight, position: position,
                          spoken: spoken, tick: { tick(task) }, later: later.map { act in { act(task) } })
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                        guard index == 0 else { return }
-                        topHeight = frame.height
-                        placed(frame)
-                    }
+                    // The height is the layout's own. Taken from the card's place on the screen it came out a hair
+                    // different each time the page moved by a hair; the cards under it took that, the page moved again,
+                    // and so on without end: focus froze.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if index == 0 { topHeight = $0 } }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if index == 0 { placed($0) } }
                     .zIndex(Double(cards.count - index))
                     // Cards come and go at once: a finished one turns to dust where it lay, a new one arrives at the back.
                     .transition(.identity)
             }
         }
-        .background(alignment: .top) {
-            if let sinking {
-                SinkingCard(task: sinking)
-                    .id(sinking.id)
-                    .transition(.identity)
-            }
-        }
+        .background(alignment: .top) { if !reduceMotion { sinkingCard } }
+        .overlay(alignment: .top) { if reduceMotion { sinkingCard } }
+        .frame(maxWidth: .infinity, minHeight: cards.isEmpty ? topHeight : nil)
         // The timer's line goes round the top card; it belongs to the deck, so it carries on as cards come and go.
         .overlay(alignment: .top) {
-            if let topHeight { FocusFuse(clock: clock).frame(height: topHeight) }
+            if let topHeight {
+                FocusFuse(clock: clock)
+                    .frame(height: topHeight)
+                    .opacity(cards.isEmpty ? 0 : 1)
+            }
         }
         .frame(maxWidth: 560)
         .animation(reduceMotion ? nil : Motion.travel, value: cards.map(\.id))
+    }
+
+    @ViewBuilder
+    private var sinkingCard: some View {
+        if let sinking {
+            SinkingCard(task: sinking)
+                .id(sinking.id)
+                .transition(.identity)
+        }
     }
 }
 
@@ -63,6 +83,8 @@ private struct DeckCard: View {
     let task: TaskItem
     let index: Int
     let finishing: Bool
+    /// The dust that came off it, if a finished card lay on it.
+    let uncovered: UUID?
     let height: CGFloat?
     let position: String
     var spoken: AccessibilityFocusState<String?>.Binding
@@ -73,11 +95,25 @@ private struct DeckCard: View {
 
     var body: some View {
         let top = index == 0
-        FocusCardFace(task: task, finished: finishing, tick: top ? tick : nil, position: top ? position : nil,
-                      spoken: top ? spoken : nil, later: top ? later : nil)
+        FocusCardFace(task: task, finished: finishing, tick: tick, position: top ? position : nil, spoken: spoken, later: later)
+            // From under a finished card the words come up behind the edge that takes that card apart. (A taller card
+            // would show its other lines round the one still standing.)
+            .keyframeAnimator(initialValue: 1, trigger: uncovered) { words, shown in
+                words.mask {
+                    LinearGradient(stops: [.init(color: .black, location: 0.84), .init(color: .clear, location: 1)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .scaleEffect(x: 1.2 * shown, anchor: .leading)
+                        // (at its own pace: the deck's spring, starting with it, would draw it shut across the words)
+                        .transaction { $0.animation = nil }
+                }
+            } keyframes: { _ in
+                MoveKeyframe(0)
+                LinearKeyframe(0, duration: Double(Dust.hold))
+                LinearKeyframe(1, duration: Double(Dust.sweep) * 1.2)
+            }
             // The words show on the top card only; a card arriving there shows them a moment after it starts to rise.
             .opacity(top ? 1 : 0)
-            .animation(reduceMotion ? Motion.reduced : top ? Motion.out().delay(0.075) : Motion.out(), value: top)
+            .animation(reduceMotion ? nil : top ? Motion.out().delay(0.075) : Motion.out(), value: top)
             .frame(height: top ? nil : height, alignment: .top)
             .background { FocusCardSurface(depth: index) }
             .scaleEffect(1 - 0.05 * CGFloat(index), anchor: .bottom)
@@ -87,37 +123,22 @@ private struct DeckCard: View {
     }
 }
 
-/// The card itself under the words: white and lifted on top, a little closer to the page and outlined underneath.
+/// The card itself under the words: white with a hairline on top, a little closer to the page underneath. No shadow, as
+/// everywhere in the app: the edges of the cards below say that this one lies on them.
 struct FocusCardSurface: View {
     let depth: Int
-    /// The sheet's soft shadow on the card on top (not in the dust's picture).
-    var lifted = true
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: FocusCardFace.radius, style: .continuous)
-        let top = depth == 0
+        let shape = FocusCardFace.shape
         shape
             .fill(fill)
             .overlay(shape.strokeBorder(ring, lineWidth: 1))
-            .background {
-                // The sheet's soft drop shadows, only on top (they fade as a card goes under or comes up).
-                ZStack {
-                    ForEach(Array(drops.enumerated()), id: \.offset) { _, layer in
-                        shape
-                            .fill(Color.black.opacity(0.001))
-                            .shadow(color: Color(uiColor: layer.color.uiColor), radius: max(0, layer.blur + min(0, layer.spread)) / 2, x: layer.x, y: layer.y)
-                    }
-                }
-                .opacity(top && lifted ? 1 : 0)
-            }
     }
-
-    private var layers: [ShadowLayer] { scheme == .dark ? Tokens.Shadow.sheet.dark : Tokens.Shadow.sheet.light }
-    private var drops: [ShadowLayer] { layers.filter { $0.blur > 0 } }
 
     /// On top the sheet's hairline; underneath, the ink at 8% (7% for the last).
     private var ring: Color {
+        let layers = scheme == .dark ? Tokens.Shadow.sheet.dark : Tokens.Shadow.sheet.light
         if depth == 0, let ring = layers.first(where: { $0.blur == 0 && $0.spread > 0 }) { return Color(uiColor: ring.color.uiColor) }
         return Color.ink.opacity(depth == 1 ? 0.08 : 0.07)
     }
@@ -144,33 +165,35 @@ struct FocusCardSurface: View {
 }
 
 /// A card put off for later that no longer fits in the deck: it sinks behind the deck and fades (the web's
-/// `focus-later`), as it last looked.
+/// `focus-later`), as it last looked. With Reduce Motion it only fades.
 private struct SinkingCard: View {
     let task: TaskItem
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sunk = false
 
     var body: some View {
         FocusCardFace(task: task, finished: false)
             .fixedSize(horizontal: false, vertical: true)
             .background { FocusCardSurface(depth: 0) }
-            .scaleEffect(sunk ? 0.9 : 1, anchor: .bottom)
-            .offset(y: sunk ? 22 : 0)
+            .scaleEffect(sunk && !reduceMotion ? 0.9 : 1, anchor: .bottom)
+            .offset(y: sunk && !reduceMotion ? 22 : 0)
             .opacity(sunk ? 0 : 1)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onAppear {
-                withAnimation(Motion.out(Tokens.Motion.move)) { sunk = true }
+                withAnimation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.move)) { sunk = true }
             }
     }
 }
 
 // MARK: - The card's face
 
-/// A row of the list grown large: the square box and the words (the title, the note under it), as tall as its text.
+/// A row of the list grown large: the round box and the words (the title, the note under it), as tall as its text.
 /// Ticking it fills the box and draws the tick, and the words are crossed out. The same face, drawn already ticked, is
 /// the picture that turns to dust.
 struct FocusCardFace: View {
-    nonisolated static let radius: CGFloat = 18
+    /// The card's outline, for its surface and for the timer's line along its edge.
+    nonisolated static let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
     let task: TaskItem
     /// Ticked just now in focus: the box fills, the tick draws itself and the words are crossed out.
@@ -184,7 +207,7 @@ struct FocusCardFace: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.legibilityWeight) private var legibilityWeight
-    @ScaledMetric(relativeTo: .title3) private var phoneTitle: CGFloat = 20
+    @ScaledMetric(relativeTo: .title3) private var phoneTitle: CGFloat = 22
     @ScaledMetric(relativeTo: .title2) private var padTitle: CGFloat = 24
 
     private var regular: Bool { sizeClass == .regular }
@@ -199,8 +222,8 @@ struct FocusCardFace: View {
             words
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, regular ? 28 : 20)
-        .padding(.vertical, regular ? 24 : 20)
+        .padding(.horizontal, regular ? 28 : 22)
+        .padding(.vertical, regular ? 24 : 22)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -208,7 +231,7 @@ struct FocusCardFace: View {
     private var box: some View {
         if let tick {
             Button(action: tick) {
-                FocusBox(checked: finished)
+                FocusBox(checked: finished, progress: Parts.progress(task))
                     .padding(9) // a 44-point target around the 26-point box, without taking room
                     .contentShape(Rectangle())
             }
@@ -217,7 +240,7 @@ struct FocusCardFace: View {
             .accessibilityLabel(finished ? "“\(task.title)” is done" : "Mark “\(task.title)” as done")
             .accessibilityIdentifier("focus.checkbox")
         } else {
-            FocusBox(checked: finished)
+            FocusBox(checked: finished, progress: Parts.progress(task))
         }
     }
 
@@ -230,6 +253,7 @@ struct FocusCardFace: View {
                     .lineSpacing(3)
                     .foregroundStyle(finished ? Color.ink3 : Color.ink2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.interpolate)
                     .animation(Motion.out(), value: finished)
             }
         }
@@ -268,6 +292,8 @@ private struct StruckTitle: View {
     var body: some View {
         title
             .foregroundStyle(struck ? Color.ink3 : Color.ink)
+            // (without it words take their new color at once, whatever the animation)
+            .contentTransition(.interpolate)
             .animation(reduceMotion ? Motion.reduced : Motion.out(0.2), value: struck)
             .overlay(alignment: .topLeading) {
                 // The same words, unseen, carrying only the line through them; revealed from the left.
@@ -298,31 +324,41 @@ private struct StruckTitle: View {
     }
 }
 
-/// The square box at the size of the focus card (the web's `Checkbox` at 26): an outline when open; filled with the
-/// accent and ticked when done. Ticked here, it pops and the tick draws itself, quickly enough to have finished by the
-/// time the card turns to dust (no ripple: the dust follows).
+/// The box at the size of the focus card (the web's `Checkbox` at 26), round as every box of the app: an outline when
+/// open, with how far along a task in parts is drawn round it, as in the list; filled with the accent and ticked when
+/// done. Ticked here, it pops and the tick draws itself, quickly enough to have finished by the time the card turns to
+/// dust (no ripple: the dust follows).
 struct FocusBox: View {
     let checked: Bool
     var size: CGFloat = 26
+    /// A task in parts: how far along it is (0 to 1).
+    var progress: Double?
 
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawn: CGFloat
     @State private var pops = 0
 
-    init(checked: Bool, size: CGFloat = 26) {
+    init(checked: Bool, size: CGFloat = 26, progress: Double? = nil) {
         self.checked = checked
         self.size = size
+        self.progress = progress
         _drawn = State(initialValue: checked ? 1 : 0)
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = Circle()
         ZStack {
             shape
                 .fill(.surface)
                 .strokeBorder(.checkRing, lineWidth: 1.5)
                 .opacity(checked ? 0 : 1)
+            if let progress {
+                BoxRing(radius: size / 2)
+                    .trim(from: 0, to: max(0, min(1, progress)))
+                    .stroke(palette.accent, lineWidth: 1.5)
+                    .opacity(checked ? 0 : 1)
+            }
             shape
                 .fill(palette.accent)
                 .opacity(checked ? 1 : 0)
@@ -368,22 +404,16 @@ private struct SpokenFocus: ViewModifier {
     }
 }
 
-/// Done and Later from the card itself, as VoiceOver actions.
+/// Done and Later from the card itself, as VoiceOver actions. They go as it is ticked and the words stay the same ones:
+/// made anew, they would be crossed out at once instead of along the line.
 private struct CardActions: ViewModifier {
     let done: (() -> Void)?
     let later: (() -> Void)?
 
     func body(content: Content) -> some View {
-        if let done {
-            if let later {
-                content
-                    .accessibilityAction(named: "Done", done)
-                    .accessibilityAction(named: "Later", later)
-            } else {
-                content.accessibilityAction(named: "Done", done)
-            }
-        } else {
-            content
+        content.accessibilityActions {
+            if let done { Button("Done", action: done) }
+            if let later { Button("Later", action: later) }
         }
     }
 }

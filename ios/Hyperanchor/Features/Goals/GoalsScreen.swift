@@ -40,7 +40,10 @@ struct GoalsScreen: View {
     /// A card or a tile to bring into view.
     @State private var reveal: Reveal?
     @State private var width: CGFloat = 0
-    @State private var reachedCount = 0
+    /// The goals are being read again ("Try again").
+    @State private var trying = false
+    /// The first goal, just written on the empty card: until its sheet is gone, its card is the one the sheet came from.
+    @State private var born: String?
 
     struct Opened: Identifiable {
         /// The card or the tile it was opened from ("new" for a new goal).
@@ -127,6 +130,7 @@ struct GoalsScreen: View {
         .background(.surface)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .sheet(item: $opened, onDismiss: {
+            born = nil
             let run = afterClose
             afterClose = nil
             run?()
@@ -135,7 +139,6 @@ struct GoalsScreen: View {
                 .modifier(GoalZoomIn(id: o.id, namespace: zoom, on: o.zooms))
                 .modifier(GoalSheetSizing())
         }
-        .sensoryFeedback(.success, trigger: reachedCount)
         .onChange(of: router.goalFocus, initial: true) { _, _ in takeFocus() }
         .onChange(of: goals.ready) { _, _ in takeFocus() }
         .onChange(of: router.newGoalRequest) { _, request in if request != nil { newGoal() } }
@@ -155,10 +158,15 @@ struct GoalsScreen: View {
                 .type(Tokens.Typography.footnote)
                 .foregroundStyle(.ink3)
                 .padding(.top, 4)
-            Button("Try again") {
-                Task { await goals.load(today: today, weekStart: prefs.weekStart, aiOffered: model.plansSteps) }
+            Button(trying ? "Trying…" : "Try again") {
+                trying = true
+                Task {
+                    await goals.load(today: today, weekStart: prefs.weekStart, aiOffered: model.plansSteps)
+                    trying = false
+                }
             }
             .buttonStyle(OutlineButtonStyle())
+            .disabled(trying)
             .padding(.top, 20)
         }
         .multilineTextAlignment(.center)
@@ -238,7 +246,8 @@ struct GoalsScreen: View {
                 .padding(.bottom, 24)
             }
             .contentMargins(.horizontal, GoalGrid.side, for: .scrollContent)
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+            // A flick goes as far as it is thrown; wherever it stops, a card stands at the edge.
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
             .scrollPosition(id: $railAt, anchor: .leading)
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
@@ -264,7 +273,7 @@ struct GoalsScreen: View {
             Button { open(item) } label: {
                 GoalCard(model: model, chevron: item.goal != nil, lifted: selected == item.id, wash: washing?.0, washed: washing?.1,
                          drainAfter: Tokens.Motion.turn)
-                    .modifier(GoalZoomSource(id: item.id, namespace: zoom))
+                    .modifier(GoalZoomSource(id: born == item.id ? Self.newKey : item.id, namespace: zoom))
             }
             .buttonStyle(GoalCardPress())
             if item.goal != nil {
@@ -335,7 +344,7 @@ struct GoalsScreen: View {
                         HStack(spacing: 4) {
                             Text(allReached ? "Show less" : "Show all")
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.icon(10))
                                 .foregroundStyle(.ink3)
                                 .rotationEffect(.degrees(allReached ? 180 : 0))
                         }
@@ -373,7 +382,8 @@ struct GoalsScreen: View {
             let g = grid
             let rows = stride(from: 0, to: shown.count, by: g.cols).map { Array(shown[$0..<min($0 + g.cols, shown.count)]) }
             Grid(alignment: .topLeading, horizontalSpacing: GoalGrid.gap, verticalSpacing: GoalGrid.gap) {
-                ForEach(rows, id: \.first?.id) { row in
+                // (A row is known by its place: with a new first tile it is the same row, and its tiles slide over.)
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     GridRow {
                         ForEach(row) { goal in
                             tile(goal, k: g.k, linked: linked)
@@ -480,6 +490,7 @@ struct GoalsScreen: View {
         case .closed:
             close()
         case .saved(let goal, let isNew):
+            if isNew, opened?.zooms == true { born = goal.id }
             close { if isNew { show(goal.id) } }
         case .reach(let goal):
             close { reach(goal) }
@@ -488,7 +499,7 @@ struct GoalsScreen: View {
         case .openTasks:
             close {
                 router.goToToday(today)
-                router.show(.day)
+                router.show(.day, today: today)
             }
         }
     }
@@ -512,16 +523,11 @@ struct GoalsScreen: View {
         if on {
             wash = Wash(id: now.id, on: true, reachedAt: TaskItem.timestamp())
             goals.update(now.id, GoalPatch(reached: true))
-            reachedCount += 1
+            Haptics.success()
             Task {
                 try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 1080))
                 guard wash?.id == now.id else { return }
-                // The row (iPhone) keeps a card in its place: the next one, or the one before the last.
-                if railAt == now.id {
-                    let left = items.filter { $0.id != now.id }
-                    let at = items.firstIndex { $0.id == now.id } ?? 0
-                    railAt = left.isEmpty ? nil : left[min(at, left.count - 1)].id
-                }
+                handOver(now.id)
                 withAnimation(move) {
                     flying = now.id
                     wash = nil
@@ -544,13 +550,24 @@ struct GoalsScreen: View {
         }
     }
 
+    /// The row (iPhone) keeps a card in its place when the one it shows first, or its last, goes: the next one, or the
+    /// one before the last.
+    private func handOver(_ id: String) {
+        guard !wide, let at = items.firstIndex(where: { $0.id == id }), railAt == id || at == items.count - 1 else { return }
+        let left = items.filter { $0.id != id }
+        railAt = left.isEmpty ? nil : left[min(at, left.count - 1)].id
+    }
+
     /// Deleted: the card (or the tile) drops out, and the rest close up behind it.
     private func drop(_ goal: Goal) {
         dropping = goal.id
         Task {
             // The way out is set on the card before it goes.
             try? await Task.sleep(for: .milliseconds(16))
-            withAnimation(Motion.choose(Motion.out(Tokens.Motion.fold), reduceMotion: reduceMotion)) { goals.remove(goal.id) }
+            withAnimation(Motion.choose(Motion.out(Tokens.Motion.fold), reduceMotion: reduceMotion)) {
+                handOver(goal.id)
+                goals.remove(goal.id)
+            }
             if selected == goal.id { selected = nil }
             try? await Task.sleep(for: .milliseconds(600))
             if dropping == goal.id { dropping = nil }

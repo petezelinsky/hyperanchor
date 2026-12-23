@@ -76,25 +76,41 @@ final class Toaster {
     @ObservationIgnored private var hide: Task<Void, Never>?
 
     func show(_ message: String, action: String? = nil, perform: (@MainActor () -> Void)? = nil) {
-        let toast = Toast(message: message, actionLabel: action, action: perform)
-        current = toast
-        UIAccessibility.post(notification: .announcement, argument: action == nil ? message : "\(message). \(action!) available.")
-        hide?.cancel()
+        let toast = present(message, action, perform)
         hide = Task { [weak self] in
             try? await Task.sleep(for: .seconds(perform == nil ? 4 : 6))
-            guard !Task.isCancelled, self?.current?.id == toast.id else { return }
-            self?.current = nil
+            if !Task.isCancelled { self?.dismiss(toast) }
         }
     }
 
+    /// A message that stays until it is acted on, or taken back with the id this answers (`dismiss`).
+    func keep(_ message: String, action: String? = nil, perform: (@MainActor () -> Void)? = nil) -> UUID {
+        present(message, action, perform)
+    }
+
+    private func present(_ message: String, _ action: String?, _ perform: (@MainActor () -> Void)?) -> UUID {
+        let toast = Toast(message: message, actionLabel: action, action: perform)
+        hide?.cancel()
+        current = toast
+        UIAccessibility.post(notification: .announcement, argument: action == nil ? message : "\(message). \(action!) available.")
+        return toast.id
+    }
+
     func runAction() {
-        current?.action?()
+        let action = current?.action
+        // (first, so that what the action has to say stays)
         dismiss()
+        action?()
     }
 
     func dismiss() {
         hide?.cancel()
         current = nil
+    }
+
+    /// Takes back one message, if it is still the one shown.
+    func dismiss(_ toast: UUID) {
+        if current?.id == toast { dismiss() }
     }
 }
 
@@ -119,7 +135,7 @@ final class Preferences {
         didSet { defaults.set(completedExpanded, forKey: "completedExpanded") }
     }
 
-    /// The first day of the week: 1 = Monday (the default), 0 = Sunday. In Week, Month and Progress.
+    /// The first day of the week: 1 = Monday (the default), 0 = Sunday. In Week, Month and Analytics.
     var weekStart: Int {
         didSet {
             defaults.set(weekStart, forKey: "weekStart")
@@ -127,7 +143,10 @@ final class Preferences {
         }
     }
 
-    /// The focus timer's length in minutes (5…60, 25 by default), remembered once chosen.
+    /// The lengths the focus timer takes, in whole minutes (`FOCUS_MIN` and `FOCUS_MAX` on the web).
+    static let focusRange = 1...180
+
+    /// The focus timer's length in minutes (within `focusRange`, 25 by default), remembered once chosen.
     var focusMinutes: Int {
         didSet { defaults.set(focusMinutes, forKey: "focusMinutes") }
     }
@@ -185,9 +204,12 @@ final class Preferences {
         didSet { defaults.set(showBadge, forKey: "showBadge") }
     }
 
-    /// iPad: the AI summary's sidebar on Analytics was left open (the web remembers it on a computer).
+    /// iPad: the AI summary beside Analytics was left open, and how wide its edge was dragged to.
     var summaryOpen: Bool {
         didSet { defaults.set(summaryOpen, forKey: "summaryOpen") }
+    }
+    var summaryWidth: CGFloat {
+        didSet { defaults.set(Double(summaryWidth), forKey: "summaryWidth") }
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -198,7 +220,7 @@ final class Preferences {
         completedExpanded = defaults.object(forKey: "completedExpanded") as? Bool ?? true
         showBadge = defaults.bool(forKey: "showBadge")
         weekStart = defaults.object(forKey: "weekStart") as? Int == 0 ? 0 : 1
-        focusMinutes = min(60, max(5, defaults.object(forKey: "focusMinutes") as? Int ?? 25))
+        focusMinutes = (defaults.object(forKey: "focusMinutes") as? Int).flatMap { Self.focusRange.contains($0) ? $0 : nil } ?? 25
         sounds = defaults.object(forKey: "sounds") as? Bool ?? true
         sizeGuesses = defaults.object(forKey: "sizeGuesses") as? Bool ?? true
         obstacles = defaults.object(forKey: "obstacles") as? Bool ?? true
@@ -207,6 +229,8 @@ final class Preferences {
         sidebarShownNarrow = defaults.bool(forKey: "sidebarShownNarrow")
         welcomed = defaults.bool(forKey: "welcomed")
         summaryOpen = defaults.bool(forKey: "summaryOpen")
+        let width = CGFloat(defaults.double(forKey: "summaryWidth"))
+        summaryWidth = SummaryWidth.range.contains(width) ? width : SummaryWidth.usual
         DayKey.weekStart = weekStart
     }
 }

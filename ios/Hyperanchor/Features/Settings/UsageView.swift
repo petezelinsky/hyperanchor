@@ -8,43 +8,64 @@ struct UsagePage: View {
     static let days = 14
 
     @Environment(AppModel.self) private var model
-    @Environment(\.settingsMargin) private var margin
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The answer with the days; until it comes, today's part is what the app already knows.
     @State private var usage: Usage?
     @State private var failed = false
+    private let offer = AIOffer.shared
 
     var body: some View {
+        let known = usage ?? offer.usage
+        let summary = UsageSummary(usage: known, days: Self.days)
         ScrollView {
-            if failed {
-                Text("Usage didn’t load. Check your connection and try again.")
-                    .font(.token(Tokens.Typography.footnote))
-                    .foregroundStyle(.ink2)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, margin)
-                    .padding(.vertical, 40)
-            } else {
-                let summary = UsageSummary(usage: usage, days: Self.days)
-                VStack(alignment: .leading, spacing: 0) {
-                    UsedToday(today: usage?.today, summary: summary)
+            VStack(spacing: 0) {
+                UsedToday(today: known?.today, summary: summary)
+                if usage == nil, failed {
+                    SettingsGroup(title: "Last \(Self.days) days") { retry }
+                } else {
                     LastDays(days: usage.map { $0.history ?? [] }, summary: summary)
-                    SettingsNote(text: "Speaking tasks, sorting them, the AI summary and the steps planned for your goals all draw on the same \(UsageSummary.count(summary.limit)) tokens a day. A minute of speech takes about \(UsageSummary.count(1000)), sorting it about \(UsageSummary.count(2000)), a summary about \(UsageSummary.count(3000)) and a week of steps for your goals about \(UsageSummary.count(1000)).")
                 }
-                .padding(.bottom, 28)
+                SettingsNote(text: "Speaking tasks, sorting them, the AI summary and the steps planned for your goals all draw on the same \(UsageSummary.count(summary.limit)) tokens a day. A minute of speech takes about \(UsageSummary.count(1000)), sorting it about \(UsageSummary.count(2000)), a summary about \(UsageSummary.count(3000)) and a week of steps for your goals about \(UsageSummary.count(1000)).")
             }
+            .padding(.bottom, 24)
         }
         .settingsChrome("Usage")
         .task { await load() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await load() } } }
+    }
+
+    /// Where the days would be when they didn't come.
+    private var retry: some View {
+        VStack(spacing: 8) {
+            Text("Usage didn’t load. Check your connection and try again.")
+                .font(.token(Tokens.Typography.footnote))
+                .foregroundStyle(.ink3)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Try again") {
+                withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { failed = false }
+                Task { await load() }
+            }
+            .buttonStyle(OutlineButtonStyle())
+            .accessibilityIdentifier("settings.usage.retry")
+        }
+        .padding(SettingsMetrics.inset)
+        .padding(.vertical, 24)
+        .frame(maxWidth: .infinity)
     }
 
     private func load() async {
         do {
             let answer = try await model.session.backend.usage(history: Self.days)
             usage = answer
+            failed = false
             AIOffer.shared.left(answer.today.left)
         } catch APIError.unauthorized {
             model.sessionEnded()
         } catch {
-            failed = true
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { failed = true }
         }
     }
 }
@@ -52,27 +73,26 @@ struct UsagePage: View {
 /// Today, against the day's allowance: the tokens used, large; a bar, full at the allowance and past it; what's left and
 /// when it starts over.
 private struct UsedToday: View {
-    /// nil while loading.
+    /// nil while nothing is known of it.
     let today: Usage.Today?
     let summary: UsageSummary
-    @Environment(\.settingsMargin) private var margin
-    @Environment(\.settingsWide) private var wide
+    /// The day's figure, growing with the text.
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 34
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsBand(title: "Today", first: true)
+        SettingsGroup(title: "Today", first: true) {
             VStack(alignment: .leading, spacing: 0) {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) { figure }
                     VStack(alignment: .leading, spacing: 0) { figure }
                 }
                 Capsule()
-                    .fill(.line2)
-                    .frame(height: 6)
+                    .fill(Color.ink.opacity(0.08))
+                    .frame(height: 8)
                     .overlay(alignment: .leading) {
-                        GeometryReader { geo in
-                            Capsule().fill(.ink).frame(width: geo.size.width * summary.share)
+                        GeometryReader { g in
+                            Capsule().fill(.ink).frame(width: g.size.width * summary.share)
                         }
                     }
                     .clipShape(Capsule())
@@ -81,13 +101,14 @@ private struct UsedToday: View {
                     .accessibilityElement()
                     .accessibilityLabel(today.map { "\(UsageSummary.count($0.used)) of \(UsageSummary.count($0.limit)) tokens used today" } ?? "Loading")
                 Text(today.map { "\(UsageSummary.count($0.left)) left · starts over at \(UsageSummary.resetsAt())" } ?? " ")
-                    .font(.token(wide ? Tokens.Typography.caption : Tokens.Typography.footnote))
+                    .font(.token(Tokens.Typography.footnote))
                     .monospacedDigit()
                     .foregroundStyle(.ink3)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 8)
+                    .padding(.top, 10)
             }
-            .padding(.horizontal, margin)
+            .padding(SettingsMetrics.inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -95,12 +116,12 @@ private struct UsedToday: View {
     @ViewBuilder
     private var figure: some View {
         Text(today.map { UsageSummary.count($0.used) } ?? "–")
-            .font(.system(.largeTitle, weight: .semibold))
-            .tracking(-0.85)
+            .font(.system(size: size, weight: .semibold))
+            .tracking(-0.025 * size)
             .monospacedDigit()
             .foregroundStyle(.ink)
         Text("of \(UsageSummary.count(summary.limit)) tokens")
-            .font(.token(wide ? Tokens.Typography.footnote : Tokens.Typography.body))
+            .font(.token(Tokens.Typography.footnote))
             .foregroundStyle(.ink3)
     }
 }
@@ -114,23 +135,17 @@ private struct LastDays: View {
     /// nil while loading.
     let days: [Usage.Day]?
     let summary: UsageSummary
-    @Environment(\.settingsMargin) private var margin
-    @Environment(\.settingsWide) private var wide
     @State private var reading = DayReading()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsBand(title: "Last \(UsagePage.days) days", trail: said)
+        SettingsGroup(title: "Last \(UsagePage.days) days", trail: said) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
-                    DashedLine()
-                        .frame(width: 14)
+                    DashedLine().frame(width: 14)
                     Text("The day’s \(UsageSummary.count(summary.limit))")
                         .monospacedDigit()
                 }
-                .padding(.top, wide ? 8 : 10)
-                .padding(.bottom, 8)
-                .accessibilityHidden(true)
+                .padding(.bottom, 10)
                 DayChart(days: days, scale: UsageScale(days: days ?? [], limit: summary.limit), reading: $reading)
                 HStack {
                     Text(days?.first.map { UsageSummary.dayLabel($0.day) } ?? " ")
@@ -142,10 +157,10 @@ private struct LastDays: View {
             }
             .font(.token(Tokens.Typography.caption2))
             .foregroundStyle(.ink3)
-            .padding(.horizontal, margin)
-
+            .padding(SettingsMetrics.inset)
+        }
+        SettingsGroup {
             figure("Last 7 days", days == nil ? "–" : UsageSummary.tokens(summary.week))
-                .padding(.top, 16)
             figure("Busiest day", summary.busiest.map { "\(UsageSummary.dayLabel($0.day)) · \(UsageSummary.tokens($0.tokens))" } ?? (days == nil ? "–" : "Nothing yet"))
             figure("Days with AI", days == nil ? "–" : "\(summary.active) of \(summary.days) · \(UsageSummary.requests(summary.requests))", last: true)
         }
@@ -163,16 +178,12 @@ private struct LastDays: View {
         return Text("\(day) · \(tokens)\(requests)")
     }
 
+    /// (the longest value goes under its name before it would squeeze it)
     private func figure(_ title: String, _ value: String, last: Bool = false) -> some View {
-        SettingsRow(title: title, last: last) {
-            Text(value)
-                .font(.token(Tokens.Typography.body))
-                .monospacedDigit()
-                .foregroundStyle(.ink3)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(value)
+        SettingsRow(title: title, last: last, stacksFrom: .xxLarge) { SettingsValue(text: value) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(value)
     }
 }
 
@@ -195,7 +206,7 @@ private struct DayChart: View {
                 ZStack(alignment: .topLeading) {
                     if let i = reading.day {
                         UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5, style: .continuous)
-                            .fill(.surface3)
+                            .fill(Color.ink.opacity(0.06))
                             .frame(width: column)
                             .offset(x: slot * CGFloat(i))
                             .id(i)
@@ -217,7 +228,7 @@ private struct DayChart: View {
                 .animation(.easeOut(duration: Tokens.Motion.fast), value: reading.day)
             }
             .frame(height: UsageScale.plot)
-            Rectangle().fill(.line2).frame(height: 1)
+            Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 1)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Last \(UsagePage.days) days")
@@ -228,21 +239,24 @@ private struct DayChart: View {
         let day = { (p: CGPoint) in min(count - 1, max(0, Int(p.x / max(1, slot)))) }
         switch event {
         case .tap(let p): reading.press(day(p))
-        case .hold(let p), .move(let p): reading.slide(to: day(p))
+        case .hold(let p): reading.slide(to: day(p))
         case .hover(let p): reading.point(at: day(p))
         case .leave: reading.leave()
         case .lift, .away: break
         }
     }
 
+    /// Where the bars will stand while they are on their way.
     private func waiting(_ count: Int, column: CGFloat) -> some View {
         HStack(alignment: .bottom, spacing: Self.gap) {
             ForEach(0..<count, id: \.self) { i in
-                Skeleton(radius: 3, delay: Double(i) * 0.04)
+                UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3, style: .continuous)
+                    .fill(Color.ink.opacity(0.06))
                     .frame(width: DayBars.width(in: column), height: UsageScale.plot * CGFloat(18 + (i * 37) % 46) / 100)
                     .frame(width: column, height: UsageScale.plot, alignment: .bottom)
             }
         }
+        .accessibilityHidden(true)
     }
 }
 
@@ -281,8 +295,8 @@ private struct DayBars: View {
                 .scaleEffect(x: 1, y: grown || reduceMotion ? 1 : 0, anchor: .bottom)
                 .animation(reduceMotion ? nil : Motion.out(Tokens.Motion.data).delay(Double(i) * 0.018), value: grown)
         } else {
-            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                .fill(i == read ? Color.ink : .line2)
+            Capsule()
+                .fill(i == read ? Color.ink : Color.ink.opacity(0.12))
                 .frame(width: width, height: 2)
         }
     }

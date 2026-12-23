@@ -102,7 +102,7 @@ private struct AccountRow: View {
                 .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: Icon.more)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.icon(13))
                     .rotationEffect(.degrees(90))
                     .foregroundStyle(open ? .ink : .ink3)
                     .frame(width: 16)
@@ -164,7 +164,7 @@ struct AccountPanel: View {
             PanelRow(title: "Settings") { go { router.openSettings() } }
                 .accessibilityIdentifier("settings")
             rule
-            PanelRow(title: "Sign out") { go { model.signOut() } }
+            PanelRow(title: "Sign out") { go { model.askSignOut() } }
                 .accessibilityIdentifier("account.signOut")
         }
         .padding(6)
@@ -245,11 +245,13 @@ extension Router.Page {
 }
 
 extension Router {
-    /// A page from the sidebar or the account panel.
+    /// A page from the sidebar or the account panel (Analytics, from Analytics itself: the period running now).
     func go(to page: Page, today: DayKey) {
         selectedTask = nil
         if page == .tasks {
             goHome(today: today)
+        } else if page == .analytics && self.page == page {
+            goToToday(today)
         } else {
             focus = false
             open(page)

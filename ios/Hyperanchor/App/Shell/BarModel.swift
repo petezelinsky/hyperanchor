@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 
 /// What the bar on top says for the page on screen, and where its arrows lead (`head` and `nav` in TaskApp.tsx).
 @MainActor
@@ -28,8 +28,9 @@ struct BarModel {
     let head: Head
     let nav: Nav?
 
-    /// `activeGoals`: how many goals are being worked on (the bar on Goals says it).
-    init(router: Router, today: DayKey, activeGoals: Int = 0) {
+    /// `activeGoals`: how many goals are being worked on (the bar on Goals says it). `earliest`: the first day Analytics
+    /// goes back to (nil: not known yet).
+    init(router: Router, today: DayKey, activeGoals: Int = 0, earliest: @autoclosure () -> DayKey? = nil) {
         let year = { (d: DayKey) in d.year != today.year ? ", \(d.year)" : "" }
         switch router.tab {
         case .day:
@@ -57,16 +58,14 @@ struct BarModel {
             head = Head(title: Dates.months[m.month - 1], soft: String(m.year))
             nav = Nav(prev: "Previous month", next: "Next month", back: m != today.startOfMonth ? "Back to this month" : nil)
         case .analytics:
-            let b = Stats.bounds(router.period, offset: router.periodOffset, today: today)
-            let soft = switch router.period {
-            case .week: Dates.shortRange(b.start, b.end, thisYear: today.year)
-            case .month: "\(Dates.months[b.start.month - 1]) \(b.start.year)"
-            case .year: String(b.start.year)
-            }
-            head = Head(title: "Analytics", soft: soft)
+            let offset = router.periodOffset(today)
+            let words = AnalyticsWords.period(router.period, offset: offset, today: today)
+            let start = Stats.bounds(router.period, offset: offset, today: today).start
+            // (A phone's bar has no room for the year of this month: "Analytics  December".)
+            head = Head(title: "Analytics", titleNarrow: offset < 0 ? words.short : nil, soft: words.dates, softShort: words.short)
             let name = router.period.rawValue
-            nav = Nav(prev: "Previous \(name)", next: "Next \(name)", nextDisabled: router.periodOffset == 0,
-                      back: router.periodOffset != 0 ? "Back to this \(name)" : nil)
+            nav = Nav(prev: "Previous \(name)", next: "Next \(name)", prevDisabled: earliest().map { start <= $0 } ?? false,
+                      nextDisabled: offset == 0, back: offset < 0 ? "Back to this \(name)" : nil)
         case .goals:
             head = Head(title: "Goals", soft: activeGoals > 0 ? "\(activeGoals) active" : nil)
             nav = nil

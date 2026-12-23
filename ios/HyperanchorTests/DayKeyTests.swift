@@ -44,6 +44,18 @@ final class DayKeyTests: XCTestCase {
         XCTAssertEqual(DayKey("2026-10-22")!.date(calendar: calendar), calendar.date(from: DateComponents(year: 2026, month: 10, day: 22)))
     }
 
+    /// The calendar picked in the device's settings (Buddhist is Thailand's own) changes nothing: days are Gregorian.
+    func testTheDevicesOwnCalendarChangesNothing() {
+        let now = Date.now
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .current
+        let today = gregorian.dateComponents([.year, .month, .day], from: now)
+        XCTAssertEqual(DayKey.calendar.identifier, .gregorian)
+        XCTAssertEqual(DayKey.today(now), DayKey(year: today.year!, month: today.month!, day: today.day!))
+        XCTAssertEqual(DayKey("2026-12-21")!.date(), gregorian.date(from: DateComponents(year: 2026, month: 12, day: 21)))
+        XCTAssertEqual(WidgetSnapshot.day(of: now), DayKey.today(now).description, "the widget and the app mean the same day")
+    }
+
     func testCodable() throws {
         let task = TaskItem(id: "x", date: DayKey("2026-10-22")!, title: "Hi", notes: "n", done: true, createdAt: "a", updatedAt: "b")
         let json = String(decoding: try JSONEncoder().encode(task), as: UTF8.self)

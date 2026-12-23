@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Focus's bar (FocusPanel.tsx's header): the way out on the left, where the day stands in the middle, the timer on the
-/// right. The sides keep their own widths, so their words are never cut; the middle stays in the middle of the bar
+/// right (on iPhone the timer stands under the card instead, and the bar keeps only the way out and where the day
+/// stands). The sides keep their own widths, so their words are never cut; the middle stays in the middle of the bar
 /// while it has the room. How much each part says goes by the bar's width, as on the web: a dot per task (a dozen on a
 /// wide bar, five on a phone's), a plain bar for longer days (a short one on a phone, none on the narrowest), or just
 /// "3 of 15"; the time being up said short on a phone; no tape on the narrowest.
@@ -11,6 +12,8 @@ struct FocusBar: View {
     /// Nothing is left to do.
     let finished: Bool
     let clock: FocusClock
+    /// The timer sits at the bar's right end (iPad); on iPhone it stands under the card.
+    var timer = true
     let leave: () -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -25,9 +28,13 @@ struct FocusBar: View {
                 FocusWhere(done: done, total: total, finished: finished, marks: marks)
                 FocusWhere(done: done, total: total, finished: finished, marks: .none)
             }
-            FocusTimer(clock: clock, short: width < 420, bare: width < 350)
+            if timer {
+                FocusTimer(clock: clock, short: width < 420, bare: width < 350)
+            } else {
+                Color.clear.frame(width: 0, height: 0)
+            }
         }
-        .padding(.horizontal, regular ? 16 : 12)
+        .padding(.horizontal, 16)
         .frame(minHeight: regular ? 56 : 52)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // The bar keeps its size from the largest text sizes on (its controls show large on a long press).
@@ -72,36 +79,31 @@ private struct BarRow: Layout {
     }
 }
 
-/// "Leave focus" ("Leave" on phones), with its key on a keyboard. On iPhone it is 36 points tall, as the controls of
-/// the bar on top of the other pages are (32 on iPad); its taps reach 44.
+/// The way out. On iPhone the round glass cross every sheet and bar of the app has, 44 points; on iPad "Leave focus", a
+/// small capsule with its key on a keyboard.
 private struct LeaveButton: View {
     let regular: Bool
     let action: () -> Void
     @Environment(\.showsKeyHints) private var keyHints
 
     var body: some View {
-        let shape = Capsule()
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: Icon.close)
-                    .font(.system(size: 12, weight: .medium))
-                    .accessibilityHidden(true)
-                Text(regular ? "Leave focus" : "Leave")
-                    .lineLimit(1)
-                if keyHints { KeyHint(key: "Esc") }
+        Group {
+            if regular {
+                Button(action: action) {
+                    HStack(spacing: 8) {
+                        Label("Leave focus", systemImage: Icon.close)
+                        if keyHints { KeyHint(key: "Esc") }
+                    }
+                }
+                .buttonStyle(SecondaryButtonStyle(compact: true))
+                .accessibilityLabel("Leave focus")
+            } else {
+                GlassIconButton(label: "Leave focus", size: 44, action: action) {
+                    Image(systemName: Icon.close).font(.icon(Icon.barSize - 2))
+                }
             }
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(.ink)
-            .padding(.leading, 12)
-            .padding(.trailing, keyHints ? 8 : 14)
-            .frame(minHeight: regular ? 32 : 36)
-            .background(.surface, in: shape)
-            .overlay(shape.strokeBorder(.line2, lineWidth: 1))
-            .tapTarget()
         }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel("Leave focus")
-        .accessibilityShowsLargeContentViewer()
+        .accessibilityShowsLargeContentViewer { Label("Leave focus", systemImage: Icon.close) }
         .accessibilityIdentifier("focus.exit")
     }
 }

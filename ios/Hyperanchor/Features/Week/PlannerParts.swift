@@ -2,9 +2,9 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// Pieces Week and Month share: the store's undoable actions with the web's messages, a task's menu, long words broken
-// calmly, the card a dragged task becomes, the small square controls of the web's rows and headers, and — on iPhone,
-// where new tasks are written in the bar at the bottom — the words that say which day they go to.
+// Pieces Week and Month share: the store's undoable actions with the web's messages, days gone by stepping back, long
+// words broken calmly, the card a dragged task becomes, the small round controls of the web's rows and headers, and — on
+// iPhone, where new tasks are written in the bar at the bottom — the words that say which day they go to.
 
 /// What Week and Month do with a task: the store's actions, each one undoable, with the web's message and Undo.
 @MainActor
@@ -20,24 +20,25 @@ struct PlannerActions {
     /// Ticks a task or opens it again. As on the web there's no toast: ⌘Z takes it back.
     func toggle(_ task: TaskItem) {
         store.toggle(task.id)
+        Haptics.ticked(!task.done)
     }
 
     func move(_ task: TaskItem, to day: DayKey) {
         guard let notice = store.moveTo(task.id, day, today: today) else { return }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.move()
         announce(notice)
     }
 
     func delete(_ task: TaskItem) {
         guard let notice = store.delete(task.id) else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Haptics.remove()
         announce(notice)
     }
 
     /// A dropped task takes its place: `index` among the day's open tasks (nil: the end of another day).
     func place(_ id: String, on day: DayKey, at index: Int?) {
         let notice = store.place(id, on: day, at: index, today: today)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.move()
         announce(notice)
     }
 
@@ -47,8 +48,10 @@ struct PlannerActions {
     func create(_ title: String, on day: DayKey, after: String?, size: SizeChange? = nil) -> TaskItem? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
-        return store.createAtTop(title: String(t.prefix(TaskItem.titleMax)), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me,
-                                 split: SizeGuesser.shared.takenSplit)
+        let task = store.createAtTop(title: t.cut(to: TaskItem.titleMax), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me,
+                                     split: SizeGuesser.shared.takenSplit)
+        store.rememberAdded([task.id])
+        return task
     }
 
     /// iPhone, from the bar at the bottom: a new task after the last of its day's open tasks, so a run of them lands
@@ -58,76 +61,66 @@ struct PlannerActions {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         let last = store.openInOrder(on: day).last
-        return store.create(title: String(t.prefix(TaskItem.titleMax)), date: day, position: TaskSorting.placeBetween(last, nil),
-                            size: size?.size, sizeBy: size?.by ?? .me, split: SizeGuesser.shared.takenSplit)
+        let task = store.create(title: t.cut(to: TaskItem.titleMax), date: day, position: TaskSorting.placeBetween(last, nil),
+                                size: size?.size, sizeBy: size?.by ?? .me, split: SizeGuesser.shared.takenSplit)
+        store.rememberAdded([task.id])
+        return task
     }
 
-    /// A size picked from the tag or the menu, felt lightly. As on the web there's no toast: ⌘Z (or a shake) takes it
-    /// back.
+    /// A size picked from the tag or the menu, felt lightly (Claude's guess, picked as it is, becomes the person's own). As
+    /// on the web there's no toast: ⌘Z (or a shake) takes it back.
     func setSize(_ task: TaskItem, _ size: TaskSize) {
-        guard task.size != size else { return }
+        guard task.size != size || task.sizeBy != .me else { return }
         store.setSize(task.id, size)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    }
-
-    /// Ties a task to a goal, or lets it go (nil). As on the web there's no toast: ⌘Z takes it back.
-    func link(_ task: TaskItem, to goalId: String?) {
-        store.link(task.id, to: goalId)
+        Haptics.select()
     }
 
     private func announce(_ notice: TaskStore.Notice?) {
         guard let notice else { return }
         if let step = notice.undo {
-            toaster.show(notice.message, action: "Undo") { [store] in store.undo(step) }
+            toaster.show(notice.message, action: "Undo") { [store] in
+                animated(TaskActions.motion(Motion.settle)) { _ = store.undo(step) }
+            }
         } else {
             toaster.show(notice.message)
         }
     }
 }
 
-/// A task's actions, as the web's menu (⋯ and the long press): done or open, edit, its size, three moves, the goal it is
-/// a step towards, delete.
-struct PlannerTaskMenu: View {
-    let task: TaskItem
-    let today: DayKey
-    let toggle: () -> Void
-    var edit: (() -> Void)?
-    /// "Split into parts" (or "Add a part"): the line for its next part opens inside the task. Nil: not offered.
-    var writePart: (() -> Void)?
-    let setSize: (TaskSize) -> Void
-    let move: (DayKey) -> Void
-    /// The goals it can be a step towards, tying it to one (nil lets it go), and the way to one.
-    var goals: [Goal] = []
-    var link: (String?) -> Void = { _ in }
-    var openGoal: (String) -> Void = { _ in }
-    let delete: () -> Void
+// MARK: - Days gone by
 
-    var body: some View {
-        let tomorrow = today.adding(days: 1)
-        let nextWeek = today.startOfWeek.adding(days: 7)
-        Button(task.done ? "Mark as open" : "Mark as done", systemImage: task.done ? "square" : "checkmark.square", action: toggle)
-        if let edit {
-            Button("Edit", systemImage: "pencil", action: edit)
-        }
-        if let writePart, !task.done {
-            Button(task.parts == nil ? "Split into parts" : "Add a part", systemImage: "list.bullet.indent", action: writePart)
-                .disabled((task.parts?.count ?? 0) >= Parts.most)
-        }
-        SizeMenu(task: task, pick: setSize)
-        Divider()
-        Button("Move to today", systemImage: "sun.max") { move(today) }
-            .disabled(task.date == today)
-        Button("Move to tomorrow", systemImage: "arrow.right") { move(tomorrow) }
-            .disabled(task.date == tomorrow)
-        Button("Move to next week", systemImage: "calendar") { move(nextWeek) }
-            .disabled(task.date == nextWeek)
-        GoalChoices(task: task, goals: goals, link: link, open: openGoal)
-        Divider()
-        Button(role: .destructive, action: delete) { DestructiveMenuLabel("Delete", systemImage: "trash") }
+extension EnvironmentValues {
+    /// What is drawn belongs to a day gone by that steps back (`dayGone`).
+    @Entry var dayGone = false
+}
+
+extension View {
+    /// A day gone by (Week, Month) steps back: what's in it is drawn at 80 % (`day-gone` on the web). It comes forward
+    /// again while the person is at work in it.
+    func dayGone(_ gone: Bool) -> some View {
+        environment(\.dayGone, gone)
+            .animation(Motion.out(Tokens.Motion.base)) { $0.opacity(gone ? 0.8 : 1) }
     }
 }
 
-/// Long words in narrow columns break with a hyphen, but only words of ten letters or more, and never closer than four
+/// The ink of words that may be a day gone by's: any color as it is, and the quietest gray (`quiet`) a tone stronger
+/// where the day steps back.
+struct DayInk: ShapeStyle {
+    static let quiet = DayInk(own: nil)
+
+    private let own: Color?
+
+    private init(own: Color?) { self.own = own }
+    init(_ color: Color) { own = color }
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        own ?? (environment.dayGone ? .ink3Gone : .ink3)
+    }
+}
+
+// MARK: - Words and cards
+
+/// Long words in narrow columns break with a hyphen, but only words of twelve letters or more, and never closer than four
 /// letters to either end: never "li-brary" or "den-tist" (`hyphens-calm` on the web). The breaks are soft hyphens where
 /// the word's language allows one; they show only when a line actually breaks there.
 @MainActor
@@ -155,7 +148,7 @@ enum CalmHyphens {
     }
 
     private static func hyphenated(_ word: String) -> String {
-        guard word.count >= 10, let locale = locale(for: word) else { return word }
+        guard word.count >= 12, let locale = locale(for: word) else { return word }
         let cf = word as CFString
         let length = CFStringGetLength(cf)
         var breaks: Set<Int> = []
@@ -236,21 +229,33 @@ struct TaskDragPreview: View {
     }
 }
 
-/// The small square with + that starts a new task (the mark of the web's "New task" lines).
-struct PlusTile: View {
+/// What stands in the column of the tasks' boxes without being one: a small circle with a sign, "+" that starts a new task
+/// or "›" that folds a group (the web's `BoxMark`). It takes the circle of a task's own box, so the column reads as one
+/// line; nothing in it can be pressed: the row it stands in is.
+struct MarkTile: View {
+    let systemImage: String
+    /// The sign alone turns (a chevron as its group opens).
+    var turned: Double = 0
+
+    init(_ systemImage: String, turned: Double = 0) {
+        self.systemImage = systemImage
+        self.turned = turned
+    }
+
     var body: some View {
-        Image(systemName: Icon.plus)
-            .font(.system(size: 11, weight: .semibold))
+        Image(systemName: systemImage)
+            .font(.icon(systemImage == Icon.plus ? 11 : 10))
             .foregroundStyle(.ink2)
+            .rotationEffect(.degrees(turned))
             .frame(width: 18, height: 18)
-            .background(.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.line, lineWidth: 1))
+            .background(.surface2, in: Circle())
+            .overlay(Circle().strokeBorder(.line, lineWidth: 1))
             .accessibilityHidden(true)
     }
 }
 
-/// "+" in a day's head: a quiet plus in a 24-point square (the web's), answering in a 44-point one. On iPhone, where it
-/// picks the day the bar at the bottom writes to, the picked day's is a filled tile.
+/// "+" in a day's head: a quiet plus in a 24-point circle (the web's), answering in a 44-point square. On iPhone, where
+/// it picks the day the bar at the bottom writes to, the picked day's is a filled one.
 struct DayPlusButton: View {
     let label: String
     /// The day new tasks go to (iPhone's Week).
@@ -263,7 +268,7 @@ struct DayPlusButton: View {
         let tile = Circle()
         Button(action: action) {
             Image(systemName: Icon.plus)
-                .font(.system(size: 12, weight: chosen ? .semibold : .regular))
+                .font(.icon(12))
                 .foregroundStyle(chosen ? Color.onPrimary : .ink3)
                 .frame(width: 24, height: 24)
                 .background { if chosen { tile.fill(.primaryFill) } }
@@ -288,7 +293,7 @@ struct EditDoneButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "checkmark")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.icon(13))
                 .foregroundStyle(.onPrimary)
                 .frame(width: 28, height: 28)
                 .background(.primaryFill, in: Circle())
@@ -299,24 +304,6 @@ struct EditDoneButton: View {
         .accessibilityLabel("Done editing")
         .accessibilityIdentifier("task.editDone")
     }
-}
-
-/// iPhone: the task just written in the bar at the bottom, to bring into view above the keyboard. Return takes the
-/// on-screen keyboard away for a moment and brings it back; a list asked to show a row in between lines it up with the
-/// room it has just then — where the keyboard is about to be. So the task is shown at once and, when the keyboard comes
-/// back within a moment, again.
-@MainActor
-final class JustWritten {
-    private var id: String?
-    private var at = Date.distantPast
-
-    func note(_ id: String) {
-        self.id = id
-        at = .now
-    }
-
-    /// The task written within the last second, if there is one.
-    var task: String? { Date.now.timeIntervalSince(at) < 1 ? id : nil }
 }
 
 /// iPhone: which day the bar at the bottom writes to, said in its empty field where the page shows more than one day

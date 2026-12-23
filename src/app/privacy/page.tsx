@@ -155,7 +155,8 @@ export default function PrivacyPage() {
 
       <LegalSection n={8} title="Your choices">
         <p>
-          You can export all of your tasks as a CSV file in Settings on the web, and delete your account at any time in Settings, on the web or
+          You can export all of your tasks as a CSV file in Settings on the web. You can erase all of your tasks, goals and summaries in
+          Settings and keep your account. You can delete your account at any time in Settings, on the web or
           in the iPhone app: your tasks, goals, summaries and profile are deleted and every connected app is disconnected, right away (copies in our providers’ backups expire within 30 days),
           you are signed out on every device and, if you use Sign in with Apple, Hyperanchor’s access to your Apple account is revoked. You can disconnect a connected app at any time in Settings → Connected apps: it loses access at once. You can also ask us to access, export, correct or delete
           your data by contacting us, and revoke Hyperanchor’s access in your{" "}

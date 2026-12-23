@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// iPhone: the month as numbers (dark where something is still to do), and under it the chosen day — the way into it,
-/// how much is done and its tasks to tick off. New tasks are written in the bar at the bottom, as in Day, and go to the
-/// chosen day; picking another day while writing keeps the keyboard. A sideways swipe on the numbers turns the month.
-/// (A list, as Day and Week are: it brings a task just written into view above the keyboard however short the day; a
-/// plain scroll view doesn't move while the page fits the screen without the keyboard.)
+/// iPhone: the month as numbers (dark where something is still to do), and under it the chosen day as its own page has it:
+/// the way into it, how much is done, and its tasks with everything that can be done to them there. New tasks are written
+/// in the bar at the bottom, as in Day, and go to the chosen day; picking another day while writing keeps the keyboard. A
+/// sideways swipe on the numbers turns the month.
 struct MonthNumbersPage: View {
     let month: DayKey
 
@@ -12,43 +11,44 @@ struct MonthNumbersPage: View {
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
     @Environment(Toaster.self) private var toaster
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(Preferences.self) private var prefs
+    @Environment(SpeakModel.self) private var speak
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    @State private var editor = ListEditor()
+    @State private var drag = DayDrag()
     /// The page's width (what the bar's field has room to say depends on it).
     @State private var width: CGFloat = 390
     @FocusState private var focus: TaskField?
     /// When a day was last picked: that tap keeps the keyboard.
     @State private var picked = PickedDay()
-    /// The task the bar added a moment ago (shown again once the keyboard is back).
-    @State private var justWritten = JustWritten()
+
+    private var today: DayKey { clock.today }
+    private var day: DayKey { router.selected }
+    private var actions: TaskActions { TaskActions(store: store, toaster: toaster, today: today) }
+    private var writing: Bool { focus == .newTitle }
+    /// Words of the list are being written: the bar steps aside, as in Day.
+    private var editingInList: Bool { editor.editing != nil || router.writingPart != nil || router.typingPart != nil }
 
     var body: some View {
         let grid = Dates.monthGrid(year: month.year, month: month.month)
-        let selected = router.selected
-        let tasks = TaskSorting.inOrder(store.tasks(on: selected))
+        let tasks = store.tasks(on: day)
+        let entries = drag.shown(entries())
         ScrollViewReader { proxy in
             List {
                 MonthNumbers(month: month) { picked.at = .now }
                     .padding(8)
                     .monthRow()
-                MonthDayHead(day: selected, done: tasks.count { $0.done }, total: tasks.count, writing: focus == .newTitle)
+                MonthDayHead(day: day, done: tasks.count { $0.done }, total: tasks.count, writing: writing)
                     .monthRow(.surface2)
-                if tasks.isEmpty {
-                    Text("Nothing planned.")
-                        .font(.token(Tokens.Typography.body))
-                        .foregroundStyle(.ink3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 46)
-                        .padding(.trailing, 16)
-                        .padding(.top, 12)
-                        .monthRow()
-                } else {
-                    ForEach(tasks) { task in
-                        MonthTaskRow(task: task, large: true)
-                            .monthRow()
+                // (between the head's band and the first card, with the half gap a card brings)
+                Color.clear.frame(height: 8 - TaskCard.gap / 2)
+                    .monthRow()
+                ForEach(entries) { entry in row(entry).itemProvider { entry.moves ? NSItemProvider() : nil } }
+                    .onMove { from, to in
+                        guard let row = from.first else { return }
+                        drag.place(row, before: to, in: entries, on: day, actions) { self.entries() }
                     }
-                }
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 0)
@@ -59,51 +59,81 @@ struct MonthNumbersPage: View {
             // A tap anywhere outside what's being written puts the keyboard away (what's written stays) — except a tap
             // on a day, which only changes where the task will go. (The two can arrive in either order.)
             .simultaneousGesture(TapGesture().onEnded {
-                guard focus == .newTitle else { return }
+                guard writing else { return }
                 Task {
-                    if Date.now.timeIntervalSince(picked.at) > 0.3, focus == .newTitle { focus = nil }
+                    if Date.now.timeIntervalSince(picked.at) > 0.3, writing { focus = nil }
                 }
             })
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                guard let id = justWritten.task else { return }
-                Task {
-                    try? await Task.sleep(for: .milliseconds(80))
-                    withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) { proxy.scrollTo(id) }
-                }
-            }
-            .bottomBar {
+            .modifier(ListKeyboard(tab: .month, ids: entries.compactMap(\.visibleTaskID), editor: editor, focus: $focus, actions: actions, proxy: proxy))
+            .keepsLandingInView(writing: writing, day: day, open: tasks.count { !$0.done }, proxy)
+            .bottomBar(away: editingInList) {
                 ComposerBar(focus: $focus,
-                            placeholder: ComposerPlace.placeholder(for: selected, today: clock.today, room: .init(width: width, typeSize: typeSize)),
-                            spoken: ComposerPlace.spoken(for: selected, today: clock.today),
-                            speaks: AIOffer.shared.offered) { add($0, size: $1, proxy) }
+                            placeholder: ComposerPlace.placeholder(for: day, today: today, room: .init(width: width, typeSize: typeSize)),
+                            spoken: ComposerPlace.spoken(for: day, today: today),
+                            speaks: AIOffer.shared.offered) { add($0, size: $1) }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        // "New task" asked for while the month is on screen (the router sends it to Day for now): the bar takes it.
-        .onChange(of: router.composeRequest) { _, _ in
-            if router.tab == .month { focus = .newTitle }
+        .onChange(of: focus) { old, new in editor.focusChanged(from: old, to: new, store: store, focus: $focus) }
+        .onChange(of: editor.editing) { _, id in speak.editing = id }
+        .onChange(of: day) { _, _ in
+            editor.reset(store: store, focus: $focus)
+            router.stopTypingPart()
+        }
+        .onDisappear { editor.reset(store: store, focus: $focus) }
+        // A new task asked for while the month is on screen is written in its bar, for the day picked.
+        .onChange(of: router.composeRequest, initial: true) { _, _ in
+            guard router.takesComposeRequest(.month) else { return }
+            Task { focus = .newTitle }
         }
         // The chosen day may be in another month than the one on screen.
-        .task(id: selected) {
-            if selected < grid.start || selected > grid.end { await store.load(selected...selected) }
+        .task(id: day) {
+            if day < grid.start || day > grid.end { await store.load(day...day) }
+        }
+    }
+
+    /// The chosen day's rows.
+    private func entries() -> [DayEntry] {
+        let stored = store.tasks(on: day)
+        return DayEntry.rows(DayEntry.Input(
+            day: day,
+            today: today,
+            stored: stored,
+            leaving: editor.leaving(day, besides: stored),
+            settling: editor.settling,
+            newTaskRow: false,
+            landing: writing,
+            doneOpen: prefs.completedExpanded,
+            inMonth: true,
+            read: store.knows(day...day),
+            offline: store.trouble == .offline
+        ))
+    }
+
+    @ViewBuilder
+    private func row(_ entry: DayEntry) -> some View {
+        switch entry.kind {
+        case .task(let task, let order):
+            EditableTaskRow(task: task, editor: editor, focus: $focus, actions: actions, order: order.map { (up: $0.up, down: $0.down) })
+        case .landing(let open):
+            LandingRoom(open: open)
+        case .cleared(let words):
+            DayClearedLine(words: words)
+        case .fold(let fold, let count, let open):
+            DayFoldRow(label: fold.label, count: count, open: open, identifier: fold.identifier) {
+                router.selectedTask = nil
+                prefs.foldCompleted()
+            }
+        case .leftOpen, .newTask, .offer, .more:
+            // (a day's own page has these)
+            EmptyView()
         }
     }
 
     /// Return or the arrow in the bar: the task joins the end of the chosen day's open tasks (a run keeps the order it
-    /// was written in) and comes into view just above the bar; the field stays for the next one.
-    private func add(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
-        let motion = { (animation: Animation) in Motion.choose(animation, reduceMotion: reduceMotion) }
-        let actions = PlannerActions(store: store, toaster: toaster, today: clock.today)
-        guard let added = withAnimation(motion(Motion.out()), { actions.createAtEnd(title, on: router.selected, size: size) }) else { return }
-        justWritten.note(added.id)
-        Task {
-            try? await Task.sleep(for: .milliseconds(60))
-            // The field stays with the keyboard for the next one.
-            if focus != .newTitle { focus = .newTitle }
-            // The list moves just enough to show the task above the bar (and again once the keyboard is back, where
-            // Return took it away for a moment: see `JustWritten`).
-            withAnimation(motion(Motion.settle)) { proxy.scrollTo(added.id) }
-        }
+    /// was written in), in the place kept for it just above the bar; the place moves on for the next one.
+    private func add(_ title: String, size: SizeChange?) {
+        PlannerActions(store: store, toaster: toaster, today: today).createAtEnd(title, on: day, size: size)
     }
 }
 
@@ -122,8 +152,8 @@ private final class PickedDay {
     var at = Date.distantPast
 }
 
-/// The month's days as numbers under the weekdays' letters: today in a filled circle, the chosen day ringed, days with
-/// something left to do dark, the rest gray, the months around quieter still (`MiniMonth` on the web, large).
+/// The month's days as numbers under the weekdays' letters: today in a filled circle, another day chosen in an outlined
+/// one, days with something left to do dark, the rest gray, the months around quieter still (`MiniMonth` on the web, large).
 private struct MonthNumbers: View {
     let month: DayKey
     /// A day was tapped.
@@ -168,12 +198,12 @@ private struct MonthNumbers: View {
                 .onEnded { g in
                     let dx = g.translation.width
                     guard abs(dx) > 60, abs(dx) > abs(g.translation.height) * 1.5 else { return }
-                    withAnimation(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) {
+                    Haptics.select()
+                    animated(Motion.choose(Motion.settle, reduceMotion: reduceMotion)) {
                         router.month = router.month.addingMonths(dx < 0 ? 1 : -1)
                     }
                 }
         )
-        .sensoryFeedback(.selection, trigger: router.selected)
     }
 
     private func number(_ day: DayKey) -> some View {
@@ -181,11 +211,13 @@ private struct MonthNumbers: View {
         let chosen = day == router.selected
         let out = day.month != month.month
         let tasks = store.tasks(on: day)
-        let open = tasks.count { !$0.done }
-        let weight: Font.Weight = isToday || chosen ? .semibold : open > 0 && !out ? .medium : .regular
-        let color: Color = isToday ? .onPrimary : chosen ? .ink : out ? .ink4 : open > 0 ? .ink : .ink3
+        let done = tasks.count { $0.done }
+        let busy = done < tasks.count
+        let weight: Font.Weight = isToday || chosen ? .semibold : busy && !out ? .medium : .regular
+        let color: Color = isToday ? .onPrimary : chosen ? .ink : out ? .ink3 : busy ? .ink : .ink2
         return Button {
             picked()
+            if router.selected != day { Haptics.select() }
             router.selected = day
             router.selectedTask = nil
         } label: {
@@ -198,7 +230,6 @@ private struct MonthNumbers: View {
                     // Round days, as every calendar of the app (`CalendarMonth`).
                     if isToday {
                         Circle().fill(.primaryFill)
-                            .overlay { if chosen { Circle().strokeBorder(.ink, lineWidth: 2).padding(-3) } }
                     } else if chosen {
                         Circle().strokeBorder(.ink, lineWidth: 1.5)
                     }
@@ -207,8 +238,8 @@ private struct MonthNumbers: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(Dates.long(day))
-        .accessibilityValue(tasks.isEmpty ? "" : open > 0 ? "\(open) to do" : "All done")
+        .accessibilityLabel(isToday ? "Today, \(Dates.long(day))" : Dates.long(day))
+        .accessibilityValue(tasks.isEmpty ? "" : "\(done) of \(tasks.count) done")
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
@@ -240,7 +271,7 @@ private struct MonthDayHead: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.icon(11))
                         .foregroundStyle(.ink3)
                 }
                 .frame(minHeight: 44)

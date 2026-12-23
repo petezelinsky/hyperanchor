@@ -46,16 +46,21 @@ struct WeekScreen: View {
         .modifier(WeekKeys(ids: days.flatMap { ($0.open + $0.done).map(\.id) }, work: work, writing: writing))
         .onChange(of: focus) { old, new in work.focusChanged(from: old, to: new) }
         .onChange(of: start) { _, _ in work.reset() }
-        .onChange(of: router.composeRequest) { _, _ in
-            if router.tab == .week { work.openComposer(on: router.selected) }
+        .onDisappear { work.reset() }
+        .onChange(of: router.composeRequest, initial: true) { _, _ in
+            guard router.takesComposeRequest(.week) else { return }
+            work.openComposer(on: router.dayMeant(today: clock.today, picked: router.selectedTask.flatMap(store.task)?.date, marked: narrow))
         }
         .onChange(of: router.toggleRequest) { _, request in
             guard router.tab == .week, let request, let task = store.task(request.id) else { return }
             work.toggle(task)
         }
-        .onChange(of: router.editRequest) { _, request in
-            guard router.tab == .week, let request, let task = store.task(request.id) else { return }
+        .onChange(of: router.editRequest) { _, _ in
+            guard let id = router.takesEditRequest(.week), let task = store.task(id) else { return }
             work.startEditing(task)
+        }
+        .onChange(of: router.nudgeRequest) { _, request in
+            if router.tab == .week, let request { work.nudge(request.direction) }
         }
         .task(id: start) {
             await store.load(start...start.adding(days: 6))
@@ -81,7 +86,8 @@ private struct WeekKeys: ViewModifier {
             .focusEffectDisabled()
             .focused($focused)
             .onKeyPress(keys: [.upArrow, .downArrow, .space, .return, .delete, .escape]) { press in
-                guard work.focus.wrappedValue == nil, !writing, work.router.tab == .week else { return .ignored }
+                // A key typed into any field (a part's words too) is the field's own.
+                guard work.focus.wrappedValue == nil, !TypingWatch.shared.active, work.router.tab == .week else { return .ignored }
                 let keys = model.keyboard
                 switch press.key {
                 case .upArrow, .downArrow:
@@ -95,9 +101,16 @@ private struct WeekKeys: ViewModifier {
                 }
                 return .handled
             }
-            .onAppear { focused = true }
-            .onChange(of: work.focus.wrappedValue) { _, field in if field == nil, !writing { focused = true } }
-            .onChange(of: writing) { _, writing in if !writing, work.focus.wrappedValue == nil { focused = true } }
+            .task {
+                await NextFrame.drawn()
+                if work.focus.wrappedValue == nil, !writing, !TypingWatch.shared.active { focused = true }
+            }
+            // (Straight from one field to another, a part's words say, the keyboard stays with the field.)
+            .onChange(of: work.focus.wrappedValue) { _, field in if field == nil, !writing, !TypingWatch.shared.active { focused = true } }
+            .onChange(of: writing) { _, writing in
+                if !writing, work.focus.wrappedValue == nil, !TypingWatch.shared.active { focused = true }
+            }
+            .onChange(of: work.router.typingPart) { _, typing in if typing == nil, !TypingWatch.shared.active { focused = true } }
             .onChange(of: ids, initial: true) { _, ids in publish(ids) }
             .onChange(of: work.router.tab) { _, tab in
                 if tab == .week {
@@ -107,10 +120,15 @@ private struct WeekKeys: ViewModifier {
             }
     }
 
-    /// The tasks on screen, in order, for ↑ ↓. A selection that left the week is dropped, so keys never act unseen.
+    /// The tasks on screen, in order, for ↑ ↓. A selection that left the week is dropped, so keys never act unseen; an edit
+    /// whose task did is over.
     private func publish(_ ids: [String]) {
         guard work.router.tab == .week else { return }
         work.router.visibleTaskIDs = ids
         if let selected = work.router.selectedTask, !ids.contains(selected) { work.router.selectedTask = nil }
+        if let id = work.state.editing, !ids.contains(id) {
+            work.focus.wrappedValue = nil
+            work.finishEditing()
+        }
     }
 }

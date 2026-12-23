@@ -180,7 +180,7 @@ struct AgentBarActions: View {
                         Label("Settings", systemImage: "slider.horizontal.3")
                     } else {
                         Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.icon(14))
                             .frame(width: 32, height: 32)
                     }
                 }

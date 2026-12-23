@@ -62,10 +62,10 @@ export async function readSummaries(account: string, periods: string[], again = 
     const res = await fetch(`/api/summaries?keys=${asked.map(({ p }) => p).join(",")}`);
     if (!res.ok) throw new Error(String(res.status));
     const { states } = (await res.json()) as { states: Record<string, SummaryState> };
-    // One written or deleted here meanwhile knows better than this answer does.
-    for (const { p, key, had } of asked) if (states[p] && !get(key).writing && get(key).state === had.state) set(key, { state: states[p], ...(had.problem?.error === "unread" ? { problem: null } : {}) });
+    // One written or deleted here meanwhile knows better than this answer does. (So does a page whose data was all erased.)
+    for (const { p, key, had } of asked) if (states[p] && known.has(key) && !get(key).writing && get(key).state === had.state) set(key, { state: states[p], ...(had.problem?.error === "unread" ? { problem: null } : {}) });
   } catch {
-    for (const { key, had } of asked) set(key, { asked: had.asked, ...(get(key).state ? {} : { problem: { error: "unread" } }) });
+    for (const { key, had } of asked) if (known.has(key)) set(key, { asked: had.asked, ...(get(key).state ? {} : { problem: { error: "unread" } }) });
   }
 }
 
@@ -85,6 +85,8 @@ export async function writeSummary(account: string, input: PeriodInput) {
     if (res.status === 401) return window.location.reload();
     const body = (await res.json().catch(() => null)) as { saved?: SavedSummary | null; error?: string; done?: number; need?: number } | null;
     const saved = res.ok ? body?.saved : null;
+    // (All data was erased meanwhile: there is nothing to keep it for.)
+    if (!known.has(key)) return;
     if (saved) {
       // Every period of the account counts one summary more (the history is offered from any of them).
       for (const [k, { state }] of known) if (state && k.startsWith(`${account}:`)) set(k, { state: { ...state, total: state.total + 1 } });
@@ -95,7 +97,7 @@ export async function writeSummary(account: string, input: PeriodInput) {
     // It counts otherwise than this page does (one was written on another device, say): what it knows is read again.
     if (error === "locked") await readSummaries(account, [period], true);
   } catch {
-    set(key, { writing: false, problem: { error: "offline" } });
+    if (known.has(key)) set(key, { writing: false, problem: { error: "offline" } });
   }
 }
 
@@ -117,4 +119,10 @@ export function forgetSummary({ id, period, start }: SavedSummary) {
     set(key, { state: { ...state, current: shown ? null : state.current, total: Math.max(0, state.total - 1) } });
     if (shown) void readSummaries(key.slice(0, -name.length - 1), [name], true);
   }
+}
+
+/** All data was erased: what was known of the summaries is over. */
+export function forgetSummaries() {
+  known.clear();
+  for (const heard of listeners) heard();
 }

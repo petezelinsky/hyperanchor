@@ -26,8 +26,12 @@ struct DayKey: Hashable, Comparable, Sendable {
         self.init(year: y, month: m, day: d)
     }
 
+    /// The calendar days are counted in: Gregorian, in the device's time zone. Never `Calendar.current`, which is the one
+    /// picked in the device's settings: Buddhist in Thailand, where today would be in the year 2569.
+    static var calendar: Calendar { Calendar(identifier: .gregorian) }
+
     /// The day `date` falls on in `calendar`'s time zone (the device's, by default).
-    init(_ date: Date, calendar: Calendar = .current) {
+    init(_ date: Date, calendar: Calendar = DayKey.calendar) {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         self.init(year: c.year!, month: c.month!, day: c.day!)
     }
@@ -56,7 +60,7 @@ struct DayKey: Hashable, Comparable, Sendable {
     var isWeekend: Bool { dayOfWeek == 0 || dayOfWeek == 6 }
 
     /// Local midnight of this day.
-    func date(calendar: Calendar = .current) -> Date {
+    func date(calendar: Calendar = DayKey.calendar) -> Date {
         let c = Self.civilFromDays(ordinal)
         return calendar.date(from: DateComponents(year: c.year, month: c.month, day: c.day))!
     }

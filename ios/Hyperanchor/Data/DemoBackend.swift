@@ -43,19 +43,25 @@ actor DemoBackend: Backend {
     nonisolated func setToken(_ token: String?) {}
 
     func roundTrip() async throws {
-        try? await Task.sleep(for: latency)
+        try await Task.sleep(for: latency)
         if offline { throw APIError.offline }
     }
 
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] {
+    /// The same for the calls to the AI, which name their failures themselves.
+    private func aiTrip() async throws {
+        do { try await roundTrip() } catch APIError.offline { throw AIFailure.offline }
+    }
+
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) {
         try await roundTrip()
-        return tasks.values.filter { $0.date >= from && $0.date <= to }.sorted { $0.createdAt < $1.createdAt }
+        let asked = tasks.values.filter { $0.date >= from && $0.date <= to }.sorted { $0.createdAt < $1.createdAt }
+        return (asked, tasks.values.map(\.date).min())
     }
 
     func createTask(_ task: TaskItem, stepId: String?) async throws {
         try await roundTrip()
         let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, title.count <= TaskItem.titleMax else { throw APIError.server(status: 400, message: "Invalid title") }
+        guard !title.isEmpty, !title.isLonger(than: TaskItem.titleMax) else { throw APIError.server(status: 400, message: "Invalid title") }
         if tasks[task.id] == nil {
             tasks[task.id] = task
             if let stepId, var step = steps[stepId] {
@@ -69,6 +75,7 @@ actor DemoBackend: Backend {
     func updateTask(id: String, patch: TaskPatch) async throws {
         try await roundTrip()
         guard let t = tasks[id] else { throw APIError.server(status: 404, message: "Not found") }
+        if let title = patch.title, title.allSatisfy(\.isWhitespace) { throw APIError.server(status: 400, message: "Invalid title") }
         var updated = patch.applied(to: t)
         updated.updatedAt = TaskItem.timestamp()
         tasks[id] = updated
@@ -89,10 +96,20 @@ actor DemoBackend: Backend {
     }
 
     func deleteAccount(appleAuthorizationCode: String?) async throws {
+        try await eraseData()
+    }
+
+    func eraseData() async throws {
         try await roundTrip()
         tasks.removeAll()
         goals.removeAll()
         steps.removeAll()
+        stepOfTask.removeAll()
+        obstacles.removeAll()
+        obstaclesOff.removeAll()
+        summaries.removeAll()
+        // The agent's settings stay, as on the server.
+        agentDesk = DemoAgentDesk(auto: agentDesk.auto, notes: agentDesk.notes)
     }
 
     /// Settings → Account → Name: the server keeps nothing else of it here.
@@ -163,56 +180,20 @@ actor DemoBackend: Backend {
         return tokenLimit - tokensUsed
     }
 
-    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
-        try? await Task.sleep(for: .milliseconds(700))
-        let left = try spend(Int(seconds * 17) + 150)
-        return ("Tomorrow call the dentist about the crown and buy oat milk. On Friday book the flights for March, window seat.", left)
-    }
-
-    func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
-        try? await Task.sleep(for: .milliseconds(900))
-        let left = try spend(1900 + text.count / 2)
-        // The demo has no model: what was said is split into sentences, with "tomorrow" and weekdays understood.
-        var day = today
-        var drafts: [TaskDraft] = []
-        let sentences = text.split(whereSeparator: { ".!?\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        for sentence in sentences {
-            var words = sentence
-            let lower = words.lowercased()
-            if lower.hasPrefix("tomorrow") { day = today.adding(days: 1); words = String(words.dropFirst("tomorrow".count)) }
-            for (i, name) in ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].enumerated() where lower.hasPrefix("on \(name)") {
-                day = (0..<7).map { today.adding(days: $0) }.first { $0.dayOfWeek == i } ?? today
-                words = String(words.dropFirst("on \(name)".count))
-            }
-            var note = ""
-            if let comma = words.lastIndex(of: ",") {
-                note = words[words.index(after: comma)...].trimmingCharacters(in: .whitespaces)
-                words = String(words[..<comma])
-            }
-            for part in words.components(separatedBy: " and ") {
-                let t = part.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard t.count > 2 else { continue }
-                drafts.append(TaskDraft(title: t.prefix(1).uppercased() + t.dropFirst(), notes: note.prefix(1).uppercased() + note.dropFirst(), date: day))
-            }
-        }
-        return (drafts, left)
-    }
-
     /// The summaries written, oldest first (`ai_summaries`); a deleted one keeps its line, emptied, with the count of
     /// tasks done when it was written (`deleted`).
     private var summaries: [(saved: SavedSummary, deleted: Bool)] = []
 
     /// As the server: a period's summary waits for its tasks done (counted here), and as many again after each one.
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         let done = tasks.values.count { $0.done && $0.date >= input.start && $0.date <= input.end }
         let since = summaries.last { $0.saved.period == input.period.rawValue && $0.saved.start == input.start }?.saved.done
         if input.period.toUnlock(done: done, since: since) > 0 {
             throw SummaryLocked(done: done, need: (since ?? 0) + input.period.unlock)
         }
-        try? await Task.sleep(for: .milliseconds(1200))
+        // Long enough to see Claude reading (the unit tests ask with no delay at all).
+        if latency > .zero { try? await Task.sleep(for: .milliseconds(1200)) }
         let left = try spend(2800)
         let best = input.series.max { $0.done < $1.done }
         let summary = AISummary(
@@ -230,7 +211,7 @@ actor DemoBackend: Backend {
         return SummaryAnswer(summary: summary, saved: saved, tokens: 2800, left: left)
     }
 
-    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState {
+    func summaryState(period: Stats.Period, start: DayKey) async throws -> SummaryState {
         try await roundTrip()
         return summaryState(period.rawValue, start)
     }
@@ -291,7 +272,7 @@ actor DemoBackend: Backend {
     /// from that; otherwise the demo's own sense of size, likened to the latest task of that size sharing a word with it.
     /// Guesses have their own budget on the server, so the day's allowance isn't touched.
     func guessSize(title: String) async throws -> SizeGuess {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         try? await Task.sleep(for: .milliseconds(250))
         let key = Self.sameTitle(title)
         let same = tasks.values.filter { $0.size != nil && Self.sameTitle($0.title) == key }.sorted { $0.updatedAt > $1.updatedAt }
@@ -309,7 +290,7 @@ actor DemoBackend: Backend {
 
     /// Sizes the tasks that have none yet and keeps each as Claude's guess (a size the person picked is never touched).
     func guessSizes(ids: [String]) async throws -> SizeBatch {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         try? await Task.sleep(for: .milliseconds(300))
         var sizes: [String: TaskSize] = [:]
         var splits: [String: [SplitPart]] = [:]
@@ -326,6 +307,16 @@ actor DemoBackend: Backend {
             sizes[id] = t.size
         }
         return SizeBatch(sizes: sizes, splits: splits)
+    }
+
+    /// As the server: found in the person's own tasks each time it is asked for.
+    func habits(for day: DayKey, today: DayKey) async throws -> DayHabits {
+        try await roundTrip()
+        let from = day.adding(days: -Suggest.habitDays), to = day.adding(days: Suggest.habitAhead)
+        let past = tasks.values.filter { $0.date >= from && $0.date <= to }
+            .sorted { $0.date != $1.date ? $0.date < $1.date : $0.createdAt < $1.createdAt }
+            .map { Suggest.Past(title: $0.title, date: $0.date, done: $0.done, goalId: $0.goalId) }
+        return DayHabits(habits: Suggest.habitsFor(day, today: today, past: past), usual: Suggest.usualDay(today, past: past))
     }
 
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot {
@@ -368,7 +359,7 @@ actor DemoBackend: Backend {
     }
 
     func planSteps(today: DayKey, weekStart: Int) async throws -> StepPlan {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         let week = today.startOfWeek
         // Four at a time, the soonest first (`PLAN_BATCH` on the server); `more` asks for another call.
         let waiting = goals.values.filter { $0.ai && !$0.reached && GoalMath.needsPlan($0.plannedWeek, week: week) }
@@ -418,7 +409,7 @@ actor DemoBackend: Backend {
     }
 
     func lookForObstacles(today: DayKey) async throws -> (obstacles: [Obstacle], more: Bool) {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         // The demo's Claude has looked already: what it saw is what there is.
         return (openObstacles(), false)
     }
@@ -430,7 +421,7 @@ actor DemoBackend: Backend {
     }
 
     func planStretch(goalId: String, today: DayKey, from: DayKey, to: DayKey) async throws -> [PlanIdea] {
-        do { try await roundTrip() } catch { throw AIFailure.offline }
+        try await aiTrip()
         guard let goal = goals[goalId], !goal.reached else { throw AIFailure.failed }
         try? await Task.sleep(for: .milliseconds(900))
         _ = try spend(320)
@@ -719,7 +710,7 @@ actor DemoBackend: Backend {
             done: done(weekStart, weekEnd),
             summary: AISummary(headline: "A steady week: most of what you planned got done, and the long run happened.",
                                points: ["Tuesday carried the most, with four tasks done before noon.",
-                                        "“Write the about page” moved twice — it may be too big for one sitting.",
+                                        "“Write the about page” moved twice. It may be too big for one sitting.",
                                         "Three of the half-marathon steps are done; the plan is on track for April."],
                                next: "Split the about page into parts and put the first one on Monday morning."),
             tokens: 2800, createdAt: at(weekEnd.adding(days: 1)))
@@ -730,14 +721,14 @@ actor DemoBackend: Backend {
                                points: ["Weekdays did the work; weekends stayed light, as you planned.",
                                         "The portfolio moved from a domain to a template and two case studies.",
                                         "Savings for Japan are on schedule: four transfers out of ten."],
-                               next: "Keep Mondays for planning — the weeks that started with it finished best."),
+                               next: "Keep Mondays for planning: the weeks that started with it finished best."),
             tokens: 3100, createdAt: at(monthEnd.adding(days: 1)))
         let year = SavedSummary(
             id: "40000000-0000-4000-8000-000000000003", period: "year", start: yearStart, end: DayKey(year: today.year, month: 12, day: 31),
             label: "\(today.year)", done: done(yearStart, today.adding(days: -14)),
             summary: AISummary(headline: "A year of small, steady days: a goal reached every few months.",
                                points: ["You ran your first 10 km in October and kept going.",
-                                        "Twelve books read — the reading goal is done.",
+                                        "Twelve books read. The reading goal is done.",
                                         "July was quiet: a week off, then a strong August."],
                                next: "Pick the one goal for January and give it the first hour of each Monday."),
             tokens: 3600, createdAt: at(today.adding(days: -14)))

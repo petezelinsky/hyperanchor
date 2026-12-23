@@ -1,17 +1,20 @@
-// Runs the web's date, sorting and parts code (src/lib/*.ts) on fixed days and tasks and writes the results to
+// Runs the web's date, sorting, parts and period code (src/lib/*.ts) on fixed days and tasks and writes the results to
 // ios/HyperanchorTests/Fixtures/web-fixtures.json, with the Usage page's sums and its chart's scale
-// (src/components/usage.ts); and the Goals page's grid (src/components/goals/grid.ts) and the order of goals reached to
-// web-goals.json. The iOS unit tests check that the Swift ports produce exactly the same numbers and labels. Re-run after
-// changing any of them:
+// (src/components/usage.ts); the Analytics page's numbers and words and what its summary is written from (numbers.ts,
+// words.ts, summaryInput.ts and its blocks in src/components/analytics) on a set of sized tasks to web-analytics.json; the
+// Goals page's grid (src/components/goals/grid.ts) and the order of goals reached to web-goals.json; and what a day is
+// offered (src/lib/suggest.ts, and `Passed` in src/components/prefs.ts) to web-suggest.json. The iOS unit tests check that
+// the Swift ports produce exactly the same numbers and labels. Re-run after changing any of them:
 //   node scripts/ios-fixtures.mjs
 //
-// Two pages of the app are ports of what the web had before, and what those pages said stays as it was written then: the
-// Analytics of before 22 December 2026 (web-analytics.json, and `tasks`, `scenarios` and `numbers` in web-fixtures.json),
-// and the map of before 21 December 2026 (web-roadmap.json; the Roadmap is switched off in the app). The new pages' parts
-// come with their ports; the Roadmap's data can be the same (ios-fixtures-roadmap.mjs).
+// web-roadmap.json is left as it is: the Roadmap in the app (switched off there) is a port of the map the web had until
+// 21 December 2026, and the file holds what that map said, placed and drew. The new Roadmap's part comes with its port;
+// its data can be the same (ios-fixtures-roadmap.mjs).
 
 import { register } from "node:module";
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile, mkdir } from "node:fs/promises";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const root = new URL("../", import.meta.url);
 const OUT = new URL("ios/HyperanchorTests/Fixtures/web-fixtures.json", root);
@@ -22,11 +25,29 @@ process.env.TZ = "Europe/Warsaw";
 // Node can't load the web's TypeScript as it is: web-modules.mjs turns each module into plain JS as it is imported.
 register("./web-modules.mjs", import.meta.url);
 const dates = await import("../src/lib/dates.ts");
+const stats = await import("../src/lib/stats.ts");
 const tasksLib = await import("../src/lib/tasks.ts");
 const partsLib = await import("../src/lib/parts.ts");
 const usageLib = await import("../src/components/usage.ts");
 
 const { addDays, parseYmd, ymd } = dates;
+
+// Analytics' periods, with weeks starting on Monday (the default) and on Sunday (Settings → Week starts on): the days of
+// one so many back from now, the day a step like that leads to, and how far back the one with that day in it is.
+const periods = [];
+for (const weekStart of [1, 0]) {
+  dates.setWeekStart(weekStart);
+  for (const today of ["2026-10-22", "2026-01-01", "2026-03-31", "2025-12-31", "2024-02-29", "2026-11-15"]) {
+    for (const period of ["week", "month", "year"]) {
+      for (const offset of [0, -1, -2, -13]) {
+        const { start, end } = stats.periodBounds(period, offset, today);
+        const shift = stats.periodShift(period, today, offset);
+        periods.push({ weekStart, today, period, offset, start: ymd(start), end: ymd(end), shift, back: stats.periodOffset(period, shift, today) });
+      }
+    }
+  }
+}
+dates.setWeekStart(1);
 
 const dateCases = [];
 for (const key of ["2026-10-22", "2026-10-19", "2026-10-25", "2026-01-01", "2025-12-31", "2024-02-29", "2026-03-29", "2027-01-04"]) {
@@ -123,6 +144,9 @@ const mergeCases = [
   { now: [pa], base: [pa], next: null },
   // A box ticked along with its task, then changed by hand: it is its own again; one not changed keeps the mark.
   { now: [tick(pa, true), tick(pc, true)], base: [tick(pa, true), tick(pc, true)], next: [pa, tick(pc, true)] },
+  // That taken back (Undo): ticked along with its task again. Ticked by hand instead, it is its own.
+  { now: [pa, tick(pc, true)], base: [pa, tick(pc, true)], next: [tick(pa, true), tick(pc, true)] },
+  { now: [pa, tick(pc, true)], base: [pa, tick(pc, true)], next: [tick(pa), tick(pc, true)] },
   // The offer taken (from no parts at all).
   { now: null, base: null, next: [pa, pd] },
   // Taken while another device had split it by hand: both lists, this one's first.
@@ -149,9 +173,146 @@ const usage = [
   return { limit, days, bars: tokens.map(scale.bar), line: scale.line, figures: usageLib.usageFigures(days) };
 });
 
-const { tasks, scenarios, numbers } = JSON.parse(await readFile(OUT, "utf8"));
-await writeFile(OUT, JSON.stringify({ tasks, scenarios, dates: dateCases, grids, ranges, sortSample, sorting, matching, numbers, parts, usage }));
-console.log(`Wrote ${OUT.pathname}: ${dateCases.length} dates, ${sortSample.length} tasks to sort`);
+await mkdir(new URL("ios/HyperanchorTests/Fixtures/", root), { recursive: true });
+await writeFile(OUT, JSON.stringify({ periods, dates: dateCases, grids, ranges, sortSample, sorting, matching, parts, usage }));
+console.log(`Wrote ${OUT.pathname}: ${periods.length} periods, ${dateCases.length} dates`);
+
+// ── The Analytics page: its numbers for weeks, months and years, on tasks with sizes; and for some of them its words, and
+// what the summary is written from ──
+{
+  const { analytics, analyticsRange, chartScale } = await import("../src/components/analytics/numbers.ts");
+  const { axis, often, periodWords, told } = await import("../src/components/analytics/words.ts");
+  const { summaryInput } = await import("../src/components/analytics/summaryInput.ts");
+  const { Head } = await import("../src/components/analytics/Head.tsx");
+  const { DoneChart } = await import("../src/components/analytics/DoneChart.tsx");
+  const { Effort } = await import("../src/components/analytics/Effort.tsx");
+  const { Rhythm } = await import("../src/components/analytics/Rhythm.tsx");
+  // What a block says once it is drawn: its texts in order, and what one of its attributes says.
+  const drawn = (block, props) => {
+    const html = renderToStaticMarkup(createElement(block, props));
+    const plain = (text) => text.replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&amp;/g, "&").trim();
+    return {
+      texts: html.replace(/<[^>]+>/g, "\n").split("\n").map(plain).filter(Boolean),
+      all: (name) => Array.from(html.matchAll(new RegExp(` ${name}="([^"]*)"`, "g")), (m) => plain(m[1])),
+    };
+  };
+
+  // Deterministic pseudo-random tasks (mulberry32).
+  let seed = 20261207;
+  const rand = () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  // [date, done, size (-1: none)], Jan 2025 through Jan 2027.
+  const rows = [];
+  for (let d = parseYmd("2025-01-06"); ymd(d) <= "2027-01-31"; d = addDays(d, 1)) {
+    const count = Math.max(0, Math.floor(rand() * 7) - (d.getDay() === 0 ? 2 : 0));
+    for (let i = 0; i < count; i++) rows.push([ymd(d), rand() < 0.6 ? 1 : 0, rand() < 0.8 ? Math.floor(rand() * 6) : -1]);
+  }
+  // A week whose tasks done have no sizes, and one with nothing done (Monday to Sunday).
+  const week = (from, change) => {
+    const days = new Set(Array.from({ length: 7 }, (_, i) => ymd(addDays(parseYmd(from), i))));
+    for (const row of rows) if (days.has(row[0])) change(row);
+  };
+  week("2026-11-02", (row) => (row[2] = -1));
+  week("2026-10-26", (row) => (row[1] = 0));
+  // A busy day, for the rhythm's brightest star and a taller scale.
+  for (let i = 0; i < 14; i++) rows.push(["2026-11-25", 1, i % 6]);
+
+  const byKey = new Map();
+  rows.forEach(([date, done, size], i) => {
+    if (!byKey.has(date)) byKey.set(date, []);
+    byKey.get(date).push({ title: `Task ${i}`, date, done: !!done, size: size < 0 ? null : size });
+  });
+  const byDate = (key) => byKey.get(key) ?? [];
+
+  const blocks = (page, { name, dates }, todayKey) => {
+    const head = drawn(Head, { page, name });
+    const chart = drawn(DoneChart, { page, todayKey, dates });
+    const effort = drawn(Effort, { total: page.total });
+    const rhythm = drawn(Rhythm, { page, todayKey });
+    return {
+      head: head.texts,
+      tips: head.all("data-tip"),
+      chart: chart.texts,
+      chartLabel: chart.all("aria-label")[0],
+      effort: effort.texts,
+      effortLabel: effort.all("aria-label")[0],
+      rhythm: rhythm.texts,
+    };
+  };
+  const tally = (t) => [t.done, t.open, t.planned, t.effort, t.sized, t.days, t.active, ...t.levels];
+  const pages = [];
+  const run = (weekStart, todays, offsets, firsts, words = false) => {
+    dates.setWeekStart(weekStart);
+    for (const today of todays)
+      for (const view of ["week", "month", "year"])
+        for (const offset of offsets)
+          for (const first of firsts) {
+            const p = analytics(view, offset, today, first, byDate);
+            const stars = p.rhythm.flatMap((w) => w.days);
+            const names = periodWords(view, offset, today);
+            pages.push({
+              weekStart,
+              today,
+              view,
+              offset,
+              first,
+              range: analyticsRange(view, offset, today),
+              start: ymd(p.start),
+              end: ymd(p.end),
+              current: p.current,
+              total: tally(p.total),
+              previous: tally(p.previous),
+              versus: [p.versus.kind, "diff" in p.versus ? p.versus.diff : 0],
+              pace: p.pace,
+              leftOpen: p.leftOpen,
+              scale: [p.scale.top, p.scale.step],
+              units: p.units.map((u) => [ymd(u.start), ymd(u.end), u.when, ...tally(u.tally)]),
+              rhythm: {
+                from: stars[0].key,
+                months: p.rhythm.map((w) => w.month),
+                levels: stars.map((s) => s.level ?? "x").join(""),
+                done: stars.map((s) => s.tally.done),
+              },
+              names: [names.dates, names.short, names.name],
+              words: words
+                ? {
+                    bars: p.units.map((u) => {
+                      const { name, lines } = told(u, today, view === "year");
+                      const { wide, short } = axis(u, view, today);
+                      return [name, wide, short, ...lines];
+                    }),
+                    stars: stars.map((s) => told(s, today)).map(({ name, lines }) => [name, ...lines]),
+                    ...blocks(p, names, today),
+                    input: summaryInput(view, offset, today, first, byDate),
+                  }
+                : null,
+            });
+          }
+  };
+  // Weeks from Monday (the default) and from Sunday (Settings → Week starts on).
+  run(1, ["2026-12-07"], [0, -1, -3], ["2025-01-06"], true);
+  run(1, ["2026-11-30", "2026-10-22", "2026-03-11", "2026-01-01", "2025-12-31", "2026-11-15", "2025-01-08"], [0, -1, -3], ["2025-01-06"]);
+  // A first day later on, or none yet (today is the first): periods before it, and the first one.
+  run(1, ["2026-12-07"], [-8], ["2026-10-14"], true);
+  run(1, ["2026-12-07", "2025-01-08"], [0, -1, -2, -13], ["2026-10-14", null]);
+  run(0, ["2026-12-07", "2026-11-15"], [0, -1], ["2025-01-06"]);
+  dates.setWeekStart(1);
+
+  const scale = [...Array.from({ length: 121 }, (_, i) => i), 150, 199, 201, 250, 333, 999, 1000, 1001, 4999, 9999, 20001, 123456].map((most) => {
+    const { top, step } = chartScale(most);
+    return [most, top, step];
+  });
+  const paces = [0, 0.01, 0.049, 0.05, 0.1, 1, 1.25, 2.449, 3.05, 9.95, 12.5, 99.94, 99.95, 99.96, 100, 100.5, 1151.5, 123456.7].map((n) => [n, often(n)]);
+
+  const ANALYTICS = new URL("ios/HyperanchorTests/Fixtures/web-analytics.json", root);
+  await writeFile(ANALYTICS, JSON.stringify({ tasks: rows, pages, scale, paces }));
+  console.log(`Wrote ${ANALYTICS.pathname}: ${rows.length} tasks, ${pages.length} pages`);
+}
 
 // ── The Goals page (src/components/goals/grid.ts, latestReached in src/lib/goals.ts): the grid at every width, the
 // row's card size, where the arrows go, and the order of the shelf ──
@@ -187,4 +348,119 @@ console.log(`Wrote ${OUT.pathname}: ${dateCases.length} dates, ${sortSample.leng
   const GOALS = new URL("ios/HyperanchorTests/Fixtures/web-goals.json", root);
   await writeFile(GOALS, JSON.stringify({ grids, rails, steps, reached, order }));
   console.log(`Wrote ${GOALS.pathname}: ${grids.length} grids, ${steps.length} steps, ${order.length} goals reached`);
+}
+
+// ── Suggested for a day (src/lib/suggest.ts): the habits found in a person's tasks, a usual day, the room, what is offered
+// and what the offers became; and what was waved away (`Passed` in src/components/prefs.ts) ──
+{
+  const suggest = await import("../src/lib/suggest.ts");
+  const prefs = await import("../src/components/prefs.ts");
+  const { habitsFor, habitKey, usualDay, roomFor, offersFor, dealtOn } = suggest;
+  const TODAY = "2026-12-20"; // a Sunday
+  const day = (n) => ymd(addDays(parseYmd(TODAY), n));
+  const t = (title, n, done = true, goalId = null) => ({ title, date: day(n), done, goalId });
+  const run = (title, days, done = true, goalId = null) => days.map((n) => t(title, n, done, goalId));
+
+  const keys = ["Отжимания: 3 подхода", "отжимания — 4 подхода", "Run 5 km", "  12  ", "", "Café (à la carte)", "Cafe\u0301", "ŻÓŁĆ i mleko", "A/B", "Don’t stop", "日本語の勉強 2", "🏃 Run!", "ß Straße"].map((s) => [s, habitKey(s)]);
+
+  // Histories that each say one thing (as scripts/suggest.test.mjs), then a long mixed one, drawn (mulberry32).
+  const pasts = [
+    [t("Пробежка 5 км", -14), t("Пробежка 7 км", -7)],
+    run("Run", [-14, -7, 0]),
+    run("Run", [-14, -7, 2]),
+    [...run("Run", [-14]), t("Run", -7, false)],
+    [...run("Read", [-28, -21, -14], false), t("Read", -7)],
+    run("Зарядка", [-6, -5, -3, -2, -1]),
+    [...run("Зарядка", [-6, -5, -3, -2, -1]), t("Зарядка", 1, false)],
+    [t("Push-ups: 3 sets", -15), t("Push-ups: 3 sets", -10), t("Push-ups:  4 \n sets ", -5)],
+    run("Call home", [-28, -21, -14, -7]),
+    [...run("Weekly review", [-28, -21, -14, -7], true, "g1"), ...run("Water the plants", [-14, -7]), ...run("Stretch", [-6, -5, -4, -3, -2, -1])],
+    [..."abcdefghi"].flatMap((c) => run(`Thing ${c}`, [-14, -7])),
+    [-1, -2, -3, -4, -5].flatMap((n, i) => Array.from({ length: i + 2 }, (_, k) => t(`x${k}`, n))),
+    [-1, -2, -3, -4, -5, -6].flatMap((n, i) => Array.from({ length: i + 1 }, (_, k) => t(`x${k}`, n))),
+    [],
+  ];
+  let seed = 20261220;
+  const rand = () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+  const RHYTHMS = [["Gym", 2], ["Run 5 km", 3], ["Laundry", 7], ["Water the plants", 5], ["Read 20 pages", 1], ["Call Mom", 7], ["Plan the week", 7], ["Uczyć się polskiego", 2], ["Budget", 30], ["Стирка", 6]];
+  for (let k = 0; k < 6; k++) {
+    const past = [];
+    for (let n = -80; n <= 40; n++)
+      RHYTHMS.forEach(([title, every], i) => {
+        const falls = (((n + i) % every) + every) % every === 0;
+        if (rand() < (falls ? 0.85 : 0.04) && (n < 0 || rand() < 0.15)) past.push(t(title, n, n < 0 && rand() < 0.8, i % 3 === 0 ? `g${i}` : null));
+      });
+    pasts.push(past);
+  }
+  const histories = pasts.map((past) => ({
+    past: past.map((p) => [p.title, p.date, p.done ? 1 : 0, p.goalId]),
+    usual: usualDay(TODAY, past),
+    days: Array.from({ length: 16 }, (_, i) => i - 1).map((n) => [day(n), habitsFor(day(n), TODAY, past)]),
+  }));
+
+  const rooms = [];
+  for (let have = 0; have <= 5; have++) for (let usual = 0; usual <= 9; usual++) rooms.push([have, usual, roomFor(have, usual)]);
+
+  // The page of a day: its tasks, the steps on offer, the habits read for it, and what was done with them. The page on
+  // today and on a day ahead (where no goal rests), drawn at random; `offersFor` is given what DayView gives it.
+  const habit = (title, goalId = null) => ({ key: habitKey(title), title, goalId });
+  const step = (i, title = `Step ${i}`) => ({ id: `s${i}`, title, goalId: `g${i}` });
+  const HABITS = [habit("Run 5 km", "g1"), habit("Read"), habit("Stretch", "g7"), habit("Call home"), habit("Shop", "g2"), habit("Cook")];
+  const pick = (list, p) => list.filter(() => rand() < p);
+  const pages = [];
+  for (let k = 0; k < 240; k++) {
+    const today = k % 2 === 0;
+    const steps = pick([step(1), step(2, "Read 10 pages"), step(3)], 0.4);
+    const own = Array.from({ length: Math.floor(rand() * 4) }, (_, i) => ({ id: `own${i}`, title: rand() < 0.2 ? "run 7 km" : `Own ${i}`, goalId: rand() < 0.2 ? "g2" : null }));
+    const dealt = [
+      ...pick([{ day: "2026-12-20", task: "t1", step: step(4) }, { day: "2026-12-20", task: "t2", habit: "read" }, { day: "2026-12-20", task: "gone", habit: "cook" }], 0.5),
+      ...pick([{ day: "2026-12-21", task: "t3", habit: "shop" }, { day: "2026-12-20", step: step(5) }, { day: "2026-12-20", step: step(1) }, { day: "2026-12-20", step: step(4) }], 0.3),
+    ];
+    const became = dealt.filter((x) => x.task && x.task !== "gone").map((x) => ({ id: x.task, title: x.step?.title ?? "Read", goalId: x.step?.goalId ?? null }));
+    const onDay = [...own, ...became];
+    const usual = Math.floor(rand() * 7);
+    const open = pick(["g1", "g2", "g3", "g4", "g5"], 0.7);
+    const resting = today ? pick(["g1", "g4", "g7"], 0.3) : [];
+    const gone = pick(HABITS.map((h) => h.key), 0.15);
+    const muted = pick(HABITS.map((h) => h.key), 0.15);
+    const did = dealtOn("2026-12-20", dealt, onDay, steps);
+    const got = offersFor({
+      steps,
+      held: did.held,
+      habits: HABITS,
+      onDay: onDay.filter((x) => !did.took.has(x.id)),
+      usual,
+      open: new Set(open),
+      resting: new Set(resting),
+      gone: (key) => gone.includes(key) || did.habits.has(key),
+      muted: (key) => muted.includes(key),
+    });
+    pages.push({
+      steps, dealt, onDay, usual, open, resting, gone, muted,
+      did: { took: [...did.took].sort(), held: did.held.map((s) => s.id), habits: [...did.habits].sort() },
+      habits: got.habits,
+    });
+  }
+
+  // What was waved away, change by change, and what is still remembered of it on later days.
+  const kept = new Map();
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v) };
+  const moves = [["run", -20, true], ["run", -6, true], ["read", -6, true], ["run", -6, true], ["run", 1, true], ["read", -6, false], ["shop", 0, true], ["run", -6, false], ["constructor", 0, true], ["shop", null, false]];
+  let passed = {};
+  const passes = moves.map(([key, n, on]) => {
+    passed = n === null ? prefs.withoutPasses(passed, key) : prefs.withPass(passed, key, day(n), on);
+    return { key, day: n === null ? null : day(n), on, passed, muted: Object.keys(passed).filter((k) => prefs.isMuted(passed, k)), here: prefs.isPassed(passed, key, day(n ?? 0)) };
+  });
+  prefs.savePassed("a", { run: [day(-29), day(-28), day(-1)], read: [day(-30)], shop: [day(0)] });
+  const reads = [0, 1, 27, 28, 29].map((n) => [day(n), prefs.readPassed("a", day(n))]);
+
+  const SUGGEST = new URL("ios/HyperanchorTests/Fixtures/web-suggest.json", root);
+  await writeFile(SUGGEST, JSON.stringify({ today: TODAY, light: suggest.LIGHT_DAY, reach: suggest.HABIT_REACH, days: suggest.HABIT_DAYS, ahead: suggest.HABIT_AHEAD, keys, histories, rooms, pageHabits: HABITS, pages, passes, reads }));
+  console.log(`Wrote ${SUGGEST.pathname}: ${histories.length} histories, ${pages.length} pages`);
 }

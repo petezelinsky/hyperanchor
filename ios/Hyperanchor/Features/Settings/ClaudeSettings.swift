@@ -3,22 +3,56 @@ import UIKit
 
 /// The apps connected through Hyperanchor's connector (`/mcp`), Claude for one (`useConnections` in SettingsSheet.tsx):
 /// asked when Settings opens and again when the app comes back to the front (from adding it in Claude, say), shared by
-/// the row on Settings' first page ("Connected") and the Claude page under it. nil until the server has answered; an ask
-/// that fails keeps what was there.
+/// the row on Settings' first page ("Connected") and the Claude page under it. Until the server has answered it is what
+/// it said last time (nil at first, drawn as nothing connected: what most people have).
 @MainActor
 @Observable
 final class Connections {
     private(set) var list: [ConnectedApp]?
+    /// The last question got no answer: the list may be out of date.
+    private(set) var failed = false
+    /// The question is on its way.
+    private(set) var checking = false
+    var connected: Bool { !(list ?? []).isEmpty }
     /// Whether Claude itself has Hyperanchor. Claude Code, Cursor and others are only in the list of connected apps.
     var inClaude: Bool { (list ?? []).contains(where: \.isClaude) }
 
-    func load(_ backend: Backend) async {
-        if let fresh = try? await backend.connections() { list = fresh } else if list == nil { list = [] }
+    /// The last answer of this run, and whose it was.
+    @ObservationIgnored private static var known: (account: String, list: [ConnectedApp])?
+    @ObservationIgnored private var account: String?
+
+    func load(_ session: Session, byHand: Bool = false) async {
+        guard let account = session.accountID else { return }
+        await load(session.backend, account: account, byHand: byHand)
+    }
+
+    /// `byHand`: from "Try again", where an answer that comes at once (no network) still lets "Checking…" be read.
+    func load(_ backend: any Backend, account: String, byHand: Bool = false) async {
+        self.account = account
+        if list == nil, let known = Self.known, known.account == account { list = known.list }
+        checking = true
+        defer { checking = false }
+        async let read: Void? = byHand ? Task.sleep(for: .milliseconds(500)) : nil
+        let fresh = try? await backend.connections()
+        _ = try? await read
+        guard !Task.isCancelled else { return }
+        if let fresh {
+            // The first answer is simply there; a change made meanwhile (added in Claude) is seen to happen.
+            animated(list == nil ? nil : Self.change) { keep(fresh) }
+        }
+        animated(Self.change) { failed = fresh == nil }
     }
 
     func remove(_ id: String) {
-        list?.removeAll { $0.id == id }
+        animated(Self.change) { keep((list ?? []).filter { $0.id != id }) }
     }
+
+    private func keep(_ apps: [ConnectedApp]) {
+        list = apps
+        if let account { Self.known = (account, apps) }
+    }
+
+    static var change: Animation { Motion.choose(Motion.settle, reduceMotion: UIAccessibility.isReduceMotionEnabled) }
 }
 
 /// Claude, one level down from Settings (`ClaudePage` in SettingsSheet.tsx), in words only: whether Hyperanchor is in
@@ -29,14 +63,13 @@ final class Connections {
 struct ClaudeSettings: View {
     @Environment(AppModel.self) private var model
     @Environment(Connections.self) private var connections
-    @Environment(\.settingsMargin) private var margin
     @Environment(\.settingsWide) private var wide
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var busy: String?
-    @State private var failed = false
+    /// The app that couldn't be disconnected.
+    @State private var failed: String?
 
     private static let address = AppConfig.apiBaseURL.appending(path: "mcp").absoluteString
     private static let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
@@ -49,63 +82,79 @@ struct ClaudeSettings: View {
     private static let examples = ["What’s on my plate today?", "Move everything unfinished to tomorrow.", "Plan next week around my goals."]
 
     var body: some View {
+        let connected = connections.connected
         let inClaude = connections.inClaude
         ScrollView {
             VStack(spacing: 0) {
-                hero(inClaude)
+                SettingsGroup(first: true) { hero(inClaude) }
 
-                if connections.list?.isEmpty == true {
-                    VStack(spacing: 0) {
-                        SettingsBand(title: "How to connect")
+                SettingsFold(shown: !connected) {
+                    SettingsGroup(title: "How to connect") {
                         StepRow(n: 1, title: "Press Add to Claude", hint: "Claude opens with Hyperanchor filled in. Press Add there.")
                         StepRow(n: 2, title: "Allow access", hint: "Sign in to Hyperanchor if asked, then press Allow.")
                         StepRow(n: 3, title: "Ask Claude", hint: "In any chat, in your own words.", last: true)
                     }
-                    .transition(.opacity)
                 }
 
-                SettingsBand(title: "Try asking")
-                ForEach(Self.examples, id: \.self) { words in
-                    AskRow(words: words, last: words == Self.examples.last,
-                           chat: inClaude ? URL(string: "https://claude.ai/new?q=\(Self.encoded(words))") : nil)
+                SettingsGroup(title: "Try asking") {
+                    ForEach(Self.examples, id: \.self) { ask($0, inClaude: inClaude, last: $0 == Self.examples.last) }
                 }
 
-                if let apps = connections.list, !apps.isEmpty { connected(apps).transition(.opacity) }
+                SettingsFold(shown: connected || connections.failed) { connectedApps }
 
-                SettingsBand(title: "Connect by hand")
-                AddressRow(address: Self.address)
+                SettingsGroup(title: "Connect by hand") { AddressRow(address: Self.address) }
                 // (an arrow stays with the word before it)
                 SettingsNote(text: "Paste it in Claude: Customize\u{00A0}→ Connectors\u{00A0}→ Add\u{00A0}→ Add custom connector.")
-                    .padding(.bottom, 28)
             }
-            .animation(Motion.choose(Motion.settle, reduceMotion: reduceMotion), value: connections.list)
+            .padding(.bottom, 24)
         }
         .settingsChrome("Claude")
-        .task { await connections.load(model.session.backend) }
+        .task { await connections.load(model.session) }
         // Back from Claude (adding the connector there, say): asked again, so the page says so at once.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await connections.load(model.session.backend) } }
+            if phase == .active { Task { await connections.load(model.session) } }
         }
         .onChange(of: connections.list) { before, now in announce(from: before, to: now) }
     }
 
-    /// Whether Hyperanchor is in Claude, in two lines, and the one thing to do next: under them, across the page, on
+    /// Whether Hyperanchor is in Claude, in two lines, and the one thing to do next: under them, across the card, on
     /// iPhone; at the end of the line in the iPad's window. The page's one black button is what is left to do (Add to
     /// Claude); once that's done, Open Claude is as quiet as the rest.
     private func hero(_ inClaude: Bool) -> some View {
-        let words = VStack(alignment: .leading, spacing: wide ? 2 : 4) {
-            Text(inClaude ? "Hyperanchor is connected to Claude" : "Use Hyperanchor in Claude")
-                .type(wide ? Tokens.Typography.callout : Tokens.Typography.title2, weight: .semibold)
-                .foregroundStyle(.ink)
-                .accessibilityAddTraits(.isHeader)
-            Text(inClaude ? "Ask Claude to plan your day, add tasks or say what’s left." : "Plan your day and add tasks from a chat.")
-                .font(.token(wide ? Tokens.Typography.footnote : Tokens.Typography.body))
-                .foregroundStyle(.ink3)
+        let beside = wide && !typeSize.isAccessibilitySize
+        let layout = beside ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+        return layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(inClaude ? "Hyperanchor is connected to Claude" : "Use Hyperanchor in Claude")
+                    .font(.token(Tokens.Typography.callout, weight: .semibold))
+                    .foregroundStyle(.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text(inClaude ? "Ask Claude to plan your day, add tasks or say what’s left." : "Plan your day and add tasks from a chat.")
+                    .font(.token(Tokens.Typography.footnote))
+                    .foregroundStyle(.ink3)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .contentTransition(.opacity)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if inClaude {
+                    heroButton("Open Claude", Self.newChat).buttonStyle(SecondaryButtonStyle(fill: !beside))
+                } else {
+                    heroButton("Add to Claude", Self.addToClaude).buttonStyle(PrimaryButtonStyle(fill: !beside))
+                }
+            }
+            .fixedSize(horizontal: beside, vertical: false)
+            // (one line, whole, at the largest text sizes too)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        let press = Button { openURL(inClaude ? Self.newChat : Self.addToClaude) } label: {
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(SettingsMetrics.inset)
+    }
+
+    private func heroButton(_ title: String, _ url: URL) -> some View {
+        Button { openURL(url) } label: {
             HStack(spacing: 6) {
-                Text(inClaude ? "Open Claude" : "Add to Claude")
+                Text(title)
                 Image(systemName: "arrow.up.right")
                     .imageScale(.small)
                     .accessibilityHidden(true)
@@ -113,45 +162,52 @@ struct ClaudeSettings: View {
         }
         .accessibilityHint("Opens Claude")
         .accessibilityIdentifier("settings.addToClaude")
-        let button = Group {
-            if inClaude {
-                press.buttonStyle(SecondaryButtonStyle(fill: !wide))
-            } else {
-                press.buttonStyle(PrimaryButtonStyle(fill: !wide))
-            }
-        }
-        let beside = wide && !typeSize.isAccessibilitySize
-        let layout = beside ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-        return layout {
-            words.frame(maxWidth: .infinity, alignment: .leading)
-            button.fixedSize(horizontal: wide, vertical: false)
-        }
-        .frame(minHeight: beside ? 64 : nil)
-        .padding(.horizontal, margin)
-        .padding(.top, wide ? 4 : 6)
-        .padding(.bottom, wide ? 6 : 0)
     }
 
-    private func connected(_ apps: [ConnectedApp]) -> some View {
-        VStack(spacing: 0) {
-            SettingsBand(title: "Connected apps")
+    /// Something to ask Claude: once it has Hyperanchor, a tap opens a new chat with these words; until then they are just
+    /// words.
+    @ViewBuilder
+    private func ask(_ words: String, inClaude: Bool, last: Bool) -> some View {
+        if inClaude {
+            Button { openURL(URL(string: "https://claude.ai/new?q=\(Self.encoded(words))")!) } label: {
+                SettingsGoRow(title: "“\(words)”", symbol: "arrow.up.right")
+            }
+            .buttonStyle(SettingsGoStyle(last: last))
+            .accessibilityLabel("Ask Claude: \(words)")
+            .accessibilityHint("Opens Claude")
+        } else {
+            Text("“\(words)”")
+                .font(.token(SettingsMetrics.words))
+                .foregroundStyle(.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .settingsRowPlace(last: last)
+        }
+    }
+
+    private var connectedApps: some View {
+        let apps = connections.list ?? []
+        return SettingsGroup(title: "Connected apps") {
             ForEach(apps) { app in
-                SettingsRow(title: app.name, hint: app.status(), last: app.id == apps.last?.id) {
+                SettingsRow(title: app.name, hint: app.status(), last: app.id == apps.last?.id && !connections.failed,
+                            error: failed == app.id ? "Couldn’t disconnect. Check your connection and try again." : nil) {
                     Button("Disconnect") { disconnect(app) }
                         .buttonStyle(OutlineButtonStyle())
                         .disabled(busy == app.id)
                         .accessibilityLabel("Disconnect \(app.name)")
                         .accessibilityIdentifier("settings.disconnect")
                 }
+                .transition(.opacity)
             }
-            if failed {
-                Text("Couldn’t disconnect. Check your connection and try again.")
-                    .font(.token(Tokens.Typography.footnote, weight: .medium))
-                    .foregroundStyle(.redInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, margin)
-                    .padding(.vertical, 6)
+            if connections.failed {
+                SettingsRow(title: "Couldn’t check your connected apps.", last: true) {
+                    Button { Task { await connections.load(model.session, byHand: true) } } label: {
+                        Swap(on: connections.checking) { Text("Try again") } now: { Text("Checking…") }
+                    }
+                    .buttonStyle(OutlineButtonStyle())
+                    .disabled(connections.checking)
+                    .accessibilityIdentifier("settings.connections.retry")
+                }
             }
         }
     }
@@ -159,16 +215,19 @@ struct ClaudeSettings: View {
     private func disconnect(_ app: ConnectedApp) {
         guard busy == nil else { return }
         busy = app.id
-        failed = false
+        withAnimation(Connections.change) { failed = nil }
         Task {
             defer { busy = nil }
             do {
                 try await model.session.backend.disconnect(id: app.id)
                 connections.remove(app.id)
+            } catch APIError.server(status: 404, _) {
+                // Already gone (disconnected elsewhere) counts as done.
+                connections.remove(app.id)
             } catch APIError.unauthorized {
                 model.sessionEnded()
             } catch {
-                failed = true
+                withAnimation(Connections.change) { failed = app.id }
             }
         }
     }
@@ -190,76 +249,28 @@ private struct StepRow: View {
     let title: String
     let hint: String
     var last = false
-    @Environment(\.settingsMargin) private var margin
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(verbatim: "\(n)")
-                .font(.token(Tokens.Typography.body, weight: .medium))
+                .font(.token(SettingsMetrics.words))
                 .monospacedDigit()
                 .foregroundStyle(.ink3)
-                .frame(minWidth: 14, alignment: .leading)
+                .frame(minWidth: 12, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.token(Tokens.Typography.body, weight: .medium))
+                    .font(.token(SettingsMetrics.words))
                     .foregroundStyle(.ink)
                 Text(hint)
                     .font(.token(Tokens.Typography.footnote))
                     .foregroundStyle(.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 10)
-        .frame(minHeight: 62)
-        .padding(.horizontal, margin)
-        .overlay(alignment: .bottom) { if !last { SettingsLine() } }
+        .padding(.vertical, 5)
+        .settingsRowPlace(last: last)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Step \(n): \(title). \(hint)")
-    }
-}
-
-/// Something to ask Claude: once it has Hyperanchor (`chat`), a tap opens a new chat with these words; until then they are
-/// just words.
-private struct AskRow: View {
-    let words: String
-    let last: Bool
-    let chat: URL?
-    @Environment(\.settingsMargin) private var margin
-    @Environment(\.settingsRowHeight) private var height
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        if let chat {
-            Button { openURL(chat) } label: {
-                HStack(spacing: 12) {
-                    text
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.ink3)
-                }
-                .padding(.horizontal, 12)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(SettingsGoStyle(last: last))
-            .accessibilityLabel("Ask Claude: \(words)")
-            .accessibilityHint("Opens Claude")
-        } else {
-            text
-                .padding(.horizontal, margin)
-                .overlay(alignment: .bottom) { if !last { SettingsLine() } }
-        }
-    }
-
-    private var text: some View {
-        Text("“\(words)”")
-            .font(.token(Tokens.Typography.body))
-            .foregroundStyle(.ink2)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
-            .frame(minHeight: height)
     }
 }
 
@@ -267,8 +278,6 @@ private struct AskRow: View {
 /// sizes).
 private struct AddressRow: View {
     let address: String
-    @Environment(\.settingsMargin) private var margin
-    @Environment(\.settingsRowHeight) private var height
     @Environment(\.dynamicTypeSize) private var typeSize
     /// When it was copied, while the button still says so.
     @State private var copied: Date?
@@ -287,13 +296,12 @@ private struct AddressRow: View {
                 Swap(on: copied != nil) { Text("Copy") } now: { Text("Copied") }
             }
             .buttonStyle(OutlineButtonStyle())
+            .fixedSize()
             .sensoryFeedback(.success, trigger: copied) { _, now in now != nil }
             .accessibilityLabel(copied == nil ? "Copy the address" : "Copied")
             .accessibilityIdentifier("settings.copyConnector")
         }
-        .padding(.vertical, 6)
-        .frame(minHeight: height)
-        .padding(.horizontal, margin)
+        .settingsRowPlace(last: true)
         .accessibilityElement(children: .contain)
         .task(id: copied) {
             // "Copied" for a moment, then the button is itself again.

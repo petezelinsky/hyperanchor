@@ -9,8 +9,14 @@ enum TaskCard {
     static let radius: CGFloat = 10
     /// Between two cards.
     static let gap: CGFloat = 6
-    /// From the screen's edges on iPhone (on iPad the cards fill the page's column).
-    static let margin: CGFloat = 12
+    /// From the screen's edges on iPhone, where the bars stand too (on iPad the cards fill the page's column).
+    static let margin: CGFloat = 16
+    /// From the screen's edges to a card's box, and to the marks of the rows without a card that line up with it.
+    static let mark = margin + 12
+    /// And to a task's words.
+    static let words = mark + 30
+    /// Over a title's words in their 22-point line (`TaskLine`): a field that edits them starts as far down.
+    static let lead: CGFloat = 4 / 3
 }
 
 /// How a task's card looks: an open task is a white card with a pale edge; a finished one has sunk into the page
@@ -38,7 +44,7 @@ struct TaskCardFace: View {
 }
 
 extension View {
-    /// A card as a row of a list: 6 points between cards, 12 from the screen's edges on iPhone (none in iPad's column),
+    /// A card as a row of a list: 6 points between cards, 16 from the screen's edges on iPhone (none in iPad's column),
     /// no separator, the page itself behind it.
     func cardRow(wide: Bool, top: CGFloat = TaskCard.gap / 2, bottom: CGFloat = TaskCard.gap / 2) -> some View {
         listRowInsets(EdgeInsets(top: top, leading: wide ? 0 : TaskCard.margin, bottom: bottom, trailing: wide ? 0 : TaskCard.margin))
@@ -50,6 +56,131 @@ extension View {
     func cardShape(radius: CGFloat = TaskCard.radius) -> some View {
         contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: radius, style: .continuous))
             .contentShape(.dragPreview, RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+}
+
+// MARK: - Growing and shrinking
+
+/// A card of a list grows and shrinks around what stands in it: a task picked, its parts unfolded, a goal tied. The
+/// words take their new places at once, from the top, and the card's edge uncovers them or closes over them, with the
+/// rows below moving along (with Reduce Motion the card is its new size at once). A List takes a row's new height in one
+/// step unless the row works it out for every frame. A card the person opens (`Router.openedCard`) takes the list along
+/// where it would grow under the bar.
+struct GrowingCard: ViewModifier {
+    let task: String
+
+    @Environment(Router.self) private var router
+    /// What stands in the card, as tall as it is.
+    @State private var height: CGFloat?
+    /// It isn't as tall as it came: the list is told of each new height.
+    @State private var grown = false
+
+    func body(content: Content) -> some View {
+        Grown(height: height, told: grown, inView: router.openedCard == task, content: content
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { now in
+                guard height != nil else { return height = now }
+                grown = true
+                withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : Motion.out(Tokens.Motion.base)) {
+                    height = now
+                } completion: {
+                    if router.openedCard == task { router.openedCard = nil }
+                }
+            })
+    }
+
+    private struct Grown<Words: View>: View, Animatable {
+        var height: CGFloat?
+        let told: Bool
+        let inView: Bool
+        let content: Words
+
+        nonisolated var animatableData: CGFloat {
+            get { height ?? 0 }
+            set { if height != nil { height = newValue } }
+        }
+
+        var body: some View {
+            content
+                .frame(height: height, alignment: .top)
+                .clipped()
+                .background { if told, let height { RowMeasure(height: height, inView: inView) } }
+        }
+    }
+}
+
+/// Words a card grows for come up along with it. In the card's first frame they would show cut in two by its edge, and stay
+/// so for as long as the keyboard takes to load. `there`: they stood in the card already.
+struct ComesWithCard: ViewModifier {
+    @State private var shown: Bool
+
+    init(there: Bool) { _shown = State(initialValue: there || UIAccessibility.isReduceMotionEnabled) }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .task {
+                guard !shown else { return }
+                await NextFrame.drawn()
+                withAnimation(Motion.out(Tokens.Motion.base)) { shown = true }
+            }
+    }
+}
+
+/// Has the list measure the row it stands in again, each time the row is a new height. By itself a List looks again only
+/// at the rows it opened with: one that came in by scrolling it would leave as it was until the row had done growing.
+struct RowMeasure: UIViewRepresentable {
+    let height: CGFloat
+    /// The list moves along as the row grows, so its end stays in view: a card opened near the bottom would lie half
+    /// under the bar, Split with it. It stays clear of the fade over the bar, and its top never leaves the screen.
+    var inView = false
+
+    func makeUIView(context: Context) -> Probe { Probe() }
+
+    func updateUIView(_ probe: Probe, context: Context) {
+        probe.inView = inView
+        probe.height = height
+    }
+
+    final class Probe: UIView {
+        /// What the fade over the bar covers (`ComposerBar`).
+        private static let fade: CGFloat = 24
+
+        var inView = false
+        var height: CGFloat = 0 {
+            didSet { if height != oldValue { tell() } }
+        }
+
+        init() {
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { tell() }
+        }
+
+        private func tell() {
+            var above = superview
+            while let one = above, !(one is UICollectionViewCell) { above = one.superview }
+            guard let row = above else { return }
+            UIView.performWithoutAnimation {
+                row.invalidateIntrinsicContentSize()
+                if inView, let list = row.superview as? UICollectionView { follow(row, in: list) }
+                KeyboardRide.shared.grew(row, to: height + TaskCard.gap)
+            }
+        }
+
+        private func follow(_ row: UIView, in list: UICollectionView) {
+            let inset = list.adjustedContentInset
+            let end = row.frame.minY + height + TaskCard.gap + Self.fade - (list.bounds.height - inset.bottom)
+            let place = min(end, row.frame.minY - inset.top)
+            if place > list.contentOffset.y { list.contentOffset.y = place }
+        }
     }
 }
 
@@ -66,17 +197,16 @@ struct SizeTag: View {
 
     var body: some View {
         let k = min(scale, 1.4)
-        let quiet = done || size == nil
         Text(verbatim: size?.tag ?? "–")
             .font(.system(size: 10.5 * k, weight: .semibold))
             .tracking(0.21 * k)
             .monospacedDigit()
-            .foregroundStyle(quiet ? .ink4 : .ink2)
+            .foregroundStyle(done || size == nil ? DayInk.quiet : DayInk(.ink2))
             .lineLimit(1)
             .fixedSize()
             .frame(width: 32 * k, height: 18 * k)
             .overlay {
-                RoundedRectangle(cornerRadius: 5 * k, style: .continuous).strokeBorder(quiet ? .line : .line2, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 5 * k, style: .continuous).strokeBorder(.line2, lineWidth: 1)
             }
             .accessibilityHidden(true)
     }
@@ -169,44 +299,14 @@ struct SizeMenu: View {
     }
 }
 
-// MARK: - The goal
-
-/// "A step towards" in a task's menu (the web's): the open goals, and the task's own whatever became of it, its own
-/// checked. Choosing one ties the task to it; choosing the checked one lets it go. Then the way to the goal itself.
-struct GoalChoices: View {
-    let task: TaskItem
-    let goals: [Goal]
-    let link: (String?) -> Void
-    let open: (String) -> Void
-
-    var body: some View {
-        let offered = goals.filter { !$0.reached || $0.id == task.goalId }
-        if !offered.isEmpty {
-            Section("A step towards") {
-                ForEach(offered) { goal in
-                    Toggle(isOn: Binding(get: { task.goalId == goal.id }, set: { _ in link(task.goalId == goal.id ? nil : goal.id) })) {
-                        Text(Self.short(goal.title))
-                    }
-                }
-                if let id = task.goalId, goals.contains(where: { $0.id == id }) {
-                    Button("Open goal", systemImage: "arrow.up.right") { open(id) }
-                }
-            }
-        }
-    }
-
-    /// Long names cut to 32 characters, as on the web.
-    static func short(_ title: String) -> String {
-        title.count > 32 ? String(title.prefix(31)) + "…" : title
-    }
-}
-
 // MARK: - The words
 
 /// A task's words: its title, its notes quietly beside it, and the name of the goal it leads to, in gray (the web's
 /// row). On iPhone the goal's name has a line of its own under the title, which keeps the room it needs; on iPad it
 /// stands at the line's end beside the size, at most 190 points, and the title gives way first. Notes give way before
-/// either. Picked (`whole`), the title wraps and the notes follow under it.
+/// either. Picked (`whole`), the title wraps and the notes follow under it. The largest text leaves the chip no room beside
+/// the title: it stands under it there. A task left open on an earlier day says under its title which one (`planned`); on
+/// iPhone its goal's name shares that line.
 struct TaskLine: View {
     let title: String
     var notes = ""
@@ -215,32 +315,49 @@ struct TaskLine: View {
     var whole = false
     /// The goal's name under the title (iPhone) rather than at the line's end (iPad).
     var goalBelow = false
-    /// The title's size: the lists' 16 points, or a day window's 15.
-    var titleStep = Tokens.Typography.callout
-    /// A tap on the goal's name: it leads to the goal.
+    /// A tap on the goal's name leads to the goal. Nil: the name is a part of the row (on iPhone until the task is picked:
+    /// the first tap anywhere on a card picks it, and doesn't leave the list).
     var openGoal: (() -> Void)?
+    /// A tap on the task's own words, the same as on the row around them. They answer it themselves: SwiftUI gives a
+    /// finger that lands near a small target to that target, so the goal's name and the chip would take the title's taps.
+    var tap: (() -> Void)?
     /// A big task's offer or count, right after its title (the notes follow it).
     var chip: PartsChip?
+    /// The task's id, where it may have been said just now (Speak): its words then come up under the stars.
+    var said: String?
+    /// The day it was planned for ("Wed, Nov 11"), among today's tasks.
+    var planned: String?
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The title's line, as high as on the web: the box and the tag are centred on it.
+    @ScaledMetric(relativeTo: .callout) private var line: CGFloat = 22
 
     var body: some View {
-        TaskLineLayout(whole: whole, goalBelow: goalBelow) {
+        TaskLineLayout(whole: whole, goalBelow: goalBelow, chipBelow: typeSize.isAccessibilitySize, line: line) {
             Text(title)
-                .font(.token(titleStep))
-                .foregroundStyle(done ? .ink3 : .ink)
+                .font(.token(Tokens.Typography.callout))
+                .foregroundStyle(done ? DayInk.quiet : DayInk(.ink))
                 .lineLimit(whole ? nil : typeSize.isAccessibilitySize ? 3 : 1)
                 .fixedSize(horizontal: false, vertical: whole)
+                .arrives(said, .title(title))
+                .modifier(OwnTap(action: tap))
                 .layoutValue(key: TaskLineLayout.PartKey.self, value: .title)
             if let chip {
                 chip.layoutValue(key: TaskLineLayout.PartKey.self, value: .chip)
             }
+            if let planned {
+                PlannedDay(words: planned)
+                    .modifier(OwnTap(action: tap))
+                    .layoutValue(key: TaskLineLayout.PartKey.self, value: .planned)
+            }
             if !notes.isEmpty {
                 Text(whole ? notes : notes.replacing(/\s*\n\s*/, with: " · "))
                     .font(.token(Tokens.Typography.body))
-                    .foregroundStyle(whole ? .ink2 : .ink3)
+                    .foregroundStyle(whole ? DayInk(.ink2) : .quiet)
                     .lineLimit(whole ? nil : 1)
                     .fixedSize(horizontal: false, vertical: whole)
+                    .arrives(said, .notes)
+                    .modifier(OwnTap(action: tap))
                     .layoutValue(key: TaskLineLayout.PartKey.self, value: .notes)
             }
             if let goal {
@@ -251,21 +368,44 @@ struct TaskLine: View {
         .multilineTextAlignment(.leading)
     }
 
-    @ViewBuilder
     private func goalWord(_ goal: String) -> some View {
-        let word = Text(goal)
+        Text(goal)
             .font(.token(Tokens.Typography.footnote))
+            .foregroundStyle(DayInk.quiet)
+            .lineLimit(1)
+            .contentShape(GoalReach())
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: -4))
+            .onTapGesture { openGoal?() }
+            .hoverEffect(.highlight)
+            .help("Goal: \(goal)")
+            .allowsHitTesting(openGoal != nil)
+    }
+}
+
+/// The day a task left open was planned for, small and gray under its title.
+struct PlannedDay: View {
+    let words: String
+
+    /// From the foot of the title's line to these words, in the 16 points of their own line.
+    nonisolated static let lead: CGFloat = 5 / 6
+
+    var body: some View {
+        Text(words)
+            .font(.token(Tokens.Typography.caption))
             .foregroundStyle(.ink3)
             .lineLimit(1)
-        if let openGoal {
-            word
-                .contentShape(GoalReach())
-                .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: -4))
-                .onTapGesture(perform: openGoal)
-                .hoverEffect(.highlight)
-                .help("Goal: \(goal)")
+    }
+}
+
+/// Words that answer a tap themselves, the same as the row around them (see `TaskLine.tap`).
+struct OwnTap: ViewModifier {
+    let action: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let action {
+            content.contentShape(Rectangle().inset(by: -4)).onTapGesture(perform: action)
         } else {
-            word
+            content
         }
     }
 }
@@ -281,7 +421,7 @@ struct GoalReach: Shape {
 
 /// How `TaskLine` shares its width (see there).
 struct TaskLineLayout: Layout {
-    enum Part { case title, notes, goal, chip }
+    enum Part { case title, notes, goal, chip, planned }
 
     struct PartKey: LayoutValueKey {
         static let defaultValue = Part.title
@@ -296,12 +436,18 @@ struct TaskLineLayout: Layout {
 
     var whole = false
     var goalBelow = false
+    /// The chip on a line of its own under the title, rather than right after it.
+    var chipBelow = false
+    /// How high the title's first line is: its words stand in the middle of it.
+    var line: CGFloat = 0
     var spacing: CGFloat = 10
 
     /// Notes narrower than this aren't worth showing.
     static let notesLeast: CGFloat = 48
     /// The goal's name at the line's end takes at most this (the web's 190 px).
     static let goalMost: CGFloat = 190
+    /// Between the day under a title and the goal's name beside it.
+    static let beside: CGFloat = 8
 
     /// What each part gets of `width`, given what each would take on one line (0: there is no such part).
     /// `chip`: a big task's offer or count, which follows the title wherever it ends (its room comes off the title's).
@@ -345,40 +491,65 @@ struct TaskLineLayout: Layout {
         let parts = subviews.map { $0[PartKey.self] }
         let index = { (part: Part) in parts.firstIndex(of: part) }
         let ideal = { (part: Part) -> CGFloat in index(part).map { subviews[$0].sizeThatFits(.unspecified).width } ?? 0 }
-        let t = ideal(.title), n = ideal(.notes), g = ideal(.goal), c = ideal(.chip)
-        let first = t + (c > 0 ? spacing + c : 0) + (n > 0 ? spacing + n : 0)
-        let width = proposed.flatMap { $0.isFinite ? $0 : nil } ?? (goalBelow ? max(first, g) : first + (g > 0 ? spacing + g : 0))
-        let w = Self.widths(in: width, title: t, notes: n, goal: g, goalBelow: goalBelow, whole: whole, spacing: spacing, chip: c)
+        let t = ideal(.title), n = ideal(.notes), g = ideal(.goal), c = ideal(.chip), p = ideal(.planned)
+        let first = t + (c > 0 && !chipBelow ? spacing + c : 0) + (n > 0 ? spacing + n : 0)
+        let second = p + (goalBelow && g > 0 ? (p > 0 ? Self.beside : 0) + g : 0)
+        let width = proposed.flatMap { $0.isFinite ? $0 : nil } ?? max(first + (!goalBelow && g > 0 ? spacing + g : 0), second)
+        let w = Self.widths(in: width, title: t, notes: n, goal: g, goalBelow: goalBelow, whole: whole, spacing: spacing, chip: chipBelow ? 0 : c)
 
         var frames = [CGRect?](repeating: nil, count: subviews.count)
         var height: CGFloat = 0
         var baseline: CGFloat = 0
         var titleWidth: CGFloat = 0
+        var lead: CGFloat = 0
         if let i = index(.title) {
             let proposal = ProposedViewSize(width: w.title, height: nil)
             let size = subviews[i].sizeThatFits(proposal)
-            baseline = subviews[i].dimensions(in: proposal)[.firstTextBaseline]
+            lead = max(0, (line - subviews[i].sizeThatFits(.unspecified).height) / 2)
+            baseline = lead + subviews[i].dimensions(in: proposal)[.firstTextBaseline]
             titleWidth = min(size.width, w.title)
-            frames[i] = CGRect(origin: .zero, size: CGSize(width: titleWidth, height: size.height))
-            height = size.height
+            frames[i] = CGRect(x: 0, y: lead, width: titleWidth, height: size.height)
+            height = lead + size.height
         }
-        // The chip right after the title, centred on its first line.
+        // The chip right after the title, on its baseline. It is a little taller than the line and reaches into the
+        // card's own room above and below, so a card with a chip is as tall as the others.
         var chipEnd: CGFloat = titleWidth
         if let i = index(.chip), c > 0 {
             let size = subviews[i].sizeThatFits(.unspecified)
-            let firstLine = baseline + 5
-            let y = max(0, firstLine / 2 - size.height / 2)
-            frames[i] = CGRect(origin: CGPoint(x: titleWidth + spacing, y: y), size: size)
-            chipEnd = titleWidth + spacing + size.width
-            height = max(height, y + size.height)
+            if chipBelow {
+                frames[i] = CGRect(origin: CGPoint(x: 0, y: height + 4), size: size)
+                height += 4 + size.height
+            } else {
+                let y = baseline - subviews[i].dimensions(in: .unspecified)[.firstTextBaseline]
+                frames[i] = CGRect(origin: CGPoint(x: titleWidth + spacing, y: y), size: size)
+                chipEnd = titleWidth + spacing + size.width
+            }
+        }
+        // The day it was planned for, right under the title.
+        var planned: CGRect?
+        if let i = index(.planned), p > 0 {
+            let size = subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            let place = CGRect(x: 0, y: height + lead + PlannedDay.lead, width: min(size.width, width), height: size.height)
+            planned = place
+            frames[i] = place
+            height = place.maxY
         }
         if let i = index(.goal), w.goal > 0 {
-            let proposal = ProposedViewSize(width: w.goal, height: nil)
+            // Under the title, or beside the day where that stands there already; else at the end of the line (in the
+            // middle of the two lines, where there are two).
+            let x = goalBelow ? planned.map { $0.maxX + Self.beside } ?? 0 : 0
+            let proposal = ProposedViewSize(width: min(w.goal, max(0, width - x)), height: nil)
             let size = subviews[i].sizeThatFits(proposal)
-            let wide = min(size.width, w.goal)
-            let origin = goalBelow
-                ? CGPoint(x: 0, y: height + 2)
-                : CGPoint(x: width - wide, y: baseline - subviews[i].dimensions(in: proposal)[.firstTextBaseline])
+            let wide = min(size.width, w.goal, max(0, width - x))
+            let words = subviews[i].dimensions(in: proposal)[.firstTextBaseline]
+            let origin: CGPoint
+            if !goalBelow {
+                origin = CGPoint(x: width - wide, y: planned.map { ($0.maxY - size.height) / 2 } ?? baseline - words)
+            } else if let day = index(.planned), let planned {
+                origin = CGPoint(x: x, y: planned.minY + subviews[day].dimensions(in: .unspecified)[.firstTextBaseline] - words)
+            } else {
+                origin = CGPoint(x: 0, y: height + 2)
+            }
             frames[i] = CGRect(origin: origin, size: CGSize(width: wide, height: size.height))
             height = max(height, origin.y + size.height)
         }
@@ -391,6 +562,6 @@ struct TaskLineLayout: Layout {
             frames[i] = CGRect(origin: origin, size: CGSize(width: min(size.width, w.notes), height: size.height))
             height = max(height, origin.y + size.height)
         }
-        return Plan(width: width, height: height, frames: frames)
+        return Plan(width: width, height: max(height, line), frames: frames)
     }
 }

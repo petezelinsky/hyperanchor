@@ -53,9 +53,9 @@ struct GlassIconButton<Glyph: View>: View {
 }
 
 extension GlassIconButton where Glyph == AnyView {
-    init(symbol: String, label: String, size: CGFloat = 44, weight: Font.Weight = .semibold, action: @escaping () -> Void) {
+    init(symbol: String, label: String, size: CGFloat = 44, action: @escaping () -> Void) {
         self.init(label: label, size: size, action: action) {
-            AnyView(Image(systemName: symbol).font(.system(size: 16, weight: weight)))
+            AnyView(Image(systemName: symbol).font(.icon(Icon.barSize)))
         }
     }
 }
@@ -66,7 +66,7 @@ struct SheetCloseButton: View {
     let action: () -> Void
 
     var body: some View {
-        GlassIconButton(symbol: Icon.close, label: label, size: 40, weight: .semibold, action: action)
+        GlassIconButton(symbol: Icon.close, label: label, size: 40, action: action)
     }
 }
 
@@ -85,7 +85,9 @@ struct GlassPressStyle: ButtonStyle {
 
 /// A choice among a few in a glass capsule (Day / Week / Month, Analytics' periods, the Roadmap's zoom; Appearance and
 /// the week's first day in Settings): the picked one lit by a pill that slides to it. Segments share the width, as
-/// wide as the widest label (or `width`). VoiceOver meets each as a button, the picked one selected.
+/// wide as the widest label in its heavier, picked weight (or `width`), so the capsule keeps its size whichever is
+/// picked. The pill is one capsule behind the row that travels to the picked segment, whoever changed the choice (a
+/// tap here, a swipe, a key). VoiceOver meets each as a button, the picked one selected.
 struct GlassSegments<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, label: String)]
@@ -94,46 +96,74 @@ struct GlassSegments<Value: Hashable>: View {
     var width: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
-    @Namespace private var pill
+    /// Where the pill last stood: with nothing picked (the Roadmap's zoom, after a zoom of the person's own) it fades
+    /// where it is, and comes back from there.
+    @State private var rest = 0
 
-    /// 44 points, as tall as the bar's round buttons (38 where room is short).
+    /// 44 points, as tall as the bar's round buttons (38 where room is short, and in a row of Settings, which then keeps
+    /// the height of every other row).
     private var height: CGFloat { compact ? 38 : 44 }
 
+    private var slide: Animation { Motion.choose(.spring(duration: 0.32, bounce: 0.18), reduceMotion: reduceMotion) }
+
     var body: some View {
+        let picked = options.firstIndex { $0.value == selection }
         EqualWidthHStack(minWidth: width.map { $0 - 8 } ?? 0) {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 segment(option.value, option.label)
             }
         }
+        .background {
+            GeometryReader { geo in
+                let column = geo.size.width / CGFloat(max(1, options.count))
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: column * CGFloat(picked ?? rest))
+                    Capsule()
+                        .fill(scheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.07))
+                        .frame(width: column)
+                        .opacity(picked == nil ? 0 : 1)
+                    Spacer(minLength: 0)
+                }
+                .animation(slide, value: picked)
+            }
+            .accessibilityHidden(true)
+        }
+        .onChange(of: picked, initial: true) { _, new in
+            if let new { rest = new }
+        }
         .padding(4)
-        .glassSurface(Capsule())
+        // (Still glass: lit under a finger, the whole capsule would swell and wash the pill out just as it sets off.
+        // What answers the touch here is the pill.)
+        .glassSurface(Capsule(), interactive: false)
         .fixedSize()
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
-        .sensoryFeedback(.selection, trigger: selection)
     }
 
     private func segment(_ value: Value, _ text: String) -> some View {
         let on = value == selection
+        let step = compact ? Tokens.Typography.footnote : Tokens.Typography.callout
         return Button {
             guard !on else { return }
-            withAnimation(Motion.choose(.spring(duration: 0.32, bounce: 0.18), reduceMotion: reduceMotion)) { selection = value }
+            Haptics.select()
+            withAnimation(slide) { selection = value }
         } label: {
+            // (every label keeps the room of its heavier, picked self: the capsule never changes width as the choice moves)
             Text(text)
-                .font(.token(compact ? Tokens.Typography.footnote : Tokens.Typography.callout, weight: on ? .semibold : .medium))
-                .foregroundStyle(on ? .ink : .ink2)
+                .font(.token(step, weight: .semibold))
+                .hidden()
+                .overlay {
+                    Text(text)
+                        .font(.token(step, weight: on ? .semibold : .medium))
+                        .foregroundStyle(on ? .ink : .ink2)
+                        .fixedSize()
+                }
                 .lineLimit(1)
                 .padding(.horizontal, compact ? 12 : 16)
                 .frame(maxWidth: .infinity, minHeight: height - 8)
-                .background {
-                    if on {
-                        Capsule()
-                            .fill(scheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.07))
-                            .matchedGeometryEffect(id: "pill", in: pill)
-                    }
-                }
-                .contentShape(Capsule())
+                // (a compact segment is drawn 30 points tall: its touch reaches 44)
+                .contentShape(compact ? AnyShape(TallerShape(by: 7)) : AnyShape(Capsule()))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(text)
@@ -214,8 +244,13 @@ private struct InkSwitch: UIViewRepresentable {
         init(isOn: Binding<Bool>) { self.isOn = isOn }
 
         @objc func changed(_ control: UISwitch) {
+            let asked = control.isOn
             UIView.transition(with: control, duration: 0.2, options: .transitionCrossDissolve) { InkSwitch.paint(control) }
-            isOn.wrappedValue = control.isOn
+            isOn.wrappedValue = asked
+            // Not taken (a question comes first, as before the AI): it goes back, whether or not the page is drawn again.
+            guard isOn.wrappedValue != asked else { return }
+            control.setOn(!asked, animated: true)
+            InkSwitch.paint(control)
         }
     }
 }
@@ -239,6 +274,8 @@ extension View {
 
 private struct FittedSheet: ViewModifier {
     let height: CGFloat
+    /// The sheet stands at the screen's foot; in a wide iPad window it floats in the middle, with no foot under it.
+    @Environment(\.narrowWindow) private var narrow
     /// The home indicator's room the sheet keeps at its foot (before iOS 26).
     @State private var inset: CGFloat = 0
 
@@ -254,10 +291,11 @@ private struct FittedSheet: ViewModifier {
             // room), and iOS 27 keeps that room inside the glass as a safe area. Asked for that much less, the glass is
             // as tall as what it holds; and what it holds reaches into that room, so it starts at the glass's very top
             // and sits as far from its foot as from its sides. (Kept out of it, it was centered in the room above,
-            // its top under the glass's edge.)
+            // its top under the glass's edge: iOS 27.2 keeps it out whatever it asks, so it hangs from the top.)
             content
+                .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                 .ignoresSafeArea(.container, edges: .bottom)
-                .presentationDetents([.height(max(100, height - Self.screenFoot))])
+                .presentationDetents([.height(max(100, height - (narrow ? Self.screenFoot : 0)))])
                 .presentationDragIndicator(.hidden)
         } else {
             content
@@ -284,16 +322,16 @@ private struct SheetSurface: ViewModifier {
     }
 }
 
-/// A sheet's close in its navigation bar: on iOS 26 the system's own (the cross in glass), before it the cross.
+/// A sheet's close in its navigation bar: the cross in the bar's own glass (iOS 26 gives a bar's button its glass),
+/// drawn with the family's line, as every other sign in a bar. (The system's own close has a heavier cross, 2 points.)
 struct CloseToolbarButton: View {
     let action: () -> Void
 
     var body: some View {
-        if #available(iOS 26, *) {
-            Button(role: .close, action: action)
-        } else {
-            Button(action: action) { Image(systemName: Icon.close) }
-                .accessibilityLabel("Close")
+        Button(action: action) {
+            Image(systemName: Icon.close).font(.icon(Icon.barSize - 2))
         }
+        .tint(.ink)
+        .accessibilityLabel("Close")
     }
 }

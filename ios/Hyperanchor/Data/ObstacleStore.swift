@@ -28,6 +28,7 @@ final class ObstacleStore {
     @ObservationIgnored private var pausedUntil = Date.distantPast
     @ObservationIgnored private var wasRead = false
     @ObservationIgnored private var asked = ""
+    @ObservationIgnored private var epoch = 0
     @ObservationIgnored private var timer: Task<Void, Never>?
     /// What is said about one obstacle reaches the server in the order it was said.
     @ObservationIgnored private var told: [String: Task<Void, Never>] = [:]
@@ -60,7 +61,17 @@ final class ObstacleStore {
         }
     }
 
+    /// Everything was erased: there is nothing to be in the way of. (A look on its way has no say any more.)
+    func reset() {
+        epoch += 1
+        timer?.cancel()
+        list = []
+        off = []
+        asked = ""
+    }
+
     private func run() async {
+        let started = epoch
         if busy {
             again = true
             return
@@ -77,7 +88,7 @@ final class ObstacleStore {
         }
         // What there is, at once (cheap), before asking for a new look.
         if !wasRead {
-            guard let found = try? await backend.fetchObstacles() else { return }
+            guard let found = try? await backend.fetchObstacles(), started == epoch else { return }
             list = found
             wasRead = true
         }
@@ -91,6 +102,7 @@ final class ObstacleStore {
                     // Claude wouldn't look at this goal (it waits until its words change): the others still get their look.
                     continue
                 }
+                guard started == epoch else { return }
                 list = answer.obstacles
                 if !answer.more { break }
                 // The Roadmap was left with goals still waiting: they are looked at when it opens again.

@@ -44,15 +44,11 @@ final class TaskCardsTests: XCTestCase {
 
     // MARK: Words
 
-    func testTheTagAndTheGoalSayWhatTheWebSays() {
+    func testTheTagSaysWhatTheWebSays() {
         XCTAssertEqual(SizeTag.spoken(.m), "Size M: Some effort")
         XCTAssertEqual(SizeTag.spoken(.xl, guessed: true), "Size XL: Hard, Claude's guess")
         XCTAssertEqual(SizeTag.spoken(nil), "Size: none")
         XCTAssertEqual(SizeTag.tip(.m), "Some effort · about an hour")
-        XCTAssertEqual(GoalChoices.short("Half-marathon in April"), "Half-marathon in April")
-        let long = "Speak Polish at the market without switching to English"
-        XCTAssertEqual(GoalChoices.short(long).count, 32)
-        XCTAssertTrue(GoalChoices.short(long).hasSuffix("…"))
     }
 
     func testClaudesGuessIsExplainedUnderTheSizes() {

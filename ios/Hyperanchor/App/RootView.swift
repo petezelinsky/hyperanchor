@@ -13,11 +13,14 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if let store = model.store, let goals = model.goals, let agent = model.agent, let user = model.session.user {
+            if let store = model.store, let goals = model.goals, let habits = model.habits, let agent = model.agent, let speak = model.speak,
+               let user = model.session.user {
                 MainView(user: user)
                     .environment(store)
                     .environment(goals)
+                    .environment(habits)
                     .environment(agent)
+                    .environment(speak)
                     .transition(.opacity)
             } else {
                 SignInView(splash: splash)
@@ -31,10 +34,10 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: model.session.user == nil)
-        .animation(.easeOut(duration: reduceMotion ? Tokens.Motion.reduced * 2 : 0.4), value: splash)
+        .animation(.easeOut(duration: reduceMotion ? Tokens.Motion.reduced : 0.28), value: splash)
         .task {
-            // A beat on the launch screen's sign, then hand over.
-            try? await Task.sleep(for: .milliseconds(250))
+            // The sign stands only until the page under it is drawn: nobody waits for a sign.
+            await NextFrame.drawn()
             splash = false
         }
         .environment(\.narrowWindow, sizeClass == .compact)
@@ -43,12 +46,15 @@ struct RootView: View {
         .environment(model.prefs)
         .environment(model.toaster)
         .tint(.ink)
+        .takesChanges()
         .onChange(of: model.prefs.appearance, initial: true) { _, appearance in
             WindowAppearance.apply(appearance)
         }
         .onOpenURL { url in
             // hyperanchor://today (the widget)
-            if url.host() == "today", model.store != nil { model.router.open(model.clock.today) }
+            guard url.host() == "today", model.store != nil else { return }
+            model.router.closeAll()
+            model.router.open(model.clock.today)
         }
         .onChange(of: phase) { _, phase in
             switch phase {

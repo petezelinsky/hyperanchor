@@ -29,9 +29,9 @@ final class ScreenshotTour: XCTestCase {
         launch()
         snap("02 Today")
         // iPad writes in the row at the top; iPhone in the bar at the bottom, over the keyboard.
-        if pad { app.buttons["newTask"].firstMatch.tap() } else { app.textFields["composer.title"].firstMatch.tap() }
-        if app.textFields["composer.title"].waitForExistence(timeout: 3) {
-            app.textFields["composer.title"].typeText("Book a table for Friday")
+        if pad { app.buttons["newTask"].firstMatch.tap() } else { app.descendants(matching: .any)["composer.title"].firstMatch.tap() }
+        if app.descendants(matching: .any)["composer.title"].firstMatch.waitForExistence(timeout: 3) {
+            app.descendants(matching: .any)["composer.title"].firstMatch.typeText("Book a table for Friday")
         }
         snap("03 New task")
 
@@ -116,18 +116,20 @@ final class ScreenshotTour: XCTestCase {
         openSettings("usage")
         snap("24 Usage")
 
-        // Speaking (the simulated voice): listening, then the tasks to add in the sheet; then typing instead.
+        // Speaking (the simulated voice): listening, with the first tasks in the list behind it; then the list, all of
+        // them at its top; then typing instead.
         launch()
         app.buttons["speak"].firstMatch.tap()
-        sleep(2)
+        _ = app.staticTexts["2 tasks in your list"].waitForExistence(timeout: 20)
         snap("25 Speak, listening")
-        _ = app.buttons["speak.add"].waitForExistence(timeout: 20)
-        sleep(2) // the tasks come in one by one
-        snap("26 Speak, tasks to add")
+        app.buttons["speak.done"].firstMatch.tap()
+        _ = app.buttons["toast.action"].waitForExistence(timeout: 20)
+        snap("26 Speak, tasks added")
+        launch()
+        app.buttons["speak"].firstMatch.tap()
         app.buttons["speak.type"].firstMatch.tap()
-        app.buttons["speak.more"].firstMatch.tap()
         sleep(1)
-        snap("27 Type more")
+        snap("27 Speak, typing")
     }
 
     /// One of the pages of Settings.

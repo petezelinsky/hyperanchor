@@ -1,9 +1,10 @@
 import SwiftUI
 
-// The pieces Settings and Usage are made of (sheet.tsx): plain rows of one height under small names, one margin all
-// round — the chevrons and every control end on the line the text keeps to — and hairlines between the rows of a group.
+// The pieces Settings is made of (sheet.tsx): groups of rows on cards, one step lighter than the sheet under them. Every
+// row has the same height, its words 16 points from the card's edge, and ends as far from the other edge with one thing:
+// a value, a chevron or a control.
 
-/// The page's side margin: 16 pt on iPhone, 24 in the iPad window.
+/// How far the cards stand from the page's sides: 16 pt on iPhone, 24 in the iPad window.
 struct SettingsMargin: EnvironmentKey {
     static let defaultValue: CGFloat = 16
 }
@@ -13,39 +14,48 @@ extension EnvironmentValues {
         get { self[SettingsMargin.self] }
         set { self[SettingsMargin.self] = newValue }
     }
+    /// The iPad's window, where a page has room beside its words.
+    var settingsWide: Bool { settingsMargin > SettingsMargin.defaultValue }
 }
 
-extension EnvironmentValues {
-    /// The iPad's window, where the pages keep the web's measures; on iPhone they have the finger's.
-    var settingsWide: Bool { settingsMargin > 16 }
-    /// A row's height: 52 points under a finger (iPhone), the web's 48 in the iPad window.
-    var settingsRowHeight: CGFloat { settingsWide ? 48 : 52 }
+/// The measures every row and card shares.
+enum SettingsMetrics {
+    /// From a card's edge to its words.
+    static let inset: CGFloat = 16
+    static let row: CGFloat = 52
+    static let corner: CGFloat = 20
+    /// Between two groups.
+    static let gap: CGFloat = 24
+    /// A row's words and what stands at its end; what weighs more (a name) is the exception.
+    static let words = Tokens.Typography.headline
+    static let card = RoundedRectangle(cornerRadius: corner, style: .continuous)
 }
 
-/// A group's small name (the web's `Group` label): quiet, never painted. The first group of a page sits closer to the
-/// title. `trail` goes with the name at the end of its line (Usage: the average, or the day being read), or under it at
-/// the largest text sizes.
+/// A group's small name: quiet, never painted. The first group of a page sits closer to the title.
 struct SettingsBand: View {
     let title: String
     var first = false
+    /// Further in than the page's margin: over a card, on the line its words keep to.
+    var inset: CGFloat = 0
+    /// What goes with the name at the end of its line (Usage: the average, or the day being read), or under it at the
+    /// largest text sizes.
     var trail: Text?
     @Environment(\.settingsMargin) private var margin
-    @Environment(\.settingsWide) private var wide
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let step = wide ? Tokens.Typography.caption : Tokens.Typography.footnote
         let stacked = typeSize.isAccessibilitySize
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         layout {
             Text(title)
-                .font(.token(step, weight: .semibold))
+                .font(.token(Tokens.Typography.footnote, weight: .semibold))
                 .fixedSize(horizontal: !stacked, vertical: false)
                 .accessibilityAddTraits(.isHeader)
             if let trail {
                 trail
-                    .font(.token(step))
+                    .font(.token(Tokens.Typography.footnote))
                     .monospacedDigit()
                     .lineLimit(stacked ? 2 : 1)
                     .minimumScaleFactor(0.8)
@@ -54,13 +64,39 @@ struct SettingsBand: View {
         }
         .foregroundStyle(.ink3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, margin)
-        .padding(.top, first ? (wide ? 4 : 6) : 28)
-        .padding(.bottom, wide ? 4 : 2)
+        .padding(.horizontal, margin + inset)
+        .padding(.top, first ? 4 : SettingsMetrics.gap)
+        .padding(.bottom, 8)
     }
 }
 
-/// A line or two under a group's rows (the web's note): what to do with them, or how they are counted.
+/// A group of rows on its card, under its name where it has one.
+struct SettingsGroup<Rows: View>: View {
+    var title: String?
+    var trail: Text?
+    var first = false
+    @ViewBuilder let rows: Rows
+    @Environment(\.settingsMargin) private var margin
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let title {
+                SettingsBand(title: title, first: first, inset: SettingsMetrics.inset, trail: trail)
+            }
+            VStack(spacing: 0) { rows }
+                .frame(maxWidth: .infinity)
+                .background(.sheetCard)
+                // A row that comes or goes is uncovered by the card's own edge.
+                .clipShape(SettingsMetrics.card)
+                // The card and its rows move as one piece.
+                .geometryGroup()
+                .padding(.horizontal, margin)
+                .padding(.top, title == nil ? (first ? 4 : SettingsMetrics.gap) : 0)
+        }
+    }
+}
+
+/// A gray line of explanation under a card.
 struct SettingsNote: View {
     let text: String
     @Environment(\.settingsMargin) private var margin
@@ -71,60 +107,122 @@ struct SettingsNote: View {
             .foregroundStyle(.ink3)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, margin)
-            .padding(.top, 6)
+            .padding(.horizontal, margin + SettingsMetrics.inset)
+            .padding(.top, 8)
     }
 }
 
-/// The hairline between two rows of a group, on the margins.
-struct SettingsLine: View {
-    @Environment(\.settingsMargin) private var margin
+/// The hairline between two rows of a card, from the words to the card's edge: the ink itself, thinned, so it shows on
+/// the card in light and dark alike.
+struct RowLine: View {
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        Rectangle().fill(.line).frame(height: 1).padding(.horizontal, margin)
+        Rectangle()
+            .fill(Color.ink.opacity(contrast == .increased ? 0.24 : 0.08))
+            .frame(height: 1)
+            .padding(.leading, SettingsMetrics.inset)
+    }
+}
+
+extension View {
+    /// A row's place on its card: its height, the room around its words, what went wrong with it in red right under them,
+    /// the hairline unless it's the last. The words stay where they are when the red line comes or goes.
+    func settingsRowPlace(last: Bool, error: String? = nil) -> some View {
+        modifier(SettingsRowPlace(last: last, error: error))
+    }
+}
+
+private struct SettingsRowPlace: ViewModifier {
+    let last: Bool
+    let error: String?
+
+    func body(content: Content) -> some View {
+        SettingsRowLayout {
+            content
+            if let error {
+                Text(error)
+                    .font(.token(Tokens.Typography.footnote))
+                    .foregroundStyle(.redInk)
+                    .multilineTextAlignment(.leading)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, SettingsMetrics.inset)
+        // The red line is uncovered by the row's own edge, never over the row below.
+        .clipped()
+        .overlay(alignment: .bottom) { if !last { RowLine() } }
+        // Its words and what stands at its end move as one piece.
+        .geometryGroup()
+    }
+}
+
+/// A row's words in the middle of its height, and the red line, where there is one, right under them however tall they
+/// are.
+private struct SettingsRowLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = sizes(subviews, width: proposal.width)
+        let width = proposal.width ?? sizes.map(\.width).max() ?? 0
+        let words = sizes[0].height
+        let row = max(SettingsMetrics.row, words + 14)
+        guard sizes.count > 1 else { return CGSize(width: width, height: row) }
+        return CGSize(width: width, height: top(words) + words + Self.gap + sizes[1].height + 12)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = sizes(subviews, width: bounds.width)
+        var y = bounds.minY + top(sizes[0].height)
+        for (view, size) in zip(subviews, sizes) {
+            view.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(size))
+            y += size.height + Self.gap
+        }
+    }
+
+    private static let gap: CGFloat = 4
+
+    private func top(_ words: CGFloat) -> CGFloat { max(7, (SettingsMetrics.row - words) / 2) }
+
+    private func sizes(_ subviews: Subviews, width: CGFloat?) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
     }
 }
 
 /// One setting (the web's `Row`): its name on the left (and a line under it, where a row has one), its control or value
 /// on the right; at the largest text sizes the control goes under the name (a switch stays at the end, as in iOS's own
-/// Settings). A hairline under it unless it's the last of its group.
+/// Settings).
 struct SettingsRow<Control: View>: View {
     let title: String
     var hint: String?
     var last = false
-    /// Whether the control may go under the name at the largest text sizes.
-    var stacks = true
+    /// What went wrong with it, in red under the words.
+    var error: String?
+    /// The text size from which the control goes under the name; nil when it never does.
+    var stacksFrom: DynamicTypeSize? = .accessibility1
     @ViewBuilder let control: Control
-    @Environment(\.settingsMargin) private var margin
-    @Environment(\.settingsRowHeight) private var height
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
-            if typeSize.isAccessibilitySize, stacks {
+            if let stacksFrom, typeSize >= stacksFrom {
                 VStack(alignment: .leading, spacing: 10) {
                     words
                     control
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                HStack(spacing: 16) {
+                HStack(spacing: 12) {
                     words.frame(maxWidth: .infinity, alignment: .leading)
                     control.fixedSize()
                 }
             }
         }
-        .padding(.horizontal, margin)
-        .padding(.vertical, 6)
-        .frame(minHeight: hint == nil ? height : 62)
-        .overlay(alignment: .bottom) { if !last { SettingsLine() } }
+        .settingsRowPlace(last: last, error: error)
         .accessibilityElement(children: .contain)
     }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.token(Tokens.Typography.body, weight: .medium))
+                .font(.token(SettingsMetrics.words))
                 .foregroundStyle(.ink)
             if let hint {
                 Text(hint)
@@ -144,12 +242,26 @@ struct SettingsSwitchRow: View {
     var last = false
 
     var body: some View {
-        SettingsRow(title: title, last: last, stacks: false) {
+        SettingsRow(title: title, last: last, stacksFrom: nil) {
             Toggle(isOn: $isOn) { Text(title) }
                 .appSwitch(label: false)
+                // iOS draws the switch 2 points past its own frame: it ends on the line every other control does.
+                .padding(.trailing, 2)
                 .accessibilityIdentifier(id)
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// A figure at the end of a row.
+struct SettingsValue: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.token(SettingsMetrics.words))
+            .monospacedDigit()
+            .foregroundStyle(.ink3)
     }
 }
 
@@ -161,94 +273,115 @@ extension View {
     }
 }
 
-/// A line that goes somewhere (the web's `goRow`): a page one level down, a link, an action. Its words, something
-/// before them (an avatar), a word of state ("Connected") and the chevron at its end (the word goes under the name at the
-/// largest text sizes). Pressed, it lights up whole, a little wider than the text. A hairline under it unless it's the
-/// last of its group.
+/// A row that is a button whole (the web's `goRow`): a page one level down, a link, an action. Its words, something
+/// before them (a photo), a word of state ("Connected") and the sign at its end, a spinner in its place while it works.
+/// With `SettingsGoStyle`.
 struct SettingsGoRow<Lead: View>: View {
     let title: String
     var hint: String?
     var trail: String?
     var tone: Color = .ink
-    var weight: Font.Weight = .medium
-    var chevron = true
-    /// What ends the line: the chevron, or the arrow of a link that leaves the app.
-    var symbol = Icon.next
-    var last = false
+    var weight: Font.Weight = .regular
+    /// What ends the row: the chevron, the arrow of a link that leaves the app, an action's own sign, or nothing.
+    var symbol: String? = Icon.next
+    var busy = false
+    /// What went wrong with it, in red under the words.
+    var error: String?
     @ViewBuilder let lead: Lead
-    @Environment(\.settingsMargin) private var margin
-    @Environment(\.settingsRowHeight) private var height
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // At the largest text sizes the state goes under the words.
+        let large = typeSize.isAccessibilitySize
         HStack(spacing: 12) {
             lead
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.token(Tokens.Typography.body, weight: weight))
+                    .font(.token(SettingsMetrics.words, weight: weight))
                     .foregroundStyle(tone)
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : typeSize > .large ? 2 : 1)
+                    .lineLimit(large ? 3 : 2)
                 if let hint {
                     Text(hint)
                         .font(.token(Tokens.Typography.footnote))
                         .foregroundStyle(.ink3)
-                        .lineLimit(1)
+                        .lineLimit(large ? 3 : 1)
                         .truncationMode(.middle)
                 }
-                if typeSize.isAccessibilitySize { state }
+                if large, let trail { state(trail) }
             }
+            .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if chevron || trail != nil {
-                HStack(spacing: 6) {
-                    if !typeSize.isAccessibilitySize { state }
-                    if chevron {
-                        Image(systemName: symbol)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.ink3)
-                            .accessibilityHidden(true)
-                    }
+            HStack(spacing: 8) {
+                if !large, let trail { state(trail).fixedSize() }
+                if busy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .transition(.opacity)
+                } else if let symbol {
+                    Image(systemName: symbol)
+                        .font(.icon(13))
+                        .foregroundStyle(.ink3)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .frame(minHeight: hint == nil ? height : 62)
+        .settingsRowPlace(last: true, error: error)
         .contentShape(Rectangle())
-        .animation(.easeOut(duration: Tokens.Motion.base), value: trail)
+        .animation(.easeOut(duration: Tokens.Motion.fast), value: trail)
+        .animation(.easeOut(duration: Tokens.Motion.fast), value: busy)
     }
 
-    @ViewBuilder
-    private var state: some View {
-        if let trail {
-            Text(trail)
-                .font(.token(Tokens.Typography.body))
-                .monospacedDigit()
-                .foregroundStyle(.ink3)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .transition(.opacity)
-        }
+    private func state(_ trail: String) -> some View {
+        Text(trail)
+            .font(.token(SettingsMetrics.words))
+            .foregroundStyle(.ink3)
+            .lineLimit(1)
+            .contentTransition(.opacity)
+            .transition(.opacity)
     }
 }
 
 extension SettingsGoRow where Lead == EmptyView {
-    init(title: String, hint: String? = nil, trail: String? = nil, tone: Color = .ink, weight: Font.Weight = .medium, chevron: Bool = true, symbol: String = Icon.next, last: Bool = false) {
-        self.init(title: title, hint: hint, trail: trail, tone: tone, weight: weight, chevron: chevron, symbol: symbol, last: last) { EmptyView() }
+    init(title: String, trail: String? = nil, tone: Color = .ink, symbol: String? = Icon.next, busy: Bool = false, error: String? = nil) {
+        self.init(title: title, trail: trail, tone: tone, symbol: symbol, busy: busy, error: error) { EmptyView() }
     }
 }
 
-/// How a `SettingsGoRow` shows its press: a quiet rounded tile, 12 points wider than the text on each side, and its
-/// hairline steps aside while it's lit.
+/// How a `SettingsGoRow` shows its press: the whole row darkens at once, from edge to edge of its card, and clears as
+/// the finger leaves.
 struct SettingsGoStyle: ButtonStyle {
     var last = false
-    @Environment(\.settingsMargin) private var margin
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Color.surface3 : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .padding(.horizontal, margin - 12)
-            .overlay(alignment: .bottom) { if !last, !configuration.isPressed { SettingsLine() } }
-            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
+            .background(Color.ink.opacity(configuration.isPressed ? 0.07 : 0))
+            .overlay(alignment: .bottom) { if !last { RowLine() } }
+            .animation(configuration.isPressed ? nil : .easeOut(duration: Tokens.Motion.base), value: configuration.isPressed)
+            .geometryGroup()
+    }
+}
+
+/// A part of a page that opens and closes by its height, what is below moving with it.
+struct SettingsFold<Content: View>: View {
+    let shown: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .frame(height: shown ? nil : 0, alignment: .top)
+            .clipped()
+            .opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
+            .accessibilityHidden(!shown)
+    }
+}
+
+extension String {
+    /// An email that goes on in the next line at its @ or a dot: broken anywhere else it would get a hyphen, which reads as
+    /// part of it.
+    var breakable: String {
+        replacingOccurrences(of: "@", with: "\u{200B}@").replacingOccurrences(of: ".", with: "\u{200B}.")
     }
 }
 
@@ -281,11 +414,11 @@ struct SettingsPick<Value: Hashable>: View {
         } label: {
             HStack(spacing: 6) {
                 Text(value ?? options.first { $0.value == selection }?.label ?? "")
-                    .font(.token(Tokens.Typography.body))
-                    .foregroundStyle(.ink2)
+                    .font(.token(SettingsMetrics.words))
+                    .foregroundStyle(.ink3)
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.icon(11))
                     .foregroundStyle(.ink3)
             }
             .frame(maxWidth: 220, minHeight: 44, alignment: .trailing)

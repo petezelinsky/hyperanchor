@@ -24,7 +24,8 @@ struct Avatar: View {
 
     private var initials: some View {
         Circle()
-            .fill(.line2)
+            // (the ink thinned, not a gray of its own: it shows on every surface, a raised card in the dark too)
+            .fill(Color.ink.opacity(0.12))
             .overlay {
                 Text(verbatim: Self.initials(user.name))
                     .font(.system(size: (size * 0.36).rounded(), weight: .semibold))
@@ -86,6 +87,26 @@ struct OutlineButtonStyle: PrimitiveButtonStyle {
     }
 }
 
+/// The plain one, for what can be done but needn't be (Keep as one, Move to today, Add all): words alone, in ink, that dim
+/// while held (the web's small `plain` button). The words stand 10 points in from the edges it answers to, 44 high.
+struct QuietButtonStyle: ButtonStyle {
+    /// From the words to the edges.
+    static let inset: CGFloat = 10
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.token(Tokens.Typography.footnote, weight: .medium))
+            .foregroundStyle(.ink)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, Self.inset)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.55 : 1)
+            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
+    }
+}
+
 /// One capsule of the family.
 private struct AppButton: View {
     enum Size {
@@ -100,8 +121,7 @@ private struct AppButton: View {
     let size: Size
     /// The prominent capsule's color (ink unless given).
     var tint: Color?
-    /// The words' color. Unless given: ink, and on the prominent one, black or red, white in light and near-black in dark,
-    /// where its color is a light one (as on the web).
+    /// The words' color (ink, or the page's on the prominent one, unless given).
     var words: Color?
 
     var body: some View {
@@ -109,7 +129,8 @@ private struct AppButton: View {
             configuration.label
                 .font(size == .small ? .token(Tokens.Typography.footnote, weight: .semibold) : .body.weight(.semibold))
                 .labelStyle(OutlineLabelStyle())
-                .foregroundStyle(words ?? (prominent ? Color.onPrimary : .ink))
+                // (On red, the page's own color: white in light; in dark the red is a light one, and white fades on it.)
+                .foregroundStyle(words ?? (prominent ? (tint == nil ? Color.onPrimary : .surface) : .ink))
                 .lineLimit(1)
                 .padding(.horizontal, size.inset)
                 .frame(maxWidth: fill ? .infinity : nil)
@@ -179,6 +200,44 @@ private struct CapsuleSurfaceStyle: ButtonStyle {
     }
 }
 
+/// The small round sign of a row that can be added or put away ("+", "×"): one circle for every sign, so two of them in a
+/// row are the same button. It goes inside a button with `RoundSignButtonStyle`, which answers in the button's whole area.
+struct RoundSign: View {
+    let systemImage: String
+    @Environment(\.signPressed) private var pressed
+
+    init(_ systemImage: String) {
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.icon(11))
+            .foregroundStyle(.ink2)
+            .frame(width: 26, height: 26)
+            .background(pressed ? .surface3 : .surface2, in: Circle())
+            .overlay(Circle().strokeBorder(.line2, lineWidth: 1))
+            .scaleEffect(pressed ? 0.94 : 1)
+            .contentShape(.hoverEffect, Circle())
+            .hoverEffect(.highlight)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A button whose round sign shows the press: the sign alone, or a whole line that does what its sign says.
+struct RoundSignButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .environment(\.signPressed, configuration.isPressed)
+            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
+    }
+}
+
+extension EnvironmentValues {
+    /// The button around a `RoundSign` is held down.
+    @Entry fileprivate var signPressed = false
+}
+
 /// A menu's destructive line (Delete): iOS draws its words red, and under the app's ink tint its icon would stay black;
 /// this icon is the same system red.
 struct DestructiveMenuLabel: View {
@@ -237,18 +296,11 @@ struct ToastOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown: Toaster.Toast?
     @State private var leaving = false
-    @State private var width: CGFloat = 390
-
-    /// How wide the words may run: as wide as the screen allows beside the button (the web's `100vw - 9rem`, `- 4rem`
-    /// without one), 420 at most.
-    static func textWidth(in width: CGFloat, button: Bool) -> CGFloat {
-        max(120, min(420, width - (button ? 144 : 64)))
-    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             if let toast = shown {
-                ToastCard(toast: toast, textWidth: Self.textWidth(in: width, button: toast.actionLabel != nil)) { toaster.runAction() }
+                ToastCard(toast: toast) { toaster.runAction() }
                     .id(toast.id)
                     .opacity(leaving ? 0 : 1)
                     .offset(y: leaving && !reduceMotion ? 6 : 0)
@@ -259,7 +311,6 @@ struct ToastOverlay: View {
         .padding(.horizontal, 16)
         .padding(.bottom, bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onAppear { shown = toaster.current }
         .onChange(of: toaster.current) { _, next in
             if let next {
@@ -283,7 +334,6 @@ struct ToastOverlay: View {
 /// capsule instead, its button glass too.
 private struct ToastCard: View {
     let toast: Toaster.Toast
-    let textWidth: CGFloat
     let act: () -> Void
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -301,19 +351,22 @@ private struct ToastCard: View {
     }
 
     private var message: some View {
-        Text(toast.message)
-            .font(.token(Tokens.Typography.footnote))
-            .lineLimit(3)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: textWidth, alignment: .leading)
-            .fixedSize(horizontal: true, vertical: false)
+        ToastWords {
+            Text(toast.message)
+                .font(.token(Tokens.Typography.footnote))
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @available(iOS 26, *)
     private var glass: some View {
         GlassEffectContainer {
             HStack(spacing: 10) {
-                message.foregroundStyle(.ink)
+                message
+                    .foregroundStyle(.ink)
+                    // (one line stands in the 44 points; more of them keep clear of the edge)
+                    .padding(.vertical, 6)
                 if let label = toast.actionLabel {
                     Button(action: act) {
                         Text(label)
@@ -322,6 +375,7 @@ private struct ToastCard: View {
                     }
                     .buttonStyle(.glass)
                     .tint(.ink)
+                    .layoutPriority(1)
                     .contentShape(Rectangle().inset(by: -6))
                     .accessibilityIdentifier("toast.action")
                 }
@@ -347,6 +401,7 @@ private struct ToastCard: View {
                     .background(Color.surface.opacity(0.12), in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
                     .contentShape(Rectangle().inset(by: -8))
                     .buttonStyle(PressableStyle())
+                    .layoutPriority(1)
                     .accessibilityIdentifier("toast.action")
             }
         }
@@ -356,6 +411,18 @@ private struct ToastCard: View {
         .frame(minHeight: 40)
         .background(.ink, in: shape)
         .elevation(Tokens.Shadow.float, in: shape)
+    }
+}
+
+/// A toast's words: as wide as they are, up to the room beside the button and to 420 points (as on the web); past that
+/// they wrap, and the toast is as tall as they come out.
+private struct ToastWords: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(ProposedViewSize(width: min(proposal.width ?? 420, 420), height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 

@@ -1,14 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// The liquid lens over Progress (lens.ts on the web, from the zelinsky-liquid-lens recipe): pressing Summarize drops a
+/// The liquid lens over Analytics (lens.ts on the web, from the zelinsky-liquid-lens recipe): pressing Summarize drops a
 /// ring of liquid glass on the page that rolls out from the exact point pressed. A quick press gives a light ring;
 /// holding presses a dent under the finger and lets a deeper, slightly wider ring go on release. About a second for the
 /// ring itself.
 ///
-/// As on the web, the ring plays on a picture of the page (taken when the finger comes down), laid over the page and
-/// gone once the ring has passed: a shader bends one flat image reliably, where the live page is drawn in many layers.
-/// Scrolling under the picture ends it at once. With Reduce Motion nothing plays.
+/// As on the web, the ring plays on a picture of the page (taken when the finger comes down) laid over the page, and
+/// uncovers the page itself behind it: whatever the press has changed is seen as the ring passes. (A shader bends one flat
+/// image reliably, where the live page is drawn in many layers.) Scrolling under the picture ends it at once. With Reduce
+/// Motion nothing plays.
 ///
 /// The shader (`LiquidLens.metal`) needs the Metal toolchain to build; a build without it (`EXCLUDED_SOURCE_FILE_NAMES=
 /// "*.metal"`) has no `default.metallib`, and then no picture is taken: a soft gray ring rolls out over the live page
@@ -23,6 +24,8 @@ final class LensDriver {
     static let chroma: Float = 0.6
     static let boost: Float = 1.5
     static let chargeTime: Double = 0.8
+    /// On a large page the ring dies down before it reaches the far side: this long, and the rest of the picture goes.
+    static let longest: Double = 1.3
 
     /// Whether the app carries the lens's shader (a build without the Metal toolchain doesn't).
     static let shaderAvailable = Bundle.main.url(forResource: "default", withExtension: "metallib") != nil
@@ -42,9 +45,8 @@ final class LensDriver {
     /// A press that didn't end on the button: the dent springs back without a ring.
     private(set) var ringless = false
 
-    /// The window the page is in, and where the page is in it (to take its picture).
-    @ObservationIgnored weak var window: UIWindow?
-    @ObservationIgnored var pageFrame: CGRect = .zero
+    /// What the ring plays over: a view that stands in its place (to take its picture).
+    @ObservationIgnored weak var area: UIView?
     /// The middle of the button, in the page's coordinates: where a press without a finger starts the ring.
     @ObservationIgnored var keyOrigin: CGPoint = .zero
     /// Where the page's content is (it moves when the page scrolls).
@@ -56,12 +58,18 @@ final class LensDriver {
 
     /// The finger comes down: the picture is taken and dented under the finger while it's held.
     func press(at point: CGPoint) {
+        // While a ring rolls, no other begins. (A quick tap may reach the button first, and only then come here: its ring
+        // has just left the button's middle, and starts from the finger instead.)
+        if let releasedAt, !ringless, picture != nil || drawn {
+            if Date.now.timeIntervalSince(releasedAt) < 0.1 { origin = point }
+            return
+        }
         ending?.cancel()
         if Self.shaderAvailable {
             guard let picture = takePicture() else { return }
             self.picture = picture
         } else {
-            guard pageFrame.width >= 8, pageFrame.height >= 8 else { return }
+            guard let area, min(area.bounds.width, area.bounds.height) >= 8 else { return }
             drawn = true
         }
         pictureY = contentY
@@ -78,10 +86,9 @@ final class LensDriver {
         charge = Self.charge(held: Date.now.timeIntervalSince(pressed))
         UIImpactFeedbackGenerator(style: charge > 0.5 ? .medium : .light).impactOccurred()
         let ring = Double(Self.ring * (1 + 0.4 * charge))
-        let corners = [CGPoint.zero, CGPoint(x: pageFrame.width, y: 0), CGPoint(x: 0, y: pageFrame.height), CGPoint(x: pageFrame.width, y: pageFrame.height)]
-        let far = corners.map { hypot($0.x - origin.x, $0.y - origin.y) }.max() ?? 0
-        reach = far
-        end(after: min(2.4, (Double(far) + ring * 2.5) / Double(Self.speed) + 0.15), ringless: false)
+        let size = area?.bounds.size ?? .zero
+        reach = hypot(max(origin.x, size.width - origin.x), max(origin.y, size.height - origin.y))
+        end(after: min(Self.longest, (Double(reach) + ring * 2.2) / Double(Self.speed)), ringless: false)
     }
 
     /// The press didn't end on the button: no ring, the dent springs back.
@@ -107,14 +114,10 @@ final class LensDriver {
     func stop(fade: Bool = true) {
         ending?.cancel()
         pressedAt = nil
-        releasedAt = nil
+        // (The ring rolls on in what fades: stopped, the picture would be whole again for a moment.)
+        if !fade { releasedAt = nil }
         guard picture != nil || drawn else { return }
-        if fade {
-            withAnimation(.easeOut(duration: Tokens.Motion.fast)) {
-                picture = nil
-                drawn = false
-            }
-        } else {
+        animated(fade ? .easeOut(duration: Tokens.Motion.base) : nil) {
             picture = nil
             drawn = false
         }
@@ -128,20 +131,24 @@ final class LensDriver {
         ending = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
-            // The page underneath may have changed meanwhile (the summary is being written): a short fade, not a jump.
+            // What is left of the picture fades into the page.
             self?.stop(fade: true)
         }
     }
 
-    /// The page as it is on screen now, from the window (everything in it, as drawn).
+    /// The page as it is on screen now, from the window (everything in it, as drawn): as large as it is laid out, pixel for
+    /// pixel as it is seen. (The two differ in a sheet that doesn't reach the screen's edges: iOS draws it a little smaller.)
     private func takePicture() -> UIImage? {
-        guard let window, pageFrame.width >= 8, pageFrame.height >= 8 else { return nil }
-        let frame = pageFrame
+        guard let area, let window = area.window, min(area.bounds.width, area.bounds.height) >= 8 else { return nil }
+        let seen = area.convert(area.bounds, to: window)
+        let scale = seen.width / area.bounds.width
+        guard scale > 0 else { return nil }
         let format = UIGraphicsImageRendererFormat()
-        format.scale = window.traitCollection.displayScale
+        format.scale = window.traitCollection.displayScale * scale
         format.opaque = true
-        return UIGraphicsImageRenderer(size: frame.size, format: format).image { _ in
-            window.drawHierarchy(in: CGRect(origin: CGPoint(x: -frame.minX, y: -frame.minY), size: window.bounds.size), afterScreenUpdates: false)
+        return UIGraphicsImageRenderer(size: area.bounds.size, format: format).image { _ in
+            window.drawHierarchy(in: CGRect(x: -seen.minX / scale, y: -seen.minY / scale,
+                                            width: window.bounds.width / scale, height: window.bounds.height / scale), afterScreenUpdates: false)
         }
     }
 
@@ -164,9 +171,10 @@ final class LensDriver {
     }
 }
 
-/// The coordinate space of the page the ring plays over (the work area under the bar): presses are measured in it.
+/// The coordinate space of what the ring plays over (the work area with the sidebar, or the sheet): presses are measured
+/// in it.
 enum LensSpace {
-    static let name = "progress.lens"
+    static let name = "analytics.lens"
 }
 
 extension View {
@@ -174,19 +182,19 @@ extension View {
     /// keeps its place in the hierarchy but leaves the lens to another area (the iPhone's summary sheet).
     func lensSurface(_ driver: LensDriver, enabled: Bool = true) -> some View {
         coordinateSpace(.named(LensSpace.name))
-            .onGeometryChange(for: CGRect?.self) { enabled ? $0.frame(in: .global) : nil } action: { frame in
-                if let frame { driver.pageFrame = frame }
-            }
-            .background(WindowReader { driver.window = $0 })
+            // (To the very bottom, under the home indicator: a picture that ended above it would show its edge as it bends.)
+            .background(LensArea(driver: driver, enabled: enabled).ignoresSafeArea(edges: .bottom))
             .overlay(alignment: .topLeading) {
                 if enabled { LensOverlay(driver: driver) }
             }
             .onDisappear { if enabled { driver.stop(fade: false) } }
     }
 
-    /// What scrolls on that page: when it moves, the ring stops.
-    func lensContent(_ driver: LensDriver) -> some View {
-        onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(LensSpace.name)).minY } action: { driver.contentMoved(to: $0) }
+    /// What scrolls there: when it moves, the ring stops. (`enabled`: as above.)
+    func lensContent(_ driver: LensDriver, enabled: Bool = true) -> some View {
+        onGeometryChange(for: CGFloat?.self) { enabled ? $0.frame(in: .named(LensSpace.name)).minY : nil } action: { y in
+            if let y { driver.contentMoved(to: y) }
+        }
     }
 
     /// Makes this button press the lens: the dent while held, the ring when it's released on the button. A press that
@@ -262,29 +270,21 @@ private struct DrawnRing: View {
     }
 }
 
-/// Finds the window a view is in.
-private struct WindowReader: UIViewRepresentable {
-    let found: @MainActor (UIWindow?) -> Void
+/// Stands where the ring plays, and tells the lens so. (The sheet and the page share the lens: one that leaves, or is off,
+/// doesn't take it from the other.)
+private struct LensArea: UIViewRepresentable {
+    let driver: LensDriver
+    let enabled: Bool
 
-    func makeUIView(context: Context) -> Probe { Probe(found: found) }
-    func updateUIView(_ view: Probe, context: Context) {}
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        return view
+    }
 
-    final class Probe: UIView {
-        let found: @MainActor (UIWindow?) -> Void
-
-        init(found: @escaping @MainActor (UIWindow?) -> Void) {
-            self.found = found
-            super.init(frame: .zero)
-            isUserInteractionEnabled = false
-            isAccessibilityElement = false
-        }
-
-        required init?(coder: NSCoder) { nil }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            found(window)
-        }
+    func updateUIView(_ view: UIView, context: Context) {
+        if enabled { driver.area = view } else if driver.area === view { driver.area = nil }
     }
 }
 
@@ -292,41 +292,43 @@ private struct LensPress: ViewModifier {
     let driver: LensDriver
     let enabled: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private enum Touch: Equatable {
-        case idle, down(CGPoint), moved
-    }
-
-    @GestureState private var touch: Touch = .idle
+    /// Down on the button: goes by itself when something else takes the touch over (a scroll), which `onEnded` doesn't hear.
+    @GestureState private var down = false
+    /// The press is known to the lens, or was given up.
+    @State private var begun = false
 
     func body(content: Content) -> some View {
         content
+            // (Heard as the touch itself is, not when the views come to be drawn: a quick tap is over by then, and its ring
+            // would be taken for a press that let go.)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .named(LensSpace.name))
-                    .updating($touch) { value, state, _ in
-                        if state == .moved { return }
-                        state = hypot(value.translation.width, value.translation.height) > 10 ? .moved : .down(value.startLocation)
+                    .updating($down) { _, down, _ in down = true }
+                    .onChanged { value in
+                        if !begun {
+                            begun = true
+                            if enabled && !reduceMotion { driver.press(at: value.startLocation) }
+                        } else if hypot(value.translation.width, value.translation.height) > 10 {
+                            driver.cancel()
+                        }
                     }
+                    .onEnded { _ in letGo() }
             )
             .onGeometryChange(for: CGPoint.self) { g in
                 let f = g.frame(in: .named(LensSpace.name))
                 return CGPoint(x: f.midX, y: f.midY)
             } action: { driver.keyOrigin = $0 }
-            .onChange(of: touch) { old, new in
-                switch (old, new) {
-                case (.idle, .down(let point)):
-                    if enabled && !reduceMotion { driver.press(at: point) }
-                case (.down, .moved):
-                    driver.cancel()
-                case (.down, .idle):
-                    // The button's own action releases the ring when the press ends on it; whatever else ended the
-                    // press lets go without one.
-                    Task { @MainActor in
-                        if driver.holding { driver.cancel() }
-                    }
-                default:
-                    break
-                }
+            .onChange(of: down) { _, down in
+                if !down { letGo() }
             }
+    }
+
+    /// The button's own action releases the ring when the press ends on it; whatever else ended the press lets go without
+    /// one.
+    private func letGo() {
+        begun = false
+        Task { @MainActor in
+            if driver.holding { driver.cancel() }
+        }
     }
 }

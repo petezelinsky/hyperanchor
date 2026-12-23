@@ -32,7 +32,8 @@ enum APIError: Error, Equatable, LocalizedError {
 
 /// Everything the app asks of the server (the web app's API).
 protocol Backend: Sendable {
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem]
+    /// `GET /api/tasks`: the tasks of these days, and the person's first day with a task (nil: they have none yet).
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?)
     /// `stepId`: the step the AI suggested for a goal that this task takes up (the server marks it added).
     func createTask(_ task: TaskItem, stepId: String?) async throws
     func updateTask(id: String, patch: TaskPatch) async throws
@@ -45,6 +46,8 @@ protocol Backend: Sendable {
     func signIn(provider: SignInProvider, idToken: String, nonce: String?, name: String?) async throws -> (token: String, user: AppUser)
     /// `DELETE /api/account`
     func deleteAccount(appleAuthorizationCode: String?) async throws
+    /// `DELETE /api/account/data`: every task, goal and summary, for good; the account and the sign-in stay.
+    func eraseData() async throws
     /// `PATCH /api/account`: the name the person gives themselves, shown from now on instead of the one from Google or Apple.
     func rename(to name: String) async throws
     func setToken(_ token: String?)
@@ -59,17 +62,17 @@ protocol Backend: Sendable {
     func usage() async throws -> Usage
     /// `GET /api/usage?history=N`: the same, with what was used on each of the last N days (UTC, today last).
     func usage(history days: Int) async throws -> Usage
-    /// `POST /api/voice/transcribe`: a recording → what was said. No language is named: the speech model hears it, and a
-    /// mix of them stays a mix. `context` is the person's latest task titles, the words that came before. Throws
-    /// `AIFailure`.
-    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int)
-    /// `POST /api/tasks/parse`: text → task drafts. Throws `AIFailure`.
-    func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int)
+    /// `POST /api/voice/speak`: a phrase, recorded (`audio`) or in words → what it changes in the list, event by event as it
+    /// is worked out (SpeakBackend.swift). Throws `AIFailure`.
+    func speak(_ ask: SpeakAsk, audio: Recording?) async throws -> AsyncThrowingStream<SpeakEvent, Error>
+    /// `GET /api/voice/speak`: today's tokens left. Asked as Speak opens: it also wakes the server, so the first phrase
+    /// needn't.
+    func speakLeft() async throws -> Int
     /// `POST /api/summary`: Analytics' numbers for a period → a short summary, kept on the server for that period.
     /// Throws `SummaryLocked` while the period hasn't enough done for one, otherwise `AIFailure`.
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer
     /// `GET /api/summaries?period=&start=`: a period's summary as kept, and what the next one waits for.
-    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState
+    func summaryState(period: Stats.Period, start: DayKey) async throws -> SummaryState
     /// `GET /api/summaries?keys=`: several periods' states at once (up to eight), by key ("week:2026-11-30").
     func summaryStates(_ keys: [String]) async throws -> [String: SummaryState]
     /// `GET /api/summaries`: every summary kept, newest first (the history).
@@ -83,6 +86,9 @@ protocol Backend: Sendable {
     /// `POST /api/tasks/size` with `{ ids }` (at most `TaskSize.batch`): sizes the person's tasks that have none yet and
     /// keeps them as Claude's guesses. Throws `AIFailure` when none could be sized.
     func guessSizes(ids: [String]) async throws -> SizeBatch
+
+    /// `GET /api/tasks/habits?day=&today=`: what the person's own history offers for a day (src/lib/suggest.ts; no AI).
+    func habits(for day: DayKey, today: DayKey) async throws -> DayHabits
 
     /// `GET /api/goals?from=&week=`: the goals, their tasks from `from` on, the steps on offer for `week`.
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot
@@ -136,9 +142,8 @@ final class HTTPBackend: Backend {
     let token = OSAllocatedUnfairLock<String?>(initialState: nil)
     let session: URLSession
 
-    init(baseURL: URL) {
+    init(baseURL: URL, configuration config: URLSessionConfiguration = .default) {
         self.baseURL = baseURL
-        let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 20
         config.waitsForConnectivity = false
         config.httpAdditionalHeaders = ["Accept": "application/json"]
@@ -147,15 +152,15 @@ final class HTTPBackend: Backend {
 
     func setToken(_ token: String?) { self.token.withLock { $0 = token } }
 
-    private struct TasksResponse: Decodable { let tasks: [TaskItem] }
+    private struct TasksResponse: Decodable { let tasks: [TaskItem]; let first: DayKey? }
     private struct ErrorResponse: Decodable { let error: String }
     private struct SignInResponse: Decodable { let token: String; let user: AppUser }
 
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] {
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) {
         var c = URLComponents(url: baseURL.appending(path: "api/tasks"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "from", value: from.description), URLQueryItem(name: "to", value: to.description)]
-        let data = try await send(URLRequest(url: c.url!))
-        return try JSONDecoder().decode(TasksResponse.self, from: data).tasks
+        let answer = try JSONDecoder().decode(TasksResponse.self, from: try await send(URLRequest(url: c.url!)))
+        return (answer.tasks, answer.first)
     }
 
     func createTask(_ task: TaskItem, stepId: String?) async throws {
@@ -209,6 +214,10 @@ final class HTTPBackend: Backend {
         _ = try await send(request("api/account", method: "DELETE", body: Body(authorizationCode: appleAuthorizationCode)))
     }
 
+    func eraseData() async throws {
+        _ = try await send(request("api/account/data", method: "DELETE"))
+    }
+
     func rename(to name: String) async throws {
         struct Body: Encodable { let name: String }
         _ = try await send(request("api/account", method: "PATCH", body: Body(name: name)))
@@ -257,36 +266,6 @@ final class HTTPBackend: Backend {
         return try JSONDecoder().decode(Usage.self, from: try await send(URLRequest(url: c.url!)))
     }
 
-    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) {
-        // Nothing goes to the AI before the person allows it (AIConsent).
-        try AIGate.check()
-        struct Answer: Decodable { let text: String; let left: Int }
-        var c = URLComponents(url: baseURL.appending(path: "api/voice/transcribe"), resolvingAgainstBaseURL: false)!
-        c.queryItems = [URLQueryItem(name: "seconds", value: String(Int(seconds.rounded(.up))))]
-        var r = URLRequest(url: c.url!)
-        r.httpMethod = "POST"
-        r.setValue(mimeType, forHTTPHeaderField: "Content-Type")
-        // In a header, not the address: addresses end up in request logs.
-        if !context.isEmpty, let coded = context.addingPercentEncoding(withAllowedCharacters: .uriComponent) {
-            r.setValue(coded, forHTTPHeaderField: "X-Transcribe-Context")
-        }
-        r.httpBody = audio
-        r.timeoutInterval = 60
-        let a = try JSONDecoder().decode(Answer.self, from: try await sendAI(r))
-        return (a.text, a.left)
-    }
-
-    func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) {
-        // Nothing goes to the AI before the person allows it (AIConsent).
-        try AIGate.check()
-        struct Body: Encodable { let text: String; let today: DayKey; let weekStart: Int }
-        struct Answer: Decodable { let tasks: [TaskDraft]; let left: Int }
-        var r = try request("api/tasks/parse", method: "POST", body: Body(text: text, today: today, weekStart: weekStart))
-        r.timeoutInterval = 60
-        let a = try JSONDecoder().decode(Answer.self, from: try await sendAI(r))
-        return (a.tasks, a.left)
-    }
-
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer {
         // Nothing goes to the AI before the person allows it (AIConsent).
         try AIGate.check()
@@ -294,13 +273,12 @@ final class HTTPBackend: Backend {
         r.timeoutInterval = 60
         if let token = token.withLock({ $0 }) { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         let data: Data
-        let response: URLResponse
+        let status: Int
         do {
-            (data, response) = try await session.data(for: r)
-        } catch let e as URLError where e.isConnectivity {
+            (data, status) = try await exchange(r)
+        } catch APIError.offline {
             throw AIFailure.offline
         }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw APIError.unauthorized }
         if (200..<300).contains(status) { return try JSONDecoder().decode(SummaryAnswer.self, from: data) }
         // `locked` carries the server's own count of the period's done tasks, and what it takes.
@@ -311,7 +289,7 @@ final class HTTPBackend: Backend {
         throw status == 429 ? AIFailure.limit : status >= 500 ? AIFailure.busy : AIFailure.failed
     }
 
-    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState {
+    func summaryState(period: Stats.Period, start: DayKey) async throws -> SummaryState {
         var c = URLComponents(url: baseURL.appending(path: "api/summaries"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "period", value: period.rawValue), URLQueryItem(name: "start", value: start.description)]
         return try JSONDecoder().decode(SummaryState.self, from: try await send(URLRequest(url: c.url!)))
@@ -353,6 +331,12 @@ final class HTTPBackend: Backend {
         var r = try request("api/tasks/size", method: "POST", body: Body(ids: ids))
         r.timeoutInterval = 30
         return try JSONDecoder().decode(SizeBatch.self, from: try await sendAI(r))
+    }
+
+    func habits(for day: DayKey, today: DayKey) async throws -> DayHabits {
+        var c = URLComponents(url: baseURL.appending(path: "api/tasks/habits"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "day", value: day.description), URLQueryItem(name: "today", value: today.description)]
+        return try JSONDecoder().decode(DayHabits.self, from: try await send(URLRequest(url: c.url!)))
     }
 
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot {
@@ -459,14 +443,7 @@ final class HTTPBackend: Backend {
         if authorized, let token = token.withLock({ $0 }) {
             r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: r)
-        } catch let e as URLError where e.isConnectivity {
-            throw APIError.offline
-        }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let (data, status) = try await exchange(r)
         if status == 401, authorized { throw APIError.unauthorized }
         guard (200..<300).contains(status) else {
             let message = (try? JSONDecoder().decode(ErrorResponse.self, from: data))?.error ?? "Request failed (\(status))"
@@ -474,18 +451,22 @@ final class HTTPBackend: Backend {
         }
         return data
     }
-}
 
-extension URLError {
-    /// Failures that mean "try again when there's a connection", not "the request was wrong".
-    var isConnectivity: Bool {
-        switch code {
-        case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost, .cannotFindHost,
-             .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed, .callIsActive, .secureConnectionFailed:
-            true
-        default:
-            false
+    /// One request and the server's answer to it. Whatever else happens on the way is `offline`, to be tried again when
+    /// there's a connection: any failure of the network (a certificate that isn't the server's too), and a Wi-Fi's
+    /// sign-in page answering in the server's place (the API never answers with a web page).
+    private func exchange(_ request: URLRequest) async throws -> (data: Data, status: Int) {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let e where !e.isCancellation {
+            throw APIError.offline
         }
+        guard let status = (response as? HTTPURLResponse)?.statusCode, !(300..<400).contains(status), response.mimeType != "text/html" else {
+            throw APIError.offline
+        }
+        return (data, status)
     }
 }
 
@@ -499,6 +480,7 @@ extension Backend {
     func deleteTask(id: String) async throws { try await deleteTask(id: id, stepBack: false) }
     func guessSize(title: String) async throws -> SizeGuess { throw AIFailure.notConfigured }
     func guessSizes(ids: [String]) async throws -> SizeBatch { throw AIFailure.notConfigured }
+    func habits(for day: DayKey, today: DayKey) async throws -> DayHabits { DayHabits() }
     func fetchGoals(from: DayKey, week: DayKey) async throws -> GoalsSnapshot { GoalsSnapshot(goals: [], tasks: [], steps: []) }
     func createGoal(_ goal: Goal) async throws -> Goal { goal }
     func updateGoal(id: String, patch: GoalPatch) async throws -> Goal { throw APIError.server(status: 404, message: "Not found") }
@@ -514,15 +496,14 @@ extension Backend {
     func exportCSV() async throws -> Data { Data() }
     func usage() async throws -> Usage { Usage(today: .init(used: 0, left: 0, limit: 0), features: .init(voice: false, transcribe: false, summary: false)) }
     func usage(history days: Int) async throws -> Usage { try await usage() }
-    func transcribe(audio: Data, mimeType: String, seconds: Double, context: String) async throws -> (text: String, left: Int) { throw AIFailure.notConfigured }
-    func parseTasks(text: String, today: DayKey, weekStart: Int) async throws -> (tasks: [TaskDraft], left: Int) { throw AIFailure.notConfigured }
     func summarize(_ input: SummaryInput) async throws -> SummaryAnswer { throw AIFailure.notConfigured }
-    func summaryState(period: SummaryInput.Period, start: DayKey) async throws -> SummaryState { SummaryState(current: nil, since: nil, total: 0) }
+    func summaryState(period: Stats.Period, start: DayKey) async throws -> SummaryState { SummaryState(current: nil, since: nil, total: 0) }
     func summaryStates(_ keys: [String]) async throws -> [String: SummaryState] { [:] }
     func summaries() async throws -> [SavedSummary] { [] }
     func deleteSummary(id: String) async throws {}
     func connections() async throws -> [ConnectedApp] { [] }
     func disconnect(id: String) async throws {}
+    func eraseData() async throws {}
     func rename(to name: String) async throws {}
 }
 

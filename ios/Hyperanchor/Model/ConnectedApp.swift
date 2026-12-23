@@ -21,8 +21,9 @@ struct ConnectedApp: Codable, Identifiable, Hashable, Sendable {
         if now.timeIntervalSince(connected) < 120 { return "Connected just now" }
         let used = usedAt.flatMap(Self.date)
         let when = used ?? connected
-        let time = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
-        let stamp = calendar.isDate(when, inSameDayAs: now) ? "today at \(when.formatted(time))" : Dates.short(DayKey(when, calendar: calendar))
+        let stamp = calendar.isDate(when, inSameDayAs: now)
+            ? "today at \(Dates.time(when, calendar: calendar, locale: locale))"
+            : Dates.short(DayKey(when, calendar: calendar))
         return used == nil ? "Connected \(stamp)" : "Last used \(stamp)"
     }
 

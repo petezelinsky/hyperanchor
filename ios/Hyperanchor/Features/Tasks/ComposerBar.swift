@@ -19,6 +19,7 @@ struct ComposerBar: View {
     let speaks: Bool
     /// Adds a task with these words (trimmed, never empty) and the size it takes: the person's pick, or Claude's guess
     /// for its very words (none: it's sized in the background).
+    /// Said inside the bar's own animation: whatever the page changes there moves with the row coming in.
     let add: (String, SizeChange?) -> Void
 
     @Environment(Router.self) private var router
@@ -28,30 +29,32 @@ struct ComposerBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The field and the round button are one height, growing with the text size.
     @ScaledMetric(relativeTo: .callout) private var height: CGFloat = 50
-    /// Counts the tasks added from here: each one is felt under the finger.
-    @State private var added = 0
     /// The field has the keyboard. Kept here, beside the field, and passed on to the page's own focus (`focus`), which
     /// the page also uses to ask for the keyboard (N, a "+", the welcome note).
     @FocusState private var fieldFocused: Bool
+
+    /// Between the field and the round buttons.
+    private let gap: CGFloat = 10
 
     private var writing: Bool { fieldFocused }
     private var words: String { router.draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var hasWords: Bool { !words.isEmpty }
 
     var body: some View {
-        Group {
+        // The round buttons stay level with the field's last line when a long title wraps.
+        HStack(alignment: .bottom, spacing: 0) {
+            // (Outside the glass the field and Speak share: a container draws what is in it by itself, and Focus could
+            // not fade in there. The gap after it is its own, so it goes with it and the field starts at the page's edge.)
+            focusButton
             if #available(iOS 26.0, *), !reduceTransparency {
-                GlassEffectContainer(spacing: 10) {
-                    // The round buttons stay level with the field's last line when a long title wraps.
-                    HStack(alignment: .bottom, spacing: 10) {
-                        if !writing { focusButton }
+                GlassEffectContainer(spacing: gap) {
+                    HStack(alignment: .bottom, spacing: gap) {
                         field.glassEffect(.regular.interactive(), in: shape)
                         trailing
                     }
                 }
             } else {
-                HStack(alignment: .bottom, spacing: 10) {
-                    if !writing { focusButton }
+                HStack(alignment: .bottom, spacing: gap) {
                     field.background {
                         if reduceTransparency {
                             shape.fill(.surface).strokeBorder(.line2, lineWidth: 1)
@@ -63,6 +66,7 @@ struct ComposerBar: View {
                 }
             }
         }
+        .overlay(alignment: .bottomTrailing) { adding }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 8)
@@ -85,9 +89,9 @@ struct ComposerBar: View {
             }
             .ignoresSafeArea(edges: .bottom)
         }
-        .animation(Motion.choose(.snappy(duration: Tokens.Motion.fast), reduceMotion: reduceMotion), value: hasWords)
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: writing)
-        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.7), trigger: added)
+        // Riding on the keyboard the bar moves as one piece; what changes inside it is measured from the bar.
+        .geometryGroup()
         .onChange(of: fieldFocused) { _, has in
             if has {
                 if focus.wrappedValue != .newTitle { focus.wrappedValue = .newTitle }
@@ -109,11 +113,11 @@ struct ComposerBar: View {
             // "+" at rest; once writing, the empty box of the task about to be.
             ZStack {
                 Image(systemName: Icon.plus)
-                    .font(.system(size: 15, weight: .regular))
+                    .font(.icon(15))
                     .foregroundStyle(.ink2)
                     .opacity(writing ? 0 : 1)
                     .scaleEffect(writing ? 0.6 : 1)
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                Circle()
                     .strokeBorder(.checkRing, lineWidth: 1.5)
                     .frame(width: 20, height: 20)
                     .opacity(writing ? 1 : 0)
@@ -121,26 +125,22 @@ struct ComposerBar: View {
             }
             .frame(width: 20, height: 20)
             .accessibilityHidden(true)
-            // A field that grows with a long title. Such a field takes the on-screen keyboard's Return as a line break
-            // instead of giving the keyboard up, which is what keeps the keyboard in place from one task to the next
-            // (a one-line field lets go of it for a moment on every Return, and the list then can't tell where its
-            // visible end is).
-            TitleField(placeholder, text: draft, prompt: Text(placeholder).foregroundStyle(.ink3)) { submit() }
-                .font(.token(Tokens.Typography.callout))
-                .foregroundStyle(.ink)
-                .lineLimit(1...4)
+            ComposerField(text: draft, style: .callout, spoken: spoken,
+                          hint: "Return adds the task and keeps the field for the next one", identifier: "composer.title",
+                          onReturn: submit, onEscape: letGo)
                 .focused(focus, equals: .newTitle)
                 .focused($fieldFocused)
-                .submitLabel(.return)
-                .onKeyPress(.escape) {
-                    router.draft = ""
-                    guesser.clear()
-                    fieldFocused = false
-                    return .handled
+                // In its place the moment the field is empty: it never fades or slides in.
+                .overlay(alignment: .topLeading) {
+                    Text(placeholder)
+                        .font(.token(Tokens.Typography.callout))
+                        .foregroundStyle(.ink3)
+                        .lineLimit(1)
+                        .opacity(router.draft.isEmpty ? 1 : 0)
+                        .transaction { $0.animation = nil }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
-                .accessibilityLabel(spoken)
-                .accessibilityHint("Return adds the task and keeps the field for the next one")
-                .accessibilityIdentifier("composer.title")
             // Claude's guess of its size, once the words rest: the tag alone, a tap away from the six sizes.
             SizeGuessChip(guesser: guesser, look: .compact)
                 .padding(.vertical, -10)
@@ -166,28 +166,42 @@ struct ComposerBar: View {
     }
 
     /// Return — wherever the cursor is — or the arrow: the task is added and the field stays, with the keyboard, for
-    /// the next one. With nothing written, Return puts the keyboard away.
+    /// the next one. One change, one motion: the field empties, the row is there and the list makes room for it in the
+    /// same frame. With nothing written, Return puts the keyboard away.
     private func submit() {
-        let title = String(words.prefix(TaskItem.titleMax))
-        let size = guesser.taken
-        router.draft = ""
+        let title = words.cut(to: TaskItem.titleMax)
         guard !title.isEmpty else {
+            router.draft = ""
             fieldFocused = false
             return
         }
-        add(title, size)
+        let size = guesser.taken
+        animated(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion)) {
+            add(title, size)
+            router.draft = ""
+            guesser.clear()
+        }
+        Haptics.add()
+        // The arrow adds with the keyboard away too, and then brings it up for the next one.
+        if !fieldFocused { fieldFocused = true }
+    }
+
+    /// Esc: what was typed is let go.
+    private func letGo() {
+        router.draft = ""
         guesser.clear()
-        added += 1
-        fieldFocused = true
+        fieldFocused = false
     }
 
     // MARK: Focus
 
-    /// Focus: one task at a time, on the day picked. Dimmed when that day has nothing left to do.
+    /// Focus: one task at a time, on the day picked. Dimmed when that day has nothing left to do. While writing it steps
+    /// aside and the field grows over its place, in one move with the keyboard. (It stays in the row, shrunk to nothing:
+    /// a glass button taken out of it would be gone in the first frame, long before the field sets off.)
     private var focusButton: some View {
         let hasOpen = store.tasks(on: router.selected).contains { !$0.done }
         return Button {
-            router.startFocus(hasOpen: hasOpen)
+            router.startFocus(on: router.selected, hasOpen: hasOpen)
         } label: {
             FocusGlyph(size: (height * 0.4).rounded())
                 .foregroundStyle(.ink)
@@ -202,36 +216,56 @@ struct ComposerBar: View {
         .accessibilityHint("One task at a time")
         .accessibilityShowsLargeContentViewer { Label("Focus", systemImage: Icon.focus) }
         .accessibilityIdentifier("focus")
-        .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+        .scaleEffect(writing && !reduceMotion ? 0.6 : 1)
+        .opacity(writing ? 0 : 1)
+        .frame(width: writing ? 0 : height)
+        .padding(.trailing, writing ? 0 : gap)
+        .allowsHitTesting(!writing)
+        .accessibilityHidden(writing)
     }
 
     // MARK: The round button: Speak, or the arrow that adds
 
+    /// Speak, in the row with the field. The arrow that adds stands over it (`adding`).
     @ViewBuilder
     private var trailing: some View {
-        if hasWords || !speaks {
-            Button {
-                guard hasWords else { return fieldFocused = true }
-                submit()
-            } label: {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: (height * 0.36).rounded(), weight: .semibold))
-                    .foregroundStyle(hasWords ? Color.onPrimary : .ink3)
-                    .frame(width: height, height: height)
-                    .background(hasWords ? Color.primaryFill : .surface3, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(PressScaleStyle())
-            .accessibilityLabel("Add task")
-            .accessibilityShowsLargeContentViewer { Label("Add task", systemImage: "arrow.up") }
-            .accessibilityIdentifier("composer.add")
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
-        } else {
+        if speaks {
             SpeakButton(.compact, size: height)
                 // Speaking takes over from the keyboard.
                 .simultaneousGesture(TapGesture().onEnded { fieldFocused = false })
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                .allowsHitTesting(!hasWords)
+                .accessibilityHidden(hasWords)
+        } else {
+            // No Speak to offer: the arrow waits, gray, for the first word.
+            arrow(.ink3, on: .surface3)
+                .onTapGesture { fieldFocused = true }
+                .accessibilityHidden(true)
         }
+    }
+
+    /// The arrow's black disc grows over Speak with the first letter and shrinks away again when the field empties: black
+    /// all the way, never a gray in between. (Laid over the whole row, as glass is drawn above what shares its container.
+    /// Reduce Motion: a short fade.)
+    private var adding: some View {
+        Button(action: submit) { arrow(.onPrimary, on: .primaryFill) }
+            .buttonStyle(PressScaleStyle())
+            .scaleEffect(hasWords || reduceMotion ? 1 : 0.01)
+            .opacity(hasWords || !reduceMotion ? 1 : 0)
+            .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: hasWords)
+            .allowsHitTesting(hasWords)
+            .accessibilityLabel("Add task")
+            .accessibilityShowsLargeContentViewer { Label("Add task", systemImage: "arrow.up") }
+            .accessibilityIdentifier("composer.add")
+            .accessibilityHidden(!hasWords)
+    }
+
+    private func arrow(_ ink: Color, on disc: Color) -> some View {
+        Image(systemName: "arrow.up")
+            .font(.system(size: (height * 0.36).rounded(), weight: .semibold))
+            .foregroundStyle(ink)
+            .frame(width: height, height: height)
+            .background(disc, in: Circle())
+            .contentShape(Circle())
     }
 }
 
@@ -267,9 +301,18 @@ extension View {
     /// A plain inset on purpose: iOS 26's `safeAreaBar` loses track of a text field's focus inside it (26.3).
     /// Like the system's bars it grows with the text only so far: past the largest of the standard sizes its round
     /// buttons would crowd the field out. (Said here, around the bar, so the bar's own measures follow it too.)
-    func bottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+    ///
+    /// `away`: the bar steps aside, as while a row of the list is written in, and the keyboard comes right under the list.
+    /// Only the bar itself is seen going; the room it leaves changes at once. Were that room animated, the list would be
+    /// cut short for as long, and the rows lower down would vanish before the keyboard is there to cover them.
+    func bottomBar<Bar: View>(away: Bool = false, @ViewBuilder _ bar: () -> Bar) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
-            bar().dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            if !away {
+                bar()
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .transition((UIAccessibility.isReduceMotionEnabled ? AnyTransition.opacity : .move(edge: .bottom).combined(with: .opacity))
+                        .animation(TaskActions.motion(Motion.out(Tokens.Motion.fast))))
+            }
         }
     }
 }

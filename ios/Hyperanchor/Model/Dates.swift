@@ -33,6 +33,14 @@ enum Dates {
     /// "Oct 23"
     static func short(_ d: DayKey) -> String { "\(monthsShort[d.month - 1]) \(d.day)" }
 
+    /// "9:05 PM", or "21:05" on a device that writes 24 hours (`formatTime`).
+    static func time(_ date: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        var english = Locale.Components(identifier: "en_US")
+        english.hourCycle = locale.hourCycle
+        return date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(components: english),
+                                               calendar: calendar, timeZone: calendar.timeZone))
+    }
+
     /// "Today" / "Tomorrow" / "Yesterday", otherwise nil.
     static func relative(_ key: DayKey, today: DayKey) -> String? {
         switch key.days(since: today) {
@@ -65,6 +73,17 @@ enum Dates {
     static func shortRange(_ start: DayKey, _ end: DayKey, thisYear: Int) -> String {
         let span = start.month == end.month ? "\(monthsShort[start.month - 1]) \(start.day) – \(end.day)" : "\(short(start)) – \(short(end))"
         return end.year != thisYear ? "\(span), \(end.year)" : span
+    }
+
+    /// A period of Analytics by its dates: "Dec 7 – 13", "December 2026", "2026" (with the year where it isn't
+    /// `thisYear`); nil: a single day (`datesOf` on the web).
+    static func period(_ period: Stats.Period?, _ start: DayKey, _ end: DayKey, thisYear: Int) -> String {
+        switch period {
+        case .week: shortRange(start, end, thisYear: thisYear)
+        case .month: "\(months[start.month - 1]) \(start.year)"
+        case .year: String(start.year)
+        case nil: start.year == thisYear ? short(start) : "\(short(start)), \(start.year)"
+        }
     }
 
     /// "1 task", "3 tasks"

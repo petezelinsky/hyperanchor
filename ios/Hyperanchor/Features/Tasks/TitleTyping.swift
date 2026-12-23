@@ -95,11 +95,20 @@ struct TitleTyping {
         return next[n].isNewline && next[next.index(after: n)...] == old[o...]
     }
 
+    /// A correction the keyboard worked out for the first words and applies late, over everything typed since: "Book" over
+    /// "Book dentist". A very fast hand (or a busy phone) gets them, and the rest of the title would be gone.
+    static func isLate(_ correction: String, over words: String) -> Bool {
+        let first = correction.trimmingCharacters(in: .whitespaces)
+        guard !first.isEmpty, words.count > first.count, words.lowercased().hasPrefix(first.lowercased()) else { return false }
+        return words.dropFirst(first.count).first?.isWhitespace == true
+            && !words.dropFirst(first.count).allSatisfy(\.isWhitespace)
+    }
+
     /// A title is one line, within what the server takes: line breaks that came with pasted or dictated words become
     /// spaces.
     static func oneLine(_ text: String) -> String {
         let line = text.contains(where: \.isNewline) ? text.split(whereSeparator: \.isNewline).joined(separator: " ") : text
-        return String(line.prefix(TaskItem.titleMax))
+        return line.cut(to: TaskItem.titleMax)
     }
 
     /// The field wrote `next` over `old`. (A word the keyboard corrects as Return is pressed is written first, the line
@@ -123,7 +132,7 @@ struct TitleTyping {
             consumed = nil
         }
         guard now.contains(where: \.isNewline) else {
-            return now.count > TaskItem.titleMax ? Settled(rest: Self.oneLine(now)) : nil
+            return now.isLonger(than: TaskItem.titleMax) ? Settled(rest: Self.oneLine(now)) : nil
         }
         guard !returned.isEmpty, let consumed else { return Settled(rest: Self.oneLine(now)) }
         let since = now.hasPrefix(consumed) ? String(now.dropFirst(consumed.count)) : ""

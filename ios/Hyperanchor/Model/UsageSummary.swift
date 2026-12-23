@@ -57,7 +57,7 @@ struct UsageSummary {
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(identifier: "UTC")!
         let next = utc.date(byAdding: .day, value: 1, to: utc.startOfDay(for: now)) ?? now
-        return next.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "en_US")))
+        return Dates.time(next)
     }
 }
 

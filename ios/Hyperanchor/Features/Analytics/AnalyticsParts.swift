@@ -1,74 +1,75 @@
 import SwiftUI
-import UIKit
-import UIKit.UIGestureRecognizerSubclass
 
-// What the cards of Analytics share: the width they fold by, the card, the glyphs, the dark card a bar or a square shows
-// when pointed at, the native way of pointing at them, the soft band of light over what is still on its way, and the
-// column that fits one screen.
+// What the blocks of Analytics share: the page's measures and its column, the card, the glyphs, and the soft band of light
+// over what is still on its way.
 
-// MARK: - The width the page folds by
+// MARK: - How the page lies
+
+/// The page's measures (analytics.css). Its blocks fold by the width of the area it has, not by the device: a narrow
+/// window, or a sidebar on either side, folds it the same way. On iPad the page is as tall as that area, and a low one
+/// takes the air out first, a little at a time.
+struct Measures: Equatable {
+    /// The area's width.
+    var width: CGFloat = 1024
+    /// How much air it has: 1, all it likes; 0, as little as it takes.
+    var air: CGFloat = 1
+
+    /// A phone's measures: closer to the edges, shorter names, the four numbers two by two.
+    var phone: Bool { width < 580 }
+    /// Effort and Rhythm one under the other.
+    var stacked: Bool { width < 640 }
+    /// Room for the four numbers beside the result, and whether they are a little smaller there.
+    var beside: Bool { width >= 808 }
+    var snug: Bool { beside && width < 920 }
+
+    /// Around the page, and between its blocks.
+    var top: CGFloat { phone ? 4 : 12 + 8 * air }
+    var bottom: CGFloat { phone ? 28 : 14 + 10 * air }
+    /// (On a phone the cards stand on the edges of the bar's buttons, as every page's do.)
+    var margin: CGFloat { phone ? TaskCard.margin : 24 }
+    var gap: CGFloat { phone ? 12 : 10 + 4 * air }
+    /// Inside a card.
+    var head: CGFloat { phone ? 16 : 13 + 5 * air }
+    var side: CGFloat { phone ? 18 : 24 }
+    var foot: CGFloat { phone ? 14 : 11 + 5 * air }
+}
 
 extension EnvironmentValues {
-    /// The width of Analytics' work area. Its blocks fold by it, as the web's fold by their container (`.an`): not by
-    /// the device, so an iPad's narrow window or a shown sidebar fold the page the same way.
-    @Entry var analyticsWidth: CGFloat = 1024
+    @Entry var measures = Measures()
 }
 
-/// The work area's widths at which the blocks fold (analytics.css's container queries): at each, and under it.
-enum Fold {
-    /// A little less air in the block of numbers and the cards.
-    static let snug: CGFloat = 940
-    /// The four numbers closer together.
-    static let close: CGFloat = 820
-    /// Effort and Rhythm one under the other.
-    static let lower: CGFloat = 720
-    /// The four numbers under the result.
-    static let head: CGFloat = 700
-    /// A phone's measures: two numbers to a row, the chart's short labels.
-    static let phone: CGFloat = 600
-    /// The summary's buttons under its words; the band behind a bar fills its lane.
-    static let slim: CGFloat = 480
-}
+/// The page's four blocks: the result; under it the chart; under that Effort and Rhythm, side by side (`stacked`: one
+/// under the other). The chart and the row under it are equally tall: with a `height` for the page they share what the
+/// result leaves of it, without one they have a height of their own and the page scrolls.
+struct PageColumn: Layout {
+    let gap: CGFloat
+    let stacked: Bool
+    let height: CGFloat?
+    /// How much larger than usual the text is: the blocks grow with it.
+    let scale: CGFloat
 
-/// Says the size of the window a view is in, and again when it changes (the iPad turned, a window resized): what the
-/// web's `@media (min-width: 1024px) and (min-height: 700px)` reads.
-struct WindowSizeReader: UIViewRepresentable {
-    let changed: (CGSize) -> Void
-
-    func makeUIView(context: Context) -> Probe { Probe(changed: changed) }
-
-    func updateUIView(_ view: Probe, context: Context) {
-        view.changed = changed
+    private func frames(_ width: CGFloat, _ blocks: Subviews) -> [CGRect] {
+        let result = blocks[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        let share = height.map { max(204 * scale, min(($0 - result - 2 * gap) / 2, 460)) }
+        let (chart, card) = (share ?? 300 * scale, share ?? 270 * scale)
+        let under = result + gap + chart + gap
+        let half = stacked ? width : (width - gap) / 2
+        return [
+            CGRect(x: 0, y: 0, width: width, height: result),
+            CGRect(x: 0, y: result + gap, width: width, height: chart),
+            CGRect(x: 0, y: under, width: half, height: card),
+            CGRect(x: stacked ? 0 : half + gap, y: stacked ? under + card + gap : under, width: half, height: card),
+        ]
     }
 
-    final class Probe: UIView {
-        var changed: (CGSize) -> Void
-        private var last: CGSize = .zero
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 920
+        return CGSize(width: width, height: frames(width, subviews)[3].maxY)
+    }
 
-        init(changed: @escaping (CGSize) -> Void) {
-            self.changed = changed
-            super.init(frame: .zero)
-            isUserInteractionEnabled = false
-            isAccessibilityElement = false
-        }
-
-        required init?(coder: NSCoder) { nil }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            report()
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            report()
-        }
-
-        private func report() {
-            guard let size = window?.bounds.size, size != last else { return }
-            last = size
-            // Not in the middle of SwiftUI's own update.
-            Task { @MainActor [changed] in changed(size) }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (block, frame) in zip(subviews, frames(bounds.width, subviews)) {
+            block.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }
     }
 }
@@ -76,7 +77,7 @@ struct WindowSizeReader: UIViewRepresentable {
 // MARK: - The card
 
 extension View {
-    /// A card of the page: white (dark: the page's own black) with a hairline edge, 18-point corners.
+    /// A card's surface: white (dark: the page's own black) with a hairline edge, 18-point corners.
     func analyticsCard() -> some View {
         background(.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.line, lineWidth: 1))
@@ -88,25 +89,36 @@ extension View {
             .foregroundStyle(.ink)
             .accessibilityAddTraits(.isHeader)
     }
+
+    /// The line under it, and the period's name.
+    func analyticsNote() -> some View {
+        type(Tokens.Typography.footnote)
+            .foregroundStyle(.ink3)
+    }
+}
+
+/// One of the three charts in its card: a heading, and under it the plot, as tall as the card allows.
+struct ChartCard<Heading: View, Plot: View>: View {
+    @ViewBuilder let heading: Heading
+    @ViewBuilder let plot: Plot
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading
+            // (Names and numbers have only so much room here, however large the text.)
+            plot.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        }
+        .padding(.top, measures.head)
+        .padding(.horizontal, measures.side)
+        .padding(.bottom, measures.foot)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .analyticsCard()
+        .accessibilityElement(children: .contain)
+    }
 }
 
 // MARK: - Glyphs
-
-/// The four-pointed spark of the AI summary (16-unit drawing, 1.5 line).
-struct SparkGlyph: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = min(rect.width, rect.height) / 16
-        let p = { (x: CGFloat, y: CGFloat) in CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
-        var path = Path()
-        path.move(to: p(8, 2.25))
-        path.addCurve(to: p(13.75, 8), control1: p(8.3, 6.3), control2: p(9.7, 7.7))
-        path.addCurve(to: p(8, 13.75), control1: p(9.7, 8.3), control2: p(8.3, 9.7))
-        path.addCurve(to: p(2.25, 8), control1: p(7.7, 9.7), control2: p(6.3, 8.3))
-        path.addCurve(to: p(8, 2.25), control1: p(6.3, 7.7), control2: p(7.7, 6.3))
-        path.closeSubpath()
-        return path
-    }
-}
 
 /// The comparison's arrow (12-unit drawing): up; turned over, down.
 struct TrendArrow: Shape {
@@ -123,200 +135,15 @@ struct TrendArrow: Shape {
     }
 }
 
-// MARK: - The card a bar or a square shows
-
-/// What a bar (or a square of Rhythm) holds, on a small dark card above it: its name in bold, then a line or two.
-struct PointCard: View {
-    let title: String
-    var lines: [String] = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(title)
-                .type(Tokens.Typography.caption, weight: .semibold)
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(line)
-                    .type(Tokens.Typography.caption)
-                    .opacity(0.78)
-            }
+/// The average: a dashed line across.
+struct AverageLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
         }
-        .monospacedDigit()
-        .lineLimit(1)
-        .fixedSize()
-        .foregroundStyle(.surface)
-        .padding(.horizontal, 11)
-        .padding(.top, 8)
-        .padding(.bottom, 9)
-        .background(.ink, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .shadow(color: .black.opacity(0.22), radius: 10, y: 8)
-        .accessibilityHidden(true)
+        .strokedPath(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
     }
-}
-
-/// Places a `PointCard` above a point of the view it overlays, `gap` points clear of it, its middle over the point and
-/// kept within `bounds` (the card's room, in the same coordinates). It comes in with a short fade and a 4-point rise.
-struct PointCardPlacement: ViewModifier {
-    /// The middle of the card's bottom edge, before it's kept within bounds.
-    let anchor: CGPoint
-    let bounds: ClosedRange<CGFloat>
-    @State private var size: CGSize = .zero
-
-    func body(content: Content) -> some View {
-        let half = size.width / 2
-        let x = min(max(anchor.x, bounds.lowerBound + half), max(bounds.lowerBound + half, bounds.upperBound - half))
-        content
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-            .position(x: x, y: anchor.y - size.height / 2)
-            .opacity(size == .zero ? 0 : 1)
-    }
-}
-
-// MARK: - Pointing
-
-/// Touch and the iPad's pointer over a chart, the native way (UIKit's own recognizers, so a quick swipe still scrolls
-/// the page): a tap points at what's under the finger, touch and hold then slide moves along (the page holds still
-/// meanwhile), the pointer points at whatever it's over; a touch anywhere else in the window — a tap, the start of a
-/// scroll, a hold on another chart — puts it away (`away`), as the web's `pointerdown` on the page does.
-struct PointerPad: UIViewRepresentable {
-    enum Event: Equatable {
-        case tap(CGPoint)
-        case hold(CGPoint)
-        case move(CGPoint)
-        case lift
-        case hover(CGPoint)
-        case leave
-        /// A touch beginning somewhere else.
-        case away
-    }
-
-    let handle: (Event) -> Void
-
-    func makeUIView(context: Context) -> Pad {
-        let view = Pad()
-        view.backgroundColor = .clear
-        view.isAccessibilityElement = false
-        view.accessibilityElementsHidden = true
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
-        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
-        hold.minimumPressDuration = 0.2
-        let hover = UIHoverGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.hovered(_:)))
-        for recognizer in [tap, hold, hover] { view.addGestureRecognizer(recognizer) }
-        view.away = { [weak coordinator = context.coordinator] in coordinator?.handle(.away) }
-        return view
-    }
-
-    func updateUIView(_ view: Pad, context: Context) {
-        context.coordinator.handle = handle
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(handle: handle) }
-
-    /// The pad, which also hears every touch in its window begin (without taking it from anything) to tell one outside
-    /// it.
-    final class Pad: UIView, UIGestureRecognizerDelegate {
-        var away: (() -> Void)?
-        private lazy var elsewhere: TouchDown = {
-            let r = TouchDown()
-            r.cancelsTouchesInView = false
-            r.delaysTouchesEnded = false
-            r.delegate = self
-            r.began = { [weak self] touch in
-                guard let self else { return }
-                if !self.bounds.contains(touch.location(in: self)) { self.away?() }
-            }
-            return r
-        }()
-
-        override func willMove(toWindow newWindow: UIWindow?) {
-            super.willMove(toWindow: newWindow)
-            window?.removeGestureRecognizer(elsewhere)
-            newWindow?.addGestureRecognizer(elsewhere)
-        }
-
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            true
-        }
-    }
-
-    /// Hears a touch begin and lets it go at once: it never recognizes, so it takes nothing from the views and gestures
-    /// the touch is meant for.
-    final class TouchDown: UIGestureRecognizer {
-        var began: ((UITouch) -> Void)?
-
-        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            for touch in touches { began?(touch) }
-            state = .failed
-        }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var handle: (Event) -> Void
-
-        init(handle: @escaping (Event) -> Void) {
-            self.handle = handle
-        }
-
-        @objc func tapped(_ r: UITapGestureRecognizer) {
-            handle(.tap(r.location(in: r.view)))
-        }
-
-        @objc func held(_ r: UILongPressGestureRecognizer) {
-            switch r.state {
-            case .began: handle(.hold(r.location(in: r.view)))
-            case .changed: handle(.move(r.location(in: r.view)))
-            case .ended, .cancelled, .failed: handle(.lift)
-            default: break
-            }
-        }
-
-        @objc func hovered(_ r: UIHoverGestureRecognizer) {
-            switch r.state {
-            case .began, .changed: handle(.hover(r.location(in: r.view)))
-            default: handle(.leave)
-            }
-        }
-    }
-}
-
-/// What a chart is pointing at, from the pad's events: `index(at:)` finds the item under a point (nil: none).
-/// A tap picks an item; holding picks what's under the finger and follows it; the pointer picks what it's over and lets
-/// go when it leaves; a touch elsewhere lets go. Tapping the picked item again lets go of it — or, where items open
-/// (`activates`), opens it, as does a click with the pointer: `apply` then returns the item to open.
-struct Pointing: Equatable {
-    private(set) var picked: Int?
-    private var hovering = false
-
-    @discardableResult
-    mutating func apply(_ event: PointerPad.Event, activates: Bool = false, index: (CGPoint) -> Int?) -> Int? {
-        switch event {
-        case .tap(let p):
-            let i = index(p)
-            // A click under the pointer: it opens what the pointer shows, or keeps showing it.
-            if hovering { return activates ? i : nil }
-            if let i, i == picked {
-                if activates { return i }
-                picked = nil
-            } else {
-                picked = i
-            }
-        case .hold(let p), .move(let p):
-            if let i = index(p) { picked = i }
-        case .lift:
-            break
-        case .hover(let p):
-            hovering = true
-            picked = index(p)
-        case .leave:
-            hovering = false
-            picked = nil
-        case .away:
-            if !hovering { picked = nil }
-        }
-        return nil
-    }
-
-    mutating func clear() { picked = nil }
 }
 
 // MARK: - Still on its way
@@ -326,12 +153,14 @@ struct Pointing: Equatable {
 struct Skeleton: View {
     var radius: CGFloat = 99
     var delay: Double = 0
+    var fill: Color = .surface3
+    var light: Color = .line2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         shape
-            .fill(.surface3)
+            .fill(fill)
             .overlay {
                 if !reduceMotion {
                     TimelineView(.animation) { timeline in
@@ -340,8 +169,8 @@ struct Skeleton: View {
                             let t = ((timeline.date.timeIntervalSinceReferenceDate - delay) / 1.3).truncatingRemainder(dividingBy: 1)
                             let eased = t * t * (3 - 2 * t)
                             // `background-size: 220%`, from `background-position: 120%` to `-100%`.
-                            LinearGradient(stops: [.init(color: .surface3, location: 0), .init(color: .line2, location: 0.45),
-                                                   .init(color: .surface3, location: 0.9)], startPoint: .leading, endPoint: .trailing)
+                            LinearGradient(stops: [.init(color: fill, location: 0), .init(color: light, location: 0.45), .init(color: fill, location: 0.9)],
+                                           startPoint: .leading, endPoint: .trailing)
                                 .frame(width: w * 2.2)
                                 .offset(x: -1.44 * w + 2.64 * w * eased)
                         }
@@ -350,51 +179,5 @@ struct Skeleton: View {
                 }
             }
             .accessibilityHidden(true)
-    }
-}
-
-// MARK: - One screen
-
-/// Marks the view of a `PageColumn` that takes the height the others leave (the chart).
-struct FillsColumn: LayoutValueKey {
-    static let defaultValue = false
-}
-
-/// The page's blocks one under the other. With a `height` (iPad), the column is that tall and the view marked
-/// `FillsColumn` takes whatever height the others leave, down to its own least; when even that doesn't fit, the column
-/// grows past it and the page scrolls. Without one (iPhone), every block is as tall as it needs.
-struct PageColumn: Layout {
-    var spacing: CGFloat
-    var height: CGFloat?
-
-    private func heights(_ width: CGFloat, _ subviews: Subviews) -> (fixed: [CGFloat?], least: CGFloat) {
-        var least: CGFloat = 0
-        let fixed = subviews.map { view -> CGFloat? in
-            if height != nil && view[FillsColumn.self] {
-                least = view.sizeThatFits(ProposedViewSize(width: width, height: 0)).height
-                return nil
-            }
-            return view.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
-        }
-        return (fixed, least)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 920
-        let (fixed, least) = heights(width, subviews)
-        let stacked = fixed.reduce(0) { $0 + ($1 ?? least) } + spacing * CGFloat(max(0, subviews.count - 1))
-        return CGSize(width: width, height: max(stacked, height ?? 0))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (fixed, least) = heights(bounds.width, subviews)
-        let taken = fixed.reduce(0) { $0 + ($1 ?? 0) } + spacing * CGFloat(max(0, subviews.count - 1))
-        let rest = max(least, bounds.height - taken)
-        var y = bounds.minY
-        for (view, h) in zip(subviews, fixed) {
-            let height = h ?? rest
-            view.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: height))
-            y += height + spacing
-        }
     }
 }

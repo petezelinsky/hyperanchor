@@ -22,10 +22,10 @@ actor RecordingBackend: Backend {
         if let e = failNext { failNext = nil; throw e }
     }
 
-    func fetchTasks(from: DayKey, to: DayKey) async throws -> [TaskItem] {
+    func fetchTasks(from: DayKey, to: DayKey) async throws -> (tasks: [TaskItem], first: DayKey?) {
         try check()
         calls.append(.fetch)
-        return serverTasks.values.filter { $0.date >= from && $0.date <= to }
+        return (serverTasks.values.filter { $0.date >= from && $0.date <= to }, serverTasks.values.map(\.date).min())
     }
 
     func createTask(_ task: TaskItem, stepId: String?) async throws {
@@ -78,6 +78,14 @@ final class TaskStoreTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(ms))
     }
 
+    /// Waits until something has happened, five seconds at most: a busy machine takes its time.
+    private func wait(until happened: () async -> Bool) async {
+        for _ in 0..<100 {
+            if await happened() { return }
+            await settle(50)
+        }
+    }
+
     func testCreateShowsAtOnceAndReachesTheServer() async {
         let store = makeStore()
         let t = store.create(title: "Write", date: day)
@@ -109,13 +117,13 @@ final class TaskStoreTests: XCTestCase {
         await backend.setOffline(true)
         let store = makeStore()
         let t = store.create(title: "Draft", date: day)
-        await settle()
-        XCTAssertFalse(store.isOnline)
         store.edit(t.id, TaskPatch(title: "Draft 2"))
         store.setDone(t.id, true)
         let gone = store.create(title: "Temp", date: day)
         store.remove(gone.id)
         XCTAssertEqual(store.pendingCount, 1, "edits fold into the unsent create; create + delete cancel out")
+        await settle()
+        XCTAssertFalse(store.isOnline)
 
         await backend.setOffline(false)
         store.networkChanged(available: true)
@@ -130,19 +138,20 @@ final class TaskStoreTests: XCTestCase {
 
     func testQueueSurvivesARelaunch() async {
         await backend.setOffline(true)
-        var store: TaskStore? = makeStore()
+        let cache = TaskCache(directory: cacheDir, account: "google:1")
+        var store: TaskStore? = TaskStore(backend: backend, cache: cache)
         let t = store!.create(title: "Offline", date: day)
         await settle()
         store!.saveNow()
         store = nil
-        await settle(100) // the cache writes in the background
+        cache.finish() // it writes in the background; the app waits for it before it is suspended
 
         let relaunched = makeStore()
         XCTAssertEqual(relaunched.task(t.id)?.title, "Offline", "shown from disk at launch")
         XCTAssertEqual(relaunched.pendingCount, 1)
         await backend.setOffline(false)
         relaunched.sync()
-        await settle()
+        await wait { await self.backend.serverTasks[t.id] != nil }
         let server = await backend.serverTasks
         XCTAssertNotNil(server[t.id])
     }
@@ -171,6 +180,94 @@ final class TaskStoreTests: XCTestCase {
         await store.load(day...day)
         XCTAssertNil(store.task(local.id))
         XCTAssertNotNil(store.task(other.id))
+    }
+
+    /// Analytics counts from the person's first day, which only the server knows for sure.
+    func testTheFirstDayIsTheServersOrAnEarlierOneWrittenSince() async {
+        let store = makeStore()
+        XCTAssertNil(store.earliest(day), "not known yet: any day")
+        await store.load(day...day)
+        XCTAssertNil(store.firstDay)
+        XCTAssertEqual(store.earliest(day), day, "no task at all: no further back than today")
+
+        let (first, now) = (day.adding(days: -700), TaskItem.timestamp())
+        await backend.put(TaskItem(id: TaskItem.newID(), date: first, title: "Long ago", notes: "", done: true, createdAt: now, updatedAt: now))
+        await store.load(day...day)
+        XCTAssertEqual(store.tasks(on: first), [], "not loaded, but known of")
+        XCTAssertEqual(store.earliest(day), first)
+        store.create(title: "Earlier still", date: first.adding(days: -1))
+        XCTAssertEqual(store.earliest(day), first.adding(days: -1))
+    }
+
+    /// Days asked for twice at once come once, for both; a page that moved on meanwhile hears nothing of it.
+    func testDaysOnTheirWayAreAskedForOnce() async {
+        let store = makeStore()
+        var errors: [String] = []
+        store.onError = { message, _ in errors.append(message) }
+        let page = Task { await store.load(day...day) }
+        page.cancel()
+        await store.load(day...day)
+        await page.value
+        let calls = await backend.calls
+        XCTAssertEqual(calls, [.fetch])
+        XCTAssertEqual(errors, [])
+        XCTAssertTrue(store.knows(day...day))
+    }
+
+    /// What the server has told of stays known across launches, so a page of those days is there at once.
+    func testTheDaysAlreadyKnownSurviveARelaunch() async {
+        let store = makeStore()
+        let week = day...day.adding(days: 6)
+        XCTAssertFalse(store.knows(week))
+        await store.load(day...day.adding(days: 3))
+        XCTAssertFalse(store.knows(week), "a part of it only")
+        await store.load(day.adding(days: 4)...day.adding(days: 9))
+        XCTAssertTrue(store.knows(week), "two answers side by side are one stretch of days")
+        await store.learn(week)
+        let calls = await backend.calls
+        XCTAssertEqual(calls.count, 2, "known already")
+        store.saveNow()
+        await settle(100) // the cache writes in the background
+
+        let relaunched = makeStore()
+        XCTAssertTrue(relaunched.knows(week))
+        XCTAssertEqual(relaunched.earliest(day), day, "and so does the first day")
+        relaunched.reset()
+        XCTAssertFalse(relaunched.knows(week))
+    }
+
+    /// A task has its words: a title emptied while it is being written waits for them. Nothing goes out that the server would
+    /// refuse, and what the server has doesn't come back under the cursor.
+    func testAnEmptiedTitleWaitsUntilItHasWords() async {
+        let store = makeStore()
+        var errors: [String] = []
+        store.onError = { message, _ in errors.append(message) }
+        let t = store.create(title: "Call Mom", date: day)
+        await settle()
+        let before = store.task(t.id)!
+        store.edit(t.id, TaskPatch(title: " "), debounce: true)
+        await settle(800)
+        await store.load(day...day)
+        XCTAssertEqual(store.task(t.id)?.title, " ")
+        var calls = await backend.calls
+        XCTAssertEqual(calls, [.create(t.id, "Call Mom"), .fetch])
+
+        // Anything else about the task doesn't wait with it.
+        store.edit(t.id, TaskPatch(done: true))
+        await settle()
+        calls = await backend.calls
+        XCTAssertEqual(calls.last, .update(t.id, TaskPatch(done: true)))
+
+        // The edit over, it has its words again.
+        store.edit(t.id, TaskPatch(title: before.title))
+        store.finishedEditing(t.id, before: before)
+        await settle()
+        calls = await backend.calls
+        XCTAssertEqual(calls.last, .update(t.id, TaskPatch(title: "Call Mom")))
+        XCTAssertNil(store.undoLast(), "nothing was changed")
+        await store.load(day...day)
+        XCTAssertEqual(store.task(t.id)?.title, "Call Mom")
+        XCTAssertEqual(errors, [])
     }
 
     func testARefusedChangeIsDroppedReportedAndReloaded() async {

@@ -164,6 +164,41 @@ final class TaskPartsTests: XCTestCase {
         XCTAssertEqual(store.task(t.id)!.parts!.map(\.done), [true, false])
     }
 
+    /// Undo ticks a part as it was ticked: along with its task. So the tick of the task taken back too, nothing stays ticked.
+    func testUndoingTwiceLeavesNoPartTicked() {
+        let store = makeStore()
+        let t = store.create(title: "Move house", date: today, size: .xl)
+        for words in ["Pack", "Clean"] { store.addPart(t.id, words: words) }
+        store.toggle(t.id)
+        XCTAssertTrue(store.togglePart(t.id, part: store.task(t.id)!.parts![0].id).reopened)
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.done), [false, true])
+        store.undoLast()
+        XCTAssertTrue(store.task(t.id)!.done)
+        store.toggle(t.id)
+        XCTAssertFalse(store.task(t.id)!.done)
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.done), [false, false])
+    }
+
+    /// Words still on the line for a next part when their task is ticked: they are kept, ticked along with it. A task
+    /// finished part by part has one more to do then.
+    func testWordsLeftOnTheLineAsTheTaskIsTicked() {
+        let store = makeStore()
+        let t = store.create(title: "Move house", date: today, size: .xl)
+        store.toggle(t.id)
+        store.addPart(t.id, words: "Pack")
+        XCTAssertTrue(store.task(t.id)!.done)
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.withTask), [true])
+        store.addPart(t.id, words: "Clean")
+        XCTAssertTrue(store.task(t.id)!.done)
+        store.toggle(t.id)
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.done), [false, false])
+
+        for part in store.task(t.id)!.parts! { store.togglePart(t.id, part: part.id) }
+        XCTAssertTrue(store.task(t.id)!.done)
+        XCTAssertTrue(store.addPart(t.id, words: "Keys").reopened)
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.done), [true, true, false])
+    }
+
     func testRemovingAPartSaysSoAndUndoBringsItBack() {
         let store = makeStore()
         let t = store.create(title: "Move house", date: today, size: .xl)
@@ -180,6 +215,41 @@ final class TaskPartsTests: XCTestCase {
         XCTAssertEqual(store.renamePart(t.id, part: store.task(t.id)!.parts![0].id, to: "Pack the books").notice?.message, nil)
         XCTAssertEqual(store.task(t.id)!.parts!.map(\.title), ["Pack the books"])
         XCTAssertEqual(store.undoLast(), "Edit undone")
+    }
+
+    /// Undo takes back its own change alone: what was done to the parts since stays done.
+    func testUndoLeavesWhatWasDoneToTheOtherPartsSince() {
+        let store = makeStore()
+        let t = store.create(title: "Move house", date: today, size: .xl)
+        for words in ["Pack", "Clean", "Keys"] { store.addPart(t.id, words: words) }
+        let parts = store.task(t.id)!.parts!
+        let removed = store.removePart(t.id, part: parts[1].id).notice!.undo!
+        store.togglePart(t.id, part: parts[0].id)
+        XCTAssertTrue(store.undo(removed))
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.title), ["Pack", "Clean", "Keys"])
+        XCTAssertEqual(store.task(t.id)!.parts!.map(\.done), [true, false, false])
+    }
+
+    /// With its last open part taken out a task is done, and that is what is said.
+    func testTakingOutTheLastOpenPartFinishesTheTask() {
+        let store = makeStore()
+        let t = store.create(title: "Move house", date: today, size: .xl)
+        store.addPart(t.id, words: "Pack")
+        store.addPart(t.id, words: "Clean")
+        let parts = store.task(t.id)!.parts!
+        store.togglePart(t.id, part: parts[0].id)
+        let outcome = store.removePart(t.id, part: parts[1].id)
+        XCTAssertTrue(outcome.finished)
+        XCTAssertEqual(outcome.notice?.message, "“Move house” is done")
+        XCTAssertTrue(store.task(t.id)!.done)
+        XCTAssertEqual(store.undoLast(), "Part brought back")
+        XCTAssertFalse(store.task(t.id)!.done)
+        // Its only part taken out leaves a task in one piece, as open as it was.
+        let u = store.create(title: "Sell the car", date: today, size: .xl)
+        store.addPart(u.id, words: "Photos")
+        XCTAssertEqual(store.removePart(u.id, part: store.task(u.id)!.parts![0].id).notice?.message, "Part removed")
+        XCTAssertNil(store.task(u.id)!.parts)
+        XCTAssertFalse(store.task(u.id)!.done)
     }
 
     func testTheOfferTakenOrWavedAway() {

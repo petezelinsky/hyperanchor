@@ -43,13 +43,15 @@ final class ConnectedAppTests: XCTestCase {
     func testTheDemoConnectsAndDisconnects() async throws {
         let backend = DemoBackend(today: DayKey("2026-12-22")!, latency: .zero)
         let connections = Connections()
+        // An account nothing is known of (the last answer is kept for each).
+        let account = UUID().uuidString
         XCTAssertNil(connections.list)
-        await connections.load(backend)
+        await connections.load(backend, account: account)
         XCTAssertEqual(connections.list, [])
         XCTAssertFalse(connections.inClaude)
 
         await backend.setConnected(["claude", "code", "cursor"])
-        await connections.load(backend)
+        await connections.load(backend, account: account)
         XCTAssertEqual(connections.list?.map(\.name), ["Claude", "Claude Code", "Cursor"])
         XCTAssertTrue(connections.inClaude)
 
@@ -57,7 +59,25 @@ final class ConnectedAppTests: XCTestCase {
         try await backend.disconnect(id: "claude")
         connections.remove("claude")
         XCTAssertFalse(connections.inClaude)
-        await connections.load(backend)
+        await connections.load(backend, account: account)
         XCTAssertEqual(connections.list?.map(\.name), ["Claude Code", "Cursor"])
+    }
+
+    /// Settings opened again shows what was said last time, until the server has answered; another account never does.
+    func testTheLastAnswerIsThereAtOnce() async {
+        let backend = DemoBackend(today: DayKey("2026-12-22")!, latency: .zero)
+        let account = UUID().uuidString
+        await backend.setConnected(["claude"])
+        await Connections().load(backend, account: account)
+
+        await backend.setOffline(true)
+        let again = Connections()
+        await again.load(backend, account: account)
+        XCTAssertTrue(again.inClaude)
+        XCTAssertTrue(again.failed)
+
+        let other = Connections()
+        await other.load(backend, account: UUID().uuidString)
+        XCTAssertNil(other.list)
     }
 }

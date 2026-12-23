@@ -44,8 +44,6 @@ struct LaneDropSpot: Equatable {
 final class WeekState {
     /// iPhone: when a day's + last picked the day the bar writes to (that tap keeps the keyboard).
     @ObservationIgnored var pickedDayAt = Date.distantPast
-    /// iPhone: the task the bar added a moment ago (shown again once the keyboard is back).
-    @ObservationIgnored let justWritten = JustWritten()
 
     /// iPad: the day a new task is being written on, at the top of its list.
     var composerDay: DayKey?
@@ -58,8 +56,9 @@ final class WeekState {
     var editing: String?
     @ObservationIgnored var editBefore: TaskItem?
 
-    /// Just ticked: still among the open tasks while the tick plays (then they travel down to the done ones).
-    var settling: Set<String> = []
+    /// Just ticked: still among the open tasks while the ticks play, then they travel down to the done ones together.
+    let ticked = JustTicked()
+    var settling: Set<String> { ticked.ids }
     /// Rows leaving for a day that isn't on screen slide toward it: +1 later, -1 earlier.
     var exits: [String: Int] = [:]
 
@@ -93,27 +92,34 @@ struct WeekWork {
 
     /// What a task's parts can do here: a task its last part ticks stays a moment, as a ticked one does.
     var parts: PartsWork {
-        let state = state
-        let travel = Motion.choose(Motion.travel, reduceMotion: reduceMotion)
-        let wait = reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.base
-        return PartsWork(store: store, toaster: actions.toaster) { id in
-            state.settling.insert(id)
-            Task {
-                try? await Task.sleep(for: .seconds(wait))
-                withAnimation(travel) { _ = state.settling.remove(id) }
-            }
-        }
+        PartsWork(store: store, toaster: actions.toaster) { hold($0) }
+    }
+
+    /// A task about to be done stays where it is while the tick plays.
+    private func hold(_ id: String) {
+        state.ticked.hold(id, in: store, router) { [state] in state.editing != nil }
     }
 
     /// "Split into parts" / "Add a part": the task is picked and the line for its next part opens inside it.
     func writePart(_ task: TaskItem) {
         if focus.wrappedValue != nil { focus.wrappedValue = nil }
-        router.selectedTask = task.id
-        animate(Motion.out(Tokens.Motion.base)) { router.writingPart = task.id }
+        animate(Motion.out(Tokens.Motion.base)) {
+            router.selectedTask = task.id
+            router.writingPart = task.id
+        }
     }
 
     private func animate(_ animation: Animation, _ change: () -> Void) {
-        withAnimation(Motion.choose(animation, reduceMotion: reduceMotion), change)
+        animated(Motion.choose(animation, reduceMotion: reduceMotion), change)
+    }
+
+    /// A day gone by steps back a little, and comes forward while the person is at work in it: something in it is
+    /// picked, edited or given a part, a task is written there or carried over it.
+    func stepsBack(_ day: WeekDay) -> Bool {
+        guard day.day < today, state.composerDay != day.day, state.dropSpot?.day != day.day,
+              !(phone && router.selected == day.day) else { return false }
+        let held = [router.selectedTask, state.editing, router.writingPart]
+        return !(day.open + day.done).contains { held.contains($0.id) }
     }
 
     // MARK: Picking and editing
@@ -137,6 +143,14 @@ struct WeekWork {
         router.selectedTask = nil
     }
 
+    /// A tap on a day's head: the day on its own page.
+    func open(_ day: DayKey) {
+        // iPhone: while a new task is being written, a tap on the list only puts the keyboard away (`tapOutside`).
+        guard !writing else { return }
+        closeFields()
+        router.open(day)
+    }
+
     func startEditing(_ task: TaskItem) {
         if state.composerDay != nil { closeComposer() }
         if let editing = state.editing, editing != task.id { finishEditing() }
@@ -148,17 +162,23 @@ struct WeekWork {
 
     /// The title as it's typed: saved after a pause, as on the web.
     func titleBinding(_ id: String) -> Binding<String> {
-        let store = store
+        let (store, state) = (store, state)
         return Binding(
             get: { store.task(id)?.title ?? "" },
-            set: { store.edit(id, TaskPatch(title: $0), debounce: true) }
+            set: { next in
+                // (a field on its way out writes its words once more, the edit already over)
+                guard state.editing == id else { return }
+                store.edit(id, TaskPatch(title: next.cut(to: TaskItem.titleMax)), debounce: true)
+            }
         )
     }
 
-    /// The check in an edited row, and Return: the keyboard goes and the edit ends.
+    /// The check in an edited row, and Return: the keyboard leaves the field, and leaving it ends the edit
+    /// (`focusChanged`). The field never goes while it still has the keyboard (see `ListEditor.endEditing`); where the
+    /// keyboard never came to it, the edit ends here.
     func endEditing() {
-        if focus.wrappedValue != nil { focus.wrappedValue = nil }
-        finishEditing()
+        guard let id = state.editing else { return }
+        if focus.wrappedValue == .title(id) { focus.wrappedValue = nil } else { finishEditing() }
     }
 
     /// The end of an edit: the title is trimmed, an emptied one goes back to what it was, and Undo can restore the words.
@@ -236,21 +256,9 @@ struct WeekWork {
     }
 
     /// iPhone: Return or the arrow in the bar adds the task at the end of the picked day's open tasks (a run keeps
-    /// the order it was written in) and brings it into view just above the bar; the field stays for the next one.
-    func addFromBar(_ title: String, size: SizeChange?, _ proxy: ScrollViewProxy) {
-        var created: TaskItem?
-        animate(Motion.out()) { created = actions.createAtEnd(title, on: router.selected, size: size) }
-        guard let created else { return }
-        state.justWritten.note(created.id)
-        let settle = Motion.choose(Motion.settle, reduceMotion: reduceMotion)
-        Task {
-            try? await Task.sleep(for: .milliseconds(60))
-            // The field stays with the keyboard for the next one, whatever the list did meanwhile.
-            if bar.wrappedValue != .newTitle { bar.wrappedValue = .newTitle }
-            // The list moves just enough to show the task above the bar (and again once the keyboard is back, where
-            // Return took it away for a moment: see `JustWritten`).
-            withAnimation(settle) { proxy.scrollTo(created.id) }
-        }
+    /// the order it was written in), in the place kept for it just above the bar; the place moves on for the next one.
+    func addFromBar(_ title: String, size: SizeChange?) {
+        actions.createAtEnd(title, on: router.selected, size: size)
     }
 
     /// iPhone: a tap anywhere in the list while a new task is being written puts the keyboard away; what's written
@@ -275,10 +283,21 @@ struct WeekWork {
         focus.wrappedValue = nil
     }
 
+    /// (The keyboard leaves the field before the field goes, see `ListEditor.endEditing`.)
     private func closeFields() {
+        if focus.wrappedValue != nil { focus.wrappedValue = nil }
         finishEditing()
         closeComposer()
-        if focus.wrappedValue != nil { focus.wrappedValue = nil }
+        router.stopTypingPart()
+    }
+
+    /// Before anything else is done to a task its title is closed, if it was being written: the task as it is then (see
+    /// `ListEditor.kept`).
+    private func kept(_ task: TaskItem) -> TaskItem {
+        guard state.editing == task.id else { return task }
+        if focus.wrappedValue == .title(task.id) { focus.wrappedValue = nil }
+        finishEditing()
+        return store.task(task.id) ?? task
     }
 
     /// The keyboard moved on: leaving a title ends its edit, leaving the composer keeps what was typed.
@@ -304,29 +323,22 @@ struct WeekWork {
 
     // MARK: Changing tasks
 
-    /// Ticked: the tick plays where the task is, then it travels down to what's done. Opened again: it travels back up
-    /// at once. The task gets picked, as on the web.
-    func toggle(_ task: TaskItem) {
-        if state.editing == task.id { focus.wrappedValue = nil }
-        router.selectedTask = task.id
-        guard !task.done else {
+    /// Ticked: the tick plays where the task is, then it travels down to what's done, with the others ticked meanwhile.
+    /// Opened again: it travels back up at once.
+    func toggle(_ given: TaskItem) {
+        let task = kept(given)
+        if task.done {
             animate(Motion.travel) { actions.toggle(task) }
-            return
-        }
-        state.settling.insert(task.id)
-        actions.toggle(task)
-        let wait = reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.base
-        let state = state
-        let travel = Motion.choose(Motion.travel, reduceMotion: reduceMotion)
-        Task {
-            try? await Task.sleep(for: .seconds(wait))
-            withAnimation(travel) { _ = state.settling.remove(task.id) }
+        } else {
+            hold(task.id)
+            actions.toggle(task)
         }
     }
 
     /// To a day on screen the task travels to its new place; to one off screen it slides toward it and fades.
-    func move(_ task: TaskItem, to day: DayKey) {
-        guard day != task.date else { return }
+    func move(_ given: TaskItem, to day: DayKey) {
+        guard day != given.date else { return }
+        let task = kept(given)
         if week.contains(day) {
             animate(Motion.travel) { actions.move(task, to: day) }
             return
@@ -337,16 +349,17 @@ struct WeekWork {
         let actions = actions
         let leave = Motion.choose(Motion.in(Tokens.Motion.base), reduceMotion: reduceMotion)
         Task {
-            // A frame for the row to learn which way it leaves, then it goes.
-            try? await Task.sleep(for: .milliseconds(20))
-            withAnimation(leave) { actions.move(task, to: day) }
+            // Once the row has learned which way it leaves, it goes.
+            await NextFrame.drawn()
+            animated(leave) { actions.move(task, to: day) }
             try? await Task.sleep(for: .seconds(Tokens.Motion.move))
             state.exits[task.id] = nil
         }
     }
 
     /// The row folds away; the selection moves on to its neighbour, as on the web.
-    func delete(_ task: TaskItem) {
+    func delete(_ given: TaskItem) {
+        let task = kept(given)
         if router.selectedTask == task.id {
             let ids = router.visibleTaskIDs
             if let i = ids.firstIndex(of: task.id) {
@@ -355,10 +368,6 @@ struct WeekWork {
                 router.selectedTask = nil
             }
         }
-        if state.editing == task.id {
-            state.editing = nil
-            state.editBefore = nil
-        }
         animate(Motion.in(Tokens.Motion.base)) { actions.delete(task) }
     }
 
@@ -366,6 +375,7 @@ struct WeekWork {
     func drop(_ id: String, on day: DayKey, at index: Int?) {
         state.dragging = nil
         state.dropSpot = nil
+        if let task = store.task(id) { _ = kept(task) }
         animate(Motion.travel) { actions.place(id, on: day, at: index) }
         router.selectedTask = id
     }
@@ -375,21 +385,16 @@ struct WeekWork {
         actions.setSize(task, size)
     }
 
-    /// Ties the task to a goal, or lets it go (nil).
-    func link(_ task: TaskItem, to goalId: String?) {
-        actions.link(task, to: goalId)
-    }
-
     /// ⌥↑ / ⌥↓: the picked task one place up or down its day, in the person's own order.
     func nudge(_ direction: Int) {
         guard let id = router.selectedTask else { return }
         animate(Motion.travel) { store.nudge(id, by: direction) }
     }
 
-    /// Another week: whatever was being written or edited is kept, and the ticks in flight land.
+    /// Another week, or another page: whatever was being written or edited is kept, and the ticks in flight land.
     func reset() {
         closeFields()
-        state.settling = []
+        state.ticked.clear()
         state.dropSpot = nil
     }
 }

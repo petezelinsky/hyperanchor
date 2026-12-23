@@ -218,12 +218,14 @@ struct SizeGuessChip: View {
             }
         }
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: guesser.size)
-        .sensoryFeedback(.impact(weight: .light), trigger: guesser.picked) { _, now in now != nil }
     }
 
     private var menu: some View {
         Menu {
-            SizeOptions(current: guesser.size, pick: { guesser.pick($0) }, footer: guesser.footer)
+            SizeOptions(current: guesser.size, pick: {
+                guesser.pick($0)
+                Haptics.select()
+            }, footer: guesser.footer)
         } label: {
             label(guesser.size)
                 // A guess for words since changed shows faintly until the new one comes.
