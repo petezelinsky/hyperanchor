@@ -51,6 +51,8 @@
   border-radius: calc(var(--radius-card) * var(--mo-s));
   overflow: hidden;
   background: var(--gl-paper);
+  /* (Too faint to be seen. Its picture ends with this, and not with the side itself: Firefox doesn't smooth the end of a picture that is turned.) */
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.01);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
