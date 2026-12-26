@@ -14,7 +14,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  height: calc(100svh - 52px);
+  height: calc(100svh - 56px);
   font-family: var(--font-display);
   visibility: hidden;
 }
@@ -344,43 +344,41 @@
   place-items: center;
   width: 36px;
   height: 36px;
-  background: var(--surface);
+  border-radius: 999px;
+  background: var(--elevated);
   color: var(--ink);
   cursor: pointer;
-  transition: background-color var(--duration-fast), color var(--duration-fast);
-}
-.rd-tool > svg {
-  transition: transform 140ms var(--ease-out);
+  transition: background-color var(--duration-fast), color var(--duration-fast), scale 200ms var(--ease-spring);
 }
 .rd-tool:not([aria-disabled="true"]):active {
   background: var(--line);
 }
-.rd-tool:not([aria-disabled="true"]):active > svg {
-  scale: 0.82;
+@media (prefers-reduced-motion: no-preference) {
+  .rd-tool:not([aria-disabled="true"]):active {
+    scale: 0.92;
+  }
 }
 .rd-tool[aria-disabled="true"] {
   color: var(--ink-4);
   cursor: default;
 }
-.rd-zoom,
-.rd-home {
+/* (One hairline round the pair, over whichever half is lit.) */
+.rd-zoom {
+  position: relative;
+  border-radius: 999px;
+  background: var(--elevated);
+}
+.rd-zoom::after,
+.rd-home::after {
+  position: absolute;
+  inset: 0;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px var(--line-2);
-}
-.rd-zoom {
-  background: var(--surface);
-}
-.rd-zoom > .rd-tool {
-  background: none;
-}
-.rd-zoom > :first-child {
-  border-radius: 18px 18px 0 0;
-}
-.rd-zoom > :last-child {
-  border-radius: 0 0 18px 18px;
-  box-shadow: inset 0 1px 0 var(--line-2);
+  pointer-events: none;
+  content: "";
 }
 .rd-home {
+  position: relative;
   animation: rd-in 180ms var(--ease-out) both;
 }
 @media (max-width: 767.98px) {
@@ -388,27 +386,17 @@
     position: fixed;
     right: 16px;
     bottom: calc(18px + env(safe-area-inset-bottom));
+    align-items: flex-end;
     transition: bottom var(--duration-base) var(--ease-out);
   }
-  .rd-tools {
-    align-items: flex-end;
-  }
   .rd-tool {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
   }
   /* (Side by side, to stay out of the way of the lines.) */
   .rd-zoom {
     display: flex;
     flex-direction: row-reverse;
-  }
-  .rd-zoom > :first-child {
-    border-radius: 0 21px 21px 0;
-    box-shadow: inset 1px 0 0 var(--line-2);
-  }
-  .rd-zoom > :last-child {
-    border-radius: 21px 0 0 21px;
-    box-shadow: none;
   }
 }
 

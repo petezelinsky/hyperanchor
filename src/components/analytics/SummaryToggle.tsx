@@ -25,7 +25,7 @@ export function SummaryToggle({ of, open, onOpen }: { of: string; open: boolean;
       data-tip={tr("Show AI summary (])")}
       className={barCircle}
     >
-      <SparkIcon size={15} />
+      <SparkIcon size={16} />
     </button>
   );
 }

@@ -64,6 +64,9 @@ let composerNonce = 0;
 /** A new task being written on a day, right after the one written just before it (if any). */
 const newComposer = (date: string, after?: string): Composer => ({ date, nonce: ++composerNonce, after, draft: { title: "", size: null, sizeBy: null, split: null } });
 
+/** A page's own button in the bar: its sign and its words, or, where the bar is short of room, a circle with its sign. */
+const ACTION = "@max-[700px]/appbar:w-9 @max-[700px]/appbar:px-0 @min-[700px]/appbar:pr-3.5 @min-[700px]/appbar:pl-3";
+
 /** No obstacles on the Roadmap (looks turned off): one list, so the map isn't built again on every render. */
 const NO_OBSTACLES: Obstacle[] = [];
 /** No goal rests yet today (see `rested`). */
@@ -1908,7 +1911,7 @@ function TaskAppBody({
     view === "analytics" ? (
       <SegmentedControl
         label={tr("Period")}
-        className="max-md:w-full max-md:max-w-[264px] max-md:[&>button]:px-1"
+        className="max-md:w-full max-md:max-w-[248px] max-md:[&>button]:px-1"
         value={stats.period}
         onChange={(period) => setStats((s) => ({ ...s, period }))}
         options={[
@@ -1920,7 +1923,7 @@ function TaskAppBody({
     ) : isPlanner(view) ? (
       <SegmentedControl
         label={tr("View")}
-        className="max-md:w-full max-md:max-w-[204px] max-md:[&>button]:px-1"
+        className="max-md:w-full max-md:max-w-[248px] max-md:[&>button]:px-1"
         value={view}
         onChange={showView}
         options={[
@@ -1931,7 +1934,8 @@ function TaskAppBody({
       />
     ) : undefined;
   // What the page offers, on the right: how much of the day is done (counted anew for each day, so turning to one that is
-  // all done throws no confetti), and Focus; on Goals, New goal (their words only where the bar has room).
+  // all done throws no confetti), and Focus (a phone has it at the foot: PhoneBar); on Goals, New goal (their words only
+  // where the bar has room).
   const barMeter = view === "day" && dayTasks.length > 0 ? <DayCount key={selected} done={dayTasks.filter((t) => t.done).length} total={dayTasks.length} /> : undefined;
   const barActions = isPlanner(view) ? (
     <Button
@@ -1939,9 +1943,9 @@ function TaskAppBody({
       disabled={!hasOpen}
       aria-label={tr("Focus")}
       data-tip={tr("Focus on one task at a time (F)")}
-      className="@max-[700px]/appbar:w-8 @max-[700px]/appbar:px-0 @min-[700px]/appbar:pr-3 @min-[700px]/appbar:pl-2.5"
+      className={`max-md:hidden ${ACTION}`}
     >
-      <FocusIcon size={15} />
+      <FocusIcon size={16} />
       <span className="@max-[700px]/appbar:hidden">{tr("Focus")}</span>
     </Button>
   ) : (view === "goals" || view === "roadmap") && goalStore.ready ? (
@@ -1949,9 +1953,9 @@ function TaskAppBody({
       onClick={() => (view === "goals" ? goalsRef.current?.newGoal() : actions.openGoal(NEW_GOAL))}
       aria-label={tr("New goal")}
       data-tip={view === "goals" ? `${tr("New goal")} (N)` : undefined}
-      className="@max-[700px]/appbar:w-8 @max-[700px]/appbar:px-0 @min-[700px]/appbar:pr-3 @min-[700px]/appbar:pl-2.5"
+      className={`max-md:h-11 max-md:w-11! max-md:[&>svg]:size-[18px] ${ACTION}`}
     >
-      <PlusIcon size={15} />
+      <PlusIcon size={16} />
       <span className="@max-[700px]/appbar:hidden">{tr("New goal")}</span>
     </Button>
   ) : view === "analytics" && voice && (!summary.open || onPhone) ? (

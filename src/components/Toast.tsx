@@ -53,9 +53,10 @@ export function useToast() {
 
 /**
  * The place where it is said: at the foot of the work area, in the middle of it (`area`; of the whole window without
- * one, as with Focus over the page), `raised` over what stands at the foot itself. While something is being done there
- * where it stands (`data-foot`: a day picked, a step written on a phone), it is at the top; with a screen over the whole
- * window (`away`: Speak), it is out of sight. The place is always there, so a screen reader hears what is put into it.
+ * one, as with Focus over the page), `raised` over what stands at the foot itself; on phones right above the bar there
+ * (--foot: how much of the window it takes, PhoneBar.tsx). While something is being done there where it stands
+ * (`data-foot`: a day picked, a step written on a phone), it is at the top; with a screen over the whole window (`away`:
+ * Speak), it is out of sight. The place is always there, so a screen reader hears what is put into it.
  */
 export function ToastPlace({
   toast,
@@ -80,8 +81,8 @@ export function ToastPlace({
       inert={away}
       data-toast=""
       style={area && width ? { left, width } : undefined}
-      className={`pointer-events-none fixed left-0 z-[120] grid w-full justify-center px-4 transition-opacity duration-(--duration-base) in-[:root:has([data-foot])]:top-[calc(env(safe-area-inset-top)+60px)] in-[:root:has([data-foot])]:bottom-auto! ${
-        raised ? "bottom-[calc(env(safe-area-inset-bottom)+84px)] md:bottom-24" : "bottom-[calc(env(safe-area-inset-bottom)+20px)] md:bottom-6"
+      className={`pointer-events-none fixed left-0 z-[120] grid w-full justify-center px-4 transition-opacity duration-(--duration-base) in-[:root:has([data-foot])]:top-[calc(env(safe-area-inset-top)+64px)] in-[:root:has([data-foot])]:bottom-auto! ${
+        raised ? "bottom-[calc(env(safe-area-inset-bottom)+84px)] md:bottom-24" : "bottom-[max(env(safe-area-inset-bottom)_+_20px,var(--foot,0px)_+_6px)] md:bottom-6"
       } ${away ? "opacity-0" : ""}`}
     >
       {toast && <ToastView key={toast.id} toast={toast} onGone={onGone} />}
@@ -126,8 +127,9 @@ function ToastView({ toast, onGone }: { toast: Toast; onGone: (id: number) => vo
       onMouseDown={(e) => e.preventDefault()}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
-      className={`pointer-events-auto flex min-h-10 animate-rise items-center gap-3 rounded-lg bg-ink text-footnote text-surface shadow-float [grid-area:1/1] ${
-        toast.action ? "py-1.5 pr-1.5 pl-4" : "px-4 py-2"
+      // (a capsule while its words keep to one line, and as round at the corners when they take two)
+      className={`pointer-events-auto flex min-h-11 animate-rise items-center gap-3 rounded-[22px] bg-ink text-footnote font-medium text-surface shadow-float [grid-area:1/1] ${
+        toast.action ? "py-1.5 pr-1.5 pl-[18px]" : "px-[18px] py-2"
       }`}
     >
       {/* As wide as a phone allows beside its button, so a longer sentence (Russian, Polish) is read whole. */}
@@ -141,7 +143,7 @@ function ToastView({ toast, onGone }: { toast: Toast; onGone: (id: number) => vo
             toast.action?.run();
             done();
           }}
-          className="tap relative flex h-7 flex-none items-center rounded-full bg-surface/12 px-3 font-semibold outline-surface transition-colors duration-(--duration-fast) hover:bg-surface/20 active:bg-surface/28"
+          className="tap press relative flex h-8 flex-none items-center rounded-full bg-surface/12 px-3.5 font-semibold outline-surface [--give:0.94] hover:bg-surface/20 active:bg-surface/28"
         >
           {toast.action.label}
         </button>

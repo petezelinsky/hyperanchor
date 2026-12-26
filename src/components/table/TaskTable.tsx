@@ -106,7 +106,7 @@ export function TaskTable({
             data-drop-zone="list"
             data-drop-list=""
             // (lit, the day stands 4px out around its cards)
-            className={`rounded-[10px] px-3 transition-[background-color,box-shadow,opacity] duration-(--duration-fast) md:px-0 ${
+            className={`rounded-[10px] px-4 transition-[background-color,box-shadow,opacity] duration-(--duration-fast) md:px-0 ${
               lit ? "bg-accent-soft shadow-[0_0_0_4px_var(--accent-soft)]" : ""
             } ${grouped && quiet ? "day-gone hover:day-here focus-within:day-here" : ""}`}
           >

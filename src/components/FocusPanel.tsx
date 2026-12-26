@@ -7,9 +7,10 @@ import { num, tr, trn } from "@/lib/i18n";
 import { disintegrate, shootCard, type CardShot } from "./dust";
 import { CheckIcon, ChevronDown, MinusIcon, PlusIcon, XIcon } from "./icons";
 import { useMedia } from "./media";
+import { Menu } from "./Menu";
 import { FOCUS_MAX, FOCUS_MIN, FOCUS_MINUTES, readFocusMinutes, saveFocusMinutes } from "./prefs";
 import { afterPress } from "./press";
-import { Button, Checkbox, IconButton, Kbd, Menu, Popover } from "./ui";
+import { Button, Checkbox, IconButton, Kbd, Popover } from "./ui";
 import { useLine } from "./useLine";
 import { primeSound, soundTimer } from "./voice/sound";
 

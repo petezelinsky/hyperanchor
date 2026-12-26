@@ -31,12 +31,12 @@ export function SheetHead({
   return (
     <div className="flex h-14 flex-none items-center gap-1 px-4 md:h-[68px] md:px-6 md:pt-1">
       {onBack && (
-        <IconButton ref={backRef} label={tr("Back to Settings")} onClick={onBack} className="-ml-3 text-ink-3">
+        <IconButton ref={backRef} label={tr("Back to Settings")} onClick={onBack} className="-ml-3.5 text-ink-3">
           <ChevronLeft size={16} />
         </IconButton>
       )}
       <h2 className="min-w-0 flex-1 truncate font-display text-title-2 font-semibold tracking-[-0.02em]">{title}</h2>
-      <IconButton label={tr("Close")} onClick={onClose} className="-mr-3 text-ink-3">
+      <IconButton label={tr("Close")} onClick={onClose} className="-mr-3.5 text-ink-3">
         <XIcon size={14} />
       </IconButton>
     </div>

@@ -207,6 +207,13 @@ export const GoalIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** No goal: the ring without its centre. */
+export const RingIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="8" cy="8" r="5.4" />
+  </Svg>
+);
+
 /** A calendar: pick a day. */
 export const CalendarIcon = (p: IconProps) => (
   <Svg {...p}>

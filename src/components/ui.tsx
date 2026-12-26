@@ -3,7 +3,8 @@
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { num, tr } from "@/lib/i18n";
-import { CheckIcon, ChevronLeft, ChevronRight } from "./icons";
+import { CheckIcon } from "./icons";
+import { matches, PHONE } from "./media";
 import { exitCopy, motion as motionTokens, reducedMotion as reduced } from "./motion";
 
 // ── Buttons ──────────────────────────────────────────────────────────────────
@@ -12,21 +13,23 @@ type Variant = "primary" | "secondary" | "plain" | "danger" | "danger-quiet";
 type Size = "sm" | "md" | "lg";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-primary text-on-primary hover:bg-primary-hover active:scale-[0.98]",
-  secondary: "bg-surface text-ink shadow-[inset_0_0_0_1px_var(--line-2)] hover:bg-surface-3 active:scale-[0.98]",
+  primary: "bg-primary text-on-primary hover:bg-primary-hover",
+  secondary: "bg-elevated text-ink shadow-[inset_0_0_0_1px_var(--line-2)] hover:bg-surface-3",
   plain: "text-ink-2 hover:bg-surface-3 hover:text-ink active:bg-line",
   // Red only for what can't be undone.
-  danger: "bg-red-ink text-surface hover:opacity-90 active:scale-[0.98]",
-  "danger-quiet": "bg-surface text-red-ink shadow-[inset_0_0_0_1px_var(--line-2)] hover:bg-red-soft active:scale-[0.98]",
+  danger: "bg-red-ink text-surface hover:opacity-90",
+  "danger-quiet": "bg-elevated text-red-ink shadow-[inset_0_0_0_1px_var(--line-2)] hover:bg-red-soft",
 };
 // Every button is round: a pill with words in it, a circle with only an icon. Rows, fields, menus and cards keep corners.
+// What stands in a row of controls is as tall as the arrows and the switch beside it (`md`), and every one of them gives a
+// little when it is pressed (`press` in globals.css).
 const sizes: Record<Size, string> = {
   sm: "h-7 rounded-full px-3 text-footnote",
-  md: "h-8 rounded-full px-3.5 text-footnote",
+  md: "h-9 rounded-full px-4 text-footnote",
   lg: "h-11 rounded-full px-5 text-callout",
 };
-const iconSizes: Record<Size, string> = { sm: "size-7 rounded-full", md: "size-8 rounded-full", lg: "size-11 rounded-full" };
-const base = "tap relative transition-[background-color,color,box-shadow,scale,opacity] duration-(--duration-fast) ease-out select-none disabled:pointer-events-none";
+const iconSizes: Record<Size, string> = { sm: "size-7 rounded-full", md: "size-9 rounded-full", lg: "size-11 rounded-full" };
+const base = "tap press relative select-none disabled:pointer-events-none";
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size };
 
@@ -51,7 +54,7 @@ export const IconButton = forwardRef<HTMLButtonElement, ButtonProps & { label: s
       type={type}
       aria-label={label}
       data-tip={tip ?? label}
-      className={`inline-flex flex-none items-center justify-center disabled:opacity-35 ${base} ${variants[variant]} ${iconSizes[size]} ${className}`}
+      className={`inline-flex flex-none items-center justify-center [--give:0.92] disabled:opacity-35 ${base} ${variants[variant]} ${iconSizes[size]} ${className}`}
       {...props}
     />
   );
@@ -68,7 +71,7 @@ export function Swap({ on, was, now }: { on: boolean; was: React.ReactNode; now:
   );
 }
 
-// ── Segmented control: a raised thumb slides over a recessed track, both round like the buttons ──
+// ── Segmented control: a capsule like the buttons beside it, a gray pill sliding under the chosen word ──
 
 /** Arrow keys move through a radio group and select (WAI-ARIA radio pattern); only the checked radio is tabbable. */
 export function radioKeys<T>(e: React.KeyboardEvent<HTMLElement>, values: T[], value: T, onChange: (v: T) => void) {
@@ -85,7 +88,6 @@ export function SegmentedControl<T extends string>({
   options,
   onChange,
   label,
-  size = "md",
   quiet = false,
   alike,
   className = "",
@@ -96,8 +98,7 @@ export function SegmentedControl<T extends string>({
   options: { value: T; label: string; icon?: React.ReactNode; iconOnly?: boolean; tip?: string }[];
   onChange: (v: T) => void;
   label: string;
-  size?: "md" | "lg";
-  /** Settings' plain choice: a groove with no edge, and the chosen word as heavy as the other. */
+  /** Settings' plain choice: a groove with no edge, a thumb raised in it, and the chosen word as heavy as the other. */
   quiet?: boolean;
   /** The words of this control and of the ones it stands under: counted in, all of them come out as wide, in any language. */
   alike?: string[];
@@ -117,13 +118,19 @@ export function SegmentedControl<T extends string>({
           onChange,
         )
       }
-      className={`relative grid rounded-full p-0.5 ${quiet ? "bg-groove" : "bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)]"} ${className}`}
+      className={`relative grid rounded-full p-(--pad) ${
+        quiet ? "bg-groove [--pad:2px]" : "bg-elevated shadow-[inset_0_0_0_1px_var(--line-2)] [--pad:3px] max-md:[--pad:4px]"
+      } ${className}`}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       <span
         aria-hidden="true"
-        className={`absolute inset-y-0.5 left-0.5 rounded-full bg-thumb shadow-lift transition-[transform,opacity] duration-(--duration-base) ease-out ${found < 0 ? "opacity-0" : ""}`}
-        style={{ width: `calc((100% - 4px) / ${options.length})`, transform: `translateX(${index * 100}%)` }}
+        className={`absolute inset-y-(--pad) left-(--pad) rounded-full ${
+          quiet
+            ? "bg-thumb shadow-lift transition-[transform,opacity] duration-(--duration-base) ease-out"
+            : "bg-pill [transition:transform_320ms_var(--ease-spring),opacity_var(--duration-base)_var(--ease-out)]"
+        } ${found < 0 ? "opacity-0" : ""}`}
+        style={{ width: `calc((100% - 2 * var(--pad)) / ${options.length})`, transform: `translateX(${index * 100}%)` }}
       />
       {options.map((o, i) => {
         const on = o.value === value;
@@ -141,9 +148,9 @@ export function SegmentedControl<T extends string>({
               // Chosen with the pointer: the arrow keys stay the page's (in a window they aren't its anyway).
               if (e.detail && !isLayered()) e.currentTarget.blur();
             }}
-            className={`tap relative flex items-center justify-center gap-1.5 rounded-full whitespace-nowrap transition-colors duration-(--duration-fast) ${
-              size === "lg" ? "h-8 px-3 text-footnote" : "h-7 px-3 text-footnote"
-            } ${on ? `${quiet ? "font-medium" : "font-semibold"} text-ink` : "font-medium text-ink-3 hover:text-ink"}`}
+            className={`tap press relative flex items-center justify-center gap-1.5 rounded-full whitespace-nowrap [--give:0.96] ${
+              quiet ? "h-7 px-3 text-footnote" : "h-[30px] px-3 text-footnote max-md:h-9 max-md:text-callout md:min-w-[68px]"
+            } ${on ? `${quiet ? "font-medium" : "font-semibold"} text-ink` : `font-medium ${quiet ? "text-ink-3" : "text-ink-2"} hover:text-ink`}`}
           >
             {o.icon}
             {!o.iconOnly &&
@@ -570,8 +577,11 @@ export function useEscape(onEscape: () => void, enabled: boolean) {
   }, [enabled]);
 }
 
-/** A menu, popover or window leaving: a copy of it goes softly in its place (motion.ts) as React removes it. */
-export function useLeaveGently(ref: React.RefObject<HTMLElement | null>, settle?: "shrink" | "fade") {
+/**
+ * A menu, popover or window leaving: a copy of it goes softly in its place (motion.ts) as React removes it. `sheet`: `ref`
+ * is the shade over the page, and the sheet on it goes back down.
+ */
+export function useLeaveGently(ref: React.RefObject<HTMLElement | null>, settle?: "shrink" | "fade" | "sheet") {
   useLayoutEffect(() => {
     const el = ref.current;
     return () => exitCopy(el, settle);
@@ -639,307 +649,90 @@ export function Popover({
   );
 }
 
-export type MenuEntry =
-  /** `checked` makes the item one of a set of choices; a tick marks the current one (or its icon does, where it has one). */
-  | { label: string; onSelect: () => void; destructive?: boolean; disabled?: boolean; shortcut?: string; hint?: string; icon?: React.ReactNode; checked?: boolean }
-  /** Turns the menu to a second page: a set of choices under a title of its own, which leads back. `hint`: the one it has now. */
-  | { label: string; hint?: string; opens: { title: string; entries: MenuEntry[] } }
-  | { separator: true }
-  /** Names the items under it, up to the next separator: a screen reader meets them as a group of that name. */
-  | { heading: string };
+/** How a sheet comes up from the bottom of a phone's screen. */
+export const SHEET_IN = "animate-[sheet-in_340ms_var(--ease-out)]";
 
-type MenuItem = Extract<MenuEntry, { label: string }>;
-/** An item and its place among the entries. */
-type ItemAt = { at: number; item: MenuItem };
-/** What a menu holds, in order: items, separators, and groups (a heading and the items under it). */
-type MenuPart = ItemAt | { at: number; separator: true } | { at: number; heading: string; items: ItemAt[] };
-
-function menuParts(entries: MenuEntry[]): MenuPart[] {
-  const parts: MenuPart[] = [];
-  let group: ItemAt[] | null = null;
-  for (const [at, e] of entries.entries()) {
-    if ("heading" in e) {
-      group = [];
-      parts.push({ at, heading: e.heading, items: group });
-    } else if ("separator" in e) {
-      group = null;
-      parts.push({ at, separator: true });
-    } else if (group) group.push({ at, item: e });
-    else parts.push({ at, item: e });
-  }
-  return parts;
-}
-
-/** The place of the way back on a second page (its choices count from 0; -1: no item). */
-const BACK = -2;
-
-const alone = (e: React.SyntheticEvent) => e.stopPropagation();
-
-/** The items the keys go through: the ones that can be picked, in order. */
-const menuItems = (menu: HTMLElement | null) => [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
-/** Among choices, the one it has now. */
-const chosen = (menu: HTMLElement | null) => menu?.querySelector<HTMLElement>('[aria-checked="true"]') ?? undefined;
-
-/**
- * Gives an item the focus (and with it the light); a long menu scrolls a line at a time to keep it in view. Says whether
- * it scrolled.
- */
-function reach(menu: HTMLElement | null, item: HTMLElement | undefined) {
-  const top = menu?.scrollTop;
-  item?.focus({ preventScroll: true });
-  item?.scrollIntoView({ block: "nearest" });
-  return menu?.scrollTop !== top;
-}
-
-/**
- * A menu of actions or choices (the WAI-ARIA menu pattern). The focus moves with the light, so a screen reader names the
- * item the keys are on: ↑ ↓ go round the items that can be picked, Home and End go to the first and the last, Enter or
- * Space picks one, a letter goes to the next item that begins with it. Escape closes the menu and gives the focus back to
- * the button that opened it; Tab closes it and moves on from that button. Opened from the keyboard it starts on its first
- * item (a list of choices, on the one that is on); opened with a pointer, on itself, with nothing lit. A long list of
- * choices opens with the one that is on in view. An item under the pointer is lit and takes the focus, so the keys go on
- * from there. The menu holds only its items, groups and separators: a heading names the group under it, and `note` is
- * read as the menu's description.
- *
- * An item that `opens` a second page turns the menu to it, in the same place (→ does it too); ← and Escape come back,
- * with the light on the item it was opened from. There the choices may take two lines (a goal's name can be long).
- */
-export function Menu({
-  anchor,
-  entries,
-  onClose,
-  align = "start",
-  label = tr("Menu"),
-  trigger,
-  note,
-  className = "min-w-[220px]",
-}: {
-  anchor: Anchor;
-  entries: MenuEntry[];
-  onClose: () => void;
-  align?: "start" | "end";
-  label?: string;
-  trigger?: HTMLElement | null;
-  /** A quiet line under the items, set apart, about the menu as a whole (how the order it sets works, say). */
-  note?: string;
-  className?: string;
-}) {
-  // The second page the menu is on, by the entry that opened it (null: the first page).
-  const [page, setPage] = useState<number | null>(null);
-  const opener = page === null ? undefined : entries[page];
-  const second = opener && "opens" in opener ? opener.opens : null;
-  const { ref, style, ready } = useFloating(anchor, align, page);
-  const [active, setActive] = useState(-1);
-  // The keys lead until the pointer really moves. A menu the keyboard opens, or the keys scroll, can come or slide under
-  // a pointer resting there, and the browser then reports the pointer as coming onto that row: that mustn't take the
-  // light from the keys.
-  const keysLead = useRef(false);
-  const id = useId();
-  const turned = useRef<{ from: number | null; byKeys: boolean } | null>(null);
-  const turn = (to: number | null, byKeys: boolean) => {
-    turned.current = { from: page, byKeys };
-    setActive(-1);
-    setPage(to);
-  };
-  useDismiss(ref, onClose, true, trigger, true, second ? () => turn(null, true) : onClose);
-  useLeaveGently(ref);
-  const byKeys = useFocusBack(trigger);
-
-  // Take the focus once visible, so the keys work right away: the first item (or the choice that is on) when the keyboard
-  // opened the menu, else the menu itself.
+/** The page behind holds still while a window or a sheet is over it. */
+export function usePageHeld(on = true) {
   useEffect(() => {
-    if (!ready) return;
-    const menu = ref.current;
-    const items = menuItems(menu);
-    const on = items.every((el) => el.hasAttribute("aria-checked")) ? chosen(menu) : undefined;
-    if (menu && on) menu.scrollTop = on.offsetTop - (menu.clientHeight - on.offsetHeight) / 2;
-    const first = byKeys ? (on ?? items[0]) : undefined;
-    if (first) {
-      reach(menu, first);
-      keysLead.current = true;
-    } else menu?.focus();
-  }, [ready, ref, byKeys]);
-  // The page has turned: turned with the keys, the light goes to the choice it has now or, back, to the item it was opened
-  // from; with the pointer, to whatever is under it once it moves.
-  useLayoutEffect(() => {
-    const menu = ref.current;
-    const t = turned.current;
-    if (!t || !menu) return;
-    turned.current = null;
-    menu.scrollTop = 0;
-    if (!t.byKeys) return menu.focus({ preventScroll: true });
-    keysLead.current = true;
-    reach(menu, page === null ? (menu.querySelector<HTMLElement>(`[data-at="${t.from}"]`) ?? undefined) : (chosen(menu) ?? menuItems(menu)[1]));
-  }, [page, ref]);
+    if (!on) return;
+    // The gutter stays, so locking the page doesn't shift it sideways where scrollbars take space.
+    const root = document.documentElement;
+    const s = root.style;
+    const { overflow, scrollbarGutter } = s;
+    const scrolls = root.scrollHeight > root.clientHeight;
+    s.overflow = "hidden";
+    if (scrolls) s.scrollbarGutter = "stable";
+    return () => {
+      s.overflow = overflow;
+      s.scrollbarGutter = scrollbarGutter;
+    };
+  }, [on]);
+}
 
-  const onKeyDown = (ev: React.KeyboardEvent) => {
-    if (ev.key === "Tab") return onClose();
-    const list = menuItems(ref.current);
-    const at = list.indexOf(document.activeElement as HTMLElement);
-    const down = (at + 1) % list.length;
-    const up = at < 0 ? list.length - 1 : (at - 1 + list.length) % list.length;
-    const to = { ArrowDown: down, ArrowUp: up, Home: 0, End: list.length - 1 }[ev.key];
-    if (to !== undefined) {
-      ev.preventDefault();
-      if (reach(ref.current, list[to])) keysLead.current = true;
-    } else if (ev.key === "Enter" || ev.key === " ") {
-      // The focused item answers them itself (a button: one click). With nothing lit there's nothing to pick.
-      if (at < 0) ev.preventDefault();
-    } else if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
-      ev.preventDefault();
-      if (ev.key === "ArrowRight") list[at]?.matches("[aria-haspopup]") && list[at].click();
-      else if (second) turn(null, true);
-    } else if (ev.metaKey || ev.ctrlKey) return;
-    else if (ev.key.length === 1 && !ev.altKey) {
-      const letter = ev.key.toLowerCase();
-      const next = [...list.slice(at + 1), ...list.slice(0, at + 1)].find((el) => el.textContent?.trim().toLowerCase().startsWith(letter));
-      ev.preventDefault();
-      if (next && reach(ref.current, next)) keysLead.current = true;
-    }
-    // While the menu is open the keys are its own: neither the page nor what it was opened from acts on them too (⌫
-    // would take a task's part out).
-    ev.stopPropagation();
-  };
+/** How far a sheet is pulled down before it closes (px), or how fast it is let go (px a ms). */
+const PULL_FAR = 110;
+const PULL_FAST = 0.5;
 
-  /** The light follows the focus, and the focus the pointer. */
-  const lit = (at: number) => ({
-    "data-at": at,
-    tabIndex: -1,
-    onFocus: () => setActive(at),
-    onMouseEnter: (ev: React.MouseEvent<HTMLElement>) => {
-      if (!keysLead.current) ev.currentTarget.focus({ preventScroll: true });
-    },
-    onMouseLeave: () => {
-      if (keysLead.current) return;
-      setActive(-1);
-      ref.current?.focus({ preventScroll: true });
-    },
+/**
+ * A sheet that came up from the bottom goes back the same way: a finger pulls it down, and let go far or fast enough it
+ * closes; else it comes back up. What scrolls in it scrolls first, and a field in it keeps the finger to itself.
+ */
+export function usePullDown(ref: React.RefObject<HTMLElement | null>, onClose: () => void, on = true) {
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
   });
-  const line = `flex w-full items-center gap-2.5 rounded-sm px-2.5 text-left outline-none disabled:opacity-35 pointer-coarse:min-h-11 ${second ? "min-h-8 py-1.5" : "h-8 whitespace-nowrap"}`;
-  const shade = (at: number) => `active:bg-line ${at === active ? "bg-surface-3" : ""}`;
-
-  const item = ({ at, item: e }: ItemAt) => {
-    if ("opens" in e)
-      return (
-        // (e.detail: how many clicks; none, when a key pressed it)
-        <button key={at} type="button" role="menuitem" aria-haspopup="menu" {...lit(at)} onClick={(ev) => turn(at, !ev.detail)} className={`${line} ${shade(at)}`}>
-          <span className="flex-1">{e.label}</span>
-          {e.hint && (
-            <span dir="auto" className="max-w-[160px] min-w-0 truncate pl-6 text-caption text-ink-3">
-              {e.hint}
-            </span>
-          )}
-          <ChevronRight size={12} className={`flex-none text-ink-3 ${e.hint ? "-ml-1" : ""}`} />
-        </button>
-      );
-    return (
-      <button
-        key={at}
-        type="button"
-        role={e.checked === undefined ? "menuitem" : "menuitemradio"}
-        aria-checked={e.checked}
-        disabled={e.disabled}
-        {...lit(at)}
-        onClick={() => {
-          // (opened with the keys, it gives the focus back first: a window that opens now knows where to return it)
-          if (byKeys) trigger?.focus({ preventScroll: true });
-          onClose();
-          e.onSelect();
-        }}
-        className={`${line} ${e.destructive ? `text-red-ink active:bg-red-soft ${at === active ? "bg-red-soft active:opacity-80" : ""}` : `text-ink ${shade(at)}`}`}
-      >
-        {e.icon && <span className={`flex-none ${e.destructive ? "text-red-ink" : "text-ink-3"}`}>{e.icon}</span>}
-        <span dir={second ? "auto" : undefined} className={`min-w-0 flex-1 ${second ? "line-clamp-2 break-words" : "truncate"} ${e.checked ? "font-semibold" : ""}`}>
-          {e.label}
-        </span>
-        {e.hint ? (
-          <span className="flex-none pl-6 text-caption text-ink-3">{e.hint}</span>
-        ) : e.checked ? (
-          <CheckIcon size={12} className="ml-6 flex-none text-ink-2" />
-        ) : (
-          // (for the eye: the item's name is its words; the keys are listed in Settings → Shortcuts)
-          e.shortcut && (
-            <span aria-hidden="true" className="pl-6 text-caption text-ink-3 pointer-coarse:hidden">
-              {e.shortcut}
-            </span>
-          )
-        )}
-      </button>
-    );
-  };
-
-  // Headings and the note stay on screen but out of the menu's own content: each is read as the name of its group or as
-  // the menu's description.
-  const quiet = "px-2.5 pt-1.5 pb-1 text-caption font-medium text-ink-3";
-  return createPortal(
-    <div
-      ref={ref}
-      role="menu"
-      aria-label={second?.title ?? label}
-      aria-describedby={note ? `${id}-note` : undefined}
-      tabIndex={-1}
-      data-floating=""
-      onKeyDown={onKeyDown}
-      // (React sends its events on to what it was opened from: a press here isn't one on a task's row)
-      onPointerDown={alone}
-      onClick={alone}
-      onDoubleClick={alone}
-      onContextMenu={(ev) => {
-        ev.preventDefault();
-        alone(ev);
-      }}
-      onMouseMove={(ev) => {
-        // The pointer really moved: the light is its again, on the row under it.
-        if (!keysLead.current || !(ev.movementX || ev.movementY)) return;
-        keysLead.current = false;
-        (ev.target as Element).closest<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
-      }}
-      style={style}
-      className={`fixed z-[140] max-w-[min(340px,calc(100vw-16px))] animate-pop-in scroll-py-1 overflow-y-auto overscroll-contain rounded-lg bg-elevated p-1 text-footnote shadow-float outline-none pointer-coarse:text-body pointer-coarse:font-medium ${
-        second ? "max-h-[min(70dvh,440px)] w-[300px]" : `max-h-[calc(100dvh-16px)] ${className}`
-      }`}
-    >
-      {second && (
-        <>
-          <button
-            type="button"
-            role="menuitem"
-            aria-label={`${tr("Back")}: ${second.title}`}
-            {...lit(BACK)}
-            onClick={(ev) => turn(null, !ev.detail)}
-            className={`${line} font-semibold ${shade(BACK)} ${active === BACK ? "text-ink" : "text-ink-2"}`}
-          >
-            <ChevronLeft size={12} className="-ml-0.5 flex-none" />
-            {second.title}
-          </button>
-          <div role="separator" className="mx-2 my-1 h-px bg-line" />
-        </>
-      )}
-      {menuParts(second?.entries ?? entries).map((p) =>
-        "item" in p ? (
-          item(p)
-        ) : "separator" in p ? (
-          <div key={p.at} role="separator" className="mx-2 my-1 h-px bg-line" />
-        ) : (
-          <div key={p.at} role="group" aria-labelledby={`${id}-${p.at}`}>
-            <div id={`${id}-${p.at}`} aria-hidden="true" className={quiet}>
-              {p.heading}
-            </div>
-            {p.items.map(item)}
-          </div>
-        ),
-      )}
-      {note && (
-        <>
-          <div aria-hidden="true" className="mx-2 my-1 h-px bg-line" />
-          <p id={`${id}-note`} aria-hidden="true" className={quiet}>
-            {note}
-          </p>
-        </>
-      )}
-    </div>,
-    document.body,
-  );
+  useEffect(() => {
+    const el = ref.current;
+    if (!on || !el) return;
+    let from: { x: number; y: number } | null = null;
+    let held = false;
+    let pulled = 0;
+    let last = { y: 0, at: 0, speed: 0 };
+    const onStart = (e: TouchEvent) => {
+      const at = e.target as Element;
+      from = null;
+      if (e.touches.length > 1 || at.closest("input, textarea, [data-no-drag]")) return;
+      for (let n: Element | null = at; n && el.contains(n); n = n.parentElement) if (n.scrollTop > 0) return;
+      from = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      last = { y: from.y, at: e.timeStamp, speed: 0 };
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!from) return;
+      const { clientX: x, clientY: y } = e.touches[0];
+      if (!held) {
+        const [across, down] = [Math.abs(x - from.x), y - from.y];
+        if (Math.max(across, Math.abs(down)) < 6) return;
+        if (down < across || !e.cancelable) return void (from = null);
+        held = true;
+        from = { x, y };
+      }
+      e.preventDefault();
+      pulled = Math.max(0, y - from.y);
+      last = { y, at: e.timeStamp, speed: (y - last.y) / Math.max(1, e.timeStamp - last.at) };
+      el.style.transform = `translateY(${pulled}px)`;
+    };
+    const onEnd = (e: TouchEvent) => {
+      from = null;
+      if (!held) return;
+      held = false;
+      const fast = last.speed > PULL_FAST && e.timeStamp - last.at < 80;
+      if (e.type === "touchend" && pulled > 0 && (fast || pulled > Math.min(PULL_FAR, el.offsetHeight / 3))) return close.current();
+      el.style.transform = "";
+      if (!reduced()) el.animate([{ transform: `translateY(${pulled}px)` }, { transform: "none" }], { duration: motionTokens().base, easing: motionTokens().out });
+    };
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", onEnd);
+    el.addEventListener("touchcancel", onEnd);
+    return () => {
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", onEnd);
+      el.removeEventListener("touchcancel", onEnd);
+    };
+  }, [ref, on]);
 }
 
 /** What Tab reaches inside `root` now, in order: its controls that are switched on, on the screen and not inert. */
@@ -967,7 +760,7 @@ export function Modal({
   label: string;
   onClose: (e?: Event) => void;
   top?: boolean;
-  /** Phones: at the bottom of the screen, where the thumb is. */
+  /** Phones: a sheet that comes up from the bottom of the screen, where the thumb is, and goes back down there. */
   sheet?: boolean;
   /** Phones: the whole screen (Settings); computers: near the top, as with `top`, but higher up in a low window, so that
    *  Settings (796px) stands in its middle, down to 16px from its edges. */
@@ -977,8 +770,10 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const cover = useRef<HTMLDivElement>(null);
+  const [fromBelow] = useState(() => sheet && matches(PHONE));
   useDismiss(ref, onClose, true, null, false);
-  useLeaveGently(cover, "fade");
+  useLeaveGently(cover, fromBelow ? "sheet" : "fade");
+  usePullDown(ref, onClose, fromBelow);
   // The focus comes into the window, and goes back where it was as the window closes, unless something else has taken it
   // by then. (A menu that opened the window has handed it to its own button by now.) A field doesn't get it back: on a
   // phone the keyboard would come up.
@@ -1013,19 +808,7 @@ export function Modal({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  useEffect(() => {
-    // The gutter stays, so locking the page doesn't shift it sideways where scrollbars take space.
-    const root = document.documentElement;
-    const s = root.style;
-    const { overflow, scrollbarGutter } = s;
-    const scrolls = root.scrollHeight > root.clientHeight;
-    s.overflow = "hidden";
-    if (scrolls) s.scrollbarGutter = "stable";
-    return () => {
-      s.overflow = overflow;
-      s.scrollbarGutter = scrollbarGutter;
-    };
-  }, []);
+  usePageHeld();
   return createPortal(
     <div
       ref={cover}
@@ -1046,7 +829,7 @@ export function Modal({
         aria-label={label}
         tabIndex={-1}
         data-floating=""
-        className={`max-h-full w-full animate-pop-in overflow-y-auto overscroll-contain bg-elevated shadow-float outline-none ${
+        className={`max-h-full w-full ${fromBelow ? SHEET_IN : "animate-pop-in"} overflow-y-auto overscroll-contain bg-elevated shadow-float outline-none ${
           fill ? "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:rounded-card md:p-0" : "rounded-card"
         } ${className}`}
       >

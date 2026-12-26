@@ -145,7 +145,7 @@ export function DayView({
     <div className="mx-auto w-full max-w-[792px] pt-1 pb-6 md:px-6 md:pt-3 md:pb-16">
       {past && open.length > 0 && (
         // A quiet line above the list, its words where the boxes are (the button's too, where it goes under them).
-        <div className="flex min-h-11 flex-wrap items-center gap-x-2 px-3 text-footnote text-ink-2 md:min-h-10 md:px-0">
+        <div className="flex min-h-11 flex-wrap items-center gap-x-2 px-4 text-footnote text-ink-2 md:min-h-10 md:px-0">
           <span className="pl-3">{trn(open.length, "{n} left open on this day", "{n} left open on this day")}</span>
           <MoveButton label={tr("Move to today")} onClick={() => onMoveToToday(open)} />
         </div>
@@ -341,7 +341,7 @@ function Suggested({
             <li
               key={o.id}
               data-flip={o.id}
-              className="flex items-center pr-3 transition-colors duration-(--duration-fast) first:rounded-t-[10px] last:rounded-b-[10px] pointer-fine:has-[[data-offer]:hover]:bg-surface-2 has-[[data-offer]:active]:bg-surface-3! pointer-coarse:pr-1"
+              className="flex items-center pr-3 transition-colors duration-(--duration-fast) first:rounded-t-[10px] last:rounded-b-[10px] pointer-fine:has-[[data-offer]:hover]:bg-surface-2 has-[[data-offer]:active]:bg-surface-3! pointer-coarse:pr-3.5"
             >
               <button
                 type="button"
@@ -363,8 +363,8 @@ function Suggested({
                 </span>
               </button>
               {goal && (
-                // Under the tasks' sizes, as × is under their ⋯ (and far enough from it for a finger).
-                <IconButton label={tr("Goal: {title}", { title: goal.title })} size="sm" onClick={() => onOpenGoal(goal.id)} className="mr-[18px] text-ink-3">
+                // Under the tasks' sizes, as × is under their ⋯. (Under a finger × is under the sizes, and this beside it.)
+                <IconButton label={tr("Goal: {title}", { title: goal.title })} size="sm" onClick={() => onOpenGoal(goal.id)} className="mr-[18px] text-ink-3 pointer-coarse:mr-3">
                   <GoalIcon size={13} />
                 </IconButton>
               )}

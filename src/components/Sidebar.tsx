@@ -12,7 +12,7 @@ import { useDrag, useDropTarget } from "./drag";
 import { EllipsisVerticalIcon, ICON_STROKE, NavAgentIcon, NavAnalyticsIcon, NavGoalsIcon, NavRoadmapIcon, NavTasksIcon, SidebarIcon } from "./icons";
 import { SidebarEdge, useSidebarWidth } from "./SidebarEdge";
 import { SyncStatus, type Sync } from "./SyncStatus";
-import { ReturnButton, Stepper } from "./Toolbar";
+import { barCircle, ReturnButton, Stepper } from "./Toolbar";
 import { Burst, doneOf, IconButton, ProgressRing, Tally, useDismiss, useFloating, useFocusBack, useLeaveGently } from "./ui";
 
 export type View = "day" | "week" | "month" | "goals" | "roadmap" | "analytics" | "agent";
@@ -223,7 +223,7 @@ export function MiniMonth({
   return (
     <div>
       {head && (
-        <div className="flex h-8 items-center justify-between pl-2.5">
+        <div className="flex items-center justify-between pl-2.5">
           <span className={`font-semibold ${large ? "text-body" : "text-footnote"}`}>
             {MONTHS[month]} <span className="font-normal text-ink-3">{year}</span>
           </span>
@@ -315,7 +315,7 @@ const NAME = "font-display text-[17px] leading-6 font-semibold tracking-[-0.014e
 const Words = ({ way: [name, date] }: { way: Way }) => (
   <span className="flex min-w-0 items-baseline gap-2">
     <span className={`truncate ${NAME}`}>{name}</span>
-    {date && <span className="tabular flex-none text-body whitespace-nowrap text-ink-3">{date}</span>}
+    {date && <span className="tabular flex-none text-body whitespace-nowrap text-ink-3 max-md:text-callout">{date}</span>}
   </span>
 );
 
@@ -331,12 +331,12 @@ function PageName({ head, way }: { head: Head; way: Way }) {
           aria-haspopup="dialog"
           aria-expanded={!!titleOpen}
           data-tip={titleOpen ? undefined : tr("Pick a day")}
-          className={`tap relative flex h-8 min-w-0 items-center rounded-full px-2 text-left transition-colors duration-(--duration-fast) active:bg-line ${titleOpen ? "bg-surface-3" : "hover:bg-surface-3"}`}
+          className={`tap relative flex h-9 min-w-0 items-center rounded-full px-2.5 text-left transition-colors duration-(--duration-fast) active:bg-line max-md:h-11 ${titleOpen ? "bg-surface-3" : "hover:bg-surface-3"}`}
         >
           <Words way={way} />
         </button>
       ) : (
-        <span className="flex h-8 min-w-0 items-center px-2">
+        <span className="flex h-9 min-w-0 items-center px-2.5">
           <Words way={way} />
         </span>
       )}
@@ -353,12 +353,14 @@ function FittedName({ head, back }: { head: Head; back?: Nav["back"] }) {
   const room = useRef<HTMLDivElement>(null);
   const [fits, setFits] = useState(0);
   const said = head.ways.map((w) => w.join(" ")).join("|");
-  const beside = back ? 36 : 0; // the way back: a 32px circle and the gap before it
+  const returns = !!back;
   useLayoutEffect(() => {
     const el = room.current;
     if (!el) return;
     const measure = () => {
       const ways = [...el.querySelectorAll<HTMLElement>("[data-way]")];
+      // (the way back beside it, and the gap before it)
+      const beside = returns ? (el.querySelector<HTMLElement>("[data-return]")?.offsetWidth ?? 0) + 4 : 0;
       const at = ways.findIndex((w) => w.offsetWidth <= el.clientWidth - beside);
       setFits(at < 0 ? ways.length - 1 : at);
     };
@@ -367,7 +369,7 @@ function FittedName({ head, back }: { head: Head; back?: Nav["back"] }) {
     ro.observe(el);
     void document.fonts?.ready.then(measure);
     return () => ro.disconnect();
-  }, [said, beside]);
+  }, [said, returns]);
   return (
     <div ref={room} className="relative flex min-w-0 flex-1 items-center gap-1">
       <PageName head={head} way={head.ways[Math.min(fits, head.ways.length - 1)]} />
@@ -375,7 +377,7 @@ function FittedName({ head, back }: { head: Head; back?: Nav["back"] }) {
       {/* What the ways are measured by. */}
       <span aria-hidden="true" className="invisible absolute top-0 left-0 h-0 overflow-hidden">
         {head.ways.map((way, i) => (
-          <span key={i} data-way="" className="flex w-max px-2">
+          <span key={i} data-way="" className="flex w-max px-2.5">
             <Words way={way} />
           </span>
         ))}
@@ -397,7 +399,8 @@ function FittedName({ head, back }: { head: Head; back?: Nav["back"] }) {
  *   doesn't shift when the count comes and goes);
  * - narrow: two rows, the switch across the top.
  * The name and the date are said in the longest way that fits (`FittedName`). Phones have two rows of their own: the menu
- * and the switch; then the arrows, the date and the page's actions.
+ * and the switch, which stay while the page scrolls away under them (into the page's own ground, no line between them);
+ * then the arrows, the date and how much of the day is done, or what the page offers.
  *
  * A page whose width changes under the person's eyes (`gliding`: Analytics, as its sidebar opens or its edge is dragged)
  * keeps its three parts further down: the switch gives way to the date bit by bit, and never jumps to another place.
@@ -430,7 +433,7 @@ export function AppBar({
   onAccount: (button: HTMLElement) => void;
   accountOpen: boolean;
 }) {
-  // Phones: the first row stays on top while the page scrolls, and draws its edge only once something is under it.
+  // Phones: the first row stays on top while the page scrolls; what goes under it goes softly.
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const update = () => setScrolled(window.scrollY > 4);
@@ -443,7 +446,7 @@ export function AppBar({
   // name in the middle, its actions at the right.
   const oneRow = !center && !nav;
   const left = (
-    <div className={`flex min-w-0 flex-1 items-center gap-1 ${nav ? "" : "-ml-2"}`}>
+    <div className={`flex min-w-0 flex-1 items-center gap-1 ${nav ? "" : "-ml-2.5"}`}>
       {nav && <Stepper prevLabel={nav.prev} nextLabel={nav.next} onPrev={nav.onPrev} onNext={nav.onNext} prevDisabled={nav.prevDisabled} nextDisabled={nav.nextDisabled} />}
       <FittedName head={head} back={nav?.back} />
     </div>
@@ -462,7 +465,7 @@ export function AppBar({
         >
           <div className="flex h-12 min-w-0 items-center gap-2 @min-[560px]/appbar:h-auto">
             {!sidebar && (
-              <IconButton label={tr("Show sidebar")} tip={tr("Show sidebar ([)")} onClick={onShowSidebar} className="-ml-1 flex-none text-ink-2">
+              <IconButton label={tr("Show sidebar")} tip={tr("Show sidebar ([)")} onClick={onShowSidebar} className="-ml-1.5 flex-none text-ink-2">
                 <SidebarIcon size={16} />
               </IconButton>
             )}
@@ -482,8 +485,8 @@ export function AppBar({
           the actions follow. The menu holds who is signed in, the pages, Settings and Sign out. */}
       <header className="contents md:hidden">
         <div
-          className={`@container/appbar sticky top-0 z-30 flex h-[52px] flex-none items-center gap-3 bg-surface px-3 transition-shadow duration-(--duration-fast) max-[340px]:gap-2 ${
-            scrolled ? "shadow-[0_1px_0_var(--line)]" : ""
+          className={`@container/appbar sticky top-0 z-30 box-content flex h-14 flex-none items-center gap-3 bg-surface px-4 pt-[env(safe-area-inset-top)] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-surface after:to-transparent after:transition-opacity after:duration-(--duration-fast) after:content-[''] ${
+            scrolled ? "" : "after:opacity-0"
           }`}
         >
           <span className={oneRow ? "flex flex-1 basis-0" : "contents"}>
@@ -493,13 +496,11 @@ export function AppBar({
               aria-expanded={accountOpen}
               aria-label={tr("Menu")}
               onClick={(e) => onAccount(e.currentTarget)}
-              className={`relative flex size-9 flex-none items-center justify-center rounded-full border border-line-2 bg-surface text-ink transition-colors duration-(--duration-fast) before:absolute before:-inset-[5px] ${
-                accountOpen ? "bg-surface-3" : "active:bg-surface-3"
-              }`}
+              className={barCircle}
             >
-              {/* Two equal lines, as in the iPhone app's menu button, in the icons' own line (the arrows beside it). */}
-              <svg aria-hidden="true" width="16" height="8" viewBox="0 0 16 8" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round">
-                <path d="M1 1.25h14M1 6.75h14" />
+              {/* Two equal lines, in the icons' own line (the arrows under it). */}
+              <svg aria-hidden="true" width="18" height="8" viewBox="0 0 18 8" className="h-2!" fill="none" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round">
+                <path d="M1 1h16M1 7h16" />
               </svg>
             </button>
           </span>
@@ -522,7 +523,7 @@ export function AppBar({
         {!oneRow && (
           // (no line under it, as in the iPhone app: the page begins right below)
           <div className="@container/appbar flex-none">
-            <div className="flex h-12 items-center justify-between gap-2 px-3">
+            <div className="flex h-14 items-center justify-between gap-2 px-4">
               {left}
               <div className="flex flex-none items-center gap-2.5">
                 <SyncStatus sync={sync} className="empty:hidden" />
@@ -545,11 +546,11 @@ export function DayCount({ done, total }: { done: number; total: number }) {
   if (!total) return null;
   const allDone = done === total;
   return (
-    <span data-tip={allDone ? tr("All done") : doneOf(done, total)} className="flex flex-none items-center gap-1.5">
+    <span data-tip={allDone ? tr("All done") : doneOf(done, total)} className="flex flex-none items-center gap-[7px]">
       <Burst active={allDone}>
         <ProgressRing value={done / total} size={14} stroke={1.75} />
       </Burst>
-      <Tally done={done} total={total} className="text-footnote" />
+      <Tally done={done} total={total} className="text-footnote max-md:text-body" />
     </span>
   );
 }

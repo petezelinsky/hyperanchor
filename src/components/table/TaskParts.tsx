@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { offerOf, partId, PARTS_MAX, PART_TITLE_MAX, tally } from "@/lib/parts";
 import { num, tr, trn } from "@/lib/i18n";
 import type { Part, SplitPart, Task } from "@/lib/types";
@@ -23,10 +23,19 @@ import type { TableActions } from "./types";
  * day's list, where there is room for it).
  */
 
+/**
+ * A row's last column under a finger, the task's own and its parts' alike: closed, so the sizes stand as far from the
+ * edge as the boxes; on the picked task it opens for what a finger may want there (⋯, a part's ×).
+ */
+export const endColumn = (picked: boolean) =>
+  `pointer-coarse:transition-[grid-template-columns] pointer-coarse:duration-(--duration-base) pointer-coarse:ease-(--ease-out) ${
+    picked ? "pointer-coarse:grid-cols-[30px_minmax(0,1fr)_34px]" : "pointer-coarse:grid-cols-[30px_minmax(0,1fr)_0px]"
+  }`;
+
 // The parts keep to their task's columns: a part's box under the first letter of the task's words, its size under the
 // task's size, and × where the task's ⋯ is (the list has 4px of its own on each side).
-const PART_COLS = "grid grid-cols-[30px_minmax(0,1fr)_28px] px-2 pointer-coarse:pr-0";
-const PART_LINE = "col-start-2 flex min-w-0 items-start gap-3 pr-4";
+const partCols = (picked: boolean) => `grid grid-cols-[30px_minmax(0,1fr)_28px] px-2 pointer-coarse:pr-1.5 ${endColumn(picked)}`;
+const PART_LINE = "col-start-2 flex min-w-0 items-start gap-3 pr-4 pointer-coarse:gap-2.5 pointer-coarse:pr-0";
 /** What stands on a part's first line beside its words, in the middle of it (a finger's height on touch). */
 const PART_SIDE = "flex h-9 flex-none items-center pointer-coarse:h-11";
 const PART_WORDS = "py-2 text-task-sm pointer-coarse:py-[11px]";
@@ -54,12 +63,35 @@ export function useParts(task: Task, writing: boolean, card: boolean) {
   return { offer, parts, open: open && (!!offer || !!parts || writing), toggle };
 }
 
+/**
+ * Whether the offer's words have room beside the task's own on its line. The task's come first: where they would be cut
+ * for the offer's, those go, and its mark and number say it ("✦ 4"). Seen to as the list's width or the words change,
+ * except on a picked task, whose words stand on several lines (`still`).
+ */
+function useRoomFor(chip: React.RefObject<HTMLButtonElement | null>, words: string, still: boolean) {
+  const [room, setRoom] = useState(true);
+  useLayoutEffect(() => {
+    const line = chip.current?.parentElement;
+    const title = chip.current?.previousElementSibling;
+    const said = chip.current?.querySelector<HTMLElement>("[data-said]");
+    if (still || !line || !title || !said) return;
+    // (the gap before the chip; its edges 16px, its mark 14 and the gap after that 5)
+    const look = () => setRoom(title.scrollWidth + parseFloat(getComputedStyle(line).columnGap) + 35 + said.offsetWidth <= line.clientWidth);
+    look();
+    const seen = new ResizeObserver(look);
+    seen.observe(line);
+    return () => seen.disconnect();
+  }, [chip, words, still]);
+  return room;
+}
+
 /** Beside a task's words: Claude's offer to split it, or how many of its parts are done (it folds them away and back). */
 export function PartsChip({
   task,
   offer,
   parts,
   open,
+  picked = false,
   card = false,
   onToggle,
 }: {
@@ -67,9 +99,14 @@ export function PartsChip({
   offer: SplitPart[] | null;
   parts: Part[] | null;
   open: boolean;
+  /** Its task is picked: in a narrow list, where the task's words stand whole, the chip says it as shortly as it can. */
+  picked?: boolean;
   card?: boolean;
   onToggle: () => void;
 }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const words = offer ? tr("Split into {n}", { n: num(offer.length) }) : "";
+  const room = useRoomFor(button, `${words} ${task.title}`, picked);
   const click = (e: React.MouseEvent) => {
     e.stopPropagation();
     onToggle();
@@ -84,25 +121,32 @@ export function PartsChip({
         data-tip={open ? tr("Hide the parts") : tr("Show the parts")}
         onClick={click}
         className={`tap relative inline-flex flex-none items-center gap-[5px] rounded-full whitespace-nowrap text-ink-3 tabular transition-colors duration-(--duration-fast) hover:text-ink ${
-          card ? "-ml-1 h-[22px] px-1 text-caption" : "-my-px -ml-1.5 h-6 px-1.5 text-footnote"
+          card ? "-ml-1 h-[22px] px-1 text-caption" : `-my-px h-6 text-footnote ${picked ? "-ml-1 px-1" : "-ml-1.5 px-1.5"}`
         } ${open ? "hover:bg-surface-3" : "hover:bg-line"}`}
       >
         {tr("{done} of {total}", { done: num(got), total: num(of) })}
-        <ChevronDown size={10} className={`transition-transform duration-(--duration-fast) ${open ? "" : "-rotate-90"}`} />
+        <ChevronDown
+          size={10}
+          className={`transition-transform duration-(--duration-fast) ${open ? "" : "-rotate-90"} ${picked && !card ? "pointer-coarse:@max-[600px]/list:hidden" : ""}`}
+        />
       </button>
     );
   }
   if (!offer) return null;
   return (
     <button
+      ref={button}
       type="button"
       aria-expanded={open}
       aria-label={trn(offer.length, "Split into {n} part: Claude’s idea for “{title}”", "Split into {n} parts: Claude’s idea for “{title}”", { title: task.title })}
       onClick={click}
-      className="tap relative -my-px inline-flex h-6 flex-none items-center gap-[5px] rounded-full pr-2.5 pl-2 text-footnote font-medium whitespace-nowrap @max-[600px]/list:my-[3px] text-ink-2 outline-1 -outline-offset-1 outline-ink-4 outline-dashed transition-[background-color,color,outline-color] duration-(--duration-fast) hover:bg-surface hover:text-ink hover:outline-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:outline-solid aria-expanded:bg-surface-3 aria-expanded:text-ink not-focus-visible:aria-expanded:outline-transparent"
+      className="tap relative -my-px inline-flex h-6 flex-none items-center gap-[5px] rounded-full pr-[9px] pl-[7px] text-footnote font-medium whitespace-nowrap text-ink-2 outline-1 -outline-offset-1 outline-ink-4 outline-dashed transition-[background-color,color,outline-color] duration-(--duration-fast) hover:bg-surface hover:text-ink hover:outline-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:outline-solid aria-expanded:bg-surface-3 aria-expanded:text-ink not-focus-visible:aria-expanded:outline-transparent"
     >
       <SparkIcon size={14} className="flex-none text-ink" />
-      {tr("Split into {n}", { n: num(offer.length) })}
+      <span data-said="" className={room ? (picked ? "pointer-coarse:@max-[600px]/list:hidden" : "") : "invisible absolute"}>
+        {words}
+      </span>
+      <span className={room ? (picked ? "hidden pointer-coarse:@max-[600px]/list:inline" : "hidden") : ""}>{num(offer.length)}</span>
     </button>
   );
 }
@@ -146,12 +190,12 @@ export function PartsList({
         <ul aria-label={tr("Parts of “{title}”", { title: task.title })} className={card ? "pt-1" : "pb-2"}>
           {shown.parts
             ? shown.parts.map((p) => <PartRow key={p.id} task={task} part={p} selected={selected} card={card} actions={actions} />)
-            : shown.offer?.map((p, i) => <OfferRow key={i} part={p} />)}
+            : shown.offer?.map((p, i) => <OfferRow key={i} part={p} selected={selected} />)}
           {writing && (shown.parts?.length ?? 0) < PARTS_MAX && <NewPart task={task} card={card} actions={actions} />}
         </ul>
         {!card && (
           <Accordion open={!!offer} resize>
-            <div className={PART_COLS}>
+            <div className={partCols(selected)}>
               <div className="col-start-2 flex gap-1 pt-1.5 pb-3">
                 <Button variant="primary" size="sm" className="px-[13px]" onClick={answer(actions.split)}>
                   {tr("Split")}
@@ -184,9 +228,9 @@ function goOn(part: HTMLElement, button: "[role=checkbox]" | "[data-remove]") {
 }
 
 /** A part Claude offers: its box dashed (it isn't a part yet), its words, whole, and its size. */
-function OfferRow({ part }: { part: SplitPart }) {
+function OfferRow({ part, selected }: { part: SplitPart; selected: boolean }) {
   return (
-    <li className={PART_COLS}>
+    <li className={partCols(selected)}>
       <div className={PART_LINE}>
         <span className={PART_SIDE}>
           <DashedBox size={16} fill />
@@ -313,7 +357,7 @@ function PartRow({
   return (
     <li
       {...line}
-      className={`group/part ${PART_COLS} rounded-[7px] transition-colors duration-(--duration-fast) ${task.done || selected ? "pointer-fine:hover:bg-line" : "pointer-fine:hover:bg-surface-2"}`}
+      className={`group/part ${partCols(selected)} rounded-[7px] transition-colors duration-(--duration-fast) ${task.done || selected ? "pointer-fine:hover:bg-line" : "pointer-fine:hover:bg-surface-2"}`}
     >
       <div className={PART_LINE}>
         <span className={PART_SIDE}>{box}</span>
@@ -327,7 +371,7 @@ function PartRow({
           />
         </span>
       </div>
-      <div className={`${PART_SIDE} col-start-3 justify-center`}>
+      <div className={`${PART_SIDE} col-start-3 justify-center pointer-coarse:justify-end`}>
         <IconButton
           size="sm"
           label={tr("Remove “{title}”", { title: part.title })}
@@ -376,7 +420,7 @@ function NewPart({ task, card, actions }: { task: Task; card: boolean; actions: 
       </li>
     );
   return (
-    <li className={PART_COLS}>
+    <li className={partCols(true)}>
       <div className={PART_LINE}>
         <span className={PART_SIDE}>
           <DashedBox size={16} />
