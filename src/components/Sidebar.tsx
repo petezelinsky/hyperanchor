@@ -349,7 +349,7 @@ function PageName({ head, way }: { head: Head; way: Way }) {
  * bar leaves it and measures the ways against that, in whatever language they are; only when even the shortest is too
  * long is it cut, with "…".
  */
-function FittedName({ head, back }: { head: Head; back?: Nav["back"] }) {
+function FittedName({ head, back, middle = false }: { head: Head; back?: Nav["back"]; /** In the middle of that room. */ middle?: boolean }) {
   const room = useRef<HTMLDivElement>(null);
   const [fits, setFits] = useState(0);
   const said = head.ways.map((w) => w.join(" ")).join("|");
@@ -371,7 +371,7 @@ function FittedName({ head, back }: { head: Head; back?: Nav["back"] }) {
     return () => ro.disconnect();
   }, [said, returns]);
   return (
-    <div ref={room} className="relative flex min-w-0 flex-1 items-center gap-1">
+    <div ref={room} className={`relative flex min-w-0 flex-1 items-center gap-1 ${middle ? "justify-center" : ""}`}>
       <PageName head={head} way={head.ways[Math.min(fits, head.ways.length - 1)]} />
       {back && <ReturnButton label={back.label} onClick={back.onClick} />}
       {/* What the ways are measured by. */}
@@ -433,14 +433,21 @@ export function AppBar({
   onAccount: (button: HTMLElement) => void;
   accountOpen: boolean;
 }) {
-  // Phones: the first row stays on top while the page scrolls; what goes under it goes softly.
-  const [scrolled, setScrolled] = useState(false);
+  // Phones: the first row stays on top while the page scrolls, and what goes under it goes softly. The second goes with
+  // the page, but not before the page is scrolled on from where it opened (--start: a week opens on today, with the days
+  // before it above); until then what is scrolled goes softly under that one.
+  const [under, setUnder] = useState<"" | "first" | "second">("");
   useEffect(() => {
-    const update = () => setScrolled(window.scrollY > 4);
+    const update = () => {
+      const start = parseFloat(document.documentElement.style.getPropertyValue("--start")) || 0;
+      setUnder(window.scrollY <= 4 ? "" : window.scrollY > start + 4 ? "first" : "second");
+    };
     update();
     window.addEventListener("scroll", update, { passive: true });
     return () => window.removeEventListener("scroll", update);
   }, []);
+  const soft =
+    "after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-surface after:to-transparent after:transition-opacity after:duration-(--duration-fast) after:content-['']";
 
   // Phones, on a page with neither a switch nor arrows (Goals): one row, as in the iPhone app — the menu, the page's
   // name in the middle, its actions at the right.
@@ -485,11 +492,11 @@ export function AppBar({
           the actions follow. The menu moves the page aside: beside it are the pages and the account (SidePanel). */}
       <header className="contents md:hidden">
         <div
-          className={`@container/appbar sticky top-0 z-30 box-content flex h-14 flex-none items-center gap-3 bg-surface px-4 pt-[env(safe-area-inset-top)] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-surface after:to-transparent after:transition-opacity after:duration-(--duration-fast) after:content-[''] ${
-            scrolled ? "" : "after:opacity-0"
+          className={`@container/appbar sticky top-0 z-30 box-content flex h-14 flex-none items-center gap-3 bg-surface px-4 pt-[env(safe-area-inset-top)] ${soft} ${
+            under === "first" ? "" : "after:opacity-0"
           }`}
         >
-          <span className={oneRow ? "flex flex-1 basis-0" : "contents"}>
+          <span className={oneRow ? "flex min-w-11 flex-none" : "contents"}>
             <button
               type="button"
               aria-haspopup="dialog"
@@ -506,11 +513,9 @@ export function AppBar({
           </span>
           {oneRow ? (
             <>
-              {/* (in the middle there is room for the name with a short date) */}
-              <div className="flex min-w-0 flex-none justify-center">
-                <PageName head={head} way={head.ways[Math.max(0, head.ways.length - 2)]} />
-              </div>
-              <div className="flex flex-1 basis-0 items-center justify-end gap-2.5">
+              {/* (in the middle: at either end there is one round button, or its room) */}
+              <FittedName head={head} middle />
+              <div className="flex min-w-11 flex-none items-center justify-end gap-2.5">
                 <SyncStatus sync={sync} className="empty:hidden" />
                 {actions}
               </div>
@@ -522,13 +527,19 @@ export function AppBar({
         </div>
         {!oneRow && (
           // (no line under it, as in the iPhone app: the page begins right below)
-          <div className="@container/appbar flex-none">
-            <div className="flex h-14 items-center justify-between gap-2 px-4">
-              {left}
-              <div className="flex flex-none items-center gap-2.5">
-                <SyncStatus sync={sync} className="empty:hidden" />
-                {meter && <span className="flex flex-none @max-[340px]/appbar:hidden">{meter}</span>}
-                {actions}
+          <div className="@container/appbar relative z-20 h-14 flex-none">
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-[calc(var(--start,0px)+56px)]">
+              <div
+                className={`pointer-events-auto sticky top-[calc(env(safe-area-inset-top)+56px)] flex h-14 items-center justify-between gap-2 bg-surface px-4 ${soft} ${
+                  under === "second" ? "" : "after:opacity-0"
+                }`}
+              >
+                {left}
+                <div className="flex flex-none items-center gap-2.5">
+                  <SyncStatus sync={sync} className="empty:hidden" />
+                  {meter && <span className="flex flex-none @max-[340px]/appbar:hidden">{meter}</span>}
+                  {actions}
+                </div>
               </div>
             </div>
           </div>

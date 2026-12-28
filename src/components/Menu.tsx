@@ -268,11 +268,11 @@ export function Menu({
 
   // A sheet's lines go from edge to edge, as tall as a finger needs; a window's are lit as rows of their own.
   const line = sheet
-    ? "flex min-h-12 w-full items-center gap-3 px-5 text-left text-[16px] leading-[22px] outline-none disabled:opacity-35"
+    ? "flex min-h-12 w-full items-center gap-3 px-5 text-left text-[16px] leading-[22px] outline-none disabled:opacity-35 max-[339px]:gap-2.5 max-[339px]:px-4 max-[339px]:text-callout"
     : "flex min-h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-left outline-none disabled:opacity-35 pointer-coarse:min-h-11";
   const shade = (at: string) => `active:bg-line ${at === active ? "bg-surface-3" : ""}`;
   const rule = `h-px flex-none bg-line ${sheet ? "mx-5 my-1.5" : "mx-2.5 my-1.5"}`;
-  const quiet = sheet ? "px-5 pt-2 pb-1 text-footnote text-ink-3" : "px-2.5 pt-1.5 pb-1 text-caption font-medium text-ink-3";
+  const quiet = sheet ? "px-5 pt-2 pb-1 text-footnote text-ink-3 max-[339px]:px-4" : "px-2.5 pt-1.5 pb-1 text-caption font-medium text-ink-3";
   const value = sheet ? "text-callout" : "text-footnote";
 
   const item = ({ at: place, item: e }: ItemAt) => {
@@ -311,7 +311,7 @@ export function Menu({
           {e.detail && <span className={`block truncate text-ink-3 ${sheet ? "text-footnote" : "text-caption"}`}>{e.detail}</span>}
         </span>
         {e.hint ? (
-          <span className={`flex-none text-footnote text-ink-3 ${sheet ? "" : "pl-3"}`}>{e.hint}</span>
+          <span className={`flex-none text-footnote text-ink-3 ${sheet ? "max-[339px]:text-caption-2" : "pl-3"}`}>{e.hint}</span>
         ) : e.checked ? (
           <CheckIcon size={sheet ? 15 : 12} className="ml-6 flex-none text-ink" />
         ) : (
@@ -417,7 +417,7 @@ export function Menu({
           </div>
         ) : (
           sheet && (
-            <div aria-hidden="true" className="flex-none px-5 pt-5 pb-3.5">
+            <div aria-hidden="true" className="flex-none px-5 pt-5 pb-3.5 max-[339px]:px-4">
               <div dir="auto" className="line-clamp-2 text-headline font-semibold break-words text-ink">
                 {title}
               </div>

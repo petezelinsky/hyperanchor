@@ -245,7 +245,7 @@ export function SettingsSheet({
           {page === "settings" ? (
             <>
               <Group label={tr("General")} className="mt-1">
-                <Row title={tr("Appearance")}>
+                <Row title={tr("Appearance")} stacks>
                   <SegmentedControl
                     quiet
                     alike={choices}
@@ -290,7 +290,7 @@ export function SettingsSheet({
                     ]}
                   />
                 )}
-                <Row title={tr("Week starts on")} sep>
+                <Row title={tr("Week starts on")} sep stacks>
                   <SegmentedControl
                     quiet
                     alike={choices}

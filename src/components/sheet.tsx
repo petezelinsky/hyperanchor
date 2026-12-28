@@ -138,9 +138,22 @@ export const SEP = "before:absolute before:inset-x-0 before:top-0 before:h-px be
  * or a list there: the name is its label then (its own id is `${control}-name`), as wide as its words, and a click on it
  * works the control. The empty middle of the line does nothing.
  */
-export function Row({ title, control, sep = false, children }: { title: string; control?: string; sep?: boolean; children: React.ReactNode }) {
+export function Row({
+  title,
+  control,
+  sep = false,
+  stacks = false,
+  children,
+}: {
+  title: string;
+  control?: string;
+  sep?: boolean;
+  /** Its answer is long: on the narrowest phones it goes under the words, across the sheet (as in the iPhone app). */
+  stacks?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <div className={`relative flex ${LINE} items-center gap-4 py-1.5 ${sep ? SEP : ""}`}>
+    <div className={`relative flex ${LINE} items-center gap-4 py-1.5 ${stacks ? "max-[359px]:flex-col max-[359px]:items-stretch max-[359px]:gap-2 max-[359px]:py-3" : ""} ${sep ? SEP : ""}`}>
       {control ? (
         <label id={`${control}-name`} htmlFor={control} className="mr-auto flex min-w-0 flex-initial items-center self-stretch text-body font-medium text-pretty text-ink select-none">
           {title}

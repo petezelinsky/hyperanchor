@@ -1,7 +1,7 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
-import { useRoom } from "./media";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { matches, PHONE, useRoom } from "./media";
 import { TaskTable } from "./table/TaskTable";
 import type { Section, TableActions, TableState } from "./table/types";
 import { WeekBoard } from "./table/WeekBoard";
@@ -35,13 +35,18 @@ export function WeekView({ sections, state, actions, ready, onOpenDay }: Props) 
     const top = () => window.scrollY + (main?.scrollTop ?? 0);
     if (placed.current.week === week && placed.current.top !== top()) return;
     const today = board ? null : box.querySelector('[data-today=""]');
-    if (today) today.scrollIntoView({ block: "start" });
-    else {
+    if (today) {
+      today.scrollIntoView({ block: "start" });
+      // (phones: under the bar's second row as well, which stays until the list is scrolled on from here: Sidebar's AppBar)
+      if (matches(PHONE)) window.scrollBy(0, -56);
+    } else {
       main?.scrollTo({ top: 0 });
       window.scrollTo({ top: 0 });
     }
+    if (matches(PHONE)) document.documentElement.style.setProperty("--start", `${Math.max(0, Math.round(window.scrollY))}px`);
     placed.current = { week, top: top() };
   }, [box, board, week, ready]);
+  useEffect(() => () => void document.documentElement.style.removeProperty("--start"), []);
 
   return (
     <div ref={setBox} className="flex min-h-full flex-col">

@@ -704,7 +704,7 @@ export function GoalsView({
   // ── Not there yet ──────────────────────────────────────────────────────────────
   if (!ready)
     return (
-      <div ref={stage} className="gl flex min-h-[calc(100dvh-124px)] flex-col items-center justify-center px-6 text-center md:h-full md:min-h-[320px]">
+      <div ref={stage} className="gl flex min-h-[calc(100dvh-128px)] flex-col items-center justify-center px-6 text-center md:h-full md:min-h-[320px]">
         {loadError && (
           <div className="flex max-w-[360px] animate-rise flex-col items-center pb-[10dvh]">
             <h2 className="text-headline font-semibold text-ink">{loadError === "offline" ? tr("You’re offline.") : tr("Couldn’t load your goals.")}</h2>

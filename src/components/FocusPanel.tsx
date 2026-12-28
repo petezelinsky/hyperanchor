@@ -181,11 +181,11 @@ export function FocusPanel({
       {phone && task && !capturing && (
         <div className="flex flex-none gap-2.5 px-4 pb-3">
           {queue.length > 1 && (
-            <Button size="lg" onClick={() => !task.done && onLater(task)} className="flex-1">
+            <Button size="lg" onClick={() => !task.done && onLater(task)} className="h-[50px]! flex-1">
               {tr("Later")}
             </Button>
           )}
-          <Button size="lg" variant="primary" onClick={() => onDone(task)} className="flex-1 gap-2">
+          <Button size="lg" variant="primary" onClick={() => onDone(task)} className="h-[50px]! flex-1 gap-2">
             <CheckIcon size={13} />
             {tr("Done")}
           </Button>
@@ -650,7 +650,7 @@ function LengthDial({ minutes, onChange, onStart }: { minutes: number; onChange:
   };
 
   const figures = [...String(value)];
-  const round = "size-9! text-ink-2! aria-disabled:pointer-events-none aria-disabled:opacity-35";
+  const round = "text-ink-2! aria-disabled:pointer-events-none aria-disabled:opacity-35";
   return (
     <div onKeyDown={onKeyDown}>
       <div className="flex items-center justify-between">
@@ -721,7 +721,7 @@ function LengthDial({ minutes, onChange, onStart }: { minutes: number; onChange:
         </div>
         <span aria-hidden="true" className="absolute -top-0.5 left-1/2 h-[20px] w-[2px] -translate-x-1/2 rounded-full bg-accent" />
       </div>
-      <Button variant="primary" onClick={() => onStart(value)} className="mt-4 h-9! w-full">
+      <Button variant="primary" onClick={() => onStart(value)} className="mt-4 w-full">
         {tr("Start")}
       </Button>
     </div>
