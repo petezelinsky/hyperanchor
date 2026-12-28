@@ -1,0 +1,3 @@
+"NSMicrophoneUsageDescription" = "When you speak your tasks, Hyperanchor listens and turns what you say into tasks on their days. The recording isn’t kept.";
+"NSSpeechRecognitionUsageDescription" = "When you speak your tasks, Hyperanchor writes down what you say as you say it, on this device where it can.";
+"NSCalendarsFullAccessUsageDescription" = "Your events then stand over the day’s tasks. They are read on this device and sent nowhere.";

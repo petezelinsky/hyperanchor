@@ -16,15 +16,15 @@ struct AccountSettings: View {
     private enum Act {
         case erase, delete
 
-        var question: String { self == .erase ? "Erase all data?" : "Delete your account?" }
+        var question: String { self == .erase ? tr("Erase all data?") : tr("Delete your account?") }
         var consequence: String {
             switch self {
-            case .erase: "Every task, goal and summary is deleted for good. Your account stays, and you stay signed in."
-            case .delete: "Your account and every task, goal and summary in it are deleted for good, and you’re signed out on every device."
+            case .erase: tr("Every task, goal and summary is deleted for good. Your account stays, and you stay signed in.")
+            case .delete: tr("Your account and every task, goal and summary in it are deleted for good, and you’re signed out on every device.")
             }
         }
-        var confirm: String { self == .erase ? "Erase everything" : "Delete for good" }
-        var failure: String { self == .erase ? "Couldn’t erase the data" : "Couldn’t delete your account" }
+        var confirm: String { self == .erase ? tr("Erase everything") : tr("Delete for good") }
+        var failure: String { self == .erase ? tr("Couldn’t erase the data") : tr("Couldn’t delete your account") }
     }
 
     /// The alert on screen: the question, or that it didn't work.
@@ -40,26 +40,26 @@ struct AccountSettings: View {
                 SettingsGroup {
                     NameRow(name: user.name)
                 }
-                SettingsGroup(title: "Your data") {
+                SettingsGroup(title: tr("Your data")) {
                     ExportRow()
-                    actRow(.erase, "Erase all data…", busy: work.busy == .erase ? "Erasing…" : nil, id: "settings.erase")
+                    actRow(.erase, tr("Erase all data…"), busy: work.busy == .erase ? tr("Erasing…") : nil, id: "settings.erase")
                 }
                 SettingsGroup {
                     SignOutRow(last: false)
-                    actRow(.delete, "Delete account…", busy: work.busy == .delete ? "Deleting…" : nil, id: "settings.delete")
+                    actRow(.delete, tr("Delete account…"), busy: work.busy == .delete ? tr("Deleting…") : nil, id: "settings.delete")
                 }
             }
             .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
-        .settingsChrome("Account")
+        .settingsChrome(tr("Account"))
         .alert(alert.failed ? alert.act.failure : alert.act.question, isPresented: $alerting) {
-            Button("Cancel", role: .cancel) {}
+            Button(tr("Cancel"), role: .cancel) {}
                 .accessibilityIdentifier("settings.ask.cancel")
-            Button(alert.failed ? "Try again" : alert.act.confirm, role: .destructive) { perform(alert.act) }
+            Button(alert.failed ? tr("Try again") : alert.act.confirm, role: .destructive) { perform(alert.act) }
                 .accessibilityIdentifier("settings.ask.confirm")
         } message: {
-            Text(alert.failed ? "Check the connection and try again." : alert.act.consequence)
+            Text(alert.failed ? tr("Check the connection and try again.") : alert.act.consequence)
         }
     }
 
@@ -96,7 +96,7 @@ struct AccountSettings: View {
         do {
             try await model.eraseData()
             router.showSettings = false
-            model.toaster.show("All data erased")
+            model.toaster.show(tr("All data erased"))
             return true
         } catch APIError.unauthorized {
             model.sessionEnded()
@@ -173,14 +173,14 @@ private struct NameRow: View {
         let large = typeSize.isAccessibilitySize
         let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 16))
         layout {
-            Text("Name")
+            Text(tr("Name"))
                 .font(.token(SettingsMetrics.words))
                 .foregroundStyle(.ink)
                 .fixedSize()
                 .accessibilityHidden(true)
             field(large: large)
         }
-        .settingsRowPlace(last: true, error: failed ? "Your name wasn’t saved. Check your connection and try again." : nil)
+        .settingsRowPlace(last: true, error: failed ? tr("Your name wasn’t saved. Check your connection and try again.") : nil)
         // The whole row takes the finger to the name.
         .contentShape(Rectangle())
         .onTapGesture { typing = true }
@@ -190,7 +190,7 @@ private struct NameRow: View {
     }
 
     private func field(large: Bool) -> some View {
-        TextField("Name", text: Binding(get: { draft }, set: { draft = String($0.prefix(Self.longest)) }))
+        TextField(tr("Name"), text: Binding(get: { draft }, set: { draft = String($0.prefix(Self.longest)) }))
             .font(.token(SettingsMetrics.words))
             .foregroundStyle(typing ? .ink : .ink3)
             .multilineTextAlignment(large ? .leading : .trailing)
@@ -201,7 +201,7 @@ private struct NameRow: View {
             .focused($typing)
             .onSubmit { typing = false }
             .frame(maxWidth: .infinity)
-            .accessibilityLabel("Name")
+            .accessibilityLabel(tr("Name"))
             .accessibilityIdentifier("settings.name")
     }
 
@@ -245,16 +245,16 @@ private struct ExportRow: View {
     private var trail: String {
         switch state {
         case .idle, .failed: "CSV"
-        case .busy: "Saving…"
-        case .done: "Saved"
+        case .busy: tr("Saving…")
+        case .done: tr("Saved")
         }
     }
 
     var body: some View {
         Button(action: download) {
-            SettingsGoRow(title: "Export tasks", trail: trail, symbol: state == .done ? "checkmark" : "arrow.down.to.line",
+            SettingsGoRow(title: tr("Export tasks"), trail: trail, symbol: state == .done ? "checkmark" : "arrow.down.to.line",
                           busy: state == .busy,
-                          error: state == .failed ? "The file didn’t download. Check your connection and try again." : nil)
+                          error: state == .failed ? tr("The file didn’t download. Check your connection and try again.") : nil)
         }
         .buttonStyle(SettingsGoStyle())
         .disabled(state == .busy)

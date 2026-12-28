@@ -7,7 +7,7 @@ import SwiftUI
 // sheets, nothing that looks as if it could be tapped; what happens is told by movement alone. Each scene is a few of
 // the app's cards in the middle of the room it is given (`width` × `height`, which the showcase scales to fit), at
 // most `SceneRoom.column` wide, on the page's own color, its top and bottom fading into the page. Each is drawn from
-// its clock `t` (ms since it began). The words are English, as on the web.
+// its clock `t` (ms since it began). (The web keeps its sign-in page in English; here the samples are in the app's language.)
 
 private func reached(_ times: [Int], _ t: Int) -> Int { times.filter { t >= $0 }.count }
 
@@ -125,19 +125,36 @@ private struct WordIn: ViewModifier {
 enum SpeakTimes {
     static let listen = 300
     static let phrases = [(1500, 2900), (3150, 4300), (4500, 5700)]
-    static let words = [1650, 1830, 1960, 2180, 2450, 2650, 3300, 3480, 3620, 3920, 4120, 4650, 4830, 5000, 5300, 5520]
+    static let words = [[1650, 1830, 1960, 2180, 2450, 2650], [3300, 3480, 3620, 3920, 4120], [4650, 4830, 5000, 5300, 5520]]
     static let think = 6100, found = 7300, added = 8900, end = 11000
     /// While it sorts: the next line this much later (ms).
     static let sort = 280
+
+    /// The words of a sentence that has `count` of them: more or fewer than the English one (another language), they come evenly
+    /// from the first to the last.
+    static func words(_ phrase: Int, _ count: Int) -> [Int] {
+        let own = words[phrase], first = own[0], last = own[own.count - 1]
+        return count == own.count ? own : (0..<count).map { first + (last - first) * $0 / max(1, count - 1) }
+    }
 }
 
 /// What is said, a sentence a line: the words that make the task, the little word before its day, the day, and the
 /// size Claude gives the task.
-private let said: [(task: [String], by: String, day: String, size: TaskSize)] = [
-    (["Email", "Dana", "the", "slides"], "by", "Friday", .xs),
-    (["Book", "the", "dentist"], "on", "Tuesday", .xs),
-    (["Plan", "next", "week"], "on", "Monday", .m),
-]
+private struct SpokenLine {
+    let task: [String], by: String, day: String, size: TaskSize
+    var count: Int { task.count + 2 }
+
+    /// In every language the sentence ends on the little word and the day, as the day is called in the card.
+    init(_ sentence: String, _ size: TaskSize) {
+        let words = sentence.split { $0.isWhitespace || $0 == "." }.map(String.init)
+        (task, by, day, self.size) = (Array(words.dropLast(2)), words[words.count - 2], words[words.count - 1], size)
+    }
+
+    static var all: [SpokenLine] {
+        [SpokenLine(tr("Email Dana the slides by Friday."), .xs), SpokenLine(tr("Book the dentist on Tuesday."), .xs),
+         SpokenLine(tr("Plan next week on Monday."), .m)]
+    }
+}
 
 /// Speak: the sky listens and the day said out loud is written under it, a sentence a line, each word where it stays;
 /// it sorts the lines; then each line becomes its task's card where it is: a card comes up around its words and opens
@@ -147,6 +164,7 @@ struct SpeakScene: View {
     let t: Int
     let width: CGFloat
     let height: CGFloat
+    private let said = SpokenLine.all
 
     private enum Phase { case listen, think, found }
     private enum Part { case task, by, day }
@@ -187,11 +205,12 @@ struct SpeakScene: View {
     private var skyMode: SkyMode {
         t < SpeakTimes.listen ? .rest : t < SpeakTimes.think ? .voice : t < SpeakTimes.found ? .think : .found
     }
-    private var heard: Int { phase == .listen ? reached(SpeakTimes.words, t) : SpeakTimes.words.count }
+    /// How many words of line `j` are heard.
+    private func heard(_ j: Int) -> Int { phase == .listen ? reached(SpeakTimes.words(j, said[j].count), t) : said[j].count }
     private var talking: Bool { SpeakTimes.phrases.contains { t >= $0.0 && t < $0.1 } }
     private var up: Bool { phase == .found }
     private var added: Bool { t >= SpeakTimes.added }
-    private var hinting: Bool { phase == .listen && t >= SpeakTimes.listen && heard == 0 }
+    private var hinting: Bool { phase == .listen && t >= SpeakTimes.listen && heard(0) == 0 }
 
     // Where things stand. Listening: the sky, the caption under it, the three lines; found: the sky smaller and a
     // little higher, the three cards under it, "3 tasks added". Both moments together stand in the middle of the room,
@@ -255,7 +274,7 @@ struct SpeakScene: View {
     /// Under the sky: listening and for how long, then working.
     private var caption: some View {
         let seconds = max(0, (t - SpeakTimes.listen) / 1000)
-        let text = phase == .listen ? (t < SpeakTimes.listen ? "" : "Listening · 0:0\(seconds)") : "Finding tasks…"
+        let text = phase == .listen ? (t < SpeakTimes.listen ? "" : tr("Listening {time}", ["time": "0:0\(seconds)"])) : tr("Finding tasks…")
         return Text(verbatim: text)
             .type(Tokens.Typography.caption)
             .monospacedDigit()
@@ -266,7 +285,7 @@ struct SpeakScene: View {
 
     /// Before the first word: what to say.
     private var hint: some View {
-        Text(verbatim: "Say what you’re going to do, and when.")
+        Text(verbatim: tr("Say what you’re going to do, and when."))
             .type(Tokens.Typography.callout)
             .foregroundStyle(.ink2)
             .multilineTextAlignment(.center)
@@ -274,9 +293,6 @@ struct SpeakScene: View {
             .opacity(hinting ? 1 : 0)
             .animation(hinting ? .easeOut(duration: 0.35) : .easeOut(duration: 0.15), value: hinting)
     }
-
-    /// The words said before line `j`.
-    private static func before(_ j: Int) -> Int { said[..<j].reduce(0) { $0 + $1.task.count + 2 } }
 
     private func tone(_ j: Int) -> Tone {
         if phase == .listen { return t >= SpeakTimes.phrases[j].1 ? .said : .saying }
@@ -297,7 +313,7 @@ struct SpeakScene: View {
 
     /// Words of line `j`, from its `from`th, each in focus once it is heard.
     private func run(_ list: [String], line j: Int, from: Int) -> some View {
-        let shown = heard - Self.before(j)
+        let shown = heard(j)
         return HStack(spacing: 0) {
             ForEach(list.indices, id: \.self) { i in
                 let on = from + i < shown
@@ -412,7 +428,7 @@ struct SpeakScene: View {
     private var addedNote: some View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark").font(.icon(11))
-            Text(verbatim: "3 tasks added").type(Tokens.Typography.footnote)
+            Text(verbatim: tr("3 tasks added")).type(Tokens.Typography.footnote)
         }
         .foregroundStyle(.ink2)
         .opacity(added ? 1 : 0)
@@ -427,24 +443,28 @@ struct SpeakScene: View {
 /// task; one more task gets done (ms).
 enum SizesTimes {
     static let start = 400, think = 2240, guess = 3540, added = 4940, tick = 6290, end = 7800
-    static let typed = "Write the About page"
-    /// When each letter is typed: unevenly, the way a person types.
-    static let keys: [Int] = {
+    static var typed: String { tr("Write the About page") }
+    /// When each of so many letters is typed: unevenly, the way a person types; more of them (another language) in the time the
+    /// twenty English ones take.
+    static func keys(_ count: Int) -> [Int] {
         var at = 650
-        return (0..<typed.count).map { k in
+        let steps = (0..<count).map { k in
             at += 45 + (k % 4) * 18
-            return at
+            return at - 650
         }
-    }()
+        return steps.map { 650 + $0 * min(20, count) / max(1, count) }
+    }
 }
 
 /// Today's tasks under the new one; the third gets done. (The fourth only where there is room for it.)
-private let todayList: [(title: String, goal: String?, size: TaskSize)] = [
-    ("Send the proposal to Dana", "Studio site", .s),
-    ("Gym, 45 minutes", "Half marathon", .m),
-    ("Call the bank", nil, .xs),
-    ("Pick up flowers for Sam", nil, .xs),
-]
+private var todayList: [(title: String, goal: String?, size: TaskSize)] {
+    [
+        (tr("Send the proposal to Dana"), tr("Studio site"), .s),
+        (tr("Gym, 45 minutes"), tr("Half marathon"), .m),
+        (tr("Call the bank"), nil, .xs),
+        (tr("Pick up flowers for Sam"), nil, .xs),
+    ]
+}
 
 /// A size on every task: today's cards; a new one comes in at the top and is written in place, Claude's guess of its
 /// size lands at its end, it becomes a task like the others (Today counts it), and one more task gets done.
@@ -454,7 +474,7 @@ struct SizesScene: View {
     let height: CGFloat
 
     private var started: Bool { t >= SizesTimes.start }
-    private var typedCount: Int { reached(SizesTimes.keys, t) }
+    private var typedCount: Int { reached(SizesTimes.keys(SizesTimes.typed.count), t) }
     private var written: Bool { t >= SizesTimes.added }
     private var reading: Bool { t >= SizesTimes.think && t < SizesTimes.guess }
     private var guessed: Bool { t >= SizesTimes.guess }
@@ -462,7 +482,8 @@ struct SizesScene: View {
     private var column: CGFloat { SceneRoom.column(in: width) }
     private var listed: Int { height < 420 ? 3 : 4 }
 
-    private static let date = Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    /// As the app writes it, whatever the region.
+    private static var date: String { Dates.midSentence(Dates.medium(.today())) }
 
     var body: some View {
         Stage(width: width, height: height, key: started ? 1 : 0) {
@@ -474,7 +495,8 @@ struct SizesScene: View {
                             .transition(.modifier(active: ComingUp(on: false), identity: ComingUp(on: true)))
                     }
                     ForEach(0..<listed, id: \.self) { i in
-                        row(todayList[i].title, goal: todayList[i].goal, size: todayList[i].size, done: i == 2 && ticked)
+                        let task = todayList[i]
+                        row(task.title, goal: task.goal, size: task.size, done: i == 2 && ticked)
                     }
                 }
             }
@@ -488,7 +510,7 @@ struct SizesScene: View {
         let done = ticked ? 3 : 2
         let total = written ? 8 : 7
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(verbatim: "Today")
+            Text(verbatim: tr("Today"))
                 .font(.token(Tokens.Typography.headline, weight: .semibold))
                 .foregroundStyle(.ink)
             Text(verbatim: Self.date)
@@ -510,21 +532,12 @@ struct SizesScene: View {
         .frame(height: 40)
     }
 
-    /// The new task, written in its card (a shade darker with a firm edge, as a task being edited): its box, the words
+    /// The new task, written in its card (a shade darker with a firm edge, as a task being edited): its ring, the words
     /// with the caret, Claude's guess at its end. Return: it's a task like the others.
     private var newCard: some View {
         HStack(spacing: 0) {
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(.checkRing, lineWidth: 1.5)
-                    .frame(width: 18, height: 18)
-                    .opacity(written ? 0 : 1)
-                    .scaleEffect(written ? 0.6 : 1)
-                CheckCircle(checked: false, size: 18)
-                    .opacity(written ? 1 : 0)
-                    .scaleEffect(written ? 1 : 0.6)
-            }
-            .frame(width: 30, alignment: .leading)
+            CheckCircle(checked: false, size: 18)
+                .frame(width: 30, alignment: .leading)
             HStack(spacing: 1) {
                 Text(verbatim: String(SizesTimes.typed.prefix(typedCount)))
                     .lineLimit(1)
@@ -611,7 +624,8 @@ enum WeekTimes {
 
 /// This week, a bar a day: the tasks done, and those left open.
 private let bars = [(7, 0), (8, 0), (8, 0), (8, 0), (5, 3), (3, 0), (2, 1)]
-private let days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+/// The first of them, a Monday.
+private let monday = DayKey(year: 2026, month: 12, day: 7)
 
 /// Analytics: the week's number counts up and the days rise as bars; then the AI summary's card comes in under them and
 /// Claude writes a line about the week.
@@ -649,14 +663,13 @@ struct WeekScene: View {
     /// "This week", the number done, and the one comparison (the app's result card).
     private var result: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: "This week").analyticsNote()
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(verbatim: "\(count)")
+            Text(verbatim: tr("This week")).analyticsNote()
+            HStack(alignment: .firstTextBaseline, spacing: 10 - 0.055 * 48) {
+                Text.figures("\(count)", close: -0.055 * 48)
                     .font(.system(size: 48, weight: .light))
-                    .tracking(-0.055 * 48)
                     .monospacedDigit()
                     .foregroundStyle(.ink)
-                Text(verbatim: "tasks done")
+                Text(verbatim: trn(WeekTimes.done, "task done", "tasks done"))
                     .type(Tokens.Typography.callout)
                     .foregroundStyle(.ink2)
             }
@@ -667,7 +680,7 @@ struct WeekScene: View {
                     .stroke(.ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                     .frame(width: 10, height: 10)
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                Text(verbatim: "20 more than a week ago")
+                Text(verbatim: tr("{n} more than a week ago", ["n": num(20)]))
                     .type(Tokens.Typography.body)
                     .foregroundStyle(.ink2)
                     .lineLimit(1)
@@ -687,11 +700,13 @@ struct WeekScene: View {
     private var chart: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) {
-                Text(verbatim: "Done per day").analyticsTitle()
+                Text(verbatim: tr("Done per day")).analyticsTitle()
                 Spacer(minLength: 0)
-                legend("Done") { $0.fill(.ink) }
-                legend("Open") { $0.strokeBorder(.checkRing, lineWidth: 1.5) }
+                legend(tr("Done")) { $0.fill(.ink) }
+                legend(tr("Open")) { $0.strokeBorder(.checkRing, lineWidth: 1.5) }
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .padding(.bottom, 30)
             ZStack {
                 if shown {
@@ -702,7 +717,7 @@ struct WeekScene: View {
                         AverageLine()
                             .fill(.ink4)
                             .overlay(alignment: .trailing) {
-                                Text(verbatim: "avg 5.9")
+                                Text(verbatim: tr("avg {n}", ["n": num(5.9)]))
                                     .type(Tokens.Typography.caption2, weight: .semibold)
                                     .foregroundStyle(.ink2)
                                     .fixedSize()
@@ -718,8 +733,8 @@ struct WeekScene: View {
             .frame(height: plot)
             .padding(.trailing, 44)
             HStack(spacing: 0) {
-                ForEach(days.indices, id: \.self) { i in
-                    Text(verbatim: days[i])
+                ForEach(0..<7, id: \.self) { i in
+                    Text(verbatim: Dates.dayShort(monday.adding(days: i)))
                         .type(Tokens.Typography.caption, weight: i == 6 ? .semibold : .medium)
                         .foregroundStyle(i == 6 ? .ink : .ink3)
                         .fixedSize()
@@ -748,13 +763,13 @@ struct WeekScene: View {
                 SparkMark(breathing: !written)
                     .frame(width: 16, height: 16)
                     .foregroundStyle(.ink)
-                Text(verbatim: "AI summary")
+                Text(verbatim: tr("AI summary"))
                     .type(Tokens.Typography.callout, weight: .semibold)
                     .foregroundStyle(.ink)
             }
             ZStack(alignment: .topLeading) {
                 if written {
-                    Text(verbatim: "A strong week: \(WeekTimes.done) done, twice last week’s, and most of it before Friday.")
+                    Text(verbatim: tr("A strong week: {n} done, twice last week’s, and most of it before Friday.", ["n": num(WeekTimes.done)]))
                         .font(.token(Tokens.Typography.headline, weight: .medium))
                         .foregroundStyle(.ink)
                         .fixedSize(horizontal: false, vertical: true)

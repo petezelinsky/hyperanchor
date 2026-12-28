@@ -4,19 +4,34 @@ import UIKit
 // A task as a card, black and white, wherever tasks are listed (the web's `CARD` and `face`): its box, its words, the
 // goal it leads to as a gray word, and its size as a small tag at its right end, which is also the way to change it.
 
-/// The measures of a task's card.
+/// The measures of a task's card. Closed it is one calm line (its parts wait until it is opened); what is done lies together on
+/// a gray shelf.
 enum TaskCard {
-    static let radius: CGFloat = 10
+    static let radius: CGFloat = Card.radius
     /// Between two cards.
     static let gap: CGFloat = 6
     /// From the screen's edges on iPhone, where the bars stand too (on iPad the cards fill the page's column).
     static let margin: CGFloat = 16
     /// From the screen's edges to a card's box, and to the marks of the rows without a card that line up with it.
     static let mark = margin + 12
+    /// A task's box, and the column it stands in.
+    static let box: CGFloat = 18
+    static let column: CGFloat = 30
     /// And to a task's words.
-    static let words = mark + 30
+    static let words = mark + column
+    /// A card of one line.
+    static let line: CGFloat = 50
     /// Over a title's words in their 22-point line (`TaskLine`): a field that edits them starts as far down.
     static let lead: CGFloat = 4 / 3
+    /// On the shelf of what is done: how high a line is, and how far the shelf reaches past the first and the last.
+    static let doneLine: CGFloat = 42
+    static let shelf: CGFloat = 4
+}
+
+/// Where a line stands among those that lie together.
+struct ShelfPlace: Hashable {
+    let first: Bool
+    let last: Bool
 }
 
 /// How a task's card looks: an open task is a white card with a pale edge; a finished one has sunk into the page
@@ -27,19 +42,35 @@ struct TaskCardFace: View {
     var radius: CGFloat = TaskCard.radius
     /// An open card's own color: the page's, or a window's where it lies in one.
     var fill: Color = .surface
+    /// What is done lies together on one gray shelf, and this is the piece of it under this task.
+    var shelf: ShelfPlace?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        Group {
+        ZStack {
+            if let shelf { Shelf(place: shelf).fill(.canvas) }
             if picked {
-                shape.fill(.surface3).strokeBorder(.ink4, lineWidth: 1)
-            } else if done {
-                shape.fill(.canvas)
-            } else {
-                shape.fill(fill).strokeBorder(.line, lineWidth: 1)
+                // (Off the shelf it comes up as paper: gray on gray would hardly be seen.)
+                shape.fill(shelf == nil ? Color.surface3 : .elevated).strokeBorder(.ink4, lineWidth: 1)
+            } else if shelf == nil {
+                if done { shape.fill(.canvas) } else { shape.fill(fill).strokeBorder(.line, lineWidth: 1) }
             }
         }
         .accessibilityHidden(true)
+    }
+
+    /// One row's piece of it, round at the group's ends; it reaches a little past the first task and the last.
+    private struct Shelf: Shape {
+        let place: ShelfPlace
+
+        func path(in rect: CGRect) -> Path {
+            let top = place.first ? TaskCard.shelf : 0, bottom = place.last ? TaskCard.shelf : 0
+            // (a hair into the next piece, so no line shows between the two)
+            let piece = CGRect(x: rect.minX, y: rect.minY - top, width: rect.width, height: rect.height + top + bottom + (place.last ? 0 : 0.5))
+            let r = TaskCard.radius
+            return UnevenRoundedRectangle(topLeadingRadius: place.first ? r : 0, bottomLeadingRadius: place.last ? r : 0,
+                                          bottomTrailingRadius: place.last ? r : 0, topTrailingRadius: place.first ? r : 0, style: .continuous).path(in: piece)
+        }
     }
 }
 
@@ -214,12 +245,12 @@ struct SizeTag: View {
     /// What VoiceOver says for a task's size, in the web's words: "Size M: Some effort" (", Claude's guess" when
     /// Claude guessed it), or "Size: none".
     static func spoken(_ size: TaskSize?, guessed: Bool = false) -> String {
-        guard let size else { return "Size: none" }
-        return "Size \(size.tag): \(size.word)" + (guessed ? ", Claude's guess" : "")
+        guard let size else { return tr("Size: none") }
+        return guessed ? tr("Size {size}: {word}, AI guess", ["size": size.tag, "word": size.word]) : tr("Size {size}: {word}", ["size": size.tag, "word": size.word])
     }
 
-    /// What a size means, as the web's tag says it when pointed at: "Some effort · about an hour".
-    static func tip(_ size: TaskSize) -> String { "\(size.word) · \(size.time)" }
+    /// What a size means, as the web's tag says it when pointed at: "Some effort, about an hour".
+    static func tip(_ size: TaskSize) -> String { "\(size.word), \(size.time)" }
 }
 
 /// The tag at a task's right end, as a button: a tap opens the six sizes ("How big is it?"), the current one checked;
@@ -243,9 +274,9 @@ struct SizeButton: View {
         .menuOrder(.fixed)
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
-        .help(task.size.map(SizeTag.tip) ?? "How big is it?")
+        .help(task.size.map(SizeTag.tip) ?? tr("How big is it?"))
         .accessibilityLabel(SizeTag.spoken(task.size, guessed: SizeOptions.guessed(task)))
-        .accessibilityHint(task.size == nil ? "Set it" : "Change")
+        .accessibilityHint(task.size == nil ? tr("Set it") : tr("Change"))
         .accessibilityIdentifier("task.size")
     }
 
@@ -260,20 +291,23 @@ struct SizeOptions: View {
     let pick: (TaskSize) -> Void
     /// A sentence under the sizes: Claude's guess explained.
     var footer: String?
+    /// "How big is it?" over them; not where the line that opened them says it.
+    var asks = true
 
     /// The task's size is Claude's guess.
     static func guessed(_ task: TaskItem) -> Bool { task.size != nil && task.sizeBy == .ai }
 
     /// Under a task's sizes, where Claude guessed it.
-    static func footer(_ task: TaskItem) -> String? { guessed(task) ? "Claude's guess. Your pick replaces it." : nil }
+    static func footer(_ task: TaskItem) -> String? { guessed(task) ? tr("AI guess. Your pick replaces it.") : nil }
 
     var body: some View {
-        Section("How big is it?") {
+        Section(asks ? tr("How big is it?") : "") {
             ForEach(TaskSize.allCases) { size in
                 Toggle(isOn: Binding(get: { current == size }, set: { _ in pick(size) })) {
-                    Text(verbatim: "\(size.tag)  \(size.word)")
+                    Label { Text(size.word) } icon: { Image(uiImage: SizeSign.image(size)) }
                     Text(size.time)
                 }
+                .accessibilityLabel(SizeTag.spoken(size))
             }
         }
         if let footer {
@@ -284,18 +318,34 @@ struct SizeOptions: View {
     }
 }
 
-/// "Size" in a task's menu: the sizes one level in, the current one named beside it.
+/// "Size" in a task's menu: its own sign is the tag the task has now, and the six are one level in, each with its tag, its word and its
+/// time.
 struct SizeMenu: View {
     let task: TaskItem
     let pick: (TaskSize) -> Void
 
     var body: some View {
         Menu {
-            SizeOptions(current: task.size, pick: pick, footer: SizeOptions.footer(task))
+            SizeOptions(current: task.size, pick: pick, footer: SizeOptions.footer(task), asks: false)
         } label: {
-            Label("Size", systemImage: "tag")
-            if let size = task.size { Text(verbatim: "\(size.tag) · \(size.word)") }
+            Label { Text(tr("Size")) } icon: { Image(uiImage: SizeSign.image(task.size)) }
         }
+        .menuOrder(.fixed)
+        .accessibilityValue(task.size.map { "\($0.tag), \($0.word)" } ?? "")
+    }
+}
+
+/// A size as a menu's sign: the task's own tag, its letters in a thin frame.
+enum SizeSign {
+    static func image(_ size: TaskSize?) -> UIImage {
+        let words = NSAttributedString(string: size?.tag ?? "–", attributes: [.font: UIFont.systemFont(ofSize: 9.5, weight: .semibold), .kern: 0.1])
+        let room = words.size(), all = CGSize(width: 25, height: 17)
+        return UIGraphicsImageRenderer(size: all).image { context in
+            words.draw(at: CGPoint(x: (all.width - room.width) / 2, y: (all.height - room.height) / 2))
+            let frame = UIBezierPath(roundedRect: CGRect(origin: .zero, size: all).insetBy(dx: 0.6, dy: 0.6), cornerRadius: 4.6)
+            frame.lineWidth = 1.2
+            frame.stroke()
+        }.withRenderingMode(.alwaysTemplate)
     }
 }
 
@@ -351,7 +401,7 @@ struct TaskLine: View {
                     .layoutValue(key: TaskLineLayout.PartKey.self, value: .planned)
             }
             if !notes.isEmpty {
-                Text(whole ? notes : notes.replacing(/\s*\n\s*/, with: " · "))
+                Text(whole ? notes : notes.onOneLine)
                     .font(.token(Tokens.Typography.body))
                     .foregroundStyle(whole ? DayInk(.ink2) : .quiet)
                     .lineLimit(whole ? nil : 1)
@@ -377,7 +427,7 @@ struct TaskLine: View {
             .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: -4))
             .onTapGesture { openGoal?() }
             .hoverEffect(.highlight)
-            .help("Goal: \(goal)")
+            .help(tr("Goal: {title}", ["title": goal]))
             .allowsHitTesting(openGoal != nil)
     }
 }
@@ -477,7 +527,10 @@ struct TaskLineLayout: Layout {
                 subview.place(at: CGPoint(x: bounds.maxX + 2000, y: bounds.minY), proposal: .unspecified)
                 continue
             }
-            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+            // (The chip has two forms: the one that was measured is the one that stands there.)
+            let slack: CGFloat = subview[PartKey.self] == .chip ? 0.5 : 0
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          proposal: ProposedViewSize(width: frame.width + slack, height: frame.height))
         }
     }
 
@@ -491,10 +544,14 @@ struct TaskLineLayout: Layout {
         let parts = subviews.map { $0[PartKey.self] }
         let index = { (part: Part) in parts.firstIndex(of: part) }
         let ideal = { (part: Part) -> CGFloat in index(part).map { subviews[$0].sizeThatFits(.unspecified).width } ?? 0 }
-        let t = ideal(.title), n = ideal(.notes), g = ideal(.goal), c = ideal(.chip), p = ideal(.planned)
-        let first = t + (c > 0 && !chipBelow ? spacing + c : 0) + (n > 0 ? spacing + n : 0)
+        let t = ideal(.title), n = ideal(.notes), g = ideal(.goal), long = ideal(.chip), p = ideal(.planned)
+        let first = t + (long > 0 && !chipBelow ? spacing + long : 0) + (n > 0 ? spacing + n : 0)
         let second = p + (goalBelow && g > 0 ? (p > 0 ? Self.beside : 0) + g : 0)
         let width = proposed.flatMap { $0.isFinite ? $0 : nil } ?? max(first + (!goalBelow && g > 0 ? spacing + g : 0), second)
+        // The chip has what the title leaves, and says itself shorter where that isn't enough.
+        let end = goalBelow || g == 0 ? 0 : min(g, Self.goalMost) + spacing
+        let left = chipBelow ? ProposedViewSize.unspecified : ProposedViewSize(width: max(0, width - end - t - spacing), height: nil)
+        let c = index(.chip).map { subviews[$0].sizeThatFits(left).width } ?? 0
         let w = Self.widths(in: width, title: t, notes: n, goal: g, goalBelow: goalBelow, whole: whole, spacing: spacing, chip: chipBelow ? 0 : c)
 
         var frames = [CGRect?](repeating: nil, count: subviews.count)
@@ -515,12 +572,12 @@ struct TaskLineLayout: Layout {
         // card's own room above and below, so a card with a chip is as tall as the others.
         var chipEnd: CGFloat = titleWidth
         if let i = index(.chip), c > 0 {
-            let size = subviews[i].sizeThatFits(.unspecified)
+            let size = subviews[i].sizeThatFits(left)
             if chipBelow {
                 frames[i] = CGRect(origin: CGPoint(x: 0, y: height + 4), size: size)
                 height += 4 + size.height
             } else {
-                let y = baseline - subviews[i].dimensions(in: .unspecified)[.firstTextBaseline]
+                let y = baseline - subviews[i].dimensions(in: left)[.firstTextBaseline]
                 frames[i] = CGRect(origin: CGPoint(x: titleWidth + spacing, y: y), size: size)
                 chipEnd = titleWidth + spacing + size.width
             }

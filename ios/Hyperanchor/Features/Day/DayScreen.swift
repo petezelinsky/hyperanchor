@@ -19,17 +19,17 @@ struct DayScreen: View {
     @Environment(\.narrowWindow) private var narrow
 
     @State private var editor = ListEditor()
-    /// "From earlier days" is open, and how many of them show.
-    @State private var earlierOpen = false
-    @State private var earlierShown = DayEntry.firstEarlier
-    /// "Suggested" folded (open unless the person folded it; remembered, as on the web).
-    @State private var suggestedFolded: Bool?
     /// The week and the earlier days have been asked for (the welcome waits for both, so it never flashes).
     @State private var weekLoaded = false
     @State private var earlierLoaded = false
     /// Speak is offered only where the server can sort speech into tasks (the app's one figure for the AI).
     private var speaks: Bool { AIOffer.shared.offered }
     @State private var width: CGFloat = 0
+    /// How high the list is, between the bars; and now, with the keyboard up or without it.
+    @State private var height: CGFloat = 0
+    @State private var room: CGFloat = 0
+    @State private var greeting = Greeting()
+    @Environment(\.launched) private var launched
     @State private var drag = DayDrag()
     @FocusState private var focus: TaskField?
 
@@ -38,25 +38,22 @@ struct DayScreen: View {
     private var actions: TaskActions { TaskActions(store: store, toaster: toaster, today: today, page: day) }
     private var wide: Bool { !narrow }
 
-    /// First visit: a short welcome instead of an empty list (no tasks anywhere yet).
+    /// First visit: the agent and something to begin with instead of an empty list (no tasks anywhere yet).
     private var showsWelcome: Bool {
         !prefs.welcomed && weekLoaded && earlierLoaded && store.knows(day...day) && store.tasks.isEmpty && spoken == nil
+    }
+
+    /// A done task opened from somewhere else (a day's window over Month) is in sight: the group it lies in is open.
+    private var pickedDone: String? {
+        guard let id = router.selectedTask, let task = store.task(id), task.done, task.date == day, !editor.settling.contains(id) else { return nil }
+        return DayEntry.Fold.done.identifier
     }
 
     /// What was just said into this day (Speak).
     private var spoken: Spoken? { speak.spoken?.day == day ? speak.spoken : nil }
 
     var body: some View {
-        Group {
-            if showsWelcome {
-                WelcomeNote(name: firstName, examples: addExamples) {
-                    prefs.welcomed = true
-                    openComposer(nil)
-                }
-            } else {
-                list
-            }
-        }
+        list
         .background(.surface)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: focus) { old, new in editor.focusChanged(from: old, to: new, store: store, focus: $focus) }
@@ -64,11 +61,22 @@ struct DayScreen: View {
         .onChange(of: day) { _, _ in
             editor.reset(store: store, focus: $focus)
             router.stopTypingPart()
-            earlierOpen = false
+            router.places.group = pickedDone
         }
+        .onChange(of: router.selectedTask, initial: true) { _, _ in if let group = pickedDone { router.places.group = group } }
         .onDisappear { editor.reset(store: store, focus: $focus) }
         // Tasks written some other way (Speak) end the welcome too.
-        .onChange(of: showsWelcome) { was, now in if was, !now { prefs.welcomed = true } }
+        .onChange(of: showsWelcome, initial: true) { was, now in
+            if now {
+                FirstSteps.shared.begin()
+                greeting.begin()
+            } else if was {
+                prefs.welcomed = true
+                greeting.leave(seen: !speak.covers && (focus == nil || !wide))
+            }
+        }
+        .task(id: launched && greeting.there) { if launched, greeting.there { await greeting.call() } }
+        .onChange(of: router.selectedTask) { _, open in if open != nil { FirstSteps.shared.did(.open) } }
         .task(id: day.startOfWeek) {
             await store.load(day.startOfWeek...day.startOfWeek.adding(days: 6))
             weekLoaded = true
@@ -84,7 +92,22 @@ struct DayScreen: View {
         .task(id: HabitAsk(day: day, today: today, active: phase == .active)) {
             if phase == .active { await habits.read(day, today: today) }
         }
+        // What the person's calendars have in the week on screen; read again when one changes, and on coming back.
+        .task(id: CalendarAsk(week: day.startOfWeek, on: prefs.calendar && model.calendar.permission == .allowed, changes: model.calendar.changes,
+                              hidden: prefs.calendarsHidden, active: phase == .active)) {
+            guard prefs.calendar, phase == .active else { return }
+            model.calendar.look()
+            await model.calendar.read(day.startOfWeek...day.startOfWeek.adding(days: 6), without: Set(prefs.calendarsHidden))
+        }
         .task { await askSpeak() }
+    }
+
+    private struct CalendarAsk: Equatable {
+        let week: DayKey
+        let on: Bool
+        let changes: Int
+        let hidden: [String]
+        let active: Bool
     }
 
     private struct HabitAsk: Equatable {
@@ -98,19 +121,38 @@ struct DayScreen: View {
     private var list: some View {
         let entries = drag.shown(entries())
         let visible = entries.compactMap(\.visibleTaskID)
+        let quiet = writing ? DayEntry.underTasks(entries) : []
         return ScrollViewReader { proxy in
             List {
                 // An open task held and dragged takes another place among them; the rows make room as it goes. The rest
                 // can't be picked up, but a task may be let go over them.
-                ForEach(entries) { entry in row(entry, proxy: proxy).itemProvider { entry.moves ? NSItemProvider() : nil } }
+                ForEach(entries) { entry in
+                    row(entry, proxy: proxy)
+                        .modifier(StandsAside(on: quiet.contains(entry.id)))
+                        .itemProvider { entry.moves ? NSItemProvider() : nil }
+                }
                     .onMove { from, to in if let row = from.first { place(row, before: to, in: entries) } }
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
+            .background { ListStart(list: .page(.day), page: day) }
+            .background { FaceInFlight(greeting: greeting) }
+            // The task that was opened closes at a tap beside the tasks.
+            .background {
+                TapBeside {
+                    if focus != nil { focus = nil }
+                    router.stopTypingPart()
+                    router.selectedTask = nil
+                }
+            }
             // iPad: a column in the middle, as wide as the web's (744 points of rows, 24 at least on each side).
             .contentMargins(.horizontal, wide ? max(24, (width - Self.column) / 2) : 0, for: .scrollContent)
-            .pageTopMargin(wide ? 12 : 4)
+            .pageTopMargin(wide ? 12 : 8)
+            .onRoom { size, moves in
+                height = max(height, size.height)
+                withAnimation(moves && greeting.there ? TaskActions.motion(Motion.settle) : nil) { room = size.height }
+            }
             .contentMargins(.bottom, wide ? 64 : 24, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             // A tap anywhere outside what's being written puts the keyboard away (what's written stays).
@@ -129,7 +171,7 @@ struct DayScreen: View {
             // iPhone: new tasks are written at the bottom, where the thumb is; the list scrolls under the bar.
             // While a task in the list is being edited the bar steps aside, so the keyboard sits right under the list.
             .bottomBar(away: wide || editingInList) {
-                ComposerBar(focus: $focus, speaks: speaks) { addAtEnd($0, size: $1) }
+                ComposerBar(focus: $focus, speaks: speaks, calls: greeting.calls) { addAtEnd($0, size: $1) }
             }
         }
     }
@@ -156,38 +198,62 @@ struct DayScreen: View {
                 ComposerRow(
                     title: Binding(get: { editor.newTitle }, set: { editor.newTitle = $0 }),
                     notes: Binding(get: { editor.newNotes }, set: { editor.newNotes = $0 }),
+                    day: day,
+                    once: Binding(get: { editor.once }, set: { editor.once = $0 }),
                     focus: $focus,
                     run: editor.composerRun,
                     cancel: { editor.cancelComposer(focus: $focus) }
                 ) {
-                    editor.submitComposer(store: store, keepOpen: true, focus: $focus)
+                    if let often = editor.submitComposer(store: store, keepOpen: true, focus: $focus) { toaster.show(often.said(from: day, today: today)) }
                 }
             } else {
                 DayNewTaskRow(speaks: speaks) { openComposer(proxy) }
             }
+        case .events(let events):
+            DayEvents(events: events, isToday: day == today)
+        case .hello:
+            Group {
+                AgentHead(words: .init(lead: firstName.map { tr("Hi, {name}.", ["name": $0]) } ?? tr("Hi."), says: tr("What’s on your mind today?"),
+                                       note: tight || offersNothing ? tr("Write it below, or say it.") : tr("Write it, say it, or start with one of these.")),
+                          look: writing ? .field : .down, size: AgentHead.greets(writing ? room : height), page: .tasks, leaves: greeting.leaves) { if !greeting.leaves { greeting.from = $0 } }
+            }
+            // (Its words go where they stand, whatever room is made under them.)
+            .growsInList(least: helloHeight(leaves: greeting.leaves), middle: helloHeight(leaves: false))
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+        case .lesson(let lesson):
+            LessonRow(lesson: lesson, today: today, waits: greeting.flight != nil) { greeting.to = $0 } act: { act(on: lesson) }
+                .onDisappear { greeting.to = nil }
         case .task(let task, let order):
             EditableTaskRow(task: task, editor: editor, focus: $focus, actions: actions,
                             order: order.map { (up: $0.up, down: $0.down) },
                             elsewhere: task.date == day || entry.from != nil ? nil
                                 : (DayEntry.words(for: task.date, today: today), { stay(task) }),
                             sizeComes: prefs.sizeGuesses && spoken?.ids.contains(task.id) == true,
-                            from: entry.from, foot: entry.foot)
-        case .landing(let open):
-            LandingRoom(open: open)
+                            from: entry.from, foot: entry.foot, shelf: entry.shelf)
+                .modifier(LessonShown(lesson: shown(on: task)))
+        case .landing(let open, let groups):
+            LandingRoom(open: open, least: groups ? DayGroups.over : 0)
         case .cleared(let words):
             DayClearedLine(words: words)
-        case .fold(let fold, let count, let open):
-            DayFoldRow(label: fold.label, count: count, open: open, identifier: fold.identifier, toggle: { toggle(fold) },
-                       whole: count > 1 ? whole(of: fold) : nil)
-        case .offer(let offer, let place):
-            DayOfferRow(offer: offer, goal: goals.goal(offer.goalId), place: place) {
-                add([offer])
+        case .fold:
+            // (In one line with the others: `DayEntry.gathered`.)
+            EmptyView()
+        case .groups(let groups):
+            DayGroups(groups: groups) { toggle($0) }
+        case .whole(let fold):
+            if let whole = whole(of: fold) { DayWhole(whole: whole) }
+        case .offer(let offer):
+            DayOfferRow(offer: offer, goal: goals.goal(offer.goalId)) {
+                if case .start = offer { actions.add([offer], to: day, goals: goals, habits: habits) } else { add([offer]) }
             } pass: {
                 actions.pass(offer, on: day, goals: goals, habits: habits)
             }
+            .modifier(Comes(offer: offer))
         case .more(let count):
             DayShowMore(count: count) {
-                withAnimation(TaskActions.motion(Motion.out())) { earlierShown += DayEntry.moreEarlier }
+                withAnimation(TaskActions.motion(Motion.out())) { router.places.earlierShown += DayEntry.moreEarlier }
             }
         }
     }
@@ -197,7 +263,8 @@ struct DayScreen: View {
     /// The day's rows, top to bottom (`DayView` and `TaskTable` on the web).
     private func entries() -> [DayEntry] {
         let stored = store.tasks(on: day)
-        return DayEntry.rows(DayEntry.Input(
+        let group = router.places.group
+        let rows = DayEntry.rows(DayEntry.Input(
             day: day,
             today: today,
             stored: stored,
@@ -209,15 +276,109 @@ struct DayScreen: View {
             newTaskRow: wide,
             landing: wide ? nil : writing,
             composing: editor.composerDay == day,
+            events: prefs.calendar ? model.calendar.days[day] ?? [] : [],
             offers: offers,
-            offersOpen: !isSuggestedFolded,
+            offersOpen: group == DayEntry.Fold.suggested("").identifier,
             carried: carried,
-            earlierOpen: earlierOpen,
-            earlierShown: earlierShown,
-            doneOpen: prefs.completedExpanded,
+            earlierOpen: group == DayEntry.Fold.earlier.identifier,
+            earlierShown: router.places.earlierShown,
+            doneOpen: group == DayEntry.Fold.done.identifier,
             read: store.knows(day...day) && (day != today || store.knowsEarlier || earlierLoaded),
             offline: store.trouble == .offline
         ))
+        return led(DayEntry.gathered(rows))
+    }
+
+    // MARK: The first visit
+
+    /// The agent's hello with something to begin with; later, under the tasks, what is left of that, and what it tells.
+    private func led(_ rows: [DayEntry]) -> [DayEntry] {
+        let first = FirstSteps.shared
+        guard showsWelcome || greeting.there || (first.on && day == today && spoken == nil) else { return rows }
+        // (Where nothing is planned the greeting says so in its own way, and what is written takes its place.)
+        var out = rows.filter {
+            switch $0.kind {
+            // (And with something still on offer the day isn't done.)
+            case .cleared: !showsWelcome && !greeting.there && first.starts.isEmpty
+            case .landing: !showsWelcome && !greeting.there
+            default: true
+            }
+        }
+        for start in tight ? [] : first.starts {
+            let row = DayEntry(id: start.id, kind: .offer(.start(start)))
+            let open = out.indices.filter { if case .task(let task, _) = out[$0].kind { (!task.done || editor.settling.contains(task.id)) && out[$0].from == nil } else { false } }
+            let under = open.last ?? out.firstIndex { if case .newTask = $0.kind { true } else { false } }
+            let over = open.first { if case .task(let task, _) = out[$0].kind { TaskSorting.place(of: task) > start.place } else { false } }
+            // (Those still on offer stand among those taken, in the order they came in.)
+            let last = out.lastIndex { if case .offer(.start(let other)) = $0.kind { other.place < start.place } else { false } }
+            out.insert(row, at: over ?? max(under.map { $0 + 1 } ?? 0, last.map { $0 + 1 } ?? 0))
+        }
+        if showsWelcome || greeting.there {
+            let at = out.firstIndex { if case .newTask = $0.kind { true } else { false } }.map { $0 + 1 } ?? 0
+            out.insert(DayEntry(id: "hello", kind: .hello), at: at)
+        }
+        guard !showsWelcome else { return out }
+        if !writing, let lesson { out.append(DayEntry(id: "lesson", kind: .lesson(lesson))) }
+        return out
+    }
+
+    private var lesson: FirstSteps.Lesson? {
+        let toDo = store.tasks(on: today).contains { !$0.done }
+        return FirstSteps.shared.lesson(on: today) { lesson in
+            switch lesson {
+            case .tick, .move, .open: toDo
+            case .goal: goals.ready
+            case .agent: AIOffer.shared.offered
+            }
+        }
+    }
+
+    /// What the agent has just spoken of is shown on the first task there is.
+    private func shown(on task: TaskItem) -> FirstSteps.Lesson? {
+        guard FirstSteps.shared.on, day == today, !greeting.there, !writing, !editingInList, router.selectedTask == nil, let lesson, lesson == .tick || lesson == .move,
+              store.openInOrder(on: today).first?.id == task.id else { return nil }
+        return lesson
+    }
+
+    private func act(on lesson: FirstSteps.Lesson) {
+        switch lesson {
+        case .goal: router.open(.goals)
+        case .agent: router.open(.agent)
+        case .tick, .move, .open: break
+        }
+    }
+
+    /// The agent has the room over what it offers, which stands within the thumb's reach.
+    private func helloHeight(leaves: Bool) -> CGFloat {
+        // (What was written in the field comes up right over it, and then goes to its place.)
+        let under: CGFloat = writing && leaves ? 1 : tight || offersNothing ? 0 : 3
+        return max(Self.hello, (writing ? room : wide ? min(height, 700) : height) - 8 - under * (TaskCard.line + TaskCard.gap) - (wide ? 160 : 22))
+    }
+
+    /// All of it was swept aside. (With the first task it goes too, and the greeting right after it.)
+    private var offersNothing: Bool { showsWelcome && FirstSteps.shared.starts.isEmpty }
+
+    /// The least the agent takes with its words.
+    private static let hello: CGFloat = 205
+
+    /// On a small phone the keyboard leaves no room for the agent and for what it offers: the cards are back once it is gone.
+    private var tight: Bool {
+        greeting.there && writing && room < Self.hello + 16 + 3 * (TaskCard.line + TaskCard.gap)
+    }
+
+    /// What someone new can begin with comes a card after the other, as it is named.
+    private struct Comes: ViewModifier {
+        let offer: DayOffer
+
+        func body(content: Content) -> some View {
+            if case .start(let start) = offer {
+                content.modifier(AgentHead.ComesIn(page: .tasks, after: 1.06 + start.place.truncatingRemainder(dividingBy: 1) + Double(at(start)) * 0.09))
+            } else {
+                content
+            }
+        }
+
+        private func at(_ start: FirstSteps.Start) -> Int { FirstSteps.shared.starts.firstIndex(of: start) ?? 0 }
     }
 
     /// Today: every task left open on an earlier day, with those on their way out from there.
@@ -247,7 +408,7 @@ struct DayScreen: View {
     // MARK: Doing
 
     /// What can be done with all of a group at once.
-    private func whole(of fold: DayEntry.Fold) -> DayFoldRow.Whole? {
+    private func whole(of fold: DayEntry.Fold) -> DayWhole.Whole? {
         switch fold {
         case .suggested: .add { add(offers) }
         case .earlier: .move { actions.moveToToday(DayEntry.earlier(open: store.openBefore(today))) }
@@ -276,41 +437,22 @@ struct DayScreen: View {
     /// iPhone: Return in the bar adds the task at the end of the day's open tasks (a run keeps the order it was written
     /// in), with its size, in the place kept for it just above the bar; the place moves on for the next one.
     private func addAtEnd(_ title: String, size: SizeChange?) {
+        FirstSteps.shared.ownWords()
         let last = store.openInOrder(on: day).last
         let task = store.create(title: title, date: day, position: TaskSorting.placeBetween(last, nil), size: size?.size,
                                 sizeBy: size?.by ?? .me, split: SizeGuesser.shared.takenSplit)
         store.rememberAdded([task.id])
     }
 
-    /// Folds open and close by height, as the web's lists do (240 ms; easing out to open, in to close).
+    /// The groups open and close by height, as the web's lists do (240 ms; easing out to open, in to close), one at a time.
     private func toggle(_ fold: DayEntry.Fold) {
         router.selectedTask = nil
-        switch fold {
-        case .earlier:
-            let opening = !earlierOpen
-            withAnimation(TaskActions.motion(opening ? Motion.out() : Motion.in(Tokens.Motion.base))) {
-                earlierOpen = opening
-                if opening { earlierShown = DayEntry.firstEarlier }
-            }
-        case .done:
-            prefs.foldCompleted()
-        case .suggested:
-            let folding = !isSuggestedFolded
-            withAnimation(TaskActions.motion(folding ? Motion.in(Tokens.Motion.base) : Motion.out())) {
-                suggestedFolded = folding
-            }
-            foldsDefaults.set(folding, forKey: Self.suggestedFoldedKey)
+        let opening = router.places.group != fold.identifier
+        withAnimation(TaskActions.motion(opening ? Motion.out() : Motion.in(Tokens.Motion.base))) {
+            router.places.group = opening ? fold.identifier : nil
+            router.places.earlierShown = DayEntry.firstEarlier
         }
     }
-
-    private var isSuggestedFolded: Bool { suggestedFolded ?? foldsDefaults.bool(forKey: Self.suggestedFoldedKey) }
-
-    /// Where the folds' state is kept: the app's settings (the UI tests' own, wiped at each launch).
-    private var foldsDefaults: UserDefaults {
-        model.launch.uiTest ? UserDefaults(suiteName: "app.hyperanchor.uitest") ?? .standard : .standard
-    }
-
-    private static let suggestedFoldedKey = "suggestedFolded"
 
     /// A drag within the day (`DayDrag`). Among what was just said, the task stands where it was put.
     private func place(_ row: Int, before index: Int, in entries: [DayEntry]) {
@@ -324,21 +466,6 @@ struct DayScreen: View {
         let entries = entries()
         guard let at = entries.firstIndex(where: { $0.id == task.id }) else { return }
         animated(TaskActions.motion(Motion.settle)) { place(at, before: at, in: entries) }
-    }
-
-    /// The welcome's examples, on today (for a touch screen: tap, swipe, focus).
-    private func addExamples() {
-        let titles = [
-            "Tap my circle to tick me off",
-            "Swipe me left for tomorrow",
-            "Try Focus: one task at a time",
-        ]
-        let now = (Date.now.timeIntervalSince1970 * 1000).rounded()
-        animated(TaskActions.motion(Motion.out())) {
-            store.rememberAdded(titles.enumerated().map { store.create(title: $1, date: today, position: now + Double($0)).id })
-            prefs.welcomed = true
-        }
-        Haptics.add()
     }
 
     /// Someone with tasks has nothing to be welcomed to.

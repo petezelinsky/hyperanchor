@@ -34,17 +34,21 @@ struct MonthNumbersPage: View {
         let grid = Dates.monthGrid(year: month.year, month: month.month)
         let tasks = store.tasks(on: day)
         let entries = drag.shown(entries())
+        let quiet = writing ? DayEntry.underTasks(entries) : []
         ScrollViewReader { proxy in
             List {
                 MonthNumbers(month: month) { picked.at = .now }
                     .padding(8)
                     .monthRow()
                 MonthDayHead(day: day, done: tasks.count { $0.done }, total: tasks.count, writing: writing)
-                    .monthRow(.surface2)
-                // (between the head's band and the first card, with the half gap a card brings)
-                Color.clear.frame(height: 8 - TaskCard.gap / 2)
+                    .monthRow(.surface)
+                Color.clear.frame(height: 1)
                     .monthRow()
-                ForEach(entries) { entry in row(entry).itemProvider { entry.moves ? NSItemProvider() : nil } }
+                ForEach(entries) { entry in
+                    row(entry)
+                        .modifier(StandsAside(on: quiet.contains(entry.id)))
+                        .itemProvider { entry.moves ? NSItemProvider() : nil }
+                }
                     .onMove { from, to in
                         guard let row = from.first else { return }
                         drag.place(row, before: to, in: entries, on: day, actions) { self.entries() }
@@ -53,6 +57,7 @@ struct MonthNumbersPage: View {
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
+            .background { ListStart(list: .page(.month), page: [month, day]) }
             .contentMargins(.bottom, 24, for: .scrollContent)
             .pageTopMargin()
             .scrollDismissesKeyboard(.interactively)
@@ -79,6 +84,7 @@ struct MonthNumbersPage: View {
         .onChange(of: day) { _, _ in
             editor.reset(store: store, focus: $focus)
             router.stopTypingPart()
+            router.places.group = nil
         }
         .onDisappear { editor.reset(store: store, focus: $focus) }
         // A new task asked for while the month is on screen is written in its bar, for the day picked.
@@ -95,7 +101,7 @@ struct MonthNumbersPage: View {
     /// The chosen day's rows.
     private func entries() -> [DayEntry] {
         let stored = store.tasks(on: day)
-        return DayEntry.rows(DayEntry.Input(
+        let rows = DayEntry.rows(DayEntry.Input(
             day: day,
             today: today,
             stored: stored,
@@ -103,28 +109,33 @@ struct MonthNumbersPage: View {
             settling: editor.settling,
             newTaskRow: false,
             landing: writing,
-            doneOpen: prefs.completedExpanded,
+            doneOpen: router.places.group != nil,
             inMonth: true,
             read: store.knows(day...day),
             offline: store.trouble == .offline
         ))
+        return DayEntry.gathered(rows)
     }
 
     @ViewBuilder
     private func row(_ entry: DayEntry) -> some View {
         switch entry.kind {
         case .task(let task, let order):
-            EditableTaskRow(task: task, editor: editor, focus: $focus, actions: actions, order: order.map { (up: $0.up, down: $0.down) })
-        case .landing(let open):
-            LandingRoom(open: open)
+            EditableTaskRow(task: task, editor: editor, focus: $focus, actions: actions, order: order.map { (up: $0.up, down: $0.down) },
+                            shelf: entry.shelf)
+        case .landing(let open, let groups):
+            LandingRoom(open: open, least: groups ? DayGroups.over : 0)
         case .cleared(let words):
             DayClearedLine(words: words)
-        case .fold(let fold, let count, let open):
-            DayFoldRow(label: fold.label, count: count, open: open, identifier: fold.identifier) {
+        case .groups(let groups):
+            DayGroups(groups: groups) { fold in
                 router.selectedTask = nil
-                prefs.foldCompleted()
+                let opening = router.places.group == nil
+                withAnimation(TaskActions.motion(opening ? Motion.out() : Motion.in(Tokens.Motion.base))) {
+                    router.places.group = opening ? fold.identifier : nil
+                }
             }
-        case .leftOpen, .newTask, .offer, .more:
+        case .leftOpen, .newTask, .events, .offer, .more, .whole, .fold, .hello, .lesson:
             // (a day's own page has these)
             EmptyView()
         }
@@ -166,7 +177,7 @@ private struct MonthNumbers: View {
 
     var body: some View {
         let grid = Dates.monthGrid(year: month.year, month: month.month)
-        let letters = Dates.weekdayNames(.letter)
+        let letters = Dates.weekdayNames(.least)
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(letters.indices, id: \.self) { i in
@@ -192,7 +203,6 @@ private struct MonthNumbers: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .contentShape(Rectangle())
-        .drawerSwipeYields()
         .simultaneousGesture(
             DragGesture(minimumDistance: 30)
                 .onEnded { g in
@@ -238,8 +248,8 @@ private struct MonthNumbers: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(isToday ? "Today, \(Dates.long(day))" : Dates.long(day))
-        .accessibilityValue(tasks.isEmpty ? "" : "\(done) of \(tasks.count) done")
+        .accessibilityLabel(isToday ? "\(tr("Today")), \(Dates.midSentence(Dates.long(day)))" : Dates.long(day))
+        .accessibilityValue(tasks.isEmpty ? "" : tr("{done} of {total} done", ["done": num(done), "total": num(tasks.count)]))
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
@@ -253,6 +263,7 @@ private struct MonthDayHead: View {
     let writing: Bool
 
     @Environment(Router.self) private var router
+    @Environment(TodayClock.self) private var clock
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -264,13 +275,10 @@ private struct MonthDayHead: View {
                 router.open(day)
             } label: {
                 HStack(spacing: 6) {
-                    Text(Dates.long(day))
-                        .font(.token(Tokens.Typography.footnote, weight: .semibold))
-                        .foregroundStyle(.ink)
-                        // Large text: the date takes a second line rather than being cut.
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "arrow.right")
+                    // (Named as in Week; what opens has the sign everything that opens has.)
+                    let name = Dates.dayName(day), date = Dates.short(day)
+                    PartName(name: day == clock.today ? tr("Today") : name, note: day == clock.today ? Dates.midSentence("\(name), \(date)") : date)
+                    Image(systemName: Icon.next)
                         .font(.icon(11))
                         .foregroundStyle(.ink3)
                 }
@@ -278,23 +286,21 @@ private struct MonthDayHead: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle())
-            .accessibilityHint("Opens the day")
+            .accessibilityHint(tr("Opens the day"))
             .accessibilityIdentifier("month.openDay")
             Spacer(minLength: 8)
             if total > 0 {
-                Text(verbatim: "\(done) of \(total)")
+                Text(tr("{done} of {total}", ["done": num(done), "total": num(total)]))
                     .font(.token(Tokens.Typography.caption))
                     .monospacedDigit()
                     .foregroundStyle(.ink3)
                     .contentTransition(.numericText())
                     .fixedSize()
-                    .accessibilityLabel("\(done) of \(total) done")
+                    .accessibilityLabel(tr("{done} of {total} done", ["done": num(done), "total": num(total)]))
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, TaskCard.mark)
         .padding(.vertical, typeSize.isAccessibilitySize ? 8 : 0)
         .frame(minHeight: 40)
-        .hairline(.top)
-        .hairline(.bottom)
     }
 }

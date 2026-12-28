@@ -14,80 +14,84 @@ struct AppCommands: Commands {
         // Plain keys (no ⌘): only while nothing is being typed and no window is over the page.
         let plain = keys.signedIn && !TypingWatch.shared.active
         CommandGroup(replacing: .appSettings) {
-            Button("Settings…") { keys.settings() }
+            Button(tr("Settings…")) { keys.settings() }
                 .keyboardShortcut(",", modifiers: [])
                 .disabled(!plain || !keys.onPage)
         }
         CommandGroup(replacing: .newItem) {
-            Button("New task") { keys.newTask() }
+            Button(tr("New task")) { keys.newTask() }
                 .keyboardShortcut("n", modifiers: [])
                 .disabled(!plain || keys.covered)
-            Button("Speak your tasks") { keys.speak() }
+            Button(tr("Speak your tasks")) { keys.speak() }
                 .keyboardShortcut("v", modifiers: [])
                 .disabled(!plain || keys.covered || !keys.speakOffered)
         }
+        CommandGroup(replacing: .textEditing) {
+            Button(tr("Search")) { keys.search() }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(!keys.signedIn || keys.covered)
+        }
         CommandGroup(replacing: .undoRedo) {
-            Button("Undo") { keys.undo() }
+            Button(tr("Undo")) { keys.undo() }
                 .keyboardShortcut("z", modifiers: .command)
                 .disabled(!keys.canUndo)
-            Button("Redo") { keys.redo() }
+            Button(tr("Redo")) { keys.redo() }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
                 .disabled(!TypingWatch.shared.active)
         }
-        CommandMenu("Go") {
-            ForEach([Router.Tab.day, .week, .month, .goals, .roadmap, .analytics].filter { $0 != .roadmap || Features.roadmap },
-                    id: \.self) { tab in
+        CommandMenu(tr("Go")) {
+            ForEach([Router.Tab.day, .week, .month, .goals, .roadmap, .analytics], id: \.self) { tab in
                 Button(tab.label) { keys.show(tab) }
                     .keyboardShortcut(KeyEquivalent(Character(String(tab.rawValue.prefix(1)))), modifiers: [])
                     .disabled(!plain || keys.covered)
             }
             Divider()
-            Button("Today") { keys.today() }
+            Button(tr("Today")) { keys.today() }
                 .keyboardShortcut("t", modifiers: [])
                 .disabled(!plain || !keys.onPage)
             // In focus, → puts the task off (the focus screen takes the arrows itself).
-            Button("Previous") { keys.step(-1) }
+            Button(tr("Previous|menu")) { keys.step(-1) }
                 .keyboardShortcut(.leftArrow, modifiers: [])
                 .disabled(!plain || !keys.onPage)
-            Button("Next") { keys.step(1) }
+            Button(tr("Next|menu")) { keys.step(1) }
                 .keyboardShortcut(.rightArrow, modifiers: [])
                 .disabled(!plain || !keys.onPage)
             Divider()
-            Button("Focus") { keys.focus() }
+            Button(tr("Focus")) { keys.focus() }
                 .keyboardShortcut("f", modifiers: [])
                 .disabled(!plain || keys.covered)
-            Button("Show or hide the sidebar") { keys.toggleSidebar() }
+            Button(tr("Show or hide the sidebar")) { keys.toggleSidebar() }
                 .keyboardShortcut("[", modifiers: [])
                 .disabled(!plain || !keys.onPage || !keys.hasSidebar)
         }
-        CommandMenu("Task") {
-            Button("Select previous") { keys.select(-1) }
+        CommandMenu(tr("Task")) {
+            Button(tr("Select previous")) { keys.select(-1) }
                 .keyboardShortcut(.upArrow, modifiers: [])
                 .disabled(!plain || !keys.onPage)
-            Button("Select next") { keys.select(1) }
+            Button(tr("Select next")) { keys.select(1) }
                 .keyboardShortcut(.downArrow, modifiers: [])
                 .disabled(!plain || !keys.onPage)
-            Button("Move up") { keys.nudge(-1) }
+            Button(tr("Move up")) { keys.nudge(-1) }
                 .keyboardShortcut(.upArrow, modifiers: .option)
                 .disabled(!plain || !keys.canNudge)
-            Button("Move down") { keys.nudge(1) }
+            Button(tr("Move down")) { keys.nudge(1) }
                 .keyboardShortcut(.downArrow, modifiers: .option)
                 .disabled(!plain || !keys.canNudge)
             Divider()
-            Button("Complete") { keys.complete() }
+            Button(tr("Complete")) { keys.complete() }
                 .keyboardShortcut(.space, modifiers: [])
                 .disabled(!plain || keys.covered)
-            Button("Edit the title") { keys.edit() }
+            Button(tr("Edit the title")) { keys.edit() }
                 .keyboardShortcut(.return, modifiers: [])
                 .disabled(!plain || !keys.onPage)
-            Button("Delete") { keys.delete() }
+            Button(tr("Delete")) { keys.delete() }
                 .keyboardShortcut(.delete, modifiers: [])
                 .disabled(!plain || !keys.onPage)
-            Button("Deselect") { keys.escape() }
+            Button(tr("Deselect")) { keys.escape() }
                 .keyboardShortcut(.escape, modifiers: [])
                 .disabled(!plain || !keys.onPage)
             Divider()
-            Button("Keyboard shortcuts") { keys.shortcuts() }
+            Button(tr("Keyboard shortcuts")) { keys.shortcuts() }
                 .keyboardShortcut("?", modifiers: .shift)
                 .disabled(!plain || !keys.onPage)
         }
@@ -104,7 +108,7 @@ struct KeyboardActions {
 
     /// Something covers the page: a sheet (Settings, the month to pick a day from, a goal) or Speak.
     /// Focus is not counted: it takes its own keys (Space, N, F, Esc).
-    var covered: Bool { router.sheetOpen || router.showDrawer }
+    var covered: Bool { router.sheetOpen }
     /// The page itself has the keyboard: nothing over it, not even focus.
     var onPage: Bool { !covered && !router.focus }
     var speakOffered: Bool { AIOffer.shared.voice == true }
@@ -131,7 +135,7 @@ struct KeyboardActions {
     }
 
     func newTask() {
-        if router.focus { router.focusCaptureRequest = UUID(); return }
+        guard !router.focus else { return }
         router.newTask()
     }
 
@@ -152,6 +156,7 @@ struct KeyboardActions {
     }
 
     func settings() { router.openSettings() }
+    func search() { router.showSearch = true }
     func shortcuts() { router.openSettings(.shortcuts) }
 
     /// ⌘Z (and shaking the iPhone): while typing, the text's own undo; otherwise the last action, and a toast saying

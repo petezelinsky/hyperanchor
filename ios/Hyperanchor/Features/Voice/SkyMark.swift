@@ -7,6 +7,9 @@ import SwiftUI
 struct SkyMark: View {
     var size: CGFloat = 16
 
+    /// From one dot to the next, as a share of its size.
+    nonisolated static let apart: CGFloat = 0.2
+
     @Environment(\.skyMarkWake) private var wake
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -72,11 +75,13 @@ extension View {
 }
 
 private struct SkyMarkWaker: ViewModifier {
+    /// (Something around it may wake it, too.)
+    @Environment(\.skyMarkWake) private var woken
     @State private var wakes = 0
 
     func body(content: Content) -> some View {
         content
-            .environment(\.skyMarkWake, wakes)
+            .environment(\.skyMarkWake, wakes + woken)
             .onHover { inside in
                 if inside { wakes += 1 }
             }

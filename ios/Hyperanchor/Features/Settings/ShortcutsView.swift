@@ -7,45 +7,47 @@ struct ShortcutsView: View {
     @Environment(\.settingsWide) private var wide
     @Environment(\.dynamicTypeSize) private var typeSize
     private let offer = AIOffer.shared
+    /// An iPhone (with a keyboard) has no sidebar and no summary beside its page.
+    private let pad = UIDevice.current.userInterfaceIdiom == .pad
 
+    /// (in English: they are translated as they are drawn)
     private var groups: [(title: String, items: [(keys: String, what: String)])] {
         [
-            ("Anywhere", [("N", "New task")] + (offer.voice == true ? [("V", "Speak your tasks")] : []) + [
-                ("F", "Focus: one task at a time"),
-                ("T", "Go to today"),
-                ("← →", "Previous / next"),
-                ("D W M", "Day, week, month"),
-                ("G", "Goals"),
-            ] + (Features.roadmap ? [("R", "Roadmap")] : []) + [
-                ("A", "Analytics"),
-                ("[", "Show or hide the sidebar"),
-                ("]", "Show or hide the AI summary"),
-                ("⌘ Z", "Undo the last action"),
-                ("?", "Keyboard shortcuts"),
-                (",", "Settings"),
+            (mark("Anywhere"), [("N", mark("New task"))] + (offer.voice == true ? [("V", mark("Speak your tasks"))] : []) + [
+                ("F", mark("Focus: one task at a time")),
+                ("T", mark("Go to today")),
+                ("← →", mark("Previous / next")),
+                ("D W M", mark("Day, week, month")),
+                ("G", mark("Goals")),
+                ("R", mark("Roadmap")),
+                ("A", mark("Analytics")),
+            ] + (pad ? [("[", mark("Show or hide the sidebar")), ("]", mark("Show or hide the AI summary"))] : []) + [
+                ("⌘ F", mark("Search")),
+                ("⌘ Z", mark("Undo the last action")),
+                ("?", mark("Keyboard shortcuts")),
+                (",", mark("Settings")),
             ]),
-            ("In a list", [
-                ("↑ ↓", "Select a task"),
-                ("⌥ ↑ ↓", "Move it up or down"),
-                ("Space", "Complete"),
-                ("↵", "Edit the title"),
-                ("⌫", "Delete"),
-                ("Esc", "Cancel or deselect"),
+            (mark("In a list"), [
+                ("↑ ↓", mark("Select a task")),
+                ("⌥ ↑ ↓", mark("Move it up or down")),
+                ("Space", mark("Complete")),
+                ("↵", mark("Edit the title")),
+                ("⌫", mark("Delete")),
+                ("Esc", mark("Cancel or deselect")),
             ]),
-            ("In focus", [
-                ("Space", "Done"),
-                ("→", "Later"),
-                ("N", "Jot something down"),
-                ("Esc", "Leave focus"),
+            (mark("In focus"), [
+                ("Space", mark("Done")),
+                ("→", mark("Later")),
+                ("Esc", mark("Leave focus")),
             ]),
             // `PageKeys` on the page and on a goal open.
-            ("In Goals", [
-                ("← → ↑ ↓", "From card to card"),
-                ("↵", "Open a goal"),
-                ("↓", "What was done, in an open goal"),
-                ("N", "New goal"),
-                ("⌘ ↵", "Save"),
-                ("Esc", "Close"),
+            (mark("In Goals"), [
+                ("← → ↑ ↓", mark("From card to card")),
+                ("↵", mark("Open a goal")),
+                ("↓", mark("What was done, in an open goal")),
+                ("N", mark("New goal")),
+                ("⌘ ↵", mark("Save")),
+                ("Esc", mark("Close")),
             ]),
         ]
     }
@@ -61,28 +63,25 @@ struct ShortcutsView: View {
                 }
                 .padding(.horizontal, margin)
                 .padding(.top, 4)
-                SettingsNote(text: "Hold ⌘ to see them anytime.")
+                SettingsNote(text: tr("Hold ⌘ to see them anytime."))
             }
             .padding(.bottom, 24)
         }
-        .settingsChrome("Keyboard shortcuts")
+        .settingsChrome(tr("Keyboard shortcuts"))
     }
 
     private func column(_ groups: [(title: String, items: [(keys: String, what: String)])]) -> some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.gap) {
             ForEach(groups, id: \.title) { group in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(group.title)
-                        .font(.token(Tokens.Typography.footnote, weight: .semibold))
-                        .foregroundStyle(.ink3)
+                    PartName(name: tr(group.title))
                         .padding(.horizontal, SettingsMetrics.inset)
-                        .accessibilityAddTraits(.isHeader)
                     VStack(spacing: 0) {
                         ForEach(Array(group.items.enumerated()), id: \.offset) { i, item in
-                            row(item.keys, item.what, last: i == group.items.count - 1)
+                            row(item.keys, tr(item.what), last: i == group.items.count - 1)
                         }
                     }
-                    .background(.sheetCard, in: SettingsMetrics.card)
+                    .settingsCard()
                 }
             }
         }
@@ -98,7 +97,7 @@ struct ShortcutsView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 4) {
-                ForEach(keys.split(separator: " ").map(String.init), id: \.self) { Kbd(text: $0) }
+                ForEach(keys.split(separator: " ").map(String.init), id: \.self) { Kbd(text: $0 == "Space" ? tr("Space") : $0) }
             }
             .fixedSize()
         }
@@ -112,9 +111,11 @@ struct ShortcutsView: View {
 
     /// How VoiceOver reads the keys.
     private static func spoken(_ keys: String) -> String {
-        let names = ["←": "left arrow", "→": "right arrow", "↑": "up arrow", "↓": "down arrow", "⌘": "command", "⌥": "option",
-                     "↵": "return", "⌫": "delete", "Esc": "escape", "/": "slash", "[": "left bracket", "]": "right bracket", "?": "question mark", ",": "comma"]
-        return keys.split(separator: " ").map { names[String($0)] ?? String($0) }.joined(separator: " ")
+        let names = ["←": mark("left arrow"), "→": mark("right arrow"), "↑": mark("up arrow"), "↓": mark("down arrow"),
+                     "⌘": mark("command|key"), "⌥": mark("option|key"), "↵": mark("return|key"), "⌫": mark("delete|key"),
+                     "Esc": mark("escape|key"), "Space": mark("Space"), "/": mark("slash"), "[": mark("left bracket"),
+                     "]": mark("right bracket"), "?": mark("question mark"), ",": mark("comma")]
+        return keys.split(separator: " ").map { names[String($0)].map { tr($0) } ?? String($0) }.joined(separator: " ")
     }
 }
 

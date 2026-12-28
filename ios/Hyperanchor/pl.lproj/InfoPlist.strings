@@ -1,0 +1,3 @@
+"NSMicrophoneUsageDescription" = "Gdy dyktujesz zadania, Hyperanchor słucha i rozkłada to, co mówisz, na zadania w odpowiednich dniach. Nagranie nie jest przechowywane.";
+"NSSpeechRecognitionUsageDescription" = "Gdy dyktujesz zadania, Hyperanchor od razu zapisuje Twoje słowa, w miarę możliwości na tym urządzeniu.";
+"NSCalendarsFullAccessUsageDescription" = "Wtedy Twoje wydarzenia będą widoczne nad zadaniami dnia. Są odczytywane tylko na tym urządzeniu i nigdzie nie są wysyłane.";

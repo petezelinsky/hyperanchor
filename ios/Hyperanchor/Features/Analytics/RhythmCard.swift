@@ -14,7 +14,7 @@ struct RhythmCard: View {
     var body: some View {
         let days = page.rhythm.flatMap(\.days)
         ChartCard {
-            Text("Rhythm").analyticsTitle()
+            Text(tr("Rhythm")).analyticsTitle()
             Text(AnalyticsWords.rhythmNote(page)).analyticsNote()
         } plot: {
             HStack(spacing: 0) {
@@ -25,7 +25,7 @@ struct RhythmCard: View {
                 }
                 .modifier(SkyComing(first: days[0].start, blank: blank))
                 .overlay {
-                    Pointed(label: "Tasks done each day over 16 weeks", marks: days.enumerated().map { i, day in
+                    Pointed(label: tr("Tasks done each day over 16 weeks"), marks: days.enumerated().map { i, day in
                         Mark(told: AnalyticsWords.told(day, today: today), done: day.tally.done, top: 1 - CGFloat(i % 7) / 7)
                     }, rows: 7, start: days.firstIndex { $0.when == .now } ?? days.count - 1, reach: .init(room: 88, radius: 7))
                     .padding(.top, row)
@@ -39,7 +39,7 @@ struct RhythmCard: View {
 
     /// Every other weekday's letter, beside its row.
     private var weekdays: some View {
-        let letters = Dates.weekdayNames(.letter)
+        let letters = Dates.weekdayNames(.least)
         return VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: row)
             ForEach(0..<7, id: \.self) { i in
@@ -168,13 +168,11 @@ private struct Wipe: View {
     let way: CGFloat
 
     var body: some View {
-        GeometryReader { geo in
-            LinearGradient(stops: [.init(color: .black, location: 1 / 3), .init(color: .clear, location: 0.6)], startPoint: .leading, endPoint: .trailing)
-                .frame(width: geo.size.width * 3)
-                .offset(x: -2 * geo.size.width * (1 - way))
-        }
-        .clipped()
-        // (The last month's name reaches past the last week.)
-        .padding(.trailing, -20)
+        // (Its edge goes along by the gradient's own points: one drawn wider than its place and moved along under a clip
+        // comes out as wide as the clip on iOS 18, and the last weeks never showed.)
+        let edge = 2 * way - 1
+        LinearGradient(colors: [.black, .clear], startPoint: UnitPoint(x: edge, y: 0.5), endPoint: UnitPoint(x: edge + 0.8, y: 0.5))
+            // (The last month's name reaches past the last week.)
+            .padding(.trailing, -20)
     }
 }

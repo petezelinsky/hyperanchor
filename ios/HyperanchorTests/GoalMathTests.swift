@@ -221,7 +221,7 @@ final class GoalMathTests: XCTestCase {
         // day is this week's.
         XCTAssertEqual(listed, ["[This week]", "a9", "[Last week]", "a1", "a2", "[Nov 23 – 29]", "a3", "a4", "[Nov 16 – 22]", "a5"])
         XCTAssertEqual(more, 6)
-        XCTAssertEqual(GoalDoneList.pace(p), "about 0.8 a week · best 2")
+        XCTAssertEqual(GoalDoneList.pace(p), "about 0.8 a week, best 2")
     }
 
     func testDoneNamesTheMonthsUnderItsColumns() {
@@ -238,8 +238,8 @@ final class GoalMathTests: XCTestCase {
             let n = done.reduce(0, +)
             return GoalDoneList.pace(GoalMath.Progress(weeks: weeks, inWeeks: n, total: n, done: [], open: []))
         }
-        XCTAssertEqual(pace([2, 1, 2, 1, 2, 1, 2, 1, 2, 2, 2, 0]), "about 2 a week · best 2")
-        XCTAssertEqual(pace([1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]), "about 0.3 a week · best 1")
+        XCTAssertEqual(pace([2, 1, 2, 1, 2, 1, 2, 1, 2, 2, 2, 0]), "about 2 a week, best 2")
+        XCTAssertEqual(pace([1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]), "about 0.3 a week, best 1")
     }
 
     func testNextListsSoonestFirstAndWhatIsInTasksFirstOnADay() {

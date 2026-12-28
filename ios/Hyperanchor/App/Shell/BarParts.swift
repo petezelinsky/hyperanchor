@@ -3,8 +3,8 @@ import SwiftUI
 // The pieces of the bar on top and the sidebar, drawn like the web's (Sidebar.tsx, Toolbar.tsx, ui.tsx): quiet outlined
 // buttons, a segmented switch, the arrows in one frame.
 
-/// A choice among a few, side by side (Day / Week / Month, Analytics' periods, the Roadmap's zoom, Appearance and the
-/// week's first day in Settings): the glass capsule of `GlassSegments`, the same everywhere.
+/// A choice among a few, side by side (Day / Week / Month, Analytics' periods, Appearance and the week's first day in
+/// Settings): the capsule of `GlassSegments`, the same everywhere.
 struct SegmentedSwitch<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, label: String)]
@@ -13,9 +13,11 @@ struct SegmentedSwitch<Value: Hashable>: View {
     var compact = false
     /// A set width, shared equally (Settings).
     var width: CGFloat?
+    /// In the bar over a page: glass.
+    var floats = false
 
     var body: some View {
-        GlassSegments(label: label, options: options, selection: $selection, compact: compact, width: width)
+        GlassSegments(label: label, options: options, selection: $selection, compact: compact, width: width, floats: floats)
     }
 }
 
@@ -83,7 +85,7 @@ struct StepperArrows: View {
         } label: {
             Image(systemName: symbol)
                 .font(.icon(Icon.barSize))
-                .foregroundStyle(disabled ? .ink4 : .ink)
+                .foregroundStyle(disabled ? .off : .ink)
                 .frame(width: 48, height: 44)
                 .contentShape(Rectangle())
         }
@@ -110,32 +112,30 @@ struct ReturnButton: View {
     }
 }
 
-/// Focus's sign (the web's FocusIcon): a viewfinder's four corners around a single line, one task in frame, drawn with
-/// the family's line (`Icon.line`), the same as the symbols beside it.
+/// Focus's sign, wherever it stands: a stopwatch, one round of time for one task, drawn with the family's line (`Icon.line`),
+/// the same as the symbols beside it.
 struct FocusGlyph: View {
     var size: CGFloat = 15
+    /// How thick its line is; nil: the family's for that size.
+    var line: CGFloat?
 
     var body: some View {
-        Self.Corners()
-            .stroke(style: StrokeStyle(lineWidth: Icon.line(size), lineCap: .round, lineJoin: .round))
+        Watch()
+            .stroke(style: StrokeStyle(lineWidth: line ?? Icon.line(size), lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 
-    /// On the web's 16-unit grid.
-    private struct Corners: Shape {
+    /// On a grid of 18: its face, the button on top, the hand.
+    private struct Watch: Shape {
         func path(in rect: CGRect) -> Path {
-            let s = rect.width / 16
+            let s = rect.width / 18
             func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
-            var path = Path()
-            for (start, corner, end) in [((2.5, 5.75), (2.5, 2.5), (5.75, 2.5)), ((10.25, 2.5), (13.5, 2.5), (13.5, 5.75)),
-                                         ((13.5, 10.25), (13.5, 13.5), (10.25, 13.5)), ((5.75, 13.5), (2.5, 13.5), (2.5, 10.25))] {
-                path.move(to: p(start.0, start.1))
-                path.addArc(tangent1End: p(corner.0, corner.1), tangent2End: p(end.0, end.1), radius: 1.25 * s)
-                path.addLine(to: p(end.0, end.1))
+            var path = Path(ellipseIn: CGRect(origin: p(3.8, 4.6), size: CGSize(width: 10.4 * s, height: 10.4 * s)))
+            for line in [[(9, 4.6), (9, 2.5)], [(7.35, 2.45), (10.65, 2.45)], [(9, 9.8), (11.05, 7.8)]] as [[(CGFloat, CGFloat)]] {
+                path.move(to: p(line[0].0, line[0].1))
+                path.addLine(to: p(line[1].0, line[1].1))
             }
-            path.move(to: p(5.5, 8))
-            path.addLine(to: p(10.5, 8))
             return path
         }
     }
@@ -150,7 +150,7 @@ struct PressableStyle: ButtonStyle {
     }
 }
 
-/// Quiet unless it matters (the web's SyncStatus): "Saving…" when a save takes a while, "Offline · 3 changes waiting"
+/// Quiet unless it matters (the web's SyncStatus): "Saving…" when a save takes a while, "Offline, 3 changes waiting"
 /// without a connection, and "3 changes waiting" while the server can't take them (they go out by themselves once it
 /// can); "3 waiting" where room is short. Tasks and goals together. Nothing at all otherwise, so it takes no room.
 struct SyncStatus: View {
@@ -162,15 +162,15 @@ struct SyncStatus: View {
     var body: some View {
         let n = store.pendingCount + (goals?.pendingCount ?? 0)
         let trouble = store.trouble ?? goals?.trouble
-        let waiting = short ? "\(n) waiting" : "\(Dates.plural(n, "change")) waiting"
+        let waiting = short ? tr("{n} waiting", ["n": num(n)]) : trn(n, "{n} change waiting", "{n} changes waiting")
         if trouble == .offline {
-            line { Text(n > 0 ? "Offline · \(waiting)" : "Offline") }
+            line { Text(n > 0 ? "\(tr("Offline")), \(waiting)" : tr("Offline")) }
         } else if trouble == .error, n > 0 {
             line { Text(waiting) }
         } else if sync?.slow == true {
             line {
                 SavingDot()
-                Text("Saving…")
+                Text(tr("Saving…"))
             }
         }
     }
@@ -209,18 +209,6 @@ private struct SavingDot: View {
                 guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { dim = true }
             }
-    }
-}
-
-/// "Soon": a page that isn't open yet (the web's `SoonTag`, a pill).
-struct SoonTag: View {
-    var body: some View {
-        Text("Soon")
-            .font(.token(Tokens.Typography.caption2, weight: .medium))
-            .foregroundStyle(.ink3)
-            .padding(.horizontal, 8)
-            .frame(minHeight: 18)
-            .overlay(Capsule().strokeBorder(.line2, lineWidth: 1))
     }
 }
 

@@ -1,64 +1,68 @@
 import Foundation
 
-/// The Roadmap's model (`buildWorld` in src/components/roadmap/world.ts): every goal as a line of its own, from the day
-/// it was set to the day it is likely to be reached. Behind today a line is what got done for its goal; ahead of it, the
-/// steps planned, the stretch where the plan runs out, and what Claude sees coming in the way. A goal reached keeps its
-/// line behind today, ending where it was reached. Built from what the stores hold, then only read.
+/// The Roadmap's model (`buildWorld` in src/components/roadmap/world.ts): every goal with its way, from the day it was set
+/// to the day it is likely to be reached. Behind today is what got done for it; ahead, the steps planned, the stretches
+/// with nothing planned, the steps left on a day gone by, and what is in the way. A goal reached stays behind, on the day
+/// it was reached. Built from what the stores hold, then only read.
 ///
-/// Days are day numbers (`DayKey.ordinal`, days since 1970), so a moment can be a fraction of one: 20.5 is the middle of
-/// day 20.
+/// Days are day numbers (`DayKey.ordinal`, days since 1970).
 struct RoadmapWorld: Sendable {
-    /// A step on the way to a goal: a task tied to it, or one Claude suggests (`task` nil) for the stretch with no plan.
+    /// A step on the way to a goal: a task tied to it, or one Claude suggests (`task` nil, with its `minutes`) where
+    /// nothing is planned.
     struct Step: Sendable, Hashable {
         var key: String
         var title: String
         var n: Int
-        var size: TaskSize?
         var done: Bool
         var task: TaskItem?
+        var minutes: Int?
+        /// Of a thing done on many days, which of them it is.
+        var day: Run.Place?
     }
 
-    /// What Claude sees coming on the way to a goal, at the day it is likely to start; `fix` is the task for its step,
-    /// once there is one.
-    struct Hurdle: Sendable, Hashable {
-        var id: String
-        var n: Int
-        var o: Obstacle
-        var fix: TaskItem?
+    /// Days in a row with nothing planned for a goal, the first and the last. `to` nil: a goal with no date, so no end.
+    struct Stretch: Sendable, Hashable {
+        var from: Int
+        var to: Int?
     }
 
-    /// A goal ahead. Its line runs from `made` (the day it was set, or its first step when that came before) to `end`,
-    /// the day it is likely to be reached: its date, or later when its plan runs past it (`late` days). A goal without a
-    /// date ends a couple of weeks past its last step, after the goals that have one.
-    struct Ahead: Sendable, Hashable {
+    /// A goal ahead, with everything known about the way to it.
+    struct Ahead: Sendable, Hashable, Identifiable {
         var id: String
         var goal: Goal
-        var made: Int
         /// The day it is due; nil for "no rush".
         var due: Int?
-        /// The day after it is due (a day or two ahead of today when that has passed).
-        var tip: Double
-        var late: Int
-        var end: Double
-        /// When it is likely to be reached, for a goal with a date.
+        /// When it is likely to be reached: on its date, or later when its plan runs past it or the date has passed.
         var eta: Int?
-        /// Its steps done, oldest first, and those ahead (today's open ones first), soonest first.
+        /// How many days late that is (0: on time).
+        var late: Int
+        /// How many of its steps are done in all, also before the year that is loaded.
+        var count: Int
+        /// Its steps done, oldest first; those ahead (today's open ones too), soonest first; and the ones left on a day
+        /// gone by, the latest first.
         var done: [Step]
         var ahead: [Step]
-        /// The stretch with nothing planned starts after this day (the last step, or today), when it is longer than a week.
-        var gapFrom: Int?
-        var hurdles: [Hurdle]
-        /// Claude's steps for that stretch, while they are on offer.
+        var missed: [Step]
+        /// The stretches of the way ahead with nothing planned, the nearest first: that one is the one to plan.
+        var empty: [Stretch]
+        /// What is in the way, soonest first: what Claude sees coming, and what the plan itself says (RoadmapSnags).
+        var hurdles: [RoadmapHurdle]
+        /// Claude's steps for the nearest of them, while they are on offer.
         var ideas: [Step]
+        /// It is ticked off day by day: its steps are its days, one like another. There is nothing to plan for it, nothing is in its way,
+        /// and all there is to see of it stands on its own card.
+        var daily = false
     }
 
-    /// A goal reached: its line ends behind today, at the day it was reached (`n`).
-    struct Reached: Sendable, Hashable {
+    /// A goal reached, on the day it was (`n`): its steps done, oldest first, and how many in all; and how many days after
+    /// its date that was (less than 0: before it; nil: it had none).
+    struct Reached: Sendable, Hashable, Identifiable {
         var id: String
         var goal: Goal
-        var made: Int
         var n: Int
         var done: [Step]
+        var count: Int
+        var late: Int?
     }
 
     enum Line: Sendable, Hashable {
@@ -79,13 +83,6 @@ struct RoadmapWorld: Sendable {
             }
         }
 
-        var made: Int {
-            switch self {
-            case .ahead(let g): g.made
-            case .reached(let r): r.made
-            }
-        }
-
         var done: [Step] {
             switch self {
             case .ahead(let g): g.done
@@ -97,78 +94,61 @@ struct RoadmapWorld: Sendable {
         var reached: Reached? { if case .reached(let r) = self { r } else { nil } }
     }
 
-    /// A goal's line on the map, from `a` to `b`, in its column (`slot` 0 is the first to leave, at the right).
-    struct Lane: Sendable, Hashable {
-        var id: String
-        var a: Double
-        var b: Double
-        var reached: Bool
-        var slot: Int
-    }
-
-    /// A step ahead with its goal: the queue the next step comes from.
+    /// A step with its goal: the queue the next step comes from.
     struct Next: Sendable, Hashable {
         var step: Step
-        var goal: String
+        var goal: Ahead
     }
+
+    /// What stands right behind you: the step done last, the steps left on their days, a goal reached.
+    enum Behind: Sendable, Hashable { case last, left, won }
 
     /// What the world is built from.
     struct Source: Sendable {
         var today: DayKey
-        /// Every task loaded (the page loads a year back and a year ahead).
+        /// Every task loaded, in one order from build to build (the first of two with the same words is the one meant).
         var tasks: [TaskItem]
         var goals: [Goal]
         /// What Claude sees coming on the way to the goals (none when that is off).
         var obstacles: [Obstacle] = []
-        /// Claude's steps on offer for goals whose plan runs out, by goal.
+        /// Claude's steps on offer, by goal.
         var ideas: [String: [PlanIdea]] = [:]
+        /// Whether what the plan itself says is in the way is looked for, and which of those the person waved away.
+        var own = false
+        var hidden: Set<String> = []
     }
 
-    let NOW: Int
-    /// Where you stand: the middle of today.
-    let nowT: Double
-    /// Where the map's past begins, and where its future ends.
-    let T0: Int
-    let END: Double
-    /// The goals ahead, in the order of their lines: those with a date by date, then the rest by when they were set.
+    /// Today.
+    let now: Int
+    /// The goals ahead, by their dates, the soonest first (one whose date has passed before them all); those with no date
+    /// after them, by when they were set.
     let goals: [Ahead]
-    /// The goals reached, the first reached first.
+    /// The goals reached, the latest first.
     let reached: [Reached]
-    let by: [String: Line]
-    let lanes: [Lane]
-    let slots: Int
     /// Every step ahead, soonest first: the next one is first.
     let queue: [Next]
-    /// The fullest days and weeks, near enough.
-    let ref: (day: Int, week: Int)
+    /// Every step left on a day gone by, the latest first.
+    let missed: [Next]
+    /// The step done last towards any goal ahead.
+    let last: Next?
+    /// The first day anything is known of.
+    let first: Int
+    private let by: [String: Line]
     private let done: [Int: [TaskItem]]
-    private let dayEfforts: [Int: Int]
-    private let weekEfforts: [Int: Int]
-    private let weeks: [String: [(a: Int, c: Int)]]
 
-    /// What got done on a day (any task), in the day's order.
+    /// What got done on a day (any task).
     func doneOn(_ n: Int) -> [TaskItem] { done[n] ?? [] }
-    /// What got done on a day, and in a week (its first day), by size.
-    func dayEffort(_ n: Int) -> Int { dayEfforts[n] ?? 0 }
-    func weekEffort(_ a: Int) -> Int { weekEfforts[a] ?? 0 }
-    /// A goal's steps done, week by week: from afar a line shows a dot a week.
-    func weekly(_ id: String) -> [(a: Int, c: Int)] { weeks[id] ?? [] }
-    func ahead(_ id: String) -> Ahead? { by[id]?.ahead }
+
+    /// A goal's way, ahead or behind.
+    func line(_ id: String?) -> Line? { id.flatMap { by[$0] } }
+
+    /// Every goal: those ahead in their order, then those reached.
+    var lines: [Line] { goals.map(Line.ahead) + reached.map(Line.reached) }
 
     // MARK: Days
 
-    static func clamp(_ v: Double, _ a: Double, _ b: Double) -> Double { v < a ? a : v > b ? b : v }
-
     /// The first day of the week a day is in (Monday or Sunday, as chosen in Settings).
-    static func weekOf(_ n: Double) -> Int {
-        let d = Int(n.rounded(.down))
-        return d - DayKey(ordinal: d).weekday
-    }
-
     static func weekOf(_ n: Int) -> Int { n - DayKey(ordinal: n).weekday }
-
-    /// The first day of a month (1–12; 13 is January of the next year).
-    static func monthStart(_ y: Int, _ m: Int) -> Int { DayKey(year: y, month: 1, day: 1).addingMonths(m - 1).ordinal }
 
     /// A title, the way two writings of it are told to be the same (`sameTitle` in src/lib/sizes.ts).
     static func sameTitle(_ s: String) -> String {
@@ -177,167 +157,187 @@ struct RoadmapWorld: Sendable {
             .joined(separator: " ")
     }
 
-    /// The day a moment (an ISO time) fell on, here.
-    private static func dayOfTime(_ iso: String, or fallback: Int) -> Int { GoalDates.day(ofISO: iso)?.ordinal ?? fallback }
+    /// The day a task counts on. One done ahead of its day was done on the day it was ticked, and stays there when its own
+    /// day comes: what is done lies behind you, as it happened.
+    private static func dayOf(_ t: TaskItem, now: Int) -> Int {
+        let n = t.date.ordinal
+        return t.done ? min(n, now, GoalDates.day(ofISO: t.updatedAt.isEmpty ? t.createdAt : t.updatedAt)?.ordinal ?? n) : n
+    }
 
-    /// What a task took, for the road behind you: its size (XS counts 0, XXL 5); one nobody sized counts as S.
-    private static func effortOf(_ t: TaskItem) -> Int { t.size?.rawValue ?? 1 }
+    // MARK: Stretches with nothing planned
 
+    /// Days in a row without a step that make a stretch with nothing planned: two weeks between two steps, over a week from
+    /// the last one to the goal's date.
+    private static let between = 14
+    private static let toTheEnd = 8
+
+    /// The stretches of a way with nothing planned, from tomorrow to its date (`due`; nil: no date, the way goes on), given
+    /// the days its steps are on, in order: none past that date, though a step may stand later. (Once the date itself has
+    /// passed, up to the last step.) A goal with no step at all is empty from tomorrow on (today, when that is all there
+    /// is), and one whose date has passed gets a week.
+    static func stretches(_ days: [Int], now: Int, due: Int?) -> [Stretch] {
+        guard !days.isEmpty else {
+            guard let due else { return [Stretch(from: now + 1, to: nil)] }
+            if due == now { return [Stretch(from: now, to: now)] }
+            return [Stretch(from: now + 1, to: due < now ? now + 7 : due)]
+        }
+        var out: [Stretch] = []
+        var last = now
+        for n in days {
+            // (The one its date falls in ends there: below.)
+            if let due, due >= now, n > due { break }
+            if n - last - 1 >= between { out.append(Stretch(from: last + 1, to: n - 1)) }
+            last = max(last, n)
+        }
+        if let due {
+            if due - last >= toTheEnd { out.append(Stretch(from: last + 1, to: due)) }
+        } else {
+            out.append(Stretch(from: last + 1, to: nil))
+        }
+        return out
+    }
+
+    /// The days Claude is asked to plan: the nearest stretch with nothing planned, three weeks of it at most.
+    static func daysToPlan(_ g: Ahead) -> (from: Int, to: Int)? {
+        g.empty.first.map { ($0.from, min($0.to ?? .max, $0.from + 20)) }
+    }
+
+    // MARK: Orders
+
+    /// By day; on one day, in the day's own order.
     private static func byDay(_ p: Step, _ q: Step) -> Double {
         if p.n != q.n { return Double(p.n - q.n) }
         guard let a = p.task, let b = q.task else { return 0 }
         return TaskSorting.place(of: a) - TaskSorting.place(of: b)
     }
 
-    /// A number near the top of a list (the 95th in a hundred): what a full week or day is, without one odd one deciding.
-    private static func top(_ list: [Int]) -> Int {
-        let s = list.filter { $0 > 0 }.sorted()
-        guard !s.isEmpty else { return 1 }
-        return s[Int((Double(s.count) * 0.95).rounded(.down))]
+    /// Steps done, in the order they were: on one day, the one ticked last comes last.
+    private static func byDone(_ p: Step, _ q: Step) -> Double {
+        if p.n != q.n { return Double(p.n - q.n) }
+        let a = p.task?.updatedAt ?? "", b = q.task?.updatedAt ?? ""
+        return a < b ? -1 : a > b ? 1 : byDay(p, q)
     }
 
     // MARK: Building
 
     init(_ source: Source) {
-        let NOW = source.today.ordinal
-        let nowT = Double(NOW) + 0.5
+        let now = source.today.ordinal
+        let counted = GoalMath.from(today: source.today)
         var done: [Int: [TaskItem]] = [:]
-        var own: [String: [TaskItem]] = [:]
+        var open: [Int: [TaskItem]] = [:]
+        var own: [String: [Step]] = [:]
         for t in source.tasks {
-            let n = t.date.ordinal
-            if t.done && n <= NOW { done[n, default: []].append(t) }
-            if let g = t.goalId { own[g, default: []].append(t) }
+            let n = Self.dayOf(t, now: now)
+            if t.done { done[n, default: []].append(t) } else { open[n, default: []].append(t) }
+            if let g = t.goalId { own[g, default: []].append(Step(key: t.id, title: t.title, n: n, done: t.done, task: t)) }
         }
-        for (n, list) in done { done[n] = list.stableSorted { TaskSorting.place(of: $0) - TaskSorting.place(of: $1) } }
 
-        // A step done ahead of its day counts as done today: what is done lies behind you.
-        func step(_ t: TaskItem) -> Step {
-            Step(key: t.id, title: t.title, n: t.done ? min(t.date.ordinal, NOW) : t.date.ordinal, size: t.size, done: t.done, task: t)
+        for (g, list) in own where list.contains(where: { Run.Mark($0.key) != nil }) {
+            let places = Run.places(in: list.compactMap(\.task))
+            for i in list.indices { own[g]![i].day = places[list[i].key] }
         }
-        typealias Steps = (list: [TaskItem], done: [Step], ahead: [Step])
-        func stepsOf(_ g: Goal) -> Steps {
+
+        /// A goal's steps done, oldest first, and how many in all, also before the year that is loaded.
+        func doneFor(_ g: Goal) -> (done: [Step], count: Int) {
+            let list = (own[g.id] ?? []).filter(\.done)
+            return (list.stableSorted(by: Self.byDone), max(list.count, (g.doneBefore ?? 0) + list.count { $0.task!.date >= counted }))
+        }
+
+        let still = source.goals.filter { !$0.reached }
+        let full = source.own
+            ? RoadmapHurdle.fullDays(open, usual: RoadmapHurdle.usualDay(done, now: now),
+                                     goals: Dictionary(still.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), now: now)
+            : [:]
+
+        func make(_ g: Goal) -> Ahead {
             let list = own[g.id] ?? []
-            return (list,
-                    list.filter(\.done).map(step).stableSorted(by: Self.byDay),
-                    // Open steps left on a day behind you belong to that day, not to the way ahead.
-                    list.filter { !$0.done && $0.date.ordinal >= NOW }.map(step).stableSorted(by: Self.byDay))
-        }
-        func madeOf(_ g: Goal, _ first: Step?) -> Int { min(Self.dayOfTime(g.createdAt, or: NOW), first?.n ?? Int.max, NOW) }
-
-        let open = source.goals.filter { $0.reachedAt == nil }
-        let dated = open.filter { $0.due != nil }.stableSorted { p, q in
-            p.due!.ordinal != q.due!.ordinal ? Double(p.due!.ordinal - q.due!.ordinal) : p.createdAt < q.createdAt ? -1 : p.createdAt > q.createdAt ? 1 : 0
-        }
-        let undated = open.filter { $0.due == nil }.stableSorted { p, q in p.createdAt < q.createdAt ? -1 : p.createdAt > q.createdAt ? 1 : 0 }
-
-        func make(_ g: Goal, _ s: Steps, tip: Double, due: Int?) -> Ahead {
-            let last = s.ahead.last?.n
-            let from = last ?? NOW
-            // The plan stops more than a week before the goal: the rest of the way is open.
-            let gapFrom = tip - 1 - Double(from) > 7 ? from : nil
+            let open = list.filter { !$0.done }.stableSorted(by: Self.byDay)
+            let ahead = open.filter { $0.n >= now }
+            let missed = Array(open.filter { $0.n < now }.reversed())
+            let due = g.due?.ordinal
             // Likely reached with its last step: on its date, unless the plan runs past it (or the date has passed already).
-            let eta = due.map { due in max(due, last ?? due, due < NOW ? NOW : due) }
-            let hurdles = source.obstacles
+            let eta = due.map { max($0, ahead.last?.n ?? $0, $0 < now ? now : $0) }
+            // A step stays on offer until its day has gone by, or has one of the goal's own by now, or the goal's date
+            // comes before it.
+            let taken = Set(ahead.map(\.n))
+            let daily = open.contains { $0.day != nil }
+            func free(_ n: Int) -> Bool { n >= now && (due.map { $0 < now || n <= $0 } ?? true) && !taken.contains(n) }
+            let offer = (source.ideas[g.id] ?? []).filter { free($0.day.ordinal) }
+            let past = doneFor(g)
+            // What Claude sees coming goes with the step it is about, to whatever day that is moved; once that step is
+            // done, or the one that takes care of it, it is behind you.
+            let seen = source.obstacles
                 .filter { $0.goalId == g.id }
-                .map { o -> Hurdle in
+                .map { o -> RoadmapHurdle in
                     let want = Self.sameTitle(o.step)
-                    let fix = want.isEmpty ? nil : s.list.first { Self.sameTitle($0.title) == want }
-                    return Hurdle(id: o.id, n: o.day.ordinal, o: o, fix: fix)
+                    let about = o.taskId.flatMap { id in list.first { $0.key == id } }
+                    let fix = want.isEmpty ? nil : list.first { Self.sameTitle($0.title) == want }
+                    let n = about.flatMap { $0.done ? nil : $0.task?.date.ordinal } ?? o.day.ordinal
+                    return RoadmapHurdle(id: o.id, n: n, what: .claude(o), step: about, fix: fix,
+                                         // The step round it comes a week before it.
+                                         remedy: o.step.isEmpty ? nil : .add(title: o.step, n: max(now, n - 7)))
                 }
-                .filter { $0.n > NOW && Double($0.n) < tip }
-                .stableSorted { Double($0.n - $1.n) }
-            let offer = gapFrom == nil ? [] : source.ideas[g.id] ?? []
-            return Ahead(
-                id: g.id, goal: g, made: madeOf(g, s.done.first), due: due, tip: tip,
-                late: due == nil || eta == nil ? 0 : eta! - due!,
-                end: eta.map { max(tip, Double($0 + 1)) } ?? tip,
-                eta: eta, done: s.done, ahead: s.ahead, gapFrom: gapFrom, hurdles: hurdles,
-                ideas: offer.enumerated().map { i, p in
-                    Step(key: "idea:\(i)", title: p.title, n: p.day.ordinal, size: TaskSize(minutes: p.minutes), done: false, task: nil)
-                })
-        }
-
-        var ahead: [Ahead] = []
-        var prevEnd = nowT
-        for g in dated {
-            let due = g.due!.ordinal
-            let a = make(g, stepsOf(g), tip: Double(max(due + 1, NOW + 2)), due: due)
-            ahead.append(a)
-            prevEnd = max(prevEnd, a.end)
-        }
-        for g in undated {
-            let s = stepsOf(g)
-            let last = s.ahead.last?.n ?? NOW
-            let a = make(g, s, tip: max(prevEnd + 14, Double(last + 14)), due: nil)
-            ahead.append(a)
-            prevEnd = a.tip
-        }
-
-        let reached: [Reached] = source.goals
-            .filter { $0.reachedAt != nil }
-            .map { g in
-                let n = min(Self.dayOfTime(g.reachedAt!, or: NOW), NOW)
-                let list = stepsOf(g).done.filter { $0.n <= n }
-                return Reached(id: g.id, goal: g, made: min(madeOf(g, list.first), n), n: n, done: list)
+                .filter { h in h.n > now && (eta.map { h.n <= $0 } ?? true) && h.step?.done != true && h.fix?.done != true }
+            var plain: [RoadmapHurdle] = []
+            if source.own, !daily {
+                plain = RoadmapHurdle.ownSnags(goal: g.id, due: due, since: g.createdDay.ordinal, done: past.done, ahead: ahead, missed: missed, now: now)
+                if let day = full[g.id] { plain.append(day) }
+                plain.removeAll { source.hidden.contains($0.id) }
             }
-            .stableSorted { p, q in
-                p.n != q.n ? Double(p.n - q.n) : p.goal.reachedAt! < q.goal.reachedAt! ? -1 : p.goal.reachedAt! > q.goal.reachedAt! ? 1 : 0
-            }
-
-        var by: [String: Line] = [:]
-        for g in ahead { by[g.id] = .ahead(g) }
-        for r in reached { by[r.id] = .reached(r) }
-
-        // A line for every goal, from the day it was set to the day it leaves the map. They stand side by side: the one
-        // that leaves first at the right (slot 0), so a line turns off to its goal without crossing another. A line that
-        // starts after another has left can stand in its place.
-        var lanes = (reached.map { Lane(id: $0.id, a: Double($0.made), b: Double($0.n) + 0.5, reached: true, slot: 0) }
-            + ahead.map { Lane(id: $0.id, a: Double($0.made), b: $0.end, reached: false, slot: 0) })
-            .stableSorted { p, q in p.b != q.b ? p.b - q.b : p.a - q.a }
-        var slots = 0
-        for i in lanes.indices {
-            for j in 0..<i where lanes[j].b >= lanes[i].a { lanes[i].slot = max(lanes[i].slot, lanes[j].slot + 1) }
-            slots = max(slots, lanes[i].slot + 1)
+            return Ahead(id: g.id, goal: g, due: due, eta: eta, late: (eta ?? 0) - (due ?? 0), count: past.count, done: past.done,
+                         ahead: ahead, missed: missed, empty: daily ? [] : Self.stretches(ahead.map(\.n), now: now, due: due),
+                         hurdles: daily ? [] : RoadmapHurdle.worthSaying(plain + seen),
+                         ideas: daily ? [] : offer.map {
+                             Step(key: "idea:\($0.day):\($0.title)", title: $0.title, n: $0.day.ordinal, done: false, task: nil, minutes: $0.minutes)
+                         },
+                         daily: daily)
         }
 
-        let queue = ahead.flatMap { g in g.ahead.map { Next(step: $0, goal: g.id) } }.stableSorted { Self.byDay($0.step, $1.step) }
-
-        // What the days behind you took, by size: for the marks beside the calendar.
-        var dayEfforts: [Int: Int] = [:]
-        var weekEfforts: [Int: Int] = [:]
-        var first = NOW
-        for (n, list) in done {
-            let e = list.reduce(0) { $0 + Self.effortOf($1) }
-            dayEfforts[n] = e
-            weekEfforts[Self.weekOf(n), default: 0] += e
-            first = min(first, n)
+        // (No date: after every goal that has one.)
+        let ahead = still.map(make).sorted { p, q in
+            let a = p.due ?? .max, b = q.due ?? .max
+            return a != b ? a < b : p.goal.createdAt != q.goal.createdAt ? p.goal.createdAt < q.goal.createdAt : p.id < q.id
+        }
+        let reached = source.goals.filter(\.reached).map { g -> Reached in
+            let n = min(g.reachedDay?.ordinal ?? now, now)
+            let past = doneFor(g)
+            return Reached(id: g.id, goal: g, n: n, done: past.done, count: past.count, late: g.due.map { n - $0.ordinal })
+        }.sorted { p, q in
+            let a = p.goal.reachedAt ?? "", b = q.goal.reachedAt ?? ""
+            return p.n != q.n ? p.n > q.n : a != b ? a > b : p.id < q.id
         }
 
-        var weeks: [String: [(a: Int, c: Int)]] = [:]
-        for (id, line) in by {
-            var out: [(a: Int, c: Int)] = []
-            for s in line.done {
-                let a = Self.weekOf(s.n)
-                if let last = out.last, last.a == a { out[out.count - 1].c += 1 } else { out.append((a, 1)) }
-            }
-            weeks[id] = out
-        }
+        func pairs(_ steps: (Ahead) -> [Step]) -> [Next] { ahead.flatMap { g in steps(g).map { Next(step: $0, goal: g) } } }
 
-        self.NOW = NOW
-        self.nowT = nowT
-        self.T0 = min(first, NOW - 7, lanes.map { Int($0.a) }.min() ?? Int.max)
-        self.END = prevEnd + 42
-        self.goals = ahead
+        self.now = now
+        goals = ahead
         self.reached = reached
-        self.by = by
-        self.lanes = lanes
-        self.slots = slots
-        self.queue = queue
-        self.ref = (Self.top(Array(dayEfforts.values)), Self.top(Array(weekEfforts.values)))
+        by = Dictionary(ahead.map { ($0.id, Line.ahead($0)) } + reached.map { ($0.id, Line.reached($0)) }, uniquingKeysWith: { a, _ in a })
+        queue = pairs(\.ahead).stableSorted { Self.byDay($0.step, $1.step) }
+        missed = pairs(\.missed).stableSorted { Self.byDay($1.step, $0.step) }
+        last = pairs { Array($0.done.suffix(1)) }.stableSorted { Self.byDone($1.step, $0.step) }.first
+        first = ([now] + done.keys + reached.map(\.n)).min()!
         self.done = done
-        self.dayEfforts = dayEfforts
-        self.weekEfforts = weekEfforts
-        self.weeks = weeks
+    }
+
+    // MARK: Right behind you
+
+    /// What stands right behind you, line after line, the latest first: the step done last, the steps left on their days,
+    /// and every goal reached later than one of those (the others stand by the weeks they were reached in).
+    static func justBehind(last: Next?, missed: [Next], reached: [Reached]) -> [Behind] {
+        var lines: [(what: Behind, n: Int, at: String)] = []
+        if let last { lines.append((.last, last.step.n, last.step.task?.updatedAt ?? "")) }
+        // (A step left on its day has no hour: whatever was reached that day comes after it.)
+        if let left = missed.first { lines.append((.left, left.step.n, "~")) }
+        var i = 0
+        return lines.stableSorted { Double($1.n - $0.n) }.flatMap { line -> [Behind] in
+            var out: [Behind] = []
+            while i < reached.count, reached[i].n > line.n || (reached[i].n == line.n && (reached[i].goal.reachedAt ?? "") > line.at) {
+                out.append(.won)
+                i += 1
+            }
+            return out + [line.what]
+        }
     }
 }
 

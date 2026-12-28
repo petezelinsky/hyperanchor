@@ -17,6 +17,8 @@ struct SpeakRoom: Equatable {
     private static let apart: [CGFloat] = [12, 6]
 
     let window: CGSize
+    /// What the system keeps for itself at the foot of the window.
+    let insets: CGFloat
     /// How large the sky is, and where it begins.
     let sky: CGFloat
     let skyTop: CGFloat
@@ -35,6 +37,7 @@ struct SpeakRoom: Equatable {
     /// (large words may put one under another).
     init(window: CGSize, insets: EdgeInsets, line: CGFloat = SpeakRoom.line, countLine: CGFloat = SpeakRoom.countLine, buttons height: CGFloat = SpeakRoom.button) {
         self.window = window
+        self.insets = insets.bottom
         self.line = line
         self.countLine = countLine
         let h = window.height
@@ -49,6 +52,9 @@ struct SpeakRoom: Equatable {
         words = max(line, h - wordsTop - foot)
         typingTop = max(64, skyTop)
     }
+
+    /// The sky's middle.
+    var middle: CGPoint { CGPoint(x: window.width / 2, y: skyTop + sky / 2) }
 
     /// How many lines of words there are, over a line above the buttons that is so high: what stands in the way can take
     /// two, and where there is no room to spare the oldest words make way for it.

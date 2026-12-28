@@ -2,7 +2,7 @@ import SwiftUI
 
 /// iPad: the sidebar on the left for the whole height (`Sidebar` in Sidebar.tsx). It can be hidden, with its button or
 /// `[`, and stays as it was left. The name on top; the pages (Tasks: the day, the week, the month; Goals; Roadmap;
-/// Analytics; Agent, where the server offers the AI, with its mark); saving's status; and the account at the foot, which
+/// Analytics; the Agent, where the server offers the AI); saving's status; and the account at the foot, which
 /// opens the account panel.
 struct Sidebar: View {
     let user: AppUser
@@ -14,6 +14,12 @@ struct Sidebar: View {
             HStack(spacing: 8) {
                 Wordmark(size: 18)
                 Spacer(minLength: 0)
+                Button { router.showSearch = true } label: {
+                    Image(systemName: "magnifyingglass").font(.icon(15)).foregroundStyle(.ink3).frame(width: 28, height: 28).tapArea(8)
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel(tr("Search"))
+                .accessibilityIdentifier("sidebar.search")
                 SidebarButton(hide: true)
             }
             .padding(.leading, 20)
@@ -44,11 +50,11 @@ struct Sidebar: View {
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Sidebar")
+        .accessibilityLabel(tr("Sidebar"))
     }
 }
 
-/// A page in the sidebar: its icon and name (the Agent's mark at the end of its row), raised when it's the one on screen.
+/// A page in the sidebar: its icon and name, raised when it's the one on screen.
 struct PageRow: View {
     let page: Router.Page
     let current: Bool
@@ -57,18 +63,16 @@ struct PageRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                PageGlyph(page: page, size: 17)
+                TabGlyph(line: page)
                     .foregroundStyle(current ? .ink : .ink2)
-                    .frame(width: 18)
                 Text(page.label)
                     .font(.token(Tokens.Typography.footnote, weight: current ? .semibold : .medium))
                     .foregroundStyle(.ink)
                 Spacer(minLength: 4)
-                if page == .agent { AgentNavBadge() }
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 36)
-            // The page on screen: a flat gray, the color a row takes while pressed (no shadow), as in the iPhone's panel.
+            // The page on screen: a flat gray, the color a row takes while pressed (no shadow).
             .background {
                 if current { RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous).fill(.line) }
             }
@@ -115,7 +119,7 @@ private struct AccountRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle(radius: 10, pressed: .line))
-        .accessibilityLabel("\(user.name): account")
+        .accessibilityLabel(tr("{name}: account", ["name": user.name]))
         .accessibilityIdentifier("account")
         .popover(isPresented: $router.showAccount, arrowEdge: .bottom) {
             AccountPanel(user: user)
@@ -136,7 +140,7 @@ struct RowPressStyle: ButtonStyle {
 }
 
 /// iPad's account panel (`AccountPanel` in Sidebar.tsx): who is signed in; Settings (Usage is in it); signing out as the
-/// last line. Words only, as on the web. (iPhone has the side panel instead: `PhoneDrawer`.)
+/// last line. Words only, as on the web. (iPhone has a page for it: `ProfileScreen`.)
 struct AccountPanel: View {
     let user: AppUser
     @Environment(Router.self) private var router
@@ -161,10 +165,10 @@ struct AccountPanel: View {
             .accessibilityElement(children: .combine)
 
             rule
-            PanelRow(title: "Settings") { go { router.openSettings() } }
+            PanelRow(title: tr("Settings")) { go { router.openSettings() } }
                 .accessibilityIdentifier("settings")
             rule
-            PanelRow(title: "Sign out") { go { model.askSignOut() } }
+            PanelRow(title: tr("Sign out")) { go { model.askSignOut() } }
                 .accessibilityIdentifier("account.signOut")
         }
         .padding(6)
@@ -229,28 +233,24 @@ struct DayPicker: View {
         }
         .task(id: range) { if let range { await store.load(range) } }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Pick a day")
+        .accessibilityLabel(tr("Pick a day"))
         .accessibilityIdentifier("dayPicker")
     }
 }
 
 extension Router.Page {
-    /// The pages the sidebar and the side panel list: Agent only where it is on (`Features.agent`) and the server offers
-    /// the AI (as the web lists it).
-    @MainActor static var shown: [Router.Page] {
-        allCases.filter {
-            ($0 != .agent || (Features.agent && AIOffer.shared.voice == true)) && ($0 != .roadmap || Features.roadmap)
-        }
-    }
+    /// The pages the sidebar lists: the Agent only where the server offers the AI (as the web lists it).
+    @MainActor static var shown: [Router.Page] { allCases.filter { $0 != .agent || AIOffer.shared.voice == true } }
 }
 
 extension Router {
-    /// A page from the sidebar or the account panel (Analytics, from Analytics itself: the period running now).
+    /// A page from the sidebar or the row at iPhone's foot (the sidebar's Analytics, from Analytics itself: the period running
+    /// now).
     func go(to page: Page, today: DayKey) {
         selectedTask = nil
         if page == .tasks {
             goHome(today: today)
-        } else if page == .analytics && self.page == page {
+        } else if page == .analytics, self.page == page, wide {
             goToToday(today)
         } else {
             focus = false

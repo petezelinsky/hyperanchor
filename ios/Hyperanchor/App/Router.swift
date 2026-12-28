@@ -1,16 +1,5 @@
-import Foundation
 import Observation
-
-/// What the app offers for now. The Agent is on the web only. The one written here is the first (a morning, drafts), and
-/// the server no longer answers it: the web's was made anew on 2026-12-21, so its page has to be written again before
-/// this is switched on (see ios/README.md).
-enum Features {
-    static let agent = false
-    /// The Roadmap stays out of the iPhone and iPad app for now (owner's decision, 2026-12-17: too heavy for a phone);
-    /// the web keeps it. Off: no page, no keys, no obstacles asked of Claude, nothing about it in Settings or the AI
-    /// consent.
-    static let roadmap = false
-}
+import SwiftUI
 
 /// Where the person is in the app, as the web's address keeps it: the screen (Day · Week · Month are Tasks; then Goals,
 /// Roadmap and Analytics), the day on screen, the month and Analytics' period, and what is open over the page.
@@ -24,13 +13,13 @@ final class Router {
 
         var label: String {
             switch self {
-            case .day: "Day"
-            case .week: "Week"
-            case .month: "Month"
-            case .goals: "Goals"
-            case .roadmap: "Roadmap"
-            case .analytics: "Analytics"
-            case .agent: "Agent"
+            case .day: tr("Day")
+            case .week: tr("Week")
+            case .month: tr("Month")
+            case .goals: tr("Goals")
+            case .roadmap: tr("Roadmap")
+            case .analytics: tr("Analytics")
+            case .agent: tr("Agent")
             }
         }
 
@@ -39,8 +28,8 @@ final class Router {
         var page: Page {
             switch self {
             case .day, .week, .month: .tasks
-            case .goals: .goals
-            case .roadmap: .roadmap
+            // (The Roadmap is Goals' other half; in the iPad's sidebar it has a line of its own: `Router.page`.)
+            case .goals, .roadmap: .goals
             case .analytics: .analytics
             case .agent: .agent
             }
@@ -50,41 +39,64 @@ final class Router {
         static let planner: [Tab] = [.day, .week, .month]
     }
 
-    /// The sidebar's pages (and, on iPhone, the side panel's).
+    /// The sidebar's pages. On iPhone there are four of them, in the row at its foot: the Roadmap is beside the goals, and
+    /// Analytics' place has the person's own page, with the way to Analytics on it.
     enum Page: String, Hashable, CaseIterable, Identifiable {
         case tasks, goals, roadmap, analytics, agent
         var id: String { rawValue }
 
         var label: String {
             switch self {
-            case .tasks: "Tasks"
-            case .goals: "Goals"
-            case .roadmap: "Roadmap"
-            case .analytics: "Analytics"
+            case .tasks: tr("Tasks")
+            case .goals: tr("Goals")
+            case .roadmap: tr("Roadmap")
+            case .analytics: tr("Analytics")
+            case .agent: tr("Agent")
+            }
+        }
+        /// Its name on iPhone.
+        var phoneLabel: String { self == .analytics ? tr("Profile") : label }
+    }
+
+    /// Settings' own pages.
+    enum SettingsPage: Hashable {
+        case settings, account, shortcuts, claude, usage, notifications, calendar
+
+        /// The card on Profile that it grows out of.
+        var zoom: String { self == .account ? "person" : "settings" }
+    }
+
+    /// Why the AI question (AIConsent) is up over the page: once at the start, or before Speak or a plan while the AI is off.
+    enum AIQuestion: Hashable, Identifiable {
+        case first, speak, agent
+        var id: Self { self }
+        /// What asks, by the name the question has for it: it stands first there. (In English: it is looked up by it.)
+        var feature: String? {
+            switch self {
+            case .first: nil
+            case .speak: "Speak"
             case .agent: "Agent"
             }
         }
     }
 
-    /// Settings' own pages.
-    enum SettingsPage: Hashable { case settings, account, shortcuts, claude, usage }
-
-    /// Why the AI question (AIConsent) is up over the page: once at the start, or before Speak while the AI is off.
-    enum AIQuestion: Hashable, Identifiable {
-        case first, speak
-        var id: Self { self }
-    }
-
     var tab: Tab {
         didSet {
             if tab.isPlanner { lastPlanner = tab }
+            if tab == .goals || tab == .roadmap { lastGoals = tab }
+            guard tab != oldValue else { return }
             // (the page that comes on says which tasks it shows)
-            if tab != oldValue { visibleTaskIDs = [] }
+            visibleTaskIDs = []
+            places.opened(tab)
         }
     }
     /// The planner view Home goes back to.
     private(set) var lastPlanner: Tab = .day
-    var page: Page { tab.page }
+    /// iPhone: which half of Goals was looked at last, the goals or their Roadmap.
+    private(set) var lastGoals: Tab = .goals
+    /// The pages are in the sidebar (iPad), not in the row at the screen's foot (MainView says).
+    var wide = UIDevice.current.userInterfaceIdiom == .pad
+    var page: Page { wide && tab == .roadmap ? .roadmap : tab.page }
 
     /// The day shown by Day (and whose week Week shows).
     var selected: DayKey
@@ -95,14 +107,20 @@ final class Router {
     var period: Stats.Period = .week
     var periodDay: DayKey?
 
+    /// iPhone: how each page was left, for the way back to it from the pages' row.
+    let places = PagePlaces()
+
     /// The old in-list filter (the web has none). Kept until Day and Week drop it.
     var query = ""
 
     var focus = false
+    /// The task it was started on (nil: it starts with the day's first).
+    @ObservationIgnored var focusFirst: String?
     var showSettings = false
     var showShortcuts = false
     /// The page Settings opens on.
     var settingsPage: SettingsPage = .settings
+    @ObservationIgnored private(set) var settingsCard: Namespace.ID?
     /// Speak has the whole window (SpeakModel says).
     var showSpeak = false
     /// Opens it (AppModel sets this: Speak is one for each account).
@@ -111,17 +129,9 @@ final class Router {
     var askAI: AIQuestion?
     /// The month to pick a day from (from the title).
     var showDayPicker = false
+    /// Any task, by its words (from the title's menu, the sidebar and ⌘F).
+    var showSearch = false
     var showAccount = false
-    /// Usage: what the AI has used, today and over the last two weeks.
-    /// The Agent's settings (from its page's bar).
-    var showAgentSettings = false
-    /// iPhone: the side panel (pages, the account) is out.
-    var showDrawer = false
-    /// iPhone: while a finger drags the side panel, how far out it is, 0…1 (nil at rest). The page moves aside with it.
-    var drawerDrag: CGFloat?
-    /// iPhone: how far out the side panel is on the frame being drawn, 0…1, on its way too. Nothing is redrawn for it: a
-    /// finger that catches the page on its way asks for it.
-    @ObservationIgnored var drawerPlace: CGFloat = 0
     /// A new task was asked for (N, Speak's way out). The page on screen takes the request and opens its field; a page
     /// just being opened finds it there.
     var composeRequest = false
@@ -136,7 +146,6 @@ final class Router {
     var toggleRequest: TaskRequest?
     var editRequest: TaskRequest?
     var focusCompleteRequest: UUID?
-    var focusCaptureRequest: UUID?
 
     /// The task whose goal is being chosen ("A step towards", from its menu).
     var goalPick: GoalPick?
@@ -165,11 +174,11 @@ final class Router {
         month = today.startOfMonth
         period = .week
         periodDay = nil
-        roadmapScale = .year
         focus = false
         showSpeak = false
         closeAll()
         draft = ""
+        places.clear()
     }
 
     /// Puts away what is open over the page, for the page itself (the widget's tap asks for today). Speak stays: words
@@ -178,22 +187,22 @@ final class Router {
         showSettings = false
         askAI = nil
         showDayPicker = false
+        showSearch = false
         showAccount = false
-        showAgentSettings = false
         goalPick = nil
-        showDrawer = false
-        drawerDrag = nil
     }
 
     /// A sheet, an open goal or the voice screen is over the page.
-    var sheetOpen: Bool { showSettings || showDayPicker || showSpeak || showAccount || showAgentSettings || goalOpen || goalPick != nil }
+    var sheetOpen: Bool { showSettings || showDayPicker || showSearch || showSpeak || showAccount || goalOpen || goalPick != nil || roadmapSheet }
+    /// Something is open over the page (a sheet, a goal, Focus, Speak): a shake stays out of the way.
+    var covered: Bool { sheetOpen || focus }
 
     /// Opens a page (Tasks: the planner view last on screen).
     func open(_ page: Page) {
         switch page {
         case .tasks: tab = lastPlanner
-        case .goals: tab = .goals
-        case .roadmap: tab = Features.roadmap ? .roadmap : lastPlanner
+        case .goals: tab = wide ? .goals : lastGoals
+        case .roadmap: tab = .roadmap
         case .analytics: tab = .analytics
         case .agent: tab = .agent
         }
@@ -203,7 +212,7 @@ final class Router {
     var goalFocus: String?
     /// A goal is open over Goals: the app's plain keys stand aside (its own are Esc and ⌘↵).
     var goalOpen = false
-    /// New goal, asked for from the bar (each request is new).
+    /// New goal, asked for from the bar, on Goals or on the Roadmap (each request is new).
     var newGoalRequest: UUID?
 
     /// Opens Goals with `goalId` in front.
@@ -274,29 +283,30 @@ final class Router {
 
     // MARK: Roadmap
 
-    /// How much time the Roadmap shows to a screen: the bar's switch (the web's `RoadmapScale`).
-    typealias RoadmapScale = RoadmapGeometry.Scale
-
-    /// What the bar asks of the Roadmap: a step earlier or later, back to today, or a scale (the one already picked,
-    /// tapped again, takes the map back to where that scale starts). Each request is new.
+    /// What the keyboard asks of the Roadmap: back to where you are (T), or its panel closed (Esc). Each request is new.
     enum RoadmapRequest: Equatable {
-        case step(Int, UUID)
         case today(UUID)
-        case zoom(RoadmapScale, UUID)
-        /// Esc: the open panel closes.
         case close(UUID)
     }
 
     var roadmapRequest: RoadmapRequest?
-    /// The scale the Roadmap shows: picked in the bar (or at the foot of the map); nil after a zoom of the person's own.
-    var roadmapScale: RoadmapScale? = .year
-    /// The stretch of time the Roadmap shows ("Aug 2026 – Jul 2027"), for the bar.
-    var roadmapSpan: String?
-    /// The Roadmap can't go further back, or further on: the bar's arrow that way is off.
-    var roadmapStart = false
-    var roadmapEnd = false
-    /// The Roadmap has moved away from today.
-    var roadmapAway = false
+    /// An open goal asked for the whole road. The Roadmap shows where on it that goal is.
+    private(set) var roadWanted: String?
+
+    func openRoad(at goal: String) {
+        roadWanted = goal
+        tab = .roadmap
+    }
+
+    func takeRoad() -> String? {
+        defer { roadWanted = nil }
+        return roadWanted
+    }
+
+    /// iPhone: the Roadmap's panel is up, in a sheet under the map. What opens over the page (a task's goals) opens over it.
+    var roadmapSheet = false
+    /// iPhone: the Roadmap shows one goal's route (its map). The bar on top gives its place to the route's banner.
+    var roadmapRoute: RoadmapMap?
 
     /// Whether the screen shows the present (today, this week, this month, the current period).
     func showsPresent(_ today: DayKey) -> Bool {
@@ -305,8 +315,7 @@ final class Router {
         case .week: selected.startOfWeek == today.startOfWeek
         case .month: month == today.startOfMonth
         case .analytics: periodOffset(today) == 0
-        case .roadmap: !roadmapAway
-        case .goals, .agent: true
+        case .goals, .roadmap, .agent: true
         }
     }
 
@@ -317,8 +326,7 @@ final class Router {
         case .week: selected = selected.adding(days: 7 * direction)
         case .month: month = month.addingMonths(direction)
         case .analytics: stepPeriod(direction, today: today, earliest: earliest)
-        case .roadmap: roadmapRequest = .step(direction, UUID())
-        case .goals, .agent: break
+        case .goals, .roadmap, .agent: break
         }
         if tab == .day || tab == .week { month = selected.startOfMonth }
     }
@@ -343,10 +351,20 @@ final class Router {
         return request.id
     }
 
-    func openSettings(_ page: SettingsPage = .settings) {
+    /// `from`: a card of the page it is opened from, which it grows out of (iPhone's Profile).
+    func openSettings(_ page: SettingsPage = .settings, from card: Namespace.ID? = nil) {
         settingsPage = page
+        settingsCard = card
         showSettings = true
     }
+
+    /// Where Speak's sign is on the page now, in the window: the night comes out of it.
+    @ObservationIgnored var speakSign: CGPoint?
+    /// Half as wide as it is, and how far the dots of its sign stand from each other.
+    @ObservationIgnored var speakSize: (radius: CGFloat, dots: CGFloat) = (25, 4.6)
+
+    /// A goal has just been reached, and its card has the screen to itself (`GoalMoment`).
+    var moment: GoalMoment?
 
     /// Speak, once the person has allowed the AI (it sends their voice and words to OpenAI and Claude); until then the
     /// question about it comes first, and Allow opens it.

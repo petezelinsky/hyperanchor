@@ -10,29 +10,29 @@ final class ComposerPlaceTests: XCTestCase {
 
     func testTheFieldNamesTheDayTheTaskGoesTo() {
         // Today, tomorrow and yesterday by those words, wherever they are shown.
-        XCTAssertEqual(ComposerPlace.placeholder(for: today, today: today, week: week), "New task · Today")
-        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 1), today: today, week: week), "New task · Tomorrow")
-        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: -1), today: today), "New task · Yesterday")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today, today: today, week: week), "New task, today")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 1), today: today, week: week), "New task, tomorrow")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: -1), today: today), "New task, yesterday")
         // Another day of the week on screen: its name is enough.
-        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 2), today: today, week: week), "New task · Sunday")
-        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: -4), today: today, week: week), "New task · Monday")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 2), today: today, week: week), "New task, Sunday")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: -4), today: today, week: week), "New task, Monday")
         // The same weekday a week on, with that week on screen.
         let next = week.lowerBound.adding(days: 7)...week.upperBound.adding(days: 7)
-        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today, week: next), "New task · Friday")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today, week: next), "New task, Friday")
         // Without a week to go by (Month), or outside it: the date; the year too when it isn't this one.
-        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today), "New task · Nov 20")
-        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 2), today: today), "New task · Nov 15")
-        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today, week: week), "New task · Nov 20")
-        XCTAssertEqual(ComposerPlace.placeholder(for: DayKey("2027-01-04")!, today: today), "New task · Jan 4, 2027")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today), "New task, Nov 20")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 2), today: today), "New task, Nov 15")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today, week: week), "New task, Nov 20")
+        XCTAssertEqual(ComposerPlace.placeholder(for: DayKey("2027-01-04")!, today: today), "New task, Jan 4, 2027")
     }
 
     func testTheDayIsNeverTheWordCutOff() {
         let sunday = today.adding(days: 2)
         // A narrow phone: the weekday is short; the words that have no short form stay.
         XCTAssertEqual(ComposerPlace.Room(width: 375, typeSize: .large), .tight)
-        XCTAssertEqual(ComposerPlace.placeholder(for: sunday, today: today, week: week, room: .tight), "New task · Sun")
-        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 1), today: today, week: week, room: .tight), "New task · Tomorrow")
-        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today, room: .tight), "New task · Nov 20")
+        XCTAssertEqual(ComposerPlace.placeholder(for: sunday, today: today, week: week, room: .tight), "New task, Sun")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 1), today: today, week: week, room: .tight), "New task, tomorrow")
+        XCTAssertEqual(ComposerPlace.placeholder(for: today.adding(days: 7), today: today, room: .tight), "New task, Nov 20")
         // Larger text: the day alone, in full.
         XCTAssertEqual(ComposerPlace.Room(width: 440, typeSize: .xLarge), .least)
         XCTAssertEqual(ComposerPlace.Room(width: 375, typeSize: .accessibility2), .least)

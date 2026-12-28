@@ -17,7 +17,6 @@ struct WeekList: View {
     /// The page's width (what the bar's field has room to say depends on it).
     let width: CGFloat
 
-    @Environment(PageScroll.self) private var scroll
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -40,7 +39,7 @@ struct WeekList: View {
                     case .landing:
                         LandingRoom(open: writing)
                     case .task(let task, let first, let last):
-                        BandRow(task: task, first: first, last: last, gone: gone.contains(task.date), work: work)
+                        BandRow(task: task, first: first, last: last, gone: gone.contains(task.date), shelf: row.shelf, work: work)
                     }
                 }
             }
@@ -48,11 +47,10 @@ struct WeekList: View {
             .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             .background {
-                ListStart(page: work.week.lowerBound, row: rows.firstIndex { $0.id == WeekListRow.bandID(work.today) },
-                          read: work.store.knows(work.week)) { scroll.start = $0 }
+                ListStart(list: .page(.week), page: work.week.lowerBound, row: rows.firstIndex { $0.id == WeekListRow.bandID(work.today) } ?? 0,
+                          read: work.store.knows(work.week), busy: writing || editing || work.state.composerDay != nil)
             }
             .background(.surface)
-            .onDisappear { scroll.start = 0 }
             .contentMargins(.bottom, 24, for: .scrollContent)
             .pageTopMargin()
             .scrollDismissesKeyboard(.interactively)
@@ -92,6 +90,8 @@ struct WeekListRow: Identifiable {
 
     let id: String
     let kind: Kind
+    /// A done task's place on the gray shelf its day's lie on.
+    var shelf: ShelfPlace?
 
     static func composerID(_ day: DayKey) -> String { "composer-\(day.ordinal)" }
     static func bandID(_ day: DayKey) -> String { "day-\(day.ordinal)" }
@@ -107,7 +107,8 @@ struct WeekListRow: Identifiable {
             for (j, task) in tasks.enumerated() {
                 if j == day.open.count, landing == day.day { rows.append(WeekListRow(id: LandingRoom.id, kind: .landing)) }
                 let first = j == 0 && composerDay != day.day
-                rows.append(WeekListRow(id: task.id, kind: .task(task, first: first, last: j == tasks.count - 1)))
+                let shelf = j >= day.open.count ? ShelfPlace(first: j == day.open.count, last: j == tasks.count - 1) : nil
+                rows.append(WeekListRow(id: task.id, kind: .task(task, first: first, last: j == tasks.count - 1), shelf: shelf))
             }
             if day.done.isEmpty, landing == day.day { rows.append(WeekListRow(id: LandingRoom.id, kind: .landing)) }
         }
@@ -132,10 +133,10 @@ private struct BandHeader: View {
     var body: some View {
         let isToday = day.day == work.today
         let past = day.day < work.today
-        let name = Text(isToday ? "Today" : Dates.dayName(day.day))
+        let name = Text(isToday ? tr("Today") : Dates.dayName(day.day))
             .font(.token(Tokens.Typography.footnote, weight: .semibold))
             .foregroundStyle(isToday ? DayInk(palette.accentInk) : past ? .quiet : DayInk(.ink))
-        let date = Text(isToday ? "\(Dates.dayName(day.day)), \(Dates.short(day.day))" : Dates.short(day.day))
+        let date = Text(isToday ? Dates.midSentence("\(Dates.dayName(day.day)), \(Dates.short(day.day))") : Dates.short(day.day))
             .font(.token(Tokens.Typography.footnote))
             .foregroundStyle(DayInk.quiet)
         // One line of words: the name, the date and the count stand on it, and the + is centred on them.
@@ -165,14 +166,14 @@ private struct BandHeader: View {
             .buttonStyle(PressableStyle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(BandHeader.summary(day, today: work.today))
-            .accessibilityHint("Opens the day")
+            .accessibilityHint(tr("Opens the day"))
             .accessibilityAddTraits([.isHeader, .isButton])
             .accessibilityAction { work.open(day.day) }
             .accessibilityIdentifier("week.openDay")
             Spacer(minLength: 0)
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if day.total > 0 {
-                    Text(verbatim: "\(day.finished) of \(day.total)")
+                    Text(tr("{done} of {total}", ["done": num(day.finished), "total": num(day.total)]))
                         .font(.token(Tokens.Typography.caption))
                         .monospacedDigit()
                         .foregroundStyle(DayInk.quiet)
@@ -180,7 +181,7 @@ private struct BandHeader: View {
                         .accessibilityHidden(true)
                 }
                 if !past || chosen {
-                    DayPlusButton(label: "New task on \(Dates.dayName(day.day))", chosen: chosen) { work.openComposer(on: day.day) }
+                    DayPlusButton(label: tr("New task on {day}", ["day": Dates.dayName(day.day)]), chosen: chosen) { work.openComposer(on: day.day) }
                         // (As tall as the words beside it, so every day's head stands the same way over its cards.)
                         .frame(height: 14)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
@@ -199,8 +200,8 @@ private struct BandHeader: View {
     }
 
     static func summary(_ day: WeekDay, today: DayKey) -> String {
-        let name = (day.day == today ? "Today, " : "") + Dates.long(day.day)
-        return day.total > 0 ? "\(name): \(day.finished) of \(day.total) done" : "\(name): no tasks"
+        let name = day.day == today ? "\(tr("Today")), \(Dates.midSentence(Dates.long(day.day)))" : Dates.long(day.day)
+        return "\(name): \(day.total > 0 ? tr("{done} of {total} done", ["done": num(day.finished), "total": num(day.total)]) : tr("no tasks"))"
     }
 }
 
@@ -222,7 +223,7 @@ private struct BandComposer: View {
             CheckCircle(checked: false, size: 18)
                 .frame(width: 30, height: 22, alignment: .leading)
                 .accessibilityHidden(true)
-            TitleField("New task", text: $state.composerText) { work.submitComposer() }
+            TitleField(tr("New task"), text: $state.composerText.sized()) { work.submitComposer() }
                 .font(.token(Tokens.Typography.callout))
                 .lineLimit(1...4)
                 .focused(work.focus, equals: .composer(day))
@@ -231,7 +232,7 @@ private struct BandComposer: View {
                     work.cancelComposer()
                     return .handled
                 }
-                .accessibilityLabel("New task title")
+                .accessibilityLabel(tr("New task title"))
                 .accessibilityIdentifier("composer.title")
                 .padding(.trailing, 8)
             SizeGuessChip(guesser: .shared, look: roomy ? .word : .tag)
@@ -250,7 +251,6 @@ private struct BandComposer: View {
         .onGeometryChange(for: Bool.self) { $0.size.width >= 356 } action: { roomy = $0 }
         .sizeGuesses()
         .onAppear { SizeGuesser.shared.write(state.composerText) }
-        .onChange(of: state.composerText) { _, words in SizeGuesser.shared.write(words) }
         // The web's 8 above the field and 4 between it and the first card (whose own 3 come on top of this 1).
         .cardRow(wide: false, top: 8, bottom: 1)
     }
@@ -268,14 +268,14 @@ private struct BandRow: View {
     let last: Bool
     /// Its day has gone by and steps back.
     let gone: Bool
+    /// Done, on the gray shelf, where only its name shows until it is picked.
+    let shelf: ShelfPlace?
     let work: WeekWork
 
     @Environment(GoalStore.self) private var goals
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The parts are out under the task's words (in the week they wait to be unfolded).
-    @State private var unfolded = false
     /// The box, the tag and what else stands beside the title are centred on its first line, however large the text.
     @ScaledMetric(relativeTo: .callout) private var line: CGFloat = 22
 
@@ -284,35 +284,36 @@ private struct BandRow: View {
         let editing = work.state.editing == task.id
         let tomorrow = work.today.adding(days: 1)
         let goal = goals.goal(task.goalId)
-        let partsOut = PartsFold.shows(task, unfolded: unfolded, writing: work.router.writingPart == task.id, card: true)
+        let away = shelf != nil && !selected && !editing
+        let partsOut = PartsFold.shows(task, unfolded: selected, writing: work.router.writingPart == task.id, card: true)
         VStack(spacing: 0) {
         HStack(alignment: .top, spacing: 0) {
-            TaskCheckbox(task: task, size: 18) { work.toggle(task) }
-                .padding(-13)
-                .frame(width: 30, height: line, alignment: .leading)
+            TaskCheckbox(task: task, size: TaskCard.box, quiet: shelf != nil) { work.toggle(task) }
+                .padding(-(44 - TaskCard.box) / 2)
+                .frame(width: TaskCard.column, height: line, alignment: .leading)
             Group {
                 if editing {
-                    TitleField("Task title", text: work.titleBinding(task.id)) { work.endEditing() }
+                    TitleField(tr("Task title"), text: work.titleBinding(task.id)) { work.endEditing() }
                         .font(.token(Tokens.Typography.callout))
                         .foregroundStyle(.ink)
                         .lineLimit(1...8)
                         .focused(work.focus, equals: .title(task.id))
                         .submitLabel(.return)
                         .padding(.top, TaskCard.lead * line / 22)
-                        .accessibilityLabel("Task title")
+                        .accessibilityLabel(tr("Task title"))
                         .accessibilityIdentifier("task.title.field")
                 } else {
-                    TaskLine(title: task.title, goal: goal?.title, done: task.done, whole: selected, goalBelow: work.phone,
+                    TaskLine(title: task.title, goal: away ? nil : goals.leadsTo(task), done: task.done, whole: selected, goalBelow: work.phone,
                              openGoal: !work.phone || selected ? goal.map { goal in { work.router.openGoal(goal.id) } } : nil,
                              tap: { work.tap(task) },
-                             chip: task.parts == nil ? nil : PartsChip(task: task, open: unfolded, toggle: fold))
+                             chip: task.parts == nil || away ? nil : PartsChip(task: task, open: selected, toggle: fold))
                         .animation(Motion.out(Tokens.Motion.base), value: task.done)
                         .accessibilityElement(children: .combine)
-                        .accessibilityValue(task.done ? "Done" : "Open")
-                        .accessibilityHint(selected ? "Edits the title" : "Picks the task")
+                        .accessibilityValue(tr(task.done ? "Done" : "Open"))
+                        .accessibilityHint(tr(selected ? "Edits the title" : "Picks the task"))
                         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                         .accessibilityActions {
-                            if task.parts != nil { Button(unfolded ? "Hide the parts" : "Show the parts", action: fold) }
+                            if task.parts != nil { Button(tr(selected ? "Hide the parts" : "Show the parts"), action: fold) }
                             menu.spoken
                         }
                 }
@@ -326,7 +327,7 @@ private struct BandRow: View {
                         .frame(height: line)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                 } else {
-                    if SizeButton.shows(task, picked: selected) {
+                    if !away, SizeButton.shows(task, picked: selected) {
                         SizeButton(task: task, height: 44) { work.setSize(task, $0) }
                             .frame(height: line)
                     }
@@ -346,7 +347,7 @@ private struct BandRow: View {
                         .menuStyle(.button)
                         .buttonStyle(.plain)
                         .frame(height: line)
-                        .accessibilityLabel("More actions")
+                        .accessibilityLabel(tr("More actions"))
                         .accessibilityIdentifier("task.more")
                     }
                 }
@@ -360,14 +361,20 @@ private struct BandRow: View {
                     .padding(.bottom, -14)
                     .transition(.opacity)
             }
+            if OpenedFoot.shows(task, picked: selected, editing: editing || !work.phone) {
+                OpenedFoot(task: task)
+                    .padding(.top, 14)
+                    .padding(.bottom, -14)
+                    .transition(.opacity)
+            }
         }
         .animation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion), value: partsOut)
         .padding(.leading, 12)
         .padding(.trailing, work.phone ? 6 : 0)
-        .padding(.vertical, 14)
-        .frame(minHeight: 50)
+        .padding(.vertical, shelf == nil ? 14 : (TaskCard.doneLine - 22) / 2)
+        .frame(minHeight: shelf == nil ? 50 : TaskCard.doneLine)
         .modifier(GrowingCard(task: task.id))
-        .background { TaskCardFace(done: task.done, picked: selected || editing) }
+        .background { TaskCardFace(done: task.done, picked: selected || editing, shelf: shelf) }
         .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: selected || editing)
         .contentShape(.interaction, Rectangle())
         .cardShape()
@@ -375,27 +382,27 @@ private struct BandRow: View {
         .dayGone(gone)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button { work.toggle(task) } label: {
-                Label(task.done ? "Open" : "Done", systemImage: "checkmark")
+                Label(tr(task.done ? "Open|action" : "Done"), systemImage: "checkmark")
             }
             .tint(doneTint)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if !task.done, task.date != tomorrow {
                 Button { work.move(task, to: tomorrow) } label: {
-                    Label("Tomorrow", systemImage: "arrow.right")
+                    Label(tr("Tomorrow"), systemImage: "arrow.right")
                 }
                 .tint(tomorrowTint)
             }
         }
-        .cardRow(wide: false, top: first ? 4 : TaskCard.gap / 2, bottom: last ? 8 : TaskCard.gap / 2)
+        .cardRow(wide: false, top: shelf.map { $0.first ? (first ? 4 : TaskCard.gap / 2) + TaskCard.shelf : 0 } ?? (first ? 4 : TaskCard.gap / 2),
+                 bottom: shelf.map { $0.last ? 8 + TaskCard.shelf : 0 } ?? (last ? 8 : TaskCard.gap / 2))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("task.\(task.title)")
         .contextMenu { menu }
     }
 
     private func fold() {
-        withAnimation(Motion.choose(Motion.out(Tokens.Motion.base), reduceMotion: reduceMotion)) { unfolded.toggle() }
-        if unfolded { PartsFold.opened(task, work.router) }
+        if work.router.selectedTask == task.id { work.router.selectedTask = nil } else { work.tap(task) }
     }
 
     /// Swiping right finishes the task on the accent; it turns light in dark mode, where the white label would vanish,

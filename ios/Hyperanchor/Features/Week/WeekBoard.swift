@@ -196,17 +196,17 @@ private struct LaneHeader: View {
                     .hoverEffect(.highlight)
                 }
                 .buttonStyle(PressableStyle())
-                .help("Open day")
+                .help(tr("Open day"))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Self.summary(day))
-                .accessibilityHint("Opens the day")
+                .accessibilityHint(tr("Opens the day"))
                 .accessibilityAddTraits([.isHeader, .isButton])
                 .accessibilityAction(.default, open)
                 .accessibilityIdentifier("week.openDay")
                 // A container even on a day gone by (no +), so the day stays in the middle.
                 HStack(spacing: 0) {
                     if !past {
-                        DayPlusButton(label: "New task on \(Dates.long(day.day))", action: add)
+                        DayPlusButton(label: tr("New task on {day}", ["day": Dates.long(day.day)]), action: add)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -224,7 +224,7 @@ private struct LaneHeader: View {
 
     static func summary(_ day: WeekDay) -> String {
         let name = Dates.long(day.day)
-        return day.total > 0 ? "\(name): \(day.finished) of \(day.total) done" : "\(name): no tasks"
+        return "\(name): \(day.total > 0 ? tr("{done} of {total} done", ["done": num(day.finished), "total": num(day.total)]) : tr("no tasks"))"
     }
 }
 
@@ -279,7 +279,7 @@ private struct LaneCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Group {
                     if editing {
-                        TitleField("Task title", text: work.titleBinding(task.id)) { work.focus.wrappedValue = nil }
+                        TitleField(tr("Task title"), text: work.titleBinding(task.id)) { work.focus.wrappedValue = nil }
                             .font(.token(Tokens.Typography.footnote))
                             .foregroundStyle(.ink)
                             .lineLimit(1...8)
@@ -295,8 +295,8 @@ private struct LaneCard: View {
                             .modifier(OwnTap { work.tap(task) })
                             .animation(Motion.out(Tokens.Motion.base), value: task.done)
                             .accessibilityLabel(task.title)
-                            .accessibilityValue(task.done ? "Done" : "Open")
-                            .accessibilityHint(selected ? "Edits the title" : "Picks the task")
+                            .accessibilityValue(tr(task.done ? "Done" : "Open"))
+                            .accessibilityHint(tr(selected ? "Edits the title" : "Picks the task"))
                             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                             .accessibilityActions { menu.spoken }
                     }
@@ -352,7 +352,7 @@ private struct LaneCard: View {
                 }
                 .padding(.leading, -4)
             } else if let goal {
-                Text(goal.title)
+                Text(goals.leadsTo(task) ?? goal.title)
                     .font(.token(Tokens.Typography.caption))
                     .foregroundStyle(DayInk.quiet)
                     .lineLimit(1)
@@ -360,9 +360,9 @@ private struct LaneCard: View {
                     .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: -4))
                     .onTapGesture { work.router.openGoal(goal.id) }
                     .hoverEffect(.highlight)
-                    .help("Goal: \(goal.title)")
-                    .accessibilityLabel("Goal: \(goal.title)")
-                    .accessibilityHint("Opens the goal")
+                    .help(tr("Goal: {title}", ["title": goal.title]))
+                    .accessibilityLabel(tr("Goal: {title}", ["title": goal.title]))
+                    .accessibilityHint(tr("Opens the goal"))
                     .accessibilityAddTraits(.isButton)
             }
             Spacer(minLength: 0)
@@ -403,7 +403,7 @@ private struct LaneCard: View {
         // As far from the card's right edge as the box is from its left (6 points), centred on the box.
         .padding(.top, 3)
         .padding(.trailing, 6)
-        .accessibilityLabel("More actions")
+        .accessibilityLabel(tr("More actions"))
     }
 
     private var menu: TaskMenuItems {
@@ -432,7 +432,7 @@ private struct LaneComposer: View {
                 .padding(.top, 1)
                 .accessibilityHidden(true)
             VStack(alignment: .trailing, spacing: 4) {
-                TitleField("New task", text: $state.composerText) { work.submitComposer() }
+                TitleField(tr("New task"), text: $state.composerText.sized()) { work.submitComposer() }
                     .font(.token(Tokens.Typography.footnote))
                     .lineLimit(1...6)
                     .focused(work.focus, equals: .composer(day))
@@ -442,7 +442,7 @@ private struct LaneComposer: View {
                         return .handled
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel("New task title")
+                    .accessibilityLabel(tr("New task title"))
                     .accessibilityIdentifier("composer.title")
                 if SizeGuesser.shared.sizing {
                     SizeGuessChip(guesser: .shared, look: .compact, placeholder: true)
@@ -462,7 +462,6 @@ private struct LaneComposer: View {
         .onTapGesture { work.focus.wrappedValue = .composer(day) }
         .sizeGuesses()
         .onAppear { SizeGuesser.shared.write(state.composerText) }
-        .onChange(of: state.composerText) { _, words in SizeGuesser.shared.write(words) }
     }
 }
 

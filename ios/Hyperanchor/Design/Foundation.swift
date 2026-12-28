@@ -26,6 +26,18 @@ extension Font {
     }
 }
 
+extension Text {
+    /// A large number with its figures close together. The last one keeps its whole width: the system cuts a line at the
+    /// edge of its words, and there the last figure would lose its side. (What stands beside it comes nearer by as much.)
+    static func figures(_ words: String, close tracking: CGFloat) -> Text {
+        // (The type has "no end" in one weight only; the sign comes as thin as the figures.)
+        if words == "∞" { return Text(Image(systemName: "infinity")).font(.system(size: 54, weight: .light)) }
+        var number = AttributedString(words)
+        if let last = number.characters.indices.last, last > number.startIndex { number[number.startIndex..<last].tracking = tracking }
+        return Text(number)
+    }
+}
+
 extension View {
     /// Font and tracking of a step of the type scale (`text-body`, `text-headline`, … on the web).
     func type(_ step: TypeStep, weight: Font.Weight = .regular) -> some View {
@@ -37,7 +49,7 @@ extension View {
 
 /// The motion tokens: durations and curves the whole app shares (motion.ts on the web).
 enum Motion {
-    private static func curve(_ c: CubicCurve, _ duration: Double) -> Animation {
+    static func curve(_ c: CubicCurve, _ duration: Double) -> Animation {
         .timingCurve(c.x1, c.y1, c.x2, c.y2, duration: duration)
     }
 
@@ -102,25 +114,25 @@ struct DayCount: View {
                 Burst(active: done == total) {
                     ProgressRing(value: Double(done) / Double(total), size: 14, lineWidth: 1.75)
                 }
-                Text(verbatim: "\(done)/\(total)")
+                Text(verbatim: "\(num(done))/\(num(total))")
                     .font(.footnote)
                     .monospacedDigit()
                     .foregroundStyle(.ink3)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(done == total ? "All done" : "\(done) of \(total) done")
+            .accessibilityLabel(done == total ? tr("All done") : tr("{done} of {total} done", ["done": num(done), "total": num(total)]))
         }
     }
 }
 
 /// The icons, one family with one line: about 1.5 points, the line of the words beside them, wherever a sign is and
 /// however large. SF Symbols get there by weight (`Font.icon`): regular from 15 points up, medium at 12 to 14, semibold
-/// below that, so a small mark doesn't fade and a large one doesn't weigh on the page. The few drawn by hand (the
-/// burger, Focus, the AI's spark, the pages' signs, the sidebar, the calendar) are drawn with `Icon.line`. Plain shapes
-/// only: no gears, no little pictures.
+/// below that, so a small mark doesn't fade and a large one doesn't weigh on the page. The few drawn by hand (Focus,
+/// the AI's spark, the pages' signs, the sidebar, the calendar) are drawn with `Icon.line`. Plain shapes only: no
+/// gears, no little pictures.
 /// - in the bars' round glass buttons: `Icon.barSize` points (17: a symbol's line is 1.5 there);
 /// - beside words (+, ×, …, arrows, the spark, a goal's mark): about the words' size;
-/// - at the end of a row that opens a page: the chevron, 13 points, `ink3` (Settings' rows, the side panel's account);
+/// - at the end of a row that opens a page: the chevron, 13 points, `ink3` (Settings' rows, Profile's cards);
 /// - in menus: the system's own.
 enum Icon {
     /// The line every sign is drawn with.
@@ -132,17 +144,17 @@ enum Icon {
     }
     /// A symbol's size in a bar's glass button.
     static let barSize: CGFloat = 17
-    /// The line of the glyphs drawn by hand for the bars' glass buttons (the burger, Focus) and in plain tiles and rows.
+    /// The line of the glyphs drawn by hand for the bars' glass buttons and in plain tiles and rows.
     static let barLine: CGFloat = stroke
     static let tileLine: CGFloat = stroke
     /// Every summary written: a plain clock, as Safari's History.
     static let history = "clock"
-    /// A goal: a ring with its centre, as on the web and in the side panel (a diamond would be an obstacle's mark).
+    /// One goal: a ring with its centre, as on the web (a diamond would be an obstacle's mark).
     static let goals = "smallcircle.filled.circle"
     /// The AI's spark where only the system's symbols go (a menu, the large content viewer); everywhere else it is
     /// drawn (`Spark`, `SparkMark`).
-    static let agent = "sparkle"
-    static let focus = "viewfinder"
+    static let ai = "sparkle"
+    static let focus = "stopwatch"
     static let sidebar = "sidebar.left"
     static let back = "arrow.uturn.backward"
     static let more = "ellipsis"

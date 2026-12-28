@@ -2,21 +2,22 @@ import CoreGraphics
 import XCTest
 @testable import Hyperanchor
 
-// The expected values in the Roadmap tests come from the web's own Roadmap as it was until 21 December 2026, the map this
-// app's Roadmap (switched off: `Features.roadmap`) is a port of: Fixtures/web-roadmap.json has the data and what that map
-// said, placed and drew. The web has a new Roadmap since, so nothing writes this file any more; the port of the new one
-// brings its own.
+// The expected values in the Roadmap tests come from the web's own Roadmap (src/components/roadmap): `node
+// scripts/ios-fixtures.mjs` runs it in node on the data in scripts/ios-fixtures-roadmap.mjs and writes
+// Fixtures/web-roadmap.json. Re-run it after changing either side.
 
-/// The data the Roadmap tests share, read from Fixtures/web-roadmap.json: ten weeks of done tasks and two hundred days
-/// of planned ones around Monday, December 7, 2026, with six goals (one reached, one overdue, one with no date),
-/// obstacles and Claude's ideas (A); a road crowded with eight goals (MANY); and A's tasks with no goals (NONE).
+/// The data the Roadmap tests share, read from Fixtures/web-roadmap.json: ten weeks of done tasks and two hundred days of
+/// planned ones around Monday, December 7, 2026, with six goals (one reached, one overdue, one with no date), obstacles and
+/// Claude's ideas (A); a road crowded with eight goals (MANY); plans that say themselves what is in their way (OWN); A's
+/// tasks with no goals (NONE); and nothing at all (NEW).
 enum RoadmapFixture {
     private final class Marker {}
 
     private static let json: Data = {
         guard let url = Bundle(for: Marker.self).url(forResource: "web-roadmap", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { fatalError("No Fixtures/web-roadmap.json: it is in git") }
-        return data
+              let text = try? String(contentsOf: url, encoding: .utf8) else { fatalError("No Fixtures/web-roadmap.json: run node scripts/ios-fixtures.mjs") }
+        // (The app names no AI by its maker, as the web does.)
+        return Data(text.replacingOccurrences(of: "Claude suggests", with: "AI suggests").utf8)
     }()
 
     /// The parts of the file a test reads (JSON keys it doesn't name are passed over).
@@ -32,6 +33,7 @@ enum RoadmapFixture {
         let goals: [Goal]
         let obstacles: [Obstacle]
         let ideas: [String: [PlanIdea]]
+        let hidden: [String]
     }
 
     private struct Base: Decodable {
@@ -42,12 +44,13 @@ enum RoadmapFixture {
 
     private static let base = read(Base.self)
     static let today = base.today
-    static let TODAY = today.ordinal
+    static let now = today.ordinal
     /// The first day of the week the web's numbers were made with (1: Monday).
     static let weekStart = base.weekStart
 
     private static let worlds = base.worlds.mapValues {
-        RoadmapWorld(.init(today: today, tasks: $0.tasks, goals: $0.goals, obstacles: $0.obstacles, ideas: $0.ideas))
+        RoadmapWorld(.init(today: today, tasks: $0.tasks, goals: $0.goals, obstacles: $0.obstacles, ideas: $0.ideas, own: true,
+                           hidden: Set($0.hidden)))
     }
 
     static func world(_ name: String) -> RoadmapWorld {
@@ -55,86 +58,27 @@ enum RoadmapFixture {
         return W
     }
 
-    static let A = world("A")
+    /// The web's measure in node: so much a character.
+    static func measure(_ text: String, _ size: Double, _ weight: Int) -> Double { Double(text.count) * size * (weight >= 600 ? 0.56 : 0.5) }
 
-    /// The web's measure in node: 7.5 points a character, whatever the font.
-    static func measure(_ s: String, _ font: RoadmapScene.Font) -> Double { Double(s.count) * 7.5 }
-
-    /// A view as the file writes it.
-    struct View: Decodable, Equatable {
-        let z: Double
-        let t0: Double
-
-        var view: RoadmapGeometry.Viewport { .init(z: z, t0: t0) }
+    /// What stands on a world's road, placed on a map of that size (names in lines as close as the web's).
+    static func plan(_ name: String, only: String?, _ W: Double, _ H: Double) -> (cast: RoadmapCast, plan: RoadmapLayout.Plan) {
+        let world = world(name)
+        let cast = RoadmapCast(world, weeks: RoadmapCast.weeks(world).count, only: only)
+        return (cast, RoadmapLayout.plan(RoadmapLayout.frame(W, H, lead: 1.12), ahead: cast.ahead, behind: cast.behind, lines: cast.lines,
+                                         last: cast.last, weeks: cast.weeks, measure))
     }
 
-    /// What can be opened, as the file writes it: {"kind": "goal", "id": "g1"} or {"kind": "week", "a": 20780}.
-    struct Sel: Decodable {
-        let kind: String
-        let id: String?
-        let a: Int?
-
-        var sel: RoadmapGeometry.Sel { kind == "week" ? .week(a!) : .goal(id!) }
-    }
-
-    /// A mark as the file writes it (`markOf` in ios-fixtures-roadmap.mjs).
-    struct Mark: Decodable, Equatable {
-        let kind: String
-        let g: String?
-        let at: String?
-        let s: String?
-        let h: String?
-        let a: Int?
-        let u: Double?
-        let w: Double?
-
-        /// The mark in a world: its step or obstacle found by key.
-        func mark(in W: RoadmapWorld) -> RoadmapMark {
-            let u = u ?? 0, w = w ?? 0
-            switch kind {
-            case "week": return .week(a!, u: u)
-            case "step":
-                let line = W.by[g!]!
-                let all = line.done + (line.ahead?.ahead ?? []) + (line.ahead?.ideas ?? [])
-                return .step(g!, all.first { $0.key == s! }!, u: u, w: w)
-            case "obstacle": return .obstacle(g!, W.ahead(g!)!.hurdles.first { $0.id == h! }!, u: u, w: w)
-            case "reached": return .reached(g!, at: RoadmapMark.At(rawValue: at!)!, u: u, w: w)
-            default: return .goal(g!, at: RoadmapMark.At(rawValue: at!)!, u: u, w: w)
-            }
-        }
-
-        /// Whether a Swift mark is this one, its numbers within `by`.
-        func matches(_ m: RoadmapMark?, by: Double = 2e-3) -> Bool {
-            guard let m else { return false }
-            let close = { (x: Double?, y: Double) in x.map { abs($0 - y) <= by } ?? true }
-            switch m {
-            case .week(let a, let u): return kind == "week" && self.a == a && close(self.u, u)
-            case .step(let g, let s, let u, let w): return kind == "step" && self.g == g && self.s == s.key && close(self.u, u) && close(self.w, w)
-            case .obstacle(let g, let h, let u, let w): return kind == "obstacle" && self.g == g && self.h == h.id && close(self.u, u) && close(self.w, w)
-            case .goal(let g, let at, let u, let w): return kind == "goal" && self.g == g && self.at == at.rawValue && close(self.u, u) && close(self.w, w)
-            case .reached(let g, let at, let u, let w): return kind == "reached" && self.g == g && self.at == at.rawValue && close(self.u, u) && close(self.w, w)
-            }
+    /// Numbers that are the same to within `by` (the file keeps 3 decimals).
+    static func assertClose(_ a: [Double], _ b: [Double], by: Double = 2e-3, _ at: @autoclosure () -> String, file: StaticString = #filePath,
+                            line: UInt = #line) {
+        guard a.count == b.count else { return XCTFail("\(at()): \(a.count) numbers, not \(b.count)", file: file, line: line) }
+        if let i = zip(a, b).enumerated().first(where: { abs($1.0 - $1.1) > by })?.offset {
+            XCTFail("\(at()): the \(i + 1). number is \(a[i]), not \(b[i])", file: file, line: line)
         }
     }
+}
 
-    /// Two of the web's numbers are the same to within `by` (the file keeps 4 decimals).
-    static func close(_ a: Double?, _ b: Double?, by: Double = 2e-3) -> Bool {
-        switch (a, b) {
-        case (nil, nil): true
-        case let (x?, y?): abs(x - y) <= by
-        default: false
-        }
-    }
-
-    /// Two records written as "g1:12.5:40:-" are the same: words alike, numbers within `by`.
-    static func same(_ a: String, _ b: String, by: Double = 2e-3) -> Bool {
-        let x = a.split(separator: ":", omittingEmptySubsequences: false), y = b.split(separator: ":", omittingEmptySubsequences: false)
-        guard x.count == y.count else { return false }
-        return zip(x, y).allSatisfy { p, q in p == q || (Double(p).flatMap { d in Double(q).map { abs(d - $0) <= by } } ?? false) }
-    }
-
-    static func r4(_ x: Double) -> String {
-        let v = (x * 1e4).rounded() / 1e4
-        return v == v.rounded() ? String(Int(v)) : String(v)
-    }
+extension RoadmapLayout.Three {
+    var list: [Double] { [far, near, close] }
 }

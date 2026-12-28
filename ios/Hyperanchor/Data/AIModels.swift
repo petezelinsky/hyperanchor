@@ -98,6 +98,8 @@ struct SummaryInput: Codable, Hashable, Sendable {
     var weekdays: [Weekday]
     var doneTitles: [String]
     var openTitles: [OpenTitle]
+    /// The language on screen when it isn't English: the summary is written in it (`SummaryBook.write`).
+    var lang: String? = nil
 }
 
 /// The summary Claude writes: a headline, a few observations, one thing to try next.
@@ -167,13 +169,13 @@ enum AIFailure: String, Error, Sendable {
     /// One sentence for a toast or the voice screen.
     var message: String {
         switch self {
-        case .notConfigured: "Speaking tasks isn’t available right now."
-        case .limit: "That’s all the AI for today. It comes back tomorrow."
-        case .refused: "Couldn’t make tasks out of that. Try saying it another way."
-        case .busy: "The AI is busy. Try again in a moment."
-        case .failed: "Something went wrong. Try again."
-        case .tooLong: "That was too long to write down. Try a shorter one."
-        case .offline: "You’re offline. Connect to the internet and try again."
+        case .notConfigured: tr("Speaking tasks isn’t available right now.")
+        case .limit: tr("That’s all the AI for today. It comes back tomorrow.")
+        case .refused: tr("Couldn’t make tasks out of that. Try saying it another way.")
+        case .busy: tr("The AI is busy. Try again in a moment.")
+        case .failed: tr("Something went wrong. Try again.")
+        case .tooLong: tr("That was too long to write down. Try a shorter one.")
+        case .offline: tr("You’re offline. Connect to the internet and try again.")
         }
     }
 }

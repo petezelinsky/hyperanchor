@@ -1,0 +1,19 @@
+{
+ "None yet": { "ru": "Пока нет", "pl": "Jeszcze brak", "be": "Пакуль няма" },
+ "Tasks done": { "ru": "Сделано задач", "pl": "Zrobione zadania", "be": "Зроблена задач" },
+ "Delete this summary?": { "ru": "Удалить сводку?", "pl": "Usunąć to podsumowanie?", "be": "Выдаліць зводку?" },
+ "Puts the task at the end of the queue": { "ru": "Ставит задачу в конец очереди", "pl": "Przenosi zadanie na koniec kolejki", "be": "Ставіць задачу ў канец чаргі" },
+ "Opens the day": { "ru": "Открывает день", "pl": "Otwiera dzień", "be": "Адкрывае дзень" },
+ "Opens the goal": { "ru": "Открывает цель", "pl": "Otwiera cel", "be": "Адкрывае мэту" },
+ "no tasks": { "ru": "задач нет", "pl": "brak zadań", "be": "задач няма" },
+ "Picks the task": { "ru": "Выбирает задачу", "pl": "Wybiera zadanie", "be": "Выбірае задачу" },
+ "Edits the title": { "ru": "Открывает название для правки", "pl": "Otwiera tytuł do edycji", "be": "Адкрывае назву для праўкі" },
+ "Done editing": { "ru": "Закончить правку", "pl": "Zakończ edycję", "be": "Скончыць праўку" },
+ "New task, {day}": { "ru": "Новая задача, {day}", "pl": "Nowe zadanie, {day}", "be": "Новая задача, {day}" },
+ "{n} more|tasks": { "ru": "Ещё {n}", "pl": "Jeszcze {n}", "be": "Яшчэ {n}" },
+
+ "AI summary: it is being written": { "ru": "AI-сводка: пишется", "pl": "Podsumowanie AI: powstaje", "be": "AI-зводка: пішацца" },
+ "AI is reading your tasks…": { "ru": "AI читает ваши задачи…", "pl": "AI czyta twoje zadania…", "be": "AI чытае вашы задачы…" },
+ "How it’s going, in a few lines.": { "ru": "Как идут дела, в нескольких строках.", "pl": "Jak ci idzie, w kilku zdaniach.", "be": "Як ідуць справы, у некалькіх радках." },
+ "How it went, in a few lines.": { "ru": "Как всё прошло, в нескольких строках.", "pl": "Jak ci poszło, w kilku zdaniach.", "be": "Як усё прайшло, у некалькіх радках." }
+}

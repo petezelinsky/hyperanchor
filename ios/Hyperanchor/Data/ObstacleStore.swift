@@ -5,7 +5,8 @@ import Foundation
 /// Claude, the person allowed it and didn't turn obstacles off, the goals are loaded). While the Roadmap is open and the
 /// goals are saved (`look`), the server is also asked to look again at goals that are new or changed; it decides which
 /// need it and pays for it from its own small budget. An obstacle that isn't the person's can be taken off (`remove`)
-/// and put back (`restore`); the next look is told. Problems stay quiet: the Roadmap simply shows what there is.
+/// and put back (`restore`); the next look is told. What the plan itself says is in the way is waved away on this device
+/// only (`waved`). Problems stay quiet: the Roadmap simply shows what there is.
 @MainActor
 @Observable
 final class ObstacleStore {
@@ -13,16 +14,30 @@ final class ObstacleStore {
     /// Taken off here. A list that was on its way from the server before the removal got there doesn't bring them back.
     private(set) var off: Set<String> = []
 
+    /// What the plan itself said was in the way (`RoadmapHurdle`) and the person waved away, by its id, the latest last. The
+    /// server doesn't know of these.
+    private(set) var waved: [String]
+
     /// What the Roadmap shows.
     var obstacles: [Obstacle] { off.isEmpty ? list : list.filter { !off.contains($0.id) } }
 
     /// After a try that found the service away or today's budget for looks used up, the next waits this long.
     private static let pause: TimeInterval = 5 * 60
+    /// Goals just changed are looked at once they have settled: a date moved and put back with Undo is no change at all, and
+    /// what is in the way doesn't change under one's hands.
+    private static let settle: TimeInterval = 9
+    /// The most of what was waved away that is remembered.
+    private static let kept = 80
     /// A look covers one goal (the server says when more wait): at most this many in a row.
     private static let rounds = 12
 
     @ObservationIgnored private let backend: Backend
+    /// Where what was waved away is kept, for each account; nil: only in memory (the demo, whose goals are too).
+    @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored private let key: String
     @ObservationIgnored private var want = (read: false, look: false, key: "", today: DayKey.today())
+    /// When the goals' words or dates last changed.
+    @ObservationIgnored private var changed = Date.distantPast
     @ObservationIgnored private var busy = false
     @ObservationIgnored private var again = false
     @ObservationIgnored private var pausedUntil = Date.distantPast
@@ -33,8 +48,11 @@ final class ObstacleStore {
     /// What is said about one obstacle reaches the server in the order it was said.
     @ObservationIgnored private var told: [String: Task<Void, Never>] = [:]
 
-    init(backend: Backend) {
+    init(backend: Backend, account: String, defaults: UserDefaults?) {
         self.backend = backend
+        self.defaults = defaults
+        key = "notObstacles:\(account)"
+        waved = defaults?.stringArray(forKey: key) ?? []
     }
 
     /// What a look is about: the open goals' words and dates. When it changes, Claude may need to look again.
@@ -48,12 +66,13 @@ final class ObstacleStore {
     /// What the Roadmap wants now: whether to read, whether to look, about which goals and on which day.
     func update(read: Bool, look: Bool, goals: [Goal], today: DayKey) {
         let key = "\(Self.print(goals))|\(today)"
-        let changed = read != want.read || look != want.look || key != want.key
+        guard read != want.read || look != want.look || key != want.key else { return }
+        // (Goals that have only just been loaded aren't a change.)
+        if key != want.key, wasRead { changed = .now }
         want = (read, look, key, today)
-        guard read, changed else { return }
         timer?.cancel()
-        // A goal being typed changes with every key: the look waits until it has settled.
-        let wait = wasRead ? 0.9 : 0
+        guard read else { return }
+        let wait = wasRead ? max(0.9, changed.addingTimeInterval(Self.settle).timeIntervalSinceNow) : 0
         timer = Task { [weak self] in
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard !Task.isCancelled else { return }
@@ -68,6 +87,12 @@ final class ObstacleStore {
         list = []
         off = []
         asked = ""
+        wave([])
+    }
+
+    private func wave(_ ids: [String]) {
+        waved = Array(ids.suffix(Self.kept))
+        if waved.isEmpty { defaults?.removeObject(forKey: key) } else { defaults?.set(waved, forKey: key) }
     }
 
     private func run() async {
@@ -138,7 +163,11 @@ final class ObstacleStore {
 
     /// Takes an obstacle off the Roadmap: gone at once here, then on the server. False when the server couldn't be told
     /// (it is back on the line then).
-    func remove(_ o: Obstacle) async -> Bool {
+    func remove(_ h: RoadmapHurdle) async -> Bool {
+        guard let o = h.seen else {
+            wave(waved.filter { $0 != h.id } + [h.id])
+            return true
+        }
         off.insert(o.id)
         do {
             try await tell(o.id, removed: true)
@@ -153,7 +182,8 @@ final class ObstacleStore {
     }
 
     /// Puts back an obstacle that was taken off (Undo).
-    func restore(_ o: Obstacle) async {
+    func restore(_ h: RoadmapHurdle) async {
+        guard let o = h.seen else { return wave(waved.filter { $0 != h.id }) }
         // The server doesn't have it any more, or can't be reached: it stays off.
         guard (try? await tell(o.id, removed: false)) != nil else { return }
         // (A list read in between came without it.)

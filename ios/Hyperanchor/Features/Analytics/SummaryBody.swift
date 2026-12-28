@@ -11,17 +11,15 @@ struct SummaryBody: View {
     var body: some View {
         let (headline, points, next) = (of.summary.headline, of.summary.points, of.summary.next)
         VStack(alignment: .leading, spacing: 10) {
-            arriving(0, Text(headline)
+            arriving(0, Text(headline.withoutDots)
                 .type(Tokens.Typography.title2, weight: .semibold)
                 .foregroundStyle(.ink)
                 .padding(.bottom, 6))
             ForEach(Array(points.enumerated()), id: \.offset) { i, point in
-                arriving(i + 1, line(Text(point)) {
-                    Circle().fill(.ink3).frame(width: 4, height: 4).padding(.leading, 5).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
-                })
+                arriving(i + 1, Text(point.withoutDots).type(Tokens.Typography.callout).foregroundStyle(.ink2))
             }
             if !next.isEmpty {
-                arriving(points.count + 1, line(Text(AnalyticsWords.next(of)).fontWeight(.semibold) + Text(" \(next)")) {
+                arriving(points.count + 1, line(Text(AnalyticsWords.next(of)).fontWeight(.semibold) + Text(" \(next.withoutDots)")) {
                     Image(systemName: "arrow.right").font(.icon(11))
                 }
                 .foregroundStyle(.ink)

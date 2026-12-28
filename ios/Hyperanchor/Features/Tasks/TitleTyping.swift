@@ -11,18 +11,30 @@ struct TitleField: View {
     private let label: String
     @Binding private var text: String
     private let prompt: Text?
+    private let tracking: CGFloat
     private let onReturn: () -> Void
     @State private var typing = Typing()
+    @FocusState private var here: Bool
 
-    init(_ label: String, text: Binding<String>, prompt: Text? = nil, onReturn: @escaping () -> Void) {
+    /// `tracking`: letters set closer than the font has them.
+    init(_ label: String, text: Binding<String>, prompt: Text? = nil, tracking: CGFloat = 0, onReturn: @escaping () -> Void) {
         self.label = label
         _text = text
         self.prompt = prompt
+        self.tracking = tracking
         self.onReturn = onReturn
     }
 
     var body: some View {
         TextField(label, text: written, prompt: prompt, axis: .vertical)
+            .tracking(tracking)
+            .focused($here)
+            // A goal's title (it has a `tracking` of its own): the page takes a letter in at once, not at the end of the turn. The letters
+            // stand as they are set from their first frame, and VoiceOver, which reads the page the moment something is typed, doesn't
+            // find it with the words from before. (SwiftUI would put those back into the field then, and the next letter was lost.)
+            .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidChangeNotification)) { note in
+                if here, tracking != 0, let field = note.object as? UITextView { field.window?.layoutIfNeeded() }
+            }
             .onChange(of: text) { _, now in landed(now) }
             // A hardware keyboard's Return: a submit, with no line break. (Were a system to send both for one press
             // of the key, the press still counts once.)

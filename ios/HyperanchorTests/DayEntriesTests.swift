@@ -192,10 +192,6 @@ final class DayEntriesTests: XCTestCase {
         guard case .fold(.suggested(let label), let count, true) = rows[2].kind else { return XCTFail("no fold") }
         XCTAssertEqual(label, "Suggested for today")
         XCTAssertEqual(count, 3)
-        // The lines share one outline: each knows whether it is the first and the last of it.
-        let places = rows.compactMap { row -> GroupOutline.Place? in if case .offer(_, let place) = row.kind { place } else { nil } }
-        XCTAssertEqual(places.map(\.first), [true, false, false])
-        XCTAssertEqual(places.map(\.last), [false, false, true])
         // Folded, only its line shows (with how many there are); with nothing to offer there is no fold at all.
         let folded = DayEntry.rows(.init(day: today, today: today, stored: stored, offers: offers, offersOpen: false, carried: earlier))
         XCTAssertEqual(ids(folded), ["new", "a", "fold.suggested", "fold.earlier", "fold.done", "b"])

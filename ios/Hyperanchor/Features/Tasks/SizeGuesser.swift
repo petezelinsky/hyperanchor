@@ -149,14 +149,14 @@ final class SizeGuesser {
     /// The sentence under the sizes: Claude's guess explained, or — once the person has picked — what Claude guessed.
     static func footer(_ guess: SizeGuess?, picked: TaskSize?) -> String? {
         guard let guess else { return nil }
-        guard picked == nil else { return "Your pick. Claude guessed \(guess.size.word.lowercased())." }
+        guard picked == nil else { return tr("Your pick. AI guessed {word}.", ["word": guess.size.word.lowercased()]) }
         return sentence(guess)
     }
 
     /// "Claude's guess: about an hour, like “Hero section copy” on Nov 16." (or just "Claude's guess: about an hour.").
     static func sentence(_ guess: SizeGuess) -> String {
-        guard let like = guess.like else { return "Claude's guess: \(guess.size.time)." }
-        return "Claude's guess: \(guess.size.time), like “\(quote(like.title))” on \(Dates.short(like.date))."
+        guard let like = guess.like else { return tr("AI guess: {time}.", ["time": guess.size.time]) }
+        return tr("AI guess: {time}, like “{title}” on {date}.", ["time": guess.size.time, "title": quote(like.title), "date": Dates.short(like.date)])
     }
 
     /// A title in a sentence: one line, not too long.
@@ -172,6 +172,20 @@ extension View {
     /// Where a task is written: Claude's size guesses ask the signed-in account's server, where the person allowed the AI
     /// and wants them (Settings) and the server can make them (it has the key speaking uses, as the web asks).
     func sizeGuesses() -> some View { modifier(SizeGuesses()) }
+}
+
+extension Binding where Value == String {
+    /// The same words, told to the size guesser as they are typed. (Not in `onChange`, which comes after the event: with Return in the
+    /// same moment as the last letters, as when the keyboard puts a word right, it told of words already added, and their size
+    /// stayed in the empty field.)
+    @MainActor
+    func sized() -> Binding<String> {
+        let words = self
+        return Binding(get: { words.wrappedValue }, set: {
+            words.wrappedValue = $0
+            SizeGuesser.shared.write($0)
+        })
+    }
 }
 
 private struct SizeGuesses: ViewModifier {
@@ -211,7 +225,7 @@ struct SizeGuessChip: View {
         Group {
             if guesser.size != nil || (placeholder && guesser.sizing) {
                 if look == .compact {
-                    menu.help(guesser.size.map(SizeTag.tip) ?? "How big is it?")
+                    menu.help(guesser.size.map(SizeTag.tip) ?? tr("How big is it?"))
                 } else {
                     menu
                 }
@@ -237,7 +251,7 @@ struct SizeGuessChip: View {
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .accessibilityLabel(SizeTag.spoken(guesser.size, guessed: guessed))
-        .accessibilityHint(guesser.size == nil ? "Set it" : "Change")
+        .accessibilityHint(guesser.size == nil ? tr("Set it") : tr("Change"))
         .accessibilityIdentifier("composer.size")
         .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
     }
@@ -254,7 +268,7 @@ struct SizeGuessChip: View {
                         .foregroundStyle(.ink)
                 }
                 if look == .full, guessed {
-                    Text("Claude's guess")
+                    Text(tr("AI guess"))
                         .font(.token(Tokens.Typography.footnote))
                         .foregroundStyle(.ink3)
                 }

@@ -9,6 +9,8 @@ struct ResultCard: View {
     let name: String
     /// The period's tasks are still on their way: a soft band of light stands for every number.
     var blank = false
+    /// Its name is said here, over the result.
+    var named = true
     @Environment(\.measures) private var measures
 
     var body: some View {
@@ -26,7 +28,7 @@ struct ResultCard: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var result: some View { Result(page: page, name: name, blank: blank, big: measures.phone ? 50 : 58) }
+    private var result: some View { Result(page: page, name: name, blank: blank, big: measures.phone ? 50 : 58, named: named) }
 
     /// Two lines across the block: the big number and the small ones stand on one, their words on the other.
     private func beside(_ figures: [AnalyticsWords.Figure]) -> some View {
@@ -66,21 +68,21 @@ private struct Result: View {
     let name: String
     let blank: Bool
     let big: CGFloat
+    var named = true
     @TextScale(relativeTo: .largeTitle) private var scale: CGFloat
 
     var body: some View {
         let done = page.total.done
         let versus = blank ? nil : AnalyticsWords.versus(page)
-        let size = big * scale
+        let size = big * scale, close = -0.05 * size
         VStack(alignment: .leading, spacing: 0) {
-            Text(name).analyticsNote()
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(Stats.num(done))
+            if named { Text(name).analyticsNote() }
+            HStack(alignment: .firstTextBaseline, spacing: 10 + close) {
+                Text.figures(num(done), close: close)
                     .font(.system(size: size, weight: .light))
-                    .tracking(-0.05 * size)
                     .monospacedDigit()
                     .foregroundStyle(.ink)
-                    .modifier(ComesIn(number: Stats.num(done)))
+                    .modifier(ComesIn(number: num(done)))
                     .stillComing(blank, room: 18, inset: size * 0.18)
                 Text(AnalyticsWords.done(done))
                     .type(Tokens.Typography.callout)
@@ -106,7 +108,7 @@ private struct Result: View {
             .padding(.top, 4)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name): \(Stats.num(done)) \(AnalyticsWords.done(done))")
+        .accessibilityLabel("\(name): \(num(done)) \(AnalyticsWords.done(done))")
         .accessibilityValue(versus?.text ?? "")
         .accessibilityAddTraits(.isHeader)
     }
@@ -141,7 +143,7 @@ private struct FigureView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(figure.name)
         .accessibilityValue(figure.spoken)
-        .help(figure.tip)
+        .help(tr(figure.tip))
     }
 }
 

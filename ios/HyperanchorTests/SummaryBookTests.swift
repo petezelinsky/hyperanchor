@@ -61,7 +61,7 @@ final class SummaryBookTests: XCTestCase {
         func problem(_ problem: SummaryProblem, done: Int = 8, writing: Bool = false) -> SummaryStanding {
             standing(.init(state: none.state, writing: writing, problem: problem), done: done)
         }
-        XCTAssertEqual(problem(.failed(.busy)).trouble, "Claude is busy right now. Try again in a moment.")
+        XCTAssertEqual(problem(.failed(.busy)).trouble, "AI is busy right now. Try again in a moment.")
         XCTAssertTrue(problem(.failed(.busy)).can)
         XCTAssertNil(problem(.failed(.busy), writing: true).trouble)
         XCTAssertNil(problem(.failed(.limit)).trouble)
@@ -73,15 +73,15 @@ final class SummaryBookTests: XCTestCase {
     }
 
     func testWhatThePanelSays() {
-        XCTAssertEqual(AnalyticsWords.lead(current: true), "How it’s going, in a few lines from Claude.")
-        XCTAssertEqual(AnalyticsWords.lead(current: false), "How it went, in a few lines from Claude.")
+        XCTAssertEqual(AnalyticsWords.lead(current: true), "How it’s going, in a few lines.")
+        XCTAssertEqual(AnalyticsWords.lead(current: false), "How it went, in a few lines.")
         XCTAssertEqual(AnalyticsWords.unlocks(after: 1), "Unlocks after 1 more task done")
         XCTAssertEqual(AnalyticsWords.another(after: 7), "A new one after 7 more tasks done")
         XCTAssertEqual(AnalyticsWords.none(deleted: true), "Its summary was deleted.")
         XCTAssertEqual(AnalyticsWords.none(deleted: false), "Too few tasks done for a summary.")
         XCTAssertEqual(AnalyticsWords.next(saved()), "Next week:")
         XCTAssertEqual([SummaryMark.none, .written, .writing].map(AnalyticsWords.summary),
-                       ["AI summary", "AI summary: one is written for this period", "AI summary: Claude is writing it"])
+                       ["AI summary", "AI summary: one is written for this period", "AI summary: it is being written"])
     }
 
     func testWhenAndWhatASummaryIsAbout() {

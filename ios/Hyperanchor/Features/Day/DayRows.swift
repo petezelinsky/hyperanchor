@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The day's rows other than its tasks, as the web's: "New task" (with Speak), the groups that fold and the quiet lines.
+// The day's rows other than its tasks: "New task" (with Speak), what else there is for the day, and the quiet lines.
 // Every row lines up with the task cards: its mark where their box is (28 points in on iPhone, 12 on iPad), its words where
 // theirs start (58 and 42).
 
@@ -19,7 +19,7 @@ struct DayNewTaskRow: View {
                 HStack(spacing: 0) {
                     MarkTile(Icon.plus)
                         .frame(width: 30, alignment: .leading)
-                    Text("New task")
+                    Text(tr("New task"))
                         .font(.token(Tokens.Typography.callout))
                         .foregroundStyle(.ink2)
                     Spacer(minLength: 0)
@@ -28,7 +28,7 @@ struct DayNewTaskRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle())
-            .accessibilityLabel("New task")
+            .accessibilityLabel(tr("New task"))
             .accessibilityIdentifier("newTask")
             // At the end of the line: Speak — the web's chip with its word (the round button is the iPhone bar's).
             if speaks { SpeakButton(.full) }
@@ -40,104 +40,118 @@ struct DayNewTaskRow: View {
     }
 }
 
-/// A group under the list that folds (what is suggested, earlier days, done): a circle with a chevron where the tasks'
-/// boxes are, the name, and at its end how many it holds or, while it is open, what can be done with all of them (`whole`).
-struct DayFoldRow: View {
-    /// What can be done with all of a group at once.
-    enum Whole {
-        /// "Add all": everything suggested becomes a task of the day.
-        case add(() -> Void)
-        /// "Move all to today": every task left open on an earlier day.
-        case move(() -> Void)
-    }
+/// What else there is for the day, in one line under its tasks, each group a word and how many it holds. A tap
+/// opens it right under the line, and closes the one that was open.
+struct DayGroups: View {
+    let groups: [DayEntry.Group]
+    let toggle: (DayEntry.Fold) -> Void
 
-    let label: String
-    let count: Int
-    let open: Bool
-    let identifier: String
-    let toggle: () -> Void
-    var whole: Whole?
-
+    /// Between the tasks and the line.
+    static let over: CGFloat = 14
     @Environment(\.narrowWindow) private var narrow
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @TextScale(relativeTo: .footnote) private var scale: CGFloat
 
     var body: some View {
-        // Large text: what can be done with all of it gets a line of its own.
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        let whole = open ? whole : nil
-        layout {
-            fold(counts: whole == nil)
-            if let whole {
-                button(whole)
-                    .padding(.trailing, (narrow ? TaskCard.mark : 12) - QuietButtonStyle.inset)
-                    .transition(.opacity)
-            }
+        // (A narrow iPhone has them closer together, and where the words are long, without their signs.)
+        ViewThatFits(in: .horizontal) {
+            line(tight: false)
+            line(tight: true)
+            line(tight: true, signs: false)
         }
-        .animation(Motion.choose(Motion.out(Tokens.Motion.fast), reduceMotion: reduceMotion), value: open)
-        .listRowInsets(EdgeInsets(top: 8 - TaskCard.gap / 2, leading: 0, bottom: TaskCard.gap / 2, trailing: 0))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, narrow ? TaskCard.margin : 0)
+        // (On iPhone the place a new task comes in over them has it: `LandingRoom`.)
+        .padding(.top, narrow ? 0 : Self.over)
+        .padding(.bottom, 4)
+        .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
     }
 
-    @ViewBuilder
-    private func button(_ whole: Whole) -> some View {
-        switch whole {
-        case .add(let add):
-            Button(action: add) {
-                HStack(spacing: 4) {
-                    Image(systemName: Icon.plus)
-                        .font(.icon(11))
-                        .accessibilityHidden(true)
-                    Text("Add all")
-                }
+    private func line(tight: Bool, signs: Bool = true) -> some View {
+        HStack(spacing: tight ? 6 : 8) {
+            ForEach(groups) { group in
+                WordCapsule(word: group.fold.word, count: group.count, on: group.open, tight: tight) { if signs { GroupSign(fold: group.fold) } } action: { toggle(group.fold) }
+                    .accessibilityLabel("\(group.fold.label), \(num(group.count))")
+                    .accessibilityValue(group.open ? tr("Expanded") : tr("Collapsed"))
+                    .accessibilityIdentifier(group.id)
             }
-            .buttonStyle(QuietButtonStyle())
-            .accessibilityIdentifier("offers.addAll")
-        case .move(let move):
-            DayMoveButton(label: "Move all to today", action: move)
-                .accessibilityIdentifier("moveToToday")
         }
-    }
-
-    /// `counts`: how many there are, at the line's end.
-    private func fold(counts: Bool) -> some View {
-        Button(action: toggle) {
-            HStack(spacing: 0) {
-                MarkTile("chevron.right", turned: open ? 90 : 0)
-                    .frame(width: 30, alignment: .leading)
-                Text(label)
-                    .font(.token(Tokens.Typography.footnote, weight: .medium))
-                    .foregroundStyle(.ink2)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 8)
-                if counts {
-                    Text(verbatim: "\(count)")
-                        .font(.token(Tokens.Typography.caption))
-                        .monospacedDigit()
-                        .foregroundStyle(.ink3)
-                        .contentTransition(.numericText())
-                        .transition(.opacity)
-                }
-            }
-            .padding(.leading, narrow ? TaskCard.mark : 12)
-            .padding(.trailing, !counts ? 0 : narrow ? TaskCard.mark : 12)
-            .frame(minHeight: max(44, (narrow ? 42 : 40) * scale))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel("\(label), \(count)")
-        .accessibilityValue(open ? "Expanded" : "Collapsed")
-        .accessibilityIdentifier(identifier)
     }
 }
 
-extension Preferences {
-    /// "Done" under a day's list opens or folds away, on every day alike.
-    func foldCompleted() {
-        let opening = !completedExpanded
-        animated(TaskActions.motion(opening ? Motion.out() : Motion.in(Tokens.Motion.base))) { completedExpanded = opening }
+/// While a new task is written, what else there is for the day keeps its place and is out of sight: the task comes in right over
+/// it, and with the keyboard gone it is there again.
+struct StandsAside: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(on ? 0 : 1)
+            .animation(.easeOut(duration: on ? Tokens.Motion.fast : Tokens.Motion.base), value: on)
+            .allowsHitTesting(!on)
+            .accessibilityHidden(on)
+    }
+}
+
+/// A task's own box as the sign of a group of them: dashed while it is no task yet, open while it is to be done, and the tick
+/// alone once it is.
+struct GroupSign: View {
+    let fold: DayEntry.Fold
+    private let size: CGFloat = 13
+
+    var body: some View {
+        Group {
+            switch fold {
+            case .suggested: DashedBox(size: size)
+            case .earlier: Circle().strokeBorder(.checkRing, lineWidth: 1.5)
+            case .done:
+                Checkmark()
+                    .stroke(.ink3, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                    .frame(width: size + 4, height: size + 4)
+                    .padding(.horizontal, -2.5)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// What can be done with all of the open group at once, over its rows.
+struct DayWhole: View {
+    enum Whole {
+        /// Everything suggested becomes a task of the day.
+        case add(() -> Void)
+        /// Every task left open on an earlier day comes along.
+        case move(() -> Void)
+    }
+
+    let whole: Whole
+
+    @Environment(\.narrowWindow) private var narrow
+
+    var body: some View {
+        HStack(spacing: 8) {
+            switch whole {
+            case .add(let add):
+                Text(tr("From your goals and habits"))
+                Spacer(minLength: 0)
+                Button(tr("Add all"), action: add)
+                    .accessibilityIdentifier("offers.addAll")
+            case .move(let move):
+                Text(tr("Still open"))
+                Spacer(minLength: 0)
+                DayMoveButton(label: tr("All to today"), action: move)
+                    .accessibilityIdentifier("moveToToday")
+            }
+        }
+        .buttonStyle(QuietButtonStyle())
+        .font(.token(Tokens.Typography.footnote))
+        .foregroundStyle(.ink3)
+        .padding(.leading, narrow ? TaskCard.mark : 12)
+        .padding(.trailing, (narrow ? TaskCard.mark : 12) - QuietButtonStyle.inset)
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
     }
 }
 
@@ -150,18 +164,18 @@ struct DayLeftOpenNotice: View {
     @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
-        let words = Text("\(count) left open on this day")
+        let words = Text(trn(count, "{n} left open on this day", "{n} left open on this day"))
             .font(.token(Tokens.Typography.footnote))
             .foregroundStyle(.ink2)
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) {
                 words.lineLimit(1)
-                DayMoveButton(label: "Move to today", action: move)
+                DayMoveButton(label: tr("Move to today"), action: move)
                 Spacer(minLength: 0)
             }
             VStack(alignment: .leading, spacing: 0) {
                 words
-                DayMoveButton(label: "Move to today", action: move)
+                DayMoveButton(label: tr("Move to today"), action: move)
                     .padding(.leading, -QuietButtonStyle.inset)
             }
         }
@@ -187,7 +201,7 @@ struct DayClearedLine: View {
             .font(.token(Tokens.Typography.body))
             .foregroundStyle(.ink3)
             .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-            .padding(.leading, narrow ? TaskCard.words : 42)
+            .padding(.leading, narrow ? TaskCard.margin : 42)
             .padding(.trailing, 16)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
@@ -204,7 +218,7 @@ struct DayShowMore: View {
     @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
-        Button("Show \(count) more", action: more)
+        Button(tr("Show {n} more", ["n": num(count)]), action: more)
             .buttonStyle(QuietButtonStyle())
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, (narrow ? TaskCard.words : 42) - QuietButtonStyle.inset)

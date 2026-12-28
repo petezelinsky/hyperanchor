@@ -117,8 +117,8 @@ private struct SummarySidebar: ViewModifier {
                 animated(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) { prefs.summaryWidth = SummaryWidth.usual }
             })
             .accessibilityElement()
-            .accessibilityLabel("AI summary width")
-            .accessibilityValue(Stats.num(Int(width)))
+            .accessibilityLabel(tr("AI summary width"))
+            .accessibilityValue(num(Int(width)))
             .accessibilityAdjustableAction { way in keep(kept + (way == .increment ? 16 : -16), was: kept) }
             .accessibilityIdentifier("summary.edge")
     }
@@ -131,10 +131,10 @@ private struct SummarySidebar: ViewModifier {
 }
 
 /// The line between the page and the sidebar, with a small grip on it (inside, where the sidebar lies over the page) that
-/// says it can be pulled: darker under the pointer, and while it is held.
-private struct SidebarEdge: View {
+/// says it can be pulled: darker under the pointer, and while it is held. (The Roadmap's panel has the same.)
+struct SidebarEdge: View {
     let held: Bool
-    let over: Bool
+    var over = false
     @State private var hovering = false
 
     var body: some View {
@@ -159,11 +159,11 @@ struct SummarySheet: View {
 
     var body: some View {
         SummaryPanel(sheet: true) { dock.asked = false }
-            .background(.sheetGray)
+            .background(.elevated)
             .lensSurface(dock.lens)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
-            .sheetSurface(.sheetGray)
+            .sheetSurface(.elevated)
     }
 }
 
@@ -189,8 +189,8 @@ struct SummaryToggle: View {
         .overlay { if mark == .writing && !reduceMotion { RunningArc() } }
         .onHover { hovering = $0 }
         .keyboardShortcut("]", modifiers: [])
-        .help("Show AI summary (])")
-        .accessibilityShowsLargeContentViewer { Label("AI summary", systemImage: Icon.agent) }
+        .help(tr("Show AI summary (])"))
+        .accessibilityShowsLargeContentViewer { Label(tr("AI summary"), systemImage: Icon.ai) }
         .accessibilityIdentifier("summary.toggle")
         .goesAlong()
     }

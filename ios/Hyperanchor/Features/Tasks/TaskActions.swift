@@ -21,14 +21,16 @@ struct TaskActions {
     func toggle(_ task: TaskItem) {
         let step = store.toggle(task.id)
         Haptics.ticked(!task.done)
+        if !task.done { FirstSteps.shared.did(.tick) }
         if !task.done, page == today, task.date < today {
-            show(TaskStore.Notice(message: "“\(TaskStore.quoted(task.title))” is done", undo: step))
+            show(TaskStore.Notice(message: tr("“{title}” is done", ["title": TaskStore.quoted(task.title)]), undo: step))
         }
     }
 
     /// To another day: "Moved to tomorrow", with Undo.
     func move(_ task: TaskItem, to date: DayKey) {
         let notice = animated(Self.motion(Motion.settle)) { store.moveTo(task.id, date, today: today) }
+        if date > today { FirstSteps.shared.did(.move) }
         show(notice)
     }
 
@@ -70,7 +72,7 @@ struct TaskActions {
     func show(_ notice: TaskStore.Notice?) {
         guard let notice else { return }
         guard let step = notice.undo else { return toaster.show(notice.message) }
-        toaster.show(notice.message, action: "Undo") { [store] in
+        toaster.show(notice.message, action: tr("Undo")) { [store] in
             animated(Self.motion(Motion.settle)) { _ = store.undo(step) }
         }
     }
@@ -81,10 +83,11 @@ struct TaskActions {
     }
 }
 
-/// A task's menu, the same wherever a task has one (the long press, and "…" on iPad). From the top: the day it goes to,
-/// what is done with it, its size and its goal with what is chosen under them, and Delete apart. Its order in the day is
-/// for dragging (VoiceOver and the keyboard have Move up and Move down); the goals open in a room of their own
-/// (`TaskGoalSheet`).
+/// A task's menu, the same wherever a task has one (the long press, and "…" on iPad). It is short: the day it goes to, Focus, its words,
+/// its size, Delete. What is needed once in a while (its days, its goal, its parts) is one level in. A day of a goal has its name, its
+/// rhythm and its goal from there, so it has the way to it instead. Its order in the day is for dragging (VoiceOver and the keyboard have
+/// Move up and Move down); the month, the days and the goals open in a room of their own (`TaskDaySheet`, `TaskDaysSheet`,
+/// `TaskGoalSheet`).
 struct TaskMenuItems: View {
     let task: TaskItem
     let today: DayKey
@@ -100,52 +103,91 @@ struct TaskMenuItems: View {
     /// The task is in a day's window over Month (iPad).
     var inWindow = false
 
+    @Environment(TaskStore.self) private var store
+    @Environment(Toaster.self) private var toaster
+
+    /// Focus stands on the task, and starts with it.
+    private var focuses: Bool { !task.done }
+
     var body: some View {
-        ControlGroup {
-            Button("Today", systemImage: "sun.max") { move(today) }
-                .disabled(task.date == today)
-            Button("Tomorrow", systemImage: "arrow.right") { move(tomorrow) }
-                .disabled(task.date == tomorrow)
-            Button("Next week", systemImage: "calendar") { move(nextWeek) }
-                .disabled(task.date == nextWeek)
-        }
         Section {
-            Button(task.done ? "Mark as open" : "Mark as done", systemImage: task.done ? "circle" : "checkmark.circle", action: toggle)
-            if let edit {
-                Button("Edit", systemImage: "pencil", action: edit)
-            }
-            // By hand any open task can be split: the line for its first part (or the next one) opens inside it.
-            if let writePart, !task.done {
-                Button(partWords, systemImage: "list.bullet.indent", action: writePart)
-                    .disabled(!roomForParts)
+            ControlGroup {
+                day(tr("Today"), "sun.max", today)
+                day(tr("Tomorrow"), "arrow.right", tomorrow)
+                Button(tr("Pick a day"), systemImage: "calendar", action: pickDay)
             }
         }
         Section {
+            if focuses {
+                Button(tr("Focus"), systemImage: Icon.focus) { router.startFocus(on: task.date, hasOpen: true, first: task.id) }
+            }
+            // (Ticking it is what its box is for, a tap away: here it would only make the menu longer.)
+            if let edit, daily == nil {
+                Button(tr("Edit"), systemImage: "pencil", action: edit)
+            }
             SizeMenu(task: task, pick: setSize)
-            if offersGoals {
-                Button(action: pickGoal) {
-                    Label("Goal", systemImage: Icon.goals)
-                    if let goal { Text(goal.title) }
+            if let daily {
+                Button(tr("Open goal"), systemImage: Icon.goals) { router.openGoal(daily.id) }
+            } else {
+                Menu {
+                    Button(tr("Repeat"), systemImage: "repeat", action: pickDays)
+                    if offersGoals { Button(tr("Goal"), systemImage: Icon.goals, action: pickGoal) }
+                    // By hand any open task can be split: the line for its first part (or the next one) opens inside it.
+                    if let writePart, !task.done, roomForParts {
+                        Button(partWords, systemImage: "list.bullet.indent", action: writePart)
+                    }
+                } label: {
+                    Label(tr("More"), systemImage: "ellipsis")
                 }
             }
         }
         Section {
-            Button(role: .destructive, action: delete) { DestructiveMenuLabel("Delete", systemImage: "trash") }
+            if repeats {
+                Menu {
+                    Button(tr("Only this one"), role: .destructive, action: delete)
+                    Button(tr("This one and all that follow"), role: .destructive, action: stop)
+                } label: {
+                    DestructiveMenuLabel(tr("Delete"), systemImage: "trash")
+                }
+            } else {
+                Button(role: .destructive, action: delete) { DestructiveMenuLabel(tr("Delete"), systemImage: "trash") }
+            }
         }
     }
 
     /// The same for VoiceOver's actions on the task itself, each said in full, with the way to its goal.
     @ViewBuilder
     var spoken: some View {
-        Button(task.done ? "Mark as open" : "Mark as done", action: toggle)
-        if let edit { Button("Edit", action: edit) }
+        Button(task.done ? tr("Mark as open") : tr("Mark as done"), action: toggle)
+        if let edit { Button(tr("Edit"), action: edit) }
         if let writePart, !task.done, roomForParts { Button(partWords, action: writePart) }
-        if task.date != today { Button("Move to today") { move(today) } }
-        if task.date != tomorrow { Button("Move to tomorrow") { move(tomorrow) } }
-        if task.date != nextWeek, nextWeek != tomorrow { Button("Move to next week") { move(nextWeek) } }
-        if offersGoals { Button("Choose a goal", action: pickGoal) }
-        if let goal { Button("Open goal") { router.openGoal(goal.id) } }
-        Button("Delete", action: delete)
+        if task.date != today { Button(tr("Move to today")) { move(today) } }
+        if task.date != tomorrow { Button(tr("Move to tomorrow")) { move(tomorrow) } }
+        if task.date != nextWeek, nextWeek != tomorrow { Button(tr("Move to next week")) { move(nextWeek) } }
+        Button(tr("Pick a day"), action: pickDay)
+        Button(tr("Repeat"), action: pickDays)
+        if offersGoals { Button(tr("Choose a goal"), action: pickGoal) }
+        if let goal { Button(tr("Open goal")) { router.openGoal(goal.id) } }
+        Button(tr("Delete"), action: delete)
+        if repeats { Button(tr("Stop repeating"), action: stop) }
+    }
+
+    /// It comes back by itself, and leads to no goal of its own (that one is given up in the goal).
+    private var repeats: Bool { daily == nil && Run.Mark(task.id) != nil }
+
+    /// It goes, and with it all the days ahead; what was done stays.
+    private func stop() {
+        guard let run = store.run(of: task) else { return delete() }
+        let actions = TaskActions(store: store, toaster: toaster, today: today)
+        let notice = animated(TaskActions.motion(Motion.in(Tokens.Motion.base))) { store.giveUp(run) }
+        Haptics.remove()
+        actions.show(notice)
+    }
+
+    /// Off to that day; where it is already, there is nothing to press.
+    private func day(_ word: String, _ symbol: String, _ day: DayKey) -> some View {
+        Button { move(day) } label: { MenuLabel(word, systemImage: symbol, off: task.date == day) }
+            .disabled(task.date == day)
     }
 
     private var tomorrow: DayKey { today.adding(days: 1) }
@@ -153,10 +195,15 @@ struct TaskMenuItems: View {
     private var goal: Goal? { goals.goal(task.goalId) }
     /// There is a goal to choose, or one to let go.
     private var offersGoals: Bool { goal != nil || !goals.active.isEmpty }
-    private var partWords: String { task.parts == nil ? "Split into parts" : "Add a part" }
+    private var partWords: String { task.parts == nil ? tr("Split into parts") : tr("Add a part") }
     private var roomForParts: Bool { (task.parts?.count ?? 0) < Parts.most }
 
-    private func pickGoal() { router.goalPick = GoalPick(task: task.id, inWindow: inWindow) }
+    private func pickGoal() { pick(.goal) }
+    private func pickDays() { pick(.run) }
+    private func pickDay() { pick(.day) }
+    private func pick(_ what: GoalPick.What) { router.goalPick = GoalPick(task: task.id, inWindow: inWindow || router.roadmapSheet, what: what) }
+    /// The goal it is one of the days of.
+    private var daily: Goal? { goals.runDay?(task) == nil ? nil : goal }
 }
 
 /// Which text field has the keyboard.
@@ -177,6 +224,9 @@ struct ComposerRow: View {
     let submit: () -> Void
     /// Changes each time the row starts afresh: the field fades in.
     var run = 0
+    /// The day the task goes to, and whether how often its words say it comes was taken back.
+    let day: DayKey
+    @Binding var once: Bool
     var cancel: (() -> Void)?
 
     @Environment(\.narrowWindow) private var narrow
@@ -185,10 +235,12 @@ struct ComposerRow: View {
     @ScaledMetric(relativeTo: .callout) private var padding: CGFloat = 13
     @State private var shown = 1.0
 
-    init(title: Binding<String>, notes: Binding<String>, focus: FocusState<TaskField?>.Binding, run: Int = 0,
+    init(title: Binding<String>, notes: Binding<String>, day: DayKey, once: Binding<Bool>, focus: FocusState<TaskField?>.Binding, run: Int = 0,
          cancel: (() -> Void)? = nil, submit: @escaping () -> Void) {
         _title = title
         _notes = notes
+        _once = once
+        self.day = day
         self.focus = focus
         self.run = run
         self.cancel = cancel
@@ -202,12 +254,13 @@ struct ComposerRow: View {
                 .frame(width: 30, height: firstLine, alignment: .leading)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                LineField(text: $title, prompt: "New task", style: .callout, most: TaskItem.titleMax, returnKey: .next,
-                          spoken: "New task title", identifier: "composer.title", onReturn: submit) { cancel?() }
+                LineField(text: $title.sized(), prompt: tr("New task"), style: .callout, most: TaskItem.titleMax, returnKey: .next,
+                          spoken: tr("New task title"), identifier: "composer.title", onReturn: submit) { cancel?() }
                     .focused(focus, equals: .newTitle)
-                LineField(text: $notes, prompt: "Notes", style: .subheadline, ink: Tokens.ink2, most: TaskItem.notesMax, returnKey: .next,
-                          spoken: "New task notes", identifier: "composer.notes", onReturn: submit) { cancel?() }
+                LineField(text: $notes, prompt: tr("Notes"), style: .subheadline, ink: Tokens.ink2, most: TaskItem.notesMax, returnKey: .next,
+                          spoken: tr("New task notes"), identifier: "composer.notes", onReturn: submit) { cancel?() }
                     .focused(focus, equals: .newNotes)
+                if let rhythm = Rhythm.read(title) { RhythmChip(rhythm: rhythm, day: day, on: !once) { once.toggle() }.transition(.opacity) }
             }
             .padding(.vertical, padding - 1)
             .padding(.trailing, 8)
@@ -233,6 +286,5 @@ struct ComposerRow: View {
         .cardRow(wide: !narrow)
         .sizeGuesses()
         .onAppear { SizeGuesser.shared.write(title) }
-        .onChange(of: title) { _, t in SizeGuesser.shared.write(t) }
     }
 }

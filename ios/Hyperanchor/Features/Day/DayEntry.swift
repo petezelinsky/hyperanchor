@@ -5,19 +5,29 @@ struct DayEntry: Identifiable {
     enum Kind {
         /// A past day: "2 left open on this day", with the way to bring them along.
         case leftOpen([TaskItem])
+        /// What is on the person's calendar that day.
+        case events([DayEvent])
         /// "New task", or the new task being written.
         case newTask
         /// A task, and whether it can go up or down among the open ones (nil: it stays where it is).
         case task(TaskItem, Order?)
-        /// iPhone: where a task written in the bar at the bottom will land.
-        case landing(open: Bool)
+        /// iPhone: where a task written in the bar at the bottom will land. With `groups` under it no place is made for it ahead of
+        /// time: they stay where they are.
+        case landing(open: Bool, groups: Bool = false)
         /// One quiet sentence where nothing is left.
         case cleared(String)
         case fold(Fold, count: Int, open: Bool)
-        /// Something the day could also hold, and its place in the group.
-        case offer(DayOffer, GroupOutline.Place)
+        /// The groups side by side in one line under the tasks, and what can be done with all of the open one.
+        case groups([Group])
+        case whole(Fold)
+        /// Something the day could also hold.
+        case offer(DayOffer)
         /// "Show 40 more".
         case more(Int)
+        /// The first visit: the agent, and what it asks.
+        case hello
+        /// And what it tells them after it, one thing at a time.
+        case lesson(FirstSteps.Lesson)
     }
 
     enum Fold {
@@ -30,8 +40,17 @@ struct DayEntry: Identifiable {
         var label: String {
             switch self {
             case .suggested(let words): words
-            case .earlier: "From earlier days"
-            case .done: "Done"
+            case .earlier: tr("From earlier days")
+            case .done: tr("Done")
+            }
+        }
+
+        /// In one line with the others.
+        var word: String {
+            switch self {
+            case .suggested: tr("Suggested")
+            case .earlier: tr("Earlier")
+            case .done: tr("Done")
             }
         }
 
@@ -42,6 +61,13 @@ struct DayEntry: Identifiable {
             case .done: "fold.done"
             }
         }
+    }
+
+    struct Group: Identifiable {
+        let fold: Fold
+        let count: Int
+        let open: Bool
+        var id: String { fold.identifier }
     }
 
     struct Order {
@@ -61,6 +87,8 @@ struct DayEntry: Identifiable {
     var foot = false
     /// Said just now for another day (Speak): put among this day's own tasks, it becomes one of them.
     var guest = false
+    /// A done task's place on the shelf they lie on.
+    var shelf: ShelfPlace?
 
     /// A task the keyboard's ↑ ↓ go through.
     var visibleTaskID: String? {
@@ -94,6 +122,8 @@ extension DayEntry {
         /// The place a new task lands in, after what's left (iPhone), and whether it's open (one is being written).
         var landing: Bool?
         var composing = false
+        /// What is on the person's calendar that day (`CalendarDesk`).
+        var events: [DayEvent] = []
         /// What the day could also hold, and whether it shows.
         var offers: [DayOffer] = []
         var offersOpen = true
@@ -131,6 +161,7 @@ extension DayEntry {
         if past, !leftOpen.isEmpty, !input.inMonth { out.append(DayEntry(id: "left-open", kind: .leftOpen(leftOpen))) }
 
         if input.newTaskRow { out.append(DayEntry(id: "new", kind: .newTask)) }
+        if !input.events.isEmpty { out.append(DayEntry(id: "events", kind: .events(input.events))) }
 
         // A task can go one place up or down among the open ones (not while its tick plays).
         let reorderable = own.filter { !$0.done && !leavingIDs.contains($0.id) }
@@ -146,13 +177,10 @@ extension DayEntry {
         if let writing = input.landing { out.append(DayEntry(id: LandingRoom.id, kind: .landing(open: writing))) }
 
         if !input.offers.isEmpty {
-            let words = isToday ? "Suggested for today" : day == today.adding(days: 1) ? "Suggested for tomorrow" : "Suggested for this day"
+            let words = isToday ? tr("Suggested for today") : day == today.adding(days: 1) ? tr("Suggested for tomorrow") : tr("Suggested for this day")
             out.append(DayEntry(id: "fold.suggested", kind: .fold(.suggested(words), count: input.offers.count, open: input.offersOpen)))
             if input.offersOpen {
-                for (i, offer) in input.offers.enumerated() {
-                    let place = GroupOutline.Place(first: i == 0, last: i == input.offers.count - 1)
-                    out.append(DayEntry(id: "offer.\(offer.id)", kind: .offer(offer, place)))
-                }
+                out += input.offers.map { DayEntry(id: "offer.\($0.id)", kind: .offer($0)) }
             }
         }
 
@@ -181,20 +209,51 @@ extension DayEntry {
         return out
     }
 
-    /// Said for days that haven't been read, without a connection (`NotLoaded` on the web).
-    static let offline = "You’re offline. Your tasks will show up when you’re back."
+    /// The groups' heads gather in one line where the first of them stood, with the rows of the open one after it.
+    static func gathered(_ rows: [DayEntry]) -> [DayEntry] {
+        var groups: [Group] = []
+        var first: Int?
+        var out: [DayEntry] = []
+        var done: [Int] = []
+        for row in rows {
+            guard case .fold(let fold, let count, let open) = row.kind else {
+                if groups.last?.id == Fold.done.identifier { done.append(out.count) }
+                out.append(row)
+                continue
+            }
+            if first == nil { first = out.count }
+            groups.append(Group(fold: fold, count: count, open: open))
+        }
+        for i in done { out[i].shelf = ShelfPlace(first: i == done.first, last: i == done.last) }
+        guard let first else { return rows }
+        out.insert(DayEntry(id: "groups", kind: .groups(groups)), at: first)
+        if let i = out.firstIndex(where: { $0.id == LandingRoom.id }) { out[i] = DayEntry(id: LandingRoom.id, kind: .landing(open: false, groups: true)) }
+        if let open = groups.first(where: \.open), open.count > 1, open.id != Fold.done.identifier {
+            out.insert(DayEntry(id: "whole", kind: .whole(open.fold)), at: first + 1)
+        }
+        return out
+    }
+
+    /// What stands under the day's tasks: the line of groups, and the rows of the open one.
+    static func underTasks(_ rows: [DayEntry]) -> Set<String> {
+        guard let first = rows.firstIndex(where: { if case .groups = $0.kind { true } else { false } }) else { return [] }
+        return Set(rows[first...].map(\.id))
+    }
+
+    /// Said for days that haven't been read, without a connection (`NotLoaded` on the web). (`tr` where it is shown.)
+    static let offline = mark("You’re offline. Your tasks will show up when you’re back.")
 
     /// The one quiet sentence where nothing is left: what the day held, or that nothing is planned yet. Nil: the day is
     /// still on its way.
     private static func cleared(_ input: Input) -> String? {
         let day = input.day, today = input.today
-        guard input.read else { return input.offline ? offline : nil }
-        guard input.stored.isEmpty else { return day == today ? "All done for today." : "Everything on this day is done." }
-        if input.inMonth { return "Nothing planned." }
-        if day < today { return "Nothing was planned on this day." }
+        guard input.read else { return input.offline ? tr(offline) : nil }
+        guard input.stored.isEmpty else { return day == today ? tr("All done for today.") : tr("Everything on this day is done.") }
+        if input.inMonth { return tr("Nothing planned.") }
+        if day < today { return tr("Nothing was planned on this day.") }
         // (with tasks from earlier days under it, today isn't empty: only its own list is)
-        if day == today { return input.carried.isEmpty ? "Nothing planned for today." : "Nothing planned yet." }
-        return "Nothing planned for \(day == today.adding(days: 1) ? "tomorrow" : Dates.dayName(day)) yet."
+        if day == today { return input.carried.isEmpty ? tr("Nothing planned for today.") : tr("Nothing planned yet.") }
+        return day == today.adding(days: 1) ? tr("Nothing planned for tomorrow yet.") : tr("Nothing planned for {day} yet.", ["day": Dates.dayTo(day)])
     }
 
     /// What was just said leads the list in the order it was said, whatever day it is for: a task for another day keeps its
@@ -218,7 +277,7 @@ extension DayEntry {
     /// The day a task left open was planned for, as it stands under its title among today's: "Yesterday", "Wed, Nov 11", or
     /// "Mon, Oct 20, 2025" from another year.
     static func planned(_ date: DayKey, today: DayKey) -> String {
-        Dates.relative(date, today: today) ?? Dates.medium(date) + (date.year == today.year ? "" : ", \(date.year)")
+        Dates.relative(date, today: today) ?? Dates.medium(date) + Dates.otherYear(date, today: today)
     }
 
     /// What the goals suggest for `day` (`suggested` and `offered` on the web): the steps of the open goals with "Plan

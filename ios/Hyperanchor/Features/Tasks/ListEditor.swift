@@ -12,6 +12,8 @@ final class ListEditor {
     private(set) var composerDay: DayKey?
     var newTitle = ""
     var newNotes = ""
+    /// Its words say how often ("every Monday"), and the person took that back.
+    var once = false
     /// Changes each time the new-task row starts afresh (the next one fades in).
     private(set) var composerRun = 0
     /// Just ticked: still listed with what's left while the ticks play, then they travel into Done together.
@@ -108,7 +110,7 @@ final class ListEditor {
         guard let t = store.task(id) else { return }
         var patch = TaskPatch()
         let title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallback = before.map(\.title).flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled"
+        let fallback = before.map(\.title).flatMap { $0.isEmpty ? nil : $0 } ?? tr("Untitled")
         let fixed = title.isEmpty ? fallback : title
         if fixed != t.title { patch.title = fixed }
         let notes = t.notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -158,16 +160,20 @@ final class ListEditor {
     }
 
     /// Return: adds the task at the top of its day's open tasks (after the one added just before it), with the size
-    /// picked or Claude's guess for its very words, and keeps the row open for the next one.
-    func submitComposer(store: TaskStore, keepOpen: Bool, focus: FocusState<TaskField?>.Binding?) {
-        guard let day = composerDay else { return }
+    /// picked or Claude's guess for its very words, and keeps the row open for the next one. Answers how often it comes, where its
+    /// words said so.
+    @discardableResult
+    func submitComposer(store: TaskStore, keepOpen: Bool, focus: FocusState<TaskField?>.Binding?) -> Rhythm? {
+        guard let day = composerDay else { return nil }
         let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        let guesser = SizeGuesser.shared
+        let guesser = SizeGuesser.shared, often = once ? nil : Rhythm.read(title)
         if !title.isEmpty {
             let notes = newNotes.trimmingCharacters(in: .whitespacesAndNewlines)
             let size = guesser.taken
+            store.repeats = often
+            defer { store.repeats = nil }
             let added = animated(TaskActions.motion(Motion.out(Tokens.Motion.base))) {
-                store.createAtTop(title: title.cut(to: TaskItem.titleMax), notes: notes.cut(to: TaskItem.notesMax),
+                store.createAtTop(title: (often?.title ?? title).cut(to: TaskItem.titleMax), notes: notes.cut(to: TaskItem.notesMax),
                                   date: day, after: lastAdded, size: size?.size, sizeBy: size?.by ?? .me, split: guesser.takenSplit)
             }
             store.rememberAdded([added.id])
@@ -176,6 +182,7 @@ final class ListEditor {
         guesser.clear()
         newTitle = ""
         newNotes = ""
+        once = false
         if keepOpen, !title.isEmpty, let focus {
             composerRun += 1
             Task {
@@ -188,6 +195,7 @@ final class ListEditor {
             composerDay = nil
             lastAdded = nil
         }
+        return often
     }
 
     func closeComposer(store: TaskStore) {
@@ -200,6 +208,7 @@ final class ListEditor {
         SizeGuesser.shared.clear()
         newTitle = ""
         newNotes = ""
+        once = false
         composerDay = nil
         lastAdded = nil
         focus.wrappedValue = nil

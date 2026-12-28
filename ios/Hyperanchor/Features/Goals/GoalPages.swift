@@ -11,13 +11,13 @@ struct GoalDonePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             let n = progress.weeks.count
-            GoalPageHead(left: "Done", right: progress.total == 0 ? "" : n > 1 ? "since \(Dates.short(progress.weeks[0].start))" : "this week")
+            GoalPageHead(left: tr("Done"), right: progress.total == 0 ? "" : n > 1 ? tr("since {date}", ["date": Dates.short(progress.weeks[0].start)]) : tr("this week"))
             if progress.total == 0 {
-                Text("Nothing done yet.")
+                Text(tr("Nothing done yet."))
                     .type(Tokens.Typography.callout)
                     .foregroundStyle(.ink)
                     .padding(.top, 18)
-                Text("Steps you tick off for this goal gather here, week by week.")
+                Text(tr("Steps you tick off for this goal gather here, week by week."))
                     .type(Tokens.Typography.footnote)
                     .foregroundStyle(.ink2)
                     .padding(.top, 4)
@@ -42,7 +42,7 @@ struct GoalDonePage: View {
                 .foregroundStyle(.ink2)
             VStack(alignment: .leading, spacing: 0) {
                 let n = progress.weeks.count
-                Text(n == 1 ? "in 1 week" : "in \(n) weeks")
+                Text(trn(n, "in {n} week", "in {n} weeks"))
                 if progress.inWeeks > 0 {
                     Text(GoalDoneList.pace(progress))
                 }
@@ -95,7 +95,7 @@ struct GoalDonePage: View {
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("\(GoalWords.weekName(week.start, today: today)) · \(week.done > 0 ? "\(week.done) done" : "nothing done")")
+        .accessibilityLabel("\(GoalWords.weekName(week.start, today: today)), \(week.done > 0 ? trn(week.done, "{n} done", "{n} done") : tr("nothing done"))")
     }
 
     private var list: some View {
@@ -129,7 +129,7 @@ struct GoalDonePage: View {
                 }
             }
             if more > 0 {
-                Text("\(more) more before that")
+                Text(trn(more, "{n} more before that", "{n} more before that"))
                     .type(Tokens.Typography.caption)
                     .foregroundStyle(.ink3)
                     .frame(minHeight: 30, alignment: .bottom)
@@ -176,11 +176,11 @@ enum GoalDoneList {
         return (rows, progress.total - listed)
     }
 
-    /// "about 2 a week · best 3" (a pace under one a week keeps a decimal: "about 0.5 a week").
+    /// "about 2 a week, best 3" (a pace under one a week keeps a decimal: "about 0.5 a week").
     static func pace(_ progress: GoalMath.Progress) -> String {
         let avg = Double(progress.inWeeks) / Double(max(1, progress.weeks.count))
         let about = avg >= 1 ? GoalWords.number(jsRound(avg)) : GoalWords.number(Double(jsRound(avg * 10)) / 10)
-        return "about \(about) a week · best \(GoalWords.number(progress.weeks.map(\.done).max() ?? 0))"
+        return "\(tr("about {n} a week", ["n": about])), \(tr("best {n}", ["n": GoalWords.number(progress.weeks.map(\.done).max() ?? 0)]))"
     }
 
     /// Under each week's column: the month where one begins (and at the first column); "now" under this week when it
@@ -191,7 +191,7 @@ enum GoalDoneList {
             let b = a.adding(days: 6)
             var text = ""
             if k == 0 { text = Dates.monthsShort[a.month - 1] } else if a.month != b.month || a.day == 1 { text = Dates.monthsShort[b.month - 1] }
-            if k == weeks.count - 1 && text.isEmpty { text = "now" }
+            if k == weeks.count - 1 && text.isEmpty { text = mark("now") }
             return text
         }
     }
@@ -216,7 +216,7 @@ private struct GoalMonthLabels: View {
             for (c, label) in labels.enumerated() where !label.isEmpty {
                 let now = c == labels.count - 1 && label == "now"
                 let text = context.resolve(
-                    Text(label)
+                    Text(now ? tr(label) : label)
                         .font(.token(step, weight: now ? .medium : .regular))
                         .tracking(step.tracking * step.size)
                         .foregroundStyle(now ? Color.ink : Color.ink3)
@@ -260,6 +260,8 @@ struct GoalNextPage: View {
     @State private var title = ""
     /// Steps just added: their + turns into a tick for a moment before they become tasks of the list.
     @State private var adding: Set<String> = []
+    /// Tasks just ticked, for as long as the tick is drawn.
+    @State private var ticked: Set<String> = []
 
     /// The steps the AI suggests for this goal this week, still on offer.
     private var offered: [GoalStep] {
@@ -277,14 +279,14 @@ struct GoalNextPage: View {
         let shown = items.count > 8 ? Array(items.prefix(7)) : items
         let hidden = items.count - shown.count
         let note = GoalNextList.note(ai: ai, aiOffered: aiOffered, offered: offered.count, planning: goals.planning, rows: shown.count)
-        let count = doneNow >= GoalMath.weekSteps ? GoalWords.number(doneNow) : "\(doneNow) of \(GoalMath.weekSteps)"
+        let count = doneNow >= GoalMath.weekSteps ? GoalWords.number(doneNow) : tr("{done} of {total}", ["done": GoalWords.number(doneNow), "total": GoalWords.number(GoalMath.weekSteps)])
         VStack(alignment: .leading, spacing: 0) {
-            GoalPageHead(left: "Next", right: "this week")
+            GoalPageHead(left: tr("Next"), right: tr("this week"))
             days(marks)
                 .padding(.top, 14)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(count) done")
-            Text("\(Text(count).fontWeight(.semibold).foregroundStyle(.ink2)) done\(planned > 0 ? " · \(planned) more planned" : "")\(doneNow >= GoalMath.weekSteps ? " · a full week" : "")")
+                .accessibilityLabel("\(count) \(tr("done"))")
+            Text("\(Text(count).fontWeight(.semibold).foregroundStyle(.ink2)) \(tr("done"))\(planned > 0 ? ", \(trn(planned, "{n} more planned", "{n} more planned"))" : "")\(doneNow >= GoalMath.weekSteps ? ", \(tr("a full week"))" : "")")
                 .type(Tokens.Typography.caption)
                 .foregroundStyle(.ink3)
                 .padding(.top, 16)
@@ -296,7 +298,7 @@ struct GoalNextPage: View {
                     }
                 }
                 if hidden > 0 {
-                    Text("\(hidden) more in Tasks")
+                    Text(trn(hidden, "{n} more in Tasks", "{n} more in Tasks"))
                         .type(Tokens.Typography.caption)
                         .foregroundStyle(.ink3)
                         .padding(.leading, 28)
@@ -314,7 +316,7 @@ struct GoalNextPage: View {
     // MARK: Parts
 
     private func days(_ marks: [GoalMath.MarkedDay]) -> some View {
-        let letters = Dates.weekdayNames(.letter)
+        let letters = Dates.weekdayNames(.least)
         return HStack(spacing: 0) {
             ForEach(marks.indices, id: \.self) { i in
                 if i > 0 { Spacer(minLength: 0) }
@@ -325,11 +327,6 @@ struct GoalNextPage: View {
                         .foregroundStyle(m.today ? .ink : .ink3)
                     mark(m.mark)
                         .frame(width: 22, height: 22)
-                        .overlay(alignment: .bottom) {
-                            if m.today {
-                                Circle().fill(.ink).frame(width: 4, height: 4).offset(y: 8)
-                            }
-                        }
                 }
                 .frame(width: 24)
             }
@@ -354,7 +351,7 @@ struct GoalNextPage: View {
             Spark(size: 12)
                 .foregroundStyle(.ink3)
                 .frame(width: 18, height: 18)
-            rowWords(step.title, "\(GoalWords.stepDay(max(step.day, today), today: today)) · \(GoalWords.minutes(step.minutes))")
+            rowWords(step.title, "\(GoalWords.stepDay(max(step.day, today), today: today)), \(GoalWords.minutes(step.minutes))")
             Button {
                 take(step)
             } label: {
@@ -381,21 +378,37 @@ struct GoalNextPage: View {
             .buttonStyle(.plain)
             .disabled(added)
             .padding(.trailing, -9)
-            .accessibilityLabel("Add “\(step.title)” to Tasks")
+            .accessibilityLabel(tr("Add “{title}” to Tasks", ["title": step.title]))
         }
         .frame(minHeight: 46)
     }
 
     private func taskRow(_ task: TaskItem) -> some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(.ink3)
-                .frame(width: 5, height: 5)
-                .frame(width: 18, height: 18)
-            rowWords(task.title, "in Tasks · \(GoalWords.stepDay(task.date, today: today))")
+            Button { tick(task) } label: {
+                CheckCircle(checked: ticked.contains(task.id), size: 18)
+                    .contentShape(Rectangle().inset(by: -13))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(tr("Mark “{title}” as done", ["title": task.title]))
+            rowWords(task.title, "\(tr("in Tasks")), \(Phrase.day(GoalWords.stepDay(task.date, today: today)))")
         }
         .frame(minHeight: 46)
-        .accessibilityElement(children: .combine)
+    }
+
+    /// Done, right here: once its tick has been seen it goes over to what was done.
+    private func tick(_ task: TaskItem) {
+        guard !ticked.contains(task.id) else { return }
+        Haptics.ticked(true)
+        ticked.insert(task.id)
+        let tasks = tasks, toaster = toaster
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 520))
+            let undo = tasks.toggle(task.id)
+            ticked.remove(task.id)
+            let said = tr("“{title}” is done", ["title": TaskStore.quoted(task.title)])
+            if let undo { toaster.show(said, action: tr("Undo")) { _ = tasks.undo(undo) } } else { toaster.show(said) }
+        }
     }
 
     private func rowWords(_ title: String, _ detail: String) -> some View {
@@ -417,13 +430,13 @@ struct GoalNextPage: View {
         switch note {
         case .off:
             VStack(alignment: .leading, spacing: 0) {
-                Text("AI planning is off. Turn it on, and small steps for this goal show up here and in Tasks.")
+                Text(tr("AI planning is off. Turn it on, and small steps for this goal show up here and in Tasks."))
                     .type(Tokens.Typography.caption)
                     .foregroundStyle(.ink2)
                 Button(action: onTurnOn) {
                     HStack(spacing: 4) {
                         Spark(size: 11)
-                        Text("Turn it on").underline(color: .ink4)
+                        Text(tr("Turn it on")).underline(color: .ink4)
                     }
                     .type(Tokens.Typography.caption, weight: .medium)
                     .foregroundStyle(.ink)
@@ -438,18 +451,18 @@ struct GoalNextPage: View {
             HStack(spacing: 6) {
                 Spark(size: 11)
                     .modifier(Breathing(active: !reduceMotion))
-                Text("Planning this week’s steps…")
+                Text(tr("Planning this week’s steps…"))
             }
             .type(Tokens.Typography.caption)
             .foregroundStyle(.ink2)
             .padding(.top, 8)
         case .limit:
-            Text("Today’s AI tokens are used up. This week’s steps will come tomorrow.")
+            Text(tr("Today’s AI tokens are used up. This week’s steps will come tomorrow."))
                 .type(Tokens.Typography.caption)
                 .foregroundStyle(.ink2)
                 .padding(.top, 8)
         case .empty:
-            Text(full ? "A full week. Nothing more is needed." : "Nothing planned yet. Add a step below, or from Tasks.")
+            Text(full ? tr("A full week. Nothing more is needed.") : tr("Nothing planned yet. Add a step below, or from Tasks."))
                 .type(Tokens.Typography.caption)
                 .foregroundStyle(.ink2)
                 .padding(.top, 8)
@@ -470,7 +483,7 @@ struct GoalNextPage: View {
                     .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.line2, lineWidth: 1))
                     .accessibilityHidden(true)
                 // Return adds the step and the keyboard stays for the next one, as in Tasks.
-                TitleField("Add a step for today", text: $title, prompt: Text("Add a step for today").foregroundStyle(.ink3), onReturn: addOwn)
+                TitleField(tr("Add a step for today"), text: $title, prompt: Text(tr("Add a step for today")).foregroundStyle(.ink3), onReturn: addOwn)
                     .type(Tokens.Typography.callout)
                     .foregroundStyle(.ink)
                     .lineLimit(1...4)
@@ -482,7 +495,7 @@ struct GoalNextPage: View {
             .id(GoalSheetField.step)
             Button(action: onOpenTasks) {
                 HStack(spacing: 4) {
-                    Text("Open Tasks")
+                    Text(tr("Open Tasks"))
                     Image(systemName: "arrow.right").font(.icon(10))
                 }
                 .type(Tokens.Typography.caption, weight: .medium)
@@ -515,7 +528,7 @@ struct GoalNextPage: View {
             goals.take(step)
             habits?.rest(step.goalId, today: today, true)
             if let undo = notice.undo {
-                toaster.show(notice.message, action: "Undo") { _ = tasks.undo(undo) }
+                toaster.show(notice.message, action: tr("Undo")) { _ = tasks.undo(undo) }
             } else {
                 toaster.show(notice.message)
             }

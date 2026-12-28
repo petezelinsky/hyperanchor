@@ -48,9 +48,14 @@ struct PlannerActions {
     func create(_ title: String, on day: DayKey, after: String?, size: SizeChange? = nil) -> TaskItem? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
-        let task = store.createAtTop(title: t.cut(to: TaskItem.titleMax), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me,
+        // ("Gym every Monday": it is for all of them.)
+        let rhythm = Rhythm.read(t)
+        store.repeats = rhythm
+        defer { store.repeats = nil }
+        let task = store.createAtTop(title: (rhythm?.title ?? t).cut(to: TaskItem.titleMax), date: day, after: after, size: size?.size, sizeBy: size?.by ?? .me,
                                      split: SizeGuesser.shared.takenSplit)
-        store.rememberAdded([task.id])
+        let undo = store.rememberAdded([task.id])
+        if let rhythm { announce(TaskStore.Notice(message: rhythm.said(from: day, today: today), undo: undo)) }
         return task
     }
 
@@ -78,7 +83,7 @@ struct PlannerActions {
     private func announce(_ notice: TaskStore.Notice?) {
         guard let notice else { return }
         if let step = notice.undo {
-            toaster.show(notice.message, action: "Undo") { [store] in
+            toaster.show(notice.message, action: tr("Undo")) { [store] in
                 animated(TaskActions.motion(Motion.settle)) { _ = store.undo(step) }
             }
         } else {
@@ -230,23 +235,17 @@ struct TaskDragPreview: View {
 }
 
 /// What stands in the column of the tasks' boxes without being one: a small circle with a sign, "+" that starts a new task
-/// or "›" that folds a group (the web's `BoxMark`). It takes the circle of a task's own box, so the column reads as one
+/// (the web's `BoxMark`). It takes the circle of a task's own box, so the column reads as one
 /// line; nothing in it can be pressed: the row it stands in is.
 struct MarkTile: View {
     let systemImage: String
-    /// The sign alone turns (a chevron as its group opens).
-    var turned: Double = 0
 
-    init(_ systemImage: String, turned: Double = 0) {
-        self.systemImage = systemImage
-        self.turned = turned
-    }
+    init(_ systemImage: String) { self.systemImage = systemImage }
 
     var body: some View {
         Image(systemName: systemImage)
-            .font(.icon(systemImage == Icon.plus ? 11 : 10))
+            .font(.icon(11))
             .foregroundStyle(.ink2)
-            .rotationEffect(.degrees(turned))
             .frame(width: 18, height: 18)
             .background(.surface2, in: Circle())
             .overlay(Circle().strokeBorder(.line, lineWidth: 1))
@@ -265,14 +264,12 @@ struct DayPlusButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let tile = Circle()
         Button(action: action) {
-            Image(systemName: Icon.plus)
-                .font(.icon(12))
-                .foregroundStyle(chosen ? Color.onPrimary : .ink3)
+            // (No plus on Tasks stands on anything; the picked day's is the black one.)
+            PlusShape().stroke(chosen ? .ink : .ink3, style: StrokeStyle(lineWidth: chosen ? 1.75 : Icon.stroke, lineCap: .round))
+                .frame(width: 12, height: 12)
                 .frame(width: 24, height: 24)
-                .background { if chosen { tile.fill(.primaryFill) } }
-                .contentShape(.hoverEffect, tile)
+                .contentShape(.hoverEffect, Circle())
                 .hoverEffect(.highlight)
                 .padding(10)
                 .contentShape(Rectangle())
@@ -301,21 +298,21 @@ struct EditDoneButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleStyle())
-        .accessibilityLabel("Done editing")
+        .accessibilityLabel(tr("Done editing"))
         .accessibilityIdentifier("task.editDone")
     }
 }
 
 /// iPhone: which day the bar at the bottom writes to, said in its empty field where the page shows more than one day
-/// (Week, Month): "New task · Today", "· Tomorrow", "· Tuesday" for a day of the week on screen, "· Nov 20" otherwise.
-/// The day is the word that matters, so it is never the one cut off: on a narrow phone the weekday is short ("· Tue"),
+/// (Week, Month): "New task, today", "tomorrow", "Tuesday" for a day of the week on screen, "Nov 20" otherwise.
+/// The day is the word that matters, so it is never the one cut off: on a narrow phone the weekday is short ("Tue"),
 /// and at larger text sizes the field says the day alone ("Tuesday").
 enum ComposerPlace {
     /// How much the field has room for.
     enum Room {
-        /// "New task · Tuesday"
+        /// "New task, Tuesday"
         case full
-        /// "New task · Tue"
+        /// "New task, Tue"
         case tight
         /// "Tuesday"
         case least
@@ -329,17 +326,17 @@ enum ComposerPlace {
     /// `week`: the days on screen, where a weekday's name is enough to tell which day is meant.
     static func placeholder(for day: DayKey, today: DayKey, week: ClosedRange<DayKey>? = nil, room: Room = .full) -> String {
         let name = name(day, today: today, week: week, short: room == .tight)
-        return room == .least ? name : "New task · " + name
+        return room == .least ? name : tr("New task, {day}", ["day": Phrase.day(name)])
     }
 
     /// The field's name for VoiceOver, which always has room for the day: "New task, Tuesday".
     static func spoken(for day: DayKey, today: DayKey, week: ClosedRange<DayKey>? = nil) -> String {
-        "New task, " + name(day, today: today, week: week)
+        tr("New task, {day}", ["day": Dates.midSentence(name(day, today: today, week: week))])
     }
 
     static func name(_ day: DayKey, today: DayKey, week: ClosedRange<DayKey>? = nil, short: Bool = false) -> String {
         if let relative = Dates.relative(day, today: today) { return relative }
         if let week, week.contains(day) { return short ? Dates.dayShort(day) : Dates.dayName(day) }
-        return Dates.short(day) + (day.year != today.year ? ", \(day.year)" : "")
+        return Dates.short(day) + Dates.otherYear(day, today: today)
     }
 }

@@ -66,9 +66,9 @@ final class ArrivalsTests: XCTestCase {
             let ordered = row.sorted { ($0.tx, $0.x) < ($1.tx, $1.x) }
             XCTAssertTrue(zip(ordered, ordered.dropFirst()).allSatisfy { $0.x <= $1.x || $0.tx == $1.tx })
         }
-        // Each task a little after the one above it, all of them within a third of a second however many there are.
+        // Each task a little after the one above it, all of them within a sixth of a second however many there are.
         XCTAssertLessThan(FlyingStar.words(row: 0, step: FlyingStar.step(rows: 3)), FlyingStar.words(row: 2, step: FlyingStar.step(rows: 3)))
-        XCTAssertEqual(FlyingStar.step(rows: 20) * 19, 0.32, accuracy: 0.001)
+        XCTAssertEqual(FlyingStar.step(rows: 20) * 19, 0.166, accuracy: 0.001)
     }
 
     func testAFewStarsAreEnoughForManyLettersAndManyLettersForTheirMost() {
@@ -91,8 +91,8 @@ final class ArrivalsTests: XCTestCase {
         let titles = await arrivals.letters(of: ["a", "b"])
         XCTAssertEqual(titles.count, 1)
         let lasts = arrivals.land(on: titles, from: sky)
-        XCTAssertGreaterThan(lasts, 1)
-        XCTAssertLessThan(lasts, 2.5)
+        XCTAssertGreaterThan(lasts, 0.5)
+        XCTAssertLessThan(lasts, 1.3)
         XCTAssertNotNil(arrivals.flight)
         XCTAssertEqual(arrivals.tasks["a"]?.shown, true)
         XCTAssertNil(arrivals.tasks["b"], "it is simply there")

@@ -1,17 +1,19 @@
 import SwiftUI
 
-// "Suggested for today" (the web's `Suggested`): what the day could also hold, one group between its tasks and the earlier
-// days'. They aren't tasks yet, so they lie in one dashed outline rather than in cards of their own.
+// "Suggested" (the web's `Suggested`): what the day could also hold. They aren't tasks yet, so their cards are only dashed.
 
-/// One line of the group: a step the AI wrote for a goal, or something the person keeps doing.
+/// One line of the group: a step the AI wrote for a goal, or something the person keeps doing. On the first visit, something to
+/// begin with.
 enum DayOffer: Identifiable {
     case step(GoalStep)
     case habit(Habit)
+    case start(FirstSteps.Start)
 
     var id: String {
         switch self {
         case .step(let step): step.id
         case .habit(let habit): "habit:\(habit.key)"
+        case .start(let start): start.id
         }
     }
 
@@ -19,6 +21,7 @@ enum DayOffer: Identifiable {
         switch self {
         case .step(let step): step.title
         case .habit(let habit): habit.title
+        case .start(let start): start.title
         }
     }
 
@@ -26,17 +29,16 @@ enum DayOffer: Identifiable {
         switch self {
         case .step(let step): step.goalId
         case .habit(let habit): habit.goalId
+        case .start: nil
         }
     }
 }
 
-/// A line of the group: a "+" where a task's circle stands, its words, the ring of the goal it leads to, and a "×" at the
-/// end. The whole line adds it to the day; the ring opens the goal; × is "Not now". The two round signs are one button.
-/// Swipe right to add, left for not now.
+/// A line of the group: a card like a task's, its edge and its box still dashed, the goal it leads to under it; "+" at its end
+/// takes it. (Not now: swipe it away, or the long press.)
 struct DayOfferRow: View {
     let offer: DayOffer
     let goal: Goal?
-    let place: GroupOutline.Place
     let add: () -> Void
     let pass: () -> Void
 
@@ -45,147 +47,57 @@ struct DayOfferRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @TextScale(relativeTo: .callout) private var scale: CGFloat
 
-    /// The signs center on the first line of the words, as a task's do.
-    private var firstLine: CGFloat { max(44, (narrow ? 48 : 44) * scale) }
-    /// How high the ring and × answer: beside the words the whole first line, under them no more than a finger needs.
-    private var end: CGFloat { typeSize.isAccessibilitySize ? 44 : firstLine }
-
     var body: some View {
-        // Large text: the words get the width, the ring and × a line under them.
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0)) : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
-        layout {
-            line
-            HStack(spacing: 0) {
-                if let goal { ring(goal) }
-                cross
-            }
-        }
-        .padding(.bottom, typeSize.isAccessibilitySize ? 8 : 0)
-        // × stands in the column of the tasks' sizes on iPhone, of their "…" on iPad.
-        .padding(.trailing, narrow ? 6 : 0)
-        .background {
-            GroupOutline(place: place)
-                .fill(.line2)
-                .id(place)
-                .transition(.opacity)
-                .accessibilityHidden(true)
-        }
-        .cardRow(wide: !narrow, top: place.first ? TaskCard.gap / 2 : 0, bottom: place.last ? 12 : 0)
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            Button(action: add) { Label("Add", systemImage: Icon.plus) }
-                .tint(SwipeTint.neutral)
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive, action: pass) { Label("Not now", systemImage: Icon.close) }
-                .tint(SwipeTint.neutral)
-        }
-    }
-
-    private var line: some View {
         Button(action: add) {
-            HStack(alignment: .top, spacing: 0) {
-                RoundSign(Icon.plus)
-                    .frame(width: 42, height: firstLine)
-                Text(offer.title)
-                    .font(.token(Tokens.Typography.callout))
-                    .foregroundStyle(.ink2)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                    // The first line of two stays level with the signs, as in a task's row.
-                    .padding(.vertical, (narrow ? 13 : 11) * scale)
-                    .frame(maxWidth: .infinity, minHeight: firstLine, alignment: .leading)
+            HStack(spacing: 0) {
+                DashedBox(size: TaskCard.box)
+                    .frame(width: TaskCard.column, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(offer.title)
+                        .font(.token(Tokens.Typography.callout))
+                        .foregroundStyle(.ink2)
+                    if let goal {
+                        Text(goal.title)
+                            .font(.token(Tokens.Typography.footnote))
+                            .foregroundStyle(.ink3)
+                    }
+                }
+                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // (in the middle of the column the tasks' sizes stand in)
+                TakeSign()
+                    .frame(width: 56)
+            }
+            .padding(.leading, 12)
+            .padding(.vertical, 6)
+            .frame(minHeight: (narrow ? TaskCard.line : 48) * scale)
+            .background {
+                RoundedRectangle(cornerRadius: TaskCard.radius, style: .continuous)
+                    .fill(.surface)
+                    .strokeBorder(.ink4, style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5]))
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(RoundSignButtonStyle())
-        .accessibilityLabel("Add “\(offer.title)” to Tasks")
-        .accessibilityIdentifier("offer.add")
-        .accessibilityActions {
-            Button("Not now", action: pass)
-            if let goal { Button("Open goal") { router.openGoal(goal.id) } }
-        }
-    }
-
-    private func ring(_ goal: Goal) -> some View {
-        Button {
-            router.openGoal(goal.id)
-        } label: {
-            Image(systemName: Icon.goals)
-                .font(.icon(13))
-                .foregroundStyle(.ink3)
-                .frame(width: 44, height: end)
-                .contentShape(Rectangle())
-        }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel("Goal: \(goal.title)")
-        .accessibilityIdentifier("offer.goal")
-    }
-
-    private var cross: some View {
-        Button(action: pass) {
-            RoundSign(Icon.close)
-                .frame(width: 44, height: end)
-                .contentShape(Rectangle())
+        .accessibilityLabel(tr("Add “{title}” to Tasks", ["title": offer.title]))
+        .accessibilityIdentifier("offer.add")
+        .accessibilityAction(named: tr("Not now"), pass)
+        .contextMenu {
+            Button(tr("Add"), systemImage: Icon.plus, action: add)
+            if let goal { Button(tr("Open goal"), systemImage: Icon.goals) { router.openGoal(goal.id) } }
+            Button(tr("Not now"), systemImage: Icon.close, action: pass)
         }
-        .buttonStyle(RoundSignButtonStyle())
-        .accessibilityLabel("Not now")
-        .accessibilityValue(offer.title)
-        .accessibilityIdentifier("offer.pass")
-    }
-}
-
-/// One line's part of the dashed outline around the group: the lines are rows of their own (each swipes by itself), and
-/// their parts meet in one outline. The dashes are fitted to each part, half a dash at either end, so they join whole.
-struct GroupOutline: Shape {
-    struct Place: Hashable {
-        let first: Bool
-        let last: Bool
-    }
-
-    let place: Place
-
-    func path(in rect: CGRect) -> Path {
-        // The line lies inside the edge, as a card's does.
-        let r = TaskCard.radius - 0.5
-        let left = rect.minX + 0.5, right = rect.maxX - 0.5
-        let top = place.first ? rect.minY + 0.5 : rect.minY, bottom = place.last ? rect.maxY - 0.5 : rect.maxY
-        let width = right - left, height = bottom - top
-        guard width > 2 * r, height > 2 * r else { return Path() }
-        let corner = CGFloat.pi * r / 2
-        // An end of the group: up one side, across and down the other.
-        let bend = 2 * corner + width - 2 * r
-
-        var path = Path()
-        switch (place.first, place.last) {
-        case (true, true):
-            let whole = Path(roundedRect: CGRect(x: left, y: top, width: width, height: height), cornerRadius: r)
-            path.addPath(dashed(whole, length: 2 * bend + 2 * (height - 2 * r)))
-        case (true, false):
-            path.addPath(dashed(cap(left: left, right: right, from: bottom, to: top, r: r), length: bend + 2 * (height - r)))
-        case (false, true):
-            path.addPath(dashed(cap(left: left, right: right, from: top, to: bottom, r: r), length: bend + 2 * (height - r)))
-        case (false, false):
-            for x in [left, right] {
-                let side = Path { $0.move(to: CGPoint(x: x, y: top)); $0.addLine(to: CGPoint(x: x, y: bottom)) }
-                path.addPath(dashed(side, length: height))
-            }
+        .cardShape()
+        .cardRow(wide: !narrow)
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button(action: add) { Label(tr("Add"), systemImage: Icon.plus) }
+                .tint(SwipeTint.neutral)
         }
-        return path
-    }
-
-    private func cap(left: CGFloat, right: CGFloat, from open: CGFloat, to closed: CGFloat, r: CGFloat) -> Path {
-        Path { p in
-            p.move(to: CGPoint(x: left, y: open))
-            p.addArc(tangent1End: CGPoint(x: left, y: closed), tangent2End: CGPoint(x: right, y: closed), radius: r)
-            p.addArc(tangent1End: CGPoint(x: right, y: closed), tangent2End: CGPoint(x: right, y: open), radius: r)
-            p.addLine(to: CGPoint(x: right, y: open))
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive, action: pass) { Label(tr("Not now"), systemImage: Icon.close) }
+                .tint(SwipeTint.neutral)
         }
-    }
-
-    private func dashed(_ path: Path, length: CGFloat) -> Path {
-        let step = length / max(1, (length / 7).rounded())
-        let dash = step * 4 / 7
-        return path.strokedPath(StrokeStyle(lineWidth: 1, dash: [dash, step - dash], dashPhase: dash / 2))
     }
 }
 
@@ -209,14 +121,18 @@ extension TaskActions {
                 case .habit(let habit):
                     task = store.createAtTop(title: habit.title, date: day, after: last, goalId: habit.goalId)
                     habits.took(habit: habit, as: task.id, on: day)
+                case .start(let start):
+                    // (It stays where it stands.)
+                    task = store.create(id: start.id, title: start.title, date: day, position: start.place, size: start.size, sizeBy: .ai)
+                    FirstSteps.shared.leave(start)
                 }
                 last = task.id
                 return (id: task.id, offer: offer)
             }
         }
         let n = made.count
-        var done = n == 1 ? "Task removed" : "\(n) tasks removed"
-        if n == 1, case .step = offers[0] { done = "Step taken back" }
+        var done = trn(n, "Task removed", "{n} tasks removed")
+        if n == 1, case .step = offers[0] { done = tr("Step taken back") }
         let undo = store.remember(done) { [weak store, today] in
             guard let store else { return false }
             let left = made.filter { store.tasks[$0.id] != nil }
@@ -227,12 +143,16 @@ extension TaskActions {
                     Self.rest(step, on: day, today: today, habits, false)
                 } else {
                     store.remove(id)
+                    if case .start(let start) = offer { FirstSteps.shared.bring(start) }
                 }
             }
             return !left.isEmpty
         }
         Haptics.add()
-        let said = n > 1 ? "Added \(n) tasks" : day == today ? "Added to today" : "Added for \(TaskStore.dayLabel(day, today: today))"
+        // (Something to begin with is a task where it stood: that is seen.)
+        if case .start = offers[0] { return }
+        let said = n > 1 ? trn(n, "Added {n} task", "Added {n} tasks")
+            : day == today ? tr("Added to today") : tr("Added for {day}", ["day": TaskStore.dayLabel(day, today: today)])
         show(TaskStore.Notice(message: said, undo: undo))
     }
 
@@ -247,9 +167,11 @@ extension TaskActions {
                 habits.waved(step, on: day, true)
             case .habit(let habit):
                 habits.pass(habit, on: day, true)
+            case .start(let start):
+                FirstSteps.shared.leave(start)
             }
         }
-        let undo = store.remember("Suggestion brought back") { [today] in
+        let undo = store.remember(tr("Suggestion brought back")) { [today] in
             switch offer {
             case .step(let step):
                 goals.offer(step)
@@ -257,10 +179,12 @@ extension TaskActions {
                 habits.waved(step, on: day, false)
             case .habit(let habit):
                 habits.pass(habit, on: day, false)
+            case .start(let start):
+                FirstSteps.shared.bring(start)
             }
             return true
         }
-        show(TaskStore.Notice(message: "Suggestion dismissed", undo: undo))
+        show(TaskStore.Notice(message: tr("Suggestion dismissed"), undo: undo))
     }
 
     /// Only what is done on today's page rests a goal: a day ahead offers its own steps, whatever today did.

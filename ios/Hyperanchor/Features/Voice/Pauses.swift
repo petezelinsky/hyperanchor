@@ -19,6 +19,9 @@ struct Pauses {
     static let voiceOn: Float = 0.16
     static let voiceOff: Float = 0.08
     static let hold: TimeInterval = 0.6
+    /// So long a pause may be the end of a phrase: what this device has understood by then counts already (`rests`). If the person goes on,
+    /// so does the phrase, and nothing is lost by it.
+    static let breath: TimeInterval = 0.3
     /// The least voice (seconds) that is worth hearing: less is a cough, a click, a chair.
     static let voiceLeast: TimeInterval = 0.25
     /// Silence in front of a phrase is left out when it is longer than this, except for its last bit.
@@ -72,6 +75,9 @@ struct Pauses {
 
     /// Whether the phrase being said holds a voice already.
     var saying: Bool { voice >= Self.voiceLeast }
+
+    /// They have just stopped, if only to take a breath, in the middle of a phrase or at its end.
+    var rests: Bool { saying && quiet >= Self.breath }
 
     /// How long until this silence ends the listening; nil while there is a voice, and before the first word.
     var silenceLeft: TimeInterval? { spoke && !speaking ? max(0, Self.afterWords - quiet) : nil }

@@ -1,7 +1,7 @@
 import XCTest
 
 /// The main flows, against the in-memory demo backend (`-uitest`): signing in; the bar (the view switch, the arrows,
-/// the way back, the month to pick a day from); the pages from the side panel (iPhone: the burger) or the sidebar (iPad);
+/// the way back, the month to pick a day from); the pages from the row at the foot (iPhone) or the sidebar (iPad);
 /// Settings; and the tasks themselves (add, complete, delete, move, focus).
 /// "Today" is pinned to Thursday, October 22, 2026, so the sample data is always the same.
 @MainActor
@@ -28,7 +28,8 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: timeout), "Missing \(element)", file: file, line: line)
     }
 
-    /// Waits for a row to be there and within reach: on a busy Mac the list may still be moving up.
+    /// Waits for a row to be there and within reach: on a busy Mac the list may still be moving up. (Its box is never "hittable" to a
+    /// test on iOS 27, though a finger and VoiceOver find it: ask about the row's words.)
     private func waitInSight(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         waitFor(element, file: file, line: line)
         let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: element)
@@ -41,13 +42,24 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [soon], timeout: Self.patience), .completed, what, file: file, line: line)
     }
 
-    /// The bar's title — the page's name and date ("Today, Thursday, October 22") — once it starts with `title`.
+    /// The page's name on top — on iPad with its date ("Today, Thursday, October 22") — once it starts with `title`.
     private func waitForTitle(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
-        let match = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.title' AND label BEGINSWITH %@", title)).firstMatch
+        let match = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'bar.title', 'page.name'} AND label BEGINSWITH %@", title)).firstMatch
         waitFor(match, file: file, line: line)
     }
 
-    /// A segment of the bar's switch (Day / Week / Month, or Analytics' periods).
+    /// The month running now, as the page of it is named.
+    private var thisMonth: String { pad ? "October" : "This month" }
+
+    /// Day, Week or Month: a segment of iPad's bar, or a line of the menu under the page's name on iPhone.
+    private func show(_ view: String) {
+        guard !pad else { return segment(view).tap() }
+        button("page.name").tap()
+        waitFor(button(view))
+        button(view).tap()
+    }
+
+    /// A segment of iPad's bar (Day / Week / Month, or Analytics' periods).
     private func segment(_ label: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'viewSwitch', 'periodSwitch'}")).firstMatch.buttons[label]
     }
@@ -63,23 +75,45 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(written == "" || written == "New task", "The field still holds “\(written ?? "nothing readable")”", file: file, line: line)
     }
 
-    /// iPad lists the pages in the sidebar; iPhone in the side panel the burger opens.
+    /// iPad lists the pages in the sidebar; iPhone has them in a row at the foot, the Roadmap beside the goals' own name.
     private func page(_ name: String) -> XCUIElement {
-        let row = button("page.\(name)")
-        if !row.exists { button("menu").tap() }
-        return row
+        guard !pad, name == "roadmap" else { return button("page.\(name)") }
+        button("page.goals").tap()
+        waitForTitle("Goals")
+        return button("goals.roadmap")
     }
 
-    /// iPhone: the account at the foot of the side panel opens Settings; iPad: the account's panel has the line.
+    /// iPhone: from its card on the person's own page; iPad: the account's panel has the line.
     private func openSettings() {
         if pad {
             button("account").tap()
             button("settings").tap()
         } else {
-            button("menu").tap()
-            button("menu.settings").tap()
+            page("analytics").tap()
+            button("profile.settings").tap()
         }
         waitFor(app.navigationBars["Settings"])
+    }
+
+    /// A long press on a row, and one line after another of its menu (what is needed once in a while is one level in, under More).
+    private func pick(_ lines: String..., from row: XCUIElement) {
+        OpenMenu.act {
+            row.press(forDuration: 1.0)
+            for line in lines {
+                waitInSight(button(line))
+                button(line).tap()
+            }
+        }
+    }
+
+    /// Into Focus: iPad has it in the bar; on iPhone it starts from a task that is opened.
+    private func startFocus(from task: String = "Review the design feedback") {
+        guard !pad else { return button("focus").tap() }
+        let row = button("task.\(task)")
+        waitInSight(row)
+        row.tap()
+        waitInSight(button("task.focus"))
+        button("task.focus").tap()
     }
 
     /// Settings' first row, the account, one level down.
@@ -108,15 +142,15 @@ final class FlowTests: XCTestCase {
     func testViewsArrowsAndTheWayBack() {
         app.launch()
         waitForTitle("Today")
-        segment("Week").tap()
+        show("Week")
         waitForTitle("This week")
         button("Next week").tap()
         waitForTitle("Next week")
         button("bar.back").tap()
         waitForTitle("This week")
-        segment("Month").tap()
-        waitForTitle("October")
-        segment("Day").tap()
+        show("Month")
+        waitForTitle(thisMonth)
+        show("Day")
         waitForTitle("Today")
         button("Next day").tap()
         waitForTitle("Tomorrow")
@@ -127,7 +161,7 @@ final class FlowTests: XCTestCase {
 
     func testPickADayFromTheTitle() {
         app.launch()
-        button("bar.title").tap()
+        button(pad ? "bar.title" : "bar.dates").tap()
         let saturday = button("day.2026-10-24")
         waitFor(saturday)
         saturday.tap()
@@ -135,37 +169,44 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(saturday.exists)
     }
 
-    func testThePhonesSidePanel() throws {
+    /// iPhone: the pages in a row at the foot. Each is as it was left, and its sign, tapped again, goes back to where it begins.
+    func testThePhonesRowOfPages() throws {
         try XCTSkipIf(pad, "iPad has the sidebar")
         app.launch()
         waitForTitle("Today")
-        // The burger opens it; a tap on the dimmed page closes it.
-        button("menu").tap()
-        waitFor(button("page.analytics"))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        XCTAssertTrue(button("page.analytics").waitForNonExistence(timeout: Self.patience))
-        // A swipe in from the left edge opens it too.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
-        waitFor(button("page.goals"))
-        // Dragging it to the left closes it — started on one of its rows too, and the row is not taken as tapped.
-        let goals = button("page.goals")
-        goals.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: goals.coordinate(withNormalizedOffset: CGVector(dx: -0.02, dy: 0.5)))
-        XCTAssertTrue(button("page.goals").waitForNonExistence(timeout: Self.patience))
+        XCTAssertTrue(page("tasks").isSelected)
+        button("Next day").tap()
+        waitForTitle("Tomorrow")
+        page("goals").tap()
+        waitForTitle("Goals")
+        page("agent").tap()
+        waitForTitle("Agent")
+        page("tasks").tap()
+        waitForTitle("Tomorrow")
+        page("tasks").tap()
         waitForTitle("Today")
-        // The account is in it.
-        button("menu").tap()
-        button("menu.settings").tap()
-        waitFor(app.navigationBars["Settings"])
+        // The account is on the person's own page.
+        openSettings()
     }
 
-    func testPagesFromTheSidePanelOrTheSidebar() {
+    func testThePagesAndAnalytics() {
         app.launch()
         page("analytics").tap()
-        waitForTitle("Analytics")
-        segment("Month").tap()
-        waitForTitle("Analytics, October 2026")
+        if pad {
+            waitForTitle("Analytics")
+            segment("Month").tap()
+            waitForTitle("Analytics, October 2026")
+        } else {
+            // The week's card opens all of it, by the week, the month or the year.
+            waitForTitle("Profile")
+            button("profile.analytics").tap()
+            waitFor(app.navigationBars["Analytics"])
+            button("This week").tap()
+            button("Month").tap()
+            waitFor(button("This month"))
+            app.navigationBars["Analytics"].buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(app.navigationBars["Analytics"].waitForNonExistence(timeout: Self.patience))
+        }
         page("goals").tap()
         waitForTitle("Goals")
         page("tasks").tap()
@@ -199,9 +240,10 @@ final class FlowTests: XCTestCase {
     func testSettings() {
         app.launch()
         openSettings()
-        let sunday = app.descendants(matching: .any)["settings.weekStart"].buttons["Sunday"]
-        sunday.tap()
-        XCTAssertTrue(sunday.isSelected)
+        let week = app.descendants(matching: .any)["settings.weekStart"].firstMatch
+        week.tap()
+        button("Sunday").tap()
+        wait(for: "The week begins on Sunday") { "\(week.label) \(week.value as? String ?? "")".contains("Sunday") }
 
         openAccount()
         waitFor(app.staticTexts["alex@example.com"])
@@ -219,20 +261,21 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: Self.patience))
     }
 
-    /// A big task in parts (the sample's "Launch the new website", 1 of 4 done): a tap on a part's box ticks it, the last
-    /// part ticks the task itself, and a part's words are edited on the picked task. Claude's offer shows beside another
-    /// big task's words.
+    /// A big task in parts (the sample's "Launch the new website", 1 of 4 done): closed it is one line, opened its parts are there.
+    /// A tap on a part's box ticks it, the last part ticks the task itself, and a part's words are edited on the picked task.
+    /// The AI's offer shows beside another big task's words.
     func testABigTaskInParts() {
         app.launch()
         waitForTitle("Today")
-        let photos = button("Mark “Pick the photos” as done")
-        waitFor(photos)
-        photos.tap()
-        waitFor(button("Mark “Pick the photos” as open"))
-        // On the picked task a part's words are a field away; cleared words take the part out ("Part removed"). (The
-        // row is tapped on its words' start: in its middle, on a wide iPhone, sits the "2 of 4" chip that folds the parts.)
+        // (The row is tapped on its words' start: in its middle, on a wide iPhone, sits the "2 of 4" chip that folds the parts.)
+        waitInSight(button("task.Launch the new website"))
         let website = button("task.Launch the new website").coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
         website.tap()
+        let photos = button("Mark “Pick the photos” as done")
+        waitInSight(photos)
+        photos.tap()
+        waitFor(button("Mark “Pick the photos” as open"))
+        // On the picked task a part's words are a field away; cleared words take the part out ("Part removed").
         let domain = app.descendants(matching: .any)["part.Set up the domain"].firstMatch
         waitFor(domain)
         domain.tap()
@@ -251,10 +294,10 @@ final class FlowTests: XCTestCase {
         waitFor(button("Mark “Test on a phone twice” as done"))
         button("Mark “Point the domain” as done").tap()
         button("Mark “Test on a phone twice” as done").tap()
-        // The last part done: the task ticked itself.
-        waitFor(button("Mark “Launch the new website” as open"))
-        // Claude's offer, beside the words of a big task in one piece.
-        let about = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Write the about page, Split into 4 parts: Claude’s idea")).firstMatch
+        // The last part done: the task ticked itself, and joins Done.
+        waitForDone("Launch the new website")
+        // The AI's offer, beside the words of a big task in one piece.
+        let about = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Write the about page, Split into 4 parts: an AI idea")).firstMatch
         waitFor(about)
     }
 
@@ -281,6 +324,7 @@ final class FlowTests: XCTestCase {
         answer("Erase everything")
         waitFor(app.staticTexts["All data erased"])
         XCTAssertTrue(app.navigationBars["Account"].waitForNonExistence(timeout: Self.patience))
+        if !pad { page("tasks").tap() }
         waitForTitle("Today")
         XCTAssertTrue(button("task.Launch the new website").waitForNonExistence(timeout: Self.patience))
         openSettings()
@@ -303,63 +347,127 @@ final class FlowTests: XCTestCase {
         waitFor(app.staticTexts["Undo the last action"])
     }
 
-    /// The Roadmap's keys, as the web's map has them: = (or +) closer, the zoom letting go of its scale; T back to today, at
-    /// the year. (Esc, which closes the panel, is the app's command: Esc sent from a test never reaches the app as a key
-    /// press.)
+    // MARK: Roadmap
+
+    private var panel: XCUIElement { app.descendants(matching: .any)["roadmap.panel"].firstMatch }
+
+    /// The goal open in the panel, once it is that one.
+    private func waitForGoal(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let title = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'roadmap.panel.title' AND label == %@", name)).firstMatch
+        waitFor(title, file: file, line: line)
+    }
+
+    /// Something in the panel, scrolled to if need be (on iPhone the first pull brings the sheet up).
+    private func inPanel(_ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let element = button(id)
+        for _ in 0..<6 where !(element.exists && element.isHittable) { panel.swipeUp(velocity: .slow) }
+        waitInSight(element, file: file, line: line)
+        return element
+    }
+
+    private func waitForToast(_ start: String, file: StaticString = #filePath, line: UInt = #line) {
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch, file: file, line: line)
+    }
+
+    /// The Roadmap's keys, as on the web: + comes nearer, 0 shows all of it from afar; ↑ opens the goal you are on the way to
+    /// (as Return does), then goes on to the next one, and ↓ back. (Return, and Esc, which closes the panel: sent from a test
+    /// they never reach the app as a key press.)
     func testRoadmapKeysOnIPad() throws {
-        try XCTSkipIf(true, "No Roadmap in the app for now (Features.roadmap, 2026-12-17).")
         try XCTSkipUnless(pad, "A hardware keyboard's keys: iPad.")
         app.launch()
         waitForTitle("Today")
         app.typeKey("r", modifierFlags: [])
-        let zoom = app.descendants(matching: .any)["zoomSwitch"]
-        let year = zoom.buttons["Year"]
-        waitFor(year)
-        XCTAssertTrue(year.isSelected)
-        for _ in 0..<4 where year.isSelected { app.typeKey("=", modifierFlags: []) }
-        XCTAssertFalse(year.isSelected)
-        app.typeKey("t", modifierFlags: [])
-        wait(for: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: year)], timeout: 3)
+        let further = button("roadmap.zoomOut")
+        waitFor(further)
+        XCTAssertFalse(further.isEnabled, "It opens from afar.")
+        app.typeKey("=", modifierFlags: [])
+        wait(for: "Nearer") { further.isEnabled }
+        app.typeKey("0", modifierFlags: [])
+        wait(for: "All of it again") { !further.isEnabled }
+        app.typeKey(.upArrow, modifierFlags: [])
+        waitForGoal("Half-marathon in April")
+        app.typeKey(.upArrow, modifierFlags: [])
+        waitForGoal("Speak Polish at the market")
+        app.typeKey(.downArrow, modifierFlags: [])
+        waitForGoal("Half-marathon in April")
     }
 
-    /// The Roadmap: the next step opens its goal; there, Claude's steps for where the plan runs out and the step round an
-    /// obstacle become tasks (one toast each, with Undo), and an obstacle that isn't the person's comes off the map.
-    func testRoadmapGoalStepsAndObstacles() throws {
-        try XCTSkipIf(true, "No Roadmap in the app for now (Features.roadmap, 2026-12-17).")
+    /// On the road: the next step's ring ticks it off and the one after it is next, until Undo; nearer, the steps stand on the
+    /// road, and a tap on one opens its goal at it.
+    func testRoadmapStepsOnTheRoad() {
         app.launchArguments += ["-tab", "roadmap"]
         app.launch()
         let next = button("roadmap.next")
-        waitFor(next, 10)
-        next.tap()
-        let panel = app.descendants(matching: .any)["roadmap.panel"].firstMatch
+        waitFor(next)
+        XCTAssertTrue(next.label.hasPrefix("Long run, 12 km"), next.label)
+        button("Mark “Long run, 12 km” as done").tap()
+        waitForToast("“Long run, 12 km” is done")
+        wait(for: "Another step is next") { next.exists && !next.label.hasPrefix("Long run, 12 km") }
+        button("Undo").tap()
+        wait(for: "It is next again") { next.exists && next.label.hasPrefix("Long run, 12 km") }
+
+        button("roadmap.zoomIn").tap()
+        let step = app.buttons.matching(NSPredicate(format: "identifier == 'roadmap.step' AND label BEGINSWITH 'Sign up for the April race'")).firstMatch
+        waitInSight(step)
+        step.tap()
         waitFor(panel)
-        waitFor(app.staticTexts["Half-marathon in April"])
+        // It stands open among its goal's steps, with the other days it could be done on.
+        waitInSight(button("Open in Tasks"))
+        button("roadmap.panel.close").tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: Self.patience))
+    }
+
+    /// The next step opens its goal; there, Claude's steps for where the plan runs out and the step round an obstacle become
+    /// tasks (one toast each, with Undo), and an obstacle that isn't the person's comes off the map.
+    func testRoadmapGoalStepsAndObstacles() {
+        app.launchArguments += ["-tab", "roadmap"]
+        app.launch()
+        let next = button("roadmap.next")
+        waitFor(next)
+        next.tap()
+        waitFor(panel)
+        waitForGoal("Half-marathon in April")
+
+        // What is in the way is a closed line each. The first isn't the person's: opened, it comes off the map (and the panel).
+        let first = inPanel("Shin splints from a jump in distance")
+        first.tap()
+        inPanel("roadmap.panel.notAnObstacle").tap()
+        waitForToast("Obstacle removed")
+        XCTAssertTrue(first.waitForNonExistence(timeout: Self.patience))
+
+        // The way round the next one becomes a task: it is planned now.
+        let nerves = inPanel("Race-week nerves")
+        nerves.tap()
+        inPanel("roadmap.panel.remedy").tap()
+        waitForToast("Added")
+        wait(for: "A step is planned for it") { (nerves.value as? String)?.contains("A step is planned for it") == true }
 
         // Where the plan runs out, Claude suggests a few steps; taken, they are tasks.
-        let plan = button("roadmap.plan")
-        waitFor(plan)
-        plan.tap()
-        let take = app.buttons.matching(NSPredicate(format: "label MATCHES 'Add [0-9]+ steps?'")).firstMatch
-        waitFor(take, 10)
+        inPanel("roadmap.panel.plan").tap()
+        let take = button("roadmap.panel.take")
+        waitInSight(take)
         take.tap()
-        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added'")).firstMatch)
-        XCTAssertFalse(take.exists)
+        waitForToast("Added 3 steps")
+        XCTAssertTrue(take.waitForNonExistence(timeout: Self.patience))
+    }
 
-        // The first obstacle isn't the person's: it comes off the map (and the panel).
-        let notOne = button("Not an obstacle")
-        for _ in 0..<5 where !(notOne.exists && notOne.isHittable) { panel.swipeUp(velocity: .slow) }
-        let first = app.staticTexts["Shin splints from a jump in distance"]
-        XCTAssertTrue(first.exists)
-        notOne.tap()
-        waitFor(app.staticTexts["Obstacle removed"])
-        wait(for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: first)], timeout: 3)
-
-        // The next one's way round it becomes a task: it says Planned now.
-        let add = button("Add step")
-        for _ in 0..<5 where !(add.exists && add.isHittable) { panel.swipeUp(velocity: .slow) }
-        add.tap()
-        waitFor(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added'")).firstMatch)
-        waitFor(app.staticTexts["Planned"])
+    /// Allowed before the app's question spoke of the obstacles, the AI asks about them on the Roadmap, once; Not now turns
+    /// them off and leaves the rest as it is.
+    func testTheObstaclesAreAskedAboutOnce() {
+        app.launchArguments += ["-aiConsent", "early", "-tab", "roadmap"]
+        app.launch()
+        waitFor(app.staticTexts["Mark obstacles on the Roadmap?"])
+        waitInSight(button("Not now"))
+        button("Not now").tap()
+        XCTAssertTrue(app.staticTexts["Mark obstacles on the Roadmap?"].waitForNonExistence(timeout: Self.patience))
+        page("goals").tap()
+        waitForTitle("Goals")
+        page("roadmap").tap()
+        waitFor(button("roadmap.next"))
+        XCTAssertFalse(app.staticTexts["Mark obstacles on the Roadmap?"].waitForExistence(timeout: 3))
+        openSettings()
+        XCTAssertEqual(app.switches["settings.ai"].value as? String, "1")
+        XCTAssertEqual(app.switches["settings.obstacles"].value as? String, "0")
     }
 
     // MARK: Tasks
@@ -382,10 +490,13 @@ final class FlowTests: XCTestCase {
         waitFor(button("Mark “Call the vet” as done"))
 
         button("Mark “Buy oat milk” as done").tap()
-        // The day's count in the bar.
-        waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.count' AND label == '3 of 10 done'")).firstMatch)
-        // Ticked, it joins Done at the foot of the list: on a small phone with the keyboard up, below what's in view.
-        let reopen = button("Mark “Buy oat milk” as open")
+        // The day's count, in iPad's bar.
+        if pad { waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bar.count' AND label == '3 of 10 done'")).firstMatch) }
+        // Ticked, it joins Done under the list, which opens at a tap.
+        let done = button("fold.done"), reopen = button("Mark “Buy oat milk” as open")
+        wait(for: "It joins Done") { done.exists && done.label.hasPrefix("Done, 3") }
+        bringIntoReach(done)
+        done.tap()
         for _ in 0..<3 where !reopen.waitForExistence(timeout: 1) { app.swipeUp() }
         waitFor(reopen)
     }
@@ -399,9 +510,9 @@ final class FlowTests: XCTestCase {
         let field = composer
         waitFor(field)
         field.tap()
-        // While a task is being written, Focus steps aside. (A test still finds it: it sees what VoiceOver is told to skip.)
-        let focus = button("focus")
-        wait(for: "Focus steps aside") { !focus.isHittable }
+        // While a task is being written, the row of pages lies under the keyboard.
+        let pages = page("goals")
+        wait(for: "The pages step aside") { !pages.isHittable }
         field.typeText("Buy oat milk")
         // The cursor goes in among the words: Return still adds them whole.
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
@@ -413,9 +524,9 @@ final class FlowTests: XCTestCase {
         waitFor(button("Mark “Second” as done"))
         waitFor(button("Mark “Third” as done"))
         assertEmpty(field)
-        // Return with nothing written: the keyboard goes, and Focus is back.
+        // Return with nothing written: the keyboard goes, and the pages are back.
         app.typeText("\n")
-        waitInSight(focus)
+        waitInSight(pages)
     }
 
     /// iPhone: ten tasks in a row, each in view right above the bar the moment it is added.
@@ -427,9 +538,8 @@ final class FlowTests: XCTestCase {
         composer.tap()
         for n in 1...10 {
             app.typeText("Task number \(n)\n")
-            let added = button("Mark “Task number \(n)” as done")
-            waitFor(added)
-            XCTAssertTrue(added.isHittable, "Task \(n) is out of sight")
+            let added = button("task.Task number \(n)")
+            waitInSight(added)
             XCTAssertLessThan(added.frame.maxY, composer.frame.minY)
             assertEmpty(composer)
         }
@@ -531,6 +641,7 @@ final class FlowTests: XCTestCase {
         }
         edit("Call Mom", adding: " today")
         let box = button("Mark “Call Mom today” as done")
+        waitFor(box)
         box.tap()
         ended("the tick")
         XCTAssertTrue(box.waitForNonExistence(timeout: Self.patience), "It wasn't ticked")
@@ -557,9 +668,8 @@ final class FlowTests: XCTestCase {
         try XCTSkipIf(pad, "iPad has no bar at the bottom")
         app.launch()
         waitForTitle("Today")
-        button("task.Call Mom").press(forDuration: 1.0)
-        waitFor(button("Split into parts"))
-        button("Split into parts").tap()
+        waitInSight(button("task.Call Mom"))
+        pick("More", "Split into parts", from: button("task.Call Mom"))
         let part = app.textFields["part.new"]
         waitFor(part)
         waitFor(app.keyboards.firstMatch)
@@ -575,11 +685,14 @@ final class FlowTests: XCTestCase {
         waitInSight(composer)
         button("bar.back").tap()
         waitForTitle("Today")
+        // (Closed, the task is one line again.)
+        waitInSight(button("task.Call Mom"))
+        button("task.Call Mom").tap()
         waitFor(button("Mark “Write it down” as done"))
         XCTAssertFalse(part.exists)
         waitInSight(composer)
 
-        segment("Week").tap()
+        show("Week")
         waitForTitle("This week")
         waitFor(composer)
         composer.tap()
@@ -588,12 +701,12 @@ final class FlowTests: XCTestCase {
         waitInSight(added)
         assertEmpty(composer)
         app.typeText("\n")
-        waitInSight(button("focus"))
-        segment("Month").tap()
-        waitForTitle("October")
+        waitInSight(page("goals"))
+        show("Month")
+        waitForTitle(thisMonth)
         composer.tap()
         app.typeText("Post the letter\n")
-        let posted = button("Mark “Post the letter” as done")
+        let posted = button("task.Post the letter")
         waitInSight(posted)
     }
 
@@ -606,18 +719,21 @@ final class FlowTests: XCTestCase {
         waitFor(field)
         field.tap()
         field.typeText("Dentist")
-        segment("Week").tap()
+        show("Week")
         waitForTitle("This week")
         XCTAssertEqual(field.value as? String, "Dentist")
-        segment("Month").tap()
-        waitForTitle("October")
+        show("Month")
+        waitForTitle(thisMonth)
         XCTAssertEqual(field.value as? String, "Dentist")
+        // (the pages' row lies under the keyboard)
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        waitInSight(page("analytics"))
         page("analytics").tap()
-        waitForTitle("Analytics")
+        waitForTitle("Profile")
         page("tasks").tap()
-        waitForTitle("October")
+        waitForTitle(thisMonth)
         XCTAssertEqual(field.value as? String, "Dentist")
-        segment("Day").tap()
+        show("Day")
         waitForTitle("Today")
         button("composer.add").tap()
         waitFor(button("Mark “Dentist” as done"))
@@ -632,13 +748,13 @@ final class FlowTests: XCTestCase {
         app.typeKey("n", modifierFlags: [])
         waitFor(composer)
         composer.typeText("Dentist")
-        segment("Week").tap()
+        show("Week")
         waitForTitle("This week")
         waitFor(button("Mark “Dentist” as done"))
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New task on Thursday")).firstMatch.tap()
         waitFor(composer)
         composer.typeText("Plumber")
-        segment("Day").tap()
+        show("Day")
         waitForTitle("Today")
         waitFor(button("Mark “Plumber” as done"))
         waitFor(button("Mark “Dentist” as done"))
@@ -650,7 +766,7 @@ final class FlowTests: XCTestCase {
         try XCTSkipUnless(pad, "iPhone writes new tasks in the bar at the bottom")
         app.launch()
         waitForTitle("Today")
-        segment("Week").tap()
+        show("Week")
         waitForTitle("This week")
         // The board (from a thousand points beside the sidebar, as the web's) names the date; the list of days, as an
         // upright iPad has it, only the day.
@@ -669,6 +785,16 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(field.waitForNonExistence(timeout: Self.patience))
         XCTAssertEqual(alpha.count, 1)
         XCTAssertFalse(button("Mark “AlphaBeta” as done").exists)
+    }
+
+    /// A task that was ticked joins Done under the list, which opens at a tap.
+    private func waitForDone(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = button("Mark “\(title)” as open"), fold = button("fold.done")
+        for _ in 0..<3 where !row.waitForExistence(timeout: 2) {
+            bringIntoReach(fold, file: file, line: line)
+            fold.tap()
+        }
+        waitFor(row, file: file, line: line)
     }
 
     /// Scrolls the page up until `element` is within reach: on iPhone above the bar at the bottom, too. (A test finds a row
@@ -711,7 +837,7 @@ final class FlowTests: XCTestCase {
         try XCTSkipIf(pad, "On iPad a week fits, or stands as seven lanes")
         app.launch()
         waitForTitle("Today")
-        segment("Week").tap()
+        show("Week")
         waitForTitle("This week")
         func head(_ start: String) -> XCUIElement {
             app.buttons.matching(NSPredicate(format: "identifier == 'week.openDay' AND label BEGINSWITH %@", start)).firstMatch
@@ -730,8 +856,8 @@ final class FlowTests: XCTestCase {
         try XCTSkipIf(pad, "iPad opens a day in a window")
         app.launch()
         waitForTitle("Today")
-        segment("Month").tap()
-        waitForTitle("October")
+        show("Month")
+        waitForTitle(thisMonth)
         button("Friday, October 23").tap()
         let row = button("task.Dentist at 10:00")
         bringIntoReach(row)
@@ -752,8 +878,8 @@ final class FlowTests: XCTestCase {
         try XCTSkipUnless(pad, "iPhone has the day under the numbers")
         app.launch()
         waitForTitle("Today")
-        segment("Month").tap()
-        waitForTitle("October")
+        show("Month")
+        waitForTitle(thisMonth)
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Friday, October 23'")).firstMatch.tap()
         let line = app.textFields["daysheet.new"].firstMatch
         waitFor(line)
@@ -772,8 +898,7 @@ final class FlowTests: XCTestCase {
         let row = button("Call Mom")
         waitFor(row)
         // A left swipe moves a task to tomorrow (as on the web's phones); deleting is in the menu.
-        row.press(forDuration: 1.0)
-        button("Delete").tap()
+        pick("Delete", from: row)
         waitFor(app.staticTexts["Deleted “Call Mom”"])
         XCTAssertFalse(button("Call Mom").exists)
         button("toast.action").tap()
@@ -808,8 +933,7 @@ final class FlowTests: XCTestCase {
         app.launch()
         let row = button("30-minute walk")
         waitFor(row)
-        row.press(forDuration: 1.0)
-        button("Tomorrow").tap()
+        pick("Tomorrow", from: row)
         waitFor(app.staticTexts["Moved to tomorrow"])
         XCTAssertFalse(button("30-minute walk").exists)
         button("Next day").tap()
@@ -821,9 +945,7 @@ final class FlowTests: XCTestCase {
         app.launch()
         let row = button("task.Call Mom")
         waitFor(row)
-        row.press(forDuration: 1.0)
-        // (the menu's line; the page is "Goals")
-        button("Goal").tap()
+        pick("More", "Goal", from: row)
         let goal = button("taskGoal.Half-marathon in April")
         waitFor(goal)
         XCTAssertTrue(button("taskGoal.No goal").isSelected)
@@ -835,53 +957,52 @@ final class FlowTests: XCTestCase {
 
     func testFocusOneThingAtATime() {
         app.launch()
-        button("focus").tap()
+        startFocus()
         waitFor(button("focus.done"))
         button("focus.exit").tap()
         waitForTitle("Today")
     }
 
-    /// The timer shows the length picked at once; "Custom…" opens the dial, where + is a minute and the tape turns by the
-    /// finger, and Start begins the round.
+    /// A tap on the clock in the bar opens the timer: a finger pulls the length up or down in steps of five minutes, a tap on the number
+    /// writes one's own, Start begins the round, and while it runs the same tap shows what is left and stops it.
     func testFocusTimerOfAnyLength() {
-        func timer(_ label: String) -> XCUIElement {
-            app.buttons.matching(NSPredicate(format: "identifier == 'focus.timer' AND label == %@", label)).firstMatch
-        }
         app.launch()
-        button("focus").tap()
-        waitFor(timer("Start the timer: 25 minutes"))
-        button("focus.timerLength").tap()
-        waitFor(button("45 min"))
-        sleep(1)
-        XCTAssertFalse(app.keyboards.firstMatch.exists, "the menu brings no keyboard")
-        button("45 min").tap()
-        waitFor(timer("Start the timer: 45 minutes"))
-        button("focus.timerLength").tap()
-        button("Custom…").tap()
+        startFocus()
+        button("focus.timer").tap()
         let length = app.descendants(matching: .any)["focus.length"].firstMatch
         waitFor(length)
-        XCTAssertEqual(length.value as? String, "45 minutes")
-        length.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.25)).tap()
-        XCTAssertEqual(length.value as? String, "46 minutes")
-        let needle = length.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-        needle.press(forDuration: 0.05, thenDragTo: needle.withOffset(CGVector(dx: 100, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.3)
-        // Ten points a minute, less the little way a finger goes before it counts as a drag.
-        let minutes = Int((length.value as? String ?? "").prefix { $0.isNumber }) ?? 0
-        XCTAssertTrue((35...38).contains(minutes), "the tape follows the finger: \(minutes)")
-        button("focus.length.start").tap()
-        waitFor(timer("Stop the timer, \(minutes) minutes left"))
-        timer("Stop the timer, \(minutes) minutes left").tap()
-        waitFor(timer("Start the timer: \(minutes) minutes"))
-        button("focus.timerLength").tap()
-        waitFor(button("Custom: \(minutes) min"))
+        XCTAssertEqual(length.value as? String, "25 minutes")
+        sleep(1)
+        // The same wheel as a goal's days: pushed along, and a tap on the number writes one's own.
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX, dy: length.frame.midY)).tap()
+        let own = app.textFields["focus.own"]
+        waitFor(own)
+        own.typeText("37")
+        button("focus.length.done").tap()
+        waitFor(length)
+        XCTAssertEqual(length.value as? String, "37 minutes")
+        button("focus.timer.start").tap()
+        waitFor(button("focus.done"))
+        XCTAssertEqual(button("focus.timer").label, "Timer, 37 minutes left")
+        button("focus.timer").tap()
+        button("focus.timer.longer").tap()
+        XCTAssertEqual(button("focus.timer").label, "Timer, 42 minutes left")
+        button("focus.timer.stop").tap()
+        waitFor(button("focus.done"))
+        XCTAssertEqual(button("focus.timer").label, "Set the timer")
+        // The length used last is there again, and the cross leaves the timer, not focus.
+        button("focus.timer").tap()
+        XCTAssertEqual(length.value as? String, "37 minutes")
+        button("focus.exit").tap()
+        waitFor(button("focus.done"))
     }
 
     /// A task ticked by mistake comes back without leaving: the last action is undone in focus as on the page. The message
-    /// that says so (in large text, so its words wrap) lies within the screen, above Later and Done.
+    /// that says so (in large text, so its words wrap) lies within the screen, clear of Later and Done.
     func testFocusTakesATickBack() {
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         app.launch()
-        button("focus").tap()
+        startFocus()
         let box = button("focus.checkbox")
         waitFor(box)
         let first = box.label
@@ -897,9 +1018,9 @@ final class FlowTests: XCTestCase {
         sleep(1)
         XCTAssertGreaterThan(message.frame.minX, 16)
         XCTAssertLessThan(message.frame.maxX, app.frame.maxX - 16)
-        // Above what stands at the foot: the buttons on iPhone, the line for a thought on iPad.
-        let foot = pad ? app.descendants(matching: .any)["focus.capture"].firstMatch : button("focus.done")
-        XCTAssertLessThan(message.frame.maxY, foot.frame.minY)
+        // At the foot, under the card and its buttons.
+        XCTAssertGreaterThan(message.frame.minY, button("focus.done").frame.maxY)
+        XCTAssertLessThan(message.frame.maxY, app.frame.maxY)
         wait(for: [expectation(for: NSPredicate(format: "label == %@", first), evaluatedWith: box)], timeout: 5)
         button("focus.exit").tap()
         waitForTitle("Today")
@@ -909,7 +1030,7 @@ final class FlowTests: XCTestCase {
     /// The last task done: the closing words, the way back at the foot, and how many were done said on the page.
     func testFocusToTheLastOne() {
         app.launch()
-        button("focus").tap()
+        startFocus()
         let done = button("focus.done")
         let back = button("focus.back")
         waitFor(done)
@@ -945,17 +1066,15 @@ final class FlowTests: XCTestCase {
         button("speak").tap()
         waitFor(button("speak.done"))
         waitFor(speakLine("1 task in your list"), 30)
-        XCTAssertFalse(button("Mark “Call Mom” as done").isHittable, "the page behind it is out of reach")
+        XCTAssertFalse(button("task.Call Mom").isHittable, "the page behind it is out of reach")
         waitFor(speakLine("3 tasks in your list"), 30)
         button("speak.done").tap()
         waitFor(toast("Added 3 tasks for tomorrow"), 30)
         waitFor(button("toast.action"))
         XCTAssertFalse(button("speak.cancel").exists, "the screen has gone by itself")
-        // (in the iPhone's closed menu)
-        if button("menu").exists { XCTAssertFalse(button("page.goals").exists, "what the page hides itself stays hidden") }
-        let dentist = button("Mark “Call the dentist about the crown” as done")
+        let dentist = button("task.Call the dentist about the crown")
         waitInSight(dentist)
-        XCTAssertLessThan(dentist.frame.minY, button("Mark “Call Mom” as done").frame.minY, "what was said comes first")
+        XCTAssertLessThan(dentist.frame.minY, button("task.Call Mom").frame.minY, "what was said comes first")
         button("Next day").tap()
         waitForTitle("Tomorrow")
         waitFor(button("Mark “Call the dentist about the crown” as done"))
@@ -982,22 +1101,6 @@ final class FlowTests: XCTestCase {
         waitFor(toast("Added"))
     }
 
-    /// Typed instead of spoken, it goes the same way (after what was heard before that, if anything was).
-    func testTypingWhereSpeakWouldListen() {
-        app.launch()
-        waitForTitle("Today")
-        button("speak").tap()
-        waitInSight(button("speak.type"))
-        button("speak.type").tap()
-        let field = app.descendants(matching: .any)["speak.field"].firstMatch
-        waitInSight(field)
-        field.typeText("Tomorrow call the bank. Water the plants")
-        button("speak.sort").tap()
-        waitFor(toast("Added"), 30)
-        waitFor(button("Mark “Call the bank” as done"))
-        waitFor(button("Mark “Water the plants” as done"))
-    }
-
     // MARK: The AI question
 
     /// `-aiConsent ask`: the question comes up as the app opens, and Not now keeps the AI off: a task being written gets
@@ -1007,7 +1110,8 @@ final class FlowTests: XCTestCase {
         app.launch()
         let question = app.staticTexts["Allow AI features?"]
         waitFor(question, 10)
-        button("ai.notNow").tap()
+        waitInSight(button("Not now"))
+        button("Not now").tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: Self.patience))
         waitForTitle("Today")
         let newTask = button("newTask")
@@ -1025,10 +1129,11 @@ final class FlowTests: XCTestCase {
         app.launchArguments += ["-aiConsent", "no"]
         app.launch()
         waitForTitle("Today")
-        XCTAssertFalse(button("ai.allow").exists)
+        XCTAssertFalse(button("Allow").exists)
         button("speak").tap()
         waitFor(app.staticTexts["Allow AI features?"])
-        button("ai.allow").tap()
+        waitInSight(button("Allow"))
+        button("Allow").tap()
         waitFor(button("speak.cancel"))
     }
 
@@ -1043,13 +1148,14 @@ final class FlowTests: XCTestCase {
         let ai = app.switches["settings.ai"]
         ai.tap()
         waitFor(app.staticTexts["Allow AI features?"])
-        button("ai.allow").tap()
+        waitInSight(button("Allow"))
+        button("Allow").tap()
         waitFor(sizes)
-        // No Roadmap in the app for now, so no obstacles to mark (Features.roadmap).
-        XCTAssertFalse(app.switches["settings.obstacles"].exists)
+        XCTAssertTrue(app.switches["settings.obstacles"].exists)
         XCTAssertEqual(ai.value as? String, "1")
         ai.tap()
         XCTAssertTrue(sizes.waitForNonExistence(timeout: Self.patience))
+        XCTAssertFalse(app.switches["settings.obstacles"].exists)
         XCTAssertFalse(app.staticTexts["Allow AI features?"].exists)
     }
 
@@ -1059,96 +1165,76 @@ final class FlowTests: XCTestCase {
         app.launch()
         openSettings()
         button("settings.claude").tap()
-        waitFor(app.staticTexts["Hyperanchor is connected to Claude"])
+        waitFor(app.staticTexts["Hyperanchor is connected to your AI chat"])
         XCTAssertFalse(app.staticTexts["How to connect"].exists)
         button("Disconnect Cursor").tap()
         XCTAssertTrue(app.buttons["Disconnect Cursor"].waitForNonExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Hyperanchor is connected to Claude"].exists)
+        XCTAssertTrue(app.staticTexts["Hyperanchor is connected to your AI chat"].exists)
         button("Disconnect Claude").tap()
-        waitFor(app.staticTexts["Use Hyperanchor in Claude"])
+        waitFor(app.staticTexts["Use Hyperanchor in your AI chat"])
         waitFor(app.staticTexts["How to connect"])
     }
 
     // MARK: Agent
-
-    /// Whether the app shows the Agent (`Features.agent` in the app): off for now, so its checks wait for it.
-    private static let agentInApp = false
-    private func skipUnlessAgent() throws {
-        try XCTSkipUnless(Self.agentInApp, "The Agent is off in the app for now (Features.agent).")
-    }
 
     /// A text on screen that starts with `start`.
     private func text(startingWith start: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
     }
 
-    /// The Agent page from the side panel or the sidebar: the morning goes through the day; the question is answered and
-    /// becomes things to ask, one ticked off; a task given to the agent comes back as a draft; its settings open from the
-    /// bar.
-    func testAgentGoesThroughTheDay() throws {
-        try skipUnlessAgent()
+    /// The Agent speaks first: what it noticed, and what it would do. Said yes to, it is done there and then; Not now lets it go, and
+    /// with nothing more to say it offers to look deeper.
+    func testAgentNoticesByItself() {
         app.launch()
+        waitForTitle("Today")
         page("agent").tap()
         waitForTitle("Agent")
-        waitFor(text(startingWith: "Let the agent start your day"))
-        button("agent.go").tap()
-        waitFor(text(startingWith: "This morning the agent started 2 of your 5 tasks"), 15)
-        // The question waits open, with its field.
-        let answer = app.textFields["agent.answer"]
-        waitFor(answer)
-        answer.tap()
-        answer.typeText("The trip in May")
-        button("agent.answer.send").tap()
-        waitFor(app.buttons["Tick off: The trip in May?"], 10)
-        app.buttons["Tick off: The trip in May?"].tap()
-        XCTAssertTrue(app.buttons["Tick off: The trip in May?"].isSelected)
-        // A task given to the agent: added to the day, and its draft opens.
-        let give = app.textFields["agent.give"]
-        waitFor(give)
-        give.tap()
-        give.typeText("Email Priya about the launch\n")
-        waitFor(app.descendants(matching: .any)["agent.text"], 10)
-        waitFor(button("agent.copy"))
-        // Every letter of it, the last one too.
-        XCTAssertTrue(button("Mark “Email Priya about the launch” as done").exists)
-        // Its settings, from the bar (iPhone: back at the top, where the bar's second row is).
-        if !pad { app.scrollViews["agent.page"].swipeDown(velocity: .fast) }
-        button("agent.settings").tap()
-        waitFor(app.switches["agent.settings.auto"])
-        XCTAssertEqual(app.switches["agent.settings.auto"].value as? String, "1")
-        button("agent.settings.close").tap()
-        XCTAssertTrue(app.switches["agent.settings.auto"].waitForNonExistence(timeout: Self.patience))
-        // The parts it suggests become the task's own: Split, then ticked off as in Tasks.
-        app.buttons.matching(NSPredicate(format: "identifier == 'agent.row' AND label BEGINSWITH 'Review the design feedback'")).firstMatch.tap()
-        button("agent.split").tap()
-        waitFor(app.staticTexts["Split into 4 parts"])
-        let part = app.buttons.matching(identifier: "agent.part").firstMatch
-        waitFor(part)
-        part.tap()
-        waitFor(app.staticTexts.matching(NSPredicate(format: "identifier == 'agent.label' AND label == '1 of 4'")).firstMatch)
+        let take = button("agent.take"), notNow = button("agent.notNow")
+        waitInSight(take)
+        take.tap()
+        waitFor(button("toast.action"))
+        let deeper = button("What am I missing?")
+        for _ in 0..<12 where !deeper.exists {
+            if notNow.waitForExistence(timeout: 3), notNow.isHittable { notNow.tap() }
+            _ = deeper.waitForExistence(timeout: 1.5)
+        }
+        waitFor(deeper)
+        wait(for: "Nothing is left to answer") { !(notNow.exists && notNow.isHittable) }
     }
 
-    /// The AI not allowed: the morning asks first, and Allow starts it.
-    func testAgentAsksBeforeTheAI() throws {
-        try skipUnlessAgent()
+    /// Asked for a plan, it offers tasks: one is left out with a tap, the rest are added, and one Undo takes them back.
+    func testAgentPlansWhatItIsAsked() {
+        app.launch()
+        page("agent").tap()
+        let field = app.descendants(matching: .any)["agent.field"].firstMatch
+        waitInSight(field)
+        field.tap()
+        app.typeText("Plan tomorrow")
+        button("agent.send").tap()
+        let offers = app.buttons.matching(identifier: "agent.offer")
+        waitFor(offers.firstMatch, 30)
+        let add = button("agent.add")
+        waitInSight(add)
+        let count = offers.count
+        offers.firstMatch.tap()
+        add.tap()
+        XCTAssertTrue(add.waitForNonExistence(timeout: Self.patience))
+        XCTAssertGreaterThan(count, 1)
+        waitInSight(button("agent.undo"))
+        button("agent.undo").tap()
+    }
+
+    /// The AI not allowed: a wish that needs it asks first.
+    func testAgentAsksBeforeTheAI() {
         app.launchArguments += ["-aiConsent", "no", "-tab", "agent"]
         app.launch()
         waitForTitle("Agent")
-        button("agent.go").tap()
+        let field = app.descendants(matching: .any)["agent.field"].firstMatch
+        waitInSight(field)
+        field.tap()
+        app.typeText("Find time for a trip to the sea")
+        button("agent.send").tap()
         waitFor(app.staticTexts["Allow AI features?"])
-        button("ai.allow").tap()
-        waitFor(text(startingWith: "This morning the agent"), 15)
-    }
-
-    /// Too few of today's tokens for a morning: the button is off, and the page says when the agent is back.
-    func testAgentOutOfTokens() throws {
-        try skipUnlessAgent()
-        app.launchArguments += ["-tab", "agent", "-aiLeft", "500"]
-        app.launch()
-        waitForTitle("Agent")
-        waitFor(text(startingWith: "Not enough AI tokens left today."))
-        XCTAssertFalse(button("agent.go").isEnabled)
-        waitFor(app.staticTexts["agent.tokens"].exists ? app.staticTexts["agent.tokens"] : app.descendants(matching: .any)["agent.tokens"])
     }
 
     // MARK: Goals
@@ -1164,7 +1250,7 @@ final class FlowTests: XCTestCase {
         // Wholly on screen (a card of the row further on, a tile under the page's foot, are not).
         let screen = app.windows.firstMatch.frame
         for _ in 0..<4 where !screen.contains(element.frame) {
-            let row = app.scrollViews["goals.row"].firstMatch
+            let row = app.descendants(matching: .any)["goals.row"].firstMatch
             if element.identifier == "goals.tile" { app.swipeUp() } else if element.frame.minX < 0 { row.swipeRight() } else { row.swipeLeft() }
             sleep(1)
         }
@@ -1178,31 +1264,53 @@ final class FlowTests: XCTestCase {
         button(action).tap()
     }
 
-    /// Close leaves a goal at once when nothing was written, and asks first when something was; a swipe that sets off up
-    /// or down on the deadline's line scrolls the page and leaves the deadline as it is.
-    func testLeavingAGoalAsksOnlyWhenSomethingWasWritten() {
+    /// The bar's More, then Edit.
+    private func editGoal() {
+        mark("Edit")
+        waitFor(app.navigationBars["Edit goal"])
+    }
+
+    /// A goal opens to be looked at: nothing of it changes until Edit is picked. Cancel leaves the editing at once when nothing was
+    /// written, and asks first when something was; Save keeps it, and the goal is there again. A swipe that sets off up or down on the
+    /// deadline's line scrolls the page and leaves the deadline as it is.
+    func testAGoalIsEditedOnlyAfterEdit() {
         let title = "Half-marathon in April"
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
         app.launchArguments += ["-tab", "goals"]
         app.launch()
         openGoal(goal("goals.card", title))
-        let line = app.descendants(matching: .any)["goal.byWhen"].firstMatch
+        for field in ["goal.title", "goal.notes", "goal.byWhen", "goal.save"] { XCTAssertFalse(any(field).exists, "\(field): it is there to be looked at") }
+
+        editGoal()
+        let line = any("goal.byWhen")
         waitFor(line)
         let due = line.value as? String
         let from = line.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 6, dy: -160)))
         XCTAssertEqual(line.value as? String, due, "a scroll that starts on the line changes nothing")
-        button("goal.close").tap()
-        XCTAssertTrue(button("goal.close").waitForNonExistence(timeout: Self.patience), "nothing was written: it closes at once")
+        button("goal.cancel").tap()
+        waitFor(button("goal.close"))
+        XCTAssertFalse(any("goal.notes").exists, "nothing was written: it is there to be looked at again")
 
-        openGoal(goal("goals.card", title))
-        let notes = app.descendants(matching: .any)["goal.notes"].firstMatch
-        waitFor(notes)
-        notes.tap()
-        app.typeText("With friends")
-        button("goal.close").tap()
+        editGoal()
+        waitFor(any("goal.notes"))
+        any("goal.notes").tap()
+        app.typeText(" With friends")
+        button("goal.cancel").tap()
         waitFor(button("Discard changes"))
         button("Discard changes").tap()
-        XCTAssertTrue(button("goal.close").waitForNonExistence(timeout: Self.patience))
+        waitFor(button("goal.close"))
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'With friends'")).firstMatch.exists)
+
+        editGoal()
+        waitFor(any("goal.title"))
+        any("goal.title").tap()
+        app.typeText(" again")
+        button("goal.save").tap()
+        waitFor(button("goal.close"))
+        waitFor(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'again'")).firstMatch)
+        button("goal.close").tap()
+        XCTAssertTrue(button("goal.close").waitForNonExistence(timeout: Self.patience), "it closes at once")
     }
 
     /// The goals in progress on the grid (or the row), the ones reached on the shelf under it; New goal in the bar; a
@@ -1236,11 +1344,15 @@ final class FlowTests: XCTestCase {
         waitFor(goal("goals.card", "Portfolio site"), 6)
         XCTAssertFalse(goal("goals.tile", "Portfolio site").exists)
 
-        // Four reached: more than a row of the shelf (three on iPhone; a row of the grid's columns on iPad).
+        // Four reached: more than a row of the grid's columns on iPad, which has the rest under Show all; iPhone has them all in one row.
         for title in ["Portfolio site", "Speak Polish at the market", "Learn to swim a kilometre"] {
             openGoal(goal("goals.card", title))
             mark("Mark as reached")
             waitFor(goal("goals.tile", title), 6)
+        }
+        guard pad else {
+            XCTAssertFalse(button("goals.showAll").exists)
+            return XCTAssertEqual(app.buttons.matching(identifier: "goals.tile").count, 4)
         }
         let shown = app.buttons.matching(identifier: "goals.tile").count
         XCTAssertLessThan(shown, 4)

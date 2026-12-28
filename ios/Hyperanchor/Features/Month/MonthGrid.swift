@@ -179,7 +179,7 @@ private struct MonthCell: View {
                     }
             }
             if tasks.count > shown {
-                Text(verbatim: "+\(tasks.count - shown) more")
+                Text(tr("+{n} more", ["n": num(tasks.count - shown)]))
                     .font(.token(Tokens.Typography.caption))
                     .foregroundStyle(DayInk.quiet)
                     .dayGone(gone)
@@ -218,7 +218,8 @@ private struct MonthCell: View {
 
     /// "Thursday, October 22, 2 of 5 done".
     private var label: String {
-        (day == today ? "Today, " : "") + Dates.long(day) + (tasks.isEmpty ? "" : ", \(tasks.count { $0.done }) of \(tasks.count) done")
+        let name = day == today ? "\(tr("Today")), \(Dates.midSentence(Dates.long(day)))" : Dates.long(day)
+        return tasks.isEmpty ? name : "\(name), \(tr("{done} of {total} done", ["done": num(tasks.count { $0.done }), "total": num(tasks.count)]))"
     }
 }
 

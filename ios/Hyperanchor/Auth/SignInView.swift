@@ -60,7 +60,7 @@ struct SignInView: View {
             }
             .disabled(working != nil)
 
-            if let message = error ?? model.session.notice {
+            if let message = error ?? model.session.notice.map({ tr($0) }) {
                 Text(message)
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.redInk)
@@ -75,8 +75,9 @@ struct SignInView: View {
 
             // Two set lines: the documents always together on the second, neither name ever broken.
             VStack(alignment: alignment, spacing: 3) {
-                Text("By continuing, you agree to the")
-                Text(legalLinks)
+                let (agree, documents) = agreement
+                Text(agree)
+                Text(documents)
             }
             .font(.caption)
             .foregroundStyle(.ink2)
@@ -88,13 +89,18 @@ struct SignInView: View {
         .rise(hidden: splash, delay: 0.26)
     }
 
-    /// "Terms of Service and Privacy Policy.", the names underlined in a light gray.
-    private var legalLinks: AttributedString {
-        var text = (try? AttributedString(markdown: "[Terms\u{A0}of\u{A0}Service](https://hyperanchor.app/terms) and [Privacy\u{A0}Policy](https://hyperanchor.app/privacy).")) ?? AttributedString()
+    /// "By continuing, you agree to the", and on the second line "Terms of Service and Privacy Policy.", the names underlined in a
+    /// light gray.
+    private var agreement: (agree: String, documents: AttributedString) {
+        let lines = tr("By continuing, you agree to the\n[Terms of Service]({terms}) and [Privacy Policy]({privacy}).",
+                       ["terms": "https://hyperanchor.app/terms", "privacy": "https://hyperanchor.app/privacy"])
+            .split(separator: "\n", maxSplits: 1).map(String.init)
+        let names = lines[lines.count - 1].replacing(/\[[^\]]*\]/) { $0.output.replacing(" ", with: "\u{A0}") }
+        var text = (try? AttributedString(markdown: names)) ?? AttributedString()
         for run in text.runs where run.link != nil {
             text[run.range].underlineStyle = Text.LineStyle(pattern: .solid, color: .ink4)
         }
-        return text
+        return (lines[0], text)
     }
 
     @ViewBuilder
@@ -104,7 +110,7 @@ struct SignInView: View {
             Button { Task { await signInStub(.apple) } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "apple.logo")
-                    Text(working == .apple ? "Signing in…" : "Continue with Apple")
+                    Text(working == .apple ? tr("Signing in…") : tr("Continue with Apple"))
                 }
             }
             .buttonStyle(ProviderButtonStyle())
@@ -132,7 +138,7 @@ struct SignInView: View {
                 } else {
                     Image("GoogleG").resizable().frame(width: 18, height: 18)
                 }
-                Text(working == .google ? "Signing in…" : "Continue with Google")
+                Text(working == .google ? tr("Signing in…") : tr("Continue with Google"))
             }
         }
         .buttonStyle(ProviderButtonStyle())
@@ -144,12 +150,12 @@ struct SignInView: View {
     private func finishApple(_ result: Result<ASAuthorization, Error>) async {
         switch result {
         case .success(let authorization):
-            guard let credential = AppleCredential(authorization) else { return fail("Sign-in didn’t work. Please try again.") }
+            guard let credential = AppleCredential(authorization) else { return fail(tr("Sign-in didn’t work. Please try again.")) }
             await complete(.apple) {
                 try await model.session.signIn(provider: .apple, idToken: credential.identityToken, nonce: appleNonce, name: credential.name)
             }
         case .failure(let e):
-            if (e as? ASAuthorizationError)?.code != .canceled { fail("Sign-in didn’t work. Please try again.") }
+            if (e as? ASAuthorizationError)?.code != .canceled { fail(tr("Sign-in didn’t work. Please try again.")) }
         }
     }
 
@@ -180,9 +186,9 @@ struct SignInView: View {
         } catch ASWebAuthenticationSessionError.canceledLogin {
             // Closed the sheet.
         } catch let e as APIError {
-            fail(e == .offline ? "You’re offline. Connect to the internet to sign in." : "Sign-in didn’t work. Please try again.")
+            fail(e == .offline ? tr("You’re offline. Connect to the internet to sign in.") : tr("Sign-in didn’t work. Please try again."))
         } catch {
-            fail((error as? LocalizedError)?.errorDescription ?? "Sign-in didn’t work. Please try again.")
+            fail((error as? LocalizedError)?.errorDescription ?? tr("Sign-in didn’t work. Please try again."))
         }
     }
 
@@ -200,7 +206,10 @@ struct ProviderButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 18.5, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .foregroundStyle(scheme == .dark ? Color.black : Color.white)
+            .padding(.horizontal, 16)
             .frame(height: Self.height)
             .frame(maxWidth: .infinity)
             .background(scheme == .dark ? Color.white : Color.black, in: Capsule())

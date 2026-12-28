@@ -1,8 +1,12 @@
 import Foundation
 
 /// Speak, acted out for `-demo` and the UI tests: phrase by phrase, with the waits a person would meet. There is no speech
-/// model and no Claude here: a recording says what this device made of it (or the next phrase of the sample talk), and a
-/// few plain rules sort the words into tasks.
+/// model and no Claude here: a recording says what the made-up voice said in it, and the rules this device reads by (`SaidTasks`) sort the
+/// words into tasks.
+///
+/// To see how Speak bears with a real server: `-server live` (the network 60 ms, writing a phrase down 0.7 s, sorting it a second, as
+/// measured on a bench), `slow`, `refuses` (Claude says no to every call) or `gone` (nothing can be reached); and `-hears "phrase|phrase"`:
+/// what the server hears in place of what this device has heard.
 extension DemoBackend {
     func speakLeft() async throws -> Int {
         try await roundTrip()
@@ -12,84 +16,82 @@ extension DemoBackend {
     func speak(_ ask: SpeakAsk, audio: Recording?) async throws -> AsyncThrowingStream<SpeakEvent, Error> {
         guard AIGate.isOpen else { throw AIFailure.notConfigured }
         do { try await roundTrip() } catch { throw AIFailure.offline }
+        let server = Server.asked, waits = server?.waits ?? .init(hears: latency * 3, sorts: latency * 2, next: latency * 2)
+        if server == .gone { throw AIFailure.offline }
         let left = try spend((ask.sort ? 600 : 0) + (audio.map { Int($0.seconds * 20) } ?? 0))
-        let moment = latency
         return AsyncThrowingStream { continuation in
             let acting = Task {
-                var words = ask.words
-                if audio != nil {
-                    words = ask.guess.isEmpty ? Self.sample(after: ask.earlier) : ask.guess
-                    try await Task.sleep(for: moment * 3)
-                    continuation.yield(.text(words))
+                do {
+                    var words = ask.words, sorts = waits.sorts
+                    if audio != nil {
+                        words = Self.heard(ask)
+                        try await Task.sleep(for: waits.hears)
+                        // (the real one begins to sort with this device's words, and is that much sooner where they are right)
+                        if server != nil, words == ask.guess { sorts = max(.milliseconds(50), sorts - waits.hears) }
+                        continuation.yield(.text(words))
+                    }
+                    for (i, change) in (ask.sort ? Self.changes(ask, words) : []).enumerated() {
+                        try await Task.sleep(for: i == 0 ? sorts : waits.next)
+                        if server == .refuses { throw AIFailure.failed }
+                        continuation.yield(change)
+                    }
+                    continuation.yield(.done(left: left, open: ""))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
                 }
-                for change in ask.sort ? Self.changes(ask, words) : [] {
-                    try await Task.sleep(for: moment * 2)
-                    continuation.yield(change)
-                }
-                continuation.yield(.done(left: left, open: ""))
-                continuation.finish()
             }
             continuation.onTermination = { _ in acting.cancel() }
         }
     }
 
-    /// What a recording is taken to say: the sample talk's phrase after the ones said before.
-    private static func sample(after earlier: String) -> String {
-        SimulatedVoice.phrases.first { !earlier.contains($0) } ?? ""
-    }
+    /// `-server`: how it behaves.
+    private enum Server: String {
+        case live, slow, refuses, gone
 
-    /// "Tomorrow" and weekdays are understood and go on until another day is named; what follows a comma is a note; "no, on
-    /// Thursday" moves the last task, "forget the dentist" takes one back out.
-    private static func changes(_ ask: SpeakAsk, _ words: String) -> [SpeakEvent] {
-        var day = ask.day
-        for sentence in sentences(ask.earlier) { day = named(in: sentence, ask.today)?.day ?? day }
-        var changes: [SpeakEvent] = []
-        for sentence in sentences(words) {
-            var rest = sentence
-            if let forget = rest.range(of: "^(no,? )?forget (about )?(the )?", options: [.regularExpression, .caseInsensitive]) {
-                let what = rest[forget.upperBound...].lowercased()
-                if let n = ask.list.lastIndex(where: { $0.title.lowercased().contains(what) }) { changes.append(.remove(n: n + 1)) }
-                continue
-            }
-            if let no = rest.range(of: "^(no|actually),? ", options: [.regularExpression, .caseInsensitive]), var last = ask.list.last,
-               let named = named(in: String(rest[no.upperBound...]), ask.today) {
-                last.date = named.day
-                changes.append(.change(n: ask.list.count, last))
-                continue
-            }
-            if let named = named(in: rest, ask.today) { (day, rest) = named }
-            var note = ""
-            if let comma = rest.lastIndex(of: ",") {
-                note = trimmed(rest[rest.index(after: comma)...])
-                rest = String(rest[..<comma])
-            }
-            for part in rest.components(separatedBy: " and ") {
-                let title = trimmed(part.replacing(#/^and\s/#.ignoresCase(), with: ""))
-                guard title.count > 2 else { continue }
-                changes.append(.add(TaskDraft(title: title.prefix(1).uppercased() + title.dropFirst(), notes: note.prefix(1).uppercased() + note.dropFirst(), date: day)))
+        static let asked = argument("-server").flatMap(Server.init)
+
+        /// To write a phrase down, to sort its first task, and each one after it.
+        struct Waits { let hears, sorts, next: Duration }
+        var waits: Waits {
+            switch self {
+            case .live: .init(hears: .milliseconds(860), sorts: .milliseconds(1000), next: .milliseconds(250))
+            case .slow: .init(hears: .milliseconds(2660), sorts: .seconds(4), next: .milliseconds(500))
+            case .refuses, .gone: .init(hears: .milliseconds(860), sorts: .milliseconds(300), next: .zero)
             }
         }
+    }
+
+    private static func argument(_ name: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.firstIndex(of: name).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+    }
+
+    /// `-hears`: the voice's phrases as the server hears them.
+    private static let hears = argument("-hears")?.split(separator: "|").map(String.init) ?? []
+
+    /// What a recording is taken to say: the phrase of the made-up voice this device heard in it, or else the one after those said before.
+    private static func heard(_ ask: SpeakAsk) -> String {
+        let phrases = SimulatedVoice.phrases
+        guard let i = phrases.firstIndex(of: ask.guess) ?? (ask.guess.isEmpty ? phrases.firstIndex { !ask.earlier.contains($0) } : nil) else { return ask.guess }
+        return hears.indices.contains(i) ? hears[i] : phrases[i]
+    }
+
+    /// What the words change in the list. (Nobody reads them after this: nothing is left out.)
+    private static func changes(_ ask: SpeakAsk, _ words: String) -> [SpeakEvent] {
+        let before = SaidTasks.read(ask.earlier, today: ask.today, day: ask.day, weekStart: ask.weekStart, last: true, alone: true)
+        let said = SaidTasks.read(words, after: ask.open, today: ask.today, day: before.day, weekStart: ask.weekStart, before: ask.list.last?.title, last: true, alone: true)
+        var changes = said.tasks.map { SpeakEvent.add(noted($0)) }
+        if said.bends, let last = ask.list.last { changes.insert(.change(n: ask.list.count, said.bent(last)), at: 0) }
+        if let back = said.takesBack, let i = SaidTasks.meant(by: back, in: ask.list) { changes.append(.remove(n: i + 1)) }
         return changes
     }
 
-    private static func sentences(_ text: String) -> [String] {
-        text.split { ".!?\n".contains($0) }.map(trimmed).filter { !$0.isEmpty }
-    }
-
-    /// The day a sentence names, and the sentence without it.
-    private static func named(in sentence: String, _ today: DayKey) -> (day: DayKey, rest: String)? {
-        let names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-        guard let found = sentence.range(of: "\\b(today|tomorrow|(on )?(\(names.joined(separator: "|"))))\\b", options: [.regularExpression, .caseInsensitive]),
-              let word = sentence[found].lowercased().split(separator: " ").last.map(String.init) else { return nil }
-        let day = switch word {
-        case "today": today
-        case "tomorrow": today.adding(days: 1)
-        default: (0..<7).map { today.adding(days: $0) }.first { $0.dayOfWeek == names.firstIndex(of: word) } ?? today
-        }
-        return (day, trimmed(sentence.replacingCharacters(in: found, with: "")).replacing("  ", with: " "))
-    }
-
-    private static func trimmed(_ text: some StringProtocol) -> String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters.subtracting(CharacterSet(charactersIn: "()\"“”'’"))))
+    /// "Book the flights for March, window seat": what follows goes beside the task.
+    private static func noted(_ task: TaskDraft) -> TaskDraft {
+        var task = task
+        let parts = task.title.split(separator: ", ", omittingEmptySubsequences: false)
+        if parts.count == 2, task.notes.isEmpty, task.title.hasPrefix("Book ") { (task.title, task.notes) = (String(parts[0]), parts[1].prefix(1).uppercased() + parts[1].dropFirst()) }
+        return task
     }
 }

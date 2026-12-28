@@ -1,281 +1,178 @@
 import SwiftUI
-import UIKit
 
-/// The timer in focus's bar (the web's `TimerControl`): a pill with a strip of tape, a tick for every second under a
-/// needle, and the time in figures. One tap starts it, another stops it, and the chevron beside it picks its length
-/// (remembered, and shown at once): one of a few on offer, or one of the person's own, set on a dial (`LengthDial`).
-/// While it runs the tape slides under the needle, a tick a second, and each figure rolls over as it changes. When the
-/// time is up a soft chime plays (if Settings allows sounds) and the phone taps twice; for ten seconds the pill says so,
-/// and a tap on it starts another round. On iPhone it stands under the card, in a capsule of glass as tall as the app's
-/// other controls (44 points), its figures larger.
+/// The timer, open, in the place of the card: how long a round is to be, on the app's own wheel of numbers (`NumberWheel`, one's own at its
+/// left end), and Start. While a round runs, what is left of it, five more minutes, and Stop; left alone, that closes by itself. A tap on
+/// the clock in the bar opens it. Closed there is nothing of it on the page: the clock in the bar says it all (`FocusSign`). When the time
+/// is up the phone taps twice, without a sound.
 struct FocusTimer: View {
-    /// The lengths offered, in minutes (the web's `FOCUS_MINUTES`).
-    static let lengths = [5, 10, 15, 25, 45, 60]
-
     let clock: FocusClock
-    /// A phone's bar (420 points or less): the time being up is said short.
-    var short = false
-    /// A very narrow bar (350 points or less): no tape.
-    var bare = false
-    /// Under the card (iPhone): glass, 44 points tall, the figures larger.
-    var prominent = false
 
     @Environment(Preferences.self) private var prefs
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.palette) private var palette
 
-    /// The length picked.
-    private var minutes: Int { prefs.focusMinutes }
-    /// The pill's height: 44 points under the card, as the app's other controls are; 36 in a phone's bar, 32 on iPad.
-    private var frameHeight: CGFloat { prominent ? 44 : sizeClass == .compact ? 36 : 32 }
+    @State private var minutes = 25
+    /// The number is being written.
+    @State private var writes = false
+    /// A round ran when it was last open: it stays so while it fades away, and by then one has begun, or been stopped.
+    @State private var runs = false
+    /// Touched once more: a look at the time left closes by itself a while after the last touch.
+    @State private var touches = 0
+
+    static let usual = [5, 10, 15, 20, 25, 30, 40, 45, 50, 60, 75, 90, 120, 180]
+    static let most = 180
 
     var body: some View {
-        @Bindable var prefs = prefs
-        Group {
-            if clock.over { overButton } else { control }
+        ZStack {
+            if clock.open {
+                stage
+                    // (One after the other: the card is gone before the number is there, and the other way round.)
+                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.1)),
+                                            removal: .opacity.animation(.easeOut(duration: 0.1))))
+            }
         }
-        .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: clock.over)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: clock.open) { _, open in if open { opened() } else { closed() } }
+        .onChange(of: clock.running) { _, now in if clock.open { runs = now } }
         .onChange(of: clock.rounds) { _, _ in timeIsUp() }
-        .sheet(isPresented: dial(sheet: true)) {
-            LengthDialSheet(minutes: $prefs.focusMinutes, start: start)
-        }
-        .popover(isPresented: dial(sheet: false), arrowEdge: .top) {
-            LengthDial(minutes: $prefs.focusMinutes, start: start)
-                .padding(16)
-                .frame(width: 300)
-                .modifier(PopoverSurface())
-                .presentationCompactAdaptation(.popover)
+        .onAppear { minutes = prefs.focusMinutes }
+        .task(id: touches) {
+            // (Someone listening to the screen takes the time they need.)
+            guard clock.open, clock.running, !UIAccessibility.isVoiceOverRunning else { return }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled, clock.running { clock.open = false }
         }
     }
 
-    /// Whether the dial is open: on iPhone in a sheet, on iPad in a popover.
-    private func dial(sheet: Bool) -> Binding<Bool> {
-        Binding(get: { clock.dialing && sheet == (sizeClass == .compact) }, set: { clock.dialing = $0 })
+    // MARK: Open
+
+    private var stage: some View {
+        VStack(spacing: 0) {
+            Group { if runs { left } else { length } }
+                .frame(maxWidth: 520)
+                // (The number stands where the card's words did.)
+                .padding(.top, 18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            button
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+                .frame(maxWidth: 420)
+        }
+        .background { FocusKeys(active: !writes, timer: true, press: key).accessibilityHidden(true) }
+        .contentShape(Rectangle())
+        .onTapGesture { if writes { writes = false } }
     }
 
-    /// At rest: the pale tape and the full length, then the chevron; running: the moving tape and the time left.
-    private var control: some View {
-        HStack(spacing: 0) {
-            timeButton
-            if !clock.running {
-                Rectangle()
-                    .fill(prominent ? .ink4 : .line2)
-                    .frame(width: 1, height: prominent ? 18 : frameHeight)
-                    .transition(.opacity)
-                lengthMenu
-                    .transition(.opacity)
+    private var length: some View {
+        VStack(spacing: 0) {
+            NumberWheel(count: $minutes, usual: Self.usual, least: 1, most: Self.most, name: tr("Timer length"),
+                        says: { trn($0, "{n} minute", "{n} minutes") }, ids: ("focus.length", "focus.own"), asked: $writes)
+            Text(Self.unit)
+                .type(Tokens.Typography.callout)
+                .foregroundStyle(.ink3)
+                .frame(minHeight: 34)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var left: some View {
+        VStack(spacing: 14) {
+            TimelineView(FocusSeconds(start: clock.beat)) { context in
+                let seconds = max(0, Int((clock.left(at: context.date) - 0.001).rounded(.up)))
+                let words = String(format: "%d:%02d", seconds / 60, seconds % 60)
+                Text.figures(words, close: -0.03 * 76)
+                    .font(.system(size: 76, weight: .light))
+                    .monospacedDigit()
+                    .foregroundStyle(.ink)
+                    .contentTransition(reduceMotion ? .identity : .numericText(value: Double(-seconds)))
+                    .animation(reduceMotion ? nil : Motion.out(Tokens.Motion.base), value: words)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(tr("Timer"))
+                    .accessibilityValue(Self.left(clock.left(at: context.date)))
+                    .accessibilityIdentifier("focus.length")
             }
+            WordCapsule(word: tr("{n} more min", ["n": num(5)])) { longer(5) }
+                .accessibilityIdentifier("focus.timer.longer")
         }
-        .background { surface }
-        .fixedSize()
-        .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: clock.running)
-        .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.base), value: minutes)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Timer")
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
-    /// White with a hairline in the bar; glass under the card.
+    /// The one thing to do: start it, stop it, or be done writing. (Done and Start are one button: it goes up and down with the keyboard.)
     @ViewBuilder
-    private var surface: some View {
-        if prominent {
-            Color.clear
-                .frame(height: frameHeight)
-                .glassSurface(Capsule(), interactive: false)
+    private var button: some View {
+        if runs {
+            Button(tr("Stop"), action: stop)
+                .buttonStyle(SecondaryButtonStyle(fill: true))
+                .accessibilityIdentifier("focus.timer.stop")
         } else {
-            Capsule().fill(.surface).frame(height: frameHeight)
-                .overlay { Capsule().strokeBorder(.line2, lineWidth: 1).frame(height: frameHeight) }
+            Button(writes ? tr("Done") : tr("Start")) { if writes { writes = false } else { start() } }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier(writes ? "focus.length.done" : "focus.timer.start")
         }
     }
 
-    /// The tape and the time (at rest, the length picked): one tap starts the round, another stops it.
-    private var timeButton: some View {
-        let running = clock.running
-        return Button {
-            if running { stop() } else { start() }
-        } label: {
-            HStack(spacing: 10) {
-                if !bare { FocusTape(running: running, since: clock.started) }
-                TimelineView(FocusSeconds(start: clock.started)) { context in
-                    FocusFigures(seconds: seconds(at: context.date), size: prominent ? 17 : 15)
-                        .accessibilityLabel(spoken(at: context.date))
-                }
-            }
-            .padding(.leading, prominent ? 16 : 12)
-            .padding(.trailing, running ? (prominent ? 18 : 14) : 10)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityIdentifier("focus.timer")
+    /// "min", as it stands under a number.
+    private static var unit: String { tr("{n} min", ["n": ""]).trimmingCharacters(in: .whitespaces) }
+
+    /// "18 minutes left".
+    static func left(_ seconds: TimeInterval) -> String {
+        trn(max(1, Int((seconds / FocusClock.minute).rounded(.up))), "{n} minute left", "{n} minutes left")
     }
 
-    /// The chevron: the timer's length (picking one doesn't start it).
-    private var lengthMenu: some View {
-        Menu {
-            Section("Timer") {
-                ForEach(Self.lengths, id: \.self) { length in
-                    Toggle("\(length) min", isOn: Binding(get: { minutes == length }, set: { if $0 { prefs.focusMinutes = length } }))
-                }
-            }
-            Section {
-                Toggle(Self.own(minutes), isOn: Binding(get: { !Self.lengths.contains(minutes) }, set: { _ in clock.dialing = true }))
-            }
-        } label: {
-            Image(systemName: "chevron.down")
-                .font(.icon(10))
-                .foregroundStyle(.ink2)
-                .frame(width: 32)
-                .frame(minHeight: 44)
-                // The cell is narrow; its taps reach 44 points across: past the pill to the edge of the screen, and a
-                // little over the line that parts it from the time.
-                .padding(.leading, 4)
-                .padding(.trailing, sizeClass == .compact ? 8 : 12)
-                .contentShape(Rectangle())
-                .padding(.leading, -4)
-                .padding(.trailing, sizeClass == .compact ? -8 : -12)
-        }
-        .menuOrder(.fixed)
-        .accessibilityLabel("Timer length: \(Dates.plural(minutes, "minute")). Change")
-        .accessibilityIdentifier("focus.timerLength")
-    }
+    // MARK: What it does
 
-    /// "25 minutes are up" ("Time’s up" on a phone): one tap starts another round of the same length.
-    private var overButton: some View {
-        Button(action: start) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(palette.accent)
-                    .frame(width: 6, height: 6)
-                    .accessibilityHidden(true)
-                Text(short ? "Time’s up" : Self.up(clock.minutes))
-                    .lineLimit(1)
-                    // Short of room at the largest text sizes: a little smaller rather than cut off.
-                    .minimumScaleFactor(0.75)
-            }
-            .font(prominent ? .callout.weight(.medium) : .footnote.weight(.medium))
-            .foregroundStyle(.ink)
-            .padding(.leading, prominent ? 16 : 12)
-            .padding(.trailing, prominent ? 18 : 14)
-            .frame(height: frameHeight)
-            .background { surface }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94)))
-        .accessibilityLabel("\(Self.up(clock.minutes)). Start another round")
-        .accessibilityIdentifier("focus.timer")
-    }
-
-    /// Whole seconds, as the clock shows them.
-    private func seconds(at date: Date) -> Int {
-        max(0, Int((clock.left(at: date, picked: minutes) - 0.001).rounded(.up)))
-    }
-
-    /// "Stop the timer, 24 minutes left" / "Start the timer: 25 minutes".
-    private func spoken(at date: Date) -> String {
-        guard clock.running else { return "Start the timer: \(Dates.plural(minutes, "minute"))" }
-        let left = max(1, Int((clock.left(at: date, picked: minutes) / FocusClock.minute).rounded(.up)))
-        return "Stop the timer, \(Dates.plural(left, "minute")) left"
-    }
-
-    /// The menu's last line: a length of the person's own; once set, it is named here (and ticked).
-    static func own(_ minutes: Int) -> String {
-        lengths.contains(minutes) ? "Custom…" : "Custom: \(minutes) min"
-    }
-
-    /// "25 minutes are up".
-    static func up(_ minutes: Int) -> String {
-        "\(Dates.plural(minutes, "minute")) \(minutes == 1 ? "is" : "are") up"
-    }
-
-    /// Starts a round of the length picked, from the pill or from the dial (which closes). The clock comes first: the
-    /// chime is made meanwhile, out of the tap's way.
-    private func start() {
-        clock.start(minutes: minutes)
-        clock.dialing = false
+    private func opened() {
         Haptics.open()
-        if prefs.sounds { Chime.shared.prepare() }
+        clock.goPast()
+        runs = clock.running
+        touches += 1
+    }
+
+    private func closed() {
+        writes = false
+        minutes = prefs.focusMinutes
+    }
+
+    private func start() {
+        prefs.focusMinutes = minutes
+        clock.start(minutes: minutes)
+        Haptics.open()
+        clock.open = false
     }
 
     private func stop() {
         clock.stop()
         Haptics.select()
+        clock.open = false
+    }
+
+    private func longer(_ by: Int) {
+        clock.change(left: min(Self.most, Int(clock.minutesLeft(at: .now).rounded(.up)) + by))
+        Haptics.select()
+        touches += 1
+    }
+
+    /// The next of the usual numbers, up or down (from one's own 37 too).
+    static func next(_ minutes: Int, up: Bool) -> Int {
+        up ? usual.first { $0 > minutes } ?? most : usual.last { $0 < minutes } ?? min(minutes, usual[0])
+    }
+
+    /// A key from a keyboard (FocusKeys).
+    private func key(_ key: FocusKeys.Key) {
+        switch key {
+        case .longer: if clock.running { longer(5) } else { minutes = Self.next(minutes, up: true) }
+        case .shorter: if !clock.running { minutes = Self.next(minutes, up: false) }
+        case .start: if clock.running { clock.open = false } else { start() }
+        default: clock.open = false
+        }
     }
 
     private func timeIsUp() {
-        if prefs.sounds { Chime.shared.play() }
+        clock.open = false
         // Two soft taps, as phones buzz on the web.
         Haptics.done()
         Task {
             try? await Task.sleep(for: .milliseconds(160))
             Haptics.done()
         }
-        UIAccessibility.post(notification: .announcement, argument: Self.up(clock.minutes))
-    }
-}
-
-/// The time in figures, "24:59": each figure rolls over as it changes, the new one coming up from below as the old one
-/// leaves upward; the colon quieter.
-private struct FocusFigures: View {
-    let seconds: Int
-    var size: CGFloat = 15
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let minutes = Text(verbatim: "\(seconds / 60)")
-        let colon = Text(verbatim: ":").foregroundStyle(.ink3)
-        let rest = Text(verbatim: String(format: "%02d", seconds % 60))
-        Text("\(minutes)\(colon)\(rest)")
-            .font(.system(size: size, weight: .semibold))
-            .tracking(-0.01 * size)
-            .monospacedDigit()
-            .foregroundStyle(.ink)
-            .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
-            .animation(reduceMotion ? nil : Motion.out(Tokens.Motion.base), value: seconds)
-    }
-}
-
-/// The tape: ticks five points apart, every fifth one taller, under a needle. Running, it moves a tick a second (so the
-/// strip repeats every five); at rest it lies still and pale. Reduce Motion: it doesn't travel.
-private struct FocusTape: View {
-    let running: Bool
-    let since: Date?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        let moves = running && !reduceMotion
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moves)) { context in
-            let shift = moves ? (context.date.timeIntervalSince(since ?? context.date) * 5).truncatingRemainder(dividingBy: 25) : 0
-            Canvas { canvas, size in
-                let mid = size.height / 2
-                var k = 0
-                var x = 1 - shift
-                while x < size.width + 1 {
-                    let major = k % 5 == 0
-                    let tall: CGFloat = major ? 10 : 5
-                    canvas.fill(Path(CGRect(x: x, y: mid - tall / 2, width: 1, height: tall)),
-                                with: .color(major ? Color.ink : Color.ink.opacity(0.34)))
-                    k += 1
-                    x += 5
-                }
-            }
-        }
-        .mask {
-            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.26),
-                                   .init(color: .black, location: 0.74), .init(color: .clear, location: 1)],
-                           startPoint: .leading, endPoint: .trailing)
-        }
-        .opacity(running ? 1 : 0.45)
-        .overlay {
-            Capsule()
-                .fill(running ? palette.accent : Color.ink3)
-                .frame(width: 2, height: 16)
-        }
-        .frame(width: 52, height: 14)
-        .animation(Motion.out(Tokens.Motion.move), value: running)
-        .accessibilityHidden(true)
     }
 }

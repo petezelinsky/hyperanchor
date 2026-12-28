@@ -44,7 +44,7 @@ final class SpeakModelTests: XCTestCase {
         pace.reduced = .milliseconds(20)
         change(&pace)
         speak = SpeakModel(backend: backend, store: store, router: router, toaster: toaster, clock: TodayClock(fixed: today),
-                           prefs: Preferences(defaults: UserDefaults(suiteName: "SpeakModelTests")!), simulated: true, pace: pace) { [server] ask, audio in
+                           prefs: Preferences(defaults: UserDefaults(suiteName: "SpeakModelTests")!), simulated: true, reads: false, pace: pace) { [server] ask, audio in
             try await server!.send(ask, audio)
         }
     }

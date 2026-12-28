@@ -10,10 +10,10 @@ enum TaskSize: Int, CaseIterable, Codable, Hashable, Sendable, Identifiable {
     /// The tag: "XS" … "XXL".
     var tag: String { ["XS", "S", "M", "L", "XL", "XXL"][rawValue] }
     /// The word for it: "A minute" … "A big push".
-    var word: String { ["A minute", "Light", "Some effort", "Real work", "Hard", "A big push"][rawValue] }
+    var word: String { tr(["A minute", "Light|size", "Some effort", "Real work", "Hard", "A big push"][rawValue]) }
     /// The time it stands for: "under 5 min" … "a day or more".
-    var time: String { ["under 5 min", "under 30 min", "about an hour", "a few hours", "half a day", "a day or more"][rawValue] }
-    /// The same in a sentence: "a minute" … "a big push" (lowercase, as it reads after "Some effort ·").
+    var time: String { tr(["under 5 min", "under 30 min", "about an hour", "a few hours", "half a day", "a day or more"][rawValue]) }
+    /// The same in a sentence: "a minute" … "a big push" (lowercase, as it reads after "Some effort,").
     var phrase: String { word.prefix(1).lowercased() + word.dropFirst() }
 
     /// What it counts for in the effort of a stretch (Analytics): XS 0 … XXL 5.

@@ -303,8 +303,8 @@ final class AnalyticsPageTests: XCTestCase {
         let today = DayKey("2026-11-13")!
         let byDate = Dictionary(grouping: DemoBackend.sample(today: today), by: \.date).mapValues { TaskSorting.inOrder($0) }
         let input = Stats.summaryInput(.week, offset: 0, today: today, firstDay: byDate.keys.min()) { byDate[$0] ?? [] }
-        XCTAssertEqual([input.done, input.planned, input.upcoming, input.activeDays, input.elapsedDays], [10, 19, 3, 5, 5])
-        XCTAssertEqual(input.series.map(\.planned), [4, 2, 3, 3, 7, 2, 1])
+        XCTAssertEqual([input.done, input.planned, input.upcoming, input.activeDays, input.elapsedDays], [17, 26, 3, 5, 5])
+        XCTAssertEqual(input.series.map(\.planned), [5, 4, 4, 6, 7, 2, 1])
         XCTAssertEqual(input.openTitles.first, .init(title: "Write the about page", date: "Nov 13"))
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(input)) as? [String: Any])
         XCTAssertEqual(json["period"] as? String, "week")

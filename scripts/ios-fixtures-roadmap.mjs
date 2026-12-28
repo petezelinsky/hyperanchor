@@ -1,25 +1,23 @@
-// NOT RUN NOW, and it can't be: the map it ran (geometry.ts, panelWords.ts and the draw.ts of that time) was replaced by a
-// new Roadmap on 21 December 2026. What it wrote last stays in web-roadmap.json for the app's port of that map, which is
-// switched off. Kept for its data (the three roads below): the port of the new Roadmap can start from the same.
-//
-// The Roadmap's part of ios-fixtures.mjs. Runs the web's own Roadmap code (src/components/roadmap/world.ts, geometry.ts,
-// words.ts, panelWords.ts and draw.ts) in node on the data below, the way the page runs it, and gives back the data together
-// with what the web makes of it. ios-fixtures.mjs writes that to ios/HyperanchorTests/Fixtures/web-roadmap.json, which the
-// iOS Roadmap tests (RoadmapWorldTests, RoadmapGeometryTests, RoadmapWordsTests, RoadmapPanelTests, RoadmapSceneTests)
-// read: the Swift port must build, place, say and draw the same. Imported once ios-fixtures.mjs has registered
-// web-modules.mjs (node can't load the .ts files without it) and set the time zone.
+// The Roadmap's part of ios-fixtures.mjs. Runs the web's own Roadmap code (src/components/roadmap: world.ts, snags.ts,
+// words.ts, cast.ts, type.ts, layout.ts, draw.ts and road.ts) in node on the data below, the way the page runs it, and
+// gives back the data together with what the web makes of it. ios-fixtures.mjs writes that to
+// ios/HyperanchorTests/Fixtures/web-roadmap.json, which the iOS tests (RoadmapParityTests) read: the Swift port must
+// know, say, place and draw the same. Imported once ios-fixtures.mjs has registered web-modules.mjs (node can't load the
+// .ts files without it) and set the time zone.
 
-import { draw, hit } from "../src/components/roadmap/draw.ts";
-import { fitFor, frameOf, geoFor, hold, layout, put } from "../src/components/roadmap/geometry.ts";
-import { goalOrder, panelOf } from "../src/components/roadmap/panelWords.ts";
-import { cardOf, foreOf, relDay, spanLabel, weekSpan } from "../src/components/roadmap/words.ts";
-import { buildWorld, weekOf } from "../src/components/roadmap/world.ts";
+import { castOf, weekAt, weeksOf } from "../src/components/roadmap/cast.ts";
+import { roadCame, roadsAhead, roadsBehind, roadTo, weekY } from "../src/components/roadmap/draw.ts";
+import { blendPlan, frameOf, framing, heightOf, planOf, seenAt, spotAt, viewAt } from "../src/components/roadmap/layout.ts";
+import { wrap } from "../src/components/roadmap/type.ts";
+import * as words from "../src/components/roadmap/words.ts";
+import { buildWorld, daysToPlan, stretches, weekOf } from "../src/components/roadmap/world.ts";
 import { setWeekStart } from "../src/lib/dates.ts";
 
 // ── The data: ten weeks of done tasks and two hundred days of planned ones around Monday, December 7, 2026, with six
 //    goals (one reached, one overdue, one with no date), obstacles Claude saw on the way and steps Claude offers where
-//    a plan runs out (A); a road crowded with eight goals (MANY); and A's tasks with no goals at all (NONE). Tasks,
-//    goals and obstacles as the API gives them; the iOS tests decode the same.
+//    a plan runs out (A); a road crowded with eight goals (MANY); plans that say themselves what is in their way (OWN);
+//    A's tasks with no goals at all (NONE), and nothing at all (NEW). Tasks, goals and obstacles as the API gives them;
+//    the iOS tests decode the same.
 
 const DAY = 864e5;
 /** A date → its day number (days since January 1, 1970), as world.ts counts days. */
@@ -149,298 +147,266 @@ function tasksMany() {
   return make(list);
 }
 
+/** Plans that say themselves what is in their way: a day with far too much on it (w4 can move its step), steps after the
+ *  date (w1), more steps than time (w2), a goal nothing was done for in weeks (w3; w5's was waved away), an obstacle that
+ *  went along with the step it is about (w1's), and goals reached before their dates and after them. */
+function tasksOwn() {
+  const list = [];
+  for (let n = TODAY - 27; n < TODAY; n += 3) for (let i = 0; i < 2; i++) list.push({ id: `U${n}-${i}`, n, done: true, size: i });
+  for (const n of [TODAY + 3, TODAY + 12, TODAY + 34, TODAY + 41]) list.push({ id: `W1-${n}`, n, done: false, goal: "w1", size: 2, title: n === TODAY + 12 ? "Ask Anna about the hall" : undefined });
+  for (const n of [TODAY - 9, TODAY - 4]) list.push({ id: `W2d-${n}`, n, done: true, goal: "w2" });
+  for (let k = 0; k < 9; k++) list.push({ id: `W2-${k}`, n: TODAY - 3 + k * 2, done: false, goal: "w2", size: k % 6 });
+  list.push({ id: "W3d", n: TODAY - 23, done: true, goal: "w3" });
+  list.push({ id: "W3", n: TODAY + 6, done: false, goal: "w3", title: "" });
+  list.push({ id: "W5d", n: TODAY - 30, done: true, goal: "w5" });
+  list.push({ id: "W5", n: TODAY + 8, done: false, goal: "w5" });
+  for (let i = 0; i < 6; i++) list.push({ id: `F${i}`, n: TODAY + 5, done: false, goal: i === 5 ? "w4" : null });
+  return make(list);
+}
+const goalsOwn = () => [
+  goal("w1", "Put on the school concert", "2026-09-20T10:00:00.000Z", { due: "2027-01-06", dueKind: "day" }),
+  goal("w2", "Move to the new flat", "2026-10-05T10:01:00.000Z", { due: "2026-12-26", dueKind: "day" }),
+  goal("w3", "Get back to drawing", "2026-10-06T10:00:00.000Z", { due: "2028-06-30", dueKind: "month" }),
+  goal("w4", "Learn to swim", "2026-10-07T10:00:00.000Z", { due: "2029-12-31", dueKind: "year", doneBefore: 1204 }),
+  goal("w5", "Write to old friends", "2026-10-08T10:00:00.000Z"),
+  goal("w6", "Renew the passport", "2026-08-08T10:00:00.000Z", { due: "2026-12-04", dueKind: "day", reachedAt: "2026-11-20T09:00:00.000Z" }),
+  goal("w7", "Fix the bike", "2026-08-09T10:00:00.000Z", { due: "2026-08-20", dueKind: "day", reachedAt: "2026-12-07T09:00:00.000Z" }),
+  goal("w8", "Plan the garden", "2026-08-10T10:00:00.000Z", { due: "2026-12-31", dueKind: "month", reachedAt: "2026-11-20T10:00:00.000Z" }),
+];
+const obstaclesOwn = () => [
+  { ...obstacle("x1", "w1", TODAY + 5, "The hall may be taken", "December fills up early.", "Ask for two dates"), taskId: `W1-${TODAY + 12}` },
+  obstacle("x2", "w1", TODAY + 20, "Costumes come late", "The shop is slow around New Year.", "Order the costumes"),
+];
+
+const none = { obstacles: [], ideas: {}, hidden: [] };
 const WORLDS = {
-  A: { tasks: tasksA(), goals: goalsA(), obstacles: obstaclesA(), ideas: Object.fromEntries(ideasA()) },
-  MANY: { tasks: tasksMany(), goals: goalsMany(), obstacles: [], ideas: {} },
-  NONE: { tasks: tasksA(), goals: [], obstacles: [], ideas: {} },
+  A: { ...none, tasks: tasksA(), goals: goalsA(), obstacles: obstaclesA(), ideas: Object.fromEntries(ideasA()) },
+  MANY: { ...none, tasks: tasksMany(), goals: goalsMany() },
+  OWN: { ...none, tasks: tasksOwn(), goals: goalsOwn(), obstacles: obstaclesOwn(), hidden: [`own:quiet:w5:${TODAY - 30}`] },
+  NONE: { ...none, tasks: tasksA(), goals: [] },
+  NEW: { ...none, tasks: [], goals: [] },
 };
 /** A world as the page builds it. */
 const world = (name) => {
-  const { tasks, goals, obstacles, ideas } = WORLDS[name];
-  return buildWorld({ tasks: Object.fromEntries(tasks.map((t) => [t.id, t])), goals, obstacles, ideas: new Map(Object.entries(ideas)), todayKey: keyOf(TODAY) });
+  const { tasks, goals, obstacles, ideas, hidden } = WORLDS[name];
+  return buildWorld({
+    tasks: Object.fromEntries(tasks.map((t) => [t.id, t])),
+    goals,
+    obstacles,
+    ideas: new Map(Object.entries(ideas)),
+    todayKey: keyOf(TODAY),
+    own: true,
+    hidden: new Set(hidden),
+  });
 };
 
-/** A 2D context that measures words at 7.5 points a character, whatever the font (the iOS tests' measure is the same),
- *  and draws nothing: the tests compare where the drawing put things (`seen`) and what a point lands on (`hit`). */
-const ctx = new Proxy(
-  { measureText: (s) => ({ width: s.length * 7.5 }) },
-  { get: (o, k) => (k in o ? o[k] : () => {}), set: () => true },
-);
-
-/** The inks: nothing is painted, so any will do. */
-const PAL = Object.fromEntries(["bg", "ink", "ink2", "ink3", "faint", "rail", "railDots", "past", "dot", "ring", "tick", "band", "bandOn"].map((k) => [k, k]));
+/** Words are as wide as this says (the iOS tests' measure is the same). */
+const m = { wide: (text, size, weight) => text.length * size * (weight >= 600 ? 0.56 : 0.5), bearing: () => 0, mid: () => 0 };
 
 // ── In the form the tests read
 
-/** A number the tests compare to within a margin, to 4 decimals (they never compare closer). */
-function r4(x) {
+/** A number the tests compare to within a margin, to 3 decimals (they never compare closer). */
+function r3(x) {
   if (x === null || x === undefined) return null;
   if (!Number.isFinite(x)) throw new Error(`The fixture has no room for ${x}`);
-  const v = Math.round(x * 1e4) / 1e4;
+  const v = Math.round(x * 1e3) / 1e3;
   return Object.is(v, -0) ? 0 : v;
 }
-const stepKey = (s) => s.key;
-/** What a point lands on, as a Swift `RoadmapMark` says it. */
-const markOf = (m) => {
-  if (!m) return null;
-  if (m.kind === "week") return { kind: "week", a: m.a, u: r4(m.u) };
-  if (m.kind === "step") return { kind: "step", g: m.g, s: m.s.key, u: r4(m.u), w: r4(m.w) };
-  if (m.kind === "obstacle") return { kind: "obstacle", g: m.g, h: m.h.id, u: r4(m.u), w: r4(m.w) };
-  return { kind: m.kind, g: m.g, at: m.at, u: r4(m.u), w: r4(m.w) };
-};
-const viewOf = (v) => ({ z: r4(v.z), t0: r4(v.t0) });
+const three = (v) => v.map(r3);
+const keys = (list) => list.map((s) => s.key);
+const pairs = (list) => list.map((q) => `${q.step.key}:${q.goal.id}`);
+const remedy = (r) => (r ? { do: r.do, n: r.n, title: r.do === "add" ? r.title : r.do === "move" ? r.task.id : null } : null);
+const cast = (c) => ({ key: c.key, kind: c.kind, goal: c.goal, days: c.days, real: c.real ?? null, title: c.title, date: c.date, more: c.more, week: c.week ?? null });
+/** A road's shapes: their tone, how much of them shows, and every number of their outlines. */
+const shapes = (list) => list.map((s) => ({ tone: s.tone, o: r3(s.o ?? 1), d: (s.d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number) }));
 
 // ── What the web makes of the data
 
 export function roadmapFixture() {
   setWeekStart(1);
-  const todayKey = keyOf(TODAY);
-  const W = { A: world("A"), MANY: world("MANY"), NONE: world("NONE") };
+  const W = Object.fromEntries(Object.keys(WORLDS).map((name) => [name, world(name)]));
 
-  // ── RoadmapWorldTests: the goals' lines, their steps, obstacles and Claude's ideas; the lanes; the next steps; what
-  //    got done, day by day and week by week
-  const roads = Object.entries(W).map(([name, w]) => {
-    const step = (s) => ({ key: s.key, title: s.title, n: s.n, size: s.size, done: s.done, task: s.task?.id ?? null });
-    const days = [w.T0, TODAY - 4, TODAY - 1, TODAY, TODAY + 2, JOINED + 3];
-    const weeks = [weekOf(TODAY), weekOf(TODAY) - 7, weekOf(TODAY) - 21, weekOf(JOINED)];
-    return {
-      world: name,
-      NOW: w.NOW,
-      nowT: w.nowT,
-      T0: w.T0,
-      END: r4(w.END),
-      goals: w.goals.map((g) => ({
+  // ── What is known about every goal, and what the Roadmap says about it
+  const known = Object.entries(W).map(([name, w]) => ({
+    world: name,
+    goals: w.goals.map((g) => {
+      const far = words.farOf(g, TODAY);
+      const plan = words.stretchToPlan(g, TODAY);
+      return {
         id: g.id,
-        made: g.made,
         due: g.due,
-        tip: r4(g.tip),
-        late: r4(g.late),
-        end: r4(g.end),
         eta: g.eta,
-        done: g.done.map(stepKey),
-        ahead: g.ahead.map(step),
-        gapFrom: g.gapFrom,
-        hurdles: g.hurdles.map((h) => ({ id: h.id, n: h.n, fix: h.fix?.id ?? null })),
-        ideas: g.ideas.map(step),
-      })),
-      reached: w.reached.map((r) => ({ id: r.id, made: r.made, n: r.n, done: r.done.map(stepKey) })),
-      lanes: w.lanes.map((l) => ({ id: l.id, a: r4(l.a), b: r4(l.b), reached: l.reached, slot: l.slot })),
-      slots: w.slots,
-      queue: w.queue.map((q) => `${q.step.key}:${q.goal.id}`),
-      doneOn: days.map((n) => ({ n, ids: w.doneOn(n).map((t) => t.id), effort: w.dayEffort(n) })),
-      weeks: weeks.map((a) => ({ a, effort: w.weekEffort(a) })),
-      ref: w.ref,
-      weekly: [...w.goals, ...w.reached].map((l) => ({ id: l.id, weeks: w.weekly(l.id).map((q) => [q.a, q.c]) })),
+        late: g.late,
+        count: g.count,
+        done: keys(g.done),
+        ahead: keys(g.ahead),
+        missed: keys(g.missed),
+        empty: g.empty,
+        toPlan: plan,
+        asks: daysToPlan(g),
+        ideas: g.ideas.map((s) => `${s.key}@${s.n}/${s.minutes}`),
+        hurdles: g.hurdles.map((h) => ({
+          id: h.id,
+          n: h.n,
+          by: h.what.by,
+          step: h.step?.key ?? null,
+          fix: h.fix?.key ?? null,
+          remedy: remedy(h.remedy),
+          ...words.snagWords(h, TODAY),
+          button: words.remedyWords(h, TODAY),
+        })),
+        date: words.dateOf(g, TODAY),
+        far: far.text,
+        warn: far.warn,
+        forecast: words.forecast(g, TODAY),
+        plan: words.planWords(g, TODAY),
+        add: words.addWords(g),
+      };
+    }),
+    reached: w.reached.map((r) => ({ id: r.id, n: r.n, late: r.late, count: r.count, done: keys(r.done), arrival: words.arrival(r) })),
+    queue: pairs(w.queue),
+    missed: pairs(w.missed),
+    last: w.last ? pairs([w.last])[0] : null,
+    first: w.first,
+    weeks: weeksOf(w).map((q) => ({ first: q.first, tasks: q.tasks.map((t) => t.id), steps: q.steps, said: words.weekWords(q.first, TODAY) })),
+  }));
+
+  // ── Days and distances in words
+  const said = {
+    days: [0, 1, -1, 6, -12, 24, 25, 330, 331, -331, 1200].map((d) => ({
+      d,
+      line: words.lineDay(TODAY + d, TODAY),
+      mid: words.midDay(TODAY + d, TODAY),
+      full: words.fullDay(TODAY + d, TODAY),
+    })),
+    distances: [1, 59, 60, 364, 365, 700, 740, 1100].map((d) => ({ d, off: words.distance(d), over: words.overdue(d) })),
+    stretches: [[[], null], [[], TODAY], [[], TODAY + 40], [[], TODAY - 4], [[TODAY, TODAY + 30], null], [[TODAY + 15, TODAY + 60], TODAY + 50], [[TODAY + 3], TODAY - 2]].map(([days, due]) => ({
+      days,
+      due,
+      empty: stretches(days, TODAY, due),
+    })),
+    week: { first: weekOf(TODAY) - 7, tasks: weekAt(W.A, weekOf(TODAY) - 7).tasks.map((t) => t.id) },
+  };
+
+  // ── Words set in lines
+  const texts = ["Run", "Speak Polish at the market", "Finish the quarterly report for the board", "Donaudampfschifffahrtsgesellschaft", "Nothing planned after\u00a0Mar\u00a03", "", "Ask the landlord about the heating, the window and the key to the cellar"];
+  const lines = texts.flatMap((text) =>
+    [70, 150, 260].flatMap((max) => [1, 2, 3].flatMap((most) => [true, false].map((even) => ({ text, max, most, even, lines: wrap(text, 15, 500, max, most, m, even) })))),
+  );
+
+  // ── What stands on the road, and where: on phones and on wide maps, from the three distances and between them
+  const roads = [
+    ["A", null, 375, 560],
+    ["A", null, 393, 700],
+    ["A", "g1", 440, 800],
+    ["A", "g4", 393, 700],
+    ["A", null, 1100, 760],
+    ["A", "g2", 720, 1000],
+    ["MANY", null, 393, 700],
+    ["MANY", null, 820, 1000],
+    ["OWN", null, 393, 700],
+    ["OWN", "w2", 393, 700],
+    ["OWN", null, 900, 700],
+    ["NONE", null, 393, 700],
+    ["NEW", null, 393, 700],
+  ].map(([name, only, width, height], i) => {
+    const w = W[name];
+    const c = castOf(w, weeksOf(w).length, only);
+    const F = frameOf(width, height);
+    const p = planOf(F, m, c);
+    const signs = p.ahead.flatMap((x, k) => (x.kind === "goal" ? [k] : []));
+    const looks = [0, 0.35, 0.8, 1, 1.3, 2].map((z, k) => {
+      const still = k % 2 === 0;
+      const v = viewAt(p, z, still);
+      const seen = seenAt(p, v, { lit: only, last: c.last, still });
+      const says = (list) => list.map((s) => [r3(s.dot), r3(s.words), r3(s.small), s.some ? 1 : 0]);
+      const ys = [40, v.next, v.you - 20, v.you + 60, v.height - 10];
+      const look = {
+        z,
+        still,
+        height: r3(v.height),
+        you: r3(v.you),
+        back: r3(v.back),
+        ahead: three(v.ahead),
+        behind: three(v.behind),
+        road: three(ys.map((y) => v.road(y))),
+        gone: three(ys.map((y) => v.gone(y))),
+        turn: three(ys.map((y) => v.turn(y))),
+        seen: [says(seen.ahead), says(seen.behind)],
+        spots: ys.map((y) => r3(heightOf(p, 1.4, spotAt(p, z, y)))),
+      };
+      // (The outlines are many numbers: for two distances of the roads that differ.)
+      if (![0, 1].includes(z) || ![0, 2, 3, 6, 8, 9, 10, 12].includes(i)) return look;
+      const ends = signs.map((k) => ({ y: v.ahead[k], planned: w.by.get(p.ahead[k].key).ahead.length > 0 }));
+      const g = (only && w.by.get(only)) || w.goals[0];
+      const next = p.ahead[p.next];
+      const route = g?.kind === "goal" ? {
+        i: signs.findIndex((k) => p.ahead[k].key === g.id),
+        own: p.ahead.flatMap((x, k) => (x.goal === g.id && (x.kind === "step" || (x.kind === "next" && g.ahead.length > 0)) ? [{ days: x.days, y: v.ahead[k] }] : [])),
+        first: next.goal === g.id && g.ahead.length > 0,
+        empty: g.empty.map((e) => ({ from: e.from - TODAY, to: e.to === null ? null : e.to - TODAY })),
+        later: 0.5,
+      } : null;
+      const to = roadTo(v, ends, route);
+      const wons = p.behind.flatMap((x, k) => (x.kind === "won" ? [k] : []));
+      const came = g?.kind === "reached" ? roadCame(v, v.behind[p.behind.findIndex((x) => x.key === g.id)], p.behind.flatMap((x, k) => (x.kind === "done" && x.goal === g.id ? [v.behind[k]] : []))) : [];
+      return {
+        ...look,
+        draw: {
+          ends: ends.map((e) => [r3(e.y), e.planned ? 1 : 0]),
+          route: route && { ...route, own: route.own.map((s) => ({ days: s.days, y: r3(s.y) })) },
+          gray: shapes(roadsAhead(v, ends)),
+          edge: shapes(to.edge),
+          ink: shapes(to.ink),
+          behind: shapes(roadsBehind(v, wons.map((k) => v.behind[k]))),
+          came: shapes(came),
+          weeks: [0, 2, 3].map((q) => r3(weekY(p, v, q))),
+        },
+      };
+    });
+    const placed = (list) => list.map((x) => ({ ...cast(x), lines: x.name.lines, small: x.small, at: three(x.at), up: r3(x.up), down: three(x.down) }));
+    return {
+      world: name,
+      only,
+      frame: Object.fromEntries(Object.entries(F).map(([k, x]) => [k, typeof x === "number" ? r3(x) : x])),
+      lines: c.lines,
+      last: c.last,
+      ahead: placed(p.ahead),
+      behind: placed(p.behind),
+      next: p.next,
+      you: p.you,
+      over: three(p.over),
+      under: three(p.under),
+      back: three(p.back),
+      past: p.past,
+      framings: signs.map((k) => {
+        const f = framing(p, p.ahead[k].key, 300);
+        return { key: p.ahead[k].key, i: f.i, z: r3(f.z), down: r3(f.down) };
+      }),
+      looks,
     };
   });
 
-  // ── RoadmapGeometryTests: the sizes the map is drawn with, where its lines stand, and the views it moves between
-  const geos = [
-    [393, 700, 393, true],
-    [375, 600, 375, true],
-    [820, 1100, 820, false],
-    [820, 1100, 468, false],
-    [1180, 820, 828, false],
-  ].map(([w, h, free, phone]) => ({ w, h, free, phone, geo: geoFor(w, h, free, phone) }));
-  const layouts = [
-    ["A", 0, { z: 1.4, t0: TODAY - 120 }],
-    ["A", 2, { z: 22, t0: TODAY - 14 }],
-    ["MANY", 0, { z: 6, t0: TODAY - 40 }],
-    ["MANY", 4, { z: 96, t0: TODAY - 3 }],
-    ["NONE", 0, { z: 13, t0: TODAY - 20 }],
-  ].map(([name, g, view]) => {
-    const Lo = layout(W[name], geos[g].geo, view);
-    const us = [-50, 0, 100, Lo.uYou, 400, 700, 1500];
-    return {
-      world: name,
-      geo: g,
-      view,
-      uYou: Lo.uYou,
-      uStart: r4(Lo.uStart),
-      span: Lo.span,
-      wCol: Lo.wCol,
-      T: [0, 300].map((u) => r4(Lo.T(u))),
-      lanes: Lo.lanes.map((l) => ({ id: l.id, reached: l.reached, w: l.w, ua: r4(l.ua), ub: l.ub, wOf: us.map((u) => r4(Lo.wOf(l, u))) })),
-      us: us.map(r4),
-    };
-  });
-  const FRAMES = [
-    { lo: 0, span: 1100, phone: false },
-    { lo: 0, span: 760, phone: false },
-    { lo: 122, span: 690, phone: true },
-    { lo: 0, span: 590, phone: true },
-    { lo: 404, span: 690, phone: true },
-  ];
-  const sels = [{ kind: "goal", id: "g1" }, { kind: "goal", id: "g2" }, { kind: "goal", id: "g5" }, { kind: "goal", id: "g4" }, { kind: "week", a: weekOf(TODAY) - 14 },
-    { kind: "week", a: weekOf(TODAY) }];
-  const views = Object.entries({ A: W.A, MANY: W.MANY, NONE: W.NONE }).flatMap(([name, w]) =>
-    FRAMES.map((f) => {
-      const frames = Object.fromEntries(["week", "month", "year"].map((s) => [s, viewOf(frameOf(w, f, s))]));
-      const year = frameOf(w, f, "year");
-      const week = frameOf(w, f, "week");
+  // ── On the way from one plan to the next: a goal opened, from afar and half way there
+  const plan = (name, only) => planOf(frameOf(393, 700), m, castOf(W[name], weeksOf(W[name]).length, only));
+  const blends = [["A", null, "g1"], ["A", "g1", null], ["OWN", null, "w2"], ["OWN", "w1", "w6"]].flatMap(([name, from, to]) =>
+    [0.1, 0.45, 0.9].map((t) => {
+      const b = blendPlan(plan(name, from), plan(name, to), t);
+      const moved = (list) => list.map((x) => [x.key, x.kind, ...three(x.at)]);
       return {
         world: name,
-        frame: f,
-        frames,
-        holds: [{ z: 0.0001, t0: TODAY }, { z: 1000, t0: TODAY }, { z: 5, t0: TODAY - 5000 }, { z: 5, t0: TODAY + 5000 }, { z: 20, t0: TODAY - 10 }].map((v) => ({
-          view: v,
-          want: viewOf(hold(w, f, v)),
-        })),
-        puts: [[TODAY + 0.5, 300, 50], [TODAY + 40, 100, 3], [TODAY - 30, 500, 0.01]].map(([t, u, z]) => ({ t, u, z, want: viewOf(put(w, f, t, u, z)) })),
-        fits: name === "A" ? [year, week].flatMap((v) => sels.map((sel) => {
-          const fit = fitFor(w, f, v, sel);
-          return { view: viewOf(v), sel, want: fit ? viewOf(fit) : null };
-        })) : [],
+        from,
+        to,
+        t,
+        ahead: moved(b.ahead),
+        behind: moved(b.behind),
+        over: three(b.over),
+        past: r3(b.past),
+        gone: b.shift.gone.map((g) => [g.x.key, g.x.kind, ...three(g.up), r3(g.o)]),
+        fresh: Object.fromEntries([...b.shift.fresh].map(([k, o]) => [k, r3(o)])),
       };
     }),
   );
 
-  // ── RoadmapWordsTests: what the Roadmap says
-  const A = W.A;
-  const g1 = A.by.get("g1");
-  const g2 = A.by.get("g2");
-  const cardMarks = [
-    { kind: "week", a: weekOf(TODAY), u: 0 },
-    { kind: "week", a: weekOf(TODAY) - 7, u: 0 },
-    { kind: "week", a: weekOf(JOINED) - 7, u: 0 },
-    { kind: "step", g: "g1", s: g1.ahead[0], u: 0, w: 0 },
-    { kind: "step", g: "g1", s: g1.done[g1.done.length - 1], u: 0, w: 0 },
-    { kind: "step", g: "g2", s: g2.ideas[0], u: 0, w: 0 },
-    { kind: "obstacle", g: "g1", h: g1.hurdles[0], u: 0, w: 0 },
-    { kind: "obstacle", g: "g1", h: g1.hurdles[1], u: 0, w: 0 },
-    { kind: "obstacle", g: "g3", h: A.by.get("g3").hurdles[0], u: 0, w: 0 },
-    ...["g1", "g2", "g3", "g5", "g6"].map((g) => ({ kind: "goal", g, at: "ring", u: 0, w: 0 })),
-    { kind: "reached", g: "g4", at: "ring", u: 0, w: 0 },
-  ];
-  const words = {
-    relDays: [0, 1, -1, 4, 6, 7, -12, 400].map((d) => ({ days: d, said: relDay(TODAY + d, TODAY) })),
-    spans: [[TODAY - 3.2, TODAY + 9.7], [20750.5, TODAY - 4], [TODAY - 100, TODAY + 40], [TODAY - 20, TODAY + 300], [TODAY + 10, TODAY + 40],
-      [TODAY + 20, TODAY + 20], [20800.4, 20830.6], [TODAY + 18, TODAY + 86], [TODAY + 30, TODAY + 60]].map(([a, b]) => ({ a, b, said: spanLabel(a, b, TODAY) })),
-    weeks: [weekOf(TODAY), weekOf(TODAY) + 21, weekOf(TODAY) - 70].map((a) => ({ a, said: weekSpan(a, TODAY) })),
-    fores: A.goals.map((g) => ({ goal: g.id, ...foreOf(g, TODAY, todayKey) })),
-    cards: cardMarks.map((m) => ({ mark: markOf(m), card: cardOf(A, m, todayKey) })),
-  };
-
-  // ── RoadmapPanelTests: the panel for a goal, a goal reached or a week, and the order the arrows go in
-  const PLANS = {
-    none: undefined,
-    think: { phase: "think" },
-    offer: { phase: "offer", ideas: [...ideasA().get("g2")] },
-    error: { phase: "error", problem: "Claude is busy right now. Try again in a moment." },
-  };
-  const panelRow = (r) => {
-    if (r.kind === "head") return `#${r.key}|${r.t}|${r.n}`;
-    if (r.kind === "task") return `${r.key}|${r.t}|${r.meta}|${r.done ? "d" : "-"}|${r.size ?? "-"}`;
-    if (r.kind === "obstacle") return `${r.key}|${r.h.o.title}|${r.when}|${r.fix}`;
-    return `${r.key}|${r.t}`;
-  };
-  const panelCases = [
-    ["A goal late, with obstacles", { kind: "goal", id: "g1" }, "none"],
-    ["A goal whose plan runs out", { kind: "goal", id: "g2" }, "none"],
-    ["The same, Claude thinking", { kind: "goal", id: "g2" }, "think"],
-    ["The same, Claude's steps on offer", { kind: "goal", id: "g2" }, "offer"],
-    ["The same, Claude couldn't", { kind: "goal", id: "g2" }, "error"],
-    ["A goal by a month", { kind: "goal", id: "g3" }, "none"],
-    ["A goal reached", { kind: "goal", id: "g4" }, "none"],
-    ["A goal with no date", { kind: "goal", id: "g5" }, "none"],
-    ["An overdue goal", { kind: "goal", id: "g6" }, "none"],
-    ["A goal that is gone", { kind: "goal", id: "nope" }, "none"],
-    ["This week", { kind: "week", a: weekOf(TODAY) }, "none"],
-    ["Last week", { kind: "week", a: weekOf(TODAY) - 7 }, "none"],
-    ["A week before the first", { kind: "week", a: weekOf(JOINED) - 14 }, "none"],
-  ];
-  // A has Claude's steps on offer for g2 and g5 (as the page has them while an offer is open): the plan says what the panel does with them
-  const panels = panelCases.map(([name, sel, plan]) => {
-    const p = panelOf(A, sel, todayKey, PLANS[plan]);
-    return {
-      name,
-      sel,
-      plan,
-      words: !p
-        ? null
-        : {
-            head: [p.over, p.title, p.sum, p.why, p.empty, p.prev, p.next],
-            fore: p.fore,
-            strip: p.strip && { from: p.strip.from, mid: p.strip.mid, to: p.strip.to, bars: p.strip.bars.map((b) => `${b.a}:${b.d}:${b.p}:${b.now ? "n" : ""}${b.gap ? "g" : ""}${b.ob ? "o" : ""}`) },
-            gap: p.gap && { t: p.gap.t, sub: p.gap.sub, ideas: p.gap.ideas.map(panelRow) },
-            rows: p.rows.map(panelRow),
-          },
-    };
-  });
-  const orders = Object.entries(W).map(([name, w]) => ({ world: name, order: goalOrder(w) }));
-
-  // ── RoadmapSceneTests: where the drawing put things, and what a point of it lands on
-  const scene = (name, worldName, g, view, o = {}) => {
-    const w = W[worldName];
-    const G = geos[g].geo;
-    const paint = { hover: o.hover ?? null, sel: o.sel ?? null, week: o.week ?? null, blocks: o.blocks ?? [], font: "x" };
-    const seen = draw(ctx, w, G, view, PAL, paint);
-    const pts = [];
-    for (const r of seen.rings) pts.push([G.cross + r.w + 3, G.VH - r.u + 2]);
-    for (const b of seen.beads) pts.push([G.cross + b.w + 2, G.VH - b.u - 1]);
-    for (const b of seen.dots.slice(0, 12)) pts.push([G.cross + b.w + 1, G.VH - b.u]);
-    for (const b of seen.obst) pts.push([G.cross + b.w - 2, G.VH - b.u + 3]);
-    for (const b of seen.boxes) pts.push([b.x + b.w / 2, b.y + b.h / 2]);
-    for (let y = 30; y < G.VH; y += 47) for (const x of [seen.x0 + 2, G.cross - 1, G.cross + 7, G.cross + 40, G.FW - 20]) pts.push([x, y]);
-    return {
-      name,
-      world: worldName,
-      geo: g,
-      view,
-      hover: markOf(paint.hover),
-      sel: paint.sel,
-      week: paint.week,
-      blocks: paint.blocks.map((b) => [b.x, b.y, b.w, b.h]),
-      seen: {
-        x0: r4(seen.x0),
-        you: [r4(seen.you.x), r4(seen.you.y)],
-        rings: seen.rings.map((r) => `${r.g}:${r4(r.u)}:${r4(r.w)}:${r.reached ? "r" : "-"}`),
-        beads: seen.beads.map((b) => `${b.g}:${b.s.key}:${r4(b.u)}:${r4(b.w)}`),
-        dots: seen.dots.map((b) => `${b.g}:${b.s.key}:${r4(b.u)}:${r4(b.w)}`),
-        obst: seen.obst.map((b) => `${b.g}:${b.h.id}:${r4(b.u)}:${r4(b.w)}`),
-        boxes: seen.boxes.map((b) => `${b.g}:${b.kind}:${r4(b.x)}:${r4(b.y)}:${r4(b.w)}:${r4(b.h)}`),
-      },
-      hits: pts.map(([x, y]) => ({ x: r4(x), y: r4(y), mark: markOf(hit(seen, G, r4(x), r4(y))) })),
-    };
-  };
-  const phoneYear = frameOf(A, FRAMES[2], "year");
-  const phoneWeek = frameOf(A, FRAMES[2], "week");
-  const padYear = frameOf(A, FRAMES[0], "year");
-  const padMonth = frameOf(A, FRAMES[0], "month");
-  const chip = [{ x: 10, y: 572, w: 373, h: 92 }];
-  const scenes = [
-    scene("A phone's year, the next step's chip at the foot", "A", 0, phoneYear, { blocks: chip }),
-    scene("A phone's week: the steps close up say their names", "A", 0, phoneWeek, { blocks: chip }),
-    scene("A phone with a goal open in a sheet", "A", 0, fitFor(A, FRAMES[4], phoneYear, { kind: "goal", id: "g1" }) ?? phoneYear,
-      { sel: "g1", blocks: [{ x: 0, y: 290, w: 393, h: 700 }] }),
-    scene("An iPad's year, a goal under the pointer", "A", 2, padYear, {
-      hover: { kind: "goal", g: "g3", at: "ring", u: 0, w: 0 },
-      blocks: [{ x: 14, y: 14, w: 392, h: 80 }, { x: 14, y: 1050, w: 200, h: 44 }],
-    }),
-    scene("An iPad's month with the panel open on g2", "A", 3, padMonth, { sel: "g2", blocks: [{ x: 462, y: 0, w: 358, h: 1100 }] }),
-    scene("An iPad with a week open and another pointed at", "A", 2, padMonth, { week: weekOf(TODAY) - 7, hover: { kind: "week", a: weekOf(TODAY) - 14, u: 0 } }),
-    scene("An iPad with a step pointed at", "A", 2, padMonth, { hover: { kind: "step", g: "g1", s: g1.ahead[1], u: 0, w: 0 } }),
-    scene("An iPad close up, an obstacle pointed at", "A", 2, frameOf(A, FRAMES[0], "week"), { sel: "g1", hover: { kind: "obstacle", g: "g1", h: g1.hurdles[0], u: 0, w: 0 } }),
-    scene("Far out, past the year", "A", 2, { z: 0.6, t0: A.T0 - 20 }),
-    scene("The way ahead out of sight above", "A", 0, { z: 60, t0: TODAY - 5 }, { blocks: chip }),
-    scene("Eight goals on a phone", "MANY", 1, frameOf(W.MANY, FRAMES[3], "year")),
-    scene("Eight goals on an iPad, a month", "MANY", 4, frameOf(W.MANY, FRAMES[1], "month")),
-    scene("No goals", "NONE", 0, frameOf(W.NONE, FRAMES[2], "year"), { blocks: chip }),
-  ];
-
-  return { today: todayKey, weekStart: 1, worlds: WORLDS, roads, geos, layouts, views, words, panels, orders, scenes };
-}
-
-/** JSON a person can read and a diff can show: what fits in 120 columns stays on one line, and so does a record of
- *  plain values and lists of them (a task, a row); the rest opens up, a line for each part. */
-export function pretty(value, indent = "", lead = 0) {
-  const one = JSON.stringify(value);
-  const flat = (v) => typeof v !== "object" || v === null;
-  const record = (v) => !Array.isArray(v) && Object.values(v).every((x) => flat(x) || (Array.isArray(x) && x.every(flat)));
-  if (flat(value) || indent.length + lead + one.length <= 120 || record(value)) return one;
-  const inner = indent + "  ";
-  const parts = Array.isArray(value)
-    ? value.map((v) => inner + pretty(v, inner))
-    : Object.entries(value).map(([k, v]) => `${inner}${JSON.stringify(k)}: ${pretty(v, inner, JSON.stringify(k).length + 2)}`);
-  return Array.isArray(value) ? `[\n${parts.join(",\n")}\n${indent}]` : `{\n${parts.join(",\n")}\n${indent}}`;
+  return { today: keyOf(TODAY), weekStart: 1, worlds: WORLDS, known, said, lines, roads, blends };
 }

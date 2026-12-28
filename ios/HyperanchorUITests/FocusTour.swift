@@ -1,7 +1,7 @@
 import XCTest
 
-/// Not a check of behavior: walks through focus — a card at rest, the timer's lengths and its dial, a round running and
-/// out of time, a long thought and the word that it is kept, a tick taken back, everything done and the page it leads
+/// Not a check of behavior: walks through focus — a card at rest, the timer being set, a round running, its time left
+/// and out of time, a long thought and the word that it is kept, a tick taken back, everything done and the page it leads
 /// back to — and attaches a screenshot of each, in light and dark and at the largest text, for design review. Skipped
 /// unless asked for:
 ///   TEST_RUNNER_SCREENSHOTS=1 xcodebuild test … -only-testing:HyperanchorUITests/FocusTour -resultBundlePath Focus.xcresult
@@ -32,21 +32,21 @@ final class FocusTour: XCTestCase {
         snap("01 Focus")
 
         // A minute lasts a second here.
-        button("focus.timerLength").tap()
-        snap("02 Lengths")
-        // (the last line of a menu that scrolls at the largest text)
-        if !button("Custom…").waitForExistence(timeout: 1) { app.swipeUp() }
-        button("Custom…").tap()
-        snap("03 Dial")
-        button("focus.length.start").tap()
-        sleep(8)
-        snap("04 A round runs")
         button("focus.timer").tap()
         sleep(1)
-        button("focus.timerLength").tap()
-        button("5 min").tap()
+        snap("02 The timer")
+        button("focus.timer.start").tap()
+        sleep(8)
+        snap("03 A round runs")
         button("focus.timer").tap()
-        sleep(5)
+        sleep(1)
+        snap("04 The time left")
+        button("focus.timer.stop").tap()
+        button("focus.timer").tap()
+        app.descendants(matching: .any)["focus.length"].firstMatch.swipeRight()
+        sleep(1)
+        button("focus.timer.start").tap()
+        sleep(6)
         snap("05 Time is up")
 
         let line = app.descendants(matching: .any)["focus.capture"].firstMatch

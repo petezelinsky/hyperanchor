@@ -33,6 +33,10 @@ struct GoalFaceModel: Equatable {
     var weeks: [GoalMath.Week]
     var inWeeks: Int
     var big: Big?
+    /// A tick a day: its days, in place of its weeks.
+    var run: RunFace?
+    /// Its ring has just been tapped, and is full before the ink gets there.
+    var ringing = false
 
     /// The card of a goal still to be written: "What do you want to reach?"
     static func empty(today: DayKey) -> GoalFaceModel {
@@ -42,11 +46,18 @@ struct GoalFaceModel: Equatable {
     }
 
     /// A goal's face; `draft` puts what is being written on it (the open goal's cover).
-    init(goal: Goal?, draft: GoalDraft? = nil, progress: GoalMath.Progress, today: DayKey, aiOffered: Bool, won: Bool) {
+    init(goal: Goal?, draft: GoalDraft? = nil, progress: GoalMath.Progress, today: DayKey, aiOffered: Bool, won: Bool, run: RunFace? = nil) {
         let due = draft?.due ?? goal.map(GoalMath.Due.init(of:)) ?? .noRush
         self.init(id: goal?.id ?? "new", title: draft?.title ?? goal?.title ?? "", notes: draft?.notes ?? goal?.notes ?? "", due: due,
                   ai: aiOffered && (draft?.ai ?? goal?.ai ?? false), reachedAt: goal?.reachedAt, won: won, empty: false,
-                  weeks: progress.weeks, inWeeks: progress.inWeeks, big: won ? nil : Self.big(due: due, today: today))
+                  weeks: progress.weeks, inWeeks: progress.inWeeks, big: won ? nil : run.map(Self.big) ?? Self.big(due: due, today: today))
+        self.run = won ? nil : run
+    }
+
+    /// "12 of 30 days"; "30 days" before the first of them.
+    static func big(_ run: RunFace) -> Big {
+        run.done == 0 ? Big(number: run.count, words: trn(run.count, "day", "days"))
+            : Big(number: run.done, words: trn(run.count, "of {n} day", "of {n} days"))
     }
 
     init(id: String, title: String, notes: String, due: GoalMath.Due, ai: Bool, reachedAt: String?, won: Bool, empty: Bool,
@@ -69,18 +80,25 @@ struct GoalFaceModel: Equatable {
     static func big(due: GoalMath.Due, today: DayKey) -> Big? {
         guard let day = due.due else { return nil }
         let left = day.days(since: today)
-        return left >= 0 ? Big(number: left, words: left == 1 ? "day left" : "days left")
-            : Big(number: -left, words: left == -1 ? "day overdue" : "days overdue")
+        return left >= 0 ? Big(number: left, words: trn(left, "day left", "days left"))
+            : Big(number: -left, words: trn(-left, "day overdue", "days overdue"))
     }
+
+    /// "{count} done in 12 weeks", with the place for the count still open.
+    static func doneWords(_ done: Int, weeks: Int) -> String { trn(weeks, "{count} done in {n} week", "{count} done in {n} weeks") }
 
     /// What the face says, for VoiceOver (the title is the card's label).
     func spoken(today: DayKey) -> String {
         var parts: [String] = []
-        if won, let reachedAt { parts.append("Reached \(GoalWords.reachedOn(reachedAt, today: today))") } else if !empty { parts.append(GoalWords.dueLong(due, today: today)) }
+        if won, let reachedAt { parts.append(tr("Reached {date}", ["date": GoalWords.reachedOn(reachedAt, today: today)])) } else if let run { parts.append(RunWords.days(run.days)) } else if !empty { parts.append(GoalWords.dueLong(due, today: today)) }
         if let big { parts.append("\(GoalWords.number(big.number)) \(big.words)") }
         if !notes.isEmpty { parts.append(notes) }
-        parts.append(inWeeks > 0 ? "\(GoalWords.number(inWeeks)) \(weeks.count == 1 ? "done in 1 week" : "done in \(weeks.count) weeks")" : "Nothing done yet")
-        if ai { parts.append("AI") }
+        if let run {
+            if let today = run.today { parts.append(today ? tr("Done today") : tr("Today’s is still to do")) }
+        } else {
+            parts.append(inWeeks > 0 ? Self.doneWords(inWeeks, weeks: weeks.count).replacingOccurrences(of: "{count}", with: GoalWords.number(inWeeks)) : tr("Nothing done yet"))
+        }
+        if ai, run == nil { parts.append("AI") }
         return parts.joined(separator: ", ")
     }
 }
@@ -98,13 +116,15 @@ struct GoalInks: Equatable {
 
     static func of(won: Bool, dark: Bool) -> GoalInks {
         guard won else { return GoalInks(ink: .ink, ink2: .ink2, ink3: .ink3, well: dark ? .line2 : .line) }
-        return GoalInks(ink: Tokens.materialInk.color, ink2: Tokens.materialInk2.color, ink3: Tokens.materialInk3.color,
-                        well: Tokens.materialWell.color)
+        // (On graphite, which is much the same in both themes.)
+        return GoalInks(ink: .white, ink2: .white.opacity(0.72), ink3: .white.opacity(0.5), well: .white.opacity(0.18))
     }
 }
 
 extension EnvironmentValues {
     @Entry var goalInks = GoalInks.of(won: false, dark: false)
+    /// How tall a goal's card is before it is scaled (lower on a short iPhone: `GoalsScreen.cardHeight`).
+    @Entry var goalCardHeight: CGFloat = GoalCardSize.height
 }
 
 // MARK: - The card
@@ -118,12 +138,13 @@ struct GoalCardShell<Content: View>: View {
     var lifted = true
     @ViewBuilder let content: Content
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.goalCardHeight) private var height
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
         content
             .environment(\.goalInks, .of(won: won, dark: scheme == .dark))
-            .frame(width: GoalCardSize.width, height: GoalCardSize.height)
+            .frame(width: GoalCardSize.width, height: height)
             .background {
                 if won { GoalMaterial() } else { Color.elevated }
             }
@@ -188,7 +209,7 @@ struct GoalTile: View {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark")
                         .font(.icon(small * 0.8))
-                    Text("Reached")
+                    Text(tr("Reached"))
                 }
                 .foregroundStyle(inks.ink)
                 Spacer(minLength: 0)
@@ -251,16 +272,27 @@ struct GoalFace: View {
     var title: Binding<String>?
     var titleFocus: FocusState<GoalSheetField?>.Binding?
     var onTitleReturn: () -> Void = {}
+    /// The title is there to be read, not to be written on.
+    var reads = false
+    /// What the goal is about, written in right under its title (flow), as it stands on the card.
+    var words: AnyView?
+    /// (A goal still being written has no weeks yet; and how many days it has is said where they are chosen.)
+    var hasWeeks = true
+    var counts = true
+    /// Today is ticked right here (the open goal on iPad; on a card the page has its own button over it).
+    var onToday: (() -> Void)?
 
     @Environment(\.goalInks) private var inks
     @Environment(TodayClock.self) private var clock
+    @Environment(\.goalCardHeight) private var height
 
     /// The title's sizes, largest first, each with the note's beside it: the first pair that fits the card is used.
     static let ladder: [(title: CGFloat, notes: CGFloat)] = [(30, 15), (27, 15), (27, 14), (24, 14), (24, 13), (21, 13), (21, 12), (19, 12), (17, 12), (16, 11)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            meta
+            // (Open, the end of its road says when.)
+            if words == nil { meta }
             switch mode {
             case .card:
                 Group { if even { evenWords } else { fitted } }
@@ -282,17 +314,40 @@ struct GoalFace: View {
                 .clipped()
             case .flow:
                 titleField
-                    .padding(.top, 20)
+                    .padding(.top, words == nil ? 20 : 0)
+                if let words { words.padding(.top, 9) }
             }
-            if let big = model.big {
+            if let big = model.big, !tightRun, counts {
                 bigNumber(big)
-                    .padding(.top, mode == .flow ? 18 : 0)
+                    .padding(.top, mode == .flow ? 28 : 0)
                     .opacity(showsBig ? 1 : 0)
                     .animation(.easeOut(duration: 0.3), value: showsBig)
+            } else if mode == .flow, counts, !model.won, model.run == nil {
+                // (The number's place is there without a date as well: as one is picked, nothing moves under the finger.)
+                unhurried.padding(.top, 28)
             }
-            weeks
-                .padding(.top, 22)
-                .padding(.bottom, 6)
+            if let run = model.run {
+                if mode != .flow {
+                    RunDots(run: run, ink: inks.ink)
+                        .frame(maxWidth: .infinity, maxHeight: 74, alignment: .topLeading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 12)
+                    Group {
+                        if let onToday, run.today != nil {
+                            Button(action: onToday) { RunToday(run: run).contentShape(Rectangle()) }
+                                .buttonStyle(PressableStyle())
+                                .accessibilityIdentifier("goal.today")
+                        } else {
+                            RunToday(run: run)
+                        }
+                    }
+                    .padding(EdgeInsets(top: 12, leading: -12, bottom: -6, trailing: -10))
+                }
+            } else if hasWeeks {
+                weeks
+                    .padding(.top, 22)
+                    .padding(.bottom, 6)
+            }
         }
         .padding(mode == .flow ? EdgeInsets() : EdgeInsets(top: 24, leading: 26, bottom: 20, trailing: 24))
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -302,16 +357,31 @@ struct GoalFace: View {
 
     private var meta: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 5) {
-                if model.won {
-                    Image(systemName: "checkmark")
-                        .font(.icon(9))
+            if mode == .card, !model.empty {
+                // (A goal's own ring, as a task has its box, open until it is reached: the web's.)
+                if let run = model.run {
+                    // (Its days are ticked at its foot.)
+                    Text(tightRun ? model.big.map { "\(GoalWords.number($0.number)) \($0.words)" } ?? "" : RunWords.days(run.days))
+                } else {
+                    HStack(spacing: 8) {
+                        GoalCheck(full: model.won || model.ringing, disc: inks.ink, tick: model.won ? GoalMaterial.graphite.color : .elevated)
+                            .padding(.vertical, -4)
+                        if model.won { Text(tr("Reached")).foregroundStyle(inks.ink) }
+                    }
                 }
-                Text(model.won ? "Reached" : "Goal")
+            } else {
+                HStack(spacing: 5) {
+                    if model.won {
+                        Image(systemName: "checkmark")
+                            .font(.icon(9))
+                    }
+                    Text(model.won ? tr("Reached") : tr("Goal"))
+                }
+                .foregroundStyle(model.won ? inks.ink : inks.ink2)
             }
-            .foregroundStyle(model.won ? inks.ink : inks.ink2)
             Spacer(minLength: 0)
-            Text(model.won && model.reachedAt != nil ? GoalWords.reachedOn(model.reachedAt!, today: clock.today) : GoalWords.dueShort(model.due, today: clock.today))
+            Text(model.won && model.reachedAt != nil ? GoalWords.reachedOn(model.reachedAt!, today: clock.today)
+                : model.run.flatMap(\.ends).map { RunWords.until($0, today: clock.today, short: true) } ?? GoalWords.dueShort(model.due, today: clock.today))
                 .monospacedDigit()
         }
         .font(.system(.caption, weight: .medium))
@@ -328,7 +398,7 @@ struct GoalFace: View {
                 let size = Self.ladder[i]
                 let last = i == Self.ladder.count - 1
                 VStack(alignment: .leading, spacing: 11) {
-                    Text(model.empty ? "What do you want to reach?" : model.title)
+                    Text(model.empty ? tr("What do you want to reach?") : model.title)
                         .font(.system(size: size.title, weight: size.title <= 21 ? .regular : .light))
                         .tracking(-0.03 * size.title)
                         .foregroundStyle(model.empty ? inks.ink3 : inks.ink)
@@ -349,8 +419,8 @@ struct GoalFace: View {
     /// The grid's sizes: the title at 24, the note at 14, three lines of each at most, then "…".
     private var evenWords: some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text(model.empty ? "What do you want to reach?" : model.title)
-                .font(.system(size: 24, weight: .light))
+            Text(model.empty ? tr("What do you want to reach?") : model.title)
+                .font(.system(size: 24, weight: .regular))
                 .tracking(-0.72)
                 .foregroundStyle(model.empty ? inks.ink3 : inks.ink)
                 .lineLimit(3)
@@ -367,10 +437,19 @@ struct GoalFace: View {
 
     @ViewBuilder
     private var titleField: some View {
-        if let title {
-            TitleField("Goal", text: title, prompt: Text("What do you want to reach?").foregroundStyle(inks.ink3), onReturn: onTitleReturn)
-                .font(.system(size: 26, weight: .light))
-                .tracking(-0.78)
+        if let title, reads {
+            Text(title.wrappedValue)
+                .font(.system(size: 24, weight: .regular))
+                .tracking(-0.72)
+                .foregroundStyle(inks.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("goal.name")
+        } else if let title {
+            // (As it is on the card this grew out of.)
+            TitleField(tr("Goal"), text: title, prompt: Text(tr("What do you want to reach?")).foregroundStyle(inks.ink3), tracking: -0.72, onReturn: onTitleReturn)
+                .font(.system(size: 24, weight: .regular))
                 .foregroundStyle(inks.ink)
                 .tint(inks.ink)
                 .modifier(TitleFocus(focus: titleFocus))
@@ -378,14 +457,15 @@ struct GoalFace: View {
         }
     }
 
+    /// A small phone's card has no room for the large number over its days: how many are done stands at the top then.
+    private var tightRun: Bool { model.run != nil && mode != .flow && height < 380 }
+
     private func bigNumber(_ big: GoalFaceModel.Big) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
-            // A thousand days and more: smaller, to keep to the card.
-            let size: CGFloat = big.number >= 1000 ? 58 : 76
-            Text(GoalWords.number(big.number))
-                .font(.system(size: size, weight: .thin))
-                .tracking(-0.055 * size)
-                .monospacedDigit()
+        // A thousand days and more: smaller, to keep to the card.
+        let size: CGFloat = big.number >= 1000 ? 58 : 76, close = -0.055 * size
+        return HStack(alignment: .firstTextBaseline, spacing: 9 + close) {
+            Text.figures(GoalWords.number(big.number), close: close)
+                .font(.system(size: size, weight: .light))
                 .foregroundStyle(inks.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
@@ -400,14 +480,27 @@ struct GoalFace: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Where there is no day to count to.
+    private var unhurried: some View {
+        Text(GoalWords.dueLong(.noRush, today: clock.today))
+            .font(.system(size: 40, weight: .light))
+            .tracking(-1.2)
+            .foregroundStyle(inks.ink3)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .frame(maxWidth: .infinity, minHeight: 78, maxHeight: 78, alignment: .bottomLeading)
+            .padding(.bottom, 2)
+    }
+
     private var weeks: some View {
         VStack(alignment: .leading, spacing: 9) {
-            GoalWeekBars(id: model.id, weeks: model.weeks)
+            GoalWeekBars(id: model.id, weeks: model.weeks, spread: words != nil)
             HStack(spacing: 8) {
                 caption
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if model.ai {
+                // (Where its road is under this, the switch at the foot says so.)
+                if model.ai, words == nil {
                     HStack(spacing: 3) {
                         Spark(size: 11)
                         Text("AI")
@@ -429,11 +522,16 @@ struct GoalFace: View {
 
     /// "18 done in 12 weeks" (the number in the ink), or "Nothing done yet": under a card's weeks, at a tile's foot.
     static func caption(_ model: GoalFaceModel, inks: GoalInks) -> Text {
-        guard model.inWeeks > 0 else { return Text("Nothing done yet") }
+        guard model.inWeeks > 0 else { return Text(tr("Nothing done yet")) }
         let count = Text(GoalWords.number(model.inWeeks)).fontWeight(.semibold).foregroundStyle(inks.ink).monospacedDigit()
-        let n = model.weeks.count
-        return Text("\(count) \(n == 1 ? "done in 1 week" : "done in \(n) weeks")")
+        return Text(GoalFaceModel.doneWords(model.inWeeks, weeks: model.weeks.count), placing: ["count": count])
     }
+}
+
+/// The ring at a card's head: where it stands on the card, for the button over it.
+enum GoalRing {
+    static let size: CGFloat = 20
+    static let center = CGPoint(x: 26 + size / 2, y: 24 + 8)
 }
 
 /// The fields of the open goal that take the keyboard.
@@ -457,13 +555,16 @@ private struct TitleFocus: ViewModifier {
 struct GoalWeekBars: View {
     let id: String
     let weeks: [GoalMath.Week]
+    /// The twelve weeks take all of the width there is.
+    let spread: Bool
     @Environment(\.goalInks) private var inks
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown: [Double]?
 
-    init(id: String, weeks: [GoalMath.Week]) {
+    init(id: String, weeks: [GoalMath.Week], spread: Bool = false) {
         self.id = id
         self.weeks = weeks
+        self.spread = spread
         _shown = State(initialValue: GoalFills.seen[id])
     }
 
@@ -474,11 +575,18 @@ struct GoalWeekBars: View {
     var body: some View {
         let now = fills
         let drawn = shown.flatMap { $0.count == now.count ? $0 : nil } ?? now
-        HStack(alignment: .bottom, spacing: 4) {
+        HStack(alignment: .bottom, spacing: spread ? 0 : 4) {
             ForEach(drawn.indices, id: \.self) { i in
                 UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3, style: .continuous)
                     .fill(i == drawn.count - 1 ? inks.ink3 : inks.ink)
-                    .frame(width: 15, height: max(2, drawn[i] * 30))
+                    .frame(width: spread ? 20 : 15, height: max(2, drawn[i] * 30))
+                if spread, i < GoalMath.weeks - 1 { Spacer(minLength: 0) }
+            }
+            if spread {
+                ForEach(0..<max(0, GoalMath.weeks - drawn.count), id: \.self) { i in
+                    Color.clear.frame(width: 20, height: 1)
+                    if i < GoalMath.weeks - drawn.count - 1 { Spacer(minLength: 0) }
+                }
             }
         }
         .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .bottomLeading)
@@ -508,66 +616,12 @@ enum GoalFills {
 
 // MARK: - The reached material
 
-/// The black material of a goal reached: a dark gradient, a soft light from the top right corner, and grain you can
-/// barely see. In dark mode it turns over: light gray, lit the same way.
+/// What a goal reached is made of: neither black nor white, one plain gray, much the same in both themes.
 struct GoalMaterial: View {
     static let none = ThemeShadow(light: [], dark: [])
+    static let graphite = ThemeColor(light: RGBA(hex: 0x353535), dark: RGBA(hex: 0x303030))
 
-    var body: some View {
-        let base = Gradient(stops: [.init(color: Tokens.materialTop.color, location: 0), .init(color: Tokens.material.color, location: 0.6),
-                                    .init(color: Tokens.materialBottom.color, location: 1)])
-        let lightColor = Tokens.materialLight.color
-        let light = Gradient(stops: [.init(color: lightColor, location: 0), .init(color: lightColor.opacity(0.47), location: 0.26),
-                                     .init(color: lightColor.opacity(0), location: 0.66)])
-        let grain = GoalGrain.tile
-        Canvas { ctx, size in
-            let rect = CGRect(origin: .zero, size: size)
-            // `linear-gradient(165deg, …)`: the line through the middle at 165°, as long as the box needs.
-            let angle = 165.0 * .pi / 180
-            let dx = sin(angle), dy = -cos(angle)
-            let half = (abs(size.width * dx) + abs(size.height * dy)) / 2
-            let mid = CGPoint(x: size.width / 2, y: size.height / 2)
-            ctx.fill(Path(rect), with: .linearGradient(base, startPoint: CGPoint(x: mid.x - dx * half, y: mid.y - dy * half),
-                                                       endPoint: CGPoint(x: mid.x + dx * half, y: mid.y + dy * half)))
-            // `radial-gradient(130% 100% at 100% 0%, …)`: an ellipse around the top right corner.
-            var lit = ctx
-            lit.translateBy(x: size.width, y: 0)
-            lit.scaleBy(x: 1.3 * size.width / max(size.height, 1), y: 1)
-            lit.fill(Path(CGRect(x: -4 * size.height, y: -4 * size.height, width: 8 * size.height, height: 8 * size.height)),
-                     with: .radialGradient(light, center: .zero, startRadius: 0, endRadius: size.height))
-            if let grain { ctx.fill(Path(rect), with: .tiledImage(grain)) }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// The grain on the reached material, drawn once: 96 points of single pixels, half white and half black, most of them
-/// clear and the rest at 4 to 12 %.
-@MainActor
-enum GoalGrain {
-    static let tile: Image? = {
-        let n = 192
-        var bytes = [UInt8](repeating: 0, count: n * n * 4)
-        // A fixed seed: the same grain on every card and every launch.
-        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
-        for i in 0..<(n * n) {
-            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-            let roll = Double(seed >> 40) / Double(1 << 24)
-            let alpha: UInt8 = roll < 0.52 ? 0 : roll < 0.93 ? 10 : roll < 0.99 ? 21 : 31
-            let white = (seed >> 20) & 1 == 1
-            let value = white ? alpha : 0 // premultiplied
-            bytes[i * 4] = value
-            bytes[i * 4 + 1] = value
-            bytes[i * 4 + 2] = value
-            bytes[i * 4 + 3] = alpha
-        }
-        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
-              let image = CGImage(width: n, height: n, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: n * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        else { return nil }
-        return Image(decorative: image, scale: 2)
-    }()
+    var body: some View { Self.graphite.color }
 }
 
 // MARK: - Reaching

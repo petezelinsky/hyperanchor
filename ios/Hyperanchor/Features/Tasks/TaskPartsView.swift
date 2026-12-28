@@ -4,8 +4,8 @@ import UIKit
 // A big task's parts, inside its card (the web's TaskParts.tsx). Claude's offer first: "Split into 4" beside the task's
 // words, dashed like every suggestion, with the spark that marks what Claude did. A tap shows the parts inside the task,
 // each with its size; Split makes them the task's parts, Keep as one takes the offer away for good. Once split, each part
-// has its own box and size, the task's box is drawn round as they get done, and the count beside the words folds them
-// away and back. In the week they wait to be unfolded, and the offer waits for the day: the week's list then shows them
+// has its own box and size, the task's box is drawn round as they get done, and they are out while the task is open (the
+// count beside the words opens it, too). In the week the offer waits for the day: the week's list then shows them
 // as Day does, the board's narrow cards as one short line each, without sizes.
 
 /// What a task's parts can do, wherever it is listed: the store's changes, with the web's toasts and Undo, and the way
@@ -70,29 +70,15 @@ struct PartsWork {
     private func show(_ notice: TaskStore.Notice?) {
         guard let notice else { return }
         guard let step = notice.undo else { return toaster.show(notice.message) }
-        toaster.show(notice.message, action: "Undo") { [store] in
+        toaster.show(notice.message, action: tr("Undo")) { [store] in
             animated(TaskActions.motion(Motion.settle)) { _ = store.undo(step) }
         }
     }
 }
 
-/// Whether a task's parts start out unfolded: in the day's list a task under way shows them and a finished one folds them
-/// away; in the week they wait to be unfolded (`card`).
+/// A task's parts are out while the task is open (on the week's board, once their count is tapped).
 @MainActor
 enum PartsFold {
-    /// The tasks whose parts were folded away by hand: they stay folded when the list is drawn anew (another day and back).
-    private static var folded: Set<String> = []
-
-    static func starts(_ task: TaskItem, card: Bool) -> Bool {
-        !card && task.parts != nil && !task.done && !folded.contains(task.id)
-    }
-
-    /// A task's own parts, folded away or out again by hand in the day's list. (Claude's offer waits to be opened each time.)
-    static func remember(_ task: TaskItem, open: Bool) {
-        guard task.parts != nil else { return }
-        if open { folded.remove(task.id) } else { folded.insert(task.id) }
-    }
-
     /// Opened by the person, the card comes wholly into view, unless it is as tall as the page.
     static func opened(_ task: TaskItem, _ router: Router) {
         if (task.parts?.count ?? Parts.offer(task)?.count ?? 0) <= 8 { router.openedCard = task.id }
@@ -127,7 +113,7 @@ struct PartsChip: View {
         if let parts = task.parts {
             let (got, of) = Parts.tally(parts)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(verbatim: "\(got) of \(of)")
+                Text(verbatim: tr("{done} of {total}", ["done": num(got), "total": num(of)]))
                 Image(systemName: "chevron.down")
                     .font(.icon((card ? 8 : 10) * scale))
                     .rotationEffect(.degrees(open ? 0 : -90))
@@ -142,34 +128,41 @@ struct PartsChip: View {
             .fixedSize()
             .contentShape(Rectangle().inset(by: -10))
             .onTapGesture(perform: toggle)
-            .help(open ? "Hide the parts" : "Show the parts")
+            .help(open ? tr("Hide the parts") : tr("Show the parts"))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(of == 1 ? "\(got) of \(of) part done" : "\(got) of \(of) parts done")
+            .accessibilityLabel(trn(of, "{done} of {n} part done", "{done} of {n} parts done", ["done": num(got)]))
             .accessibilityIdentifier("task.partsCount")
             .transition(Self.swap)
         } else if let offer = Parts.offer(task), !card {
-            let shape = Capsule()
-            HStack(spacing: 5) {
-                Spark(size: 14 * scale)
-                    .foregroundStyle(.ink)
-                Text("Split into \(offer.count)")
+            // (Where the title would be cut for it, the spark and the number say it.)
+            ViewThatFits(in: .horizontal) {
+                split(tr("Split into {n}", ["n": num(offer.count)]))
+                split(num(offer.count))
             }
-            .font(.token(Tokens.Typography.footnote, weight: .medium))
-            .foregroundStyle(open ? .ink : .ink2)
-            .padding(.leading, 8)
-            .padding(.trailing, 10)
-            .frame(height: 24 * scale)
-            .background { if open { shape.fill(.surface3) } }
-            .overlay { if !open { shape.strokeBorder(.ink4, style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5])) } }
-            .fixedSize()
             .contentShape(Rectangle().inset(by: -10))
             .onTapGesture(perform: toggle)
             .accessibilityElement(children: .ignore)
             // (said with the title it stands beside)
-            .accessibilityLabel("Split into \(offer.count) \(offer.count == 1 ? "part" : "parts"): Claude’s idea")
+            .accessibilityLabel(trn(offer.count, "Split into {n} part: an AI idea", "Split into {n} parts: an AI idea"))
             .accessibilityIdentifier("task.splitOffer")
             .transition(Self.swap)
         }
+    }
+
+    private func split(_ words: String) -> some View {
+        HStack(spacing: 5) {
+            Spark(size: 14 * scale)
+                .foregroundStyle(.ink)
+            Text(words)
+        }
+        .font(.token(Tokens.Typography.footnote, weight: .medium))
+        .foregroundStyle(open ? .ink : .ink2)
+        .padding(.leading, 8)
+        .padding(.trailing, 10)
+        .frame(height: 24 * scale)
+        .background { if open { Capsule().fill(.surface3) } }
+        .overlay { if !open { Capsule().strokeBorder(.ink4, style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5])) } }
+        .fixedSize()
     }
 
     /// Whether a task shows a chip at all.
@@ -217,10 +210,11 @@ struct PartsList: View {
             }
             if offer != nil, task.parts == nil {
                 HStack(spacing: 4) {
-                    Button("Split") { work.split(task) }
+                    Button(tr("Split")) { work.split(task) }
                         .buttonStyle(PrimaryButtonStyle(fill: false, compact: true))
                         .accessibilityIdentifier("parts.split")
-                    Button("Keep as one") { work.keepWhole(task) }
+                    // (Short: Focus stands in this line as well.)
+                    Button(tr("Keep as one|short")) { work.keepWhole(task) }
                         .buttonStyle(QuietButtonStyle())
                         .accessibilityIdentifier("parts.keepWhole")
                 }
@@ -233,7 +227,7 @@ struct PartsList: View {
         .padding(.bottom, card ? 0 : 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Parts of “\(task.title)”")
+        .accessibilityLabel(tr("Parts of “{title}”", ["title": task.title]))
         // A part's words being written: the bar at the bottom steps aside for the keyboard.
         .onChange(of: field) { _, now in
             if now != nil { router.typingPart = task.id } else { stopTyping() }
@@ -260,9 +254,12 @@ struct DashedBox: View {
     var fill = false
 
     var body: some View {
+        // (As many whole dashes as go round it, so they close where they began.)
+        let round = .pi * (size - 1.5)
+        let dash = round / (round / 5).rounded() / 2
         Circle()
             .fill(fill ? Color.surface : .clear)
-            .overlay { Circle().strokeBorder(.checkRing, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2.5])) }
+            .overlay { Circle().strokeBorder(.checkRing, style: StrokeStyle(lineWidth: 1.5, dash: [dash, dash])) }
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
@@ -318,7 +315,7 @@ private struct OfferRow: View {
 }
 
 /// One of a task's parts: its box, its words and its size. On a picked task the words stand whole, a tap on them edits
-/// them (cleared, the part goes) and × takes the part out; a part nobody sized shows its tag once the task is picked.
+/// them, and × takes the part out meanwhile (cleared, it goes too); a part nobody sized shows its tag once the task is picked.
 private struct PartRow: View {
     let task: TaskItem
     let part: TaskPart
@@ -328,8 +325,8 @@ private struct PartRow: View {
     let work: PartsWork
     let pick: () -> Void
 
-    /// iPad: the row's last column, where the task itself has its "…". The × stands there, and the sizes keep to one
-    /// column with the task's own. (On iPhone the tag ends the row, and the × comes in after it.)
+    /// iPad: the row's last column, where the task itself has its "…", so the sizes keep to one column with the task's own.
+    /// (On iPhone the tag ends the row.) The × of the part being written takes the size's place.
     static let end: CGFloat = 40
 
     @Environment(\.narrowWindow) private var narrow
@@ -345,7 +342,7 @@ private struct PartRow: View {
     var body: some View {
         HStack(alignment: card ? .top : .firstTextBaseline, spacing: card ? 8 : 6) {
             Button { work.toggle(task, part) } label: {
-                CheckCircle(checked: part.done, size: card ? 14 : 16)
+                CheckCircle(checked: part.done, size: card ? 14 : 16, quiet: true)
                     .frame(width: 44, height: card ? 32 : 44)
                     .contentShape(Rectangle())
             }
@@ -353,11 +350,11 @@ private struct PartRow: View {
             .padding(.horizontal, card ? -15 : -14)
             .frame(height: card ? line : nil)
             .onFirstLine()
-            .accessibilityLabel(part.done ? "Mark “\(part.title)” as open" : "Mark “\(part.title)” as done")
-            .accessibilityValue(part.done ? "Done" : "Open")
+            .accessibilityLabel(part.done ? tr("Mark “{title}” as open|part", ["title": part.title]) : tr("Mark “{title}” as done|part", ["title": part.title]))
+            .accessibilityValue(part.done ? tr("Done") : tr("Open"))
             .accessibilityIdentifier("part.checkbox")
             if editing {
-                TitleField("Part", text: $words) { field.wrappedValue = nil }
+                TitleField(tr("Part"), text: $words) { field.wrappedValue = nil }
                     .font(.token(card ? Tokens.Typography.footnote : Tokens.Typography.body))
                     .foregroundStyle(.ink)
                     .lineLimit(1...8)
@@ -379,7 +376,7 @@ private struct PartRow: View {
                     // (a field has 2 points more under its words than they have by themselves: the row stays as tall)
                     .padding(.bottom, card ? 0 : -2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel("Part")
+                    .accessibilityLabel(tr("Part"))
                     .accessibilityIdentifier("part.field")
             } else {
                 Text(part.title)
@@ -396,29 +393,32 @@ private struct PartRow: View {
                         editing = true
                     }
                     .accessibilityAddTraits(selected ? .isButton : [])
-                    .accessibilityHint(selected ? "Edits the part" : "")
+                    .accessibilityHint(selected ? tr("Edits the part") : "")
+                    .accessibilityAction(named: tr("Remove")) { work.remove(task, part) }
                     .accessibilityIdentifier("part.\(part.title)")
             }
             if !card {
-                if part.size != nil || selected {
+                if editing {
+                    Button {
+                        editing = false
+                        field.wrappedValue = nil
+                        work.remove(task, part)
+                    } label: {
+                        Image(systemName: Icon.close)
+                            .font(.icon(12))
+                            .foregroundStyle(.ink2)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableStyle())
+                    .onFirstLine()
+                    .accessibilityLabel(tr("Remove “{title}”", ["title": part.title]))
+                    .accessibilityIdentifier("part.remove")
+                } else if part.size != nil || selected {
                     PartSizeButton(part: part) { work.size(task, part, $0) }
                         .onFirstLine()
                 }
-                if selected {
-                    Button { work.remove(task, part) } label: {
-                        Image(systemName: Icon.close)
-                            .font(.icon(12))
-                            .foregroundStyle(.ink3)
-                            .frame(width: narrow ? 36 : 28, height: 44)
-                            .padding(.trailing, narrow ? 0 : Self.end - 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.leading, narrow ? 0 : -6)
-                    .onFirstLine()
-                    .accessibilityLabel("Remove “\(part.title)”")
-                    .accessibilityIdentifier("part.remove")
-                } else if !narrow {
+                if !narrow {
                     Color.clear.frame(width: Self.end - 6, height: 0)
                 }
             }
@@ -457,7 +457,7 @@ private struct PartSizeButton: View {
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .accessibilityLabel(SizeTag.spoken(part.size))
-        .accessibilityHint(part.size == nil ? "Set it" : "Change")
+        .accessibilityHint(part.size == nil ? tr("Set it") : tr("Change"))
         .accessibilityIdentifier("part.size")
     }
 }
@@ -480,9 +480,9 @@ private struct NewPartRow: View {
         HStack(alignment: card ? .top : .center, spacing: card ? 8 : 6) {
             DashedBox(size: card ? 14 : 16)
                 .padding(.top, card ? 3 : 0)
-            LineField(text: $line.words, prompt: task.parts == nil ? "First part" : "Next part", style: card ? .footnote : .subheadline,
+            LineField(text: $line.words, prompt: task.parts == nil ? tr("First part") : tr("Next part"), style: card ? .footnote : .subheadline,
                       most: Parts.titleMax, returnKey: last ? .default : .next,
-                      spoken: "New part of “\(task.title)”", identifier: "part.new") {
+                      spoken: tr("New part of “{title}”", ["title": task.title]), identifier: "part.new") {
                 let added = add()
                 if added { comeIn() }
                 if !added || last { close() }

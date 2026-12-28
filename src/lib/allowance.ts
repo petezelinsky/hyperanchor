@@ -3,7 +3,7 @@
  * summary in Analytics all draw on it. The same for every account. Kept apart from budget.ts (which talks to the
  * database) so the page can show it too.
  */
-export const DAILY_TOKENS = 15_000;
+export const DAILY_TOKENS = 20_000;
 /** The agent's own, apart from it: every wish reads the person's whole history, so about ten wishes a day. */
 export const AGENT_TOKENS = 60_000;
 

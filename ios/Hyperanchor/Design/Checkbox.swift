@@ -9,16 +9,21 @@ struct CheckCircle: View {
     var size: CGFloat = 20
     /// A task in parts: how far along it is (0 to 1), a line drawn round the box from the top centre.
     var progress: Double?
+    /// What is done no longer stands out: once its tick has played, it is a gray tick on a pale disc.
+    var quiet = false
 
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var celebrations = 0
     @State private var drawn: CGFloat
+    /// Ticked a moment ago.
+    @State private var fresh = false
 
-    init(checked: Bool, size: CGFloat = 20, progress: Double? = nil) {
+    init(checked: Bool, size: CGFloat = 20, progress: Double? = nil, quiet: Bool = false) {
         self.checked = checked
         self.size = size
         self.progress = progress
+        self.quiet = quiet
         _drawn = State(initialValue: checked ? 1 : 0)
     }
 
@@ -27,6 +32,7 @@ struct CheckCircle: View {
     private var box: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 
     var body: some View {
+        let quiet = quiet && !fresh
         ZStack {
             box
                 .fill(.surface)
@@ -40,13 +46,13 @@ struct CheckCircle: View {
                     .animation(Motion.out(Tokens.Motion.data), value: progress)
             }
             box
-                .fill(palette.accent)
+                .fill(quiet ? AnyShapeStyle(.ink.opacity(0.07)) : AnyShapeStyle(palette.accent))
                 .scaleEffect(checked ? 1 : 0.7)
                 .opacity(checked ? 1 : 0)
             // The tick keeps about the same weight (1.6 pt) in a box of any size.
             Checkmark()
                 .trim(from: 0, to: drawn)
-                .stroke(palette.onAccent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                .stroke(quiet ? AnyShapeStyle(.ink3) : AnyShapeStyle(palette.onAccent), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                 .frame(width: size * 0.72, height: size * 0.72)
         }
         .frame(width: size, height: size)
@@ -76,7 +82,13 @@ struct CheckCircle: View {
             CubicKeyframe(1, duration: Tokens.Motion.move * 0.45)
         }
         .animation(.easeOut(duration: 0.2), value: checked)
+        .task(id: fresh) {
+            guard fresh else { return }
+            try? await Task.sleep(for: .milliseconds(900))
+            if !Task.isCancelled { withAnimation(.easeOut(duration: Tokens.Motion.move)) { fresh = false } }
+        }
         .onChange(of: checked) { _, now in
+            fresh = now && self.quiet
             if now, !reduceMotion {
                 celebrations += 1
                 drawn = 0
@@ -131,17 +143,19 @@ struct Checkmark: Shape {
 struct TaskCheckbox: View {
     let task: TaskItem
     var size: CGFloat = 20
+    /// Done and put away.
+    var quiet = false
     let toggle: () -> Void
 
     var body: some View {
         Button(action: toggle) {
-            CheckCircle(checked: task.done, size: size, progress: Parts.progress(task))
+            CheckCircle(checked: task.done, size: size, progress: Parts.progress(task), quiet: quiet)
                 .frame(width: max(44, size + 16), height: max(44, size + 16))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(task.done ? "Mark “\(task.title)” as open" : "Mark “\(task.title)” as done")
-        .accessibilityValue(task.done ? "Done" : "Open")
+        .accessibilityLabel(task.done ? tr("Mark “{title}” as open", ["title": task.title]) : tr("Mark “{title}” as done", ["title": task.title]))
+        .accessibilityValue(task.done ? tr("Done") : tr("Open"))
         .accessibilityIdentifier("checkbox")
     }
 }
