@@ -2347,7 +2347,7 @@ function TaskAppBody({
         />
       )}
 
-      <ToastPlace toast={toast} said={said} onGone={toastGone} area={focus ? null : column} raised={!!focus} away={speaking} />
+      <ToastPlace toast={toast} said={said} onGone={toastGone} area={focus ? null : column} raised={!!focus} away={speaking || aside} />
     </DragProvider>
   );
 }

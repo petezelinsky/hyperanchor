@@ -55,8 +55,9 @@ export function useToast() {
  * The place where it is said: at the foot of the work area, in the middle of it (`area`; of the whole window without
  * one, as with Focus over the page), `raised` over what stands at the foot itself; on phones right above the bar there
  * (--foot: how much of the window it takes, PhoneBar.tsx). While something is being done there where it stands
- * (`data-foot`: a day picked, a step written on a phone), it is at the top; with a screen over the whole window (`away`:
- * Speak), it is out of sight. The place is always there, so a screen reader hears what is put into it.
+ * (`data-foot`: a day picked, a step written on a phone), it is at the top; with a screen over the whole window, or the
+ * page moved aside (`away`: Speak, the phone's list of pages), it is out of sight. The place is always there, so a screen
+ * reader hears what is put into it.
  */
 export function ToastPlace({
   toast,
