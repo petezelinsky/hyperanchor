@@ -23,7 +23,7 @@ import { useSummaryDock } from "./analytics/SummaryDock";
 import { SummaryToggle } from "./analytics/SummaryToggle";
 import { forgetSummaries, summaryKey, writingSummary } from "./analytics/summaryStore";
 import { PERIODS, periodWords } from "./analytics/words";
-import { DayView, habitRow, type Focus, type Welcome } from "./DayView";
+import { DayView, habitRow, type Focus } from "./DayView";
 import { DragProvider, type DropTarget } from "./drag";
 import { eraseData } from "./erase";
 import { FocusPanel } from "./FocusPanel";
@@ -54,6 +54,7 @@ import { Button, isLayered, Modal, Popover, SegmentedControl } from "./ui";
 import { useHabits } from "./useHabits";
 import { useNewVersion } from "./useNewVersion";
 import { useTasks } from "./useTasks";
+import { WelcomeWays, type Welcome } from "./Welcome";
 import { primeAudio } from "./voice/meter";
 import { useSpeak, type SpeakApp } from "./voice/useSpeak";
 import { canShowWords, VoiceScreen } from "./voice/VoiceScreen";
@@ -1632,7 +1633,17 @@ function TaskAppBody({
   const unread = ready || !isPlanner(view) ? null : (missing(from, to) ?? (today ? openMissing : null));
   // (someone without a name comes with their address in its place: that is no way to greet a person)
   const firstName = user.name.includes("@") ? "" : user.name.split(" ")[0];
-  const welcome: Welcome = today && ready && !welcomed && !hasAny ? { name: firstName, onExamples: addExamples, onDismiss: markWelcomed } : null;
+  const welcome: Welcome =
+    today && ready && !welcomed && !hasAny
+      ? {
+          name: firstName,
+          onExamples: addExamples,
+          onOwn: () => {
+            markWelcomed();
+            newTask();
+          },
+        }
+      : null;
 
   /** Opens a task's day, with the task picked (a done one: in Done, which opens for it). */
   const openTask = useCallback(
@@ -2160,7 +2171,10 @@ function TaskAppBody({
                   actions={actions}
                   ready={ready}
                   onShift={(n) => setCal(({ y, m }) => monthOf(ymd(new Date(y, m + n, 1))))}
-                  onSelectDate={selectDate}
+                  onSelectDate={(key) => {
+                    selectDate(key);
+                    if (barWriting) writeInBar();
+                  }}
                   onOpenDay={openDay}
                   onOpenTask={openTask}
                   onCreate={(date, title, after) => write({ title, date }, behind(after))}
@@ -2244,6 +2258,7 @@ function TaskAppBody({
           onSpeak={speak}
           onAdd={addFromBar}
           onWriting={writingInBar}
+          first={welcome && <WelcomeWays welcome={welcome} tall />}
         />
       )}
 

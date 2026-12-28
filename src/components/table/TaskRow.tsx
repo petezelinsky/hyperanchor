@@ -1,16 +1,19 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import type { Task } from "@/lib/types";
 import { tr } from "@/lib/i18n";
 import { progressOf } from "@/lib/parts";
 import { useLang } from "../lang";
 import { AutoTextarea } from "../AutoTextarea";
+import { buzz } from "../buzz";
 import { useDrag } from "../drag";
 import { ArrowRightIcon, CheckIcon, EllipsisIcon, TrashIcon } from "../icons";
-import { motion } from "../motion";
+import { matches, PHONE, TOUCH } from "../media";
+import { motion, reducedMotion } from "../motion";
 import { isLeft } from "../press";
 import { SizeButton } from "../SizeTag";
+import { swiped, SwipeActions, useSwipe } from "../swipe";
 import { Button, Checkbox, IconButton } from "../ui";
 import { endColumn, PartsChip, PartsList, useParts } from "./TaskParts";
 import type { TableActions } from "./types";
@@ -42,8 +45,6 @@ const face = (done: boolean, picked: boolean, unfolded: boolean) =>
             }`
       }`;
 
-const SWIPE = 96; // px a finger has to travel for a swipe to count: by then the words under the row are out whole
-
 /** Moves the caret to the end once the field mounts. */
 function useFocusEnd(active: boolean) {
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -57,114 +58,26 @@ function useFocusEnd(active: boolean) {
 }
 
 /**
- * Touch only: a sideways swipe slides the row over its action: right finishes the task (or reopens it), left moves it
- * to tomorrow (to today from an earlier day; nowhere, when it is there already). Vertical movement is left to the page
- * so scrolling stays natural.
+ * Under a finger a title that takes more than one line opens and closes with the card's edge, and the rows under it go
+ * along: where a picked task shows its words whole, nothing jumps. (`line`: the height of one line.)
  */
-function useSwipe(onRight: () => void, onLeft: (() => void) | undefined, lifted: boolean) {
-  const [dx, setDx] = useState(0);
-  const [back, setBack] = useState(false);
-  const gesture = useRef<{ x: number; y: number; id: number; mode: "idle" | "swipe" | "scroll" } | null>(null);
-  const moved = useRef(0);
-  const swipedAt = useRef(0);
-  const timer = useRef(0);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const reset = () => {
-    gesture.current = null;
-    setBack(true);
-    setDx(0);
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setBack(false), motion().base + 20);
-  };
-  return {
-    dx,
-    back,
-    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-      if (e.pointerType !== "touch") return;
-      gesture.current = { x: e.clientX, y: e.clientY, id: e.pointerId, mode: "idle" };
-    },
-    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
-      const g = gesture.current;
-      if (!g || e.pointerId !== g.id) return;
-      // A task that has lifted under the finger (a long press) is being carried, not swiped.
-      if (lifted || document.documentElement.dataset.dragging !== undefined) {
-        gesture.current = null;
-        if (moved.current) reset();
-        moved.current = 0;
-        return;
-      }
-      const mx = e.clientX - g.x;
-      const my = e.clientY - g.y;
-      if (g.mode === "idle") {
-        if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) g.mode = "scroll";
-        else if (Math.abs(mx) > 10) {
-          g.mode = "swipe";
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }
-      }
-      if (g.mode !== "swipe") return;
-      // A little give past the commit point, then resistance.
-      const limit = 150;
-      const v = mx < 0 && !onLeft ? 0 : Math.abs(mx) > limit ? Math.sign(mx) * (limit + (Math.abs(mx) - limit) * 0.2) : mx;
-      moved.current = v;
-      setDx(v);
-    },
-    onPointerUp: () => {
-      const g = gesture.current;
-      if (!g || g.mode !== "swipe") {
-        gesture.current = null;
-        return;
-      }
-      swipedAt.current = performance.now();
-      const v = moved.current;
-      moved.current = 0;
-      if (v > SWIPE || v < -SWIPE) navigator.vibrate?.(8);
-      if (v > SWIPE) onRight();
-      else if (v < -SWIPE) onLeft?.();
-      reset();
-    },
-    onPointerCancel: () => {
-      moved.current = 0;
-      reset();
-    },
-    /** A click that comes right out of a swipe isn't a tap on the row (later taps are). */
-    onClickCapture: (e: React.MouseEvent) => {
-      if (performance.now() - swipedAt.current > 400) return;
-      swipedAt.current = 0;
-      e.stopPropagation();
-      e.preventDefault();
-    },
-  };
-}
-
-/**
- * What a swipe uncovers: Done (or Open) on the left, the day the task would go to on the right. Only the strip the row
- * has left (and a little under its rounded corners), and at its full strength once letting go would do it.
- */
-function SwipeActions({ dx, done, to }: { dx: number; done: boolean; to: string }) {
-  const right = dx > 0;
-  return (
-    <div
-      aria-hidden="true"
-      style={{ width: Math.abs(dx) + 10 }}
-      className={`absolute inset-y-0 flex items-center overflow-hidden px-4 text-footnote font-semibold ${right ? "left-0 justify-start bg-accent-solid text-on-accent" : "right-0 justify-end bg-primary text-on-primary"}`}
-    >
-      <span className={`flex flex-none items-center gap-1.5 whitespace-nowrap transition-opacity duration-(--duration-fast) ${Math.abs(dx) > SWIPE ? "" : "opacity-60"}`}>
-        {right ? (
-          <>
-            <CheckIcon size={13} />
-            {done ? tr("Open|action") : tr("Done")}
-          </>
-        ) : (
-          <>
-            {to}
-            <ArrowRightIcon size={14} />
-          </>
-        )}
-      </span>
-    </div>
-  );
+function useGrowing(title: React.RefObject<HTMLElement | null>, whole: boolean, line: number) {
+  const was = useRef(whole);
+  const tall = useRef(line);
+  useLayoutEffect(() => {
+    const el = title.current;
+    if (was.current === whole) return;
+    was.current = whole;
+    if (!el || !matches(TOUCH) || reducedMotion()) return;
+    const from = whole ? line : tall.current;
+    const to = el.offsetHeight;
+    if (whole) tall.current = to;
+    if (Math.abs(from - to) < 2) return;
+    el.style.overflow = "hidden";
+    el.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: motion().base, easing: motion().out })
+      .finished.catch(() => {})
+      .then(() => (el.style.overflow = ""));
+  }, [title, whole, line]);
 }
 
 /**
@@ -223,8 +136,19 @@ export const TaskRow = memo(function TaskRow({
   const lifted = drag.dragging?.id === task.id;
   const card = variant === "card";
   const picked = (selected && !rest) || editing || active;
-  const { offer, parts, open: unfolded, toggle: fold } = useParts(task, writing, card || brief);
-  const { dx, back, ...swipeHandlers } = useSwipe(() => actions.toggle(task), swipeTo ? () => actions.move(task, swipeTo) : undefined, lifted);
+  const { offer, parts, open: unfolded, toggle } = useParts(task, writing, card || brief);
+  const fold = () => {
+    toggle();
+    // Phones: what folds out near the bar at the foot comes up from behind it, once it is out.
+    if (!unfolded && matches(PHONE)) setTimeout(() => box.current?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" }), motion().base + 20);
+  };
+  const { dx, back, ...swipeHandlers } = useSwipe(
+    { run: () => actions.toggle(task), feel: "done" },
+    swipeTo ? { run: () => actions.move(task, swipeTo), feel: "move" } : undefined,
+    lifted,
+  );
+  const words = useRef<HTMLSpanElement>(null);
+  useGrowing(words, selected && !editing && !card, 22);
 
   const keys = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
@@ -266,6 +190,7 @@ export const TaskRow = memo(function TaskRow({
     />
   ) : (
     <span
+      ref={words}
       dir="auto"
       data-title=""
       className={`${titleFit} ${titleText} transition-colors duration-(--duration-base) ${task.done ? "text-ink-3" : "text-ink"} ${selected ? "cursor-text" : "cursor-default"}`}
@@ -283,6 +208,7 @@ export const TaskRow = memo(function TaskRow({
       progress={progressOf(task)}
       onToggle={(e) => {
         // (e.detail: how many clicks; none, when a key pressed it)
+        if (e.detail) buzz("done");
         actions.toggle(task, !e.detail);
         // Ticked with the pointer: the keys go on from the row, not from its box (Space there would open it again).
         if (e.detail) box.current?.focus({ preventScroll: true });
@@ -304,7 +230,21 @@ export const TaskRow = memo(function TaskRow({
   }`;
   // (over the corner of a card it covers the end of the title)
   const cover = picked || active ? "bg-(--row-bg)" : "group-hover/row:bg-(--row-bg) focus-visible:bg-(--row-bg)";
-  const menu = from ? (
+  // Its title being written under a finger: the way to say it is done, where ⋯ was.
+  const menu = editing && !card && matches(TOUCH) ? (
+    <IconButton
+      label={tr("Done")}
+      size="sm"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        actions.finishEdit();
+      }}
+      className="animate-[tile-in_var(--duration-base)_var(--ease-out)] bg-primary! text-on-primary! active:bg-primary-hover!"
+    >
+      <CheckIcon size={13} />
+    </IconButton>
+  ) : from ? (
     <IconButton
       label={tr("Delete “{title}”", { title: task.title })}
       tip={tr("Delete")}
@@ -344,6 +284,8 @@ export const TaskRow = memo(function TaskRow({
       <button
         type="button"
         onClick={(e) => {
+          // (under a finger the first tap anywhere on a task only picks it: a word this small is easily hit for the title)
+          if (matches(TOUCH) && !selected) return;
           e.stopPropagation();
           actions.openGoal(task.goalId!);
         }}
@@ -397,7 +339,7 @@ export const TaskRow = memo(function TaskRow({
     },
   } as const;
   // Kept clear of the edge it is scrolled in from: a little air above it, and room for a toast below.
-  const kept = "scroll-mt-4 scroll-mb-20";
+  const kept = "scroll-mt-4 scroll-mb-3 md:scroll-mb-20";
 
   if (card) {
     return (
@@ -438,7 +380,7 @@ export const TaskRow = memo(function TaskRow({
     );
   }
 
-  // The words, and what goes with them. The title with its chip, then the goal and the size, on one line; short of room
+  // What goes with the words. The title with its chip, then the goal and the size, on one line; short of room
   // the goal gives way first, then the title, and the size stays in its column. In a narrow list the goal has a line of
   // its own under the title (`stacked`), closer to the card's edges: the row is hardly taller for it.
   const line = from ? "h-[38px]" : "h-[22px]";
@@ -450,7 +392,7 @@ export const TaskRow = memo(function TaskRow({
   const side = stacked ? "@max-[600px]/list:h-10 @min-[600px]/list:h-12" : "h-[50px] md:h-12";
   // (a phone's row is short of room: a chip may come up to the size, words of their own stop a little before it)
   const apart = `gap-3.5 ${chipped ? "pointer-coarse:@max-[600px]/list:gap-0.5" : "pointer-coarse:@max-[600px]/list:gap-2"}`;
-  const words = (
+  const column = (
     <div className={`col-start-2 row-start-1 flex min-w-0 items-start ${apart} ${space}`}>
       <div className="min-w-0 flex-auto">
         <div className="flex min-w-0 items-start gap-x-2 @min-[600px]/list:gap-x-2.5">
@@ -481,7 +423,9 @@ export const TaskRow = memo(function TaskRow({
             onClick={(e) => {
               e.stopPropagation();
               // (the second click of a double one is over the next task by then, and isn't meant for it)
-              if (e.detail < 2) actions.move(task, swipeTo!);
+              if (e.detail > 1) return;
+              buzz("move");
+              actions.move(task, swipeTo!);
             }}
             className="gap-1!"
           >
@@ -509,17 +453,30 @@ export const TaskRow = memo(function TaskRow({
         picked ? "z-[1]" : ""
       } ${task.done || editing ? "" : "grip"} ${face(task.done, picked, unfolded)} ${lifted ? "opacity-35" : ""}`}
     >
-      {dx !== 0 && <SwipeActions dx={dx} done={task.done} to={from ? tr("Today") : tr("Tomorrow")} />}
+      {dx !== 0 && (
+        <SwipeActions
+          dx={dx}
+          right={
+            <>
+              <CheckIcon size={13} />
+              {task.done ? tr("Open|action") : tr("Done")}
+            </>
+          }
+          left={
+            <>
+              {from ? tr("Today") : tr("Tomorrow")}
+              <ArrowRightIcon size={14} />
+            </>
+          }
+        />
+      )}
       <div
         className={`relative ${dx !== 0 ? "rounded-[10px] bg-(--row-bg)" : ""}`}
-        style={{
-          transform: dx ? `translateX(${dx}px)` : undefined,
-          transition: back ? "transform var(--duration-base) var(--ease-out)" : undefined,
-        }}
+        style={swiped(dx, back)}
       >
         <div className={`${COLS} ${from ? "pointer-coarse:pr-1" : endColumn(picked)} min-h-[50px] items-start md:min-h-12`}>
           <div className={`col-start-1 row-start-1 flex items-center ${side}`}>{checkbox}</div>
-          {words}
+          {column}
           <div className={`col-start-3 row-start-1 flex items-center justify-end ${from ? "" : "pointer-coarse:-mr-0.5"} ${side}`}>{menu}</div>
         </div>
         {partsList}

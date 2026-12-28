@@ -114,6 +114,12 @@ export const SearchIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const ArrowLeftIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M13 8H3M7 4 3 8l4 4" />
+  </Svg>
+);
+
 export const ArrowRightIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M3 8h10M9 4l4 4-4 4" />
@@ -196,6 +202,14 @@ export const FocusIcon = (p: IconProps) => (
     <path d="M13.5 10.25v2a1.25 1.25 0 0 1-1.25 1.25h-2" />
     <path d="M5.75 13.5h-2a1.25 1.25 0 0 1-1.25-1.25v-2" />
     <path d="M5.5 8h5" />
+  </Svg>
+);
+
+/** A task ticked off: a circle with its tick. */
+export const CheckCircleIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="8" cy="8" r="5.9" />
+    <path d="m5.5 8.2 1.7 1.7 3.3-3.5" />
   </Svg>
 );
 

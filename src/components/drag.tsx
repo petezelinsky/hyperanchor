@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Task } from "@/lib/types";
+import { buzz } from "./buzz";
 import { BoxShape } from "./marks";
 import { flyIntoDay, leaveHand, playFlip } from "./motion";
 
@@ -234,6 +235,7 @@ export function DragProvider({
         // Dropped on the calendar: the card flies into the day (before it's taken away below).
         if (t.zone === "calendar") flyIntoDay(ghost.current, t.date);
         latest.current.onDrop(p.task, t);
+        if (p.touch) buzz("move");
       }
       if (p && ghost.current) leaveHand(p.task.id, ghost.current.getBoundingClientRect());
       setDragging(null);
@@ -249,7 +251,7 @@ export function DragProvider({
       if (p.el.hasAttribute("data-task-row")) p.copy = copyOf(p.el);
       document.documentElement.dataset.dragging = "";
       window.getSelection()?.removeAllRanges();
-      if (p.touch) navigator.vibrate?.(8);
+      if (p.touch) buzz("lift");
       setDragging(p.task);
       armed = { up: false, down: false };
       last = 0;

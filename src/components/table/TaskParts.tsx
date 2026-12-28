@@ -5,6 +5,7 @@ import { offerOf, partId, PARTS_MAX, PART_TITLE_MAX, tally } from "@/lib/parts";
 import { num, tr, trn } from "@/lib/i18n";
 import type { Part, SplitPart, Task } from "@/lib/types";
 import { ChevronDown, SparkIcon, XIcon } from "../icons";
+import { buzz } from "../buzz";
 import { DashedBox } from "../marks";
 import { matches, TOUCH } from "../media";
 import { isLeaving } from "../motion";
@@ -310,7 +311,8 @@ function PartRow({
       size={card ? 14 : 16}
       className={card ? "mt-0.5" : ""}
       checked={part.done}
-      onToggle={() => {
+      onToggle={(e) => {
+        if (e.detail) buzz("done");
         actions.select(task.id);
         const title = quoted(part.title);
         actions.parts(task, change({ done: !part.done }), part.done ? tr("“{title}” is done again|part", { title }) : tr("“{title}” is open again|part", { title }));

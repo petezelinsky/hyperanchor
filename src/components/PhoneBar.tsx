@@ -236,7 +236,8 @@ export function PhoneBar({
     if (!writing) return;
     // Anywhere else: a tap puts the keyboard away before what was tapped answers, and so does dragging the list.
     const down = (e: PointerEvent) => {
-      if ((e.target as Element).closest?.("[data-bar], [data-floating], [data-toast]")) return;
+      // (a day picked in the month's numbers only changes where the task goes: TaskApp gives the keys back)
+      if ((e.target as Element).closest?.("[data-bar], [data-floating], [data-toast], [data-month]")) return;
       afterPress(() => field.current?.blur());
     };
     window.addEventListener("pointerdown", down);
@@ -281,7 +282,7 @@ export function PhoneBar({
         } before:absolute before:inset-x-0 before:-top-6 before:bottom-0 before:bg-[linear-gradient(transparent,var(--surface)_32px)] before:content-['']`}
       >
         {first && !writing && (
-          <div ref={setGreeting} className="pointer-events-auto absolute inset-x-0 bottom-full bg-surface px-4 pb-3.5">
+          <div ref={setGreeting} className="pointer-events-auto relative flex animate-[rise_500ms_315ms_var(--ease-out)_backwards] flex-col gap-2.5 px-4 pt-2 pb-1.5">
             {first}
           </div>
         )}

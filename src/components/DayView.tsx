@@ -6,13 +6,16 @@ import { stepsToOffer } from "@/lib/goals";
 import { dealtOn, offersFor, type Dealt, type Habit } from "@/lib/suggest";
 import type { Goal, GoalStep, Task } from "@/lib/types";
 import { num, tr, trn } from "@/lib/i18n";
+import { buzz } from "./buzz";
 import { ArrowRightIcon, GoalIcon, PlusIcon, XIcon } from "./icons";
 import { BoxMark } from "./marks";
 import { isMuted, isPassed, type Passed } from "./prefs";
+import { swiped, SwipeActions, useSwipe } from "./swipe";
 import { ComposerRow, Fold, NewTaskRow } from "./table/ListRows";
 import { TaskTable, type RowOf } from "./table/TaskTable";
 import type { Section, TableActions, TableState } from "./table/types";
-import { Button, IconButton, Kbd } from "./ui";
+import { Button, IconButton } from "./ui";
+import { WelcomeNote, type Welcome } from "./Welcome";
 
 /** Focus mode for the selected day (null when off): what's left, in the order it will come up. */
 export type Focus = {
@@ -22,9 +25,6 @@ export type Focus = {
   onExit: () => void;
   onCapture: (title: string) => void;
 } | null;
-
-/** First visit: a short welcome instead of an empty list. */
-export type Welcome = { name: string; onExamples: () => void; onDismiss: () => void } | null;
 
 /** One thing offered for the day: a step the AI wrote for a goal, or something the person keeps doing. */
 type Offer = { id: string; title: string; goalId: string | null; step?: GoalStep; habit?: Habit };
@@ -160,7 +160,7 @@ export function DayView({
         onCompletedOpen={onCompletedOpen}
         between={(row) => (
           <>
-            {welcome && nothing && <WelcomeNote welcome={welcome} onAdd={() => actions.openComposer(selected)} />}
+            {welcome && nothing && <WelcomeNote welcome={welcome} />}
             {more}
             {earlier.length > 0 && <Carried tasks={earlier} todayKey={todayKey} row={row} onMoveAll={() => onMoveToToday(earlier)} />}
           </>
@@ -340,103 +340,104 @@ function Suggested({
       }
     >
       <ul className="rounded-[10px] outline-1 outline-line-2 outline-dashed">
-        {offers.map((o, i) => {
-          const goal = o.goalId ? goals.find((g) => g.id === o.goalId) : undefined;
-          return (
-            <li
-              key={o.id}
-              data-flip={o.id}
-              className="flex items-center pr-3 transition-colors duration-(--duration-fast) first:rounded-t-[10px] last:rounded-b-[10px] pointer-fine:has-[[data-offer]:hover]:bg-surface-2 has-[[data-offer]:active]:bg-surface-3! pointer-coarse:pr-3.5"
-            >
-              <button
-                type="button"
-                data-offer=""
-                onClick={(e) => {
-                  onAdd([o]);
-                  if (e.detail === 0) stay(i, "offer");
-                }}
-                aria-label={tr("Add “{title}” to Tasks", { title: o.title })}
-                className="group/add flex min-w-0 flex-1 items-start rounded-[inherit] py-[11px] pr-3 pl-3 text-left focus-visible:-outline-offset-2 md:pointer-fine:py-[9px]"
-              >
-                <span className="flex h-[22px] w-[30px] flex-none items-center">
-                  <BoxMark className="group-hover/add:bg-surface group-hover/add:text-ink">
-                    <PlusIcon size={12} />
-                  </BoxMark>
-                </span>
-                <span dir="auto" className="min-w-0 flex-1 text-task break-words text-ink-2 transition-colors duration-(--duration-fast) group-hover/add:text-ink">
-                  {o.title}
-                </span>
-              </button>
-              {goal && (
-                // Under the tasks' sizes, as × is under their ⋯. (Under a finger × is under the sizes, and this beside it.)
-                <IconButton label={tr("Goal: {title}", { title: goal.title })} size="sm" onClick={() => onOpenGoal(goal.id)} className="mr-[18px] text-ink-3 pointer-coarse:mr-3">
-                  <GoalIcon size={13} />
-                </IconButton>
-              )}
-              <IconButton
-                label={tr("Not now")}
-                size="sm"
-                data-pass=""
-                onClick={(e) => {
-                  onPass(o);
-                  if (e.detail === 0) stay(i, "pass");
-                }}
-                className="group/pass hover:bg-transparent! active:bg-transparent!"
-              >
-                <BoxMark className="group-hover/pass:bg-surface-3 group-hover/pass:text-ink group-active/pass:bg-line">
-                  <XIcon size={12} />
-                </BoxMark>
-              </IconButton>
-            </li>
-          );
-        })}
+        {offers.map((o, i) => (
+          <OfferLine
+            key={o.id}
+            offer={o}
+            goal={o.goalId ? goals.find((g) => g.id === o.goalId) : undefined}
+            onAdd={(byKeys) => {
+              onAdd([o]);
+              if (byKeys) stay(i, "offer");
+            }}
+            onPass={(byKeys) => {
+              onPass(o);
+              if (byKeys) stay(i, "pass");
+            }}
+            onOpenGoal={onOpenGoal}
+          />
+        ))}
       </ul>
     </Fold>
   );
 }
 
 /**
- * First visit: what Hyperanchor is for, the four moves that matter (keys on the left, as a legend), and a way to try
- * them. A note on the page under "New task", with the same left edge, where the day's tasks will be.
+ * One thing offered: + and the words add it, × waves it away; under a finger a swipe does as well (right, and left), as
+ * on a task. A goal's step shows the goal's ring, which leads to it.
  */
-function WelcomeNote({ welcome, onAdd }: { welcome: NonNullable<Welcome>; onAdd: () => void }) {
-  const steps: { title: string; how: React.ReactNode; touch: string }[] = [
-    { title: tr("Add what’s on your mind"), how: <Kbd>N</Kbd>, touch: tr("Tap New task") },
-    { title: tr("Tick tasks off as you go"), how: <Kbd>{tr("Space")}</Kbd>, touch: tr("Tap the circle, or swipe right") },
-    { title: tr("Stuck? Do one thing at a time"), how: <Kbd>F</Kbd>, touch: tr("Tap the focus button") },
-    { title: tr("Plans change: move a task to another day"), how: <span className="text-caption text-ink-3">{tr("Drag")}</span>, touch: tr("Swipe left for tomorrow") },
-  ];
+function OfferLine({
+  offer,
+  goal,
+  onAdd,
+  onPass,
+  onOpenGoal,
+}: {
+  offer: Offer;
+  goal?: Goal;
+  onAdd: (byKeys?: boolean) => void;
+  onPass: (byKeys?: boolean) => void;
+  onOpenGoal: (id: string) => void;
+}) {
+  const { dx, back, ...swipe } = useSwipe({ run: () => onAdd(), feel: "add" }, { run: () => onPass(), feel: "move" });
   return (
-    <div className="max-w-[520px] px-3 pt-5">
-      <h2 className="font-display text-title-2 font-semibold tracking-[-0.02em]">{welcome.name ? tr("Welcome, {name}.", { name: welcome.name }) : tr("Welcome.")}</h2>
-      <p className="mt-1 text-body text-ink-2">{tr("Hyperanchor keeps your day calm: one list, one clear next step.")}</p>
-      {/* The first column is as wide as its longest word, in any language. */}
-      <dl className="mt-5 grid grid-cols-[minmax(56px,auto)_minmax(0,1fr)] gap-x-4 border-t border-line pointer-coarse:grid-cols-1">
-        {steps.map((s) => (
-          <div key={s.title} className="col-span-full grid min-h-11 grid-cols-subgrid items-center border-b border-line py-2">
-            <dt className="pointer-coarse:hidden">{s.how}</dt>
-            <dd>
-              <span className="block text-body text-ink">{s.title}</span>
-              {/* Phones: the gesture under the step. */}
-              <span className="hidden text-caption text-ink-3 pointer-coarse:block">{s.touch}</span>
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <div className="mt-6 flex flex-wrap gap-2">
-        <Button variant="primary" onClick={welcome.onExamples}>
-          {tr("Try it with three examples")}
-        </Button>
-        <Button
-          variant="plain"
-          onClick={() => {
-            welcome.onDismiss();
-            onAdd();
+    <li
+      data-flip={offer.id}
+      data-offer-line=""
+      {...swipe}
+      className={`relative touch-pan-y touch-pinch-zoom first:rounded-t-[10px] last:rounded-b-[10px] ${dx ? "overflow-hidden" : ""}`}
+    >
+      {dx !== 0 && (
+        <SwipeActions
+          dx={dx}
+          right={
+            <>
+              <PlusIcon size={13} />
+              {tr("Add")}
+            </>
+          }
+          left={
+            <>
+              {tr("Not now")}
+              <XIcon size={13} />
+            </>
+          }
+        />
+      )}
+      <div
+        style={swiped(dx, back)}
+        className={`relative flex items-center rounded-[inherit] pr-3 transition-colors duration-(--duration-fast) pointer-fine:has-[[data-offer]:hover]:bg-surface-2 has-[[data-offer]:active]:bg-surface-3 pointer-coarse:pr-3.5 ${dx ? "bg-surface!" : ""}`}
+      >
+        <button
+          type="button"
+          data-offer=""
+          onClick={(e) => {
+            if (e.detail) buzz("add");
+            onAdd(e.detail === 0);
           }}
+          aria-label={tr("Add “{title}” to Tasks", { title: offer.title })}
+          className="group/add flex min-w-0 flex-1 items-start rounded-[inherit] py-[11px] pr-3 pl-3 text-left focus-visible:-outline-offset-2 md:pointer-fine:py-[9px]"
         >
-          {tr("Start with my own")}
-        </Button>
+          <span className="flex h-[22px] w-[30px] flex-none items-center">
+            <BoxMark className="group-hover/add:bg-surface group-hover/add:text-ink">
+              <PlusIcon size={12} />
+            </BoxMark>
+          </span>
+          <span dir="auto" className="min-w-0 flex-1 text-task break-words text-ink-2 transition-colors duration-(--duration-fast) group-hover/add:text-ink">
+            {offer.title}
+          </span>
+        </button>
+        {goal && (
+          // Under the tasks' sizes, as × is under their ⋯. (Under a finger × is under the sizes, and this beside it.)
+          <IconButton label={tr("Goal: {title}", { title: goal.title })} size="sm" onClick={() => onOpenGoal(goal.id)} className="mr-[18px] text-ink-3 pointer-coarse:mr-3">
+            <GoalIcon size={13} />
+          </IconButton>
+        )}
+        <IconButton label={tr("Not now")} size="sm" data-pass="" onClick={(e) => onPass(e.detail === 0)} className="group/pass hover:bg-transparent! active:bg-transparent!">
+          <BoxMark className="group-hover/pass:bg-surface-3 group-hover/pass:text-ink group-active/pass:bg-line">
+            <XIcon size={12} />
+          </BoxMark>
+        </IconButton>
       </div>
-    </div>
+    </li>
   );
 }
