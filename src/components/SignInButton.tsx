@@ -10,7 +10,7 @@ const LABELS = { google: "Continue with Google", apple: "Continue with Apple" };
  * provider's mark. Google's mark keeps its colors; Apple's logo takes the text color, as Apple's guidelines ask.
  * Pressed, it says what it is doing in the same place: the mark stays where it is and only the words change.
  */
-export function SignInButton({ provider }: { provider: "google" | "apple" }) {
+export function SignInButton({ provider, label = LABELS[provider], busy = "Signing in…" }: { provider: "google" | "apple"; label?: string; busy?: string }) {
   const { pending } = useFormStatus();
   return (
     <button
@@ -21,9 +21,9 @@ export function SignInButton({ provider }: { provider: "google" | "apple" }) {
       {provider === "google" ? <GoogleG size={18} /> : <AppleLogo size={19} />}
       <span className="grid text-left">
         <span aria-hidden={pending || undefined} className={`[grid-area:1/1] ${pending ? "opacity-0 transition-opacity duration-(--duration-press) ease-in" : ""}`}>
-          {LABELS[provider]}
+          {label}
         </span>
-        {pending && <span className="animate-[word-in_420ms_cubic-bezier(.2,.7,.2,1)_90ms_both] [grid-area:1/1]">Signing in…</span>}
+        {pending && <span className="animate-[word-in_420ms_cubic-bezier(.2,.7,.2,1)_90ms_both] [grid-area:1/1]">{busy}</span>}
       </span>
     </button>
   );

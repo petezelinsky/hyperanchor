@@ -1,38 +1,45 @@
-import { auth } from "@/auth";
-import { SignInScreen } from "@/components/SignInScreen";
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { Landing } from "@/components/home/Landing";
 import { TaskAppLoader } from "@/components/TaskAppLoader";
-import { signedInAt } from "@/lib/api";
-import { ensureSchema } from "@/lib/db";
-import { stillValid } from "@/lib/revocations";
+import { LANGS, trIn } from "@/lib/i18n";
+import { whoIs } from "@/lib/session";
+import { langOf } from "@/lib/site";
 import { touchUser } from "@/lib/users";
 
-/** A session from before the account was deleted is no session: it signs in afresh (and never brings the account back). */
-async function live(id: string | undefined, session: unknown) {
-  if (!id) return false;
-  try {
-    await ensureSchema();
-    return await stillValid(id, signedInAt(session));
-  } catch {
-    return true; // the database being slow never locks anyone out of the page; the API checks again
-  }
+type Asked = { searchParams: Promise<{ error?: string; lang?: string }> };
+
+/** The app is simply "Hyperanchor"; the page that shows it to the world says what it is, in the reader's language. */
+export async function generateMetadata({ searchParams }: Asked): Promise<Metadata> {
+  if (await whoIs()) return {};
+  const tr = trIn(await langOf((await searchParams).lang));
+  const title = `Hyperanchor — ${tr("An anchor for your day")}`;
+  const description = tr("A calm planner for people with ADHD, for anyone who wants to stick to a plan at last, and for days that keep drifting away.");
+  return {
+    title,
+    description,
+    openGraph: { title, description, url: "https://hyperanchor.app", siteName: "Hyperanchor", type: "website" },
+    alternates: { canonical: "/", languages: { ...Object.fromEntries(LANGS.map(({ code }) => [code, `/?lang=${code}`])), "x-default": "/" } },
+  };
 }
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const session = await auth();
-  if (!session?.user?.id || !(await live(session.user.id, session))) {
-    const { error } = await searchParams;
-    return <SignInScreen error={!!error} />;
+export default async function Home({ searchParams }: Asked) {
+  const { error, lang } = await searchParams;
+  const user = await whoIs();
+  if (!user) {
+    // (a sign-in that failed is answered where one signs in)
+    if (error) redirect("/signin?error=1");
+    return <Landing lang={await langOf(lang)} />;
   }
-  const { name, email, image } = session.user;
-  const user = { name: name ?? "", email: email ?? "", image: image ?? null };
   // The name the person gave themselves in Settings wins over the one they signed in with; the email stands in for none.
-  const shown = (await touchUser(session.user.id, user)) || user.name || user.email;
+  const { id, ...profile } = user;
+  const shown = (await touchUser(id, profile)) || profile.name || profile.email;
   // The AI (speaking tasks, the summary in Analytics) needs the server's Anthropic key: without one the app simply
   // doesn't offer it. Speech is heard on the server when it has an OpenAI key, else by the browser itself.
   return (
     <TaskAppLoader
-      user={{ ...user, name: shown }}
-      account={session.user.id}
+      user={{ ...profile, name: shown }}
+      account={id}
       voice={!!process.env.ANTHROPIC_API_KEY}
       transcribe={!!process.env.ANTHROPIC_API_KEY && !!process.env.OPENAI_API_KEY}
       version={process.env.SITE_VERSION ?? ""}
