@@ -231,6 +231,8 @@ export function Menu({
     } else if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
       ev.preventDefault();
       if (row) reach(list.current, beside.at((beside.indexOf(all[at]) + (ev.key === "ArrowRight" ? 1 : -1)) % beside.length));
+      // (with nothing lit yet, → goes into the row on top: the days)
+      else if (at < 0 && ev.key === "ArrowRight" && all[0]?.closest("[data-tiles]")) reach(list.current, all[0]);
       else if (ev.key === "ArrowRight") all[at]?.matches("[aria-haspopup]") && all[at].click();
       else if (second) turn(null, true);
     } else if (ev.metaKey || ev.ctrlKey) return;
