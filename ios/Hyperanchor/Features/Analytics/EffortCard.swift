@@ -7,11 +7,11 @@ struct EffortCard: View {
     var body: some View {
         let most = CGFloat(max(1, total.levels.max() ?? 0))
         ChartCard {
-            Text("Effort").analyticsTitle()
+            Text(tr("Effort")).analyticsTitle()
             Text(AnalyticsWords.effortNote(total)).analyticsNote()
         } plot: {
             VStack(spacing: 10) {
-                Bars(bars: total.levels.map { Bars.Bar(done: CGFloat($0) / most, number: $0 > 0 ? Stats.num($0) : "") })
+                Bars(bars: total.levels.map { Bars.Bar(done: CGFloat($0) / most, number: $0 > 0 ? num($0) : "") })
                     .overlay {
                         Pointed(label: AnalyticsWords.effortSummary(total), marks: TaskSize.allCases.map { size in
                             let n = total.levels[size.rawValue]

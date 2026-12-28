@@ -11,36 +11,79 @@ struct GoalDetails: View {
     let phone: Bool
     /// The month to pick the day from is open.
     @Binding var calendar: Bool
+    /// On iPhone they are apart: the words under the title, the date under the goal's road.
+    var part = Part.both
+    /// How far off the date is, is said beside it.
+    var far = false
+    /// The words are there to be read, and where there are none there is nothing.
+    var reads = false
+    /// (Under the title they are written on what the title is: paper, or a reached goal's graphite.)
+    @Environment(\.goalInks) private var inks
+
+    enum Part { case both, words, when }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The prompt drawn under the field rather than as its own: a field's prompt keeps to one line and this one
-            // is a sentence.
-            TextField("About the goal", text: $draft.notes, prompt: Text(verbatim: ""), axis: .vertical)
+            if part != .when { if reads { said } else { words } }
+            if part != .words { byWhen.padding(.top, part == .when ? 0 : phone ? 20 : 12) }
+        }
+    }
+
+    @ViewBuilder
+    private var said: some View {
+        if !draft.notes.isEmpty {
+            Text(draft.notes)
                 .type(Tokens.Typography.callout)
                 .lineSpacing(4)
-                .foregroundStyle(.ink)
+                .foregroundStyle(part == .words ? inks.ink2 : .ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder
+    private var words: some View {
+        // (On iPhone it asks one thing at a time: what it is, and once that is said, why. Its place is kept: nothing moves.)
+        let waits = part == .words && draft.title.isEmpty && draft.notes.isEmpty && focus.wrappedValue != .notes
+        Group {
+            // The prompt drawn under the field rather than as its own: a field's prompt keeps to one line and this one
+            // is a sentence.
+            TextField(tr("About the goal"), text: $draft.notes, prompt: Text(verbatim: ""), axis: .vertical)
+                .type(Tokens.Typography.callout)
+                .lineSpacing(4)
+                .foregroundStyle(part == .words ? inks.ink2 : .ink)
                 .background(alignment: .topLeading) {
                     if draft.notes.isEmpty {
-                        Text("Describe the goal: what it looks like when it’s done, and why it matters to you.")
+                        // (On iPhone two words: a goal is a line, and whatever else there is to say can come later.)
+                        Text(part == .words ? tr("Why it matters") : tr("Describe the goal: what it looks like when it’s done, and why it matters to you."))
                             .type(Tokens.Typography.callout)
                             .lineSpacing(4)
-                            .foregroundStyle(.ink3)
+                            .foregroundStyle(part == .words ? inks.ink3 : .ink3)
                             .fixedSize(horizontal: false, vertical: true)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
                 }
-                .accessibilityHint("Describe the goal: what it looks like when it’s done, and why it matters to you.")
+                .accessibilityHint(tr("Describe the goal: what it looks like when it’s done, and why it matters to you."))
                 .focused(focus, equals: .notes)
-                .frame(maxWidth: .infinity, minHeight: phone ? 132 : 120, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: part == .words ? 22 : phone ? 132 : 120, maxHeight: .infinity, alignment: .topLeading)
                 .contentShape(Rectangle())
                 .onTapGesture { focus.wrappedValue = .notes }
                 .id(GoalSheetField.notes)
                 .accessibilityIdentifier("goal.notes")
-            byWhen
-                .padding(.top, phone ? 20 : 12)
         }
+        .opacity(waits ? 0 : 1)
+        .allowsHitTesting(!waits)
+        .accessibilityHidden(waits)
+        .animation(.easeOut(duration: Tokens.Motion.base), value: waits)
+    }
+
+    /// "Around March"; and how far off that is, where no large number says so.
+    private var by: String {
+        let words = GoalWords.dueLong(draft.due, today: today)
+        guard far, let left = draft.due.due?.days(since: today), left > 0 else { return words }
+        return "\(words), \(RoadmapWords.distance(left))"
     }
 
     private var byWhen: some View {
@@ -49,14 +92,14 @@ struct GoalDetails: View {
         let exact = draft.due.kind == .day
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 2) {
-                Text("By when")
-                    .type(Tokens.Typography.caption, weight: .medium)
-                    .foregroundStyle(.ink2)
+                PartName(name: tr("By when"))
                 Spacer(minLength: 8)
-                Text(GoalWords.dueLong(draft.due, today: today))
+                Text(by)
                     .type(Tokens.Typography.footnote, weight: .medium)
+                    .monospacedDigit()
                     .foregroundStyle(.ink)
-                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Button {
                     calendar = true
                 } label: {
@@ -67,7 +110,7 @@ struct GoalDetails: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.trailing, -12)
-                .accessibilityLabel("Pick a day")
+                .accessibilityLabel(tr("Pick a day"))
                 .accessibilityIdentifier("goal.calendar")
                 .popover(isPresented: $calendar) {
                     // A deadline gone by: the month to pick a new day in is this one, not the one where every day is gone.
@@ -138,13 +181,13 @@ struct GoalDueSlider: View {
                     held = true
                     pick(at: point.x, of: travel)
                 case .lift: held = false
-                case .hover, .leave, .away: break
+                case .down, .up, .hover, .leave, .away: break
                 }
             }
         }
         .sensoryFeedback(.selection, trigger: stop)
         .accessibilityElement()
-        .accessibilityLabel("By when")
+        .accessibilityLabel(tr("By when"))
         .accessibilityValue(value)
         .accessibilityAdjustableAction { direction in
             switch direction {
@@ -180,12 +223,12 @@ struct GoalDayPicker: View {
         VStack(spacing: 12) {
             CalendarMonth(picked: day, today: today, around: around, large: phone, earliest: today, onPick: onPick)
             HStack(spacing: 12) {
-                Text(day.map { GoalWords.dueLong(GoalMath.Due($0, .day), today: today) } ?? "Pick a day, or keep it rough")
+                Text(day.map { GoalWords.dueLong(GoalMath.Due($0, .day), today: today) } ?? tr("Pick a day, or keep it rough"))
                     .type(phone ? Tokens.Typography.callout : Tokens.Typography.footnote)
                     .foregroundStyle(.ink2)
                 Spacer(minLength: 0)
                 if day != nil {
-                    Button("Clear date", action: onClear)
+                    Button(tr("Clear date"), action: onClear)
                         .buttonStyle(SecondaryButtonStyle(compact: true))
                         .accessibilityIdentifier("goal.clearDate")
                 }

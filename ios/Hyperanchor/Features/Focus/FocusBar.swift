@@ -1,19 +1,14 @@
 import SwiftUI
 
-/// Focus's bar (FocusPanel.tsx's header): the way out on the left, where the day stands in the middle, the timer on the
-/// right (on iPhone the timer stands under the card instead, and the bar keeps only the way out and where the day
-/// stands). The sides keep their own widths, so their words are never cut; the middle stays in the middle of the bar
-/// while it has the room. How much each part says goes by the bar's width, as on the web: a dot per task (a dozen on a
-/// wide bar, five on a phone's), a plain bar for longer days (a short one on a phone, none on the narrowest), or just
-/// "3 of 15"; the time being up said short on a phone; no tape on the narrowest.
+/// Focus's bar (FocusPanel.tsx's header): the way out on the left, where the day stands exactly in the middle, the timer's clock on the
+/// right. In the middle a plain bar (a short one on a phone) and "3 of 15", or, short of room, the words alone. With the timer open there is only the way out of it, the
+/// clock it came from, and nothing between them.
 struct FocusBar: View {
     let done: Int
     let total: Int
     /// Nothing is left to do.
     let finished: Bool
     let clock: FocusClock
-    /// The timer sits at the bar's right end (iPad); on iPhone it stands under the card.
-    var timer = true
     let leave: () -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -21,18 +16,17 @@ struct FocusBar: View {
 
     var body: some View {
         let regular = sizeClass == .regular
-        let marks = FocusWhere.marks(total: total, barWidth: width)
+        let marks = FocusWhere.marks(barWidth: width)
         BarRow(spacing: 12) {
-            LeaveButton(regular: regular, action: leave)
+            LeaveButton(regular: regular, timer: clock.open) { if clock.open { clock.open = false } else { leave() } }
             ViewThatFits(in: .horizontal) {
                 FocusWhere(done: done, total: total, finished: finished, marks: marks)
                 FocusWhere(done: done, total: total, finished: finished, marks: .none)
             }
-            if timer {
-                FocusTimer(clock: clock, short: width < 420, bare: width < 350)
-            } else {
-                Color.clear.frame(width: 0, height: 0)
-            }
+            .opacity(clock.open ? 0 : 1)
+            .animation(.easeOut(duration: Tokens.Motion.fast), value: clock.open)
+            .accessibilityHidden(clock.open)
+            TimerButton(clock: clock)
         }
         .padding(.horizontal, 16)
         .frame(minHeight: regular ? 56 : 52)
@@ -79,40 +73,60 @@ private struct BarRow: Layout {
     }
 }
 
+/// The timer: a clock of the same kind as the cross at the other end. A tap opens it, another closes it.
+private struct TimerButton: View {
+    let clock: FocusClock
+
+    var body: some View {
+        // (A look at it twice a minute is enough for the minutes VoiceOver reads.)
+        TimelineView(.periodic(from: clock.beat ?? .now, by: 30)) { context in
+            GlassIconButton(label: clock.running ? "\(tr("Timer")), \(FocusTimer.left(clock.left(at: context.date)))" : tr("Set the timer"), size: 44) {
+                clock.open.toggle()
+            } glyph: {
+                FocusSign(clock: clock)
+            }
+        }
+        .accessibilityHint(clock.running && !clock.open ? tr("Change or stop it") : "")
+        .accessibilityShowsLargeContentViewer { Label(tr("Timer"), systemImage: "clock") }
+        .accessibilityIdentifier("focus.timer")
+    }
+}
+
 /// The way out. On iPhone the round glass cross every sheet and bar of the app has, 44 points; on iPad "Leave focus", a
-/// small capsule with its key on a keyboard.
+/// small capsule with its key on a keyboard. With the timer open it leaves the timer.
 private struct LeaveButton: View {
     let regular: Bool
+    let timer: Bool
     let action: () -> Void
     @Environment(\.showsKeyHints) private var keyHints
+
+    private var words: String { timer ? tr("Close") : tr("Leave focus") }
 
     var body: some View {
         Group {
             if regular {
                 Button(action: action) {
                     HStack(spacing: 8) {
-                        Label("Leave focus", systemImage: Icon.close)
-                        if keyHints { KeyHint(key: "Esc") }
+                        Label(words, systemImage: Icon.close)
+                        if keyHints { KeyHint(key: tr("Esc")) }
                     }
                 }
                 .buttonStyle(SecondaryButtonStyle(compact: true))
-                .accessibilityLabel("Leave focus")
+                .accessibilityLabel(words)
             } else {
-                GlassIconButton(label: "Leave focus", size: 44, action: action) {
+                GlassIconButton(label: words, size: 44, action: action) {
                     Image(systemName: Icon.close).font(.icon(Icon.barSize - 2))
                 }
             }
         }
-        .accessibilityShowsLargeContentViewer { Label("Leave focus", systemImage: Icon.close) }
+        .accessibilityShowsLargeContentViewer { Label(words, systemImage: Icon.close) }
         .accessibilityIdentifier("focus.exit")
     }
 }
 
-/// Where the day stands (the web's `Where`): a dot per task (a plain bar for long days), the one in hand outlined, and
-/// "3 of 7". Short of room, the words alone.
+/// Where the day stands (the web's `Where`): a plain bar that fills, and "3 of 7". Short of room, the words alone.
 struct FocusWhere: View {
     enum Marks: Equatable {
-        case dots
         case bar(width: CGFloat)
         case none
     }
@@ -120,17 +134,12 @@ struct FocusWhere: View {
     let done: Int
     let total: Int
     let finished: Bool
-    var marks = Marks.dots
+    var marks = Marks.bar(width: 40)
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// The web's rule, by the bar's width: dots while they fit (a dozen on a bar 480 wide or more, five on a phone's);
-    /// beyond that a plain bar, 96 wide on a wide bar, 40 on a phone's, none under 380.
-    static func marks(total: Int, barWidth: CGFloat) -> Marks {
-        if barWidth >= 480 { return total <= 12 ? .dots : .bar(width: 96) }
-        if total <= 5 { return .dots }
-        return barWidth >= 380 ? .bar(width: 40) : .none
-    }
+    /// 96 wide on a wide bar, 40 on a phone's.
+    static func marks(barWidth: CGFloat) -> Marks { .bar(width: barWidth >= 480 ? 96 : 40) }
 
     var body: some View {
         if total > 0 {
@@ -140,19 +149,6 @@ struct FocusWhere: View {
                     switch marks {
                     case .none:
                         EmptyView()
-                    case .dots:
-                        HStack(spacing: 5) {
-                            ForEach(0..<total, id: \.self) { i in
-                                Circle()
-                                    .fill(i < done ? Color.ink : i == done ? Color.clear : Color.line2)
-                                    .overlay {
-                                        Circle()
-                                            .strokeBorder(Color.ink, lineWidth: 1.5)
-                                            .opacity(i == done ? 1 : 0)
-                                    }
-                                    .frame(width: 6, height: 6)
-                            }
-                        }
                     case .bar(let width):
                         Capsule()
                             .fill(.line2)
@@ -165,7 +161,7 @@ struct FocusWhere: View {
                     }
                 }
                 .animation(reduceMotion ? nil : Motion.out(Tokens.Motion.data), value: done)
-                Text(verbatim: "\(finished ? total : at) of \(total)")
+                Text(tr("{done} of {total}", ["done": num(finished ? total : at), "total": num(total)]))
                     .font(.footnote.weight(.medium))
                     .monospacedDigit()
                     .foregroundStyle(.ink3)
@@ -173,7 +169,7 @@ struct FocusWhere: View {
             }
             .fixedSize()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(finished ? "All \(total) done" : "Task \(at) of \(total)")
+            .accessibilityLabel(finished ? tr("All {total} done", ["total": num(total)]) : tr("Task {n} of {total}", ["n": num(at), "total": num(total)]))
             .accessibilityIdentifier("focus.where")
         }
     }

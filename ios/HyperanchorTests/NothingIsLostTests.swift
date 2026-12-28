@@ -501,11 +501,11 @@ final class NothingIsLostTests: XCTestCase {
         await goals.load(today: day, weekStart: 1, aiOffered: false)
         XCTAssertFalse(store.tasks.isEmpty)
         XCTAssertFalse(goals.goals.isEmpty)
-        model.prefs.sounds = false
+        model.prefs.sizeGuesses = false
         try await model.eraseData()
         XCTAssertTrue(model.store === store && store.tasks.isEmpty && goals.goals.isEmpty && goals.steps.isEmpty)
         XCTAssertNotNil(model.session.user)
-        XCTAssertFalse(model.prefs.sounds)
+        XCTAssertFalse(model.prefs.sizeGuesses)
         await store.refresh()
         await goals.load(today: day, weekStart: 1, aiOffered: false)
         XCTAssertTrue(store.tasks.isEmpty && goals.goals.isEmpty, "gone from the server too")

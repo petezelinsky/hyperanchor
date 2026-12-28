@@ -20,7 +20,7 @@ struct UsageSummary {
     let days: Int
 
     /// The web's `DAILY_TOKENS`, until the server says.
-    static let allowance = 15_000
+    static let allowance = 20_000
 
     init(usage: Usage?, days: Int) {
         let history = usage?.history ?? []
@@ -37,15 +37,13 @@ struct UsageSummary {
     }
 
     /// "4,480", as the web writes it.
-    static func count(_ n: Int) -> String {
-        n.formatted(.number.locale(Locale(identifier: "en_US")))
-    }
+    static func count(_ n: Int) -> String { num(n) }
 
     /// "1 token", "4,480 tokens".
-    static func tokens(_ n: Int) -> String { "\(count(n)) \(n == 1 ? "token" : "tokens")" }
+    static func tokens(_ n: Int) -> String { trn(n, "{n} token", "{n} tokens") }
 
     /// "1 request", "12 requests".
-    static func requests(_ n: Int) -> String { "\(count(n)) \(n == 1 ? "request" : "requests")" }
+    static func requests(_ n: Int) -> String { trn(n, "{n} request", "{n} requests") }
 
     /// "Nov 14" for a UTC day key.
     static func dayLabel(_ key: String) -> String {

@@ -10,6 +10,7 @@ struct SummaryHistory: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var items: [SavedSummary]?
+    /// What went wrong, in English (`tr` where it is said).
     @State private var problem: String?
     /// "all", or a kind of period.
     @State private var filter = "all"
@@ -20,8 +21,8 @@ struct SummaryHistory: View {
         NavigationStack(path: $path) {
             list
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(.elevated)
-                .navigationTitle("Summary history")
+                .background(.surface)
+                .navigationTitle(tr("Summary history"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -32,7 +33,7 @@ struct SummaryHistory: View {
                     SummaryReading(saved: saved, today: model.clock.today, onClose: { dismiss() }) { remove(saved) }
                 }
         }
-        .sheetSurface(.elevated)
+        .sheetSurface(.surface)
         .tint(.ink)
         .task {
             do {
@@ -40,7 +41,7 @@ struct SummaryHistory: View {
             } catch APIError.unauthorized {
                 store.onUnauthorized?()
             } catch {
-                problem = "The history didn’t load. Check your connection and try again."
+                problem = mark("The history didn’t load. Check your connection and try again.")
             }
         }
     }
@@ -56,14 +57,19 @@ struct SummaryHistory: View {
             let shown = items.filter { active == "all" || $0.period == active }
             VStack(spacing: 0) {
                 if kinds.count > 1 {
-                    SegmentedSwitch(label: "Show", options: (["all"] + kinds).map { ($0, $0.capitalized) },
-                                    selection: Binding(get: { active }, set: { filter = $0 }), compact: true)
-                        .padding(.top, 4)
-                        .padding(.bottom, 8)
+                    let show = SegmentedSwitch(label: tr("Show"), options: (["all"] + kinds).map { ($0, AnalyticsWords.kind($0)) },
+                                               selection: Binding(get: { active }, set: { filter = $0 }), compact: true)
+                    // (In some languages all five are wider than a phone: there they slide.)
+                    ViewThatFits(in: .horizontal) {
+                        show
+                        ScrollView(.horizontal, showsIndicators: false) { show.padding(.horizontal, 16) }
+                    }
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
                 }
-                if let problem { said(problem) }
+                if let problem { said(tr(problem)) }
                 if shown.isEmpty {
-                    said("No summaries yet.")
+                    said(tr("No summaries yet."))
                 } else {
                     List(shown) { row($0) }
                         .listStyle(.plain)
@@ -71,7 +77,7 @@ struct SummaryHistory: View {
                 }
             }
         } else if let problem {
-            said(problem)
+            said(tr(problem))
         } else {
             VStack(alignment: .leading, spacing: 28) {
                 ForEach(0..<3, id: \.self) { _ in
@@ -111,21 +117,20 @@ struct SummaryHistory: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 14)
+            // (A card each, as everything in a list is.)
+            .padding(.horizontal, Card.side)
+            .background { TaskCardFace(done: false, picked: false) }
             .contentShape(Rectangle())
         }
-        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
-        .listRowBackground(Color.elevated)
-        .listRowSeparatorTint(.line)
-        // (Lines between the rows and under the last; none over the first.)
-        .listRowSeparator(.hidden, edges: .top)
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .cardShape()
+        .cardRow(wide: false)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // (Red, as deleting is: the sheet's ink would make it black.)
-            Button(role: .destructive) { remove(saved) } label: { Label("Delete", systemImage: "trash") }
+            Button(role: .destructive) { remove(saved) } label: { Label(tr("Delete"), systemImage: "trash") }
                 .tint(.red)
         }
         .contextMenu {
-            Button(role: .destructive) { remove(saved) } label: { DestructiveMenuLabel("Delete", systemImage: "trash") }
+            Button(role: .destructive) { remove(saved) } label: { DestructiveMenuLabel(tr("Delete"), systemImage: "trash") }
         }
     }
 
@@ -152,7 +157,7 @@ struct SummaryHistory: View {
             store.onUnauthorized?()
         } catch {
             withAnimation(Motion.choose(Motion.out(), reduceMotion: reduceMotion)) {
-                problem = "The summary wasn’t deleted. Check your connection and try again."
+                problem = mark("The summary wasn’t deleted. Check your connection and try again.")
                 items = ((items ?? []) + [saved]).sorted { $0.createdAt > $1.createdAt }
             }
         }
@@ -180,7 +185,7 @@ private struct SummaryReading: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(EdgeInsets(top: 12, leading: 20, bottom: 28, trailing: 20))
         }
-        .background(.elevated)
+        .background(.surface)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -188,13 +193,13 @@ private struct SummaryReading: View {
                     Haptics.warning()
                     asking = true
                 } label: {
-                    Image(systemName: "trash").font(.icon(Icon.barSize))
+                    ToolbarSign(symbol: "trash")
                 }
                 .tint(.ink)
-                .accessibilityLabel("Delete the summary of \(about)")
+                .accessibilityLabel(tr("Delete the summary of {label}", ["label": about]))
                 .accessibilityIdentifier("summary.delete")
-                .confirmationDialog("Delete this summary?", isPresented: $asking, titleVisibility: .visible) {
-                    Button("Delete", role: .destructive, action: onDelete)
+                .confirmationDialog(tr("Delete this summary?"), isPresented: $asking, titleVisibility: .visible) {
+                    Button(tr("Delete"), role: .destructive, action: onDelete)
                 }
             }
             // (Each a button of its own: a finger that means to close never deletes.)
@@ -203,3 +208,4 @@ private struct SummaryReading: View {
         }
     }
 }
+

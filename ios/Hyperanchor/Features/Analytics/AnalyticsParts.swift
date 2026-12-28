@@ -30,7 +30,7 @@ struct Measures: Equatable {
     var gap: CGFloat { phone ? 12 : 10 + 4 * air }
     /// Inside a card.
     var head: CGFloat { phone ? 16 : 13 + 5 * air }
-    var side: CGFloat { phone ? 18 : 24 }
+    var side: CGFloat { phone ? Card.side : 24 }
     var foot: CGFloat { phone ? 14 : 11 + 5 * air }
 }
 
@@ -40,7 +40,7 @@ extension EnvironmentValues {
 
 /// The page's four blocks: the result; under it the chart; under that Effort and Rhythm, side by side (`stacked`: one
 /// under the other). The chart and the row under it are equally tall: with a `height` for the page they share what the
-/// result leaves of it, without one they have a height of their own and the page scrolls.
+/// result leaves of it, without one they have a height of their own and the page scrolls (the chart says its own: `ChartHeight`).
 struct PageColumn: Layout {
     let gap: CGFloat
     let stacked: Bool
@@ -48,10 +48,13 @@ struct PageColumn: Layout {
     /// How much larger than usual the text is: the blocks grow with it.
     let scale: CGFloat
 
+    /// How tall the chart's card is where the page scrolls: taller with the tasks of its picked bar under it.
+    struct ChartHeight: LayoutValueKey { static let defaultValue: CGFloat = 300 }
+
     private func frames(_ width: CGFloat, _ blocks: Subviews) -> [CGRect] {
         let result = blocks[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
         let share = height.map { max(204 * scale, min(($0 - result - 2 * gap) / 2, 460)) }
-        let (chart, card) = (share ?? 300 * scale, share ?? 270 * scale)
+        let (chart, card) = (share ?? blocks[1][ChartHeight.self] * scale, share ?? 270 * scale)
         let under = result + gap + chart + gap
         let half = stacked ? width : (width - gap) / 2
         return [
@@ -77,10 +80,10 @@ struct PageColumn: Layout {
 // MARK: - The card
 
 extension View {
-    /// A card's surface: white (dark: the page's own black) with a hairline edge, 18-point corners.
+    /// A card's surface: white (dark: the page's own black) with a hairline edge and every card's corners.
     func analyticsCard() -> some View {
-        background(.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.line, lineWidth: 1))
+        let shape = Card.shape
+        return background(.surface, in: shape).overlay(shape.strokeBorder(.line, lineWidth: 1))
     }
 
     /// A card's title ("Done per day", "Effort", "Rhythm").

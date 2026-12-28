@@ -85,6 +85,9 @@ final class SummaryBook {
         guard !self[key].writing else { return }
         known[key, default: Known()].writing = true
         leave(key)
+        var input = input
+        let lang = Language.shared.current
+        if lang != .en { input.lang = lang.rawValue }
         do {
             let answer = try await backend.summarize(input)
             // (Signed out meanwhile: no one here to keep it for.)
@@ -182,15 +185,15 @@ private extension SummaryProblem {
     func words(toGo: Int?) -> String? {
         switch self {
         case .locked(let n): toGo == 0 && n > 0 ? AnalyticsWords.unlocks(after: n) : nil
-        case .unread: "The summary didn’t load. Check your connection."
+        case .unread: tr("The summary didn’t load. Check your connection.")
         case .failed(let failure):
             switch failure {
             case .limit: nil
-            case .notConfigured: "The summary isn’t set up on this server yet."
-            case .refused: "This one couldn’t be summarized."
-            case .busy: "Claude is busy right now. Try again in a moment."
-            case .offline: "You’re offline. Try again when you’re back."
-            case .failed, .tooLong: "The summary didn’t come through. Try again."
+            case .notConfigured: tr("The summary isn’t set up on this server yet.")
+            case .refused: tr("This one couldn’t be summarized.")
+            case .busy: tr("AI is busy right now. Try again in a moment.")
+            case .offline: tr("You’re offline. Try again when you’re back.")
+            case .failed, .tooLong: tr("The summary didn’t come through. Try again.")
             }
         }
     }

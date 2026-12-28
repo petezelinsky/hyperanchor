@@ -8,7 +8,7 @@ final class Session {
     private(set) var user: AppUser?
     /// `google:<sub>` or `apple:<sub>`, as on the server.
     private(set) var accountID: String?
-    /// Shown on the sign-in screen after the server ended the session.
+    /// Shown on the sign-in screen after the server ended the session (`mark`ed: `tr` translates it there).
     var notice: String?
 
     @ObservationIgnored let backend: Backend
@@ -59,7 +59,7 @@ final class Session {
     func expired() {
         guard user != nil else { return }
         signOut()
-        notice = "Your session has ended. Please sign in again."
+        notice = mark("Your session has ended. Please sign in again.")
     }
 
     /// The name the person gives themselves (Settings → Account): shown everywhere at once and kept with the sign-in; if

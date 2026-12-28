@@ -21,6 +21,18 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>app.hyperanchor.refresh</string>
+	</array>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Your events then stand over the day’s tasks. They are read on this device and sent nowhere.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>When you speak your tasks, Hyperanchor listens and turns what you say into tasks on their days. The recording isn’t kept.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
@@ -35,7 +47,7 @@
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 		<key>UIImageName</key>
-		<string>LaunchMark</string>
+		<string>LaunchLogo</string>
 		<key>UIImageRespectsSafeAreaInsets</key>
 		<false/>
 	</dict>

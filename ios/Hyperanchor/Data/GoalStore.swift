@@ -83,6 +83,10 @@ final class GoalStore {
     @ObservationIgnored var stepsTaken: () -> Set<String> = { [] }
     /// A goal was deleted here: its tasks let go of it.
     @ObservationIgnored var onGone: ((String) -> Void)?
+    /// A goal was reached here, or (false) opened again.
+    @ObservationIgnored var onReached: ((String, Bool) -> Void)?
+    /// "Day 13 of 30", for a task that is one of many days (the task store knows).
+    @ObservationIgnored var runDay: ((TaskItem) -> String?)?
     /// Whether the weekly steps may be asked for: the server plans and the person allowed the AI (`AppModel.plansSteps`).
     @ObservationIgnored var mayPlan: () -> Bool = { true }
 
@@ -128,6 +132,13 @@ final class GoalStore {
     // MARK: Reading
 
     func goal(_ id: String?) -> Goal? { id.flatMap { id in goals.first { $0.id == id } } }
+    /// What stands under a task's title: the goal it is a step towards (where that says more than the title does), and for one of
+    /// many days, which of them it is.
+    func leadsTo(_ task: TaskItem) -> String? {
+        let title = goal(task.goalId)?.title, goal = title == task.title ? nil : title
+        guard let day = runDay?(task) else { return goal }
+        return Phrase.of(goal, day)
+    }
     /// The goals still being worked on, oldest first.
     var active: [Goal] { goals.filter { !$0.reached } }
     /// The goals reached, the latest last.
@@ -230,6 +241,7 @@ final class GoalStore {
         if case .on(let day, let kind) = due { goal.due = day; goal.dueKind = kind }
         goals.append(goal)
         push(GoalOperation(target: goal.id, title: title, kind: .create(goal)))
+        FirstSteps.shared.did(.goal)
         return goal
     }
 
@@ -237,6 +249,7 @@ final class GoalStore {
         guard let i = goals.firstIndex(where: { $0.id == id }), !patch.isEmpty else { return }
         goals[i] = patch.applied(to: goals[i])
         if patch.reached == true { steps.removeAll { $0.goalId == id } }
+        if let reached = patch.reached { onReached?(id, reached) }
         push(GoalOperation(target: id, title: patch.title ?? goals[i].title, kind: .update(GoalPatchRecord(patch))))
     }
 
@@ -453,7 +466,7 @@ final class GoalStore {
         case APIError.server:
             // The server won't take this change: let it go and show what it has.
             finished(op)
-            onError?("Couldn’t save “\(op.title)”.", nil)
+            onError?(tr("Couldn’t save “{title}”.", ["title": op.title]), nil)
             readAgain()
         case is DecodingError:
             // The server took it and answered in words this app can't read: what it has says the rest.
@@ -498,8 +511,8 @@ final class GoalStore {
         if trouble != kind {
             trouble = kind
             switch kind {
-            case .offline: onError?("You’re offline. Your changes will save when you’re back.", nil)
-            case .error: onError?("Couldn’t save “\(title)”.") { [weak self] in self?.resume() }
+            case .offline: onError?(tr("You’re offline. Your changes will save when you’re back."), nil)
+            case .error: onError?(tr("Couldn’t save “{title}”.", ["title": title])) { [weak self] in self?.resume() }
             }
         }
         tryAgainLater()

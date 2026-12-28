@@ -177,9 +177,34 @@ struct StepPlan: Decodable, Sendable {
 enum GoalDates {
     /// The local day an ISO 8601 moment falls on.
     static func day(ofISO iso: String) -> DayKey? {
+        let zone = DayKey.calendar.timeZone
+        // The moments the app and the server write ("2026-12-07T09:41:00.000Z") are read by their digits: the Roadmap asks
+        // this of every task done in a year, each time one changes.
+        if let seconds = seconds(ofUTC: iso) {
+            let here = seconds + zone.secondsFromGMT(for: Date(timeIntervalSince1970: TimeInterval(seconds)))
+            return DayKey(ordinal: here >= 0 ? here / 86_400 : (here - 86_399) / 86_400)
+        }
         let withFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
         let plain = Date.ISO8601FormatStyle()
         guard let date = (try? withFraction.parse(iso)) ?? (try? plain.parse(iso)) else { return nil }
         return DayKey(date)
+    }
+
+    /// The seconds since 1970 of "2026-12-07T09:41:00Z", with or without a fraction; nil for a moment written any other way.
+    private static func seconds(ofUTC iso: String) -> Int? {
+        let c = Array(iso.utf8)
+        guard c.count >= 20, c.last == UInt8(ascii: "Z"), c[4] == UInt8(ascii: "-"), c[7] == UInt8(ascii: "-"), c[10] == UInt8(ascii: "T"),
+              c[13] == UInt8(ascii: ":"), c[16] == UInt8(ascii: ":"), c.count == 20 || c[19] == UInt8(ascii: ".") else { return nil }
+        func number(_ from: Int, _ count: Int) -> Int? {
+            var n = 0
+            for d in c[from..<from + count] {
+                guard d >= 48, d <= 57 else { return nil }
+                n = n * 10 + Int(d - 48)
+            }
+            return n
+        }
+        guard let y = number(0, 4), let mo = number(5, 2), let d = number(8, 2), let h = number(11, 2), let mi = number(14, 2),
+              let s = number(17, 2), (1...12).contains(mo), (1...31).contains(d) else { return nil }
+        return DayKey(year: y, month: mo, day: d).ordinal * 86_400 + h * 3600 + mi * 60 + s
     }
 }

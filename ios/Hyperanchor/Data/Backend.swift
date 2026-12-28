@@ -21,8 +21,8 @@ enum APIError: Error, Equatable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unauthorized: "Your session has ended. Please sign in again."
-        case .offline: "You’re offline."
+        case .unauthorized: tr("Your session has ended. Please sign in again.")
+        case .offline: tr("You’re offline.")
         case .server(_, let message): message
         }
     }
@@ -118,22 +118,15 @@ protocol Backend: Sendable {
     /// `DELETE /api/connections/:id`: disconnects one; what it was given stops working at once.
     func disconnect(id: String) async throws
 
-    // MARK: The agent (AgentBackend.swift). Each throws `AgentProblem` (the server's word), or `APIError.unauthorized`.
+    // MARK: The agent (AgentBackend.swift)
 
-    /// `GET /api/agent?day=`: the Agent page for the person's own date.
-    func agentDay(_ day: DayKey) async throws -> AgentDay
-    /// `PATCH /api/agent`: every morning, and what the agent should know.
-    func agentSettings(auto: Bool?, notes: String?) async throws -> AgentSettings
-    /// `POST /api/agent/run`: the agent goes through the day; its answer streams in, event by event.
-    func agentRun(day: DayKey, lang: String) async throws -> AsyncThrowingStream<AgentEvent, Error>
-    /// `POST /api/agent/answer`: the person's answer to the agent's question.
-    func agentAnswer(taskId: String, answer: String, lang: String) async throws -> AgentAnswer
-    /// `POST /api/agent/change`: a change, in the person's own words (`text`: the letter as they edited it).
-    func agentChange(taskId: String, words: String, text: String?, lang: String) async throws -> AgentChange
-    /// `POST /api/agent/give`: a task given to the agent (added to the day, `id` its new id) and gone through at once.
-    func agentGive(day: DayKey, title: String, id: String, lang: String) async throws -> AgentGiven
-    /// `PATCH /api/agent/items/:taskId`: what the person did with a result.
-    func agentEdit(taskId: String, change: AgentEdit) async throws -> AgentItem
+    /// `GET /api/agent?today=`: what the Agent page goes by as it opens.
+    func agentAbout(today: DayKey) async throws -> AgentAbout
+    /// `POST /api/agent`: a wish in the person's own words, planned; its answer streams in, one thing at a time. Throws
+    /// `AgentTrouble`.
+    func agentPlan(_ wish: AgentWish) async throws -> AsyncThrowingStream<AgentEvent, Error>
+    /// `PATCH /api/agent`: what the agent remembers, as the person rewrote it.
+    func agentRemember(_ notes: String) async throws -> String
 }
 
 /// The real server, over HTTPS with a bearer token.

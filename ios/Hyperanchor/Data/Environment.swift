@@ -26,6 +26,9 @@ final class TodayClock {
         scheduleMidnight()
     }
 
+    /// The person's hour (a pinned day is in its morning, as on Apple's pictures).
+    var hour: Int { fixed ? 9 : DayKey.calendar.component(.hour, from: .now) }
+
     func refresh() {
         guard !fixed else { return }
         let now = DayKey.today()
@@ -92,7 +95,7 @@ final class Toaster {
         let toast = Toast(message: message, actionLabel: action, action: perform)
         hide?.cancel()
         current = toast
-        UIAccessibility.post(notification: .announcement, argument: action == nil ? message : "\(message). \(action!) available.")
+        UIAccessibility.post(notification: .announcement, argument: action.map { tr("{message}. {action} available.", ["message": message, "action": $0]) } ?? message)
         return toast.id
     }
 
@@ -115,24 +118,19 @@ final class Toaster {
 }
 
 /// Settings remembered on this device (as the web keeps them in localStorage): appearance, the first day of the week,
-/// the task order, size guesses, the focus timer, sounds, the spoken language, the sidebar on iPad.
+/// the task order, size guesses, the focus timer, the spoken language, the sidebar on iPad.
 @MainActor
 @Observable
 final class Preferences {
     enum Appearance: String, CaseIterable, Identifiable {
         case light, dark
         var id: String { rawValue }
-        var label: String { self == .light ? "Light" : "Dark" }
+        var label: String { self == .light ? tr("Light") : tr("Dark") }
     }
 
     /// Light or Dark, once picked; until then (nil) the device's setting, as on the web.
     var appearance: Appearance? {
         didSet { defaults.set(appearance?.rawValue, forKey: "appearance") }
-    }
-
-    /// Whether the Day view's Done fold is open.
-    var completedExpanded: Bool {
-        didSet { defaults.set(completedExpanded, forKey: "completedExpanded") }
     }
 
     /// The first day of the week: 1 = Monday (the default), 0 = Sunday. In Week, Month and Analytics.
@@ -149,11 +147,6 @@ final class Preferences {
     /// The focus timer's length in minutes (within `focusRange`, 25 by default), remembered once chosen.
     var focusMinutes: Int {
         didSet { defaults.set(focusMinutes, forKey: "focusMinutes") }
-    }
-
-    /// A soft chime when the focus timer is up.
-    var sounds: Bool {
-        didSet { defaults.set(sounds, forKey: "sounds") }
     }
 
     /// Whether Claude guesses how big tasks are from their titles (Settings → Size guesses; on until turned off).
@@ -204,6 +197,21 @@ final class Preferences {
         didSet { defaults.set(showBadge, forKey: "showBadge") }
     }
 
+    /// What the phone says by itself (Settings → Notifications), each thing off until it is asked for: the day ahead in the morning, what
+    /// is left in the evening (when, in minutes after midnight), and a task with a time in its words, so many minutes before.
+    var morning: Bool { didSet { defaults.set(morning, forKey: "notice.morning") } }
+    var morningAt: Int { didSet { defaults.set(morningAt, forKey: "notice.morningAt") } }
+    var evening: Bool { didSet { defaults.set(evening, forKey: "notice.evening") } }
+    var eveningAt: Int { didSet { defaults.set(eveningAt, forKey: "notice.eveningAt") } }
+    var timed: Bool { didSet { defaults.set(timed, forKey: "notice.timed") } }
+    var timedAhead: Int { didSet { defaults.set(timedAhead, forKey: "notice.timedAhead") } }
+    /// What is on the person's calendars stands over the day's tasks (Settings → Calendar), and the calendars left out.
+    var calendar: Bool { didSet { defaults.set(calendar, forKey: "calendar") } }
+    var calendarsHidden: [String] { didSet { defaults.set(calendarsHidden, forKey: "calendarsHidden") } }
+
+    /// What of it the person was asked about already, once each (`AppModel.offer`).
+    var offered: Set<String> { didSet { defaults.set(offered.sorted(), forKey: "notice.offered") } }
+
     /// iPad: the AI summary beside Analytics was left open, and how wide its edge was dragged to.
     var summaryOpen: Bool {
         didSet { defaults.set(summaryOpen, forKey: "summaryOpen") }
@@ -212,25 +220,38 @@ final class Preferences {
         didSet { defaults.set(Double(summaryWidth), forKey: "summaryWidth") }
     }
 
+    /// iPad: how wide the Roadmap's panel was pulled (nil: as wide as it is by itself).
+    var roadmapWidth: CGFloat? {
+        didSet { defaults.set(roadmapWidth.map(Double.init), forKey: "roadmapWidth") }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "")
-        completedExpanded = defaults.object(forKey: "completedExpanded") as? Bool ?? true
         showBadge = defaults.bool(forKey: "showBadge")
         weekStart = defaults.object(forKey: "weekStart") as? Int == 0 ? 0 : 1
         focusMinutes = (defaults.object(forKey: "focusMinutes") as? Int).flatMap { Self.focusRange.contains($0) ? $0 : nil } ?? 25
-        sounds = defaults.object(forKey: "sounds") as? Bool ?? true
         sizeGuesses = defaults.object(forKey: "sizeGuesses") as? Bool ?? true
         obstacles = defaults.object(forKey: "obstacles") as? Bool ?? true
         voiceLanguage = defaults.string(forKey: "voiceLanguage")
         sidebarHiddenWide = defaults.bool(forKey: "sidebarHidden")
         sidebarShownNarrow = defaults.bool(forKey: "sidebarShownNarrow")
         welcomed = defaults.bool(forKey: "welcomed")
+        morning = defaults.bool(forKey: "notice.morning")
+        morningAt = defaults.object(forKey: "notice.morningAt") as? Int ?? 9 * 60
+        evening = defaults.bool(forKey: "notice.evening")
+        eveningAt = defaults.object(forKey: "notice.eveningAt") as? Int ?? 20 * 60
+        timed = defaults.bool(forKey: "notice.timed")
+        timedAhead = defaults.object(forKey: "notice.timedAhead") as? Int ?? 15
+        calendar = defaults.bool(forKey: "calendar")
+        calendarsHidden = defaults.stringArray(forKey: "calendarsHidden") ?? []
+        offered = Set(defaults.stringArray(forKey: "notice.offered") ?? [])
         summaryOpen = defaults.bool(forKey: "summaryOpen")
         let width = CGFloat(defaults.double(forKey: "summaryWidth"))
         summaryWidth = SummaryWidth.range.contains(width) ? width : SummaryWidth.usual
+        roadmapWidth = (defaults.object(forKey: "roadmapWidth") as? Double).map { CGFloat($0) }
         DayKey.weekStart = weekStart
     }
 }
@@ -238,11 +259,6 @@ final class Preferences {
 /// The app icon's badge: how many tasks are still open today.
 @MainActor
 enum AppBadge {
-    /// Asks for permission to badge the icon; false if the person declined.
-    static func requestPermission() async -> Bool {
-        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.badge])) ?? false
-    }
-
     static func set(_ count: Int) {
         UNUserNotificationCenter.current().setBadgeCount(count)
     }

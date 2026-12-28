@@ -2,7 +2,8 @@ import CoreGraphics
 
 /// Where the Goals page puts things (`src/components/goals/grid.ts`). Wide (iPad): the goals in progress on one grid,
 /// every card upright, whole and the same size, between the two edges of the page; the goals reached on a shelf under
-/// it, a tile a goal, in the same columns. Narrow (iPhone): the cards a row to swipe, the tiles one above another.
+/// it, a tile a goal, in the same columns. Narrow (iPhone): the cards a row to swipe, the goals reached small squares
+/// under them (`GoalSquare`).
 enum GoalGrid {
     /// A card at full size: it keeps this shape and is scaled as a whole.
     static let cardWidth: CGFloat = 300
@@ -16,8 +17,6 @@ enum GoalGrid {
     /// Narrow: from one card to the next in the row, and at least this much of the next card in view.
     static let railGap: CGFloat = 12
     static let edge: CGFloat = 40
-    /// Narrow: how many goals reached the shelf shows before Show all.
-    static let phoneTiles = 3
     /// Narrower than this, the cards are a row to swipe (`WIDE` in GoalsView.tsx).
     static let wide: CGFloat = 560
 

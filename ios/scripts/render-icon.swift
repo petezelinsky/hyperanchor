@@ -2,7 +2,7 @@
 // even width, the same when turned 180°) — wherever iOS needs it:
 //   - the app icon, as the web's home-screen icon: the sign black (#111111) on a white tile, 60% of its height; dark
 //     (white on near-black) and tinted (grayscale, iOS colors it) for iOS 18+;
-//   - the launch screen's mark: the sign alone, 44 pt tall, light and dark, @2x and @3x (RootView draws the same image).
+//   - the launch screen's mark: the sign alone, 88 pt tall, light and dark, @2x and @3x (`LaunchCurtain` shows the same image).
 // The path is read from src/app/icon.svg, so the app follows the web's sign; nothing here writes to the web.
 // Run from the repository root:  swift ios/scripts/render-icon.swift
 
@@ -161,11 +161,12 @@ render(width: icon, height: icon, signHeight: iconSign, ink: rgb(0x111111), back
 render(width: icon, height: icon, signHeight: iconSign, ink: rgb(0xFFFFFF), background: rgb(0x141414), to: "\(assets)/AppIcon.appiconset/AppIcon-Dark.png")
 render(width: icon, height: icon, signHeight: iconSign, ink: rgb(0xFFFFFF), background: rgb(0x000000), to: "\(assets)/AppIcon.appiconset/AppIcon-Tinted.png")
 
-// Launch screen: the sign 44 pt tall, as wide as it is; light and dark.
-let launchPoints: CGFloat = 44
+// Launch screen: the sign 88 pt tall, as wide as it is; light and dark.
+// (Named anew when its size changed: a phone keeps the launch picture it has until it is restarted, and the old, smaller sign would jump.)
+let launchPoints: CGFloat = 88
 for scale in [2, 3] {
     let h = Int((launchPoints * CGFloat(scale)).rounded())
     let w = Int((launchPoints * box.width / box.height * CGFloat(scale)).rounded(.up))
-    render(width: w, height: h, signHeight: CGFloat(h), ink: rgb(0x111111), background: nil, to: "\(assets)/LaunchMark.imageset/LaunchMark@\(scale)x.png")
-    render(width: w, height: h, signHeight: CGFloat(h), ink: rgb(0xFFFFFF), background: nil, to: "\(assets)/LaunchMark.imageset/LaunchMark-Dark@\(scale)x.png")
+    render(width: w, height: h, signHeight: CGFloat(h), ink: rgb(0x111111), background: nil, to: "\(assets)/LaunchLogo.imageset/LaunchLogo@\(scale)x.png")
+    render(width: w, height: h, signHeight: CGFloat(h), ink: rgb(0xFFFFFF), background: nil, to: "\(assets)/LaunchLogo.imageset/LaunchLogo-Dark@\(scale)x.png")
 }

@@ -1,121 +1,108 @@
 import Foundation
 
-/// The agent's calls on the real server (`/api/agent/*`), with the bearer token like every other call. The ones that send
-/// the person's tasks to Claude (the morning, an answer, a change, a task given) go only once the person has allowed the
-/// AI (`AIGate`); reading the page, the settings and the person's own edits send nothing to it.
+/// The agent's calls on the server (`/api/agent`), with the bearer token like every other call. Only a wish goes on to
+/// Claude, and only once the person has allowed the AI (`AIGate`); the page's numbers and what it remembers do not.
 extension HTTPBackend {
-    func agentDay(_ day: DayKey) async throws -> AgentDay {
+    func agentAbout(today: DayKey) async throws -> AgentAbout {
         var c = URLComponents(url: baseURL.appending(path: "api/agent"), resolvingAgainstBaseURL: false)!
-        c.queryItems = [URLQueryItem(name: "day", value: day.description)]
+        c.queryItems = [URLQueryItem(name: "today", value: today.description)]
         var r = URLRequest(url: c.url!)
         r.cachePolicy = .reloadIgnoringLocalCacheData
-        return try decode(AgentDay.self, try await agentCall(r))
+        return try JSONDecoder().decode(AgentAbout.self, from: try await send(r))
     }
 
-    func agentSettings(auto: Bool?, notes: String?) async throws -> AgentSettings {
-        struct Body: Encodable { let auto: Bool?; let notes: String? }
-        return try decode(AgentSettings.self, try await agentCall(try request("api/agent", method: "PATCH", body: Body(auto: auto, notes: notes))))
+    func agentRemember(_ notes: String) async throws -> String {
+        struct Body: Codable { let notes: String }
+        return try JSONDecoder().decode(Body.self, from: try await send(request("api/agent", method: "PATCH", body: Body(notes: notes)))).notes
     }
 
-    func agentRun(day: DayKey, lang: String) async throws -> AsyncThrowingStream<AgentEvent, Error> {
+    /// Returns once the server has begun to answer; what it decides then comes as it is decided.
+    func agentPlan(_ wish: AgentWish) async throws -> AsyncThrowingStream<AgentEvent, Error> {
         // Nothing goes to the AI before the person allows it (AIConsent).
-        guard AIGate.isOpen else { throw AgentProblem.notConfigured }
-        struct Body: Encodable { let day: DayKey; let lang: String }
-        var r = try request("api/agent/run", method: "POST", body: Body(day: day, lang: lang))
+        guard AIGate.isOpen else { throw AgentTrouble(.notConfigured) }
+        var r = try request("api/agent", method: "POST", body: wish)
         r.setValue("application/x-ndjson, application/json", forHTTPHeaderField: "Accept")
-        // A minute at most on the server; between two of its lines, some seconds.
-        r.timeoutInterval = 75
+        // (A minute at most on the server; between two of its lines, some seconds.)
+        r.timeoutInterval = 60
         if let token = token.withLock({ $0 }) { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        let request = r
-        let session = self.session
+        let bytes: URLSession.AsyncBytes, response: URLResponse
+        do {
+            (bytes, response) = try await session.bytes(for: r)
+        } catch let e where !e.isCancellation {
+            throw AgentTrouble(.offline, "net \((e as NSError).code)")
+        }
+        // A Wi-Fi's sign-in page answering in the server's place is no connection, as for every other request.
+        guard let status = (response as? HTTPURLResponse)?.statusCode, !(300..<400).contains(status), response.mimeType != "text/html" else {
+            throw AgentTrouble(.offline, "page \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+        }
+        if status == 401 { throw APIError.unauthorized }
+        guard (200..<300).contains(status) else {
+            struct Problem: Decodable { let error: String; let left: Int? }
+            var body = Data()
+            for try await byte in bytes.prefix(4096) { body.append(byte) }
+            let problem = try? JSONDecoder().decode(Problem.self, from: body)
+            // (429 or 403 without a word of our own is the site's firewall: a moment, and again)
+            throw AgentTrouble(problem.flatMap { AIFailure(rawValue: $0.error) } ?? (problem != nil && status < 500 ? .failed : .busy), left: problem?.left, "\(status) \(problem?.error ?? "")")
+        }
         return AsyncThrowingStream { continuation in
             let reading = Task {
                 do {
-                    let (bytes, response) = try await session.bytes(for: request)
-                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    if status == 401 { throw APIError.unauthorized }
-                    guard (200..<300).contains(status) else {
-                        var data = Data()
-                        for try await byte in bytes { data.append(byte) }
-                        throw AgentProblem.decode(data, status: status)
-                    }
                     for try await line in bytes.lines {
-                        guard let data = line.data(using: .utf8), let event = try? JSONDecoder().decode(AgentEvent.self, from: data) else { continue }
-                        continuation.yield(event)
+                        if let event = AgentEvent.read(line) { continuation.yield(event) }
                     }
                     continuation.finish()
-                } catch is URLError {
-                    continuation.finish(throwing: AgentProblem.offline)
                 } catch {
-                    continuation.finish(throwing: error)
+                    continuation.finish(throwing: AgentTrouble(.offline, "cut \((error as NSError).code)"))
                 }
             }
             continuation.onTermination = { _ in reading.cancel() }
         }
     }
+}
 
-    func agentAnswer(taskId: String, answer: String, lang: String) async throws -> AgentAnswer {
-        struct Body: Encodable { let taskId: String; let answer: String; let lang: String }
-        var r = try request("api/agent/answer", method: "POST", body: Body(taskId: taskId, answer: answer, lang: lang))
-        r.timeoutInterval = 70
-        return try decode(AgentAnswer.self, try await agentCall(r, ai: true))
-    }
+/// What went wrong with a wish, in the server's word, and what is left of the agent's tokens where it says so.
+struct AgentTrouble: Error, Equatable, Sendable {
+    var failure: AIFailure
+    var left: Int?
+    /// What came back, in a few letters (a status, an error's number), for `AgentTrace`.
+    var detail = ""
 
-    func agentChange(taskId: String, words: String, text: String?, lang: String) async throws -> AgentChange {
-        struct Body: Encodable { let taskId: String; let words: String; let text: String?; let lang: String }
-        var r = try request("api/agent/change", method: "POST", body: Body(taskId: taskId, words: words, text: text, lang: lang))
-        r.timeoutInterval = 70
-        return try decode(AgentChange.self, try await agentCall(r, ai: true))
-    }
+    init(_ failure: AIFailure, left: Int? = nil, _ detail: String = "") { (self.failure, self.left, self.detail) = (failure, left, detail) }
 
-    func agentGive(day: DayKey, title: String, id: String, lang: String) async throws -> AgentGiven {
-        struct Body: Encodable { let day: DayKey; let title: String; let id: String; let lang: String }
-        var r = try request("api/agent/give", method: "POST", body: Body(day: day, title: title, id: id, lang: lang))
-        r.timeoutInterval = 70
-        return try decode(AgentGiven.self, try await agentCall(r, ai: true))
-    }
-
-    func agentEdit(taskId: String, change: AgentEdit) async throws -> AgentItem {
-        struct Answer: Decodable { let item: AgentItem }
-        return try decode(Answer.self, try await agentCall(try request("api/agent/items/\(taskId)", method: "PATCH", body: change))).item
-    }
-
-    /// A request about the agent: what came back, or `AgentProblem` with the server's word and what it sent with it
-    /// (`offline` when nothing came back). `ai`: it sends the person's words to Claude, so it waits for their consent.
-    private func agentCall(_ request: URLRequest, ai: Bool = false) async throws -> Data {
-        // Nothing goes to the AI before the person allows it (AIConsent).
-        if ai, !AIGate.isOpen { throw AgentProblem.notConfigured }
-        var r = request
-        if let token = token.withLock({ $0 }) { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: r)
-        } catch is URLError {
-            throw AgentProblem.offline
-        }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 { throw APIError.unauthorized }
-        guard (200..<300).contains(status) else { throw AgentProblem.decode(data, status: status) }
-        return data
-    }
-
-    private func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
-        do {
-            return try JSONDecoder().decode(type, from: data)
-        } catch {
-            throw AgentProblem("failed", status: 502)
-        }
-    }
+    static func == (a: Self, b: Self) -> Bool { a.failure == b.failure && a.left == b.left }
 }
 
 /// Backends without the agent (test doubles; a server that doesn't have it): it isn't available.
 extension Backend {
-    func agentDay(_ day: DayKey) async throws -> AgentDay { throw AgentProblem.notConfigured }
-    func agentSettings(auto: Bool?, notes: String?) async throws -> AgentSettings { throw AgentProblem.notConfigured }
-    func agentRun(day: DayKey, lang: String) async throws -> AsyncThrowingStream<AgentEvent, Error> { throw AgentProblem.notConfigured }
-    func agentAnswer(taskId: String, answer: String, lang: String) async throws -> AgentAnswer { throw AgentProblem.notConfigured }
-    func agentChange(taskId: String, words: String, text: String?, lang: String) async throws -> AgentChange { throw AgentProblem.notConfigured }
-    func agentGive(day: DayKey, title: String, id: String, lang: String) async throws -> AgentGiven { throw AgentProblem.notConfigured }
-    func agentEdit(taskId: String, change: AgentEdit) async throws -> AgentItem { throw AgentProblem.notConfigured }
+    func agentAbout(today: DayKey) async throws -> AgentAbout { throw AgentTrouble(.notConfigured) }
+    func agentRemember(_ notes: String) async throws -> String { throw AgentTrouble(.notConfigured) }
+    func agentPlan(_ wish: AgentWish) async throws -> AsyncThrowingStream<AgentEvent, Error> { throw AgentTrouble(.notConfigured) }
+}
+
+/// How the last wishes went, kept on this device to find out why one didn't: when, how long it took, what came back. Never a word of the
+/// person's, and nothing of it is sent anywhere.
+enum AgentTrace {
+    struct Line: Codable {
+        var at: Date
+        var seconds: Double
+        /// "done", or what went wrong.
+        var end: String
+        var detail: String
+        var events: Int
+        /// The phone did it by itself.
+        var own: Bool
+    }
+
+    private static let file = URL.cachesDirectory.appending(path: "agent-trace.json")
+
+    static func note(_ line: Line) {
+        Task.detached(priority: .utility) {
+            let coder = JSONEncoder()
+            coder.dateEncodingStrategy = .iso8601
+            let reader = JSONDecoder()
+            reader.dateDecodingStrategy = .iso8601
+            let had = (try? Data(contentsOf: file)).flatMap { try? reader.decode([Line].self, from: $0) } ?? []
+            try? coder.encode((had + [line]).suffix(20)).write(to: file, options: .atomic)
+        }
+    }
 }

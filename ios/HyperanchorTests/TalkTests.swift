@@ -568,7 +568,14 @@ private final class TalkList: TalkHost {
 
     func about() -> SpeakAsk { SpeakAsk(today: today, weekStart: 1, day: today) }
     func list() -> [MadeTask] { made }
-    func add(_ task: TaskDraft) { made.append(MadeTask(id: UUID().uuidString, draft: task)) }
+    /// (What this device makes of the words by itself has its own tests, `SaidTasksTests`; here it is the server's answers that count.)
+    let reads = false
+    func asks(with ids: [String]) {}
+    func add(_ task: TaskDraft, before next: String?) -> String {
+        let new = MadeTask(id: UUID().uuidString, draft: task)
+        made.insert(new, at: next.flatMap { id in made.firstIndex { $0.id == id } } ?? made.count)
+        return new.id
+    }
     func change(_ id: String, to task: TaskDraft) { made[made.firstIndex { $0.id == id }!].draft = task }
     func remove(_ id: String) { made.removeAll { $0.id == id } }
     func left(_ tokens: Int) { self.tokens.append(tokens) }

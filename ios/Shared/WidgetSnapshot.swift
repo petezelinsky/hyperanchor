@@ -38,13 +38,15 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         try? data.write(to: url, options: .atomic)
     }
 
-    static let placeholder = WidgetSnapshot(
-        day: "",
-        tasks: [Item(title: "Plan the week", done: true), Item(title: "Send the proposal to Dana", done: true),
-                Item(title: "Review the design feedback", done: false), Item(title: "Call Mom", done: false),
-                Item(title: "30-minute walk", done: false)],
-        signedIn: true,
-        accent: [0x171717, 0xEDEDED],
-        track: [0xE2E2E2, 0x2E2E2E]
-    )
+    /// What the gallery shows: a day with two things done (they aren't named) and three to go.
+    static var placeholder: WidgetSnapshot {
+        WidgetSnapshot(
+            day: "",
+            tasks: [Item(title: "", done: true), Item(title: "", done: true)]
+                + [tr("Read 20 pages"), tr("Call Mom"), tr("30-minute walk")].map { Item(title: $0, done: false) },
+            signedIn: true,
+            accent: [0x171717, 0xEDEDED],
+            track: [0xE2E2E2, 0x2E2E2E]
+        )
+    }
 }

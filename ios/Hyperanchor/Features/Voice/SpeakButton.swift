@@ -2,13 +2,12 @@ import SwiftUI
 
 /// Speak your tasks, with a pinch of the sky's dots as its sign (`SkyMark`; pointed at, they wake). It opens the voice screen
 /// (`router.speak()`: until the person allows the AI, the question about it comes first), and V does the same on a
-/// keyboard. Two forms: `.compact`, a round 44-point button for the bar at
-/// the foot of Day (Liquid Glass on iOS 26 and later, a material elsewhere, solid with Reduce Transparency), and
-/// `.full`, the web's small quiet chip with the word "Speak". It shows only where the server offers speaking tasks
+/// keyboard. Two forms: `.compact`, a round button beside the field at a page's foot, of the same glass, and `.full`,
+/// the web's small quiet chip with the word "Speak". It shows only where the server offers speaking tasks
 /// (`Usage.features.voice`); it asks the server itself, now and then, so whoever places it needs nothing else.
 struct SpeakButton: View {
     enum Form {
-        /// A round 44-point button with the sign only.
+        /// A round button with the sign only.
         case compact
         /// The sign and "Speak" in a small outlined chip (the web's `SpeakChip`).
         case full
@@ -19,7 +18,6 @@ struct SpeakButton: View {
     private let size: CGFloat
     @Environment(Router.self) private var router
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private let offer = AIOffer.shared
 
     init(_ form: Form = .compact, size: CGFloat = 44) {
@@ -39,7 +37,7 @@ struct SpeakButton: View {
             if offer.offered {
                 button
                     .keyboardShortcut("v", modifiers: [])
-                    .accessibilityLabel("Speak your tasks")
+                    .accessibilityLabel(tr("Speak your tasks"))
                     .accessibilityIdentifier("speak")
                     .transition(.opacity)
             } else {
@@ -56,53 +54,35 @@ struct SpeakButton: View {
             Button(action: open) {
                 HStack(spacing: 6) {
                     SkyMark()
-                    Text("Speak")
+                    Text(tr("Speak"))
                 }
             }
             .buttonStyle(ChipStyle())
             .wakesSkyMark()
         case .compact:
-            let sphere = SkyMark(size: (size * 0.45).rounded())
-                .foregroundStyle(Color.ink)
-                .frame(width: size, height: size)
-                .contentShape(Circle())
-            Group {
-                if #available(iOS 26.0, *), !reduceTransparency {
-                    Button(action: open) { sphere.glassEffect(.regular.interactive(), in: .circle) }
-                        .buttonStyle(.plain)
-                } else {
-                    Button(action: open) { sphere }
-                        .buttonStyle(RoundStyle(solid: reduceTransparency))
-                }
+            let sign = (size * 0.45).rounded()
+            Button(action: open) {
+                SkyMark(size: sign)
+                    .foregroundStyle(Color.ink)
+                    .frame(width: size, height: size)
+                    .contentShape(Circle())
+                    .glassSurface(Circle())
             }
+            .buttonStyle(GlassPressStyle())
             .wakesSkyMark()
+            // (The night comes out of its very middle.)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                guard $0.width > 0 else { return }
+                router.speakSign = CGPoint(x: $0.midX, y: $0.midY)
+                router.speakSize = (size / 2, sign * SkyMark.apart)
+            }
             // The bar it sits in stops growing with the text; held, the button shows large what it is.
-            .accessibilityShowsLargeContentViewer { Label("Speak", systemImage: "waveform") }
+            .accessibilityShowsLargeContentViewer { Label(tr("Speak"), systemImage: "waveform") }
         }
     }
 
     private func open() {
         router.speak()
-    }
-
-    /// The round button before Liquid Glass: a material disc with a hairline (solid with Reduce Transparency).
-    private struct RoundStyle: ButtonStyle {
-        let solid: Bool
-
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .background {
-                    if solid {
-                        Circle().fill(Color.surface)
-                    } else {
-                        Circle().fill(.regularMaterial)
-                    }
-                }
-                .overlay { Circle().strokeBorder(Color.line2, lineWidth: 1) }
-                .elevation(Tokens.Shadow.lift, in: Circle())
-                .scaleEffect(configuration.isPressed ? 0.94 : 1)
-                .animation(.spring(duration: 0.2), value: configuration.isPressed)
-        }
     }
 
     private struct ChipStyle: ButtonStyle {

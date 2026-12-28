@@ -18,13 +18,13 @@ struct ConnectedApp: Codable, Identifiable, Hashable, Sendable {
     /// The time is written as the device writes it (24 hours, say).
     func status(now: Date = .now, calendar: Calendar = .current, locale: Locale = .current) -> String {
         guard let connected = Self.date(connectedAt) else { return "" }
-        if now.timeIntervalSince(connected) < 120 { return "Connected just now" }
+        if now.timeIntervalSince(connected) < 120 { return tr("Connected just now") }
         let used = usedAt.flatMap(Self.date)
         let when = used ?? connected
         let stamp = calendar.isDate(when, inSameDayAs: now)
-            ? "today at \(Dates.time(when, calendar: calendar, locale: locale))"
+            ? tr("today at {time}", ["time": Dates.time(when, calendar: calendar, locale: locale)])
             : Dates.short(DayKey(when, calendar: calendar))
-        return used == nil ? "Connected \(stamp)" : "Last used \(stamp)"
+        return used == nil ? tr("Connected {when}", ["when": stamp]) : tr("Last used {when}", ["when": stamp])
     }
 
     private static func date(_ iso: String) -> Date? {

@@ -188,7 +188,7 @@ struct WeekWork {
         defer { state.editBefore = nil }
         guard let before = state.editBefore, let task = store.task(id) else { return }
         let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fixed = title.isEmpty ? (before.title.isEmpty ? "Untitled" : before.title) : title
+        let fixed = title.isEmpty ? (before.title.isEmpty ? tr("Untitled") : before.title) : title
         if fixed != task.title { store.edit(id, TaskPatch(title: fixed)) }
         store.finishedEditing(id, before: before)
     }

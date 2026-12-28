@@ -6,12 +6,12 @@ import SwiftUI
 struct PointerPad: UIViewRepresentable {
     enum Event {
         /// `hold`: where the finger is, each time it moves; `lift`: it has let go.
-        case tap(CGPoint), hold(CGPoint), lift, hover(CGPoint), leave, away(CGPoint)
+        /// `down`: it has just touched; `up`: it isn't there any more, whatever came of it.
+        case down(CGPoint), up, tap(CGPoint), hold(CGPoint), lift, hover(CGPoint), leave, away(CGPoint)
     }
 
     /// A finger sliding sideways points at once, without the wait of a hold, as charts on iOS do. Only sideways: up and
-    /// down, the page scrolls. On iPhone such a place keeps the swipe to the right from the side panel
-    /// (`drawerSwipeYields()`).
+    /// down, the page scrolls.
     var scrubs = false
     /// A finger resting there points, too. Not where that would change something before a scroll (a goal's deadline).
     var holds = true
@@ -37,6 +37,13 @@ struct PointerPad: UIViewRepresentable {
         }
         pad.addGestureRecognizer(UIHoverGestureRecognizer(target: coordinator, action: #selector(Coordinator.hovered(_:))))
         pad.away = { [weak coordinator] in coordinator?.handle(.away($0)) }
+        // (By a gesture of its own: the pad itself would hear of a touch only once the page knows that it doesn't scroll.)
+        let touch = Touches()
+        touch.cancelsTouchesInView = false
+        touch.delaysTouchesEnded = false
+        touch.delegate = pad
+        touch.told = { [weak coordinator] in coordinator?.handle($0.map { .down($0) } ?? .up) }
+        pad.addGestureRecognizer(touch)
         return pad
     }
 
@@ -98,6 +105,29 @@ struct PointerPad: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
+    /// Says where a finger has come down, at once, and (nil) that it isn't there any more: it lifted, or its touch turned out to be a tap,
+    /// a slide or the page's scrolling. It recognizes nothing itself.
+    private final class Touches: UIGestureRecognizer {
+        var told: ((CGPoint?) -> Void)?
+        private var down = false
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard !down, let touch = touches.first else { return }
+            down = true
+            told?(touch.location(in: view))
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+
+        override func reset() {
+            super.reset()
+            guard down else { return }
+            down = false
+            told?(nil)
+        }
     }
 
     /// Hears a touch begin and lets it go at once: it never recognizes, so it takes nothing from the views and gestures the

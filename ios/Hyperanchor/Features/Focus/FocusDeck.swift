@@ -23,8 +23,6 @@ struct FocusDeck: View {
     let sinking: TaskItem?
     /// The card the last dust came off: its words show behind the dust's edge.
     var uncovered: Uncovered?
-    /// The timer, whose running round draws a line round the top card.
-    let clock: FocusClock
     /// "Task 3 of 5", for VoiceOver.
     let position: String
     var spoken: AccessibilityFocusState<String?>.Binding
@@ -56,14 +54,6 @@ struct FocusDeck: View {
         .background(alignment: .top) { if !reduceMotion { sinkingCard } }
         .overlay(alignment: .top) { if reduceMotion { sinkingCard } }
         .frame(maxWidth: .infinity, minHeight: cards.isEmpty ? topHeight : nil)
-        // The timer's line goes round the top card; it belongs to the deck, so it carries on as cards come and go.
-        .overlay(alignment: .top) {
-            if let topHeight {
-                FocusFuse(clock: clock)
-                    .frame(height: topHeight)
-                    .opacity(cards.isEmpty ? 0 : 1)
-            }
-        }
         .frame(maxWidth: 560)
         .animation(reduceMotion ? nil : Motion.travel, value: cards.map(\.id))
     }
@@ -192,8 +182,8 @@ private struct SinkingCard: View {
 /// Ticking it fills the box and draws the tick, and the words are crossed out. The same face, drawn already ticked, is
 /// the picture that turns to dust.
 struct FocusCardFace: View {
-    /// The card's outline, for its surface and for the timer's line along its edge.
-    nonisolated static let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    /// The card's outline.
+    nonisolated static let shape = Card.shape
 
     let task: TaskItem
     /// Ticked just now in focus: the box fills, the tick draws itself and the words are crossed out.
@@ -237,7 +227,7 @@ struct FocusCardFace: View {
             }
             .buttonStyle(.plain)
             .padding(-9)
-            .accessibilityLabel(finished ? "“\(task.title)” is done" : "Mark “\(task.title)” as done")
+            .accessibilityLabel(tr(finished ? "“{title}” is done" : "Mark “{title}” as done", ["title": task.title]))
             .accessibilityIdentifier("focus.checkbox")
         } else {
             FocusBox(checked: finished, progress: Parts.progress(task))
@@ -412,8 +402,8 @@ private struct CardActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content.accessibilityActions {
-            if let done { Button("Done", action: done) }
-            if let later { Button("Later", action: later) }
+            if let done { Button(tr("Done"), action: done) }
+            if let later { Button(tr("Later"), action: later) }
         }
     }
 }

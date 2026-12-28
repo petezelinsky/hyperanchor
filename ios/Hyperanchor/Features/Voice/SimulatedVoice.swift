@@ -5,11 +5,16 @@ import QuartzCore
 /// each, then quiet. Listening runs its whole course on it: the sky moves, the phrases are cut at the pauses, the words
 /// come as they are said.
 final class SimulatedVoice: HeardSource, @unchecked Sendable {
-    /// What it says, a phrase at a time.
-    static let phrases = ["Tomorrow call the dentist about the crown", "and buy oat milk.", "On Friday book the flights for March, window seat."]
+    /// What it says, a phrase at a time (`-say "one phrase|another"`: that instead).
+    static let phrases = {
+        let arguments = ProcessInfo.processInfo.arguments
+        if let at = arguments.firstIndex(of: "-say"), arguments.indices.contains(at + 1) { return arguments[at + 1].split(separator: "|").map(String.init) }
+        return ["Tomorrow call the dentist about the crown", "and buy oat milk.", "On Friday book the flights for March, window seat."]
+    }()
 
-    /// A word every so many seconds, after a wait for the first one, and a pause between two phrases.
-    private static let word = 0.24, wait = 0.6, pause = 1.1
+    /// A word every so many seconds, after a wait for the first one, and a pause between two phrases. (Shown to somebody, it lets
+    /// them read what to do first, as a person would.)
+    private static let word = 0.24, wait = ProcessInfo.processInfo.arguments.contains("-demo") ? 3.2 : 0.6, pause = 1.1
 
     /// Each word and when it is said (seconds from the start), phrase by phrase.
     static let script: [[(word: String, at: Double)]] = {

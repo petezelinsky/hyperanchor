@@ -9,7 +9,13 @@ enum Stats {
     enum Period: String, CaseIterable, Codable, Identifiable, Sendable {
         case week, month, year
         var id: String { rawValue }
-        var label: String { rawValue.capitalized }
+        var label: String {
+            switch self {
+            case .week: tr("Week")
+            case .month: tr("Month")
+            case .year: tr("Year")
+            }
+        }
     }
 
     struct Bounds: Hashable, Sendable {
@@ -49,16 +55,8 @@ enum Stats {
         return month.adding(days: min(day.day, DayKey.daysIn(year: month.year, month: month.month)) - 1)
     }
 
-    /// "1159" → "1,159" (`num` in src/lib/i18n.ts, in English).
-    static func num(_ n: Int) -> String {
-        let digits = String(n.magnitude)
-        var out = n < 0 ? "-" : ""
-        for (i, digit) in digits.enumerated() {
-            if i > 0 && (digits.count - i) % 3 == 0 { out.append(",") }
-            out.append(digit)
-        }
-        return out
-    }
+    /// "1159" → "1,159", as the language on screen writes it (`num` in src/lib/i18n.ts).
+    static func num(_ n: Int) -> String { Hyperanchor.num(n) }
 }
 
 // MARK: - The page

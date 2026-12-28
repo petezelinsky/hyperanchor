@@ -2,12 +2,10 @@ import SwiftUI
 import UIKit
 
 /// Focus: the whole screen for one task (the web's FocusPanel). The task is a card, a row of the list grown large (its
-/// box and its words) lying on a deck whose edges are the tasks still waiting. Ticking it draws the tick and crosses
-/// the words out, then the card turns to dust while the next one rises into its place; Later slips it to the back. Where
-/// the day stands sits in the bar above; a thought that comes up goes on the line at the foot, kept for later without
-/// leaving. Leaving says how many were done here. On iPhone the timer stands right under the card it times, and Done
-/// and Later are two capsules of one width at the foot of the screen, under the thumb (once all is done, the way back
-/// stands there); on iPad the timer sits in the bar and Done and Later under the deck, as on the web.
+/// box and its words) lying on a deck whose edges are the tasks still waiting, with the two ways on right under it. Ticking it draws the
+/// tick and crosses the words out, then the card turns to dust while the next one rises into its place; Later slips it to the back.
+/// The bar has the way out, where the day stands, and the timer's clock. There is nothing else: the rest of the screen is air, with a
+/// round running too (`FocusTimer`, `FocusSign`). Leaving says how many were done here.
 struct FocusView: View {
     @Environment(TaskStore.self) private var store
     @Environment(Router.self) private var router
@@ -22,7 +20,7 @@ struct FocusView: View {
     @Environment(\.legibilityWeight) private var legibilityWeight
     @Environment(\.displayScale) private var displayScale
 
-    /// Put off for later: at the back of the queue, in the order they were put off (thoughts jotted down too).
+    /// Put off for later: at the back of the queue, in the order they were put off.
     @State private var later: [String] = []
     /// Ticked just now: the card stays on top while its tick plays, then turns to dust.
     @State private var finishing: String?
@@ -38,17 +36,12 @@ struct FocusView: View {
     @State private var doneHere: Set<String> = []
     /// Focus is closing: messages show on the page under it from now on.
     @State private var leaving = false
-    @State private var thought = ""
-    /// "Added for later", said on the line itself for a moment.
-    @State private var kept = 0
-    @FocusState private var capturing: Bool
     /// A key was pressed here, so there is a keyboard (key hints show on iPad).
     @State private var keysUsed = false
-    @State private var bottomInset: CGFloat = 0
-    /// How tall the foot is (the buttons on iPhone, the line for a thought): messages show above it.
-    @State private var foot: CGFloat = 0
-    /// The optional timer: its clock in the bar, its line round the card in hand.
+    /// The optional timer: its clock in the bar, and, open, in the place of the card.
     @State private var timer = FocusClock()
+    /// The message that the time is up, while it stands at the foot.
+    @State private var upNote: UUID?
     /// VoiceOver moves on to the card that comes up (or to the finish).
     @AccessibilityFocusState private var spoken: String?
 
@@ -65,96 +58,67 @@ struct FocusView: View {
         let finished = queue.isEmpty && !clearing
 
         VStack(spacing: 0) {
-            FocusBar(done: done, total: all.count, finished: queue.isEmpty, clock: timer, timer: regular, leave: leave)
+            FocusBar(done: done, total: all.count, finished: queue.isEmpty, clock: timer, leave: leave)
+            // With the timer open the screen is the timer's; the card comes back as soon as it closes.
             stage(queue: queue, done: done, total: all.count)
-            VStack(spacing: 0) {
-                // iPhone: what there is to press, always in this one place under the thumb. While a thought is being
-                // written it takes no room and doesn't show, but it stays on the line and goes up and down with it: put
-                // in anew, it would stand at the foot at once, with the line and the keyboard still passing over it.
-                if !regular, !all.isEmpty {
-                    ZStack {
-                        if finished {
-                            BackButton(fill: true, action: leave)
-                                .transition(arriving)
-                        } else {
-                            // (the dial's glass lies right over them: seen through it, they would cloud its figures)
-                            FocusActions(canPutOff: queue.count > 1, fill: true, done: finishTop, later: putOffTop)
-                                .opacity(queue.isEmpty || timer.dialing ? 0 : 1)
-                                .transition(.asymmetric(insertion: .opacity, removal: .identity))
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-                    .frame(height: capturing ? 0 : nil, alignment: .bottom)
-                    .animation(reduceMotion ? Motion.reduced : capturing ? Motion.exit : Motion.out()) { $0.opacity(capturing ? 0 : 1) }
-                    .allowsHitTesting(!capturing)
-                    .accessibilityHidden(capturing)
-                }
-                ThoughtLine(text: $thought, capturing: $capturing, kept: kept > 0, regular: regular, submit: jot)
-            }
-            .padding(.bottom, bottomInset > 80 ? 8 : max(0, (regular ? 32 : 16) - bottomInset))
-            // It keeps its size from the largest text sizes on, as Day's bar does: the room goes to the task's words.
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
+                .opacity(timer.open ? 0 : 1)
+                .animation(.easeOut(duration: timer.open ? 0.1 : Tokens.Motion.base).delay(timer.open ? 0 : 0.1), value: timer.open)
+                .allowsHitTesting(!timer.open)
+                .accessibilityHidden(timer.open)
         }
-        .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: capturing)
-        .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: timer.dialing)
+        .background { FocusTimer(clock: timer) }
         .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: queue.isEmpty)
         .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.base), value: finished)
+        .background { Color.surface.ignoresSafeArea() }
         .background {
-            Color.canvas
-                .ignoresSafeArea()
-                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
-        }
-        .background {
-            FocusKeys(active: !capturing && !timer.dialing && !router.showSpeak, press: key)
+            FocusKeys(active: !timer.open && !router.showSpeak, timer: false, press: key)
                 .accessibilityHidden(true)
         }
         .overlay { DustLayer(clouds: clouds, crossed: crossed, gone: settled) }
-        // Messages (an error, an undo) show above the foot, and come down with it when the buttons step aside.
-        .overlay(alignment: .bottom) {
-            if !leaving {
-                ToastOverlay(bottom: foot + 12)
-                    .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: foot)
-            }
-        }
+        // Messages (an error, an undo).
+        .overlay(alignment: .bottom) { if !leaving { ToastOverlay(bottom: timer.open ? 80 : 20) } }
         // Focus covers the page, so it asks for itself.
-        .modifier(ShakeToUndo(free: !timer.dialing))
+        .modifier(ShakeToUndo(free: !timer.open))
         .readsHardwareKeyboard(used: keysUsed)
         // Said as focus starts to close, whoever closes it, on the page under it: there it already stands as the page shows.
         .onChange(of: router.focus) { _, open in
             guard !open else { return }
             leaving = true
+            takeNoteBack()
             let done = doneHere.count { $0 == finishing || store.task($0)?.done == true }
-            if done > 0 { toaster.show("\(done) done in focus.") }
+            if done > 0 { toaster.show(trn(done, "{n} done in focus.", "{n} done in focus.")) }
         }
-        .onDisappear { timer.stop() }
-        // Space and N from the app's own key commands, for a moment when the screen doesn't hold the keyboard (after a menu).
+        .onAppear(perform: comeOut)
+        .onDisappear {
+            timer.stop()
+            model.focusHere = nil
+            LiveFocus.shared.show(nil)
+        }
+        .onChange(of: outside, initial: true) { _, now in LiveFocus.shared.show(now) }
+        .onChange(of: timer.end) { _, end in
+            tellRound()
+            if end != nil { model.offer(.round) }
+        }
+        // The time is up: said at the foot until it is answered, or the next task or round begins.
+        .onChange(of: timer.over) { _, over in
+            guard over else { return takeNoteBack() }
+            upNote = toaster.keep(tr("Time’s up"), action: tr("{n} more min", ["n": num(5)])) { timer.start(minutes: 5) }
+        }
+        .onChange(of: model.reminders.permission) { _, _ in tellRound() }
+        // Everything is done: the round has nothing left to be for.
+        .onChange(of: finished) { _, all in if all { timer.stop() } }
+        // Space from the app's own key commands, for a moment when the screen doesn't hold the keyboard (after a menu).
         .onChange(of: router.focusCompleteRequest) { _, _ in
-            guard !timer.dialing else { return }
+            guard !timer.open else { return }
             keysUsed = true
             finishTop()
-        }
-        .onChange(of: router.focusCaptureRequest) { _, _ in
-            guard !timer.dialing else { return }
-            keysUsed = true
-            capturing = true
         }
         // Another day (today after midnight): its own queue.
         .onChange(of: day) { _, _ in
             later = []
             sinking = nil
         }
-        .task(id: kept) {
-            guard kept > 0 else { return }
-            try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { kept = 0 }
-        }
-        // Writing the next thought: the line stops saying the last one was kept.
-        .onChange(of: thought) { _, now in
-            if !now.isEmpty { kept = 0 }
-        }
-        .accessibilityAction(.escape) { leave() }
+        .accessibilityAction(.escape) { if timer.open { timer.open = false } else { leave() } }
     }
 
     // MARK: The stage
@@ -165,53 +129,38 @@ struct FocusView: View {
                 content(queue: queue, done: done, total: total)
                     .padding(.horizontal, regular ? 40 : 16)
                     .padding(.top, regular ? 0 : 16)
-                    .padding(.bottom, regular ? 40 : 16)
+                    // (A little over the middle: there the eye looks for it.)
+                    .padding(.bottom, regular ? 40 : 64)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height)
-                    // A tap anywhere above the line while a thought is being written puts the keyboard away (what's
-                    // written stays).
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(TapGesture().onEnded { if capturing { capturing = false } })
             }
             .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
         }
     }
 
-    /// The deck, with the timer under it on iPhone and the two ways on under it on iPad; when nothing is left, where
-    /// things stand. While the last card turns to dust everything keeps its place: what goes only fades.
+    /// The deck, and the two ways on right under it; when nothing is left, where things stand. While the last card turns to dust everything
+    /// keeps its place: what goes only fades.
     private func content(queue: [TaskItem], done: Int, total: Int) -> some View {
         let finished = queue.isEmpty && !clearing
-        let timed = timer.running || timer.over
         // (the cards under the top one show below it, 20 points: what comes next keeps clear of them)
-        return VStack(spacing: regular ? 48 : 44) {
+        return VStack(spacing: regular ? 48 : 40) {
             if !finished {
-                FocusDeck(cards: Array(queue.prefix(3)), finishing: finishing, sinking: sinking, uncovered: uncovered, clock: timer,
-                          position: "Task \(min(done + 1, total)) of \(total)", spoken: $spoken,
+                FocusDeck(cards: Array(queue.prefix(3)), finishing: finishing, sinking: sinking, uncovered: uncovered,
+                          position: tr("Task {n} of {total}", ["n": num(min(done + 1, total)), "total": num(total)]), spoken: $spoken,
                           tick: { finish($0) }, later: queue.count > 1 ? { putOff($0) } : nil, placed: { topFrame = $0 })
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                FocusActions(canPutOff: queue.count > 1, done: finishTop, later: putOffTop)
+                    .opacity(queue.isEmpty ? 0 : 1)
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
             } else if total > 0 {
-                AllDone(isToday: day == clock.today, spoken: $spoken, back: regular ? { leave() } : nil)
+                AllDone(isToday: day == clock.today, spoken: $spoken, back: leave)
                     .transition(arriving)
             } else {
-                Text("Nothing is planned for this day.")
+                Text(tr("Nothing is planned for this day."))
                     .font(.token(Tokens.Typography.callout))
                     .foregroundStyle(.ink2)
                     .multilineTextAlignment(.center)
             }
-            if regular, !finished {
-                // The two ways on under the deck (the box on the card finishes the task too).
-                FocusActions(canPutOff: queue.count > 1, fill: false, done: finishTop, later: putOffTop)
-                    .opacity(queue.isEmpty ? 0 : 1)
-                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
-            } else if !regular, !finished || timed {
-                // iPhone: the timer under the card it times (its round runs round the card). Once all is done, a round
-                // still running (or just over) stays in sight, and says when it is up.
-                FocusTimer(clock: timer, prominent: true)
-                    .opacity(queue.isEmpty && !timed ? 0 : 1)
-                    .transition(.asymmetric(insertion: .opacity, removal: reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94))))
-            }
         }
-        .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.base), value: timed)
     }
 
     /// The closing words and the way back: a few points up as they show.
@@ -225,10 +174,10 @@ struct FocusView: View {
         switch key {
         case .done: finishTop()
         case .later: putOffTop()
-        case .jot: capturing = true
         case .speak: if model.keyboard.speakOffered { router.speak() }
         case .undo: undo()
         case .leave: leave()
+        case .longer, .shorter, .start: break
         }
     }
 
@@ -239,7 +188,9 @@ struct FocusView: View {
     private func queue(_ all: [TaskItem]) -> [TaskItem] {
         let open = TaskSorting.inOrder(all.filter { !$0.done || $0.id == finishing })
         let deferred = later.compactMap { id in open.first { $0.id == id } }
-        return open.filter { !later.contains($0.id) } + deferred
+        let next = open.filter { !later.contains($0.id) }
+        // (started on a task, it begins with that one)
+        return next.filter { $0.id == router.focusFirst } + next.filter { $0.id != router.focusFirst } + deferred
     }
 
     private var current: [TaskItem] { queue(store.tasks(on: day)) }
@@ -255,9 +206,10 @@ struct FocusView: View {
     private func finish(_ task: TaskItem) {
         guard finishing == nil, store.task(task.id)?.done == false, current.first?.id == task.id else { return }
         Haptics.done()
+        timer.goPast()
         doneHere.insert(task.id)
         finishing = task.id
-        UIAccessibility.post(notification: .announcement, argument: "“\(task.title)” is done")
+        UIAccessibility.post(notification: .announcement, argument: tr("“{title}” is done", ["title": task.title]))
         Task {
             // The tick draws itself first: the list under focus takes a moment to follow, and so does the card's picture.
             try? await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 200))
@@ -345,6 +297,7 @@ struct FocusView: View {
         let queue = current
         guard finishing == nil, !task.done, queue.count > 1, queue.first?.id == task.id else { return }
         Haptics.move()
+        timer.goPast()
         let sinks = queue.count > 3 || reduceMotion
         withAnimation(reduceMotion ? nil : Motion.travel) {
             later = later.filter { $0 != task.id } + [task.id]
@@ -368,19 +321,40 @@ struct FocusView: View {
         }
     }
 
-    // MARK: A thought for later
+    // MARK: Outside the app
 
-    /// Adds the task on this day without leaving focus; it waits at the back of the queue. The line itself says it's kept.
-    private func jot() {
-        let title = thought.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
-        Haptics.add()
-        let task = store.create(title: title.cut(to: TaskItem.titleMax), date: day)
-        store.rememberAdded([task.id])
-        later.append(task.id)
-        thought = ""
-        kept += 1
-        UIAccessibility.post(notification: .announcement, argument: "Added for later")
+    /// What the Lock Screen and the Dynamic Island show of it.
+    private var outside: LiveFocus.State? {
+        let all = store.tasks(on: day)
+        guard !all.isEmpty else { return nil }
+        let queue = queue(all), waiting = Set(queue.map(\.id)), done = all.count { $0.done && !waiting.contains($0.id) }
+        var round: ClosedRange<Date>?
+        if let start = timer.started, let end = timer.end { round = start...end }
+        guard let top = queue.first else { return .init(id: "", title: "", n: all.count, count: all.count, finished: true) }
+        return .init(id: top.id, title: top.title, done: finishing == top.id, n: min(done + 1, all.count), count: all.count, round: round)
+    }
+
+    private func takeNoteBack() {
+        if let upNote { toaster.dismiss(upNote) }
+        upNote = nil
+    }
+
+    /// A phone in the pocket says that the round is up.
+    private func tellRound() { model.reminders.round(until: timer.end, minutes: timer.minutes, task: current.first?.title) }
+
+    /// Its buttons there do what they do here. (Nobody is looking: no tick is drawn, and no dust.)
+    private func comeOut() {
+        if let round = LiveFocus.shared.state?.round, round.upperBound > .now, !timer.running { timer.goOn(round) }
+        model.focusHere = { act, id in
+            guard let task = store.task(id), !task.done, finishing == nil else { return }
+            switch act {
+            case .done:
+                doneHere.insert(id)
+                store.toggle(id)
+            case .later: later = later.filter { $0 != id } + [id]
+            }
+            LiveFocus.shared.show(outside)
+        }
     }
 
     // MARK: Leaving
@@ -390,22 +364,19 @@ struct FocusView: View {
     }
 }
 
-/// Done and Later, two capsules of the app's own. On iPhone they share the foot of the screen (`fill`), Done, the
-/// prominent one, on the right where the thumb rests; on iPad they stand under the deck, with their keys on a keyboard.
+/// Later and Done, two capsules side by side under the card, no wider than they need to be; with their keys on a keyboard.
 private struct FocusActions: View {
     let canPutOff: Bool
-    let fill: Bool
     let done: () -> Void
     let later: () -> Void
     @Environment(\.showsKeyHints) private var keyHints
 
     var body: some View {
-        // Side by side; one under the other where the words wouldn't fit whole (the largest text sizes).
+        // (One under the other where the words wouldn't fit whole: the largest text sizes.)
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
-                if fill, canPutOff { laterButton }
+                if canPutOff { laterButton }
                 doneButton
-                if !fill, canPutOff { laterButton }
             }
             VStack(spacing: 10) {
                 doneButton
@@ -417,39 +388,40 @@ private struct FocusActions: View {
     private var doneButton: some View {
         Button(action: done) {
             HStack(spacing: 8) {
-                Label("Done", systemImage: "checkmark")
-                if keyHints { KeyHint(key: "Space", tone: .onPrimary) }
+                Label(tr("Done"), systemImage: "checkmark")
+                if keyHints { KeyHint(key: tr("Space"), tone: .onPrimary) }
             }
         }
-        .buttonStyle(PrimaryButtonStyle(fill: fill))
-        .accessibilityLabel("Done")
+        .buttonStyle(PrimaryButtonStyle(fill: false))
+        .accessibilityLabel(tr("Done"))
+        // (which a check gives a button by itself)
+        .accessibilityRemoveTraits(.isSelected)
         .accessibilityIdentifier("focus.done")
     }
 
     private var laterButton: some View {
         Button(action: later) {
             HStack(spacing: 8) {
-                Text("Later")
+                Text(tr("Later"))
                 if keyHints { KeyHint(key: "→") }
             }
         }
-        .buttonStyle(SecondaryButtonStyle(fill: fill))
-        .accessibilityLabel("Later")
-        .accessibilityHint("Puts the task at the end of the queue")
+        .buttonStyle(SecondaryButtonStyle(fill: false))
+        .accessibilityLabel(tr("Later"))
+        .accessibilityHint(tr("Puts the task at the end of the queue"))
         .accessibilityIdentifier("focus.later")
     }
 }
 
-/// The way back once everything is done. On iPhone it comes up where Done was, so at first it doesn't answer: a second
+/// The way back once everything is done. It comes up about where Done was, so at first it doesn't answer: a second
 /// tap meant for Done never leaves the page.
 private struct BackButton: View {
-    let fill: Bool
     let action: () -> Void
     @State private var answers = false
 
     var body: some View {
-        Button("Back to the list", action: action)
-            .buttonStyle(PrimaryButtonStyle(fill: fill))
+        Button(tr("Back to the list"), action: action)
+            .buttonStyle(PrimaryButtonStyle(fill: false))
             .allowsHitTesting(answers)
             .task {
                 try? await Task.sleep(for: .milliseconds(400))
@@ -459,149 +431,26 @@ private struct BackButton: View {
     }
 }
 
-/// The line at the foot: a thought that comes up on the way is written down here and kept for later, without leaving. It
-/// is the field new tasks are written in on the Day page: one line that grows with a longer thought, and Return keeps it
-/// (so does the arrow that shows once there are words) and leaves the keyboard up for the next one. Return on an empty
-/// line puts the keyboard away. When the thought is kept, the line says so itself for a moment.
-private struct ThoughtLine: View {
-    @Binding var text: String
-    var capturing: FocusState<Bool>.Binding
-    let kept: Bool
-    let regular: Bool
-    let submit: () -> Void
-
-    @Environment(\.showsKeyHints) private var keyHints
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// One line of it, growing with the text.
-    @ScaledMetric(relativeTo: .callout) private var height: CGFloat = 44
-
-    var body: some View {
-        let focused = capturing.wrappedValue
-        let hasWords = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        HStack(spacing: 10) {
-            ZStack {
-                if kept {
-                    Image(systemName: "checkmark")
-                        .font(.icon(11))
-                        .foregroundStyle(.ink)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.6)))
-                } else {
-                    Image(systemName: Icon.plus)
-                        .font(.icon(13))
-                        .foregroundStyle(focused ? .ink2 : .ink3)
-                        .transition(.opacity)
-                }
-            }
-            .frame(width: 16, height: 16)
-            .accessibilityHidden(true)
-            ComposerField(text: $text, style: regular ? .footnote : .callout, spoken: "Add a task for later",
-                          hint: "Return keeps the thought and the field for the next one", identifier: "focus.capture",
-                          onReturn: { if hasWords { submit() } else { capturing.wrappedValue = false } },
-                          // Esc while typing leaves the line, not focus (as on the web).
-                          onEscape: { capturing.wrappedValue = false })
-                .focused(capturing)
-                .overlay(alignment: .leading) { prompt }
-        }
-        .padding(.vertical, 10)
-        .padding(.leading, 16)
-        // (always room for the arrow: the words don't move when it shows)
-        .padding(.trailing, height)
-        .frame(minHeight: height)
-        .modifier(ThoughtSurface(focused: focused, shape: RoundedRectangle(cornerRadius: height / 2, style: .continuous)))
-        .onTapGesture { capturing.wrappedValue = true }
-        .overlay(alignment: .bottomTrailing) {
-            // Level with the last line.
-            ZStack {
-                if hasWords {
-                    arrow.transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
-                } else if keyHints, !focused {
-                    KeyHint(key: "N").allowsHitTesting(false)
-                }
-            }
-            .frame(width: height, height: height)
-        }
-        .frame(maxWidth: regular ? 400 : .infinity)
-        .padding(.horizontal, regular ? 12 : 16)
-        .animation(Motion.out(Tokens.Motion.fast), value: focused)
-        .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: kept)
-        .animation(reduceMotion ? Motion.reduced : Motion.out(Tokens.Motion.fast), value: hasWords)
-    }
-
-    /// What the empty line says: what it is for, or that the thought just written is kept. In its place the moment the
-    /// line is empty (it never fades or slides in there); the word that it is kept fades back into what it is for.
-    private var prompt: some View {
-        Text(kept ? "Added for later" : "Jot something down for later")
-            .font(regular ? .footnote : .callout)
-            .foregroundStyle(kept ? .ink : .ink3)
-            .lineLimit(1)
-            // Large text: a little smaller rather than cut off.
-            .minimumScaleFactor(0.7)
-            .contentTransition(.opacity)
-            .animation(kept ? nil : Motion.out(Tokens.Motion.fast), value: kept)
-            .opacity(text.isEmpty ? 1 : 0)
-            .transaction { $0.animation = nil }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-
-    private var arrow: some View {
-        Button(action: submit) {
-            Image(systemName: "arrow.up")
-                .font(.icon(13))
-                .foregroundStyle(.onPrimary)
-                .frame(width: height - 14, height: height - 14)
-                .background(.primaryFill, in: Circle())
-                .frame(width: height, height: height)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleStyle())
-        .accessibilityLabel("Add for later")
-        .accessibilityIdentifier("focus.capture.add")
-    }
-}
-
-/// The line's surface: on iOS 26 glass; before it, and with Reduce Transparency, the web's quiet line, white with a
-/// hairline while it's being typed in.
-private struct ThoughtSurface: ViewModifier {
-    let focused: Bool
-    /// A capsule while it is one line; the same corners once a longer thought wraps.
-    let shape: RoundedRectangle
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    func body(content: Content) -> some View {
-        Group {
-            if #available(iOS 26.0, *), !reduceTransparency {
-                content.glassEffect(.regular.interactive(), in: shape)
-            } else {
-                content.background { shape.fill(focused ? Color.surface : .clear).strokeBorder(focused ? Color.line2 : .clear, lineWidth: 1) }
-            }
-        }
-        .contentShape(shape)
-    }
-}
-
-/// Everything is done: where things stand, plainly; on iPad with the way back under it (iPhone has it at the foot).
+/// Everything is done: where things stand, plainly, with the way back under it.
 private struct AllDone: View {
     let isToday: Bool
     var spoken: AccessibilityFocusState<String?>.Binding
-    let back: (() -> Void)?
+    let back: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(isToday ? "That was the last one." : "Everything on this day is done.")
+            Text(tr(isToday ? "That was the last one." : "Everything on this day is done."))
                 .font(.token(Tokens.Typography.title2, weight: .semibold))
                 .tracking(-0.02 * Tokens.Typography.title2.size)
                 .foregroundStyle(.ink)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused(spoken, equals: FocusView.finished)
-            Text(isToday ? "Today’s list is finished." : "Nothing is left open here.")
+            Text(tr(isToday ? "Today’s list is finished." : "Nothing is left open here."))
                 .font(.token(Tokens.Typography.body))
                 .foregroundStyle(.ink2)
                 .padding(.top, 4)
-            if let back {
-                BackButton(fill: false, action: back)
-                    .padding(.top, 24)
-            }
+            BackButton(action: back)
+                .padding(.top, 24)
         }
         .multilineTextAlignment(.center)
     }

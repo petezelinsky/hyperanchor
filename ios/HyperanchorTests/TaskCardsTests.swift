@@ -46,22 +46,22 @@ final class TaskCardsTests: XCTestCase {
 
     func testTheTagSaysWhatTheWebSays() {
         XCTAssertEqual(SizeTag.spoken(.m), "Size M: Some effort")
-        XCTAssertEqual(SizeTag.spoken(.xl, guessed: true), "Size XL: Hard, Claude's guess")
+        XCTAssertEqual(SizeTag.spoken(.xl, guessed: true), "Size XL: Hard, AI guess")
         XCTAssertEqual(SizeTag.spoken(nil), "Size: none")
-        XCTAssertEqual(SizeTag.tip(.m), "Some effort · about an hour")
+        XCTAssertEqual(SizeTag.tip(.m), "Some effort, about an hour")
     }
 
     func testClaudesGuessIsExplainedUnderTheSizes() {
         let like = SizeGuess.Like(title: "Hero section copy", date: DayKey("2026-11-16")!)
         XCTAssertEqual(SizeGuesser.sentence(SizeGuess(size: .m, like: like)),
-                       "Claude's guess: about an hour, like “Hero section copy” on Nov 16.")
-        XCTAssertEqual(SizeGuesser.sentence(SizeGuess(size: .s)), "Claude's guess: under 30 min.")
+                       "AI guess: about an hour, like “Hero section copy” on Nov 16.")
+        XCTAssertEqual(SizeGuesser.sentence(SizeGuess(size: .s)), "AI guess: under 30 min.")
         // As the web's sentence: the day without its year, and a long title cut to one line.
         let old = SizeGuess.Like(title: "Write the quarterly report for the big board meeting", date: DayKey("2025-04-20")!)
         XCTAssertEqual(SizeGuesser.sentence(SizeGuess(size: .xl, like: old)),
-                       "Claude's guess: half a day, like “Write the quarterly report for the big…” on Apr 20.")
+                       "AI guess: half a day, like “Write the quarterly report for the big…” on Apr 20.")
         // Once the person has picked: what Claude had guessed.
-        XCTAssertEqual(SizeGuesser.footer(SizeGuess(size: .m, like: like), picked: .xl), "Your pick. Claude guessed some effort.")
+        XCTAssertEqual(SizeGuesser.footer(SizeGuess(size: .m, like: like), picked: .xl), "Your pick. AI guessed some effort.")
         XCTAssertNil(SizeGuesser.footer(nil, picked: .xl))
     }
 
@@ -69,7 +69,7 @@ final class TaskCardsTests: XCTestCase {
         var task = TaskItem(id: "a", date: DayKey("2026-12-07")!, title: "Gym", notes: "", done: false, size: .l, sizeBy: .ai,
                             createdAt: "x", updatedAt: "x")
         XCTAssertTrue(SizeOptions.guessed(task))
-        XCTAssertEqual(SizeOptions.footer(task), "Claude's guess. Your pick replaces it.")
+        XCTAssertEqual(SizeOptions.footer(task), "AI guess. Your pick replaces it.")
         task.sizeBy = .me
         XCTAssertNil(SizeOptions.footer(task))
         task.size = nil

@@ -4,9 +4,9 @@ import SwiftUI
 /// goals in progress stand in the order they were written down: on iPad on one grid, every card upright, whole and the
 /// same size (`GoalGrid`), as many to a row as fit; on iPhone (and in a window narrower than 560 points) in a row to
 /// swipe, the first under the page's name and the next showing its edge. Under them, apart, on a shelf of the quieter
-/// paper, the goals reached, the latest first, a tile each: one row of them (three, one above another, on iPhone), Show
-/// all for the rest. New goal is in the bar (and N); with nothing in progress an empty card stands first. A card or a tile
-/// opens its goal in a sheet (`GoalSheet`), which grows out of it.
+/// paper, the goals reached, the latest first: on iPad a tile each, one row of them and Show all for the rest; on iPhone
+/// small squares side by side (`GoalSquare`), all of them. New goal is in the bar (and N); with nothing in progress an
+/// empty card stands first. A card, a tile or a square opens its goal in a sheet (`GoalSheet`), which grows out of it.
 struct GoalsScreen: View {
     let user: AppUser
     @Environment(GoalStore.self) private var goals
@@ -15,7 +15,9 @@ struct GoalsScreen: View {
     @Environment(Router.self) private var router
     @Environment(AppModel.self) private var model
     @Environment(Preferences.self) private var prefs
+    @Environment(Toaster.self) private var toaster
     @Environment(\.narrowWindow) private var narrow
+    @Environment(\.pageTabsRoom) private var menu
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The sheet grows out of a card or a tile, and folds back onto it.
     @Namespace private var zoom
@@ -31,8 +33,9 @@ struct GoalsScreen: View {
     @State private var dropping: String?
     /// A goal reached on its way from its card to its tile (it lands on the shelf whole, not fading in).
     @State private var flying: String?
-    /// Every goal reached in view, not only the latest row of them.
-    @State private var allReached = false
+    /// The card its square folds down from, and unfolds back into (`unfolding`: on its way there).
+    @State private var folding: GoalSquare.Card?
+    @State private var unfolding = false
     /// The card or the tile the keyboard is on (iPad with a keyboard): it lifts.
     @State private var selected: String?
     /// The card the row (iPhone) shows first.
@@ -40,10 +43,25 @@ struct GoalsScreen: View {
     /// A card or a tile to bring into view.
     @State private var reveal: Reveal?
     @State private var width: CGFloat = 0
+    /// How tall the page is under its name, the menu's row included (a keyboard over it doesn't count).
+    @State private var height: CGFloat = 0
+    /// iPhone: the shelf's paper is what the page shows at its foot.
+    @State private var paper = true
+    /// The last day of this goal has just been ticked: its card is as it was, all of them in ink, until it is reached.
+    @State private var finishing: String?
     /// The goals are being read again ("Try again").
     @State private var trying = false
     /// The first goal, just written on the empty card: until its sheet is gone, its card is the one the sheet came from.
-    @State private var born: String?
+    @State private var born: (goal: String, from: String)?
+    /// Where the cards and the squares stand in the window: a goal reached flies from one to the other.
+    @State private var spots = Spots()
+    /// The square the row on the shelf shows first.
+    @State private var squareAt: String?
+
+    /// (Not watched: they change with every frame a row is swiped.)
+    private final class Spots {
+        var cards: [String: CGRect] = [:], squares: [String: CGRect] = [:]
+    }
 
     struct Opened: Identifiable {
         /// The card or the tile it was opened from ("new" for a new goal).
@@ -52,6 +70,8 @@ struct GoalsScreen: View {
         let toDone: Bool
         /// It grows out of a card or a tile on the page (not a new goal asked for from the bar).
         let zooms: Bool
+        /// What a new goal begins with.
+        var draft: GoalDraft?
     }
 
     struct Wash: Equatable {
@@ -59,6 +79,8 @@ struct GoalsScreen: View {
         /// Rising (being reached); false: draining (coming back).
         let on: Bool
         let reachedAt: String
+        /// Begun with a tap on the card itself: there is no open goal to wait for.
+        var atOnce = false
     }
 
     struct Item: Identifiable, Equatable {
@@ -73,6 +95,8 @@ struct GoalsScreen: View {
     }
 
     private static let newKey = "new"
+    /// A goal opened again, from its square to its card (seconds): as long as the way down.
+    private static let unfolds = 0.76
 
     private var today: DayKey { clock.today }
     private var aiOffered: Bool { AIOffer.shared.usage?.features?.goals != false }
@@ -82,7 +106,12 @@ struct GoalsScreen: View {
     // MARK: What there is
 
     /// While ink rises through its card, a goal reached stays on the grid; it goes to the shelf once the card is inked.
-    private func isReached(_ g: Goal) -> Bool { g.reached && !(wash?.id == g.id && wash?.on == true) }
+    /// (Once its card leaves for the shelf, `GoalMoment`.)
+    private func isReached(_ g: Goal) -> Bool {
+        g.reached && !(wash?.id == g.id && wash?.on == true) && !(router.moment?.id == g.id && router.moment?.leaves == false)
+    }
+    /// Its card is over the page just now, not on it.
+    private func isAway(_ id: String) -> Bool { router.moment?.id == id }
 
     private var active: [Goal] { goals.goals.filter { !isReached($0) } }
     private var reached: [Goal] { goals.goals.filter(isReached).sorted(by: GoalMath.latestReached) }
@@ -93,8 +122,21 @@ struct GoalsScreen: View {
         return list.isEmpty ? [Item(id: Self.newKey, goal: nil)] : list
     }
 
-    /// How many goals reached the shelf shows before Show all: a row of the grid's columns, or three on iPhone.
-    private var limit: Int { wide ? grid.cols : GoalGrid.phoneTiles }
+    /// How many goals reached the shelf shows before Show all: a row of the grid's columns; on iPhone all of them.
+    private var limit: Int { squares ? .max : grid.cols }
+    /// On iPhone the goals reached are small squares under the cards, on the same page.
+    private var squares: Bool { !wide }
+    /// How tall a card is at full size. On a short iPhone so much lower that the goals reached stand whole under
+    /// the cards; cut by the page's foot, their squares would fade into it.
+    private var cardHeight: CGFloat {
+        guard squares, height > 0, !reached.isEmpty else { return GoalCardSize.height }
+        let under = 26 + 44 + GoalSquare.side(width, count: reached.count) + 32
+        return min(GoalCardSize.height, max(306, (height - menu - under) / GoalGrid.railScale(width)))
+    }
+    /// The cards are lower than they would be, and everything stands a little closer.
+    private var short: Bool { cardHeight < GoalCardSize.height }
+    /// Every goal reached in view, not only the latest row of them.
+    private var allReached: Bool { router.places.allReached }
     private var onShelf: [Goal] {
         let all = reached
         return allReached && all.count > limit ? all : Array(all.prefix(limit))
@@ -103,7 +145,10 @@ struct GoalsScreen: View {
     private func faceModel(_ goal: Goal?, linked: [String: [TaskItem]]) -> GoalFaceModel {
         guard let g = goal else { return .empty(today: today) }
         let progress = GoalMath.goalProgress(g, steps: linked[g.id] ?? [], today: today)
-        return GoalFaceModel(goal: g, progress: progress, today: today, aiOffered: aiOffered, won: g.reached && wash?.id != g.id)
+        var face = GoalFaceModel(goal: g, progress: progress, today: today, aiOffered: aiOffered, won: g.reached && wash?.id != g.id,
+                                 run: g.reached ? nil : linked[g.id].flatMap { Run.current(of: $0) ?? (finishing == g.id ? Run.finished(of: $0) : nil) }.map { RunFace($0, today: today) })
+        face.ringing = wash?.id == g.id && wash?.atOnce == true
+        return face
     }
 
     /// The reached face the ink uncovers while `item` is being reached or comes back from the shelf.
@@ -128,22 +173,26 @@ struct GoalsScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.surface)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            let all = size.height + menu
+            height = size.width == width ? max(height, all) : all
+            width = size.width
+        }
         .sheet(item: $opened, onDismiss: {
             born = nil
             let run = afterClose
             afterClose = nil
             run?()
         }) { o in
-            GoalSheet(goal: o.goal, toDone: o.toDone) { end in ended(end) }
+            GoalSheet(goal: o.goal, run: o.goal.flatMap { tasks.run(ofGoal: $0.id) }, begun: o.draft, toDone: o.toDone, road: squares) { end in ended(end) }
                 .modifier(GoalZoomIn(id: o.id, namespace: zoom, on: o.zooms))
                 .modifier(GoalSheetSizing())
         }
         .onChange(of: router.goalFocus, initial: true) { _, _ in takeFocus() }
         .onChange(of: goals.ready) { _, _ in takeFocus() }
-        .onChange(of: router.newGoalRequest) { _, request in if request != nil { newGoal() } }
+        .onChange(of: router.newGoalRequest) { _, request in if request != nil, router.tab == .goals { newGoal() } }
         // A goal open: the app's plain keys stand aside (the goal's own are Esc and ⌘↵).
-        .onChange(of: opened != nil) { _, open in router.goalOpen = open }
+        .onChange(of: opened != nil) { _, open in if router.tab == .goals { router.goalOpen = open } }
         .onDisappear { router.goalOpen = false }
     }
 
@@ -151,14 +200,14 @@ struct GoalsScreen: View {
     private func failed(_ error: GoalStore.LoadError) -> some View {
         let offline = error == .offline
         return VStack(spacing: 0) {
-            Text(offline ? "You’re offline." : "Couldn’t load your goals.")
+            Text(offline ? tr("You’re offline.") : tr("Couldn’t load your goals."))
                 .type(Tokens.Typography.headline, weight: .semibold)
                 .foregroundStyle(.ink)
-            Text(offline ? "Your goals will show up when you’re back." : "Something went wrong on our side. Try again in a moment.")
+            Text(offline ? tr("Your goals will show up when you’re back.") : tr("Something went wrong on our side. Try again in a moment."))
                 .type(Tokens.Typography.footnote)
                 .foregroundStyle(.ink3)
                 .padding(.top, 4)
-            Button(trying ? "Trying…" : "Try again") {
+            Button(trying ? tr("Trying…") : tr("Try again")) {
                 trying = true
                 Task {
                     await goals.load(today: today, weekStart: prefs.weekStart, aiOffered: model.plansSteps)
@@ -182,19 +231,26 @@ struct GoalsScreen: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if width > 0 {
+                    if width > 0, first {
+                        FirstGoal(today: today, size: CGSize(width: width, height: height - menu - (narrow ? 20 : 48)), zoom: zoom, own: Self.newKey) { begin($0) }
+                            .transition(.identity)
+                    } else if width > 0 {
                         Group {
                             if wide { gridOfCards(items, linked: linked) } else { row(items, linked: linked) }
                         }
                         // A card coming back from the shelf travels over its paper.
                         .zIndex(wash?.on == false ? 1 : 0)
-                        if !reached.isEmpty { shelf(reached, linked: linked) }
+                        if !reached.isEmpty {
+                            if squares { rowOfSquares(reached, linked: linked) } else { shelf(reached, linked: linked) }
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+            .background { ListStart(list: .page(.goals)) }
             .pageTopMargin()
+            .pageGround(paper && !reached.isEmpty ? .canvas : .surface)
             .background { keys(items) }
             .onChange(of: reveal) { _, r in
                 guard let r else { return }
@@ -203,15 +259,6 @@ struct GoalsScreen: View {
         }
         // Show all and Show less: the rest of the tiles come and go.
         .animation(Motion.choose(Motion.out(Tokens.Motion.fold), reduceMotion: reduceMotion), value: allReached)
-    }
-
-    /// How goals work, before the first one (under the empty card).
-    private var hint: some View {
-        Text("As many goals as you need. Each one moves by small steps you tick off in Tasks.")
-            .type(Tokens.Typography.footnote)
-            .foregroundStyle(.ink3)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
     }
 
     // MARK: iPad: the grid
@@ -225,11 +272,10 @@ struct GoalsScreen: View {
             }
             // From the left edge, as wide as its columns (a card stops growing at 300 points; the room left stays at the right).
             .frame(width: CGFloat(g.cols) * g.w + CGFloat(g.cols - 1) * GoalGrid.gap)
-            if goals.goals.isEmpty { hint.frame(width: g.w) }
         }
         .padding(EdgeInsets(top: GoalGrid.top, leading: GoalGrid.side, bottom: 24, trailing: GoalGrid.side))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("In progress")
+        .accessibilityLabel(tr("In progress"))
     }
 
     // MARK: iPhone: the row
@@ -242,8 +288,9 @@ struct GoalsScreen: View {
                     ForEach(items) { item in card(item, k: k, linked: linked) }
                 }
                 .scrollTargetLayout()
-                .padding(.top, GoalGrid.top)
-                .padding(.bottom, 24)
+                // (Every page's cards begin on the same line.)
+                .padding(.top, squares ? 8 : GoalGrid.top)
+                .padding(.bottom, short ? 18 : 24)
             }
             .contentMargins(.horizontal, GoalGrid.side, for: .scrollContent)
             // A flick goes as far as it is thrown; wherever it stops, a card stands at the edge.
@@ -251,15 +298,10 @@ struct GoalsScreen: View {
             .scrollPosition(id: $railAt, anchor: .leading)
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
+            .background { ListStart(list: .cards) }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("In progress")
+            .accessibilityLabel(tr("In progress"))
             .accessibilityIdentifier("goals.row")
-            if goals.goals.isEmpty {
-                hint
-                    .frame(width: GoalCardSize.width * k)
-                    .padding(.horizontal, GoalGrid.side)
-                    .padding(.bottom, 24)
-            }
         }
     }
 
@@ -269,14 +311,29 @@ struct GoalsScreen: View {
     private func card(_ item: Item, k: CGFloat, linked: [String: [TaskItem]]) -> some View {
         let model = faceModel(item.goal, linked: linked)
         let washing = washed(model, item)
+        // (Nothing drains, the square is the card by the time it stands in its place.)
+        let inked = squares ? nil : washing
+        let tall = cardHeight
         return ZStack(alignment: .bottom) {
             Button { open(item) } label: {
-                GoalCard(model: model, chevron: item.goal != nil, lifted: selected == item.id, wash: washing?.0, washed: washing?.1,
-                         drainAfter: Tokens.Motion.turn)
-                    .modifier(GoalZoomSource(id: born == item.id ? Self.newKey : item.id, namespace: zoom))
+                GoalCard(model: model, chevron: item.goal != nil, lifted: selected == item.id, wash: inked?.0, washed: inked?.1,
+                         drainAfter: wash?.atOnce == true ? 0 : Tokens.Motion.turn)
+                    .modifier(GoalZoomSource(id: born?.goal == item.id ? born!.from : item.id, namespace: zoom))
             }
             .buttonStyle(GoalCardPress())
-            if item.goal != nil {
+            if let goal = item.goal, let run = model.run {
+                // Today's tick, right on the card.
+                Button { tick(goal) } label: {
+                    Color.clear
+                        .frame(height: RunToday.height + 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(run.today == nil)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+                .accessibilityHidden(true)
+            } else if item.goal != nil {
                 Button { open(item, toDone: true) } label: {
                     Color.clear
                         .frame(height: 70)
@@ -289,22 +346,59 @@ struct GoalsScreen: View {
                 .accessibilityHidden(true)
             }
         }
-        .frame(width: GoalCardSize.width, height: GoalCardSize.height)
+        .frame(width: GoalCardSize.width, height: tall)
+        .environment(\.goalCardHeight, tall)
+        .opacity(isAway(item.id) ? 0 : 1)
+        .overlay(alignment: .topLeading) {
+            // The ring at the card's head: the whole goal, or only what was done for it today? People take it for either, so it asks.
+            // (A goal with a tick a day has its tick at the foot.)
+            if let goal = item.goal, wash == nil, model.run == nil {
+                Menu {
+                    Button(tr("Done for today"), systemImage: "checkmark.circle") { didToday(goal) }
+                    Button(tr("Goal reached"), systemImage: Icon.goals) { reached(from: goal) }
+                } label: {
+                    Color.clear.frame(width: 52, height: 52).contentShape(Circle())
+                }
+                .menuOrder(.fixed)
+                .menuIndicator(.hidden)
+                .buttonStyle(GoalRingPress())
+                .offset(x: GoalRing.center.x - 26, y: GoalRing.center.y - 26)
+                .accessibilityHidden(true)
+            }
+        }
         .scaleEffect(k, anchor: .topLeading)
-        .frame(width: GoalCardSize.width * k, height: GoalCardSize.height * k, alignment: .topLeading)
+        .frame(width: GoalCardSize.width * k, height: tall * k, alignment: .topLeading)
         // Coming back from its tile, the card unfolds from the tile's height: it is cut to the box it flies in.
         .frame(minWidth: 0, idealWidth: GoalCardSize.width * k, maxWidth: GoalCardSize.width * k,
-               minHeight: 0, idealHeight: GoalCardSize.height * k, maxHeight: GoalCardSize.height * k, alignment: .topLeading)
+               minHeight: 0, idealHeight: tall * k, maxHeight: tall * k, alignment: .topLeading)
+        .overlay {
+            if unfolding, returning(item.id), let folding, let won = washing?.1 {
+                let side = GoalSquare.side(width, count: reached.count + 1)
+                GoalSquare(model: won, side: side, from: folding)
+                    // It is graphite on its way, and paper as it settles.
+                    .visualEffect { square, now in
+                        square.opacity(SkyMath.smooth(0, 0.045, (folding.width - now.size.width) / max(1, folding.width - side)))
+                    }
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: returning(item.id) ? Tokens.Radius.card * k : 0, style: .continuous).inset(by: returning(item.id) ? 0 : -60))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.cards[item.id] = $0 }
         .modifier(GoalFlight(id: item.goal?.id, namespace: fly, on: !reduceMotion))
+        .modifier(GoalDrop(on: squares && dropping == item.id))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.goal?.title ?? "New goal")
+        .accessibilityLabel(item.goal?.title ?? tr("New goal"))
         .accessibilityValue(item.goal == nil ? "" : model.spoken(today: today))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open(item) }
         .accessibilityActions {
-            if item.goal != nil {
-                Button("What was done") { open(item, toDone: true) }
+            if let goal = item.goal {
+                if let run = model.run {
+                    if let today = run.today { Button(today ? tr("Open today again") : tr("Done for today")) { tick(goal) } }
+                } else {
+                    Button(tr("What was done")) { open(item, toDone: true) }
+                    Button(tr("Done for today")) { didToday(goal) }
+                }
+                Button(tr("Mark as reached")) { reached(from: goal) }
             }
         }
         .accessibilityIdentifier(item.goal == nil ? "goals.new" : "goals.card")
@@ -314,7 +408,10 @@ struct GoalsScreen: View {
             ? .asymmetric(insertion: .opacity, removal: .opacity.combined(with: .offset(y: 16)).combined(with: .scale(scale: 0.95)))
             // A card coming back from its tile is the tile unfolding; a card that went to the shelf gives way to its tile.
             : .asymmetric(insertion: returning(item.id) && !reduceMotion ? .identity : .opacity,
-                          removal: .opacity.animation(.easeOut(duration: reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.fast))))
+                          // (It leaves for its square, which is there in its place, just as large, and folds
+                          // down. One deleted has gone by then: `GoalDrop`.)
+                          removal: squares && !reduceMotion ? .identity
+                              : .opacity.animation(.easeOut(duration: reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.fast))))
     }
 
     // MARK: The shelf
@@ -326,7 +423,7 @@ struct GoalsScreen: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 HStack(spacing: 7) {
-                    Text("Reached")
+                    Text(tr("Reached|goals"))
                         .type(Tokens.Typography.footnote, weight: .semibold)
                         .foregroundStyle(.ink)
                     Text(GoalWords.number(reached.count))
@@ -339,10 +436,10 @@ struct GoalsScreen: View {
                 Spacer(minLength: 0)
                 if more {
                     Button {
-                        allReached.toggle()
+                        router.places.allReached.toggle()
                     } label: {
                         HStack(spacing: 4) {
-                            Text(allReached ? "Show less" : "Show all")
+                            Text(allReached ? tr("Show less") : tr("Show all"))
                             Image(systemName: "chevron.down")
                                 .font(.icon(10))
                                 .foregroundStyle(.ink3)
@@ -364,15 +461,47 @@ struct GoalsScreen: View {
         }
         .padding(EdgeInsets(top: wide ? 14 : 12, leading: GoalGrid.side, bottom: wide ? 32 : 28, trailing: GoalGrid.side))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(alignment: .top) {
-            // The paper goes on under the page's foot (and under a pull past it).
-            Color.canvas
-                .frame(height: 6000)
-                .hairline(.top)
-                .accessibilityHidden(true)
-        }
+        .background(alignment: .top) { shelfPaper }
+        .onGeometryChange(for: Bool.self) { g in g.bounds(of: .scrollView(axis: .vertical)).map { $0.maxY > 60 } ?? true } action: { paper = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("goals.shelf")
+    }
+
+    /// The goals reached in one row of small squares, the latest first. As many as there are, the page stays as
+    /// high as it is: more than three are swiped through.
+    private func rowOfSquares(_ reached: [Goal], linked: [String: [TaskItem]]) -> some View {
+        let side = GoalSquare.side(width, count: reached.count)
+        return VStack(alignment: .leading, spacing: 12) {
+            PartName(name: tr("Reached|goals"), note: GoalWords.number(reached.count))
+                .padding(.horizontal, TaskCard.mark)
+            ScrollView(.horizontal) {
+                HStack(spacing: GoalSquare.gap) {
+                    ForEach(reached) { goal in tile(goal, k: 1, linked: linked, side: side) }
+                }
+                .scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, GoalGrid.side, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
+            .scrollPosition(id: $squareAt, anchor: .leading)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+        }
+        .padding(.top, short ? 14 : 18)
+        .padding(.bottom, 28)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .top) { shelfPaper }
+        .onGeometryChange(for: Bool.self) { g in g.bounds(of: .scrollView(axis: .vertical)).map { $0.maxY > 60 } ?? true } action: { paper = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("goals.shelf")
+    }
+
+    /// The shelf's paper goes on under the page's foot (and under a pull past it).
+    private var shelfPaper: some View {
+        Color.canvas
+            .frame(height: 6000)
+            .hairline(.top)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -404,15 +533,26 @@ struct GoalsScreen: View {
         }
     }
 
-    private func tile(_ goal: Goal, k: CGFloat, linked: [String: [TaskItem]]) -> some View {
+    /// `side`: a square so large in place of the tile.
+    private func tile(_ goal: Goal, k: CGFloat, linked: [String: [TaskItem]], side: CGFloat? = nil) -> some View {
         let model = faceModel(goal, linked: linked)
         let item = Item(id: goal.id, goal: goal)
         return Button { open(item) } label: {
-            GoalTile(model: model, k: k, lifted: selected == goal.id)
-                .modifier(GoalZoomSource(id: goal.id, namespace: zoom))
+            Group {
+                if let side {
+                    GoalSquare(model: model, side: side, lifted: selected == goal.id, from: flying == goal.id && !reduceMotion ? folding : nil)
+                } else {
+                    GoalTile(model: model, k: k, lifted: selected == goal.id)
+                }
+            }
+            .modifier(GoalZoomSource(id: goal.id, namespace: zoom, radius: side == nil ? Tokens.Radius.card : GoalSquare.radius))
         }
         .buttonStyle(GoalCardPress())
         .modifier(GoalFlight(id: goal.id, namespace: fly, on: !reduceMotion))
+        // (Its place on the shelf, however large the square still is.)
+        .frame(width: side, height: side)
+        .opacity(isAway(goal.id) ? 0 : 1)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.squares[goal.id] = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(goal.title)
         .accessibilityValue(model.spoken(today: today))
@@ -420,6 +560,8 @@ struct GoalsScreen: View {
         .accessibilityAction { open(item) }
         .accessibilityIdentifier("goals.tile")
         .id(goal.id)
+        // On its way down it passes over the others while they make room.
+        .zIndex(flying == goal.id ? 1 : 0)
         .transition(.asymmetric(insertion: flying == goal.id && !reduceMotion ? .identity : .opacity,
                                 removal: .opacity.animation(.easeOut(duration: reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.fast))))
     }
@@ -466,7 +608,7 @@ struct GoalsScreen: View {
     // MARK: Opening and closing
 
     private func open(_ item: Item, toDone: Bool = false, keepSelection: Bool = false) {
-        guard opened == nil, wash == nil else { return }
+        guard opened == nil, wash == nil, router.moment == nil else { return }
         if !keepSelection { selected = nil }
         opened = Opened(id: item.id, goal: item.goal, toDone: toDone && item.goal != nil, zooms: true)
     }
@@ -475,9 +617,19 @@ struct GoalsScreen: View {
     /// own, and the new card is shown once it is kept.
     private func newGoal() {
         guard goals.ready, opened == nil, wash == nil else { return }
+        if first { return begin(nil) }
         if let empty = items.first(where: { $0.goal == nil }) { return open(empty) }
         selected = nil
         opened = Opened(id: Self.newKey, goal: nil, toDone: false, zooms: false)
+    }
+
+    /// No goal has been written yet (`FirstGoal`).
+    private var first: Bool { goals.goals.isEmpty }
+
+    /// The first one, from what is offered or from nothing.
+    private func begin(_ start: FirstGoal.Start?) {
+        guard opened == nil else { return }
+        opened = Opened(id: start?.id ?? Self.newKey, goal: nil, toDone: false, zooms: true, draft: start?.draft(today: today))
     }
 
     private func close(then: (() -> Void)? = nil) {
@@ -490,10 +642,25 @@ struct GoalsScreen: View {
         case .closed:
             close()
         case .saved(let goal, let isNew):
-            if isNew, opened?.zooms == true { born = goal.id }
-            close { if isNew { show(goal.id) } }
+            if isNew, let opened, opened.zooms { born = (goal.id, opened.id) }
+            close {
+                guard isNew else { return }
+                show(goal.id)
+                if tasks.run(ofGoal: goal.id) != nil { model.offer(.evening) }
+            }
         case .reach(let goal):
-            close { reach(goal) }
+            finishing = goal.id
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                finishing = nil
+            }
+            // (The card takes over as the sheet has folded down onto it, not once iOS is done with the sheet.)
+            guard squares, !reduceMotion, !goal.reached else { return close { reach(goal) } }
+            close()
+            Task {
+                try? await Task.sleep(for: .milliseconds(260))
+                reach(goal)
+            }
         case .delete(let goal):
             close { drop(goal) }
         case .openTasks:
@@ -501,6 +668,8 @@ struct GoalsScreen: View {
                 router.goToToday(today)
                 router.show(.day, today: today)
             }
+        case .openRoad(let goal):
+            close { router.openRoad(at: goal.id) }
         }
     }
 
@@ -515,19 +684,21 @@ struct GoalsScreen: View {
     /// Reached: ink rises through the card; then its tile goes to the first place on the shelf while the others make
     /// room. Opened again: the card comes back from its tile to its place, inked, and the ink drains. With Reduce Motion
     /// nothing flies: the card and the tile fade.
-    private func reach(_ goal: Goal) {
+    private func reach(_ goal: Goal, atOnce: Bool = false) {
         guard let now = goals.goal(goal.id) else { return }
         let on = !now.reached
+        if on, squares, !reduceMotion, let from = spots.cards[now.id] { return celebrate(now, from: from, undo: atOnce) }
         let move = Motion.choose(.timingCurve(Tokens.Motion.turnCurve.x1, Tokens.Motion.turnCurve.y1, Tokens.Motion.turnCurve.x2,
                                               Tokens.Motion.turnCurve.y2, duration: Tokens.Motion.turn), reduceMotion: reduceMotion)
         if on {
-            wash = Wash(id: now.id, on: true, reachedAt: TaskItem.timestamp())
+            wash = Wash(id: now.id, on: true, reachedAt: TaskItem.timestamp(), atOnce: atOnce)
             goals.update(now.id, GoalPatch(reached: true))
             Haptics.success()
             Task {
-                try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 1080))
+                try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : atOnce ? 820 : 1080))
                 guard wash?.id == now.id else { return }
                 handOver(now.id)
+                folding = cardNow
                 withAnimation(move) {
                     flying = now.id
                     wash = nil
@@ -538,15 +709,98 @@ struct GoalsScreen: View {
             return
         }
         // Back to the grid: a goal that was under Show all comes back just the same.
-        withAnimation(move) {
+        folding = cardNow
+        unfolding = squares && !reduceMotion
+        let long = unfolding ? Self.unfolds : Tokens.Motion.turn
+        withAnimation(unfolding ? .timingCurve(0.42, 0, 0.18, 1, duration: long) : move) {
             wash = Wash(id: now.id, on: false, reachedAt: now.reachedAt ?? TaskItem.timestamp())
             goals.update(now.id, GoalPatch(reached: false))
         }
         Task {
             try? await Task.sleep(for: .milliseconds(60))
             show(now.id)
-            try? await Task.sleep(for: .milliseconds(Int((Tokens.Motion.turn + 0.82) * 1000)))
+            try? await Task.sleep(for: .milliseconds(Int(long * 1000) - (squares ? 20 : 80)))
+            unfolding = false
+            // (The ink drains.)
+            if !squares { try? await Task.sleep(for: .milliseconds(900)) }
             if wash?.id == now.id { wash = nil }
+        }
+    }
+
+    /// The goal's card has the screen to itself for a moment, and then lands on the shelf (`GoalMoment`).
+    private func celebrate(_ goal: Goal, from: CGRect, undo: Bool) {
+        guard router.moment == nil else { return }
+        let moment = GoalMoment(goal, steps: tasks.tasks.values.filter { $0.goalId == goal.id }, today: today, aiOffered: aiOffered,
+                                from: from, tall: cardHeight, side: GoalSquare.side(width, count: reached.count + 1))
+        var still = Transaction()
+        still.disablesAnimations = true
+        moment.onHome = { [weak moment] in
+            // The page makes room for it, out of sight.
+            withTransaction(still) {
+                handOver(goal.id)
+                squareAt = goal.id
+            }
+            Task {
+                await NextFrame.drawn()
+                try? await Task.sleep(for: .milliseconds(30))
+                moment?.land(at: spots.squares[goal.id])
+            }
+        }
+        moment.onDone = {
+            withTransaction(still) { router.moment = nil }
+            GoalMomentWindow.hide()
+            guard undo else { return }
+            toaster.show(tr("Goal reached"), action: tr("Undo")) { [goals] in
+                guard goals.goal(goal.id)?.reached == true else { return }
+                reach(goal)
+            }
+        }
+        GoalMomentWindow.show(moment, clock: clock)
+        withTransaction(still) {
+            router.moment = moment
+            goals.update(goal.id, GoalPatch(reached: true))
+        }
+        AccessibilityNotification.Announcement(tr("Goal reached: {title}", ["title": goal.title])).post()
+    }
+
+    /// Today's tick on the card itself. With the last of them the goal is reached.
+    private func tick(_ goal: Goal) {
+        guard opened == nil, wash == nil, router.moment == nil, let run = tasks.run(ofGoal: goal.id) else { return }
+        let on = run.doneOn(today) == nil
+        Haptics.ticked(on)
+        if on, run.open.count == 1 { finishing = goal.id }
+        guard tasks.tick(run, on, today: today) else { return }
+        Task {
+            // (The circle fills first.)
+            try? await Task.sleep(for: .milliseconds(560))
+            reached(from: goal)
+            finishing = nil
+        }
+    }
+
+    /// Something was done for it today, without a step planned: it is a step done, and its week grows by it.
+    private func didToday(_ goal: Goal) {
+        let step = tasks.create(title: goal.title, date: today, done: true, goalId: goal.id)
+        Haptics.done()
+        let undo = tasks.rememberAdded([step.id])
+        toaster.show(tr("Counted for today"), action: tr("Undo")) { [tasks] in tasks.undo(undo) }
+    }
+
+    /// A card as it stands on the page now.
+    private var cardNow: GoalSquare.Card {
+        GoalSquare.Card(width: GoalCardSize.width * GoalGrid.railScale(width), tall: cardHeight)
+    }
+
+    /// Reached with the ring on its card: a tap goes astray more easily than the button in an open goal, so it can be undone.
+    private func reached(from goal: Goal) {
+        guard opened == nil, wash == nil, router.moment == nil else { return }
+        reach(goal, atOnce: true)
+        // (It says so itself, once its card has landed.)
+        if router.moment != nil { return }
+        toaster.show(tr("Goal reached"), action: tr("Undo")) { [goals] in
+            guard goals.goal(goal.id)?.reached == true else { return }
+            wash = nil
+            reach(goal)
         }
     }
 
@@ -560,10 +814,11 @@ struct GoalsScreen: View {
 
     /// Deleted: the card (or the tile) drops out, and the rest close up behind it.
     private func drop(_ goal: Goal) {
-        dropping = goal.id
+        let drops = squares && items.contains { $0.id == goal.id }
+        withAnimation(drops ? .easeOut(duration: reduceMotion ? Tokens.Motion.reduced : Tokens.Motion.fast) : nil) { dropping = goal.id }
         Task {
-            // The way out is set on the card before it goes.
-            try? await Task.sleep(for: .milliseconds(16))
+            // The way out is set on the card before it goes. (It has gone before the row closes up.)
+            try? await Task.sleep(for: .milliseconds(drops ? 150 : 16))
             withAnimation(Motion.choose(Motion.out(Tokens.Motion.fold), reduceMotion: reduceMotion)) {
                 handOver(goal.id)
                 goals.remove(goal.id)
@@ -579,7 +834,7 @@ struct GoalsScreen: View {
     private func takeFocus() {
         guard goals.ready, let id = router.goalFocus, let goal = goals.goal(id) else { return }
         router.goalFocus = nil
-        if isReached(goal), !onShelf.contains(where: { $0.id == id }) { allReached = true }
+        if isReached(goal), !onShelf.contains(where: { $0.id == id }) { router.places.allReached = true }
         Task {
             // Once the page (and the shelf, opened) is laid out.
             try? await Task.sleep(for: .milliseconds(80))
@@ -591,10 +846,19 @@ struct GoalsScreen: View {
 // MARK: - Pressing
 
 /// A card or a tile pressed: it gives a little.
-private struct GoalCardPress: ButtonStyle {
+struct GoalCardPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .animation(.easeOut(duration: Tokens.Motion.fast), value: configuration.isPressed)
+    }
+}
+
+/// The ring pressed: a soft tint around it.
+private struct GoalRingPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background { Circle().fill(.ink.opacity(configuration.isPressed ? 0.07 : 0)).padding(6) }
             .animation(.easeOut(duration: Tokens.Motion.fast), value: configuration.isPressed)
     }
 }
@@ -611,6 +875,21 @@ private struct GoalWeeksPress: ButtonStyle {
                     .opacity(configuration.isPressed ? 1 : 0)
             }
             .animation(.easeOut(duration: Tokens.Motion.fast), value: configuration.isPressed)
+    }
+}
+
+/// A goal deleted. Its card sinks out of the row, still in its place there. (Not as a transition: which one a
+/// view leaves by is settled when it comes, and a card leaves for its square.)
+private struct GoalDrop: ViewModifier {
+    let on: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let moves = on && !reduceMotion
+        content
+            .scaleEffect(moves ? 0.95 : 1)
+            .offset(y: moves ? 16 : 0)
+            .opacity(on ? 0 : 1)
     }
 }
 
@@ -635,14 +914,15 @@ private struct GoalFlight: ViewModifier {
 // MARK: - The sheet's way in
 
 /// The card or the tile a goal opens from (iOS 18: the sheet grows out of it).
-private struct GoalZoomSource: ViewModifier {
+struct GoalZoomSource: ViewModifier {
     let id: String
     let namespace: Namespace.ID
+    var radius = Tokens.Radius.card
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
             content.matchedTransitionSource(id: id, in: namespace) { source in
-                source.clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
+                source.clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             }
         } else {
             content
@@ -650,7 +930,7 @@ private struct GoalZoomSource: ViewModifier {
     }
 }
 
-private struct GoalZoomIn: ViewModifier {
+struct GoalZoomIn: ViewModifier {
     let id: String
     let namespace: Namespace.ID
     /// Off for a new goal asked for from the bar: there is no card for it yet, and the sheet comes up as sheets do.
@@ -666,7 +946,7 @@ private struct GoalZoomIn: ViewModifier {
 }
 
 /// iPad: a large sheet, the size of a page.
-private struct GoalSheetSizing: ViewModifier {
+struct GoalSheetSizing: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
             content.presentationSizing(.page)

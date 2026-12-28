@@ -2,415 +2,374 @@ import CoreGraphics
 import XCTest
 @testable import Hyperanchor
 
-/// The goals' lines, their steps, obstacles and Claude's ideas; the lanes; the next steps; what got done, day by day and
-/// week by week (`buildWorld` in world.ts).
+/// What the Roadmap knows about every goal and says about it (`buildWorld` in world.ts, snags.ts and words.ts).
 final class RoadmapWorldTests: XCTestCase {
     override func setUp() { DayKey.weekStart = RoadmapFixture.weekStart }
+    override func tearDown() { DayKey.weekStart = 1 }
 
-    private struct Step: Decodable {
-        let key: String, title: String, n: Int, size: Int?, done: Bool, task: String?
+    private struct Stretch: Decodable, Equatable {
+        let from: Int
+        let to: Int?
+    }
+
+    private struct Known: Decodable {
+        struct Remedy: Decodable { let `do`: String, n: Int, title: String? }
+        struct Hurdle: Decodable {
+            let id: String, n: Int, by: String, step: String?, fix: String?, remedy: Remedy?, title: String, why: String, button: String
+        }
+        struct Goal: Decodable {
+            let id: String, due: Int?, eta: Int?, late: Int, count: Int
+            let done: [String], ahead: [String], missed: [String]
+            let empty: [Stretch], toPlan: Stretch?, asks: Stretch?
+            let ideas: [String], hurdles: [Hurdle]
+            let date: String, far: String, warn: Bool, forecast: String?, plan: String?, add: String
+        }
+        struct Reached: Decodable { let id: String, n: Int, late: Int?, count: Int, done: [String], arrival: String? }
+        struct Week: Decodable { let first: Int, tasks: [String], steps: Int, said: String }
+        let world: String
+        let goals: [Goal], reached: [Reached]
+        let queue: [String], missed: [String], last: String?, first: Int
+        let weeks: [Week]
+    }
+
+    private struct File: Decodable { let known: [Known] }
+
+    private func list(_ s: [RoadmapWorld.Stretch]) -> [Stretch] { s.map { Stretch(from: $0.from, to: $0.to) } }
+    private func pairs(_ list: [RoadmapWorld.Next]) -> [String] { list.map { "\($0.step.key):\($0.goal.id)" } }
+
+    func testEveryGoalIsKnownAsOnTheWeb() {
+        let known = RoadmapFixture.read(File.self).known, now = RoadmapFixture.now
+        XCTAssertEqual(known.count, 5)
+        for k in known {
+            let W = RoadmapFixture.world(k.world)
+            XCTAssertEqual(W.now, now)
+            XCTAssertEqual(W.goals.map(\.id), k.goals.map(\.id), k.world)
+            for (g, want) in zip(W.goals, k.goals) {
+                let at = "\(k.world) \(g.id)"
+                XCTAssertEqual(g.due, want.due, at)
+                XCTAssertEqual(g.eta, want.eta, at)
+                XCTAssertEqual(g.late, want.late, at)
+                XCTAssertEqual(g.count, want.count, at)
+                XCTAssertEqual(g.done.map(\.key), want.done, at)
+                XCTAssertEqual(g.ahead.map(\.key), want.ahead, at)
+                XCTAssertEqual(g.missed.map(\.key), want.missed, at)
+                XCTAssertEqual(list(g.empty), want.empty, at)
+                XCTAssertEqual(RoadmapWords.stretchToPlan(g, now: now).map { list([$0])[0] }, want.toPlan, at)
+                XCTAssertEqual(RoadmapWorld.daysToPlan(g).map { Stretch(from: $0.from, to: $0.to) }, want.asks, at)
+                XCTAssertEqual(g.ideas.map { "\($0.key)@\($0.n)/\($0.minutes!)" }, want.ideas, at)
+                check(g.hurdles, want.hurdles, at)
+                XCTAssertEqual(RoadmapWords.dateOf(g, now: now), want.date, at)
+                XCTAssertEqual(RoadmapWords.farOf(g, now: now).text, want.far, at)
+                XCTAssertEqual(RoadmapWords.farOf(g, now: now).warn, want.warn, at)
+                XCTAssertEqual(RoadmapWords.forecast(g, now: now), want.forecast, at)
+                XCTAssertEqual(RoadmapWords.planWords(g, now: now), want.plan, at)
+                XCTAssertEqual(RoadmapWords.addWords(g), want.add, at)
+            }
+            XCTAssertEqual(W.reached.map(\.id), k.reached.map(\.id), k.world)
+            for (r, want) in zip(W.reached, k.reached) {
+                XCTAssertEqual(r.n, want.n, r.id)
+                XCTAssertEqual(r.late, want.late, r.id)
+                XCTAssertEqual(r.count, want.count, r.id)
+                XCTAssertEqual(r.done.map(\.key), want.done, r.id)
+                XCTAssertEqual(RoadmapWords.arrival(r), want.arrival, r.id)
+            }
+            XCTAssertEqual(pairs(W.queue), k.queue, k.world)
+            XCTAssertEqual(pairs(W.missed), k.missed, k.world)
+            XCTAssertEqual(W.last.map { pairs([$0])[0] }, k.last, k.world)
+            XCTAssertEqual(W.first, k.first, k.world)
+            let weeks = RoadmapCast.weeks(W)
+            XCTAssertEqual(weeks.map(\.first), k.weeks.map(\.first), k.world)
+            for (w, want) in zip(weeks, k.weeks) {
+                XCTAssertEqual(w.tasks.map(\.id), want.tasks, "\(k.world), week \(w.first)")
+                XCTAssertEqual(w.steps, want.steps, "\(k.world), week \(w.first)")
+                XCTAssertEqual(RoadmapWords.weekWords(w.first, now: now), want.said)
+            }
+        }
+    }
+
+    private func check(_ hurdles: [RoadmapHurdle], _ want: [Known.Hurdle], _ at: String) {
+        XCTAssertEqual(hurdles.map(\.id), want.map(\.id), at)
+        for (h, w) in zip(hurdles, want) {
+            XCTAssertEqual(h.n, w.n, w.id)
+            XCTAssertEqual(h.step?.key, w.step, w.id)
+            XCTAssertEqual(h.fix?.key, w.fix, w.id)
+            let by = switch h.what {
+            case .claude: "claude"
+            case .full: "full"
+            case .past: "past"
+            case .pace: "pace"
+            case .quiet: "quiet"
+            }
+            XCTAssertEqual(by, w.by, w.id)
+            switch h.remedy {
+            case nil: XCTAssertNil(w.remedy, w.id)
+            case .add(let title, let n): XCTAssertEqual(["add", title, "\(n)"], [w.remedy?.do, w.remedy?.title, w.remedy.map { "\($0.n)" }], w.id)
+            case .move(let task, let n): XCTAssertEqual(["move", task.id, "\(n)"], [w.remedy?.do, w.remedy?.title, w.remedy.map { "\($0.n)" }], w.id)
+            case .due(let n): XCTAssertEqual(["due", "\(n)"], [w.remedy?.do, w.remedy.map { "\($0.n)" }], w.id)
+            }
+            let said = RoadmapWords.snagWords(h, now: RoadmapFixture.now)
+            XCTAssertEqual(said.title, w.title, w.id)
+            XCTAssertEqual(said.why, w.why, w.id)
+            XCTAssertEqual(RoadmapWords.remedyWords(h, now: RoadmapFixture.now), w.button, w.id)
+        }
+    }
+
+    private struct Said: Decodable {
+        struct Day: Decodable { let d: Int, line: String, mid: String, full: String }
+        struct Distance: Decodable { let d: Int, off: String, over: String }
+        struct Empty: Decodable { let days: [Int], due: Int?, empty: [Stretch] }
+        struct Week: Decodable { let first: Int, tasks: [String] }
+        let days: [Day], distances: [Distance], stretches: [Empty], week: Week
+    }
+
+    private struct SaidFile: Decodable { let said: Said }
+
+    func testDaysAndDistancesAreSaidAsOnTheWeb() {
+        let said = RoadmapFixture.read(SaidFile.self).said, now = RoadmapFixture.now
+        for d in said.days {
+            XCTAssertEqual(RoadmapWords.lineDay(now + d.d, now: now), d.line)
+            XCTAssertEqual(RoadmapWords.midDay(now + d.d, now: now), d.mid)
+            XCTAssertEqual(RoadmapWords.fullDay(now + d.d, now: now), d.full)
+        }
+        for d in said.distances {
+            XCTAssertEqual(RoadmapWords.distance(d.d), d.off)
+            XCTAssertEqual(RoadmapWords.overdue(d.d), d.over)
+        }
+        for s in said.stretches {
+            XCTAssertEqual(list(RoadmapWorld.stretches(s.days, now: now, due: s.due)), s.empty, "\(s.days) \(s.due.map(String.init) ?? "-")")
+        }
+        XCTAssertEqual(RoadmapCast.week(RoadmapFixture.world("A"), said.week.first).tasks.map(\.id), said.week.tasks)
+    }
+
+    /// What is in the way goes when the person says it isn't, and what the plan itself says isn't looked for when they have
+    /// turned obstacles off.
+    func testTheirOwnObstaclesCanBeWavedAway() {
+        let own = RoadmapFixture.world("OWN")
+        XCTAssertTrue(own.goals.first { $0.id == "w5" }!.hurdles.isEmpty)
+        let day = RoadmapFixture.today
+        let step = TaskItem(id: "s", date: day.adding(days: 40), title: "Late step", notes: "", done: false, goalId: "g", createdAt: "2026-12-01T08:00:00.000Z",
+                            updatedAt: "2026-12-01T08:00:00.000Z")
+        let goal = Goal(id: "g", title: "A goal", due: day.adding(days: 20), dueKind: .day, createdAt: "2026-12-01T08:00:00.000Z")
+        func hurdles(own: Bool, hidden: Set<String> = []) -> [String] {
+            RoadmapWorld(.init(today: day, tasks: [step], goals: [goal], own: own, hidden: hidden)).goals[0].hurdles.map(\.id)
+        }
+        let id = "own:past:g:\(day.ordinal + 20)"
+        XCTAssertEqual(hurdles(own: true), [id])
+        XCTAssertEqual(hurdles(own: true, hidden: [id]), [])
+        XCTAssertEqual(hurdles(own: false), [])
+    }
+}
+
+/// Words set in lines (`wrap` in type.ts).
+final class RoadmapTypeTests: XCTestCase {
+    private struct Case: Decodable { let text: String, max: Double, most: Int, even: Bool, lines: [String] }
+    private struct File: Decodable { let lines: [Case] }
+
+    func testWordsAreSetInTheWebsLines() {
+        for c in RoadmapFixture.read(File.self).lines {
+            XCTAssertEqual(RoadmapType.wrap(c.text, size: 15, weight: 500, max: c.max, most: c.most, even: c.even, RoadmapFixture.measure), c.lines,
+                           "“\(c.text)” in \(c.max), \(c.most) lines\(c.even ? ", even" : "")")
+        }
+    }
+}
+
+/// What stands on the road, where, how much of it shows, and the roads themselves (cast.ts, layout.ts, draw.ts, road.ts).
+final class RoadmapLayoutTests: XCTestCase {
+    private typealias L = RoadmapLayout
+
+    override func setUp() { DayKey.weekStart = RoadmapFixture.weekStart }
+    override func tearDown() { DayKey.weekStart = 1 }
+
+    private struct Placed: Decodable {
+        let key: String, kind: String, goal: String?, days: Int?, real: Int?, title: String, date: String, more: [String], week: Int?
+        let lines: [String], small: [String], at: [Double], up: Double, down: [Double]
+    }
+
+    private struct Shape: Decodable { let tone: String, o: Double, d: [Double] }
+
+    private struct Draw: Decodable {
+        struct Route: Decodable {
+            struct Own: Decodable { let days: Int, y: Double }
+            struct Empty: Decodable { let from: Int, to: Int? }
+            let i: Int, own: [Own], first: Bool, empty: [Empty], later: Double
+        }
+        let ends: [[Double]], route: Route?
+        let gray: [Shape], edge: [Shape], ink: [Shape], behind: [Shape], came: [Shape], weeks: [Double]
+    }
+
+    private struct Look: Decodable {
+        let z: Double, still: Bool, height: Double, you: Double, back: Double
+        let ahead: [Double], behind: [Double], road: [Double], gone: [Double], turn: [Double]
+        let seen: [[[Double]]], spots: [Double], draw: Draw?
     }
 
     private struct Road: Decodable {
-        struct Goal: Decodable {
-            struct Hurdle: Decodable { let id: String, n: Int, fix: String? }
-            let id: String, made: Int, due: Int?, tip: Double, late: Double, end: Double, eta: Int?
-            let done: [String]
-            let ahead: [Step]
-            let gapFrom: Int?
-            let hurdles: [Hurdle]
-            let ideas: [Step]
+        struct Frame: Decodable {
+            let W: Double, H: Double, phone: Bool, M: Double, c1: Double, X: Double, step: Double, c2: Double, right: Double, end: Double, ring: Double
         }
-        struct Reached: Decodable { let id: String, made: Int, n: Int, done: [String] }
-        struct Lane: Decodable { let id: String, a: Double, b: Double, reached: Bool, slot: Int }
-        struct Day: Decodable { let n: Int, ids: [String], effort: Int }
-        struct Week: Decodable { let a: Int, effort: Int }
-        struct Ref: Decodable { let day: Int, week: Int }
-        struct Weekly: Decodable { let id: String, weeks: [[Int]] }
-        let world: String
-        let NOW: Int, nowT: Double, T0: Int, END: Double
-        let goals: [Goal]
-        let reached: [Reached]
-        let lanes: [Lane]
-        let slots: Int
-        let queue: [String]
-        let doneOn: [Day]
-        let weeks: [Week]
-        let ref: Ref
-        let weekly: [Weekly]
+        struct Framing: Decodable { let key: String, i: Int, z: Double, down: Double }
+        let world: String, only: String?, frame: Frame, lines: [String], last: String?
+        let ahead: [Placed], behind: [Placed], next: Int, you: Double
+        let over: [Double], under: [Double], back: [Double], past: Double
+        let framings: [Framing], looks: [Look]
     }
 
     private struct File: Decodable { let roads: [Road] }
 
-    private func check(_ s: RoadmapWorld.Step, _ w: Step, _ at: String) {
-        XCTAssertEqual(s.key, w.key, at)
-        XCTAssertEqual(s.title, w.title, at)
-        XCTAssertEqual(s.n, w.n, at)
-        XCTAssertEqual(s.size?.rawValue, w.size, at)
-        XCTAssertEqual(s.done, w.done, at)
-        XCTAssertEqual(s.task?.id, w.task, at)
+    /// (All but the empty ones: with nothing on the road yet, the app has a line more to say than the web.)
+    private static let roads = RoadmapFixture.read(File.self).roads.filter { !["NONE", "NEW"].contains($0.world) }
+
+    /// The web says facts with dots between them, the app with commas.
+    private func said(_ web: String) -> String {
+        // (Where the line ends at one, it ends with the comma.)
+        web.hasSuffix(" ·") ? said(String(web.dropLast(2))) + "," : Phrase.of(web.components(separatedBy: " · "))
     }
 
-    func testTheWebsWorlds() {
-        let roads = RoadmapFixture.read(File.self).roads
-        XCTAssertEqual(roads.count, 3)
-        for road in roads {
-            let W = RoadmapFixture.world(road.world)
-            let at = road.world
-            XCTAssertEqual(W.NOW, road.NOW, at)
-            XCTAssertEqual(W.nowT, road.nowT, at)
-            XCTAssertEqual(W.T0, road.T0, at)
-            XCTAssertEqual(W.END, road.END, accuracy: 1e-3, at)
-            XCTAssertEqual(W.goals.map(\.id), road.goals.map(\.id), at)
-            for (g, want) in zip(W.goals, road.goals) {
-                let at = "\(road.world) \(g.id)"
-                XCTAssertEqual(g.made, want.made, at)
-                XCTAssertEqual(g.due, want.due, at)
-                XCTAssertEqual(g.tip, want.tip, accuracy: 1e-3, at)
-                XCTAssertEqual(Double(g.late), want.late, accuracy: 1e-3, at)
-                XCTAssertEqual(g.end, want.end, accuracy: 1e-3, at)
-                XCTAssertEqual(g.eta, want.eta, at)
-                XCTAssertEqual(g.done.map(\.key), want.done, at)
-                XCTAssertEqual(g.ahead.count, want.ahead.count, at)
-                for (s, w) in zip(g.ahead, want.ahead) { check(s, w, at) }
-                XCTAssertEqual(g.gapFrom, want.gapFrom, at)
-                XCTAssertEqual(g.hurdles.map(\.id), want.hurdles.map(\.id), at)
-                XCTAssertEqual(g.hurdles.map(\.n), want.hurdles.map(\.n), at)
-                XCTAssertEqual(g.hurdles.map { $0.fix?.id }, want.hurdles.map(\.fix), at)
-                XCTAssertEqual(g.ideas.count, want.ideas.count, at)
-                for (s, w) in zip(g.ideas, want.ideas) { check(s, w, at) }
-            }
-            XCTAssertEqual(W.reached.map(\.id), road.reached.map(\.id), at)
-            for (r, want) in zip(W.reached, road.reached) {
-                XCTAssertEqual(r.made, want.made, at)
-                XCTAssertEqual(r.n, want.n, at)
-                XCTAssertEqual(r.done.map(\.key), want.done, at)
-            }
-            XCTAssertEqual(W.lanes.map(\.id), road.lanes.map(\.id), at)
-            for (l, want) in zip(W.lanes, road.lanes) {
-                XCTAssertEqual(l.a, want.a, accuracy: 1e-3, at)
-                XCTAssertEqual(l.b, want.b, accuracy: 1e-3, at)
-                XCTAssertEqual(l.reached, want.reached, at)
-                XCTAssertEqual(l.slot, want.slot, "\(at) \(l.id)")
-            }
-            XCTAssertEqual(W.slots, road.slots, at)
-            XCTAssertEqual(W.queue.map { "\($0.step.key):\($0.goal)" }, road.queue, at)
-            for d in road.doneOn {
-                XCTAssertEqual(W.doneOn(d.n).map(\.id), d.ids, "\(at) day \(d.n)")
-                XCTAssertEqual(W.dayEffort(d.n), d.effort, "\(at) day \(d.n)")
-            }
-            for w in road.weeks { XCTAssertEqual(W.weekEffort(w.a), w.effort, "\(at) week \(w.a)") }
-            XCTAssertEqual(W.ref.day, road.ref.day, at)
-            XCTAssertEqual(W.ref.week, road.ref.week, at)
-            for w in road.weekly { XCTAssertEqual(W.weekly(w.id).map { [$0.a, $0.c] }, w.weeks, "\(at) \(w.id)") }
-        }
-    }
-}
-
-/// The sizes the map is drawn with, where its lines stand, and the views it moves between (geometry.ts).
-final class RoadmapGeometryTests: XCTestCase {
-    override func setUp() { DayKey.weekStart = RoadmapFixture.weekStart }
-
-    struct Geo: Decodable {
-        struct Sizes: Decodable {
-            let VW, VH, FW, cross, LW, R, EXIT, GAP, SG, TK: Double
-            let rulerRight: Bool
-            let rulerGap, rulerX, tickX, DOT, BEAD, NEAR, OB, RING, DISC, NAME, LINE: Double
-        }
-        let w: Double, h: Double, free: Double, phone: Bool
-        let geo: Sizes
-
-        var made: RoadmapGeometry.Geo { RoadmapGeometry.geo(width: w, height: h, free: free, phone: phone) }
-    }
-
-    private struct LayoutCase: Decodable {
-        struct Lane: Decodable { let id: String, reached: Bool, w: Double, ua: Double, ub: Double, wOf: [Double] }
-        let world: String, geo: Int
-        let view: RoadmapFixture.View
-        let uYou: Double, uStart: Double, span: Double, wCol: Double
-        let T: [Double]
-        let lanes: [Lane]
-        let us: [Double]
-    }
-
-    private struct ViewCase: Decodable {
-        struct Frame: Decodable { let lo: Double, span: Double, phone: Bool }
-        struct Hold: Decodable { let view: RoadmapFixture.View, want: RoadmapFixture.View }
-        struct Put: Decodable { let t: Double, u: Double, z: Double, want: RoadmapFixture.View }
-        struct Fit: Decodable { let view: RoadmapFixture.View, sel: RoadmapFixture.Sel, want: RoadmapFixture.View? }
-        let world: String
-        let frame: Frame
-        let frames: [String: RoadmapFixture.View]
-        let holds: [Hold]
-        let puts: [Put]
-        let fits: [Fit]
-    }
-
-    private struct File: Decodable {
-        let geos: [Geo]
-        let layouts: [LayoutCase]
-        let views: [ViewCase]
-    }
-
-    private let file = RoadmapFixture.read(File.self)
-
-    private func same(_ v: RoadmapGeometry.Viewport, _ want: RoadmapFixture.View, _ at: String) {
-        XCTAssertEqual(v.z, want.z, accuracy: 2e-3, at)
-        XCTAssertEqual(v.t0, want.t0, accuracy: 2e-3, at)
-    }
-
-    func testSizes() {
-        for g in file.geos {
-            let m = g.made, w = g.geo, at = "\(g.w)×\(g.h) free \(g.free)"
-            let mine = [m.VW, m.VH, m.FW, m.cross, m.LW, m.R, m.EXIT, m.GAP, m.SG, m.TK, m.rulerGap, m.rulerX, m.tickX, m.DOT, m.BEAD, m.NEAR,
-                        m.OB, m.RING, m.DISC, m.NAME, m.LINE]
-            let web = [w.VW, w.VH, w.FW, w.cross, w.LW, w.R, w.EXIT, w.GAP, w.SG, w.TK, w.rulerGap, w.rulerX, w.tickX, w.DOT, w.BEAD, w.NEAR,
-                       w.OB, w.RING, w.DISC, w.NAME, w.LINE]
-            XCTAssertEqual(mine, web, at)
-            XCTAssertEqual(m.rulerRight, w.rulerRight, at)
+    private func check(_ list: [L.Placed], _ want: [Placed], _ at: String) {
+        XCTAssertEqual(list.map(\.key), want.map(\.key), at)
+        for (x, w) in zip(list, want) {
+            let at = "\(at) \(w.key)"
+            XCTAssertEqual(x.kind.rawValue, w.kind, at)
+            XCTAssertEqual(x.cast.goal, w.goal, at)
+            XCTAssertEqual(x.cast.days, w.days, at)
+            XCTAssertEqual(x.cast.real, w.real, at)
+            XCTAssertEqual(x.cast.title, w.title, at)
+            XCTAssertEqual(x.cast.date, w.date, at)
+            XCTAssertEqual(x.cast.more, w.more.map(said), at)
+            XCTAssertEqual(x.cast.week, w.week, at)
+            XCTAssertEqual(x.name.lines, w.lines, at)
+            XCTAssertEqual(x.small, w.small.map(said), at)
+            RoadmapFixture.assertClose(x.at.list, w.at, "\(at), where it is")
+            RoadmapFixture.assertClose([x.up, x.down.near, x.down.close], [w.up] + w.down, "\(at), its room")
         }
     }
 
-    func testLayouts() {
-        for c in file.layouts {
-            let Lo = RoadmapGeometry.layout(RoadmapFixture.world(c.world), file.geos[c.geo].made, c.view.view)
-            let at = "\(c.world) geo \(c.geo) z \(c.view.z)"
-            XCTAssertEqual(Lo.uYou, c.uYou, at)
-            XCTAssertEqual(Lo.uStart, c.uStart, accuracy: 2e-3, at)
-            XCTAssertEqual(Lo.span, c.span, at)
-            XCTAssertEqual(Lo.wCol, c.wCol, at)
-            XCTAssertEqual(Lo.T(0), c.T[0], accuracy: 2e-3, at)
-            XCTAssertEqual(Lo.T(300), c.T[1], accuracy: 2e-3, at)
-            XCTAssertEqual(Lo.lanes.map(\.id), c.lanes.map(\.id), at)
-            for (l, want) in zip(Lo.lanes, c.lanes) {
-                XCTAssertEqual(l.reached, want.reached, at)
-                XCTAssertEqual(l.w, want.w, at)
-                XCTAssertEqual(l.ua, want.ua, accuracy: 2e-3, "\(at) \(l.id)")
-                XCTAssertEqual(l.ub, want.ub, "\(at) \(l.id)")
-                for (u, w) in zip(c.us, want.wOf) { XCTAssertEqual(Lo.wOf(l, u), w, accuracy: 2e-3, "\(at) \(l.id) at \(u)") }
+    func testEverythingStandsWhereItDoesOnTheWeb() {
+        XCTAssertGreaterThan(Self.roads.count, 10)
+        for road in Self.roads {
+            let at = "\(road.world) \(road.only ?? "all") \(road.frame.W)"
+            let (cast, p) = RoadmapFixture.plan(road.world, only: road.only, road.frame.W, road.frame.H)
+            let F = p.F, f = road.frame
+            XCTAssertEqual(F.phone, f.phone, at)
+            RoadmapFixture.assertClose([F.M, F.c1, F.X, F.step, F.c2, F.right, F.end, F.ring], [f.M, f.c1, f.X, f.step, f.c2, f.right, f.end, f.ring], at)
+            XCTAssertEqual(cast.lines.map { "\($0)" }, road.lines, at)
+            XCTAssertEqual(cast.last, road.last, at)
+            check(p.ahead, road.ahead, at)
+            check(p.behind, road.behind, at)
+            XCTAssertEqual(p.next, road.next, at)
+            RoadmapFixture.assertClose([p.you, p.past] + p.over.list + p.under.list + p.back.list, [road.you, road.past] + road.over + road.under + road.back, at)
+            for w in road.framings {
+                let f = L.framing(p, w.key, foot: 300)!
+                XCTAssertEqual(f.i, w.i, at)
+                RoadmapFixture.assertClose([f.z, f.down], [w.z, w.down], "\(at), framing \(w.key)")
             }
         }
     }
 
-    func testViews() {
-        XCTAssertFalse(file.views.isEmpty)
-        for c in file.views {
-            let W = RoadmapFixture.world(c.world)
-            let f = RoadmapGeometry.Frame(lo: c.frame.lo, span: c.frame.span, phone: c.frame.phone)
-            let at = "\(c.world) \(c.frame.lo)/\(c.frame.span)\(c.frame.phone ? " phone" : "")"
-            for s in RoadmapGeometry.Scale.allCases { same(RoadmapGeometry.frame(W, f, s), c.frames[s.rawValue]!, "\(at) \(s)") }
-            for h in c.holds { same(RoadmapGeometry.hold(W, f, h.view.view), h.want, "\(at) hold \(h.view)") }
-            for p in c.puts { same(RoadmapGeometry.put(W, f, t: p.t, u: p.u, z: p.z), p.want, "\(at) put \(p.t)") }
-            for x in c.fits {
-                let fit = RoadmapGeometry.fit(W, f, x.view.view, x.sel.sel)
-                if let want = x.want, let fit { same(fit, want, "\(at) fit \(x.sel.sel)") } else {
-                    XCTAssertEqual(fit == nil, x.want == nil, "\(at) fit \(x.sel.sel)")
+    func testItLooksAsOnTheWebFromEveryDistance() {
+        for road in Self.roads {
+            let (cast, p) = RoadmapFixture.plan(road.world, only: road.only, road.frame.W, road.frame.H)
+            for w in road.looks {
+                let at = "\(road.world) \(road.only ?? "all") \(road.frame.W) from \(w.z)"
+                let v = L.look(p, w.z, still: w.still)
+                RoadmapFixture.assertClose([v.height, v.you, v.back], [w.height, w.you, w.back], at)
+                RoadmapFixture.assertClose(v.ahead, w.ahead, at)
+                RoadmapFixture.assertClose(v.behind, w.behind, at)
+                let ys = [40, v.next, v.you - 20, v.you + 60, v.height - 10]
+                RoadmapFixture.assertClose(ys.map(v.road), w.road, "\(at), the road")
+                RoadmapFixture.assertClose(ys.map(v.gone), w.gone, "\(at), the road behind")
+                RoadmapFixture.assertClose(ys.map(v.turn), w.turn, "\(at), the turns")
+                RoadmapFixture.assertClose(ys.map { L.height(p, 1.4, of: L.spot(p, w.z, $0)) }, w.spots, by: 0.02, "\(at), the same places")
+                let seen = L.seen(p, v, lit: road.only, last: cast.last, still: w.still)
+                for (mine, theirs) in [(seen.ahead, w.seen[0]), (seen.behind, w.seen[1])] {
+                    RoadmapFixture.assertClose(mine.flatMap { [$0.dot, $0.words, $0.small, $0.some ? 1 : 0] }, theirs.flatMap(\.self), "\(at), what shows")
                 }
-            }
-        }
-    }
-}
-
-/// What the Roadmap says (words.ts).
-final class RoadmapWordsTests: XCTestCase {
-    override func setUp() { DayKey.weekStart = RoadmapFixture.weekStart }
-
-    private struct File: Decodable {
-        struct Words: Decodable {
-            struct Rel: Decodable { let days: Int, said: String }
-            struct Span: Decodable { let a: Double, b: Double, said: String }
-            struct Week: Decodable { let a: Int, said: String }
-            struct Fore: Decodable { let goal: String, when: String, fore: String, late: Bool }
-            struct Card: Decodable { let mark: RoadmapFixture.Mark, card: RoadmapWords.Card? }
-            let relDays: [Rel]
-            let spans: [Span]
-            let weeks: [Week]
-            let fores: [Fore]
-            let cards: [Card]
-        }
-        let words: Words
-    }
-
-    private let words = RoadmapFixture.read(File.self).words
-    private let NOW = RoadmapFixture.TODAY
-
-    func testDays() {
-        for r in words.relDays { XCTAssertEqual(RoadmapWords.relDay(NOW + r.days, now: NOW), r.said, "\(r.days) days") }
-        for s in words.spans { XCTAssertEqual(RoadmapWords.spanLabel(s.a, s.b, now: NOW), s.said, "\(s.a)…\(s.b)") }
-        for w in words.weeks { XCTAssertEqual(RoadmapWords.weekSpan(w.a, now: NOW), w.said) }
-    }
-
-    func testForecasts() {
-        let W = RoadmapFixture.A
-        XCTAssertEqual(words.fores.map(\.goal), W.goals.map(\.id))
-        for f in words.fores {
-            let mine = RoadmapWords.fore(W.ahead(f.goal)!, now: NOW, today: RoadmapFixture.today)
-            XCTAssertEqual(mine, RoadmapWords.Fore(when: f.when, fore: f.fore, late: f.late), f.goal)
-        }
-    }
-
-    func testCards() {
-        let W = RoadmapFixture.A
-        for c in words.cards {
-            let mine = RoadmapWords.card(W, c.mark.mark(in: W), today: RoadmapFixture.today)
-            XCTAssertEqual(mine, c.card, "\(c.mark)")
-        }
-    }
-}
-
-/// The panel for a goal, a goal reached or a week, and the order the arrows go in (panelWords.ts).
-final class RoadmapPanelTests: XCTestCase {
-    override func setUp() { DayKey.weekStart = RoadmapFixture.weekStart }
-
-    private struct File: Decodable {
-        struct Panel: Decodable {
-            struct Words: Decodable {
-                struct Fore: Decodable { let t: String, late: Bool }
-                struct Strip: Decodable { let from: String, mid: String, to: String, bars: [String] }
-                struct Gap: Decodable { let t: String, sub: String, ideas: [String] }
-                let head: [String]
-                let fore: Fore?
-                let strip: Strip?
-                let gap: Gap?
-                let rows: [String]
-            }
-            let name: String
-            let sel: RoadmapFixture.Sel
-            let plan: String
-            let words: Words?
-        }
-        struct Order: Decodable { let world: String, order: [String] }
-        let panels: [Panel]
-        let orders: [Order]
-    }
-
-    private let file = RoadmapFixture.read(File.self)
-
-    private func row(_ r: RoadmapPanel.Row) -> String {
-        switch r {
-        case .head(let key, let t, let n): "#\(key)|\(t)|\(n)"
-        case .task(let i): "\(i.key)|\(i.t)|\(i.meta)|\(i.done ? "d" : "-")|\(i.size.map { String($0.rawValue) } ?? "-")"
-        case .obstacle(let key, let h, let when, let fix): "\(key)|\(h.o.title)|\(when)|\(fix)"
-        case .more(let key, let t): "\(key)|\(t)"
-        }
-    }
-
-    private func plan(_ name: String) -> RoadmapPlan? {
-        switch name {
-        case "think": .think
-        case "offer": .offer([])
-        case "error": .error("Claude is busy right now. Try again in a moment.")
-        default: nil
-        }
-    }
-
-    func testPanels() {
-        let W = RoadmapFixture.A
-        XCTAssertEqual(file.panels.count, 13)
-        for c in file.panels {
-            let p = RoadmapPanel.of(W, c.sel.sel, today: RoadmapFixture.today, plan: plan(c.plan))
-            guard let want = c.words else {
-                XCTAssertNil(p, c.name)
-                continue
-            }
-            guard let p else { return XCTFail("No panel: \(c.name)") }
-            XCTAssertEqual([p.over, p.title, p.sum, p.why, p.empty, p.prev, p.next], want.head, c.name)
-            XCTAssertEqual(p.fore?.t, want.fore?.t, c.name)
-            XCTAssertEqual(p.fore?.late, want.fore?.late, c.name)
-            XCTAssertEqual(p.strip?.from, want.strip?.from, c.name)
-            XCTAssertEqual(p.strip?.mid, want.strip?.mid, c.name)
-            XCTAssertEqual(p.strip?.to, want.strip?.to, c.name)
-            XCTAssertEqual(p.strip?.bars.map { "\($0.a):\($0.d):\($0.p):\($0.now ? "n" : "")\($0.gap ? "g" : "")\($0.ob ? "o" : "")" }, want.strip?.bars, c.name)
-            XCTAssertEqual(p.gap?.t, want.gap?.t, c.name)
-            XCTAssertEqual(p.gap?.sub, want.gap?.sub, c.name)
-            XCTAssertEqual(p.gap?.ideas.map { row(.task($0)) }, want.gap?.ideas, c.name)
-            XCTAssertEqual(p.rows.map(row), want.rows, c.name)
-        }
-    }
-
-    func testOrders() {
-        for o in file.orders { XCTAssertEqual(RoadmapPanel.goalOrder(RoadmapFixture.world(o.world)), o.order, o.world) }
-    }
-}
-
-/// Where the drawing put things, and what a point of it lands on (draw.ts: `draw` and `hit`).
-final class RoadmapSceneTests: XCTestCase {
-    override func setUp() { DayKey.weekStart = RoadmapFixture.weekStart }
-
-    private struct File: Decodable {
-        struct Scene: Decodable {
-            struct Seen: Decodable {
-                let x0: Double
-                let you: [Double]
-                let rings, beads, dots, obst, boxes: [String]
-            }
-            struct Hit: Decodable { let x: Double, y: Double, mark: RoadmapFixture.Mark? }
-            let name: String, world: String, geo: Int
-            let view: RoadmapFixture.View
-            let hover: RoadmapFixture.Mark?
-            let sel: String?
-            let week: Int?
-            let blocks: [[Double]]
-            let seen: Seen
-            let hits: [Hit]
-        }
-        let geos: [RoadmapGeometryTests.Geo]
-        let scenes: [Scene]
-    }
-
-    private let file = RoadmapFixture.read(File.self)
-
-    private func same(_ mine: [String], _ web: [String], _ at: String) {
-        XCTAssertEqual(mine.count, web.count, "\(at): \(mine) vs \(web)")
-        for (a, b) in zip(mine, web) where !RoadmapFixture.same(a, b) { XCTFail("\(at): \(a) vs \(b)") }
-    }
-
-    func testScenes() {
-        XCTAssertEqual(file.scenes.count, 13)
-        let r4 = RoadmapFixture.r4
-        for c in file.scenes {
-            let W = RoadmapFixture.world(c.world)
-            let G = file.geos[c.geo].made
-            let paint = RoadmapScene.Paint(hover: c.hover?.mark(in: W), sel: c.sel, week: c.week,
-                                           blocks: c.blocks.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) })
-            let scene = RoadmapScene(W, G, c.view.view, paint, measure: RoadmapFixture.measure)
-            let s = scene.seen
-            XCTAssertEqual(s.x0, c.seen.x0, accuracy: 2e-3, c.name)
-            XCTAssertEqual(s.you.x, c.seen.you[0], accuracy: 2e-3, c.name)
-            XCTAssertEqual(s.you.y, c.seen.you[1], accuracy: 2e-3, c.name)
-            same(s.rings.map { "\($0.g):\(r4($0.u)):\(r4($0.w)):\($0.reached ? "r" : "-")" }, c.seen.rings, "\(c.name) rings")
-            same(s.beads.map { "\($0.g):\($0.s.key):\(r4($0.u)):\(r4($0.w))" }, c.seen.beads, "\(c.name) beads")
-            same(s.dots.map { "\($0.g):\($0.s.key):\(r4($0.u)):\(r4($0.w))" }, c.seen.dots, "\(c.name) dots")
-            same(s.obst.map { "\($0.g):\($0.h.id):\(r4($0.u)):\(r4($0.w))" }, c.seen.obst, "\(c.name) obstacles")
-            same(s.boxes.map { b in
-                "\(b.g):\(b.reached ? "reached" : "goal"):\(r4(b.rect.minX)):\(r4(b.rect.minY)):\(r4(b.rect.width)):\(r4(b.rect.height))"
-            }, c.seen.boxes, "\(c.name) names")
-            for h in c.hits {
-                let mine = RoadmapScene.hit(s, G, h.x, h.y)
-                if let want = h.mark {
-                    XCTAssertTrue(want.matches(mine), "\(c.name) at \(h.x),\(h.y): \(String(describing: mine)) vs \(want)")
-                } else {
-                    XCTAssertNil(mine, "\(c.name) at \(h.x),\(h.y)")
-                }
+                if let draw = w.draw { check(draw, v, p, at, reached: road.world == "A" ? road.only : nil) }
             }
         }
     }
 
-    /// A finger reaches further than a pointer: a ring is found a little off it.
-    func testAFingerReachesFurther() {
-        let W = RoadmapFixture.A
-        let G = RoadmapGeometry.geo(width: 393, height: 700, free: 393, phone: true)
-        let v = RoadmapGeometry.frame(W, .init(lo: 122, span: 690, phone: true), .year)
-        let s = RoadmapScene(W, G, v, .init(), measure: RoadmapFixture.measure).seen
-        let ring = s.rings[0]
-        // Just past a pointer's reach of the ring, straight below it.
-        let x = G.cross + ring.w, y = G.VH - ring.u + G.RING + 7 + 3
-        let atRing = { (m: RoadmapMark?) -> Bool in
-            if case .reached(let g, .ring, _, _)? = m { return g == ring.g }
-            if case .goal(let g, .ring, _, _)? = m { return g == ring.g }
-            return false
+    private func check(_ w: Draw, _ v: L.Look, _ p: L.Plan, _ at: String, reached: String?) {
+        let ends = w.ends.map { RoadmapRoad.Sign(y: $0[0], planned: $0[1] == 1) }
+        let route = w.route.map { r in
+            RoadmapRoad.Route(i: r.i, own: r.own.map { .init(days: $0.days, y: $0.y) }, first: r.first,
+                              empty: r.empty.map { .init(from: $0.from, to: $0.to) }, later: r.later)
         }
-        XCTAssertFalse(atRing(RoadmapScene.hit(s, G, x, y)))
-        XCTAssertTrue(atRing(RoadmapScene.hit(s, G, x, y, reach: 8)))
+        let to = RoadmapRoad.to(v, ends, route)
+        check(RoadmapRoad.ahead(v, ends), w.gray, "\(at), the gray roads")
+        check(to.edge, w.edge, "\(at), its edges")
+        check(to.ink, w.ink, "\(at), the way in ink")
+        let wons = p.behind.indices.filter { p.behind[$0].kind == .won }.map { v.behind[$0] }
+        check(RoadmapRoad.behind(v, won: wons), w.behind, "\(at), the road behind")
+        if !w.came.isEmpty, let reached, let i = p.behind.firstIndex(where: { $0.key == reached }) {
+            let steps = p.behind.indices.filter { p.behind[$0].kind == .done && p.behind[$0].cast.goal == reached }.map { v.behind[$0] }
+            check(RoadmapRoad.came(v, y: v.behind[i], steps: steps), w.came, "\(at), the way it came")
+        }
+        RoadmapFixture.assertClose([0, 2, 3].map { RoadmapRoad.weekY(p, v, ago: $0) }, w.weeks, by: 2e-3, "\(at), the weeks behind")
+    }
+
+    /// The outlines, number for number, as the web writes their paths.
+    private func check(_ shapes: [RoadmapRoad.Shape], _ want: [Shape], _ at: String) {
+        XCTAssertEqual(shapes.map { "\($0.tone)" }, want.map(\.tone), at)
+        for (s, w) in zip(shapes, want) {
+            XCTAssertEqual(s.o, w.o, accuracy: 2e-3, at)
+            RoadmapFixture.assertClose(s.outlines.flatMap(numbers), w.d, by: 0.021, "\(at), \(w.tone)")
+        }
+    }
+
+    private func numbers(_ outline: RoadmapRoad.Outline) -> [Double] {
+        func at(_ p: CGPoint) -> [Double] { [p.x, p.y] }
+        func round(_ r: Double, to p: CGPoint) -> [Double] { [r, r, 0, 0, 1] + at(p) }
+        switch outline {
+        case .ribbon(_, let left, let right, let start, let end):
+            return left.flatMap(at) + round(end, to: right.last!) + right.dropLast().reversed().flatMap(at) + round(start, to: left[0])
+        case .dot(let p, let r):
+            return [p.x - r, p.y, r, r, 0, 1, 0, 2 * r, 0, r, r, 0, 1, 0, -2 * r, 0]
+        }
+    }
+
+    // MARK: From one plan to the next
+
+    private struct Blend: Decodable {
+        struct Moved: Decodable, Equatable {
+            let key: String, kind: String, numbers: [Double]
+
+            init(from decoder: Decoder) throws {
+                var c = try decoder.unkeyedContainer()
+                key = try c.decode(String.self)
+                kind = try c.decode(String.self)
+                var list: [Double] = []
+                while !c.isAtEnd { list.append(try c.decode(Double.self)) }
+                numbers = list
+            }
+        }
+        let world: String, from: String?, to: String?, t: Double
+        let ahead: [Moved], behind: [Moved], over: [Double], past: Double, gone: [Moved], fresh: [String: Double]
+    }
+
+    private struct BlendFile: Decodable { let blends: [Blend] }
+
+    func testOnePlanGoesOverIntoTheNextAsOnTheWeb() {
+        for b in RoadmapFixture.read(BlendFile.self).blends {
+            let at = "\(b.world) \(b.from ?? "all") to \(b.to ?? "all"), \(b.t)"
+            let p = L.blend(RoadmapFixture.plan(b.world, only: b.from, 393, 700).plan, RoadmapFixture.plan(b.world, only: b.to, 393, 700).plan, b.t)
+            for (list, want) in [(p.ahead, b.ahead), (p.behind, b.behind)] {
+                XCTAssertEqual(list.map(\.key), want.map(\.key), at)
+                RoadmapFixture.assertClose(list.flatMap(\.at.list), want.flatMap(\.numbers), at)
+            }
+            RoadmapFixture.assertClose(p.over.list + [p.past], b.over + [b.past], at)
+            let gone = p.shift!.gone
+            XCTAssertEqual(gone.map(\.x.key), b.gone.map(\.key), "\(at), what goes")
+            RoadmapFixture.assertClose(gone.flatMap { $0.up.list + [$0.o] }, b.gone.flatMap(\.numbers), "\(at), what goes")
+            XCTAssertEqual(Set(p.shift!.fresh.keys), Set(b.fresh.keys), "\(at), what comes")
+            for (key, o) in b.fresh { XCTAssertEqual(p.shift!.fresh[key] ?? -1, o, accuracy: 2e-3, "\(at), \(key)") }
+        }
+    }
+
+    func testAPlanIsTheSameWayAsItself() {
+        let a = RoadmapFixture.plan("A", only: nil, 393, 700).plan
+        XCTAssertTrue(L.sameWay(a, a))
+        XCTAssertFalse(L.sameWay(a, RoadmapFixture.plan("A", only: "g1", 393, 700).plan))
+        XCTAssertEqual(L.blend(a, a, 1), a)
     }
 }

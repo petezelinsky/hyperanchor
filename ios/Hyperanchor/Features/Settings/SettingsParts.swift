@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The pieces Settings is made of (sheet.tsx): groups of rows on cards, one step lighter than the sheet under them. Every
+// The pieces Settings is made of (sheet.tsx): groups of rows on the app's own cards. Every
 // row has the same height, its words 16 points from the card's edge, and ends as far from the other edge with one thing:
 // a value, a chevron or a control.
 
@@ -22,16 +22,26 @@ extension EnvironmentValues {
 enum SettingsMetrics {
     /// From a card's edge to its words.
     static let inset: CGFloat = 16
-    static let row: CGFloat = 52
-    static let corner: CGFloat = 20
+    static let row: CGFloat = TaskCard.line
+    static let corner: CGFloat = Card.radius
     /// Between two groups.
     static let gap: CGFloat = 24
     /// A row's words and what stands at its end; what weighs more (a name) is the exception.
-    static let words = Tokens.Typography.headline
+    static let words = Tokens.Typography.callout
     static let card = RoundedRectangle(cornerRadius: corner, style: .continuous)
+    /// What the pages are, and the cards on them: white both, a hairline round the cards, as everywhere.
+    static let page = Color.surface
 }
 
-/// A group's small name: quiet, never painted. The first group of a page sits closer to the title.
+extension View {
+    /// What stands on one of Settings' cards. A row that comes or goes is uncovered by the card's own edge.
+    func settingsCard() -> some View {
+        background(SettingsMetrics.page).clipShape(SettingsMetrics.card)
+            .overlay(SettingsMetrics.card.strokeBorder(.line, lineWidth: 1).allowsHitTesting(false))
+    }
+}
+
+/// A group's small name. The first group of a page sits closer to the title.
 struct SettingsBand: View {
     let title: String
     var first = false
@@ -53,6 +63,7 @@ struct SettingsBand: View {
                 .font(.token(Tokens.Typography.footnote, weight: .semibold))
                 .fixedSize(horizontal: !stacked, vertical: false)
                 .accessibilityAddTraits(.isHeader)
+                .foregroundStyle(.ink)
             if let trail {
                 trail
                     .font(.token(Tokens.Typography.footnote))
@@ -85,9 +96,7 @@ struct SettingsGroup<Rows: View>: View {
             }
             VStack(spacing: 0) { rows }
                 .frame(maxWidth: .infinity)
-                .background(.sheetCard)
-                // A row that comes or goes is uncovered by the card's own edge.
-                .clipShape(SettingsMetrics.card)
+                .settingsCard()
                 // The card and its rows move as one piece.
                 .geometryGroup()
                 .padding(.horizontal, margin)
@@ -253,18 +262,6 @@ struct SettingsSwitchRow: View {
     }
 }
 
-/// A figure at the end of a row.
-struct SettingsValue: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.token(SettingsMetrics.words))
-            .monospacedDigit()
-            .foregroundStyle(.ink3)
-    }
-}
-
 extension View {
     /// The app's switch, everywhere it has one (Settings, a goal's "Plan with AI"): iOS's own, in the app's ink
     /// (`AppSwitchStyle`).
@@ -385,6 +382,23 @@ extension String {
     }
 }
 
+/// What a pop-up button says: the one picked, and the up-down chevrons.
+struct PickedValue: View {
+    let words: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(words)
+                .font(.token(SettingsMetrics.words))
+                .foregroundStyle(.ink3)
+                .lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.icon(11))
+                .foregroundStyle(.ink3)
+        }
+    }
+}
+
 /// A choice among several (the web's `Pick`): the current one in plain words and the up-down chevrons; it opens the
 /// list, the current one ticked. A native menu with the web's quiet look; its taps reach 44 points.
 struct SettingsPick<Value: Hashable>: View {
@@ -412,17 +426,11 @@ struct SettingsPick<Value: Hashable>: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
-                Text(value ?? options.first { $0.value == selection }?.label ?? "")
-                    .font(.token(SettingsMetrics.words))
-                    .foregroundStyle(.ink3)
-                    .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.icon(11))
-                    .foregroundStyle(.ink3)
-            }
-            .frame(maxWidth: 220, minHeight: 44, alignment: .trailing)
-            .contentShape(Rectangle())
+            PickedValue(words: value ?? options.first { $0.value == selection }?.label ?? "")
+                .frame(maxWidth: 220, minHeight: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+                // (A finger has its 44 points, and the row is as high as every other.)
+                .padding(.vertical, -4)
         }
         .menuOrder(.fixed)
         .accessibilityLabel(label)
@@ -454,9 +462,14 @@ enum SpokenLanguages {
         return list
     }
 
-    /// "Russian", "English".
+    /// "Russian", «Русский», "Rosyjski": a language's name, in the language the app is in (`languageName` on the web).
     static func name(_ tag: String) -> String {
-        Locale(identifier: "en_US").localizedString(forLanguageCode: base(tag)) ?? tag
+        let shown = Hyperanchor.Language.shared.current
+        // (Belarusian writes its numbers as Russian does, but it names the languages itself.)
+        let words = shown == .be ? Locale(identifier: "be_BY") : shown.locale
+        guard let name = words.localizedString(forLanguageCode: base(tag)) else { return tag }
+        // Only English writes them with a capital; in a list each of them starts a line.
+        return name.prefix(1).uppercased() + name.dropFirst()
     }
 
     /// The language someone most likely speaks: the script of their latest tasks picks among the device's languages;

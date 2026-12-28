@@ -90,8 +90,8 @@ struct GoogleOAuth {
 
         var errorDescription: String? {
             switch self {
-            case .notConfigured: "Google sign-in isn’t set up in this build."
-            case .cancelledOrInvalid: "Sign-in didn’t work. Please try again."
+            case .notConfigured: tr("Google sign-in isn’t set up in this build.")
+            case .cancelledOrInvalid: tr("Sign-in didn’t work. Please try again.")
             case .tokenExchange(let m): m
             }
         }
@@ -144,7 +144,7 @@ struct GoogleOAuth {
         struct TokenResponse: Decodable { let id_token: String? ; let error_description: String? }
         let body = try? JSONDecoder().decode(TokenResponse.self, from: data)
         guard (response as? HTTPURLResponse)?.statusCode == 200, let token = body?.id_token else {
-            throw Failure.tokenExchange(body?.error_description ?? "Google sign-in failed.")
+            throw Failure.tokenExchange(body?.error_description ?? tr("Google sign-in failed."))
         }
         return token
     }

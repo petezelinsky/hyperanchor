@@ -5,8 +5,8 @@ import QuartzCore
 
 /// Speak's open screen, without its looks (src/components/voice/VoiceScreen.tsx): it listens, shows the words as they are
 /// said, and says what stands in the way. Where the server hears speech itself, the voice is recorded and each phrase is
-/// written down there, in any language, worked out without asking; meanwhile this device writes the words for the eye.
-/// Elsewhere the device's own recognition writes them, and they are what is sorted.
+/// written down there, in any language, worked out without asking; meanwhile this device writes the words, for the eye and for the
+/// tasks it makes of them at once. Elsewhere the device's own recognition writes them, and they are what is sorted.
 ///
 /// A new one at each opening. Once Done is pressed it goes on at once: the listener hands over what was said last by
 /// itself.
@@ -60,10 +60,6 @@ final class SpeakScreen {
     private var kept: Step?
     private(set) var returns = 0
 
-    /// The sky it listens with, hearing what the microphone hears, and where in the window its corner is.
-    @ObservationIgnored let sky = SkyEngine()
-    @ObservationIgnored var corner = CGPoint.zero
-
     /// (It holds this screen, and lets go of it once it has left.)
     @ObservationIgnored private let speak: SpeakModel
     @ObservationIgnored private var listener: Listener?
@@ -71,26 +67,25 @@ final class SpeakScreen {
     @ObservationIgnored private var talk: Talk?
     /// Listening starts over with a number of its own: what an earlier one still says changes nothing here.
     @ObservationIgnored private var run = 0
-    @ObservationIgnored private var speaking = false
     @ObservationIgnored private var clock: Task<Void, Never>?
-    @ObservationIgnored private var chose = false
 
     /// The words of one phrase (`n`: the listener's number for it).
     private struct Line {
         let n: Int
         var said: String
         var saying = ""
+        /// Its words as the server heard them, once it has: each that was right keeps its place on the screen (`Word.id`).
+        var heard: [(id: Int, text: String)]?
     }
     @ObservationIgnored private var lines: [Line] = []
-    /// Which phrase each of the talk's phrases is here.
-    @ObservationIgnored private var numbers: [Int: Int] = [:]
+    /// The numbers of words that weren't on the screen before (`heard`).
+    @ObservationIgnored private var fresh = 0
 
     init(_ speak: SpeakModel, typing: Bool) {
         self.speak = speak
         self.typing = typing
         listening = !typing
         if out { listening = false }
-        sky.listen = { [weak self] in self?.heardNow() }
     }
 
     // MARK: What it shows
@@ -114,7 +109,6 @@ final class SpeakScreen {
             kept = nil
             returns += 1
         }
-        sky.keeps = on
     }
 
     /// In the words' place: what stood in the way, or why nothing came of it.
@@ -129,7 +123,7 @@ final class SpeakScreen {
 
     /// How many of its tasks are in the list.
     var inList: String {
-        speak.count > 0 ? "\(Dates.plural(speak.count, "task")) in your list" : ""
+        speak.count > 0 ? trn(speak.count, "{n} task in your list", "{n} tasks in your list") : ""
     }
 
     /// The line over the buttons, one thing at a time: what stands in the way, the last seconds, how many tasks there are,
@@ -137,14 +131,10 @@ final class SpeakScreen {
     var line: String {
         guard step == .listen else { return "" }
         if let inTheWay { return inTheWay }
-        if let countdown { return "Listening · \(countdown) \(countdown == 1 ? "second" : "seconds") left" }
+        if let countdown { return trn(countdown, "Listening, {n} second left", "Listening, {n} seconds left") }
         if speak.count > 0 { return inList }
-        return cap < Speaking.longest ? "Few AI tokens left today: up to \(Dates.plural(Int(cap), "second")) this time." : ""
-    }
-
-    /// The sky's stars as they stand, in the window.
-    var stars: [SkyEngine.Dot] {
-        sky.dots.map { SkyEngine.Dot(x: $0.x + corner.x, y: $0.y + corner.y, r: $0.r, a: $0.a) }
+        return cap < Speaking.longest
+            ? trn(Int(cap), "Few AI tokens left today: up to {n} second this time.", "Few AI tokens left today: up to {n} seconds this time.") : ""
     }
 
     // MARK: Opening
@@ -153,19 +143,19 @@ final class SpeakScreen {
     /// listening runs only as long as that can pay for, and with too little for even a short note it stops before anything
     /// is said. (The question also wakes the server, so the first phrase doesn't have to.)
     func start() async {
+        hears = records || speak.simulated || LiveWords.recognizer(for: Self.language(speak.prefs.voiceLanguage, speak.sample), alone: true) != nil
+        if !hears { typing = true }
+        if typing || out { listening = false } else { listen() }
+        let backend = speak.backend
+        async let asked = try? backend.speakLeft()
         if AIOffer.shared.usage == nil {
-            // How the server listens isn't known yet: a moment to ask, then on either way.
-            _ = await answer(within: 1.5) { [backend = speak.backend] in await AIOffer.shared.refresh(backend) }
-            guard here else { return }
-            left = AIOffer.shared.left
+            // How the server listens isn't known yet. Nobody waits for that: it is recorded, as nearly everywhere.
+            await AIOffer.shared.refresh(backend)
+            if here { left = AIOffer.shared.left }
+            // (this one writes nothing down: then this device does, before anything is said)
+            if here, listening, !records, !speak.simulated, talk?.count == 0, words.isEmpty { listen() }
         }
-        hears = records || speak.simulated || LiveWords.recognizer(for: language, alone: true) != nil
-        // (typing was picked while the server was being asked: it stays)
-        if !chose {
-            if !hears { typing = true }
-            if typing || out { listening = false } else { listen() }
-        }
-        guard let now = try? await speak.backend.speakLeft(), speak.screen === self else { return }
+        guard let now = await asked, speak.screen === self else { return }
         AIOffer.shared.left(now)
         left = now
         let seconds = Speaking.seconds(left: now)
@@ -187,16 +177,15 @@ final class SpeakScreen {
     }
 
     /// The language the device listens in: the one picked in Settings, or the one the person's tasks are written in.
-    private var language: String {
-        SpokenLanguage.picked(speak.prefs.voiceLanguage).map(SpokenLanguage.withRegion)
-            ?? SpokenLanguage.guess(sample: speak.sample, preferred: Locale.preferredLanguages)
+    private nonisolated static func language(_ picked: String?, _ sample: [String]) -> String {
+        SpokenLanguage.picked(picked).map(SpokenLanguage.withRegion) ?? SpokenLanguage.guess(sample: sample, preferred: Locale.preferredLanguages)
     }
 
-    /// The language the words show in while the server listens.
-    private var shownLanguage: String {
-        let language = language
-        guard SpokenLanguage.picked(speak.prefs.voiceLanguage) == nil else { return language }
-        return SpokenLanguage.shown(sample: speak.sample, preferred: Locale.preferredLanguages, guess: language)
+    /// The language the words show in while the server listens. (It takes a moment to work out: never on the main thread.)
+    private nonisolated static func shownLanguage(_ picked: String?, _ sample: [String]) -> String {
+        let language = language(picked, sample)
+        guard SpokenLanguage.picked(picked) == nil else { return language }
+        return SpokenLanguage.shown(sample: sample, preferred: Locale.preferredLanguages, guess: language)
     }
 
     // MARK: Listening
@@ -209,20 +198,20 @@ final class SpeakScreen {
         cap = left.map { max(Speaking.least, Speaking.seconds(left: $0)) } ?? Speaking.longest
         listening = true
         run += 1
-        let mine = run, records = records, it = speak.start()
+        let mine = run, records = records, it = speak.start(), picked = speak.prefs.voiceLanguage, sample = speak.sample
         talk = it.talk
-        let listener = Listener(records ? .server : .device, language: records ? shownLanguage : language, simulated: speak.simulated, longest: cap, handlers: .init(
+        let listener = Listener(records ? .server : .device, language: records ? Self.shownLanguage(picked, sample) : Self.language(picked, sample),
+                                hints: SpokenLanguage.hints(sample, language: Self.language(picked, sample)), simulated: speak.simulated, longest: cap, handlers: .init(
             words: { [weak self] n, said, saying in
                 if self?.run == mine { self?.words(of: n, said, saying) }
             },
             speaking: { [weak self] in
-                if self?.run == mine { self?.speaking = $0 }
+                if self?.run == mine { self?.speak.night.hear(speaking: $0) }
             },
-            phrase: { [weak self] n, phrase, last in
-                if self?.run == mine { self?.numbers[it.talk.count] = n }
+            phrase: { n, phrase, last in
                 switch phrase {
-                case .recorded(let audio, let guess): it.talk.hear(audio, guess: guess, last: last)
-                case .written(let words): it.talk.say(words, last: last)
+                case .recorded(let audio, let guess): it.talk.hear(audio, guess: guess, of: n, last: last)
+                case .written(let words): it.talk.say(words, of: n, last: last)
                 }
             },
             stop: { [weak self, weak speak] reason, _ in
@@ -233,7 +222,11 @@ final class SpeakScreen {
                     speak?.done()
                 }
                 speak?.finish(it)
-            }
+            },
+            source: { [weak self] source in
+                if self?.run == mine { self?.speak.night.hear(source) }
+            },
+            understood: { n, words, sure in it.talk.sketch(words, sure: sure, of: n) }
         ))
         self.listener = listener
         Task { await listener.start() }
@@ -249,11 +242,12 @@ final class SpeakScreen {
     /// from the listener, which goes on without it. With nothing said yet, the screen waits for what it makes of that.
     func done() {
         guard let listener, let talk else { return }
-        if talk.count > 0 || listener.saying || !words.isEmpty {
-            letGo()
-            speak.done()
-        }
+        let some = talk.count > 0 || listener.saying || !words.isEmpty
+        // (first: what this device has made of the last phrase is in the list before that comes into sight)
         listener.stop()
+        guard some else { return }
+        letGo()
+        speak.done()
     }
 
     /// The microphone closes: what is being said is dropped, the words stop coming.
@@ -266,7 +260,8 @@ final class SpeakScreen {
     private func letGo() {
         listener = nil
         clock?.cancel()
-        speaking = false
+        speak.night.hear(nil)
+        speak.night.hear(speaking: false)
     }
 
     /// Listening ended before anything was heard: said here, with a way to go on.
@@ -285,7 +280,6 @@ final class SpeakScreen {
     /// The words' place is empty again.
     private func clear() {
         lines = []
-        numbers = [:]
         show()
         countdown = nil
         ending = nil
@@ -304,23 +298,7 @@ final class SpeakScreen {
         if silent != lost { lost = silent }
     }
 
-    /// What the sky hears this frame: the microphone when there is one to read, else (words coming, no microphone) a voice
-    /// acted out.
-    private func heardNow() -> SIMD16<Float>? {
-        if let heard = listener?.source?.heard(at: CACurrentMediaTime()), heard.level > 0 || heard.bands.max() > 0 { return heard.bands }
-        return speaking ? SkyMath.murmur(CACurrentMediaTime()) : nil
-    }
-
     // MARK: Typing
-
-    /// Typing instead of speaking, or back to speaking.
-    func type(_ on: Bool) {
-        chose = true
-        hush()
-        problem = nil
-        typing = on
-        if !on { listen() }
-    }
 
     /// Something to sort is in the box.
     var written: Bool { !speak.typed.allSatisfy(\.isWhitespace) }
@@ -342,11 +320,42 @@ final class SpeakScreen {
         line(n) { $0.said = said; $0.saying = saying }
     }
 
-    /// Phrase `k` of the talk has been written down by the server. Its words are on the screen already where the device
-    /// could write them.
-    func heard(_ k: Int, _ text: String) {
-        guard let n = numbers[k], !text.isEmpty, !lines.contains(where: { $0.n == n }) else { return }
-        line(n) { $0.said = text }
+    /// Phrase `n` has been written down by the server, which hears better. Its words are on the screen already where the device
+    /// could write them: those it got wrong are put right there, and the others stay where they are.
+    func heard(_ n: Int, _ text: String) {
+        guard !text.isEmpty else { return }
+        guard let i = lines.firstIndex(where: { $0.n == n }) else { return line(n) { $0.said = text } }
+        let was = shown(lines[i]), mine = was.map(\.text).joined(separator: " ")
+        guard SaidTasks.words(of: mine) != SaidTasks.words(of: text) else { return }
+        let now = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        lines[i].heard = zip(Self.same(was.map(\.text), now), now).map { i, word in
+            if let i { return was[i] }
+            fresh -= 1
+            return (fresh, word)
+        }
+        show()
+        // Nothing like it: another language is spoken than this device listens in. The words of the next phrase are written in that one.
+        guard SaidTasks.likeness(mine, text) < 0.2, SpokenLanguage.picked(speak.prefs.voiceLanguage) == nil else { return }
+        Task { [weak self] in
+            let language = await Task.detached(priority: .userInitiated) { SpokenLanguage.spoken(text, preferred: Locale.preferredLanguages) }.value
+            if let language { self?.listener?.listen(in: language) }
+        }
+    }
+
+    /// Which of the words `was` each of `now` is, where they are the same, whatever their dots and capitals.
+    static func same(_ was: [String], _ now: [String]) -> [Int?] {
+        let a = was.map { SaidTasks.words(of: $0) }, b = now.map { SaidTasks.words(of: $0) }
+        var most = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in a.indices.reversed() {
+            for j in b.indices.reversed() { most[i][j] = a[i] == b[j] ? most[i + 1][j + 1] + 1 : max(most[i + 1][j], most[i][j + 1]) }
+        }
+        var i = 0
+        return b.indices.map { j in
+            while i < a.count, a[i] != b[j], most[i + 1][j] >= most[i][j + 1], most[i + 1][j] > 0 { i += 1 }
+            guard i < a.count, a[i] == b[j] else { return nil }
+            defer { i += 1 }
+            return i
+        }
     }
 
     private func line(_ n: Int, _ change: (inout Line) -> Void) {
@@ -357,42 +366,24 @@ final class SpeakScreen {
         show()
     }
 
+    /// The words of a line, each with its number on the screen.
+    private func shown(_ line: Line) -> [(id: Int, text: String)] {
+        line.heard ?? (line.said.split(whereSeparator: \.isWhitespace) + line.saying.split(whereSeparator: \.isWhitespace)).enumerated()
+            .map { (line.n * 10_000 + $0, String($1)) }
+    }
+
     private func show() {
         let orders = Dictionary(words.map { ($0.id, $0.order) }, uniquingKeysWith: { $1 })
         var new = 0
         let now = lines.flatMap { line in
-            let sure = line.said.split(whereSeparator: \.isWhitespace)
-            return (sure + line.saying.split(whereSeparator: \.isWhitespace)).enumerated().map { i, text in
-                var word = Word(id: line.n * 10_000 + i, text: String(text), sure: i < sure.count)
+            let sure = line.heard?.count ?? line.said.split(whereSeparator: \.isWhitespace).count
+            return shown(line).enumerated().map { i, each in
+                var word = Word(id: each.id, text: each.text, sure: i < sure)
                 word.order = orders[word.id] ?? new
                 if orders[word.id] == nil { new += 1 }
                 return word
             }
         }
         if now != words { words = now }
-    }
-
-    // MARK: Helpers
-
-    /// `work`'s answer, or nil when it takes longer than `seconds` (the work goes on regardless).
-    private func answer<T: Sendable>(within seconds: Double, _ work: @escaping @MainActor () async -> T?) async -> T? {
-        await withCheckedContinuation { (done: CheckedContinuation<T?, Never>) in
-            let once = Once(done)
-            Task { once.resume(await work()) }
-            Task {
-                try? await Task.sleep(for: .seconds(seconds))
-                once.resume(nil)
-            }
-        }
-    }
-
-    @MainActor
-    private final class Once<T: Sendable> {
-        private var continuation: CheckedContinuation<T?, Never>?
-        init(_ continuation: CheckedContinuation<T?, Never>) { self.continuation = continuation }
-        func resume(_ value: T?) {
-            continuation?.resume(returning: value)
-            continuation = nil
-        }
     }
 }

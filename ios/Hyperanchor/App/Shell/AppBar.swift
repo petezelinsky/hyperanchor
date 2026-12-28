@@ -4,8 +4,8 @@ import SwiftUI
 /// does (the sidebar can be shown or hidden, the window narrow or wide):
 /// - 860 points and wider: three parts that never crowd each other. On the left, what's on screen: the arrows, then its
 ///   name and date (the arrows come first, so they stay put however long the date is), and the way back to the present
-///   once away from it. In the middle, the switch (Day / Week / Month, Analytics' periods or the Roadmap's zoom). On the
-///   right, the day's count beside Focus.
+///   once away from it. In the middle, the switch (Day / Week / Month or Analytics' periods). On the right, the day's
+///   count beside Focus.
 /// - 560 to 860: the count moves to the end of the left part, before the switch, and Focus keeps just its sign under
 ///   700 points (where the switch narrows too).
 /// - narrower: two rows, the switch across the top.
@@ -23,7 +23,6 @@ struct AppBar: View {
 
     var body: some View {
         let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count, earliest: store.earliest(clock.today))
-        // The Roadmap's zoom stands at the foot of the map here (a phone has it in the bar).
         let hasSwitch = router.tab.isPlanner || router.tab == .analytics
         Group {
             if width >= 860 {
@@ -87,54 +86,57 @@ struct AppBar: View {
     }
 }
 
-/// iPhone, the first row: the round glass menu that opens the side panel (where the pages, the account and Settings
-/// are) at the left edge and the glass switch at the right one, both 44 points tall and 16 from the screen's sides, as
-/// the second row's arrows. Goals has no second row: its name sits in the middle of this one, New goal at the right.
-/// It stays on top while the page scrolls, and what goes under it fades into the page's white, as at the bottom bar. It
-/// keeps its size at every text size, like iOS's own bars (a long press enlarges a control).
+/// iPhone: the row on top of every page (`PageBar`). It stays there while the page scrolls, and what goes under it fades into
+/// the page's white, as at the bottom bar. It keeps its size at every text size, like iOS's own bars (a long press enlarges a
+/// control).
+///
+/// While the Roadmap shows one goal's route, the row gives its place to the route's banner, as a navigator's screen has
+/// nothing over the map but the next turn: the banner hangs from the row's top down over the map.
 struct PhoneTopBar: View {
     /// Something has scrolled under the row.
     let scrolled: Bool
     @Environment(Router.self) private var router
-    @Environment(GoalStore.self) private var goals
-    @Environment(TodayClock.self) private var clock
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How high the row is: its controls, and the air over and under them.
+    private static let height: CGFloat = 56
 
     var body: some View {
-        Group {
-            if router.tab == .goals {
-                let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count)
-                ZStack {
-                    BarTitle(head: bar.head, wide: false, narrow: true)
-                        .padding(.horizontal, 60)
-                    HStack(spacing: 0) {
-                        MenuButton()
-                        Spacer(minLength: 0)
-                        NewGoalButton(wide: false)
-                            .frame(width: 44, height: 44)
-                    }
-                }
-            } else {
-                HStack(spacing: 12) {
-                    MenuButton()
-                    Spacer(minLength: 0)
-                    ViewThatFits(in: .horizontal) {
-                        BarSwitch(compact: false)
-                        BarSwitch(compact: true)
-                    }
+        let route = router.tab == .roadmap ? router.roadmapRoute : nil
+        PageBar()
+            .dynamicTypeSize(...DynamicTypeSize.large)
+            .opacity(route == nil ? 1 : 0)
+            // (Out of the banner's way before it is there; back once it has gone.)
+            .animation(route == nil ? .easeOut(duration: Tokens.Motion.base).delay(0.08) : .easeOut(duration: Tokens.Motion.press), value: route != nil)
+            .allowsHitTesting(route == nil)
+            .accessibilityHidden(route != nil)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background { TopRowBackdrop(scrolled: scrolled) }
+            .overlay(alignment: .top) {
+                if let route {
+                    // (As far from the screen's sides as the sheet under the map floats.)
+                    RoadmapBanner(map: route)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 4)
+                        // What of it hangs over the map: the map keeps its farthest thing out from under it.
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { route.banner(takes: max(0, $0 - Self.height)) }
+                        // What goes under it fades into the page's white, as under the row itself.
+                        .background { TopRowBackdrop(scrolled: true) }
+                        // (It comes down into its place, and stays clear of the clock over it.)
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .modifier(active: BannerDrop(there: 0), identity: BannerDrop(there: 1)),
+                            removal: .opacity.combined(with: .offset(y: -10)).animation(.easeIn(duration: Tokens.Motion.fast))))
                 }
             }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        .background { TopRowBackdrop(scrolled: scrolled) }
-        .animation(.easeOut(duration: Tokens.Motion.fast), value: scrolled)
-        .dynamicTypeSize(...DynamicTypeSize.large)
+            .animation(Motion.choose(Motion.out(Tokens.Motion.move), reduceMotion: reduceMotion), value: route != nil)
+            .animation(.easeOut(duration: Tokens.Motion.fast), value: scrolled)
     }
 }
 
 /// Behind the first row, up under the status bar: the page's white. Once something of the page is under the row, the
 /// page fades into that white just below it, with no line and no shadow, as it does above the bar at the bottom.
-private struct TopRowBackdrop: View {
+struct TopRowBackdrop: View {
     let scrolled: Bool
 
     private static let fade: CGFloat = 16
@@ -152,40 +154,12 @@ private struct TopRowBackdrop: View {
     }
 }
 
-/// iPhone, the second row: the arrows, the page's name and date and the way back; saving and the day's count. (Focus
-/// is at the bottom of the screen on iPhone, beside the new-task field, where the thumb is.) It scrolls away with the
-/// page (MainView slides it up under the first row).
-struct PhoneDateBar: View {
-    @Environment(Router.self) private var router
-    @Environment(GoalStore.self) private var goals
-    @Environment(TaskStore.self) private var store
-    @Environment(TodayClock.self) private var clock
-
-    var body: some View {
-        let bar = BarModel(router: router, today: clock.today, activeGoals: goals.active.count, earliest: store.earliest(clock.today))
-        HStack(spacing: 12) {
-            BarLeading(bar: bar, wide: false, narrow: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 10) {
-                SyncStatus(short: true)
-                BarActions(wide: false, focus: false)
-            }
-            .fixedSize()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        // No line under it (owner, 2026-12-17): the page begins right below.
-        .background(.surface)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-    }
-}
-
 /// The arrows, the name and the date, and the way back to the present.
 struct BarLeading: View {
     let bar: BarModel
     /// iPad: the date in full where it fits.
     let wide: Bool
-    /// A bar under 640 points (a phone's, a narrow window's): a day far from today is named in one piece.
+    /// A bar under 640 points (a narrow window's): a day far from today is named in one piece.
     var narrow = false
     @Environment(Router.self) private var router
     @Environment(TaskStore.self) private var store
@@ -240,7 +214,7 @@ struct BarTitle: View {
             }
             .buttonStyle(PressableStyle())
             .accessibilityLabel(spoken)
-            .accessibilityHint("Pick a day")
+            .accessibilityHint(tr("Pick a day"))
             .accessibilityShowsLargeContentViewer { Text(spoken) }
             .accessibilityIdentifier("bar.title")
             .popover(isPresented: Binding(get: { wide && router.showDayPicker }, set: { router.showDayPicker = $0 }), arrowEdge: .top) {
@@ -299,39 +273,33 @@ struct BarTitle: View {
     }
 }
 
-/// The switch in the middle: Day / Week / Month, Analytics' periods, or on a phone the Roadmap's zoom (Week / Month /
-/// Year; picking the one already on brings its span back, as the web's does; none is on after a zoom of the person's
-/// own). Nothing on Goals; on iPad the Roadmap's zoom stands at the foot of the map.
+/// The switch in the middle: Day / Week / Month, or Analytics' periods. Nothing on Goals and on the Roadmap.
 struct BarSwitch: View {
     var compact = false
     @Environment(Router.self) private var router
     @Environment(TodayClock.self) private var clock
-    @Environment(\.narrowWindow) private var narrow
 
     var body: some View {
         if router.tab == .analytics {
-            SegmentedSwitch(label: "Period", options: Stats.Period.allCases.map { ($0, $0.label) },
+            SegmentedSwitch(label: tr("Period"), options: Stats.Period.allCases.map { ($0, $0.label) },
                             selection: Binding(get: { router.period }, set: { router.period = $0 }),
-                            compact: compact)
+                            compact: compact, floats: true)
                 .accessibilityIdentifier("periodSwitch")
-        } else if router.tab == .roadmap {
-            if narrow { RoadmapZoom(compact: compact) }
         } else if router.tab.isPlanner {
-            SegmentedSwitch(label: "View", options: Router.Tab.planner.map { ($0, $0.label) },
+            SegmentedSwitch(label: tr("View"), options: Router.Tab.planner.map { ($0, $0.label) },
                             selection: Binding(get: { router.tab }, set: { router.show($0, today: clock.today) }),
-                            compact: compact)
+                            compact: compact, floats: true)
                 .accessibilityIdentifier("viewSwitch")
         }
     }
 }
 
-/// What the planner offers on the right: how much of the day on screen is done (Day), beside Focus; on Goals, New goal.
+/// What the planner offers on the right: how much of the day on screen is done (Day), beside Focus; on Goals and on the
+/// Roadmap, New goal.
 struct BarActions: View {
     let wide: Bool
     /// The day's count (a narrower iPad bar has it before the switch instead).
     var count = true
-    /// The Focus button (iPad; iPhone keeps it at the bottom of the screen).
-    var focus = true
     @Environment(Router.self) private var router
 
     @Environment(Preferences.self) private var prefs
@@ -340,19 +308,19 @@ struct BarActions: View {
     var body: some View {
         if router.tab.isPlanner {
             if count { BarCount() }
-            if focus { FocusButton(wide: wide) }
+            FocusButton(wide: wide)
         } else if router.tab == .analytics, AIOffer.shared.summary != false, dock.place == .sheet || !dock.open(prefs) {
             // The AI summary: its button stands where the page's actions do; open, the sidebar takes its corner.
             SummaryToggle()
         } else if router.tab == .agent {
-            AgentBarActions(wide: wide)
-        } else if router.tab == .goals {
+            RulesButton()
+        } else if router.tab == .goals || router.tab == .roadmap {
             NewGoalButton(wide: wide)
         }
     }
 }
 
-/// Goals: New goal (as N does): a glass capsule with its words where there's room, a round glass + where the bar is
+/// Goals and the Roadmap: New goal (on Goals, as N does): a glass capsule with its words where there's room, a round glass + where the bar is
 /// narrow. There once the goals are read.
 struct NewGoalButton: View {
     let wide: Bool
@@ -361,13 +329,13 @@ struct NewGoalButton: View {
 
     var body: some View {
         if goals.ready {
-            BarGlassButton(title: "New goal", wide: wide) {
+            BarGlassButton(title: tr("New goal"), wide: wide) {
                 router.newGoalRequest = UUID()
             } glyph: {
                 // Round, the bars' size; beside the word, the word's own size, as a Label draws it.
                 Image(systemName: Icon.plus).font(.icon(wide ? 13 : Icon.barSize))
             }
-            .accessibilityShowsLargeContentViewer { Label("New goal", systemImage: Icon.plus) }
+            .accessibilityShowsLargeContentViewer { Label(tr("New goal"), systemImage: Icon.plus) }
             .accessibilityIdentifier("goals.newGoal")
         }
     }
@@ -430,15 +398,15 @@ struct FocusButton: View {
     var body: some View {
         let day = router.dayMeant(today: clock.today, picked: router.selectedTask.flatMap(store.task)?.date)
         let hasOpen = store.tasks(on: day).contains { !$0.done }
-        BarGlassButton(title: "Focus", wide: wide) {
+        BarGlassButton(title: tr("Focus"), wide: wide) {
             router.startFocus(on: day, hasOpen: hasOpen)
         } glyph: {
             FocusGlyph(size: wide ? 13 : 16)
         }
         .opacity(hasOpen ? 1 : 0.4)
         .disabled(!hasOpen)
-        .accessibilityHint("One task at a time")
-        .accessibilityShowsLargeContentViewer { Label("Focus", systemImage: Icon.focus) }
+        .accessibilityHint(tr("One task at a time"))
+        .accessibilityShowsLargeContentViewer { Label(tr("Focus"), systemImage: Icon.focus) }
         .accessibilityIdentifier("focus")
     }
 }
@@ -462,13 +430,13 @@ struct SidebarButton: View {
                 }
                 .buttonStyle(PressableStyle())
             } else {
-                GlassIconButton(label: "Show sidebar", action: toggle) {
+                GlassIconButton(label: tr("Show sidebar"), action: toggle) {
                     LineGlyph(.sidebarLeading, size: 20, line: Icon.barLine)
                 }
             }
         }
-        .accessibilityLabel(hide ? "Hide sidebar" : "Show sidebar")
-        .accessibilityShowsLargeContentViewer { Label(hide ? "Hide sidebar" : "Show sidebar", systemImage: Icon.sidebar) }
+        .accessibilityLabel(hide ? tr("Hide sidebar") : tr("Show sidebar"))
+        .accessibilityShowsLargeContentViewer { Label(hide ? tr("Hide sidebar") : tr("Show sidebar"), systemImage: Icon.sidebar) }
         .accessibilityIdentifier(hide ? "sidebar.hide" : "sidebar.show")
     }
 
@@ -502,7 +470,7 @@ extension Router {
         }
     }
 
-    /// Tasks (sidebar, side panel): from another page, the planner view last on screen; from Tasks itself, today.
+    /// Tasks (sidebar, the row at iPhone's foot): from another page, the planner view last on screen; from Tasks itself, today.
     func goHome(today: DayKey) {
         focus = false
         if page == .tasks {
@@ -513,9 +481,10 @@ extension Router {
         }
     }
 
-    /// Focus, from the bar or `F`, on `day`'s page: when there's something left to do.
-    func startFocus(on day: DayKey, hasOpen: Bool) {
+    /// Focus, from the bar or `F`, on `day`'s page: when there's something left to do. `first`: the task it starts with.
+    func startFocus(on day: DayKey, hasOpen: Bool, first: String? = nil) {
         guard hasOpen else { return }
+        focusFirst = first
         if tab != .day || selected != day {
             open(day)
             selectedTask = nil
@@ -524,31 +493,31 @@ extension Router {
     }
 }
 
-extension EnvironmentValues {
-    /// iPhone: the height of the bar's second row, which lies over the top of the page and scrolls away with it. A page
-    /// leaves that much room at the top of what it scrolls (`pageTopMargin`). Zero on iPad.
-    @Entry var pageTopInset: CGFloat = 0
-}
-
 extension View {
-    /// On a page's scroll view or list: room at the top for the bar's second row (iPhone), plus `extra` of the page's own.
-    func pageTopMargin(_ extra: CGFloat = 0) -> some View {
-        modifier(PageTopMargin(extra: extra))
-    }
-}
-
-private struct PageTopMargin: ViewModifier {
-    let extra: CGFloat
-    @Environment(\.pageTopInset) private var inset
-
-    func body(content: Content) -> some View {
-        content.contentMargins(.top, extra + inset, for: .scrollContent)
-    }
+    /// Room at the top of what scrolls on a page. (A margin of what scrolls, not an inset: iOS 26 and 27 keep the rows that
+    /// scroll into a top inset out of reach.)
+    func pageTopMargin(_ room: CGFloat = 0) -> some View { contentMargins(.top, room, for: .scrollContent) }
 }
 
 /// A popover's surface: the system's glass on iOS 26, the raised surface before.
 struct PopoverSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) { content } else { content.presentationBackground(.elevated) }
+    }
+}
+
+/// The route's banner comes down into its place: there at once, never half see-through over the row it takes the place of.
+private struct BannerDrop: ViewModifier, Animatable {
+    nonisolated var there: Double
+    nonisolated var animatableData: Double {
+        get { there }
+        set { there = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(0.94 + 0.06 * there, anchor: .top)
+            .offset(y: -26 * (1 - there))
+            .opacity(min(1, there * 5))
     }
 }

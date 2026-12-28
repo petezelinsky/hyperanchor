@@ -47,7 +47,8 @@ extension TaskStore {
     func togglePart(_ id: String, part partID: String) -> PartsOutcome {
         guard let task = tasks[id], let parts = task.parts, let part = parts.first(where: { $0.id == partID }) else { return PartsOutcome() }
         let next = parts.map { $0.id == partID ? TaskPart(id: $0.id, title: $0.title, size: $0.size, done: !$0.done) : $0 }
-        return changeParts(id, to: next, undone: "“\(Self.quoted(part.title))” is \(part.done ? "done" : "open") again")
+        let title = Self.quoted(part.title)
+        return changeParts(id, to: next, undone: part.done ? tr("“{title}” is done again|part", ["title": title]) : tr("“{title}” is open again|part", ["title": title]))
     }
 
     /// A part's new words; cleared, the part goes ("Part removed", with Undo).
@@ -58,7 +59,7 @@ extension TaskStore {
         if title.isEmpty { return removePart(id, part: partID) }
         guard title != part.title else { return PartsOutcome() }
         return changeParts(id, to: parts.map { $0.id == partID ? TaskPart(id: $0.id, title: title, size: $0.size, done: $0.done, withTask: $0.withTask) : $0 },
-                           undone: "Edit undone")
+                           undone: tr("Edit undone"))
     }
 
     /// A part's size, from its tag. Undo: "Size change undone".
@@ -66,7 +67,7 @@ extension TaskStore {
     func sizePart(_ id: String, part partID: String, _ size: TaskSize) -> PartsOutcome {
         guard let task = tasks[id], let parts = task.parts, parts.contains(where: { $0.id == partID && $0.size != size }) else { return PartsOutcome() }
         return changeParts(id, to: parts.map { $0.id == partID ? TaskPart(id: $0.id, title: $0.title, size: size, done: $0.done, withTask: $0.withTask) : $0 },
-                           undone: "Size change undone")
+                           undone: tr("Size change undone"))
     }
 
     /// A part taken out: "Part removed", with Undo ("Part brought back"). With the last open one gone the task is done:
@@ -76,7 +77,8 @@ extension TaskStore {
         guard let task = tasks[id], let parts = task.parts, parts.contains(where: { $0.id == partID }) else { return PartsOutcome() }
         let rest = parts.filter { $0.id != partID }
         let finishes = !task.done && !rest.isEmpty && rest.allSatisfy(\.done)
-        return changeParts(id, to: rest, undone: "Part brought back", toast: finishes ? "“\(Self.quoted(task.title))” is done" : "Part removed")
+        return changeParts(id, to: rest, undone: tr("Part brought back"),
+                           toast: finishes ? tr("“{title}” is done", ["title": Self.quoted(task.title)]) : tr("Part removed"))
     }
 
     /// A new part at the end, still to do. Undo: "Part removed". (Words still on their line as the whole task was ticked are
@@ -86,14 +88,14 @@ extension TaskStore {
         let title = Parts.clean(words)
         guard let task = tasks[id], !title.isEmpty, (task.parts?.count ?? 0) < Parts.most else { return PartsOutcome() }
         let along = task.done && task.parts?.contains(where: \.withTask) != false
-        return changeParts(id, to: (task.parts ?? []) + [TaskPart(id: Parts.newID(), title: title, done: along, withTask: along)], undone: "Part removed")
+        return changeParts(id, to: (task.parts ?? []) + [TaskPart(id: Parts.newID(), title: title, done: along, withTask: along)], undone: tr("Part removed"))
     }
 
     /// Claude's offer taken: its parts become the task's. As on the web there's no toast: ⌘Z takes it back ("Split undone").
     func split(_ id: String) {
         guard let task = tasks[id], let offer = Parts.offer(task) else { return }
         edit(id, TaskPatch(parts: PartsChange(next: Parts.from(offer), base: nil), split: .cleared))
-        remember("Split undone") { [weak self] in
+        remember(tr("Split undone")) { [weak self] in
             guard let self, let t = self.tasks[id], t.parts?.isEmpty == false, t.split == nil else { return false }
             self.edit(id, TaskPatch(parts: PartsChange(next: nil, base: t.parts), split: .to(offer)))
             return true
@@ -104,11 +106,11 @@ extension TaskStore {
     func keepWhole(_ id: String) -> Notice? {
         guard let task = tasks[id], let offer = Parts.offer(task) else { return nil }
         edit(id, TaskPatch(split: .cleared))
-        let step = remember("Split offer is back") { [weak self] in
+        let step = remember(tr("Split offer is back")) { [weak self] in
             guard let self, let t = self.tasks[id], t.split == nil, t.parts?.isEmpty ?? true else { return false }
             self.edit(id, TaskPatch(split: .to(offer)))
             return true
         }
-        return Notice(message: "Kept as one task", undo: step)
+        return Notice(message: tr("Kept as one task"), undo: step)
     }
 }

@@ -66,6 +66,9 @@ private enum Made {
     static let groove = Tokens.groove.color
     static let thumb = Tokens.thumb.color
     static let knob = Tokens.knob.color
+    static let road = Tokens.road.color
+    static let roadEdge = Tokens.roadEdge.increasingContrast(to: Tokens.checkRing)
+    static let roadDone = Tokens.roadDone.increasingContrast(to: Tokens.ink3)
 }
 
 extension ShapeStyle where Self == Color {
@@ -103,6 +106,11 @@ extension ShapeStyle where Self == Color {
     static var groove: Color { Made.groove }
     static var thumb: Color { Made.thumb }
     static var knob: Color { Made.knob }
+    /// The Roadmap's roads: every one but the one you are on; the edges of one with nothing planned on it yet; and what
+    /// is done, behind you.
+    static var road: Color { Made.road }
+    static var roadEdge: Color { Made.roadEdge }
+    static var roadDone: Color { Made.roadDone }
 }
 
 /// The accent colors for the chosen accent. The accent means one thing everywhere: today, done, progress.

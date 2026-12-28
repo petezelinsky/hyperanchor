@@ -1,9 +1,9 @@
 import SwiftUI
 
-// Liquid Glass, one way everywhere. On iOS 26 and later the app's controls that float over a page — the menu, the
-// arrows, the switch between views, the way back, a sheet's close — are glass; before iOS 26 (and with Reduce
+// Liquid Glass, one way everywhere. On iOS 26 and later the app's controls that float over a page — the field and
+// Speak, the arrows and the date, the way back, a sheet's close — are glass; before iOS 26 (and with Reduce
 // Transparency, which the system's glass honors by itself) they are the page's material with a hairline. Buttons that
-// act are capsules: glass, or the prominent glass in ink for the one that finishes a step.
+// act are capsules: the prominent glass in ink for the one that finishes a step, flat gray for the others.
 
 extension View {
     /// Glass in `shape`; `interactive`: it answers a touch (lights up and gives a little), as the system's controls do.
@@ -32,7 +32,7 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
-/// A round glass button with a sign: the menu, the way back, a sheet's close. 44 points, as a finger needs.
+/// A round glass button with a sign: the way back, a goal's pencil, a sheet's close. 44 points, as a finger needs.
 struct GlassIconButton<Glyph: View>: View {
     let label: String
     var size: CGFloat = 44
@@ -62,11 +62,12 @@ extension GlassIconButton where Glyph == AnyView {
 
 /// A sheet's close: the round glass cross, the same on every sheet.
 struct SheetCloseButton: View {
-    var label = "Close"
+    var label = tr("Close")
+    var size: CGFloat = 44
     let action: () -> Void
 
     var body: some View {
-        GlassIconButton(symbol: Icon.close, label: label, size: 40, action: action)
+        GlassIconButton(symbol: Icon.close, label: label, size: size, action: action)
     }
 }
 
@@ -83,8 +84,8 @@ struct GlassPressStyle: ButtonStyle {
     }
 }
 
-/// A choice among a few in a glass capsule (Day / Week / Month, Analytics' periods, the Roadmap's zoom; Appearance and
-/// the week's first day in Settings): the picked one lit by a pill that slides to it. Segments share the width, as
+/// A choice among a few in a glass capsule (Day / Week / Month, Analytics' periods; Appearance and the week's first day
+/// in Settings): the picked one lit by a pill that slides to it. Segments share the width, as
 /// wide as the widest label in its heavier, picked weight (or `width`), so the capsule keeps its size whichever is
 /// picked. The pill is one capsule behind the row that travels to the picked segment, whoever changed the choice (a
 /// tap here, a swipe, a key). VoiceOver meets each as a button, the picked one selected.
@@ -94,10 +95,11 @@ struct GlassSegments<Value: Hashable>: View {
     @Binding var selection: Value
     var compact = false
     var width: CGFloat?
+    /// In the bar over a page, it floats.
+    var floats = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
-    /// Where the pill last stood: with nothing picked (the Roadmap's zoom, after a zoom of the person's own) it fades
-    /// where it is, and comes back from there.
+    /// Where the pill last stood: with nothing picked it fades where it is, and comes back from there.
     @State private var rest = 0
 
     /// 44 points, as tall as the bar's round buttons (38 where room is short, and in a row of Settings, which then keeps
@@ -134,11 +136,20 @@ struct GlassSegments<Value: Hashable>: View {
         .padding(4)
         // (Still glass: lit under a finger, the whole capsule would swell and wash the pill out just as it sets off.
         // What answers the touch here is the pill.)
-        .glassSurface(Capsule(), interactive: false)
+        .modifier(Ground(flat: !floats))
         .fixedSize()
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
+    }
+
+    /// Glass in a bar; on a card the flat gray of everything there is to press on one.
+    private struct Ground: ViewModifier {
+        let flat: Bool
+
+        func body(content: Content) -> some View {
+            if flat { content.background(.press, in: Capsule()) } else { content.glassSurface(Capsule(), interactive: false) }
+        }
     }
 
     private func segment(_ value: Value, _ text: String) -> some View {
@@ -322,16 +333,33 @@ private struct SheetSurface: ViewModifier {
     }
 }
 
-/// A sheet's close in its navigation bar: the cross in the bar's own glass (iOS 26 gives a bar's button its glass),
-/// drawn with the family's line, as every other sign in a bar. (The system's own close has a heavier cross, 2 points.)
+/// A sign in a sheet's navigation bar, drawn with the family's line: iOS 26 gives a bar's button its round glass, before that
+/// it stands on the app's own.
+struct ToolbarSign: View {
+    let symbol: String
+    var size = Icon.barSize
+
+    var body: some View {
+        let sign = Image(systemName: symbol).font(.icon(size))
+        if #available(iOS 26, *) {
+            sign
+        } else {
+            sign
+                .foregroundStyle(.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+                .glassSurface(Circle())
+        }
+    }
+}
+
+/// A sheet's close in its navigation bar. (The system's own has a heavier cross, 2 points.)
 struct CloseToolbarButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: Icon.close).font(.icon(Icon.barSize - 2))
-        }
-        .tint(.ink)
-        .accessibilityLabel("Close")
+        Button(action: action) { ToolbarSign(symbol: Icon.close, size: Icon.barSize - 2) }
+            .tint(.ink)
+            .accessibilityLabel(tr("Close"))
     }
 }

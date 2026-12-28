@@ -122,11 +122,40 @@ enum SpokenLanguage {
         return withRegion(preferred.first { base($0) == code } ?? code)
     }
 
+    /// The language of what has just been heard; nil when there is too little to tell.
+    static func spoken(_ text: String, preferred: [String]) -> String? {
+        guard let script = script(of: text) else { return nil }
+        let guess = guess(sample: [text], preferred: preferred)
+        // (The languages of one script are told apart by their words; Russian by its letters alone, which a short phrase of it needs.)
+        return script == .latin ? shown(sample: [text], preferred: preferred, guess: guess) : guess
+    }
+
+    /// Words the device's own recognizer should expect: names and terms out of the person's latest tasks (a capital in the middle of a
+    /// title, a word in another script), and what people end a list with. Without them it writes an ordinary word where it hears a name,
+    /// and a name where it hears "and so on".
+    static func hints(_ sample: [String], language: String) -> [String] {
+        var seen: Set<String> = []
+        let names = sample.flatMap { title in
+            let latin = script(of: title) == .cyrillic
+            return title.split { !$0.isLetter && !$0.isNumber && $0 != "-" }.enumerated().filter { i, word in
+                word.count > 2 && (i > 0 && word.first!.isUppercase || latin && word.unicodeScalars.allSatisfy { Script.latin.contains($0.value) })
+            }.map { String($1) }
+        }
+        return Array(names.filter { seen.insert($0.lowercased()).inserted }.prefix(60)) + (Fillers.phrases[base(language)] ?? [])
+    }
+
     /// What the speech model reads before it hears the recording, as the web sends it: the latest twelve task titles, one
     /// sentence each, at most 400 characters. Their names, their terms and the way they mix languages come back written
     /// the same way.
     static func context(_ sample: [String]) -> String {
         String(sample.prefix(12).joined(separator: ". ").prefix(400))
+    }
+
+    /// The same with "and so on" at its `end`, in the language the titles are written in: people end a list with it, and a model that has
+    /// just read their names hears one of those there.
+    static func context(_ sample: [String], end: Bool) -> String {
+        let titles = context(sample), hint = end ? Fillers.hint(guess(sample: sample, preferred: Locale.preferredLanguages)) : ""
+        return hint.isEmpty ? titles : titles.isEmpty ? "\(hint)." : "\(titles), \(hint)."
     }
 
     /// The language picked in Settings, as a bare code ("ru"), for the device's own listening; nil: worked out from the

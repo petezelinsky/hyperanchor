@@ -3,8 +3,9 @@ import UIKit
 
 /// Speak your tasks: one still screen for the whole talk, and one movement at its end (VoiceScreen.tsx).
 ///
-/// The starry sky listens: the voice spreads over its stars as clouds of light, and what is said comes into focus under it,
-/// word by word, as a calm caption. Nothing on the screen moves to make room for anything. The tasks go into the list
+/// The starry sky listens (the night and its stars are drawn under this: `NightStage`), and until the first word the screen says
+/// what to do here (`SpeakPrompt`). Then the voice spreads over its stars as clouds of light, and what is said comes into focus
+/// under it, word by word, as a calm caption. Nothing on the screen moves to make room for anything. The tasks go into the list
 /// behind it as they are said (`SpeakModel`); the line over the buttons says how many are there. After Done the words make
 /// way, the sky takes in what was said last, and then its stars settle into the list as the new tasks (`Arrivals`). There
 /// is no step in between and nothing to confirm: anything to change is changed in the list, like any other task. Cancel
@@ -12,8 +13,8 @@ import UIKit
 ///
 /// Listening ends with Done, after a long silence, or at a minute; before it ends by itself, Done fills up. Near the end of
 /// the day's AI tokens it runs only as long as what's left can hear and sort, and once they're used up the screen says when
-/// speaking is back and offers a task written by hand. Typing (or pasting) works the same way, and takes over where the
-/// device can't listen. The screen makes no sounds of its own; the start and the end of listening are felt.
+/// speaking is back and offers a task written by hand. Where the device can't listen at all, the words are typed instead.
+/// The screen makes no sounds of its own; the start and the end of listening are felt.
 struct SpeakLayer: View {
     let screen: SpeakScreen
     let window: SpeakWindow
@@ -23,35 +24,30 @@ struct SpeakLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.openURL) private var openURL
+    @Environment(Preferences.self) private var prefs
     @ScaledMetric(relativeTo: .title2) private var line = SpeakRoom.line
     @ScaledMetric(relativeTo: .footnote) private var countLine = SpeakRoom.countLine
-    /// How high the buttons are, the line over them, and the button in the corner.
+    /// How high the buttons are, and the line over them.
     @State private var buttons = SpeakRoom.button
     @State private var note: CGFloat = 0
-    @State private var corner: CGFloat = 0
     /// How much of the window is in sight over the keyboard.
     @State private var inSight = CGFloat.infinity
-    @State private var up = false
+    /// Where its buttons are in the window: it gets light from the one that was pressed.
+    @State private var places: (cancel: CGPoint, done: CGPoint)?
     /// VoiceOver goes to the step's next button.
     @AccessibilityFocusState private var onNext: Bool
+    /// (The page's own: everything in here is in the dark.)
+    @Environment(\.colorScheme) private var scheme
 
     /// How long everything takes to come and to make way (seconds). A drawing of its own: the app's shorter motion would
     /// break the calm of it.
     private enum Takes {
-        static let ground = 0.46
+        static let ground = 0.2
         /// The words and the buttons, after Done.
-        static let clear = 0.34
-        /// The page comes into sight a little after the stars set off, so that they gather on empty ground.
-        static let pageAfter = 0.34, page = 0.8
-        /// The way out when there is nothing to show in the list.
-        static let leaveAfter = 0.08, leave = 0.38
-        static let sky = 0.32
+        static let clear = 0.18
         static let sorting = 0.38
-        static let foot = 0.4, footAfter = 0.45
+        static let foot = 0.26
     }
-
-    /// The corner's button is this far under the status bar.
-    private static let cornerTop: CGFloat = 4
 
     /// What gives its place to something else goes out quickly, while that comes in.
     private static let makesWay = AnyTransition.asymmetric(insertion: .identity, removal: .opacity.animation(Motion.in()))
@@ -60,11 +56,11 @@ struct SpeakLayer: View {
         let room = SpeakRoom(window: window.size, insets: window.insets, line: line, countLine: countLine, buttons: buttons)
         let step = screen.step
         ZStack(alignment: .topLeading) {
+            // (Speak is in the dark in every theme, and the night takes the person there.)
             ground
-            sky(room, step)
             Group {
                 if step == .type {
-                    SpeakTyping(screen: screen, top: max(room.typingTop, window.insets.top + Self.cornerTop + corner + 8),
+                    SpeakTyping(screen: screen, top: max(room.typingTop, window.insets.top + 12),
                                 height: min(inSight, window.size.height))
                         .modifier(FadesIn(takes: Takes.foot))
                         .transition(Self.makesWay)
@@ -77,9 +73,9 @@ struct SpeakLayer: View {
                     }
                     .transition(Self.makesWay)
                 }
-                if screen.hears, step == .type || !screen.out { other(step) }
             }
-            .animation(.easeInOut(duration: Takes.clear)) { $0.opacity(there ? 1 : 0) }
+            .environment(\.withoutGlass, true)
+            .animation(.easeOut(duration: Takes.clear)) { $0.opacity(there ? 1 : 0) }
             .allowsHitTesting(there)
             .outOfReach(!there)
             sorting(room)
@@ -106,37 +102,46 @@ struct SpeakLayer: View {
             if !status.isEmpty { AccessibilityNotification.Announcement(status).post() }
         }
         .onChange(of: step, initial: true) { onNext = step != .type }
+        .onChange(of: Sky(mode: !there ? .think : step == .listen ? .voice : step == .rest ? .off : .rest, shown: !(there && step == .type)), initial: true) { _, sky in
+            speak.night.sky(sky.mode, shown: sky.shown)
+        }
+        .onChange(of: room) { _, room in speak.night.stands(room, focus: speak.inFocus, now: true) }
         .task { await screen.start() }
+        .environment(\.colorScheme, SpeakGround.isLight ? .light : .dark)
     }
 
     /// The talk is on: after Done everything but the sky makes way.
     private var there: Bool { speak.stage == .sky }
 
-    // MARK: The ground, and the sky
-
-    private var ground: some View {
-        let whole = up && speak.covers
-        let way: Animation = whole ? .easeOut(duration: Takes.ground)
-            : speak.stage == .landing ? .easeInOut(duration: Takes.page).delay(Takes.pageAfter) : .easeInOut(duration: Takes.leave).delay(Takes.leaveAfter)
-        return Color.surface
-            .opacity(whole ? 1 : 0)
-            .animation(Motion.choose(way, reduceMotion: reduceMotion), value: whole)
-            .onAppear { up = true }
-            .accessibilityHidden(true)
+    /// What the sky does behind all this.
+    private struct Sky: Equatable {
+        let mode: SkyMode
+        let shown: Bool
     }
 
-    /// It opens from its middle, and stands there until its stars go into the list.
-    private func sky(_ room: SpeakRoom, _ step: SpeakScreen.Step) -> some View {
-        SkyView(engine: screen.sky, mode: !there ? .think : step == .listen ? .voice : step == .rest ? .off : .rest,
-                shown: speak.stage != .leaving && !(there && step == .type))
-            .frame(width: room.sky, height: room.sky)
-            .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { screen.corner = $0 }
-            .opacity(speak.covers ? 1 : 0)
-            .animation(Motion.choose(.easeInOut(duration: Takes.sky), reduceMotion: reduceMotion), value: speak.covers)
-            // (its stars are on their way: from here on they are drawn over the page)
-            .opacity(speak.arrivals.flight == nil ? 1 : 0)
-            .offset(x: (room.window.width - room.sky) / 2, y: room.skyTop)
-            .allowsHitTesting(false)
+    /// The dark itself is the night's. Here is what goes with it; and, where nothing can draw it, a plain dark ground.
+    private var ground: some View {
+        Group {
+            if NightCore.shared == nil {
+                Color.surface
+                    .opacity(speak.covers ? 1 : 0)
+                    .animation(Motion.choose(.easeInOut(duration: Takes.ground), reduceMotion: reduceMotion), value: speak.covers)
+                    .onChange(of: speak.covers, initial: true) { _, dark in NightClock.isOver(dark: dark && !SpeakGround.isLight || scheme == .dark) }
+            } else {
+                Color.clear
+            }
+        }
+        // The page under it stays in the person's own theme all the while: when the night goes, it is there. (Only a keyboard
+        // has to be told that it stands in the dark.)
+        .onChange(of: speak.covers && screen.step == .type) { _, typing in
+            WindowAppearance.apply(typing ? .dark : prefs.appearance)
+        }
+        .onDisappear {
+            NightClock.rest()
+            WindowAppearance.apply(prefs.appearance)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     // MARK: What is said
@@ -155,7 +160,7 @@ struct SpeakLayer: View {
             if step == .listen {
                 ZStack(alignment: .top) {
                     if screen.words.isEmpty {
-                        ListeningNote(lost: screen.lost, line: room.line)
+                        SpeakPrompt(room: room.words, waits: !speak.night.past)
                             .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.26))))
                     }
                     SpokenWords(words: screen.words, lines: room.lines(over: note), line: room.line)
@@ -202,7 +207,7 @@ struct SpeakLayer: View {
 
     /// After Done, in the words' place, for as long as it takes.
     private func sorting(_ room: SpeakRoom) -> some View {
-        Text("Sorting…")
+        Text(tr("Sorting…"))
             .font(.title2)
             .kerning(WordSetting.kerning)
             .foregroundStyle(.ink3)
@@ -220,12 +225,14 @@ struct SpeakLayer: View {
     private func foot(_ room: SpeakRoom, _ step: SpeakScreen.Step) -> some View {
         ZStack(alignment: .bottom) {
             SpeakButtons {
-                SpeakStep("Cancel", key: "Esc", identifier: "speak.cancel", action: speak.cancel)
+                SpeakStep(tr("Cancel"), key: "Esc", identifier: "speak.cancel", action: cancel)
+                    .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).middle } action: { places = ($0, places?.done ?? $0) }
                 next(for: step).accessibilityFocused($onNext)
+                    .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).middle } action: { places = (places?.cancel ?? $0, $0) }
             }
             .padding(.horizontal, 24)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttons = max(SpeakRoom.button, $0) }
-            .modifier(FadesIn(takes: Takes.foot, after: step != .listen || reduceMotion || voiceOver ? 0 : Takes.footAfter))
+            .modifier(FadesIn(takes: Takes.foot, waits: !speak.night.past && !voiceOver))
             .id(step)
             .transition(Self.makesWay)
         }
@@ -236,22 +243,22 @@ struct SpeakLayer: View {
     private func next(for step: SpeakScreen.Step) -> some View {
         switch step {
         case .listen, .type:
-            SpeakStep("Done", key: "↵", primary: true, identifier: "speak.done", action: screen.done)
-                .accessibilityLabel("Done speaking")
+            SpeakStep(tr("Done|speaking"), key: "↵", primary: true, identifier: "speak.done", action: done)
+                .accessibilityLabel(tr("Done speaking"))
                 .overlay { Filling(over: screen.ending) }
         case .rest:
             // Speaking is over for today: a task written by hand is the way on.
-            SpeakStep("New task", key: "↵", primary: true, identifier: "speak.newTask", action: writeInstead) {
+            SpeakStep(tr("New task"), key: "↵", primary: true, identifier: "speak.newTask", action: writeInstead) {
                 Image(systemName: Icon.plus).font(.icon(14))
             }
         case .held:
             // What was said couldn't get through: it is kept.
-            SpeakStep("Try again", key: "↵", primary: true, identifier: "speak.retry", action: speak.again)
+            SpeakStep(tr("Try again"), key: "↵", primary: true, identifier: "speak.retry", action: speak.again)
         case .idle:
             if screen.problem?.settings == true {
-                SpeakStep("Open Settings", key: "↵", primary: true, identifier: "speak.settings", action: openSettings)
+                SpeakStep(tr("Open Settings"), key: "↵", primary: true, identifier: "speak.settings", action: openSettings)
             } else {
-                SpeakStep("Speak again", key: "↵", primary: true, identifier: "speak.again", action: screen.listen) {
+                SpeakStep(tr("Speak again"), key: "↵", primary: true, identifier: "speak.again", action: screen.listen) {
                     SkyMark()
                 }
                 .wakesSkyMark()
@@ -259,30 +266,27 @@ struct SpeakLayer: View {
         }
     }
 
-    /// The other way of putting tasks in, in the corner: typing, or back to speaking.
-    private func other(_ step: SpeakScreen.Step) -> some View {
-        Button(step == .type ? "Speak instead" : "Type instead") { screen.type(step != .type) }
-            .buttonStyle(SecondaryButtonStyle(compact: true))
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .accessibilityIdentifier("speak.type")
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { corner = $0 }
-            .modifier(FadesIn(takes: Takes.foot, after: voiceOver ? 0 : Takes.footAfter))
-            .padding(.trailing, window.insets.trailing + 16)
-            .padding(.top, window.insets.top + Self.cornerTop)
-            .frame(maxWidth: .infinity, alignment: .trailing)
+    // MARK: Doing
+
+    private func cancel() {
+        speak.night.pressed = places?.cancel
+        speak.cancel()
     }
 
-    // MARK: Doing
+    private func done() {
+        speak.night.pressed = places?.done
+        screen.done()
+    }
 
     /// Esc: out of the screen; after Done, on to the list without waiting any longer.
     private func back() {
-        if there { speak.cancel() } else { speak.hurry() }
+        if there { cancel() } else { speak.hurry() }
     }
 
     /// Return: the next step.
     private func next(_ step: SpeakScreen.Step) {
         switch step {
-        case .listen: screen.done()
+        case .listen: done()
         case .rest: writeInstead()
         case .held: speak.again()
         case .idle: if screen.problem?.settings == true { openSettings() } else { screen.listen() }
@@ -303,35 +307,15 @@ struct SpeakLayer: View {
     /// For VoiceOver: the state the screen is in, without reading every word as it is heard. (Nothing is said aloud while it
     /// listens but its start: the microphone would hear that too.)
     private func status(_ step: SpeakScreen.Step) -> String {
-        if speak.stage == .settling { return "Sorting…" }
+        if speak.stage == .settling { return tr("Sorting…") }
         guard there else { return "" }
         if step == .rest, speak.trouble != .notConfigured { return "\(VoiceCopy.usedUp). \(VoiceCopy.untilThen)" }
-        return screen.message ?? (step == .listen ? "Listening" : "")
+        return screen.message ?? (step == .listen ? tr("Listening") : "")
     }
 }
 
-/// Before anything is said: "Listening…", and, when nothing has been for a while, an example of what to say.
-private struct ListeningNote: View {
-    let lost: Bool
-    let line: CGFloat
-
-    var body: some View {
-        VStack(spacing: 6) {
-            Text("Listening…")
-                .font(.title2)
-                .kerning(WordSetting.kerning)
-                .frame(height: line)
-                // (a moment later: the first word may be there already)
-                .modifier(FadesIn(takes: 0.6, after: 0.6))
-            if lost {
-                Text("“Call the bank tomorrow morning, book the dentist on Friday.”")
-                    .font(.token(Tokens.Typography.headline))
-                    .transition(.opacity)
-            }
-        }
-        .foregroundStyle(.ink3)
-        .animation(.easeInOut(duration: 0.6), value: lost)
-    }
+private extension CGRect {
+    var middle: CGPoint { CGPoint(x: midX, y: midY) }
 }
 
 /// A small line whose words change softly: the new ones come in as the old ones go out, in the same place (Line.tsx).
@@ -373,16 +357,19 @@ private struct Filling: View {
     }
 }
 
-/// What is new on the screen comes into sight softly, `after` so many seconds.
+/// What is new on the screen comes into sight softly, `after` so many seconds; as long as it `waits`, not at all.
 private struct FadesIn: ViewModifier {
     var takes = 0.42
     var after = 0.0
+    var waits = false
     @State private var shown = false
 
     func body(content: Content) -> some View {
         content
             .opacity(shown ? 1 : 0)
-            .onAppear { withAnimation(.easeOut(duration: takes).delay(after)) { shown = true } }
+            .onChange(of: waits, initial: true) { _, waits in
+                if !waits { withAnimation(.easeOut(duration: takes).delay(after)) { shown = true } }
+            }
     }
 }
 

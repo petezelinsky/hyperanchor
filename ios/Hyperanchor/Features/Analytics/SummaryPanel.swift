@@ -61,7 +61,7 @@ struct SummaryPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("summary.panel")
         .sheet(isPresented: $history) { SummaryHistory() }
-        .aiQuestion(isPresented: $asking) { write(of) }
+        .aiQuestion(isPresented: $asking, feature: "AI summary") { write(of) }
         .onChange(of: known.writing) { _, writing in
             guard let words = writing ? AnalyticsWords.reading : known.fresh != nil ? AnalyticsWords.ready : standing.trouble else { return }
             AccessibilityNotification.Announcement(words).post()
@@ -79,44 +79,47 @@ struct SummaryPanel: View {
 
     // MARK: The head
 
-    /// In line with the bar: the same height, the same words, the same line under them.
+    /// In line with the bar: the same height, the same words, the same line under them. (On a sheet, as every sheet's.)
     private func head(_ of: AnalyticsPeriod, _ known: SummaryBook.Known) -> some View {
         HStack(spacing: 8) {
             SparkMark(filled: known.state?.current != nil, breathing: known.writing)
                 .frame(width: 16, height: 16)
                 .foregroundStyle(.ink)
-            Text("AI summary")
-                .type(Tokens.Typography.callout, weight: .semibold)
+            Text(tr("AI summary"))
+                .type(sheet ? Tokens.Typography.headline : Tokens.Typography.callout, weight: .semibold)
                 .foregroundStyle(.ink)
                 .fixedSize()
                 .accessibilityAddTraits(.isHeader)
                 .goesAlong()
             Text(of.name)
-                .type(Tokens.Typography.body)
+                .type(sheet ? Tokens.Typography.footnote : Tokens.Typography.body)
                 .foregroundStyle(.ink3)
+                // (Beside a longer title there is little room for it.)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
             let read = { history = true }
             let any = known.state.map { $0.total > 0 } ?? false
             if sheet {
-                if any { GlassIconButton(symbol: Icon.history, label: "Summary history", size: 40, action: read) }
+                if any { GlassIconButton(symbol: Icon.history, label: tr("Summary history"), size: 44, action: read) }
                 SheetCloseButton(action: onClose)
             } else {
                 if any {
-                    PlainIconButton(label: "Summary history", action: read) {
+                    PlainIconButton(label: tr("Summary history"), action: read) {
                         Image(systemName: Icon.history).font(.icon(15))
                     }
                 }
-                PlainIconButton(label: "Hide AI summary", action: onClose) { LineGlyph(.sidebarTrailing) }
+                PlainIconButton(label: tr("Hide AI summary"), action: onClose) { LineGlyph(.sidebarTrailing) }
                     .keyboardShortcut("]", modifiers: [])
-                    .help("Hide AI summary (])")
+                    .help(tr("Hide AI summary (])"))
             }
         }
         .lineLimit(1)
         .padding(.leading, 20)
-        .padding(.trailing, sheet ? 14 : 12)
+        .padding(.trailing, sheet ? 20 : 12)
         .padding(.top, sheet ? 10 : 0)
         .frame(height: sheet ? 66 : 56)
-        .hairline(.bottom)
+        .hairline(.bottom, color: sheet ? .clear : .line)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
@@ -132,7 +135,7 @@ struct SummaryPanel: View {
                     .foregroundStyle(.ink2)
                 trouble(standing)
                 if standing.can {
-                    button("Summarize", of)
+                    button(tr("Summarize"), of)
                         .buttonStyle(PrimaryButtonStyle(fill: sheet))
                         .padding(.top, 4)
                 } else if toGo == 0 {
@@ -182,7 +185,7 @@ struct SummaryPanel: View {
                     if of.offset == 0, let toGo = standing.toGo, toGo > 0 { fine(AnalyticsWords.another(after: toGo)) }
                 }
                 if standing.can {
-                    button("Write again", of).buttonStyle(SecondaryButtonStyle(compact: true))
+                    button(tr("Write again"), of).buttonStyle(SecondaryButtonStyle(compact: true))
                 } else if standing.toGo == 0 {
                     fine(AnalyticsWords.spent)
                 }
@@ -257,7 +260,7 @@ private struct Meter: View {
             .frame(height: 6)
             .clipShape(Capsule())
             .animation(reduceMotion ? nil : Motion.out(Tokens.Motion.data), value: have)
-            Text(verbatim: "\(Stats.num(have))/\(Stats.num(need))")
+            Text(verbatim: "\(num(have))/\(num(need))")
                 .type(Tokens.Typography.footnote, weight: .semibold)
                 .monospacedDigit()
                 .foregroundStyle(.ink)

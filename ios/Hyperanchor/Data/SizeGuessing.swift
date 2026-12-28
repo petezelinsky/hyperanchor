@@ -96,10 +96,12 @@ final class SizeGuessing {
         guard allowed(), !asleep, let store else { return }
         if busy { missed = true; return }
         if SizeHold.holding { return soon(after: SizeHold.until.timeIntervalSinceNow + 1) }
-        let waiting = store.waitingIDs
+        let waiting = store.waitingIDs, now = today()
         var held = 0
         let todo = store.tasks.values.filter { task in
             guard task.size == nil, !asked.contains(task.id), !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            // (The same thing on many days is asked about once, on its day: the days after it take that size.)
+            if Run.Mark(task.id) != nil, task.date > now || store.sizedAsBefore(task) { return false }
             if waiting.contains(task.id) { held += 1; return false }
             return true
         }
@@ -108,7 +110,7 @@ final class SizeGuessing {
             if held > 0 { soon(after: 4) }
             return
         }
-        let day = today().ordinal
+        let day = now.ordinal
         // Today, then the days ahead and behind it by how near they are (ahead first on a tie).
         let batch = todo.sorted { a, b in
             let x = a.date.ordinal - day, y = b.date.ordinal - day

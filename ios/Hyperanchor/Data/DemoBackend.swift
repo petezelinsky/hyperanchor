@@ -3,7 +3,7 @@ import Foundation
 /// An in-memory server with sample tasks around today, for `-demo` / `-uitest` launches (no network,
 /// no account). Behaves like the real API, including validation, so the app's sync path runs unchanged.
 actor DemoBackend: Backend {
-    /// Internal, not private: the agent's demo (DemoAgent.swift) reads the day's tasks and adds the ones given to it.
+    /// Internal, not private: the agent's demo (DemoAgent.swift) reads the tasks.
     var tasks: [String: TaskItem] = [:]
     private var goals: [String: Goal] = [:]
     private var steps: [String: GoalStep] = [:]
@@ -13,6 +13,7 @@ actor DemoBackend: Backend {
     /// Which task took up which suggested step (for taking it back).
     private var stepOfTask: [String: String] = [:]
     let latency: Duration
+    private let today: DayKey
     /// Simulates losing the connection (`-offline`).
     private var offline: Bool
 
@@ -20,6 +21,7 @@ actor DemoBackend: Backend {
     /// summaries already written.
     init(today: DayKey, seed: Bool = true, rich: Bool = false, latency: Duration = .milliseconds(120), offline: Bool = false) {
         self.latency = latency
+        self.today = today
         self.offline = offline
         if seed {
             for t in Self.sample(today: today) + Self.history(today: today, from: rich ? -730 : -182) { tasks[t.id] = t }
@@ -36,6 +38,13 @@ actor DemoBackend: Backend {
             summaries = Self.writtenSummaries(today: today, tasks: Array(tasks.values)).map { ($0, false) }
             tokensUsed = 6240
         }
+        tasks = tasks.mapValues(DemoWords.here)
+        goals = goals.mapValues(DemoWords.here)
+        steps = steps.mapValues(DemoWords.here)
+        obstacles = obstacles.mapValues(DemoWords.here)
+        summaries = summaries.map { (DemoWords.here($0.0), $0.1) }
+        // (Someone new has used nothing yet, and said nothing.)
+        if !seed { (tokensUsed, agentNotes) = (0, "") }
     }
 
     func setOffline(_ value: Bool) { offline = value }
@@ -108,8 +117,6 @@ actor DemoBackend: Backend {
         obstacles.removeAll()
         obstaclesOff.removeAll()
         summaries.removeAll()
-        // The agent's settings stay, as on the server.
-        agentDesk = DemoAgentDesk(auto: agentDesk.auto, notes: agentDesk.notes)
     }
 
     /// Settings → Account → Name: the server keeps nothing else of it here.
@@ -146,11 +153,14 @@ actor DemoBackend: Backend {
         return Data(("\u{FEFF}" + (["date,title,notes,done,created,updated,goal,size"] + rows).joined(separator: "\r\n") + "\r\n").utf8)
     }
 
-    /// Internal, not private: the agent's demo spends from the same allowance.
     var tokensUsed = 1840
-    let tokenLimit = 15_000
-    /// The agent's morning, what it made and its settings (DemoAgent.swift).
-    var agentDesk = DemoAgentDesk()
+    let tokenLimit = UsageSummary.allowance
+    /// What the agent was told to remember, and what it has used of its own tokens today (DemoAgent.swift).
+    var agentNotes = tr("No calls before ten") + "."
+    var agentSpent = 0
+    /// Claude doesn't answer (`-aiSilent`).
+    var agentSilent = false
+    var openGoals: [Goal] { goals.values.filter { !$0.reached }.sorted { $0.createdAt < $1.createdAt } }
 
     func usage() async throws -> Usage {
         try await roundTrip()
@@ -161,15 +171,10 @@ actor DemoBackend: Backend {
     /// The last days as a person who speaks a few tasks most days would have used them, today last.
     func usage(history days: Int) async throws -> Usage {
         var usage = try await usage()
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
-        let format = Date.ISO8601FormatStyle(timeZone: TimeZone(identifier: "UTC")!).year().month().day().dateSeparator(.dash)
-        let past = [3120, 0, 5400, 2210, 8960, 0, 0, 4300, 1250, 6800, 15_000, 2900, 0, 3650, 4980, 0, 7120, 2240, 980, 0]
-        let today = Date.now
+        let past = [3120, 0, 5400, 2210, 8960, 0, 0, 4300, 1250, 6800, tokenLimit, 2900, 0, 3650, 4980, 0, 7120, 2240, 980, 0]
         usage.history = (0..<days).reversed().map { back in
-            let date = utc.date(byAdding: .day, value: -back, to: today) ?? today
             let tokens = back == 0 ? tokensUsed : past[back % past.count]
-            return Usage.Day(day: date.formatted(format), tokens: tokens, requests: tokens == 0 ? 0 : max(1, tokens / 1400))
+            return Usage.Day(day: today.adding(days: -back).rawValue, tokens: tokens, requests: tokens == 0 ? 0 : max(1, tokens / 1400))
         }
         return usage
     }
@@ -431,7 +436,7 @@ actor DemoBackend: Backend {
         let first = goal.due != nil && length > 28 ? to.adding(days: -27) : from
         let days = min(28, to.days(since: first) + 1)
         let want = max(1, min(3, Int((Double(length) / 7).rounded())))
-        let ideas = Self.ideas(for: goal.title) + [("Look back at the last month and pick the next step", 25)]
+        let ideas = Self.ideas(for: goal.title) + [(DemoWords.here("Look back at the last month and pick the next step"), 25)]
         return (0..<want).map { i in
             let idea = ideas[i % ideas.count]
             return PlanIdea(title: idea.0, day: first.adding(days: min(days - 1, (days * (2 * i + 1)) / (2 * want))), minutes: idea.1)
@@ -456,7 +461,7 @@ actor DemoBackend: Backend {
 
     /// The demo's own sense of size: by the words a task starts with.
     static func sizeOf(_ title: String) -> TaskSize? {
-        let t = title.lowercased()
+        let t = DemoWords.english(title).lowercased()
         let rules: [(TaskSize, [String])] = [
             (.xs, ["water the plants", "back up", "pick up", "order", "stretch", "tidy"]),
             (.s, ["call", "reply", "pay", "send", "book", "buy", "grocery", "read 20"]),
@@ -472,7 +477,10 @@ actor DemoBackend: Backend {
     /// The parts the demo's Claude offers for a big task that is several different jobs (3 to 5, L at most); nil for one
     /// that is one job, however big.
     static func splitOf(_ title: String) -> [SplitPart]? {
-        let t = title.lowercased()
+        split(DemoWords.english(title).lowercased())?.map { SplitPart(title: DemoWords.here($0.title), size: $0.size) }
+    }
+
+    private static func split(_ t: String) -> [SplitPart]? {
         if t.contains("about page") || t.contains("website") || t.contains("site") {
             return [SplitPart(title: "Gather what to say", size: .m), SplitPart(title: "Write the first draft", size: .l),
                     SplitPart(title: "Pick a photo", size: .s), SplitPart(title: "Read it aloud and trim", size: .s)]
@@ -489,7 +497,10 @@ actor DemoBackend: Backend {
     }
 
     private static func ideas(for goal: String) -> [(String, Int)] {
-        let g = goal.lowercased()
+        english(for: DemoWords.english(goal).lowercased()).map { (DemoWords.here($0.0), $0.1) }
+    }
+
+    private static func english(for g: String) -> [(String, Int)] {
         if g.contains("marathon") || g.contains("run") { return [("Easy 5 km before breakfast", 35), ("Stretch and foam roll", 20)] }
         if g.contains("portfolio") || g.contains("site") { return [("Pick the six best projects", 45), ("Write the first case study outline", 60)] }
         if g.contains("polish") { return [("Ten minutes of flashcards", 10), ("Order coffee in Polish", 15)] }
@@ -523,6 +534,11 @@ actor DemoBackend: Backend {
                 let done = !(offset == -2 && i == 2) && !(offset == -4 && i == 1) && (offset * 7 + i * 3) % 11 != 0
                 add(offset, item.0, item.1, done: done)
             }
+        }
+        // (A week that goes well.)
+        for (offset, title) in [(-4, "Answer the landlord"), (-3, "Run 5 km"), (-3, "Back up the photos"), (-2, "Book the train"), (-1, "Fix the bike light"),
+                                (-1, "Order a water filter"), (-1, "Call the bank")] {
+            add(offset, title, done: true)
         }
         add(0, "Plan the week", "Three things that matter most", done: true)
         add(0, "Send the proposal to Dana", "Attach the updated budget", done: true)
@@ -692,7 +708,39 @@ actor DemoBackend: Backend {
         for (i, offset) in [-140, -125, -112, -100, -90, -80, -70, -62].enumerated() {
             step(tenK, offset, ["Run 3 km", "Run 4 km", "Run 5 km", "Run 6 km", "Run 7 km", "Run 8 km", "Run 9 km", "Run 10 km"][i], i < 3 ? .m : .l, done: true)
         }
-        return ([save, draw, tenK], tasks)
+        // A tick a day: thirty days of yoga, eleven of them done, and yesterday missed (it goes to the end by itself).
+        let yoga = Goal(id: "10000000-0000-4000-8000-000000000008", title: "30 days of yoga", notes: "Twenty minutes before breakfast.",
+                        due: today.adding(days: 17), dueKind: .day, createdAt: iso(today.adding(days: -200)))
+        for (i, offset) in (Array(-13 ... -9) + Array(-7...17)).enumerated() {
+            let day = today.adding(days: offset), stamp = TaskItem.timestamp(day.date().addingTimeInterval(Double(6 * 3600 + i)))
+            tasks.append(TaskItem(id: Run.Mark.id(run: "50000000-0000" + "0000001", index: i, days: .every), date: day, title: "30 days of yoga", notes: "",
+                                  done: offset < -1, goalId: yoga.id, size: .s, createdAt: stamp, updatedAt: stamp))
+        }
+        // And something with no end: the plants, every Friday.
+        let friday = today.adding(days: (5 - today.dayOfWeek + 7) % 7)
+        for week in -3..<Run.ahead(on: .day(5)) {
+            let day = friday.adding(days: week * 7), stamp = TaskItem.timestamp(day.date().addingTimeInterval(8 * 3600))
+            tasks.append(TaskItem(id: Run.Mark.id(run: "60000000-0000" + "0000001", index: week + 3, days: .day(5), endless: true), date: day, title: "Water the plants", notes: "",
+                                  done: week < 0, size: .xs, createdAt: stamp, updatedAt: stamp))
+        }
+        // A number that grows from one time to the next, for the agent to notice.
+        let push = Goal(id: "10000000-0000-4000-8000-000000000009", title: "50 push-ups in a row", notes: "One more each time.",
+                        due: today.adding(days: 34), dueKind: .day, createdAt: iso(today.adding(days: -30)))
+        for (i, offset) in [-25, -23, -21, -20, -18, -16, -14, -13, -11, -9, -7, -5, -3, -1].enumerated() {
+            step(push, offset, "Push-ups: \(28 + i)", .xs, done: true)
+        }
+        // And something they did every Sunday, and then no more.
+        let sunday = today.adding(days: -today.dayOfWeek)
+        for (i, week) in [6, 5, 4, 3, 2].enumerated() {
+            let day = sunday.adding(days: -week * 7), stamp = TaskItem.timestamp(day.date().addingTimeInterval(Double(11 * 3600 + i)))
+            tasks.append(TaskItem(id: String(format: "00000000-0000-4000-b000-%012d", i + 1), date: day, title: "Call Grandma", notes: "", done: true, size: .s, createdAt: stamp, updatedAt: stamp))
+        }
+        // A few things left behind.
+        for (i, title) in ["Return the library books", "Fix the kitchen tap", "Print the photos", "Look for the warranty card"].enumerated() {
+            let day = today.adding(days: -2 - i * 2), stamp = TaskItem.timestamp(day.date().addingTimeInterval(Double(10 * 3600 + i)))
+            tasks.append(TaskItem(id: String(format: "00000000-0000-4000-c000-%012d", i + 1), date: day, title: title, notes: "", done: false, size: i == 1 ? .m : .s, createdAt: stamp, updatedAt: stamp))
+        }
+        return ([save, draw, tenK, yoga, push], tasks)
     }
 
     /// The summaries a person would have written: last week, last month and the year so far.

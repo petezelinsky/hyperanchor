@@ -34,7 +34,7 @@ struct SpeakTyping: View {
                 VStack(alignment: .leading, spacing: 0) {
                     // (the largest text leaves room for the box alone; it says itself what it is for)
                     if !typeSize.isAccessibilitySize {
-                        Text("Type your tasks")
+                        Text(tr("Type your tasks"))
                             .font(.token(Tokens.Typography.title2, weight: .semibold))
                             .tracking(-0.4)
                             .foregroundStyle(.ink)
@@ -49,7 +49,7 @@ struct SpeakTyping: View {
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { words = $0 }
-                TextField("Tomorrow morning call the bank. On Friday book the dentist…", text: $speak.typed, axis: .vertical)
+                TextField(tr("Tomorrow morning call the bank. On Friday book the dentist…"), text: $speak.typed, axis: .vertical)
                     .font(.token(Tokens.Typography.callout))
                     .lineLimit(lines)
                     .focused($focused)
@@ -65,15 +65,15 @@ struct SpeakTyping: View {
                             .strokeBorder(focused ? .line2 : .line, lineWidth: 1)
                             .allowsHitTesting(false)
                     }
-                    .accessibilityLabel("What you need to do")
+                    .accessibilityLabel(tr("What you need to do"))
                     .accessibilityIdentifier("speak.field")
                     .onChange(of: speak.typed) { _, words in
                         if words.count > SpeakScreen.textMax { speak.typed = String(words.prefix(SpeakScreen.textMax)) }
                     }
                 SpeakButtons {
-                    SpeakStep("Cancel", key: "Esc", identifier: "speak.cancel", action: speak.cancel)
+                    SpeakStep(tr("Cancel"), key: "Esc", identifier: "speak.cancel", action: speak.cancel)
                         .keyboardShortcut(.cancelAction)
-                    SpeakStep(screen.written || speak.count == 0 ? "Sort into tasks" : "Done", key: "⌘↵", primary: true, identifier: "speak.sort", action: screen.send)
+                    SpeakStep(screen.written || speak.count == 0 ? tr("Sort into tasks") : tr("Done|speaking"), key: "⌘↵", primary: true, identifier: "speak.sort", action: screen.send)
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(!screen.written && speak.count == 0)
                 }
@@ -99,7 +99,7 @@ struct SpeakTyping: View {
     /// Why nothing came of the words, or how to write them.
     private var hint: String? {
         screen.message ?? (typeSize.isAccessibilitySize ? nil : screen.hears
-            ? "In any order, as it comes. Each thing to do becomes a task on its day."
-            : "Listening isn’t available here, so type or paste. Each thing to do becomes a task on its day.")
+            ? tr("In any order, as it comes. Each thing to do becomes a task on its day.")
+            : tr("Listening isn’t available here, so type or paste. Each thing to do becomes a task on its day."))
     }
 }

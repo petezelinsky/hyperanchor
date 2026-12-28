@@ -92,6 +92,40 @@ final class AIConsentTests: XCTestCase {
         XCTAssertNil(consent.answer)
     }
 
+    func testTheObstaclesAreAskedAboutApartWhereTheAnswerIsOlder() {
+        // An answer from version 1.0.1 or before: its question didn't speak of them.
+        defaults.set(["a": "yes", "b": "no"], forKey: "aiConsent")
+        let consent = AIConsent(defaults: defaults)
+        consent.use(account: "a", defaults: defaults)
+        XCTAssertTrue(consent.granted)
+        XCTAssertFalse(consent.knowsObstacles)
+        XCTAssertTrue(consent.obstaclesUnasked)
+        // Answered, either way, they aren't asked about again; the rest of the AI stays allowed.
+        consent.answeredObstacles()
+        XCTAssertFalse(consent.obstaclesUnasked)
+        XCTAssertTrue(consent.granted)
+        consent.use(account: "a", defaults: defaults)
+        XCTAssertTrue(consent.knowsObstacles)
+
+        // With the AI off there is nothing to ask about apart: allowing it now names them.
+        consent.use(account: "b", defaults: defaults)
+        XCTAssertFalse(consent.obstaclesUnasked)
+        consent.allow()
+        XCTAssertTrue(consent.knowsObstacles)
+        XCTAssertFalse(consent.obstaclesUnasked)
+
+        // The account gone, that goes with it, and only its own.
+        consent.forget(account: "b")
+        XCTAssertFalse(consent.knowsObstacles)
+        consent.use(account: "a", defaults: defaults)
+        XCTAssertTrue(consent.knowsObstacles)
+
+        consent.use(account: "a", defaults: defaults, fixed: .yes, early: true)
+        XCTAssertTrue(consent.obstaclesUnasked)
+        consent.use(account: "a", defaults: defaults, fixed: .yes)
+        XCTAssertFalse(consent.obstaclesUnasked)
+    }
+
     func testNothingGoesToTheAIBeforeItIsAllowed() async {
         AIGate.set(false)
         // A server nothing can reach: were the call to go out, it would fail as offline, not as the AI not being there.

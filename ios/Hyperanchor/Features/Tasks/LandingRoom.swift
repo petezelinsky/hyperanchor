@@ -3,17 +3,19 @@ import SwiftUI
 /// iPhone: the place the next task will land in, a row of the list right after the open tasks. While the bar at the
 /// bottom has the keyboard it is one card high and kept in view just above the bar (`keepsLandingInView`): a task added
 /// from the bar takes that very place in the same frame, and the list moves up by one card with it. Otherwise it takes
-/// no room at all; it opens and closes with the keyboard, and what is under it moves along.
+/// no room at all, or `least`; it opens and closes with the keyboard, and what is under it moves along. (Where the day's groups are
+/// under it, it doesn't open: they stay where they are.)
 struct LandingRoom: View {
     nonisolated static let id = "landing"
 
     let open: Bool
+    var least: CGFloat = 0
 
     /// As a card grows with the text.
     @TextScale(relativeTo: .callout) private var scale: CGFloat
 
     var body: some View {
-        Room(height: open ? 50 * scale + TaskCard.gap : 0)
+        Room(height: open ? TaskCard.line * scale + TaskCard.gap : least)
             .animation(TaskActions.motion(Motion.settle), value: open)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)

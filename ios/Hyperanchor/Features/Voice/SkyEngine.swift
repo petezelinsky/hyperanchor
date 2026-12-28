@@ -24,7 +24,8 @@ enum SkyMode: Sendable {
 /// without a step, and one state eases into the next. `size` makes the circle smaller without touching the dots; the stars
 /// come out from the middle when it first shows, and fold back into it when it isn't `shown`. With Reduce Motion nothing
 /// drifts and nothing sparkles: the clouds stay where they are and only brighten and dim with the voice.
-@MainActor
+///
+/// It belongs to whoever draws with it: the night's own thread for Speak (`NightCore`), a view's canvas elsewhere (`SkyView`).
 final class SkyEngine {
     /// A dot as it stands in the last frame: where (from the sky's corner), its radius, and its strength in the ink of the
     /// app's words: one of another gray is as much fainter as it stands out less from the page.
@@ -32,7 +33,9 @@ final class SkyEngine {
         let x, y, r, a: Double
     }
 
-    nonisolated static let bands = 16
+    static let bands = 16
+    /// From one dot to the next, in points.
+    static let pitch = 8.0
 
     /// Asked once a frame while the mode is `.voice`: 16 values 0…1, low to high (~90 Hz…5 kHz), or nil in silence.
     var listen: (() -> SIMD16<Float>?)?
@@ -40,7 +43,7 @@ final class SkyEngine {
     // MARK: The look (the web's, tuned by eye)
 
     private enum O {
-        static let pitch = 8.0, r0 = 1.25, grow = 1.0, rmax = 0.38, edge0 = 0.5, edge1 = 1.0, small = 0.14
+        static let r0 = 1.25, grow = 1.0, rmax = 0.38, edge0 = 0.5, edge1 = 1.0, small = 0.14
         static let delay = 0.45, warp = 0.25, reach0 = 0.32, reach1 = 0.8, cloud0 = 0.1, cloud1 = 1.4
         static let heart = 1.3, hk = 5.0, calm = 0.7, rim = 2.6, far = 0.5, bloom = 2.0
         static let csize = 1.25, wisp = 0.45, tone = 2.0, glide = 0.18, vgain = 1.0, starV = 0.35, starHot = 0.7
@@ -49,6 +52,8 @@ final class SkyEngine {
         static let runT = 2.2, ksize = 1.9, flow = 1.9, kcloud0 = 0.0, kcloud1 = 1.5, kgain = 0.85, burst = 0.6, flare = 0.35
         static let heat = 1.25, glint = 0.6, take = 0.3, hush = 0.7, open = 0.3, ring = 0.3, swell = 0.025, noise = 0.008
         static let drift = 0.12
+        /// The breath of a sky that listens: how loud it is, how much of it comes and goes, and how long one takes.
+        static let breath = 0.35, breathe = 0.1, breathS = 3.4
     }
 
     private static let B = 16
@@ -59,10 +64,7 @@ final class SkyEngine {
     /// Where the voice's low, middle and high sounds begin and end, in bands.
     private static let parts = [2, 6, 10, 15]
     private static let rest = 0, voice = 1, think = 2, off = 3
-    /// Quiet dots are drawn in batches, one path per step of strength; lit ones per color and strength.
-    private static let batches = 128
-    private static let litSteps = 24
-    private static let openS = 1.1, closeS = 0.42, moveS = 0.85
+    private static let openS = 0.8, closeS = 0.18, moveS = 0.85
     private static let moveEase = SkyMath.bezier(0.65, 0, 0.15, 1)
     private static let idleS = 8.0, dozeS = 2.4, wakeS = 0.6
     /// How many seconds after it is found a flare can still be seen.
@@ -76,6 +78,17 @@ final class SkyEngine {
     private var shown = true
     /// Reduce Motion.
     var slow = false
+    /// The light that comes over it (Speak opens): each star is there once the wave has passed, runs with it to its place, and keeps
+    /// the light it was given for a while. nil: there is none, and the stars come out from the middle when it shows.
+    var wave: Night.Wave?
+    /// What it hears this frame, where nobody is asked (`listen`).
+    var voice: SIMD16<Float>?
+    /// When the light that comes over it has got to its middle (seconds after `begin`): from there on it goes over into a quiet breath,
+    /// the sky's own for as long as it listens. nil: it doesn't breathe.
+    private var lands: Double?
+    private var since = 0.0
+    /// When that breath was last at its fullest. A voice gives its light back there: each pause begins by breathing out.
+    private var full = 0.0
 
     private var t = 0.0, vz = 0.0, zc = 0.0, tw = 0.0, dz = 0.0, dt = 1.0 / 60
     /// When it started to think, and when it found what it was looking for.
@@ -106,8 +119,9 @@ final class SkyEngine {
     private var fall = [Double](repeating: 0, count: 8)
 
     private var colors: [Color] = []
+    private var tones: [SIMD4<Float>] = []
     /// How much each of them stands out from the page, against the ink of the app's words.
-    private var share: [Double] = []
+    private var share: [Float] = []
     private var inkA = 0.3, litA = 1.25
     private var last: Date?
     private var restFor = 0.0, pace = 1.0
@@ -116,9 +130,6 @@ final class SkyEngine {
     /// Nothing moves any more (at rest after a while with nothing new, the twinkle slowed to a stop; off; with Reduce
     /// Motion, at rest): no frame needs drawing until something changes (`set`, `paint`, `slow`).
     private(set) var settled = false
-    /// The dots of each frame are written down, for what the sky is about to turn into.
-    var keeps = false
-    private(set) var dots: [Dot] = []
 
     init(mode: SkyMode = .rest, size: Double = 1) {
         self.mode = mode
@@ -155,6 +166,22 @@ final class SkyEngine {
         if was.0 != self.mode || was.1 != sizeTo || was.2 != self.shown { restFor = 0 }
     }
 
+    /// All anew: nothing is lit and nothing is remembered, and the stars come up from the first frame on.
+    func begin(slow: Bool, lands: Double? = nil) {
+        (self.lands, since, full) = (slow ? nil : lands, 0, (lands ?? 0) + 1.3)
+        self.slow = slow
+        reset()
+        (mode, shown, openQ, appear) = (.voice, true, 0, 0)
+        wt = [0, 1, 0, 0]
+        ws = wt
+        (restFor, pace, settled, twinkling, wave, voice) = (0, 1, false, false, nil, nil)
+    }
+
+    /// It listens.
+    var hears: Bool { mode == .voice && shown }
+    /// The light it was given is still drawing together.
+    var gathers: Bool { lands.map { since - $0 < 1.6 } ?? false }
+
     /// The stars flare, each at its own moment, whatever the sky is doing (Speak: a task has come out of it).
     func flare(_ bright: Double = 1) {
         tg = t
@@ -172,8 +199,9 @@ final class SkyEngine {
         litA = night ? 1.6 : 1.25
         let palette = SkyMath.palette(ink: star, cool: pick(Tokens.skyCloud), hot: pick(Tokens.skyHot))
         colors = palette.map { Color(.sRGB, red: Double($0.0) / 255, green: Double($0.1) / 255, blue: Double($0.2) / 255) }
+        tones = palette.map { SIMD4(Float($0.0) / 255, Float($0.1) / 255, Float($0.2) / 255, 1) }
         let paper = pick(Tokens.surface).green, ink = pick(Tokens.ink).green
-        share = palette.map { min(1, max(0, (Double($0.1) / 255 - paper) / (ink - paper))) }
+        share = palette.map { Float(min(1, max(0, (Double($0.1) / 255 - paper) / (ink - paper)))) }
     }
 
     // MARK: A frame
@@ -183,18 +211,45 @@ final class SkyEngine {
         let dt = min(0.05, max(0, last.map { now.timeIntervalSince($0) } ?? 1.0 / 60))
         last = now
         advance(dt)
-        draw(in: &context, w: box.width, hgt: box.height)
+        // (Each star is drawn for itself. A batch of them, spread over the whole sky, takes the screen as long to fill as the
+        // sky is large, and there would be a hundred batches.)
+        var paper = CanvasPaper(context: context, whole: context.opacity, shades: colors.map { .color($0) })
+        draw(on: &paper, w: box.width, hgt: box.height)
+    }
+
+    /// Moves on by `dt` and writes the stars down, in the window: the sky's box is `side` wide and begins at `corner`. How many
+    /// there are.
+    func write(_ stars: UnsafeMutablePointer<NightStar>, most: Int, dt: Double, corner: CGPoint, side: Double) -> Int {
+        advance(dt)
+        var paper = StarPaper(stars: stars, most: most, corner: SIMD2(Float(corner.x), Float(corner.y)), tones: tones, share: share)
+        // (The wave counts from the window's corner.)
+        if var wave {
+            (wave.x, wave.y, wave.skyX, wave.skyY) = (wave.x - corner.x, wave.y - corner.y, wave.skyX - corner.x, wave.skyY - corner.y)
+            self.wave = wave
+        }
+        draw(on: &paper, w: side, hgt: side)
+        return paper.count
+    }
+
+    /// The breath of a sky that listens and hears nothing yet, as loud as a voice would be. It comes up under the light that draws
+    /// together in its middle, and is there when that is gone.
+    private var breath: Double {
+        guard let lands else { return 0 }
+        return (O.breath + O.breathe * cos(SkyMath.tau * (since - full) / O.breathS)) * SkyMath.smoother(0, 1.4, since - lands)
     }
 
     private func advance(_ dt: Double) {
-        // opening and folding back
+        since += dt
+        // opening (with the wave, where there is one) and folding back
+        if !shown { wave = nil }
+        if wave != nil { openQ = 1 }
         openQ = min(1, max(0, openQ + (shown ? dt / (slow ? 0.3 : Self.openS) : -dt / Self.closeS)))
         appear = 1 - pow(1 - openQ, 1.7)
         if sizeQ < 1 {
             sizeQ = min(1, sizeQ + dt / Self.moveS)
             size = sizeFrom + (sizeTo - sizeFrom) * Self.moveEase(sizeQ)
         }
-        step(dt, mode == .voice ? listen?() : nil)
+        step(dt, mode == .voice ? voice ?? listen?() : nil)
     }
 
     /// Takes in what it heard (or silence) and moves its clocks on.
@@ -213,6 +268,8 @@ final class SkyEngine {
             sl[b] += (cur[b] - sl[b]) * ksl
             cur[Self.attack + b] = cur[b] > sl[b] ? cur[b] - sl[b] : 0
         }
+        if lv > O.breath + O.breathe { full = since }
+        lv = max(lv, mode == .voice ? breath : 0)
         cur[Self.loud] = lv
         // the syllables, a little rounded; the phrases, calmer, so the light spreads and settles instead of twitching
         lvs += (lv - lvs) * (1 - exp(-dt / (lv > lvs ? 0.06 : 0.17)))
@@ -318,9 +375,9 @@ final class SkyEngine {
     // MARK: What it looks like
 
     @_optimize(speed)
-    private func draw(in ctx: inout GraphicsContext, w: Double, hgt: Double) {
+    private func draw<Paper: SkyPaper>(on paper: inout Paper, w: Double, hgt: Double) {
         let ap = appear
-        let gridI = Int((min(w, hgt) / 2 / O.pitch).rounded(.up))
+        let gridI = Int((min(w, hgt) / 2 / Self.pitch).rounded(.up))
         if gridI != I, gridI > 0 { grid(gridI) }
         if w < 4 || hgt < 4 || ap <= 0 {
             reset()
@@ -330,7 +387,7 @@ final class SkyEngine {
             return
         }
         typealias S = SkyMath
-        let p = O.pitch
+        let p = Self.pitch
         let I = self.I
         let D = self.D
         let t = self.t
@@ -364,18 +421,14 @@ final class SkyEngine {
         let rg = rmax - rk
         let stars = slow ? 0.4 : 1
         let r0 = O.r0
-        // opening: the stars come out from the middle
-        let opening = ap < 1
+        // opening: the stars come up in the wave, or out from the middle
+        let wave = self.wave
+        let opening = ap < 1 || wave != nil
         let front = ap * (1 + O.open)
         let ringA = O.ring * (1 - 0.6 * ap)
         // while it hears a voice or works, the quiet dots calm down so the light has the circle to itself
         let hush = 1 - O.hush * min(1, max(0, min(1, max(0, las * 1.5)) * vW + 0.5 * kW))
         let dim = 1 - Self.offDim * still
-        let qmax = Double(Self.batches - 1)
-        var quiet = [Path](repeating: Path(), count: Self.batches)
-        var lit: [Int: Path] = [:]
-        let keeps = self.keeps
-        dots.removeAll(keepingCapacity: keeps)
         let vz = self.vz
         let wz = vz * 0.7 + dz * 0.03
         let tw = self.tw
@@ -427,14 +480,21 @@ final class SkyEngine {
                 // toward the edge: 1 in the middle, 0 where the circle ends
                 let te = S.smoother(O.edge0, O.edge1, rho)
                 let m = te < 1 ? 1 - te : 0
+                let y0 = cy + dyv
                 var g = 1.0
                 var crest = 0.0
-                if opening {
+                // (where it is by now, and the light that was brought to it)
+                var px = x, py = y0, lit = 0.0, large = 0.0
+                if let wave {
+                    let now = wave.dot(x, y0, luck: dl[k])
+                    g = now.there
+                    if g <= 0.001 { continue }
+                    (lit, large, px, py) = (now.light, now.size, now.x, now.y)
+                } else if opening {
                     g = slow ? ap : S.smooth(0, 1, (front - 0.6 * rho - 0.4 * dl[k]) / O.open)
                     if g <= 0.001 { continue }
                     crest = slow ? 0 : 4 * g * (1 - g)
                 }
-                let y0 = cy + dyv
                 let mg = mag[k]
                 let gk = 0.7 + 0.3 * gain[k]
                 // the star's own twinkle, 0…1: two paces that never line up
@@ -590,23 +650,17 @@ final class SkyEngine {
                     a *= g
                     r *= 0.35 + 0.65 * g
                 }
-                if a < 0.004 || r < 0.05 { continue }
-                let rect = CGRect(x: x - r, y: y0 - r, width: 2 * r, height: 2 * r)
+                if large > 0 { r = max(r, large * 0.36 * p) }
+                if (a < 0.004 && lit < 0.004) || r < 0.05 { continue }
                 if ev < 0.004 {
-                    if keeps { dots.append(Dot(x: x, y: y0, r: r, a: min(1, a) * share[0])) }
-                    // quiet dots: finer steps where they are faint, so a slow twinkle never steps
-                    let qq = Int(((a > 1 ? 1 : a).squareRoot() * qmax).rounded())
-                    if qq < 1 { continue }
-                    quiet[qq].addEllipse(in: rect)
+                    paper.dot(x: px, y: py, r: r, a: a > 1 ? 1 : a, color: 0, lit: lit)
                     continue
                 }
                 // a bright star stays the brightest light in a lit cloud: it turns hot sooner, and most of all in a glint
                 let ce = ev + O.starHot * stars * mg * (0.6 + 0.6 * tq) * S.smooth(0.03, 0.25, ev) + O.glint * hh
                 let row = Int((al / (aq * O.take + al) * Double(take - 1)).rounded())
                 let color = row * heat + Int((S.smooth(0.05, O.heat, ce) * Double(heat - 1)).rounded())
-                if keeps { dots.append(Dot(x: x, y: y0, r: r, a: min(1, a) * share[color])) }
-                let step = max(1, Int(((a > 1 ? 1 : a) * Double(Self.litSteps)).rounded()))
-                lit[color * (Self.litSteps + 1) + step, default: Path()].addEllipse(in: rect)
+                paper.dot(x: px, y: py, r: r, a: a > 1 ? 1 : a, color: color, lit: lit)
             }
         }
         // how the clouds spread over the circle this frame, for the next one
@@ -621,18 +675,6 @@ final class SkyEngine {
             km += (mean - km) * ck
             kd += ((max(0, ks1 / Double(ksn) - mean * mean)).squareRoot() - kd) * ck
         }
-        // the quiet dots, a batch per strength, then the lit ones over them
-        let ink = colors.first ?? .primary
-        for q in 1..<Self.batches where !quiet[q].isEmpty {
-            let qa = Double(q) / qmax
-            ctx.fill(quiet[q], with: .color(ink.opacity(qa * qa)))
-        }
-        for (key, path) in lit {
-            let color = key / (Self.litSteps + 1)
-            let step = key % (Self.litSteps + 1)
-            guard color < colors.count else { continue }
-            ctx.fill(path, with: .color(colors[color].opacity(Double(step) / Double(Self.litSteps))))
-        }
         // at rest: it has opened and has its size, nothing is heard, nothing is on its way, and no dot is moving any more
         // but for the twinkle
         let opened = openQ == (shown ? 1 : 0) && sizeQ >= 1
@@ -641,6 +683,42 @@ final class SkyEngine {
         restFor = resting ? restFor + dt : 0
         twinkling = resting && twinkles
         settled = resting && !twinkles
+    }
+}
+
+/// What the stars are put on, one by one: its middle, its radius, how strong it is (0…1), which of the sky's colors it has, and how
+/// much of the light that was brought lies on it.
+private protocol SkyPaper {
+    mutating func dot(x: Double, y: Double, r: Double, a: Double, color: Int, lit: Double)
+}
+
+private struct CanvasPaper: SkyPaper {
+    var context: GraphicsContext
+    let whole: Double
+    let shades: [GraphicsContext.Shading]
+
+    @inline(__always)
+    mutating func dot(x: Double, y: Double, r: Double, a: Double, color: Int, lit: Double) {
+        guard color < shades.count else { return }
+        context.opacity = whole * a
+        context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: shades[color])
+    }
+}
+
+private struct StarPaper: SkyPaper {
+    let stars: UnsafeMutablePointer<NightStar>
+    let most: Int
+    let corner: SIMD2<Float>
+    let tones: [SIMD4<Float>]
+    let share: [Float]
+    var count = 0
+
+    @inline(__always)
+    mutating func dot(x: Double, y: Double, r: Double, a: Double, color: Int, lit: Double) {
+        guard count < most, color < tones.count else { return }
+        let lit = Float(lit), a = Float(a) * (1 - lit)
+        stars[count] = NightStar(at: corner + SIMD2(Float(x), Float(y)), radius: Float(r), ink: a * share[color] + lit, color: tones[color] * a + (SpeakGround.isLight ? SpeakGround.ink : SIMD4(repeating: 1)) * lit)
+        count += 1
     }
 }
 
@@ -653,6 +731,8 @@ struct SkyView: View {
     var size: Double = 1
     /// Not shown, its stars fold back into the middle.
     var shown = true
+    /// It stands as it is, out of sight: what is on its way instead needs the frames.
+    var still = false
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -663,7 +743,7 @@ struct SkyView: View {
     var body: some View {
         // (at rest only the twinkle moves: 30 frames a second are enough for it)
         let calm = mode == .rest || mode == .off
-        TimelineView(.animation(minimumInterval: 1.0 / (calm ? 30 : 60), paused: asleep || scenePhase != .active)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / (calm ? 30 : 60), paused: asleep || still || scenePhase != .active)) { timeline in
             Canvas { context, size in
                 engine.frame(at: timeline.date, size: size, in: &context)
                 // (said after the frame, not while the view is being drawn)

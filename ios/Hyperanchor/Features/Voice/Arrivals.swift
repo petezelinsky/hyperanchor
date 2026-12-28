@@ -1,10 +1,11 @@
+import os
 import SwiftUI
 import UIKit
 
 /// What was said comes into the list, once (src/components/voice/arrival.ts): when the talk is over, the sky itself becomes
 /// the new tasks. Its stars, just as they stood, flow into the list that appears under them and settle on the letters of
-/// the titles, and the words come up as they land. No row moves meanwhile. It is drawn by one Canvas over the page
-/// (`ArrivalLayer`), which is there only for those two seconds.
+/// the titles, and the words come up as they land. No row moves meanwhile. It is drawn over the page by what draws the night
+/// (`NightCore`), which it gets light under meanwhile.
 ///
 /// A task that comes later still (a slow connection) has no sky to come from: it quietly comes into focus in its place.
 @MainActor
@@ -36,14 +37,15 @@ final class Arrivals {
         return titles.filter { !$0.letters.isEmpty }
     }
 
-    /// The sky becomes these titles. `sky`: its stars as they stand; it has to be hidden with this, which draws them in its
-    /// place. Answers how long it takes (seconds; 0: there is nothing to show it on).
-    func land(on titles: [Title], from sky: [SkyEngine.Dot]) -> Double {
+    /// The sky becomes these titles. `sky`: its stars as they stand; from now on they are drawn on their way (`flight`).
+    /// Answers how long it takes (seconds; 0: there is nothing to show it on).
+    /// `dawn`: it gets light meanwhile, and in what is left of the dark they are light. `dark`: the page is dark as well.
+    func land(on titles: [Title], from sky: [SkyEngine.Dot], dawn: Dawn? = nil, dark: Bool = false) -> Double {
         guard !titles.isEmpty, !sky.isEmpty, UIApplication.shared.applicationState != .background else {
             landed()
             return 0
         }
-        let flight = Flight(sky, on: titles)
+        let flight = Flight(sky, on: titles, dawn: dawn, dark: dark)
         self.flight = flight
         // (the ones out of sight are simply there)
         tasks = tasks.filter { _, arrival in arrival.way != .lands || titles.contains { $0 === arrival.title } }
@@ -110,7 +112,9 @@ final class Arrival {
 @MainActor
 final class Title {
     /// Nil once its row has gone.
-    var frame: CGRect?
+    var frame: CGRect? { didSet { if frame?.origin != oldValue?.origin { moved(frame?.origin) } } }
+    /// (The stars on their way to it are told where it is now.)
+    fileprivate var moved: (CGPoint?) -> Void = { _ in }
     var words = ""
     var font = UIFont.preferredFont(forTextStyle: .callout)
     /// Points on its letters, from its corner.
@@ -122,55 +126,67 @@ final class Title {
 // MARK: - The stars
 
 /// The sky's stars on their way to the letters of the new titles.
-@MainActor
-final class Flight {
+final class Flight: Sendable {
     /// From the first star's start to the last one's end (seconds).
     let lasts: Double
-    private let titles: [Title]
     private let stars: [FlyingStar]
+    private let dawn: Dawn?
     private let step: Double
-    private let made = Date.now
-    /// Its clock starts with the first frame that is drawn, whatever else there was to do before it.
-    private var start: Date?
+    /// The page's ink, and the light it has for as long as it is dark.
+    private let ink: SIMD4<Float>
+    private static let inTheDark = tone(SpeakGround.isLight ? Tokens.ink.light : Tokens.ink.dark)
+    /// Where the titles are now, and when it set off (with the first frame that is drawn, whatever else there was to do before it).
+    private let now: OSAllocatedUnfairLock<(corners: [CGPoint?], start: Date, off: Bool)>
 
-    /// How finely strengths are told apart: the stars of one are drawn as one shape.
-    private static let lights = 32
+    private static func tone(_ c: RGBA) -> SIMD4<Float> { SIMD4(Float(c.red), Float(c.green), Float(c.blue), 1) }
 
-    init(_ sky: [SkyEngine.Dot], on titles: [Title]) {
-        self.titles = titles
+    @MainActor
+    init(_ sky: [SkyEngine.Dot], on titles: [Title], dawn: Dawn? = nil, dark: Bool = false) {
+        self.dawn = dawn
+        ink = Self.tone(dark ? Tokens.ink.dark : Tokens.ink.light)
         stars = FlyingStar.deal(sky, to: titles.map(\.letters), at: titles.map { $0.frame?.origin ?? .zero })
         step = FlyingStar.step(rows: titles.count)
         lasts = stars.reduce(0) { max($0, $1.over) }
+        let now = OSAllocatedUnfairLock(initialState: (corners: titles.map { $0.frame?.origin }, start: Date.now, off: false))
+        self.now = now
+        for (row, title) in titles.enumerated() {
+            title.moved = { corner in now.withLock { $0.corners[row] = corner } }
+        }
     }
 
     /// When the words of the title in this row come up: as the stars come down on them.
     func words(_ row: Int) -> Double { FlyingStar.words(row: row, step: step) }
 
     var left: Double? {
-        let left = lasts + (start ?? made).timeIntervalSinceNow
+        let left = lasts + now.withLock { $0.start }.timeIntervalSinceNow
         return left > 0 ? left : nil
     }
 
-    func draw(in context: inout GraphicsContext, at date: Date) {
-        let start = start ?? date
-        self.start = start
-        let t = date.timeIntervalSince(start)
-        let corners = titles.map { $0.frame?.origin }
-        var groups = [Path](repeating: Path(), count: Self.lights + 1)
+    func isOver(after time: Double) -> Bool { time >= lasts }
+
+    /// The stars as they stand so long after they set off. How many there are.
+    func write(_ out: UnsafeMutablePointer<NightStar>, most: Int, at t: Double) -> Int {
+        let corners = now.withLock { now -> [CGPoint?] in
+            if !now.off { (now.start, now.off) = (Date.now, true) }
+            return now.corners
+        }
+        var count = 0
         for star in stars {
-            guard let now = star.at(t, corners: corners) else { continue }
-            groups[Int((now.a * Double(Self.lights)).rounded(.up))].addEllipse(in: CGRect(x: now.x - now.r, y: now.y - now.r, width: 2 * now.r, height: 2 * now.r))
+            guard count < most, let now = star.at(t, corners: corners) else { continue }
+            // (Light for as long as it is dark under it, then in the page's ink; weaker in between, where neither would stand out.)
+            let day = dawn?.light(at: now.x, now.y, after: t) ?? 1
+            let strong = Float(now.a * (0.3 + 0.7 * abs(2 * day - 1)))
+            out[count] = NightStar(at: SIMD2(Float(now.x), Float(now.y)), radius: Float(now.r), ink: strong, color: (day < 0.5 ? Self.inTheDark : ink) * strong)
+            count += 1
         }
-        for (light, path) in groups.enumerated() where !path.isEmpty {
-            context.fill(path, with: .color(.ink.opacity((Double(light) - 0.5) / Double(Self.lights))))
-        }
+        return count
     }
 }
 
 /// A star on its way: where it stood, its radius and its strength there; the title it goes to (nil: none, it goes out where
 /// it is) and its place in it, from the title's corner; how far aside its path bends; its radius in the letter; when it
 /// leaves and how long it takes (seconds).
-struct FlyingStar {
+struct FlyingStar: Sendable {
     let x, y, r: Double
     var a: Double
     var to: Int?
@@ -184,18 +200,20 @@ struct FlyingStar {
     private static let seen = 0.03
     private static let most = 2800, least = 900
     /// Each task's stars leave a little after the ones of the task above it, all of them within so long.
-    private static let rowApart = 0.08, rowsApart = 0.32
+    private static let rowApart = 0.08 * tempo, rowsApart = 0.32 * tempo
     /// Between the first letter's stars and the last one's, and how ragged that is.
-    private static let across = 0.17, ragged = 0.09
+    private static let across = 0.17 * tempo, ragged = 0.09 * tempo
+    /// How long all of it takes, against the web's.
+    fileprivate static let tempo = 0.52
     /// How long a star is on its way, and up to how much longer.
-    private static let flight = 1.08, more = 0.18
+    private static let flight = 1.08 * tempo, more = 0.18 * tempo
     /// When, on that way, the words begin to come up under it.
-    private static let near = 0.6
-    private static let first = 0.06
+    private static let near = 0.76
+    private static let first = 0.06 * tempo
     /// A star goes out in its letter; the ones no letter needs go out where they are.
-    private static let melt = 0.3, fade = 0.56, rest = 0.22
-    /// Off softly, then a long soft landing.
-    private static let flow = SkyMath.bezier(0.45, 0, 0.2, 1)
+    private static let melt = 0.13, fade = 0.56 * tempo, rest = 0.22 * tempo
+    /// Off at once, then a long soft landing: they are over the letters by the time the words come up.
+    private static let flow = SkyMath.bezier(0.32, 0, 0.1, 1)
 
     static func step(rows: Int) -> Double { min(rowApart, rowsApart / Double(max(1, rows - 1))) }
     static func words(row: Int, step: Double) -> Double { first + Double(row) * step + flight * near }
@@ -232,7 +250,7 @@ struct FlyingStar {
                 stars[i].tx = letter.x
                 stars[i].ty = letter.y
                 stars[i].bend = far * 0.09 + (random() - 0.5) * 18
-                stars[i].end = 0.72 + random() * 0.24
+                stars[i].end = 0.5 + random() * 0.18
                 stars[i].leaves = first + Double(row) * step + letter.x / wide * across + random() * ragged
                 stars[i].life = flight + random() * more
             }
@@ -294,22 +312,6 @@ enum Letters {
 
 // MARK: - In the page
 
-/// Where the stars are drawn: one Canvas over the whole window, there only while they are on their way.
-struct ArrivalLayer: View {
-    let arrivals: Arrivals
-
-    var body: some View {
-        if let flight = arrivals.flight {
-            TimelineView(.animation) { timeline in
-                Canvas { context, _ in flight.draw(in: &context, at: timeline.date) }
-            }
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-    }
-}
-
 /// The parts of a task's row, each with its own way into sight.
 enum ArrivingPart: Equatable {
     /// (Set in the callout.)
@@ -344,7 +346,7 @@ private struct ComesUp: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// How long a title takes to come up under the stars; and what stands beside it, once most of the title is there.
-    private static let words = 0.54, rest = 0.36, restAfter = 0.324
+    private static let words = 0.54 * FlyingStar.tempo, rest = 0.36 * FlyingStar.tempo, restAfter = 0.324 * FlyingStar.tempo
     /// Out of a blur into focus.
     private static let focus = (late: 0.56, lateAfter: 0.2, again: 0.52)
 
@@ -368,7 +370,7 @@ private struct ComesUp: ViewModifier {
             content
                 .opacity(shown ? 1 : 0)
                 .animation(.easeOut(duration: Self.rest).delay(arrival.after + Self.restAfter), value: shown)
-        case (.comes, .title):
+        case (.comes, _):
             content.modifier(comesIntoFocus(takes: Self.focus.late, after: Self.focus.lateAfter))
         case (.freshens(true, _), .title), (.freshens(_, true), .day):
             content.modifier(comesIntoFocus(takes: Self.focus.again, after: 0))

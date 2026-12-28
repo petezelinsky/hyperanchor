@@ -2,8 +2,8 @@ import SwiftUI
 import WidgetKit
 
 /// Edge to edge, as on the web: on iPad the sidebar on the left (it can be hidden) and the work area beside it with one
-/// bar on top; on iPhone the bar's two rows on top — the first stays put, the second scrolls away with the page — and the
-/// page under them. Focus, Settings and the month to pick a day from open over it; Speak lies over it, and what was said
+/// bar on top; on iPhone one row on top (`PageBar`), the page under it, and the pages in a row at the screen's foot
+/// (`PageTabs`). Focus, Settings and the month to pick a day from open over it; Speak lies over it, and what was said
 /// comes into the page out of its sky.
 struct MainView: View {
     let user: AppUser
@@ -14,16 +14,20 @@ struct MainView: View {
     @Environment(Preferences.self) private var prefs
     @Environment(Toaster.self) private var toaster
     @Environment(AppModel.self) private var model
-    @Environment(AgentModel.self) private var agent
+    @Environment(Planner.self) private var agent
     @Environment(SpeakModel.self) private var speak
     @Environment(\.palette) private var palette
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sync = SyncState()
-    /// iPhone: how far the page has scrolled; the bar's second row goes up with it. Read only by the rows themselves
-    /// (`PageScroll`): it changes with every frame.
+    /// iPhone: whether something of the page is under the row on top.
     @State private var scroll = PageScroll()
-    @State private var dateBarHeight: CGFloat = 50
+    /// iPhone: Goals and the Roadmap, side by side.
+    @State private var turn = GoalsTurn()
+    /// The home indicator's room at the window's foot.
+    @State private var foot: CGFloat = 34
+    @State private var windowWidth: CGFloat = 402
+    @Namespace private var zoom
 
     var body: some View {
         @Bindable var router = router
@@ -37,52 +41,47 @@ struct MainView: View {
                 if wide {
                     AppBar()
                 }
-                // iPhone: both rows sit on the page, so it scrolls on under them. The second slides up under the first and
-                // fades as it goes.
-                // The second row lies over the top of the page, which leaves it room as a margin of what scrolls
-                // (`pageTopMargin`): were that room a safe-area inset, the rows that scroll into it would stop
-                // answering taps (iOS 26 and 27 keep what is under a top inset out of reach).
-                // Goals has no second row (its name and New goal are in the first).
-                let dateBar = !wide && router.tab != .goals
-                PageContent(user: user)
+                // iPhone: the row sits on the page, which scrolls on under it.
+                PageContent(user: user, wide: wide)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .environment(\.pageTopInset, dateBar ? dateBarHeight : 0)
                     .environment(scroll)
-                    .overlay(alignment: .top) {
-                        if dateBar { SlidingDateBar(scroll: scroll, height: $dateBarHeight) }
-                    }
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if !wide { TopRow(scroll: scroll) }
                     }
                     .tracksPageScroll(scroll, enabled: !wide)
+                    .fadesIntoPageTabs()
             }
             // iPhone's Day keeps New task and Speak in a bar at the bottom: toasts float above it.
-            .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0)
+            .toastHost(bottom: wide ? 24 : 20, lift: !wide && router.tab == .day ? 64 : 0, covered: router.roadmapSheet)
             // iPad, on Analytics: the AI summary in a sidebar on the right of the work area.
             .summaryDock(active: wide && router.tab == .analytics && AIOffer.shared.summary != false)
+            .standsOverPageTabs(!wide, foot: foot)
         }
         .background(.surface)
-        // iPhone: the page moves aside while the side panel is out.
-        .movesAsideForDrawer(enabled: !wide)
         // Narrower than 1024 points, the sidebar keeps its own answer (and starts hidden).
         .onGeometryChange(for: Bool.self) { $0.size.width < 1024 } action: { prefs.narrowSidebarWindow = $0 }
-        .sidePanel(user: user, enabled: !wide)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .environment(\.windowWidth, windowWidth)
+        .environment(turn)
         .tint(palette.accent)
         .environment(sync)
         .sheet(isPresented: $router.showSettings) {
             SettingsView(user: user)
+                .modifier(GoalZoomIn(id: router.settingsPage.zoom, namespace: router.settingsCard ?? zoom, on: router.settingsCard != nil))
         }
         .sheet(isPresented: Binding(get: { !wide && router.showDayPicker }, set: { router.showDayPicker = $0 })) {
             DayPickerSheet()
         }
+        .sheet(isPresented: $router.showSearch) { SearchSheet() }
         .taskGoalSheet()
         .fullScreenCover(isPresented: $router.focus) {
-            FocusView().aiQuestion($router.askAI, allowed: answered).speaksOver(inFocus: true)
+            FocusView().aiQuestion($router.askAI, agent: { $0 == .agent }, feature: \.feature, allowed: answered).speaksOver(inFocus: true)
         }
         // The AI question (AIConsent): once, when the server offers the AI and this account hasn't answered on this
         // device — nothing goes to the AI before that; and before Speak while the AI is off, which opens once allowed.
+        // (On the first visit the greeting comes first, and the question with the first thing that needs the AI.)
         // (Over Focus, Focus shows it.)
-        .aiQuestion(Binding(get: { router.focus ? nil : router.askAI }, set: { router.askAI = $0 }), allowed: answered)
+        .aiQuestion(Binding(get: { router.focus ? nil : router.askAI }, set: { router.askAI = $0 }), agent: { $0 == .agent }, feature: \.feature, allowed: answered)
         .onChange(of: firstQuestionDue, initial: true) { _, due in
             if due { router.askAI = .first }
         }
@@ -91,9 +90,8 @@ struct MainView: View {
         .feelsOpening(router.focus)
         .feelsOpening(router.showSpeak)
         .feelsOpening(router.showDayPicker)
-        .feelsOpening(router.showDrawer)
+        .feelsOpening(router.showSearch)
         .feelsOpening(router.goalOpen)
-        .feelsOpening(router.showAgentSettings)
         .modifier(ShakeToUndo())
         // The keyboard shortcut list now lives in Settings.
         .onChange(of: router.showShortcuts) { _, show in
@@ -102,11 +100,29 @@ struct MainView: View {
             router.openSettings(.shortcuts)
         }
         // A new page starts with its bar in place.
-        .onChange(of: router.tab) { _, _ in scroll.moved(to: 0) }
+        .onChange(of: router.tab) { _, tab in scroll.began(tab, at: tab == .goals && !wide ? turn.down : 0) }
         // A window that changes width (iPad: Split View, Slide Over) keeps nothing open that its new layout has no
-        // way to show, or to close: the side panel is the narrow layout's, the account's panel the wide one's.
-        .onChange(of: sizeClass) { _, now in
-            if now == .regular { router.closeDrawer() } else { router.showAccount = false }
+        // way to show, or to close: the account's panel is the wide one's.
+        .onChange(of: wide, initial: true) { _, wide in
+            router.wide = wide
+            if !wide { router.showAccount = false }
+        }
+        // iPhone's Profile opens with its week on it, and the Roadmap, a word away from the goals, with its road: the
+        // two years it is drawn from come once the app stands.
+        .task(id: clock.today) {
+            guard !wide else { return }
+            await store.load(AnalyticsPeriod(account: model.analytics.account, period: .week, offset: 0, today: clock.today, weekStart: prefs.weekStart).range)
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { await store.learn(clock.today.adding(days: -365)...clock.today.adding(days: 365)) }
+            // (What the agent has noticed is there as its page is opened.)
+            if !Task.isCancelled { agent.notice() }
+        }
+        // Of what is done on many days, a day that was missed goes to the end, once the days ahead are known.
+        .task(id: clock.today) {
+            try? await Task.sleep(for: .seconds(1.4))
+            guard !Task.isCancelled else { return }
+            await store.learn(clock.today.adding(days: -60)...clock.today.adding(days: 365))
+            if !Task.isCancelled { model.settleRuns(today: clock.today) }
         }
         // An open Today follows midnight (and a change of time zone).
         .onChange(of: clock.today) { old, new in router.follow(new, from: old) }
@@ -114,6 +130,7 @@ struct MainView: View {
         // own: a task ticked redraws its row, not everything here.
         .background { Upkeep(sync: sync) }
         .task { await AIOffer.shared.refresh(model.session.backend) }
+        .task { await NightStage.prepare() }
         // Claude's size guesses start once the server says it can make them and the person has allowed the AI, and again
         // when turned back on in Settings.
         .onChange(of: prefs.sizeGuesses && AIOffer.shared.voice == true && AIConsent.shared.granted) { _, on in
@@ -127,16 +144,10 @@ struct MainView: View {
         .onChange(of: model.plansSteps) { _, plans in
             if plans { Task { await goals.load(today: clock.today, weekStart: prefs.weekStart, aiOffered: true) } }
         }
-        // The agent lives with the app, not its page: where the server offers the AI, today's page comes at the start (and
-        // on a new day), so the first open of the day can start the morning from any page and the sidebar shows its mark.
-        .task(id: AgentStart(day: clock.today, offered: AIOffer.shared.voice == true)) {
-            if Features.agent, AIOffer.shared.voice == true { await agent.load() }
-        }
-        // Where the Agent is off, or the server has no AI, there is no Agent page.
+        // iPad: where the server has no AI, the sidebar has no Agent.
         .onChange(of: AIOffer.shared.voice, initial: true) { _, voice in
-            if voice == false || !Features.agent, router.tab == .agent { router.open(.tasks) }
+            if voice == false, wide, router.tab == .agent { router.open(.tasks) }
         }
-        .modifier(NoRoadmap())
         .onDisappear { AIOffer.shared.reset() }
         // `-speak` (screenshots): Speak opens once the page is up.
         .task {
@@ -144,25 +155,28 @@ struct MainView: View {
             try? await Task.sleep(for: .milliseconds(800))
             speak.open()
         }
-        .speaksOver(bar: wide ? 0 : 64)
+        .outOfReach(router.moment != nil)
+        .speaksOver(bar: wide ? 0 : 64 + PageTabs.room(foot))
+        .readsFoot($foot)
     }
 
-    /// The AI is allowed: Speak opens, if it was asked about for that.
+    /// The AI is allowed: Speak opens, or the plan is made, if it was asked about for that.
     private func answered(_ asked: Router.AIQuestion) {
-        if asked == .speak { speak.open() }
+        switch asked {
+        case .first: break
+        case .speak: speak.open()
+        case .agent: agent.goOn()
+        }
     }
 
     /// The first AI question is due: the server offers the AI, this account hasn't answered on this device, and nothing
-    /// else is open over the page (it waits for that to close).
+    /// else is open over the page (it waits for that to close). Someone who has only just come isn't met with it: they are
+    /// asked as they first speak or have something planned, or as the app opens the next time.
     private var firstQuestionDue: Bool {
         AIOffer.shared.voice == true && AIConsent.shared.unanswered && router.askAI == nil
+            && prefs.welcomed && !FirstSteps.shared.justCame
             && !router.showSettings && !router.showSpeak && !router.focus
-            && !router.showDayPicker && !router.showAccount && !router.showDrawer && !router.showAgentSettings
-    }
-
-    private struct AgentStart: Hashable {
-        let day: DayKey
-        let offered: Bool
+            && !router.showDayPicker && !router.showAccount
     }
 }
 
@@ -174,12 +188,13 @@ private struct Upkeep: View {
     @Environment(GoalStore.self) private var goals
     @Environment(TodayClock.self) private var clock
     @Environment(Preferences.self) private var prefs
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         let waiting = store.pendingCount + goals.pendingCount > 0
         let today = store.tasks(on: clock.today)
         let badge = prefs.showBadge ? today.count { !$0.done } : 0
-        let snapshot = snapshot(today)
+        let snapshot = model.snapshot()
         Color.clear
             .accessibilityHidden(true)
             // Saving shows only when it takes a moment: quick saves don't flash "Saving…".
@@ -196,19 +211,11 @@ private struct Upkeep: View {
                 WidgetCenter.shared.reloadAllTimelines()
             }
             .task(id: badge) { AppBadge.set(badge) }
-    }
-
-    /// What the Today widget shows; rewritten (and the widget reloaded) when it changes.
-    private func snapshot(_ tasks: [TaskItem]) -> WidgetSnapshot {
-        let palette = AccentChoice.default.palette
-        let hex = { (c: RGBA) in UInt32((c.red * 255).rounded()) << 16 | UInt32((c.green * 255).rounded()) << 8 | UInt32((c.blue * 255).rounded()) }
-        return WidgetSnapshot(
-            day: clock.today.description,
-            tasks: TaskSorting.inOrder(tasks).map { WidgetSnapshot.Item(title: $0.title, done: $0.done) },
-            signedIn: true,
-            accent: [hex(palette.accent.light), hex(palette.accent.dark)],
-            track: [hex(palette.accentTrack.light), hex(palette.accentTrack.dark)]
-        )
+            // The buttons under the notes, and the notes themselves, are in the language on screen.
+            .onChange(of: Language.shared.current) { _, _ in
+                model.reminders.name()
+                model.reminders.soon()
+            }
     }
 }
 
@@ -224,9 +231,9 @@ struct ShakeToUndo: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert("Undo the last action?", isPresented: $asking) {
-                Button("Cancel", role: .cancel) {}
-                Button("Undo") { model.keyboard.undo() }
+            .alert(tr("Undo the last action?"), isPresented: $asking) {
+                Button(tr("Cancel|undo"), role: .cancel) {}
+                Button(tr("Undo")) { model.keyboard.undo() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
                 guard store.undoCount > 0, answers else { return }
@@ -234,7 +241,7 @@ struct ShakeToUndo: ViewModifier {
             }
     }
 
-    private var answers: Bool { !router.showSpeak && (free ?? (router.askAI == nil && !router.showDrawer && !router.covered)) }
+    private var answers: Bool { !router.showSpeak && (free ?? (router.askAI == nil && !router.covered)) }
 }
 
 /// iPhone: the month to pick a day from, in a glass sheet as tall as it is.
@@ -255,11 +262,10 @@ private struct DayPickerSheet: View {
 extension View {
     /// Toasts show above the bottom edge of the area this is applied to (20 pt on iPhone, 24 on iPad, as on the web),
     /// lifted above a bar the page keeps at the bottom: by what the page says with `toastInset(_:)`, else by `lift`.
-    func toastHost(bottom: CGFloat = 20, lift: CGFloat = 0) -> some View {
+    /// `covered`: a sheet that leaves the page in reach lies over them, and shows them itself.
+    func toastHost(bottom: CGFloat = 20, lift: CGFloat = 0, covered: Bool = false) -> some View {
         overlayPreferenceValue(ToastInsetKey.self) { inset in
-            ToastOverlay(bottom: bottom + (inset ?? lift))
-                // VoiceOver looks under a finger from the last element to the first: over the rows lies the toast.
-                .accessibilitySortPriority(-1)
+            ToastOverlay(bottom: bottom + (inset ?? lift), covered: covered)
         }
     }
 
@@ -279,9 +285,11 @@ struct ToastInsetKey: PreferenceKey {
     }
 }
 
-/// The page on screen: Tasks' day, week or month; Goals; the Roadmap; Analytics.
+/// The page on screen: Tasks' day, week or month; Goals; the Roadmap; the Agent; and Analytics, which on iPhone is a card on
+/// the person's own page.
 struct PageContent: View {
     let user: AppUser
+    let wide: Bool
     @Environment(Router.self) private var router
 
     var body: some View {
@@ -289,21 +297,10 @@ struct PageContent: View {
         case .day: DayScreen(user: user)
         case .week: WeekScreen(user: user)
         case .month: MonthScreen(user: user)
-        case .goals: GoalsScreen(user: user)
-        case .roadmap: RoadmapScreen(user: user)
-        case .analytics: AnalyticsScreen()
-        case .agent: AgentScreen(user: user)
-        }
-    }
-}
-
-/// No Roadmap in the app for now (`Features.roadmap`): `-tab roadmap` and old links land on Tasks.
-private struct NoRoadmap: ViewModifier {
-    @Environment(Router.self) private var router
-
-    func body(content: Content) -> some View {
-        content.onChange(of: router.tab, initial: true) { _, tab in
-            if tab == .roadmap, !Features.roadmap { router.open(.tasks) }
+        case .goals, .roadmap:
+            if !wide { GoalsPager(user: user) } else if router.tab == .goals { GoalsScreen(user: user) } else { RoadmapScreen(user: user) }
+        case .analytics: if wide { AnalyticsScreen() } else { ProfileScreen(user: user) }
+        case .agent: AgentPage(user: user)
         }
     }
 }

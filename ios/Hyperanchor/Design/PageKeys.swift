@@ -6,7 +6,8 @@ import UIKit
 /// edit the selected task, N a new task, ↑ ↓ select a task) and of the system's focus movement, which would take the
 /// arrows. Goals: ← → ↑ ↓ through the cards and the tiles, ↵ (or Space) opens the one the keyboard is on, N a new goal;
 /// on a goal open, ↓ what was done, Esc closes it and ⌘↵ saves it (while a field is being typed in, the sheet's Close and
-/// Save answer those themselves). Roadmap: ↑ ↓ earlier and later, + and − closer and further, 0 (or Home) the year.
+/// Save answer those themselves). Roadmap: ↑ ↓ from goal to goal, ↵ opens the one you are on the way to, + and − come nearer
+/// and go further off, 0 shows all of it.
 struct PageKeys: UIViewRepresentable {
     struct Key: Hashable, Sendable {
         let input: String
@@ -86,11 +87,16 @@ struct PageKeys: UIViewRepresentable {
             }
         }
 
-        /// Lets go of the keyboard: whatever had it before gets it back.
+        /// Lets go of the keyboard: whatever had it before gets it back. After the current update: UIKit looks for what is
+        /// under the pointer as the keyboard changes hands, which asks SwiftUI for the very views it is in the middle of
+        /// updating (a cycle, and the sheet that was to come up with it sometimes didn't).
         func release() {
             guard isFirstResponder else { return }
-            if before?.becomeFirstResponder() != true { resignFirstResponder() }
-            before = nil
+            Task { [weak self] in
+                guard let self, !self.active, self.isFirstResponder else { return }
+                if self.before?.becomeFirstResponder() != true { self.resignFirstResponder() }
+                self.before = nil
+            }
         }
 
         override var keyCommands: [UIKeyCommand]? {

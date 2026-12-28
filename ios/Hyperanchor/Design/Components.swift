@@ -42,13 +42,13 @@ struct Avatar: View {
 }
 
 // The app's buttons, one family everywhere: capsules of Liquid Glass on iOS 26 — the prominent glass in ink (black, white
-// in the dark) for the action that finishes a step, the clear glass for the others — and plain capsules before that (or
-// with Reduce Transparency). Three heights only: 50 for a sheet's full-width actions, 44 for a button on its own (as
-// tall as the bars' round buttons), 34 for a small one in a row (its tap still 44).
+// in the dark) for the action that finishes a step, a plain capsule in ink before that (or with Reduce Transparency); the
+// others are flat gray, as what can be chosen is. Three heights only: 50 for a sheet's full-width actions, 44 for a
+// button on its own (as tall as the bars' round buttons), 34 for a small one in a row (its tap still 44).
 
 /// The action that finishes a step (Save, Allow, Connect): the prominent capsule in ink. As wide as its words (44 high),
 /// or the sheet's whole width with `fill` (50 high).
-struct PrimaryButtonStyle: PrimitiveButtonStyle {
+struct PrimaryButtonStyle: ButtonStyle {
     /// Kept for the call sites; the heights are the family's.
     var height: CGFloat = 44
     /// Full width (otherwise as wide as its label).
@@ -61,8 +61,8 @@ struct PrimaryButtonStyle: PrimitiveButtonStyle {
     }
 }
 
-/// Another action beside it: the clear capsule, ink words.
-struct SecondaryButtonStyle: PrimitiveButtonStyle {
+/// Another action beside it: the gray capsule, ink words.
+struct SecondaryButtonStyle: ButtonStyle {
     var compact = false
     var height: CGFloat = 44
     /// Full width, as large as the primary one above or beside it.
@@ -73,9 +73,9 @@ struct SecondaryButtonStyle: PrimitiveButtonStyle {
     }
 }
 
-/// A small action in a row (Download CSV, Disconnect, Delete account…): the clear capsule; `.danger` with red words,
+/// A small action in a row (Download CSV, Disconnect, Delete account…): the gray capsule; `.danger` with red words,
 /// `.destructive` the prominent one in red ("Delete for good"). The tap area reaches 44 points.
-struct OutlineButtonStyle: PrimitiveButtonStyle {
+struct OutlineButtonStyle: ButtonStyle {
     enum Tone { case normal, danger, destructive }
     var tone: Tone = .normal
     /// As wide as the room it's given: two answers side by side, half each.
@@ -107,15 +107,18 @@ struct QuietButtonStyle: ButtonStyle {
     }
 }
 
-/// One capsule of the family.
+/// One capsule of the family: glass on iOS 26 (it answers the finger itself), a plain fill before, and half strength while
+/// the button can't be used.
 private struct AppButton: View {
     enum Size {
         case small, regular, large
         var height: CGFloat { switch self { case .small: 34; case .regular: 44; case .large: 50 } }
         var inset: CGFloat { switch self { case .small: 14; case .regular: 20; case .large: 24 } }
+        /// Room above and below a small capsule that still answers a tap.
+        var room: CGFloat { self == .small ? 5 : 0 }
     }
 
-    let configuration: PrimitiveButtonStyleConfiguration
+    let configuration: ButtonStyleConfiguration
     let prominent: Bool
     let fill: Bool
     let size: Size
@@ -124,22 +127,58 @@ private struct AppButton: View {
     /// The words' color (ink, or the page's on the prominent one, unless given).
     var words: Color?
 
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.withoutGlass) private var withoutGlass
+
     var body: some View {
-        Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label
-                .font(size == .small ? .token(Tokens.Typography.footnote, weight: .semibold) : .body.weight(.semibold))
-                .labelStyle(OutlineLabelStyle())
-                // (On red, the page's own color: white in light; in dark the red is a light one, and white fades on it.)
-                .foregroundStyle(words ?? (prominent ? (tint == nil ? Color.onPrimary : .surface) : .ink))
-                .lineLimit(1)
-                .padding(.horizontal, size.inset)
-                .frame(maxWidth: fill ? .infinity : nil)
-                // Grows with the words at the largest text sizes rather than cutting them.
-                .frame(minHeight: size.height)
-                .padding(.vertical, size == .small ? 5 : 0)
-                .contentShape(Capsule())
+        let pressed = configuration.isPressed
+        configuration.label
+            .font(flat && size == .small ? .token(Tokens.Typography.body, weight: .medium) : size == .small ? .token(Tokens.Typography.footnote, weight: .semibold) : .body.weight(.semibold))
+            .labelStyle(OutlineLabelStyle())
+            // (On red, the page's own color: white in light; in dark the red is a light one, and white fades on it.)
+            .foregroundStyle(waits ? .ink3 : words ?? (prominent ? (tint == nil ? Color.onPrimary : .surface) : .ink))
+            .lineLimit(1)
+            .padding(.horizontal, size.inset)
+            .frame(maxWidth: fill ? .infinity : nil)
+            // Grows with the words at the largest text sizes rather than cutting them.
+            .frame(minHeight: size.height)
+            .padding(.vertical, size.room)
+            .contentShape(Capsule())
+            .background { surface(pressed: pressed).padding(.vertical, size.room) }
+            .opacity(isEnabled || waits ? 1 : 0.4)
+            .scaleEffect(pressed && !glass ? 0.97 : 1)
+            .animation(.easeOut(duration: Tokens.Motion.fast), value: pressed)
+            .animation(.easeOut(duration: Tokens.Motion.base), value: isEnabled)
+    }
+
+    /// The page's own button before there is anything to do with it (a goal without a name): the gray capsule, until then.
+    private var waits: Bool { prominent && !isEnabled }
+
+    /// Glass is what floats over the page. A quieter button on a card or a sheet lies flat on it, as the words to choose among
+    /// do (`WordCapsule`).
+    private var flat: Bool { !prominent }
+
+    private var glass: Bool {
+        if #available(iOS 26, *) { return !reduceTransparency && !withoutGlass && !flat }
+        return false
+    }
+
+    @ViewBuilder
+    private func surface(pressed: Bool) -> some View {
+        let tint = tint ?? .primaryFill
+        if waits {
+            Capsule().fill(Color.ink.opacity(0.1))
+        } else if #available(iOS 26, *), glass {
+            // Solid in its color, as iOS's own prominent glass.
+            Capsule().fill(tint).glassEffect(.regular.tint(tint).interactive(), in: Capsule())
+        } else if prominent {
+            Capsule().fill(tint).opacity(pressed ? 0.8 : 1)
+        } else if withoutGlass {
+            Capsule().fill(Color.ink.opacity(pressed ? 0.18 : 0.13))
+        } else {
+            Capsule().fill(pressed ? .chosen : .press)
         }
-        .buttonStyle(CapsuleSurfaceStyle(prominent: prominent, tint: tint ?? .primaryFill, inset: size == .small ? 5 : 0))
     }
 }
 
@@ -159,92 +198,39 @@ struct Swap<Was: View, Now: View>: View {
     }
 }
 
-/// The capsule behind a button of the family: glass on iOS 26 (it answers the finger itself), a plain fill before, and
-/// half strength while the button can't be used.
-private struct CapsuleSurfaceStyle: ButtonStyle {
-    let prominent: Bool
-    let tint: Color
-    /// Room above and below a small capsule that still answers a tap.
-    let inset: CGFloat
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
-        configuration.label
-            .background {
-                surface(pressed: pressed).padding(.vertical, inset)
-            }
-            .opacity(isEnabled ? 1 : 0.4)
-            .scaleEffect(pressed && !glass ? 0.97 : 1)
-            .animation(.easeOut(duration: Tokens.Motion.fast), value: pressed)
-    }
-
-    private var glass: Bool {
-        if #available(iOS 26, *) { return !reduceTransparency }
-        return false
-    }
-
-    @ViewBuilder
-    private func surface(pressed: Bool) -> some View {
-        if #available(iOS 26, *), !reduceTransparency {
-            // The prominent one solid in its color, as iOS's own prominent glass.
-            Capsule()
-                .fill(prominent ? tint : .clear)
-                .glassEffect(prominent ? .regular.tint(tint).interactive() : .regular.interactive(), in: Capsule())
-        } else if prominent {
-            Capsule().fill(tint).opacity(pressed ? 0.8 : 1)
-        } else {
-            Capsule().fill(Color.ink.opacity(pressed ? 0.12 : 0.07))
-        }
-    }
-}
-
-/// The small round sign of a row that can be added or put away ("+", "×"): one circle for every sign, so two of them in a
-/// row are the same button. It goes inside a button with `RoundSignButtonStyle`, which answers in the button's whole area.
-struct RoundSign: View {
+/// A menu's line with its sign. One that is out of work (`off`) is pale as a whole: iOS dims its words, and under the app's ink tint
+/// its sign would stay as black as the others.
+struct MenuLabel: View {
+    let title: String
     let systemImage: String
-    @Environment(\.signPressed) private var pressed
+    let off: Bool
 
-    init(_ systemImage: String) {
+    init(_ title: String, systemImage: String, off: Bool) {
+        self.title = title
         self.systemImage = systemImage
+        self.off = off
     }
 
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.icon(11))
-            .foregroundStyle(.ink2)
-            .frame(width: 26, height: 26)
-            .background(pressed ? .surface3 : .surface2, in: Circle())
-            .overlay(Circle().strokeBorder(.line2, lineWidth: 1))
-            .scaleEffect(pressed ? 0.94 : 1)
-            .contentShape(.hoverEffect, Circle())
-            .hoverEffect(.highlight)
-            .accessibilityHidden(true)
+        Label {
+            Text(title)
+        } icon: {
+            if off, let pale = UIImage(systemName: systemImage)?.withTintColor(.tertiaryLabel, renderingMode: .alwaysOriginal) {
+                Image(uiImage: pale)
+            } else {
+                Image(systemName: systemImage)
+            }
+        }
     }
-}
-
-/// A button whose round sign shows the press: the sign alone, or a whole line that does what its sign says.
-struct RoundSignButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .environment(\.signPressed, configuration.isPressed)
-            .animation(.easeOut(duration: Tokens.Motion.press), value: configuration.isPressed)
-    }
-}
-
-extension EnvironmentValues {
-    /// The button around a `RoundSign` is held down.
-    @Entry fileprivate var signPressed = false
 }
 
 /// A menu's destructive line (Delete): iOS draws its words red, and under the app's ink tint its icon would stay black;
 /// this icon is the same system red.
 struct DestructiveMenuLabel: View {
-    let title: LocalizedStringKey
+    let title: String
     let systemImage: String
 
-    init(_ title: LocalizedStringKey, systemImage: String) {
+    init(_ title: String, systemImage: String) {
         self.title = title
         self.systemImage = systemImage
     }
@@ -292,6 +278,8 @@ extension URL: @retroactive Identifiable {
 struct ToastOverlay: View {
     /// From the bottom edge of the area it sits in (inside the safe area): the web's 20 pt on phones, 24 pt on iPad.
     var bottom: CGFloat = 20
+    /// VoiceOver finds them elsewhere (`toastHost`).
+    var covered = false
     @Environment(Toaster.self) private var toaster
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown: Toaster.Toast?
@@ -306,6 +294,10 @@ struct ToastOverlay: View {
                     .offset(y: leaving && !reduceMotion ? 6 : 0)
                     .transition(.asymmetric(insertion: reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)), removal: .identity))
                     .gesture(DragGesture(minimumDistance: 10).onEnded { if $0.translation.height > 10 { toaster.dismiss() } })
+                    .outOfReach(covered)
+                    // VoiceOver looks under a finger from the last element to the first: over the rows lies the toast.
+                    // (Said of the layer around it, there would be an element with nothing to say while there is no toast.)
+                    .accessibilitySortPriority(-1)
             }
         }
         .padding(.horizontal, 16)
@@ -330,8 +322,8 @@ struct ToastOverlay: View {
     }
 }
 
-/// The web's look: ink, with the page's color for its words. On iOS 26 (unless Reduce Transparency is on) a Liquid Glass
-/// capsule instead, its button glass too.
+/// One capsule: the words, and after a thin line what can be done about it, as a word too. That word takes the capsule's whole end, so a
+/// finger finds it; pressed, it goes pale. The web's ink, or Liquid Glass on iOS 26 (unless Reduce Transparency is on).
 private struct ToastCard: View {
     let toast: Toaster.Toast
     let act: () -> Void
@@ -339,10 +331,11 @@ private struct ToastCard: View {
 
     var body: some View {
         Group {
-            if #available(iOS 26, *) {
-                if reduceTransparency { solid } else { glass }
+            if #available(iOS 26, *), !reduceTransparency {
+                line(.ink, rule: .ink4).glassEffect(.regular, in: .capsule)
             } else {
-                solid
+                let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+                line(.surface, rule: .surface.opacity(0.28)).background(.ink, in: shape).elevation(Tokens.Shadow.float, in: shape)
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -350,67 +343,45 @@ private struct ToastCard: View {
         .accessibilityIdentifier("toast")
     }
 
-    private var message: some View {
-        ToastWords {
-            Text(toast.message)
-                .font(.token(Tokens.Typography.footnote))
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @available(iOS 26, *)
-    private var glass: some View {
-        GlassEffectContainer {
-            HStack(spacing: 10) {
-                message
-                    .foregroundStyle(.ink)
-                    // (one line stands in the 44 points; more of them keep clear of the edge)
-                    .padding(.vertical, 6)
-                if let label = toast.actionLabel {
-                    Button(action: act) {
-                        Text(label)
-                            .font(.token(Tokens.Typography.footnote, weight: .semibold))
-                            .foregroundStyle(.ink)
-                    }
-                    .buttonStyle(.glass)
-                    .tint(.ink)
-                    .layoutPriority(1)
-                    .contentShape(Rectangle().inset(by: -6))
-                    .accessibilityIdentifier("toast.action")
-                }
+    private func line(_ ink: Color, rule: Color) -> some View {
+        HStack(spacing: 0) {
+            ToastWords {
+                Text(toast.message)
+                    .font(.token(Tokens.Typography.footnote))
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            // (One line stands in the 44 points; more of them keep clear of the edge.)
+            .padding(.vertical, 12)
             .padding(.leading, 18)
-            .padding(.trailing, toast.actionLabel == nil ? 18 : 6)
-            .padding(.vertical, 6)
-            .frame(minHeight: 44)
-            .glassEffect(.regular, in: .capsule)
-        }
-    }
-
-    private var solid: some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.lg, style: .continuous)
-        return HStack(spacing: 12) {
-            message.foregroundStyle(.surface)
+            .padding(.trailing, toast.actionLabel == nil ? 18 : 14)
             if let label = toast.actionLabel {
-                Button(label, action: act)
-                    .font(.token(Tokens.Typography.footnote, weight: .semibold))
-                    .foregroundStyle(.surface)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 28)
-                    .background(Color.surface.opacity(0.12), in: RoundedRectangle(cornerRadius: Tokens.Radius.sm, style: .continuous))
-                    .contentShape(Rectangle().inset(by: -8))
-                    .buttonStyle(PressableStyle())
-                    .layoutPriority(1)
-                    .accessibilityIdentifier("toast.action")
+                Rectangle().fill(rule).frame(width: 1, height: 18)
+                Button(action: act) {
+                    Text(label)
+                        .font(.token(Tokens.Typography.footnote, weight: .semibold))
+                        .fixedSize()
+                        .padding(.leading, 14)
+                        .padding(.trailing, 18)
+                        .frame(minHeight: 44, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ToastWordStyle())
+                .layoutPriority(1)
+                .accessibilityIdentifier("toast.action")
             }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, toast.actionLabel == nil ? 16 : 6)
-        .padding(.vertical, toast.actionLabel == nil ? 8 : 6)
-        .frame(minHeight: 40)
-        .background(.ink, in: shape)
-        .elevation(Tokens.Shadow.float, in: shape)
+        .foregroundStyle(ink)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: 44)
+    }
+}
+
+private struct ToastWordStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.4 : 1)
+            .animation(.easeOut(duration: configuration.isPressed ? 0.06 : 0.2), value: configuration.isPressed)
     }
 }
 

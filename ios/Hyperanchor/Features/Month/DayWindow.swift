@@ -8,7 +8,6 @@ struct DayWindow: View {
 
     @Environment(TaskStore.self) private var store
     @Environment(Router.self) private var router
-    @Environment(Preferences.self) private var prefs
     /// The order it opened with, which stays while it is open: a task just ticked doesn't jump from under the finger.
     @State private var order: [TaskItem.ID]
 
@@ -43,7 +42,7 @@ struct DayWindow: View {
             Group {
                 if tasks.isEmpty {
                     // (a day not read yet isn't called empty)
-                    Text(store.knows(day...day) ? "Nothing planned." : store.trouble == .offline ? DayEntry.offline : " ")
+                    Text(store.knows(day...day) ? tr("Nothing planned.") : store.trouble == .offline ? tr(DayEntry.offline) : " ")
                         .font(.token(Tokens.Typography.body))
                         .foregroundStyle(.ink3)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -60,7 +59,7 @@ struct DayWindow: View {
 
             HStack(spacing: 12) {
                 if !tasks.isEmpty {
-                    Text("\(tasks.count { $0.done }) of \(tasks.count) done")
+                    Text(tr("{done} of {total} done", ["done": num(tasks.count { $0.done }), "total": num(tasks.count)]))
                         .font(.token(Tokens.Typography.caption))
                         .monospacedDigit()
                         .foregroundStyle(.ink3)
@@ -72,7 +71,7 @@ struct DayWindow: View {
                     router.open(day)
                 } label: {
                     HStack(spacing: 6) {
-                        Text("Open day")
+                        Text(tr("Open day"))
                         Image(systemName: "arrow.right")
                             .font(.icon(11))
                             .foregroundStyle(.ink3)
@@ -106,7 +105,6 @@ struct DayWindow: View {
     /// The day's own page, with the task picked (where its words can be written).
     private func open(_ task: TaskItem) {
         close()
-        if task.done { prefs.completedExpanded = true }
         router.open(task)
     }
 
@@ -141,8 +139,8 @@ struct MonthNewTaskLine: View {
         HStack(spacing: 0) {
             MarkTile(Icon.plus)
                 .frame(width: 30, alignment: .leading)
-            LineField(text: $title, prompt: "New task", style: .subheadline, most: TaskItem.titleMax, returnKey: .next,
-                      spoken: "New task on \(Dates.long(day))", identifier: "daysheet.new", onReturn: add) {
+            LineField(text: $title, prompt: tr("New task"), style: .subheadline, most: TaskItem.titleMax, returnKey: .next,
+                      spoken: tr("New task on {day}", ["day": Dates.long(day)]), identifier: "daysheet.new", onReturn: add) {
                 title = ""
                 close()
             }
@@ -202,8 +200,8 @@ struct MonthTaskRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle())
-            .accessibilityValue(task.done ? "Done" : "Open")
-            .accessibilityHint("Opens the day")
+            .accessibilityValue(tr(task.done ? "Done" : "Open"))
+            .accessibilityHint(tr("Opens the day"))
             .accessibilityActions { menu.spoken }
         }
         .padding(.horizontal, 16)

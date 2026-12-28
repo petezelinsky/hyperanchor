@@ -1,12 +1,13 @@
 import SwiftUI
 import WidgetKit
 
-/// The Today widget: how the day is going and what's still open, in the app's look (square boxes, the accent as the
+/// The Today widget: how the day is going and what's still open, in the app's look (round boxes, the accent as the
 /// app has it — graphite by default). Tapping opens Today in the app.
 @main
 struct HyperanchorWidgets: WidgetBundle {
     var body: some Widget {
         TodayWidget()
+        FocusLive()
     }
 }
 
@@ -17,8 +18,8 @@ struct TodayWidget: Widget {
                 .containerBackground(for: .widget) { Color("WidgetBackground") }
                 .widgetURL(URL(string: "hyperanchor://today"))
         }
-        .configurationDisplayName("Today")
-        .description("What’s left today, at a glance.")
+        .configurationDisplayName(tr("Today"))
+        .description(tr("What’s left today, at a glance."))
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -39,6 +40,7 @@ struct Provider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
         // The app reloads the widget when today's tasks change; at midnight the day turns over.
+        Language.shared.follow()
         let snapshot = WidgetSnapshot.load()
         let midnight = Calendar.current.startOfDay(for: .now.addingTimeInterval(86_400))
         completion(Timeline(entries: [Entry(date: .now, snapshot: snapshot), Entry(date: midnight, snapshot: snapshot)], policy: .after(midnight)))
@@ -57,10 +59,10 @@ struct TodayWidgetView: View {
             if s.day == today || s.day.isEmpty {
                 content(s)
             } else {
-                message("A new day", "Open Hyperanchor to plan it.")
+                message(tr("A new day"), tr("Open Hyperanchor to plan it."))
             }
         } else {
-            message("Today", "Sign in to Hyperanchor to see today’s tasks.")
+            message(tr("Today"), tr("Sign in to Hyperanchor to see today’s tasks."))
         }
     }
 
@@ -87,16 +89,19 @@ struct TodayWidgetView: View {
                 header(s)
                 if s.tasks.isEmpty {
                     Spacer(minLength: 0)
-                    Text("Nothing planned yet").font(.footnote).foregroundStyle(Ink.quiet)
+                    Text(tr("Nothing planned yet")).font(.footnote).foregroundStyle(Ink.quiet)
                 } else if open.isEmpty {
                     Spacer(minLength: 0)
-                    Text("All done").font(.title3.weight(.semibold)).tracking(-0.3).foregroundStyle(Ink.main)
-                    Text("\(s.tasks.count) of \(s.tasks.count)").font(.footnote).foregroundStyle(Ink.quiet).monospacedDigit()
+                    Text(tr("All done")).font(.title3.weight(.semibold)).tracking(-0.3).foregroundStyle(Ink.main)
+                    let all = num(s.tasks.count)
+                    Text(tr("{done} of {total}", ["done": all, "total": all])).font(.footnote).foregroundStyle(Ink.quiet).monospacedDigit()
                 } else {
-                    Text("\(open.count) left")
+                    Text(trn(open.count, "{n} left|widget", "{n} left|widget"))
                         .font(.title2.weight(.semibold))
                         .tracking(-0.5)
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundStyle(Ink.main)
                     list(open, limit: 2, allDone: false)
                 }
@@ -106,7 +111,7 @@ struct TodayWidgetView: View {
 
     private func header(_ s: WidgetSnapshot) -> some View {
         HStack(alignment: .center) {
-            Text("Today").font(.headline).tracking(-0.3).foregroundStyle(Ink.main)
+            Text(tr("Today")).font(.headline).tracking(-0.3).foregroundStyle(Ink.main)
             Spacer(minLength: 4)
             Ring(value: s.tasks.isEmpty ? 0 : Double(s.tasks.filter(\.done).count) / Double(s.tasks.count), accent: color(s.accent), track: color(s.track))
                 .frame(width: 18, height: 18)
@@ -116,20 +121,20 @@ struct TodayWidgetView: View {
     private func list(_ open: [WidgetSnapshot.Item], limit: Int, allDone: Bool) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             if allDone {
-                Text("All done for today.").font(.subheadline).foregroundStyle(Ink.quiet)
+                Text(tr("All done for today.")).font(.subheadline).foregroundStyle(Ink.quiet)
             } else if open.isEmpty {
-                Text("Nothing planned yet").font(.subheadline).foregroundStyle(Ink.quiet)
+                Text(tr("Nothing planned yet")).font(.subheadline).foregroundStyle(Ink.quiet)
             }
             ForEach(Array(open.prefix(limit).enumerated()), id: \.offset) { _, t in
                 HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    Circle()
                         .strokeBorder(Ink.box, lineWidth: 1.25)
                         .frame(width: 13, height: 13)
                     Text(t.title).font(.subheadline).foregroundStyle(Ink.main).lineLimit(1)
                 }
             }
             if open.count > limit {
-                Text("\(open.count - limit) more").font(.caption).foregroundStyle(Ink.quiet).padding(.leading, 21)
+                Text(tr("{n} more|widget", ["n": num(open.count - limit)])).font(.caption).foregroundStyle(Ink.quiet).padding(.leading, 21)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -145,7 +150,7 @@ struct TodayWidgetView: View {
     }
 
     private func status(_ s: WidgetSnapshot, done: Int) -> String {
-        s.tasks.isEmpty ? "No tasks" : done == s.tasks.count ? "All done" : "\(done) of \(s.tasks.count) done"
+        s.tasks.isEmpty ? tr("No tasks") : done == s.tasks.count ? tr("All done") : tr("{done} of {total} done", ["done": num(done), "total": num(s.tasks.count)])
     }
 
     /// The light or dark value of a [light, dark] pair.
@@ -156,10 +161,11 @@ struct TodayWidgetView: View {
 }
 
 /// The app's neutrals (design/tokens.json): ink, the quiet gray for text, an open box's edge.
-private enum Ink {
+enum Ink {
     static let main = Color(light: 0x171717, dark: 0xEDEDED)
     static let quiet = Color(light: 0x6B6B6B, dark: 0x8A8A8A)
     static let box = Color(light: 0x8A8A8A, dark: 0x707070)
+    static let track = Color(light: 0xE2E2E2, dark: 0x2E2E2E)
 }
 
 private extension Color {

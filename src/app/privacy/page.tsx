@@ -7,7 +7,7 @@ const CONTACT_EMAIL = "privacy@hyperanchor.app";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" effective="December 23, 2026">
+    <LegalPage title="Privacy Policy" effective="December 28, 2026">
       <LegalSection n={1} title="Overview">
         <p>
           Hyperanchor (“we”, “us”) is a task planner. This policy explains what information we collect when you use Hyperanchor, how we use it
@@ -39,6 +39,11 @@ export default function PrivacyPage() {
             suggests a few next steps. We keep those suggestions with the goal: older ones are cleared as new weeks are planned, and all of
             them when you delete the goal. One becomes a task only when you add it. With “Plan with AI” off, a goal is not sent for these
             weekly steps; the obstacles on the Roadmap and the Agent use your goals as described below.
+          </li>
+          <li>
+            <Strong>Your calendars, in the iPhone and iPad app.</Strong> If you turn on Calendar in the app’s Settings and allow access, the app
+            reads the events of the days you look at and shows them above your tasks. That happens on your device only: nothing from your
+            calendars is sent to us or to anyone else, and we keep no copy of it. You can turn it off there, or in iOS Settings, at any time.
           </li>
           <li>
             <Strong>What you say or type on the Speak screen.</Strong> While you speak, your browser or the iPhone and iPad app records your

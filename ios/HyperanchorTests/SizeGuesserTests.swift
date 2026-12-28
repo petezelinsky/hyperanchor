@@ -168,7 +168,7 @@ final class SizeGuesserTests: XCTestCase {
         g.pick(.xl)
         XCTAssertEqual(g.size, .xl)
         XCTAssertEqual(g.taken, .to(.xl, by: .me))
-        XCTAssertEqual(g.footer, "Your pick. Claude guessed some effort.")
+        XCTAssertEqual(g.footer, "Your pick. AI guessed some effort.")
         // Nothing is asked after a pick, whatever the words become.
         g.write("Prepare the slides for Monday")
         await settle()

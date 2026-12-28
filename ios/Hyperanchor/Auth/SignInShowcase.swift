@@ -89,12 +89,12 @@ enum ShowcaseSlide: Int, CaseIterable {
     /// The clock ticks in steps this long (ms).
     static let step = 50
 
-    var title: String { ["Say your day out loud", "A size on every task", "See how the week went"][rawValue] }
+    var title: String { [tr("Say your day out loud"), tr("A size on every task"), tr("See how the week went")][rawValue] }
     var text: String {
         [
-            "Speak for a minute. Your words become tasks, each one on its own day.",
-            "Claude reads a new task and guesses how long it will take. One tap changes it.",
-            "What got done, how much effort it took, and a short summary written by Claude.",
+            tr("Speak for a minute. Your words become tasks, each one on its own day."),
+            tr("AI reads a new task and guesses how long it will take. One tap changes it."),
+            tr("What got done, how much effort it took, and a short AI summary."),
         ][rawValue]
     }
 

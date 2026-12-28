@@ -62,7 +62,6 @@ private struct AnalyticsPage: View {
 
     @Environment(Router.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.pageTopInset) private var inset
     @TextScale(relativeTo: .body) private var scale: CGFloat
     /// The work area: the page folds by its size.
     @State private var area = CGSize(width: 1024, height: 800)
@@ -73,7 +72,7 @@ private struct AnalyticsPage: View {
         let shown = here ?? last ?? Shown(page: of.blank, name: of.name)
         let (blank, held) = (here == nil && last == nil, here == nil && last != nil)
         let wide = sizeClass == .regular
-        let height = area.height - inset
+        let height = area.height
         let measures = Measures(width: area.width, air: min(max(0, (height - 600) / 250), 1))
         ScrollView {
             PageColumn(gap: measures.gap, stacked: measures.stacked,
@@ -101,6 +100,7 @@ private struct AnalyticsPage: View {
             .frame(maxWidth: .infinity)
             .lensContent(SummaryDock.shared.lens, enabled: wide)
         }
+        .background { ListStart(list: .page(.analytics), page: of) }
         .pageTopMargin()
         .scrollBounceBehavior(.basedOnSize)
         .background(.surface)
@@ -112,7 +112,7 @@ private struct AnalyticsPage: View {
         .onChange(of: here == nil ? nil : of) { _, now in
             guard now != nil else { return }
             let done = shown.page.total.done
-            AccessibilityNotification.Announcement("\(shown.name): \(Stats.num(done)) \(AnalyticsWords.done(done))").post()
+            AccessibilityNotification.Announcement("\(shown.name): \(num(done)) \(AnalyticsWords.done(done))").post()
         }
     }
 }
