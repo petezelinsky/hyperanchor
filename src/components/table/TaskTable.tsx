@@ -1,13 +1,13 @@
 "use client";
 
 import { useRef } from "react";
-import { addDays, dayDiff, dayName, formatLong, formatShort, midSentence, parseYmd, relativeDay, ymd } from "@/lib/dates";
+import { addDays, dayName, formatLong, formatShort, midSentence, parseYmd, ymd } from "@/lib/dates";
 import type { Task } from "@/lib/types";
-import { tr } from "@/lib/i18n";
+import { num, tr } from "@/lib/i18n";
 import { useDrag, useDropTarget } from "../drag";
-import { Tally } from "../ui";
-import { dayState } from "./dayState";
-import { AddToDay, ComposerRow, Fold, NewTaskRow } from "./ListRows";
+import { doneOf } from "../ui";
+import { dayState, shortDay } from "./dayState";
+import { AddToDay, ComposerRow, Fold, Landing, NewTaskRow } from "./ListRows";
 import { TaskMenu, useTaskMenu } from "./TaskMenu";
 import { TaskRow } from "./TaskRow";
 import type { Section, TableActions, TableState } from "./types";
@@ -57,12 +57,6 @@ export function TaskTable({
 
   const tomorrow = ymd(addDays(parseYmd(state.todayKey), 1));
   const goalTitles = new Map(state.goals.map((g) => [g.id, g.title]));
-  /** The day of a task shown in another day's list, as short as it can be said. */
-  const dayOf = (date: string) => {
-    const d = parseYmd(date);
-    const ahead = dayDiff(d, parseYmd(state.todayKey));
-    return relativeDay(date, state.todayKey) ?? (ahead > 0 && ahead < 7 ? dayName(d) : formatShort(d));
-  };
   const row = (t: Task, from?: string, day?: string) => (
     <TaskRow
       key={t.id}
@@ -82,7 +76,7 @@ export function TaskTable({
     />
   );
   /** A day's own rows. (What was just said for another day is among them for a moment, and names it.) */
-  const rows = (s: Section, tasks: Task[]) => tasks.map((t) => row(t, undefined, t.date === s.date ? undefined : dayOf(t.date)));
+  const rows = (s: Section, tasks: Task[]) => tasks.map((t) => row(t, undefined, t.date === s.date ? undefined : shortDay(t.date, state.todayKey)));
   return (
     <div ref={root} className="@container/list">
       {sections.map((s) => {
@@ -106,14 +100,14 @@ export function TaskTable({
             data-drop-zone="list"
             data-drop-list=""
             // (lit, the day stands 4px out around its cards)
-            className={`rounded-[10px] px-3 transition-[background-color,box-shadow,opacity] duration-(--duration-fast) md:px-0 ${
+            className={`rounded-[10px] px-4 transition-[background-color,box-shadow,opacity] duration-(--duration-fast) md:px-0 ${
               lit ? "bg-accent-soft shadow-[0_0_0_4px_var(--accent-soft)]" : ""
             } ${grouped && quiet ? "day-gone hover:day-here focus-within:day-here" : ""}`}
           >
             {grouped && (
               // A head per day, over its cards: its name and date (today's name in the accent, nothing heavier; a click
-              // opens the day), how much is done, and + to add to it (not to days gone by), right above the cards' ⋯.
-              <div className="flex h-11 items-end justify-between gap-3 pr-3.5 pb-1 pl-3 pointer-coarse:pr-1.5">
+              // opens the day), how much is done, and + to add to it (not to days gone by), right above what the cards end with.
+              <div className="flex h-11 items-end justify-between gap-3 pr-3.5 pb-1 pl-3">
                 <h2 aria-current={today ? "date" : undefined} className="flex min-w-0 text-footnote leading-6">
                   {onOpenDay ? (
                     <button
@@ -130,8 +124,12 @@ export function TaskTable({
                 </h2>
                 {/* (every day keeps the +'s place) */}
                 <span className="flex h-6 flex-none items-center gap-2.5">
-                  <Tally done={done} total={total} />
-                  {past ? <span className="w-6" /> : <AddToDay day={day} onClick={() => actions.openComposer(s.date)} />}
+                  {total > 0 && (
+                    <span role="img" aria-label={doneOf(done, total)} className="tabular text-caption text-ink-3">
+                      {tr("{done} of {total}", { done: num(done), total: num(total) })}
+                    </span>
+                  )}
+                  {past ? <span className="w-6" /> : <AddToDay day={day} on={state.bar ? state.bar.date === s.date : undefined} onClick={() => actions.openComposer(s.date)} />}
                 </span>
               </div>
             )}
@@ -139,12 +137,13 @@ export function TaskTable({
             {composing ? (
               <ComposerRow key={state.composer!.nonce} composer={state.composer!} actions={actions} sizing={state.sizing} className={grouped ? "mt-1.5" : ""} />
             ) : (
-              !grouped && <NewTaskRow onClick={() => actions.openComposer(s.date)} onSpeak={onSpeak} />
+              !grouped && !state.bar && <NewTaskRow onClick={() => actions.openComposer(s.date)} onSpeak={onSpeak} />
             )}
             <div data-list="open" role={s.tasks.length ? "list" : undefined} className={`flex flex-col gap-1.5 ${filled ? `pt-1.5 ${grouped ? "pb-2" : ""}` : ""}`}>
               {rows(s, s.tasks)}
               {!s.tasks.length && !composing && !s.spoken && cleared}
             </div>
+            {state.bar?.writing && state.bar.date === s.date && <Landing />}
             {!grouped && between?.(row)}
             {s.completed.length > 0 &&
               (grouped ? (

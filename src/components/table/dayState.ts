@@ -1,8 +1,15 @@
-import { parseYmd } from "@/lib/dates";
+import { dayDiff, dayName, formatShort, parseYmd, relativeDay } from "@/lib/dates";
 import type { Task } from "@/lib/types";
 import type { DropTarget } from "../drag";
 import type { MenuState } from "./TaskMenu";
 import type { Section, TableState } from "./types";
+
+/** A day as short as it can be said: "Tomorrow", "Friday" within the week ahead, "Dec 30". */
+export function shortDay(date: string, todayKey: string) {
+  const d = parseYmd(date);
+  const ahead = dayDiff(d, parseYmd(todayKey));
+  return relativeDay(date, todayKey) ?? (ahead > 0 && ahead < 7 ? dayName(d) : formatShort(d));
+}
 
 /** How a day stands among the others of its week, the same on the board and in the list. */
 export function dayState(s: Section, state: TableState, menu: MenuState, dragging: Task | null, target: DropTarget | null) {

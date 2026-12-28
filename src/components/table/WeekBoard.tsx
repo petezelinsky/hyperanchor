@@ -31,7 +31,7 @@ function ComposerCard({ composer, actions, sizing }: { composer: Composer; actio
       {/* The size, where a card shows it: bottom right. A dash holds its place while Claude guesses. */}
       {sizing && (
         <div className="mt-1 -mr-1 -mb-0.5 flex h-[22px] items-center justify-end">
-          <ComposerSize key={composer.nonce} title={title} sizing={sizing} actions={actions} field={fieldRef} compact />
+          <ComposerSize key={composer.nonce} title={title} sizing={sizing} onSize={actions.composerChange} field={fieldRef} compact />
         </div>
       )}
     </div>

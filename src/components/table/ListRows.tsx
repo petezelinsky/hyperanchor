@@ -90,7 +90,7 @@ export function ComposerRow({ composer, actions, sizing, className = "" }: { com
           key={composer.nonce}
           title={title}
           sizing={sizing}
-          actions={actions}
+          onSize={actions.composerChange}
           field={fieldRef}
           fallback={
             <span className="pr-0.5 pointer-coarse:hidden" data-tip={tr("Enter to add")}>
@@ -131,20 +131,29 @@ export function NewTaskRow({ onClick, onSpeak, card = false }: { onClick: () => 
   );
 }
 
-/** The + of a day's head (Week): a new task on that day. */
-export function AddToDay({ day, onClick }: { day: Date; onClick: () => void }) {
+/** The + of a day's head (Week): a new task on that day. `on`: phones, the day the bar at the foot writes for. */
+export function AddToDay({ day, on, onClick }: { day: Date; on?: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       aria-label={tr("New task on {day}", { day: dayName(day) })}
+      aria-pressed={on}
       data-tip={tr("New task")}
       onClick={onClick}
-      className="tap relative flex size-6 flex-none items-center justify-center rounded-full text-ink-3 transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line"
+      className={`tap press relative flex size-6 flex-none items-center justify-center rounded-full [--give:0.88] ${
+        on ? "bg-primary text-on-primary" : "text-ink-3 hover:bg-surface-3 hover:text-ink active:bg-line"
+      }`}
     >
       <PlusIcon size={13} />
     </button>
   );
 }
+
+/**
+ * Phones: the place the next task written in the bar will land in, right after the day's open ones, one card high. It is
+ * there while the field has the keys, and the bar keeps it in sight above itself (PhoneBar).
+ */
+export const Landing = () => <div aria-hidden="true" data-landing="" className="h-14" />;
 
 /**
  * A group under the day's tasks that folds (what the day could also hold, earlier days, what's done): a circle with a

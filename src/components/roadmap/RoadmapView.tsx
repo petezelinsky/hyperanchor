@@ -455,7 +455,7 @@ export function RoadmapView({
 /** The goals or the tasks couldn't be loaded: why, and another try. */
 function Trouble({ offline, what, onReload }: { offline: boolean; what: string; onReload: () => void }) {
   return (
-    <div className="flex min-h-[calc(100dvh-124px)] flex-col items-center justify-center px-6 text-center md:min-h-[calc(100dvh-57px)]">
+    <div className="flex min-h-[calc(100dvh-128px)] flex-col items-center justify-center px-6 text-center md:min-h-[calc(100dvh-57px)]">
       <h2 className="text-headline font-semibold text-ink">{offline ? tr("You’re offline.") : what}</h2>
       <p className="mt-1 text-footnote text-ink-3">{offline ? tr("Your goals will show up when you’re back.") : tr("Something went wrong on our side. Try again in a moment.")}</p>
       <Button onClick={onReload} className="mt-5">

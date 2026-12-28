@@ -4,8 +4,8 @@ import { useState } from "react";
 import { tr } from "@/lib/i18n";
 import type { SizeBy } from "@/lib/types";
 import { isSize, SIZE_TIMES, SIZE_WORDS, SIZES } from "@/lib/sizes";
+import { Menu, type MenuEntry } from "./Menu";
 import { SIZE_TAG, sizeTagInk } from "./sizeTagStyle";
-import { Menu, type MenuEntry } from "./ui";
 
 export { SIZE_TAG, sizeTagInk };
 
@@ -87,9 +87,10 @@ export function useSizeList({
         trigger={from}
         align="end"
         label={tr("Size")}
+        title={tr("How big is it?")}
         entries={[{ heading: tr("How big is it?") }, ...sizeChoices(size, onPick)]}
         note={note}
-        className="min-w-[280px]"
+        className="w-max min-w-[272px]"
         onClose={close}
       />
     ),

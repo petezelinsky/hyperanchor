@@ -4,10 +4,18 @@ import { tr } from "@/lib/i18n";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ReturnIcon } from "./icons";
 import { SkyMark } from "./sky/SkyMark";
 
+/*
+ * The controls of the bar are one family: capsules and circles of one height (36px, on phones 44px, as tall as the switch
+ * beside them), white with one hairline round them, a gray circle under the pointer, and a little give under a press.
+ */
+
+/** The hairline round a control whose own parts light up inside it: drawn over them. */
+const RING = "after:pointer-events-none after:absolute after:inset-0 after:rounded-full after:shadow-[inset_0_0_0_1px_var(--line-2)] after:content-['']";
+
 /**
- * ‹ ›: one framed pair of arrows, a capsule cut in two (the day, week, month or period before and after). `upright`:
- * ↑ ↓, for things that lie one over another, the next one on top (the goals on the Roadmap). An arrow with nowhere to go
- * is pale and does nothing; it keeps the keyboard's focus, so stepping up to the end never loses it.
+ * ‹ ›: a pair of arrows in one capsule (the day, week, month or period before and after). `upright`: ↑ ↓, for things that
+ * lie one over another, the next one on top (the goals on the Roadmap). An arrow with nowhere to go is pale and does
+ * nothing; it keeps the keyboard's focus, so stepping up to the end never loses it.
  */
 export function Stepper({
   prevLabel,
@@ -26,17 +34,17 @@ export function Stepper({
   nextDisabled?: boolean;
   upright?: boolean;
 }) {
-  // On touch each answers in a 44px square that grows away from the other: the edge between them stays the edge.
+  // On a tablet each answers in a 44px square that grows away from the other: the edge between them stays the edge.
   const cell =
-    "relative flex size-8 items-center justify-center text-ink-2 transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line aria-disabled:pointer-events-none aria-disabled:text-ink-4 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-1.5 pointer-coarse:before:content-['']";
+    "press relative flex size-9 items-center justify-center rounded-full text-ink [--give:0.92] hover:bg-surface-3 active:bg-line aria-disabled:pointer-events-none aria-disabled:text-ink-4 max-md:h-11 max-md:w-12 max-md:[&>svg]:size-[18px] md:pointer-coarse:before:absolute md:pointer-coarse:before:-inset-y-1 md:pointer-coarse:before:content-['']";
   const prev = { label: prevLabel, onClick: prevDisabled ? undefined : onPrev, off: prevDisabled };
   const next = { label: nextLabel, onClick: nextDisabled ? undefined : onNext, off: nextDisabled };
   const [first, second] = upright ? [next, prev] : [prev, next];
   const [One, Two] = upright ? [ChevronUp, ChevronDown] : [ChevronLeft, ChevronRight];
   return (
-    <div role="group" className="flex h-8 flex-none items-center rounded-full bg-surface shadow-[inset_0_0_0_1px_var(--line-2)]">
-      <button type="button" aria-label={first.label} data-tip={first.label} onClick={first.onClick} aria-disabled={first.off || undefined} className={`${cell} rounded-l-full pl-0.5 before:right-0 before:-left-3`}>
-        <One size={15} />
+    <div role="group" className={`relative flex flex-none items-center rounded-full bg-elevated ${RING}`}>
+      <button type="button" aria-label={first.label} data-tip={first.label} onClick={first.onClick} aria-disabled={first.off || undefined} className={`${cell} before:right-0 before:-left-2`}>
+        <One size={16} />
       </button>
       <button
         type="button"
@@ -44,9 +52,9 @@ export function Stepper({
         data-tip={second.label}
         onClick={second.onClick}
         aria-disabled={second.off || undefined}
-        className={`${cell} rounded-r-full border-l border-line-2 pr-0.5 before:-right-3 before:left-0`}
+        className={`${cell} before:-right-2 before:left-0`}
       >
-        <Two size={15} />
+        <Two size={16} />
       </button>
     </div>
   );
@@ -54,7 +62,7 @@ export function Stepper({
 
 /** A small round button in the bar, framed like the arrows: the way back to the present, the AI summary. */
 export const barCircle =
-  "tap relative flex size-8 flex-none items-center justify-center rounded-full bg-surface text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)] transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line";
+  "tap press relative flex size-9 flex-none items-center justify-center rounded-full bg-elevated text-ink shadow-[inset_0_0_0_1px_var(--line-2)] [--give:0.92] hover:bg-surface-3 active:bg-line max-md:size-11 max-md:[&>svg]:size-[18px]";
 
 /**
  * The way back to the present, shown only away from it: an arrow that turns round (today, this week, this month). It goes
@@ -64,6 +72,7 @@ export function ReturnButton({ label, onClick }: { label: string; onClick: () =>
   return (
     <button
       type="button"
+      data-return=""
       aria-label={label}
       data-tip={`${label} (T)`}
       onClick={(e) => {
@@ -72,7 +81,7 @@ export function ReturnButton({ label, onClick }: { label: string; onClick: () =>
       }}
       className={`${barCircle} animate-pop-in`}
     >
-      <ReturnIcon size={15} />
+      <ReturnIcon size={16} />
     </button>
   );
 }
@@ -85,7 +94,7 @@ export function SpeakChip({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       aria-label={tr("Speak your tasks")}
       data-tip={tr("Speak your tasks (V)")}
-      className="tap relative flex h-7 flex-none items-center gap-1.5 rounded-full bg-surface pr-3 pl-2.5 text-footnote font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)] transition-colors duration-(--duration-fast) hover:bg-surface-3 hover:text-ink active:bg-line"
+      className="tap press relative flex h-[30px] flex-none items-center gap-1.5 rounded-full bg-elevated pr-3 pl-2.5 text-footnote font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line-2)] hover:bg-surface-3 hover:text-ink active:bg-line"
     >
       <SkyMark />
       {tr("Speak")}

@@ -3,8 +3,7 @@
 import { useState } from "react";
 import { addDays, formatLong, monthGrid, MONTHS, parseYmd, weekdayNames, ymd } from "@/lib/dates";
 import { tr } from "@/lib/i18n";
-import { ChevronLeft, ChevronRight } from "../icons";
-import { IconButton } from "../ui";
+import { Stepper } from "../Toolbar";
 import { dueLong } from "./words";
 
 /**
@@ -42,18 +41,11 @@ export function DueCalendar({
   const earliest = at.y === first.getFullYear() && at.m === first.getMonth();
   return (
     <div>
-      <div className="flex h-8 items-center justify-between pl-2">
+      <div className="flex items-center justify-between pl-2">
         <span className={`font-semibold ${large ? "text-body" : "text-footnote"}`}>
           {MONTHS[at.m]} <span className="font-normal text-ink-3">{at.y}</span>
         </span>
-        <span className="flex h-8 items-center rounded-sm bg-surface shadow-[inset_0_0_0_1px_var(--line-2)]">
-          <IconButton label={tr("Previous month")} onClick={() => shift(-1)} disabled={earliest} className="rounded-r-none!">
-            <ChevronLeft size={14} />
-          </IconButton>
-          <IconButton label={tr("Next month")} onClick={() => shift(1)} className="rounded-l-none! border-l border-line-2">
-            <ChevronRight size={14} />
-          </IconButton>
-        </span>
+        <Stepper prevLabel={tr("Previous month")} nextLabel={tr("Next month")} onPrev={() => shift(-1)} onNext={() => shift(1)} prevDisabled={earliest} />
       </div>
       <div className="mt-1.5 grid grid-cols-7 text-center text-caption-2 font-medium tracking-[0.02em] text-ink-3">
         {weekdayNames("letter").map((d, i) => (

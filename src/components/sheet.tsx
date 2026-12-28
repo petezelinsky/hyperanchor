@@ -31,12 +31,12 @@ export function SheetHead({
   return (
     <div className="flex h-14 flex-none items-center gap-1 px-4 md:h-[68px] md:px-6 md:pt-1">
       {onBack && (
-        <IconButton ref={backRef} label={tr("Back to Settings")} onClick={onBack} className="-ml-3 text-ink-3">
+        <IconButton ref={backRef} label={tr("Back to Settings")} onClick={onBack} className="-ml-3.5 text-ink-3">
           <ChevronLeft size={16} />
         </IconButton>
       )}
       <h2 className="min-w-0 flex-1 truncate font-display text-title-2 font-semibold tracking-[-0.02em]">{title}</h2>
-      <IconButton label={tr("Close")} onClick={onClose} className="-mr-3 text-ink-3">
+      <IconButton label={tr("Close")} onClick={onClose} className="-mr-3.5 text-ink-3">
         <XIcon size={14} />
       </IconButton>
     </div>
@@ -138,9 +138,22 @@ export const SEP = "before:absolute before:inset-x-0 before:top-0 before:h-px be
  * or a list there: the name is its label then (its own id is `${control}-name`), as wide as its words, and a click on it
  * works the control. The empty middle of the line does nothing.
  */
-export function Row({ title, control, sep = false, children }: { title: string; control?: string; sep?: boolean; children: React.ReactNode }) {
+export function Row({
+  title,
+  control,
+  sep = false,
+  stacks = false,
+  children,
+}: {
+  title: string;
+  control?: string;
+  sep?: boolean;
+  /** Its answer is long: on the narrowest phones it goes under the words, across the sheet (as in the iPhone app). */
+  stacks?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <div className={`relative flex ${LINE} items-center gap-4 py-1.5 ${sep ? SEP : ""}`}>
+    <div className={`relative flex ${LINE} items-center gap-4 py-1.5 ${stacks ? "max-[359px]:flex-col max-[359px]:items-stretch max-[359px]:gap-2 max-[359px]:py-3" : ""} ${sep ? SEP : ""}`}>
       {control ? (
         <label id={`${control}-name`} htmlFor={control} className="mr-auto flex min-w-0 flex-initial items-center self-stretch text-body font-medium text-pretty text-ink select-none">
           {title}
