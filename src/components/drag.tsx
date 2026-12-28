@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Task } from "@/lib/types";
+import { buzz } from "./buzz";
 import { BoxShape } from "./marks";
 import { flyIntoDay, leaveHand, playFlip } from "./motion";
 
@@ -196,9 +197,10 @@ export function DragProvider({
     const edgeScroll = (ms: number) => {
       const el = scroller.current;
       const inside = !!el && el.scrollHeight > el.clientHeight;
-      // (on phones the window scrolls, under a bar as high as the page's own scroll padding)
-      const top = inside ? el.getBoundingClientRect().top : parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
-      const bottom = inside ? el.getBoundingClientRect().bottom : window.innerHeight;
+      // (on phones the window scrolls, between the bars that stand over it: the page's own scroll padding)
+      const kept = getComputedStyle(document.documentElement);
+      const top = inside ? el.getBoundingClientRect().top : parseFloat(kept.scrollPaddingTop) || 0;
+      const bottom = inside ? el.getBoundingClientRect().bottom : window.innerHeight - (parseFloat(kept.scrollPaddingBottom) || 0);
       const { y } = point.current;
       const from = press.current?.y ?? y;
       const up = top + EDGE - y;
@@ -233,6 +235,7 @@ export function DragProvider({
         // Dropped on the calendar: the card flies into the day (before it's taken away below).
         if (t.zone === "calendar") flyIntoDay(ghost.current, t.date);
         latest.current.onDrop(p.task, t);
+        if (p.touch) buzz("move");
       }
       if (p && ghost.current) leaveHand(p.task.id, ghost.current.getBoundingClientRect());
       setDragging(null);
@@ -248,7 +251,7 @@ export function DragProvider({
       if (p.el.hasAttribute("data-task-row")) p.copy = copyOf(p.el);
       document.documentElement.dataset.dragging = "";
       window.getSelection()?.removeAllRanges();
-      if (p.touch) navigator.vibrate?.(8);
+      if (p.touch) buzz("lift");
       setDragging(p.task);
       armed = { up: false, down: false };
       last = 0;

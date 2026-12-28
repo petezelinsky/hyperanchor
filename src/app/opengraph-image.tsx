@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Hyperanchor — own your day, week and month";
+export const alt = "Hyperanchor — an anchor for your day";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -14,7 +14,7 @@ function Row({ title, done }: { title: string; done: boolean }) {
         style={{
           width: 30,
           height: 30,
-          borderRadius: 9,
+          borderRadius: 15,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -42,10 +42,10 @@ export default function Image() {
           {/* The name, as text (no logo for now). */}
           <div style={{ fontSize: 44, fontWeight: 700, letterSpacing: -1.6, color: INK, display: "flex" }}>hyperanchor</div>
           <div style={{ marginTop: 56, fontSize: 76, fontWeight: 700, lineHeight: 1.08, letterSpacing: -3, color: INK, display: "flex", flexDirection: "column" }}>
-            <span>Own your day,</span>
-            <span>week and month.</span>
+            <span>An anchor</span>
+            <span>for your day.</span>
           </div>
-          <div style={{ marginTop: 28, fontSize: 32, color: "#525252" }}>A calm, fast planner.</div>
+          <div style={{ marginTop: 28, fontSize: 32, color: "#525252" }}>A calm planner. Free for now.</div>
         </div>
         <div
           style={{
@@ -68,10 +68,10 @@ export default function Image() {
               <circle cx="18" cy="18" r="15" fill="none" stroke={ACCENT} strokeWidth="4" strokeLinecap="round" strokeDasharray="94.25" strokeDashoffset="47.12" />
             </svg>
           </div>
-          <Row title="Plan the week" done />
-          <Row title="Send the proposal" done />
-          <Row title="Gym, 45 minutes" done={false} />
-          <Row title="Call mom" done={false} />
+          <Row title="Water the plants" done />
+          <Row title="Pay for the internet" done />
+          <Row title="Reply to Anna" done={false} />
+          <Row title="Sort out the papers" done={false} />
         </div>
       </div>
     ),

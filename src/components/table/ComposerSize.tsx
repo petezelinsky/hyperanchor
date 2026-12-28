@@ -6,7 +6,7 @@ import { tr } from "@/lib/i18n";
 import { sameTitle, SIZE_TIMES, SIZE_WORDS, SIZES } from "@/lib/sizes";
 import { guessSize, type Guess } from "../sizing";
 import { SIZE_TAG, SizeButton, sizeTagInk, useSizeList } from "../SizeTag";
-import type { TableActions } from "./types";
+import type { Draft } from "./types";
 
 /** Claude's guess, and the words it was made for. */
 type Guessed = Guess & { words: string };
@@ -36,21 +36,25 @@ function noteOn(size: number, guess: Guess | null, pick: number | null) {
 export function ComposerSize({
   title,
   sizing,
-  actions,
+  onSize,
   field,
   compact = false,
   fallback = null,
+  className,
 }: {
   title: string;
   /** Claude may guess (the server can, and the person hasn't turned it off). */
   sizing: boolean;
-  actions: TableActions;
+  /** What the task would take with it now: its size, whose it is, and the parts Claude offers for these words. */
+  onSize: (patch: Omit<Draft, "title">) => void;
   /** The text field: the keyboard goes back to it after a pick. */
   field: React.RefObject<HTMLElement | null>;
-  /** A narrow card (Week): the tag alone. */
-  compact?: boolean;
+  /** The tag alone: with a place kept for it from the start (a card in Week), or only once there is a size (`late`: the phone's bar). */
+  compact?: boolean | "late";
   /** What shows at the end of the field until there is a size. */
   fallback?: React.ReactNode;
+  /** (for the tag alone) */
+  className?: string;
 }) {
   const [guess, setGuess] = useState<Guessed | null>(null);
   const [pick, setPick] = useState<number | null>(null);
@@ -86,15 +90,18 @@ export function ComposerSize({
   const size = pick ?? (sizing ? guess?.size : null) ?? null;
 
   // What the new task takes with it: its size, and the parts Claude offers for these words (kept if it ends up big).
+  const tell = useRef(onSize);
+  tell.current = onSize;
   useEffect(() => {
     const split = fresh && sizing ? guess.split : null;
-    actions.composerChange(pick !== null ? { size: pick, sizeBy: "me", split } : fresh && sizing ? { size: guess.size, sizeBy: "ai", split } : { size: null, sizeBy: null, split });
-  }, [pick, fresh, guess, sizing, actions]);
+    tell.current(pick !== null ? { size: pick, sizeBy: "me", split } : fresh && sizing ? { size: guess.size, sizeBy: "ai", split } : { size: null, sizeBy: null, split });
+  }, [pick, fresh, guess, sizing]);
 
   const note = size === null ? undefined : noteOn(size, guess, pick);
   const onClosed = () => field.current?.focus();
   // A card keeps a place for its tag while Claude guesses (a dash), so nothing moves when the guess comes.
-  if (compact) return size === null && !sizing ? fallback : <SizeButton size={size} by={guessed ? "ai" : "me"} faint={guessed && !fresh && size !== null} note={note} onPick={setPick} onClosed={onClosed} />;
+  if (compact && (size !== null || (compact !== "late" && sizing)))
+    return <SizeButton size={size} by={guessed ? "ai" : "me"} faint={guessed && !fresh && size !== null} note={note} onPick={setPick} onClosed={onClosed} className={className} />;
   if (size === null) return fallback;
   return <SizeChip size={size} guessed={guessed} faint={guessed && !fresh} note={note} onPick={setPick} onClosed={onClosed} />;
 }

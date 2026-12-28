@@ -189,11 +189,11 @@ export function Panel(props: PanelProps) {
           />
           {line && (
             <button type="button" aria-label={tr("Open in Goals")} data-tip={sheet ? undefined : tr("Open in Goals")} onClick={() => act.onGoal(line.id)} className={barCircle}>
-              <OpenIcon size={15} />
+              <OpenIcon size={16} />
             </button>
           )}
           <button type="button" aria-label={tr("Close")} data-tip={sheet ? undefined : `${tr("Close")} (Esc)`} onClick={onClose} className={barCircle}>
-            <XIcon size={15} />
+            <XIcon size={16} />
           </button>
         </div>
         <div key={id} className="rd-in">

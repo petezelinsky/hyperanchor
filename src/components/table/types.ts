@@ -73,4 +73,9 @@ export type TableState = {
   sizing: boolean;
   /** The task whose line for a new part is open, if any. */
   writingPart: string | null;
+  /**
+   * Phones: a new task is written in the bar at the foot of the page (PhoneBar), for this day, and the lists hold no line
+   * of their own for it. `writing`: the field has the keys, and the day keeps the task's place open under its open ones.
+   */
+  bar: { date: string; writing: boolean } | null;
 };

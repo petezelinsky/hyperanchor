@@ -9,6 +9,7 @@ import { useDrag, useDropTarget } from "./drag";
 import { ArrowRightIcon, PlusIcon, XIcon } from "./icons";
 import { BoxMark } from "./marks";
 import { useRoom } from "./media";
+import { motion, reducedMotion } from "./motion";
 import { MiniMonth } from "./Sidebar";
 import { TaskMenu, useTaskMenu } from "./table/TaskMenu";
 import { TaskTable } from "./table/TaskTable";
@@ -63,13 +64,84 @@ export function MonthView(props: Props) {
 /** What's left first, then what's done. */
 const ordered = (tasks: Task[]) => [...tasks.filter((t) => !t.done), ...tasks.filter((t) => t.done)];
 
+/** A finger this far to the side (px) turns the month. */
+const TURN = 56;
+
+/**
+ * The phone's month turned with a finger: it goes along a little, and past a point the next one (or the one before) comes
+ * in its place, from the side it was called from. Turned with the arrows, it comes in the same way.
+ */
+function useTurning(month: number, onShift: (n: number) => void) {
+  const grid = useRef<HTMLDivElement>(null);
+  const shown = useRef(month);
+  useLayoutEffect(() => {
+    const way = Math.sign(month - shown.current);
+    shown.current = month;
+    const el = grid.current;
+    if (!way || !el) return;
+    el.style.transform = "";
+    const still = reducedMotion();
+    el.animate([{ opacity: 0, transform: still ? "none" : `translateX(${way * 40}px)` }, { opacity: 1, transform: "none" }], { duration: still ? motion().reduced : motion().base, easing: motion().out });
+  }, [month]);
+  const finger = useRef<{ id: number; x: number; y: number; on: boolean } | null>(null);
+  const turned = useRef(0);
+  const move = (dx: number, back = false) => {
+    const el = grid.current;
+    if (!el) return;
+    el.style.transition = back ? "transform var(--duration-base) var(--ease-out), opacity var(--duration-base)" : "none";
+    el.style.transform = dx ? `translateX(${dx * 0.6}px)` : "";
+    el.style.opacity = dx ? String(1 - Math.min(0.5, Math.abs(dx) / 300)) : "";
+  };
+  return {
+    ref: grid,
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType === "touch") finger.current = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const f = finger.current;
+      if (!f || f.id !== e.pointerId || document.documentElement.dataset.dragging !== undefined) return;
+      const dx = e.clientX - f.x;
+      const dy = e.clientY - f.y;
+      if (!f.on) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) return void (finger.current = null);
+        if (Math.abs(dx) < 10) return;
+        f.on = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      move(dx);
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const f = finger.current;
+      finger.current = null;
+      if (!f?.on) return;
+      turned.current = performance.now();
+      const dx = e.clientX - f.x;
+      if (Math.abs(dx) < TURN) return move(0, true);
+      move(0);
+      onShift(dx < 0 ? 1 : -1);
+    },
+    onPointerCancel: () => {
+      if (finger.current?.on) move(0, true);
+      finger.current = null;
+    },
+    /** (the day the finger came up on isn't picked) */
+    onClickCapture: (e: React.MouseEvent) => {
+      if (performance.now() - turned.current > 400) return;
+      turned.current = 0;
+      e.stopPropagation();
+      e.preventDefault();
+    },
+  };
+}
+
 /** The month as numbers (dark where something is still to do), and the chosen day as its own page has it. */
 function MonthNumbers({ year, month, selected, section, byDate, state, actions, ready, onShift, onSelectDate, onOpenDay, onSpeak, completedOpen, onCompletedOpen }: Props) {
   const total = section.tasks.length + section.completed.length;
   const done = section.completed.length + section.tasks.filter((t) => t.done).length;
+  const turning = useTurning(year * 12 + month, onShift);
   return (
     <>
-      <div className="px-2 py-1 md:px-6">
+      <div data-month="" {...turning} className="touch-pan-y touch-pinch-zoom px-2.5 pt-1 pb-2 md:px-6">
         <MiniMonth large head={false} year={year} month={month} selected={selected} todayKey={state.todayKey} byDate={byDate} onShift={onShift} onSelect={onSelectDate} />
       </div>
       <div className="mb-1 flex h-11 items-center justify-between gap-3 border-y border-line bg-surface-2 pr-4 pl-2 md:pr-9 md:pl-7">
@@ -81,7 +153,11 @@ function MonthNumbers({ year, month, selected, section, byDate, state, actions, 
           <span className="truncate">{formatLong(parseYmd(selected))}</span>
           <ArrowRightIcon size={12} className="flex-none text-ink-3" />
         </button>
-        <Tally done={done} total={total} className="flex-none text-caption" />
+        {total > 0 && (
+          <span role="img" aria-label={doneOf(done, total)} className="tabular flex-none text-footnote text-ink-3">
+            {tr("{done} of {total}", { done: num(done), total: num(total) })}
+          </span>
+        )}
       </div>
       <div className="pb-6 md:px-6">
         <TaskTable

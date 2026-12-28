@@ -114,6 +114,12 @@ export const SearchIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const ArrowLeftIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M13 8H3M7 4 3 8l4 4" />
+  </Svg>
+);
+
 export const ArrowRightIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M3 8h10M9 4l4 4-4 4" />
@@ -199,11 +205,26 @@ export const FocusIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** A task ticked off: a circle with its tick. */
+export const CheckCircleIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="8" cy="8" r="5.9" />
+    <path d="m5.5 8.2 1.7 1.7 3.3-3.5" />
+  </Svg>
+);
+
 /** A goal: a ring with its centre, as in the sidebar (on the Roadmap an empty ring is a step, and a diamond an obstacle). */
 export const GoalIcon = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="8" cy="8" r="5.4" />
     <circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+/** No goal: the ring without its centre. */
+export const RingIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="8" cy="8" r="5.4" />
   </Svg>
 );
 
@@ -278,6 +299,14 @@ export const NavAnalyticsIcon = (p: IconProps) => (
 export const NavAgentIcon = (p: IconProps) => (
   <NavSvg {...p}>
     <path d="M10 5.6v8.8M6.9 3.4c1.9 0 3.1.6 3.1 2.2 0-1.6 1.2-2.2 3.1-2.2M6.9 16.6c1.9 0 3.1-.6 3.1-2.2 0 1.6 1.2 2.2 3.1 2.2" />
+  </NavSvg>
+);
+
+/** Search, in the phone's list of pages: a magnifier. */
+export const NavSearchIcon = (p: IconProps) => (
+  <NavSvg {...p}>
+    <circle cx="8.8" cy="8.8" r="5.4" />
+    <path d="m12.8 12.8 3.9 3.9" />
   </NavSvg>
 );
 

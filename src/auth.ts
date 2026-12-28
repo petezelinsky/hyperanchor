@@ -22,7 +22,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth(async (): Promise<Ne
     ],
     session: { strategy: "jwt" },
     trustHost: true,
-    pages: { signIn: "/", error: "/" },
+    pages: { signIn: "/signin", error: "/signin" },
     cookies: apple
       ? {
           state: crossSite("state", 900),
