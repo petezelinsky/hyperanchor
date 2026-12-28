@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { signOutAction } from "@/app/actions";
 import { addDays, formatLong, monthGrid, MONTHS, parseYmd, weekdayNames, ymd } from "@/lib/dates";
@@ -20,23 +20,23 @@ export type View = "day" | "week" | "month" | "goals" | "roadmap" | "analytics" 
 /** The planner's own views (Tasks): the day, the week, the month. */
 export const isPlanner = (v: View) => v === "day" || v === "week" || v === "month";
 
-/** The pages of the app, as the sidebar (and the phone's account panel) lists them. */
+/** The pages of the app, as the sidebar (and the phone's side panel) lists them. */
 export type Page = "tasks" | "goals" | "roadmap" | "analytics" | "agent";
 export const pageOf = (v: View): Page => (isPlanner(v) ? "tasks" : v);
 
-const PAGES: { page: Page; label: string; icon: React.ReactNode }[] = [
-  { page: "tasks", label: m("Tasks"), icon: <NavTasksIcon /> },
-  { page: "goals", label: m("Goals"), icon: <NavGoalsIcon /> },
-  { page: "roadmap", label: m("Roadmap"), icon: <NavRoadmapIcon /> },
-  { page: "analytics", label: m("Analytics"), icon: <NavAnalyticsIcon /> },
-  { page: "agent", label: m("Agent"), icon: <NavAgentIcon /> },
+export const PAGES: { page: Page; label: string; Icon: typeof NavTasksIcon }[] = [
+  { page: "tasks", label: m("Tasks"), Icon: NavTasksIcon },
+  { page: "goals", label: m("Goals"), Icon: NavGoalsIcon },
+  { page: "roadmap", label: m("Roadmap"), Icon: NavRoadmapIcon },
+  { page: "analytics", label: m("Analytics"), Icon: NavAnalyticsIcon },
+  { page: "agent", label: m("Agent"), Icon: NavAgentIcon },
 ];
 
 /** The agent, as the pages list shows it: whether it is planning right now. */
 export type AgentMark = { working: boolean };
 
 /** At the end of the Agent row while a plan is being written: its cursor, said in words to assistive tech. */
-const AgentBadge = () => (
+export const AgentBadge = () => (
   <span className="flex pr-1.5">
     <i aria-hidden="true" className="ag-mark" />
     <span className="sr-only">{tr("The agent is planning")}</span>
@@ -94,7 +94,7 @@ export function Sidebar({
         {PAGES.filter((p) => p.page !== "agent" || agent).map((p) => (
           <SideRow
             key={p.page}
-            icon={p.icon}
+            icon={<p.Icon />}
             label={tr(p.label)}
             on={page === p.page}
             trailing={p.page === "agent" && agent?.working ? <AgentBadge /> : undefined}
@@ -482,7 +482,7 @@ export function AppBar({
       </header>
 
       {/* Phones: the menu (top left) and the switch (right), as in the iPhone app, stay on top; the arrows, the date and
-          the actions follow. The menu holds who is signed in, the pages, Settings and Sign out. */}
+          the actions follow. The menu moves the page aside: beside it are the pages and the account (SidePanel). */}
       <header className="contents md:hidden">
         <div
           className={`@container/appbar sticky top-0 z-30 box-content flex h-14 flex-none items-center gap-3 bg-surface px-4 pt-[env(safe-area-inset-top)] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-surface after:to-transparent after:transition-opacity after:duration-(--duration-fast) after:content-[''] ${
@@ -492,7 +492,7 @@ export function AppBar({
           <span className={oneRow ? "flex flex-1 basis-0" : "contents"}>
             <button
               type="button"
-              aria-haspopup="menu"
+              aria-haspopup="dialog"
               aria-expanded={accountOpen}
               aria-label={tr("Menu")}
               onClick={(e) => onAccount(e.currentTarget)}
@@ -556,37 +556,14 @@ export function DayCount({ done, total }: { done: number; total: number }) {
 }
 
 /**
- * The account's menu, lying over the page: Settings (the keyboard shortcuts and Usage are in there) and Sign out, last
- * and set apart. On computers it opens from the name and sits above it, lined up with its left edge, so the row stays in
- * view (a second click closes it) and nothing lands under the pointer. Phones open it from the menu at the top left, and
- * as they have no sidebar (nor a keyboard for / and Ctrl K) it also holds who is signed in, the pages (with the agent's
- * mark, as in the sidebar) and Search. Who is signed in sits above the menu itself (and describes it), so the menu holds
- * only its items. The arrow keys move through it; Escape closes it and hands focus back.
+ * Computers: the account's menu, lying over the page: Settings (the keyboard shortcuts and Usage are in there) and Sign
+ * out, last and set apart. It opens from the name and sits above it, lined up with its left edge, so the row stays in view
+ * (a second click closes it) and nothing lands under the pointer. The arrow keys move through it; Escape closes it and
+ * hands focus back. (Phones have both in the panel beside the page: SidePanel.)
  */
-export function AccountPanel({
-  user,
-  anchor,
-  phone,
-  view,
-  agent,
-  onPage,
-  onSearch,
-  onSettings,
-  onClose,
-}: {
-  user: AppUser;
-  anchor: HTMLElement;
-  phone: boolean;
-  view: View;
-  /** The agent's mark on its line; undefined where there is no agent. */
-  agent?: AgentMark;
-  onPage: (p: Page) => void;
-  onSearch: () => void;
-  onSettings: () => void;
-  onClose: () => void;
-}) {
+export function AccountPanel({ anchor, onSettings, onClose }: { anchor: HTMLElement; onSettings: () => void; onClose: () => void }) {
   const [, startSignOut] = useTransition();
-  // It lines up with the start of the row it opens from: above the name on computers, under the menu button on phones.
+  // It lines up with the start of the row it opens from, above the name.
   const [rect] = useState(() => anchor.getBoundingClientRect());
   const { ref, style, ready } = useFloating(rect, "start");
   useDismiss(ref, onClose, true, anchor);
@@ -594,7 +571,6 @@ export function AccountPanel({
   const byKeys = useFocusBack(anchor);
   const menu = useRef<HTMLDivElement>(null);
   const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
-  const who = useId();
 
   // Opened from the keyboard, the first item takes focus, so the arrow keys and Enter work right away; opened with
   // the pointer, the menu itself does, with nothing lit.
@@ -620,84 +596,32 @@ export function AccountPanel({
     onClose();
     run();
   };
-  const page = pageOf(view);
   return createPortal(
     <div
       ref={ref}
       data-floating=""
       style={style}
-      className={`fixed z-[100] max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] animate-pop-in overflow-y-auto overscroll-contain bg-elevated p-1.5 shadow-float ${phone ? "w-[270px] rounded-[14px]" : "w-[240px] rounded-lg"}`}
+      className="fixed z-[100] max-h-[calc(100dvh-16px)] w-[240px] max-w-[calc(100vw-16px)] animate-pop-in overflow-y-auto overscroll-contain rounded-lg bg-elevated p-1.5 shadow-float"
     >
-      {phone && (
-        <>
-          <div className="flex items-center gap-3 px-2.5 pt-2 pb-2.5">
-            <Avatar name={user.name} image={user.image} size={36} />
-            <div id={who} className="min-w-0 flex-1">
-              <div className="truncate text-callout leading-5 font-semibold text-ink">{user.name}</div>
-              <div className="truncate text-footnote text-ink-3">{user.email}</div>
-            </div>
-          </div>
-          <Rule />
-        </>
-      )}
       <div
         ref={menu}
         role="menu"
         aria-label={tr("Account")}
-        aria-describedby={phone ? who : undefined}
         tabIndex={-1}
         onKeyDown={onKeyDown}
         className="outline-none"
       >
-        {phone && (
-          <>
-            {PAGES.filter((p) => p.page !== "agent" || agent).map((p) => (
-              <Item
-                key={p.page}
-                phone
-                current={page === p.page}
-                trailing={p.page === "agent" && agent?.working ? <AgentBadge /> : undefined}
-                onClick={go(() => onPage(p.page))}
-              >
-                {tr(p.label)}
-              </Item>
-            ))}
-            <Item phone onClick={go(onSearch)}>
-              {tr("Search")}
-            </Item>
-            <Rule />
-          </>
-        )}
-        <Item phone={phone} onClick={go(onSettings)}>
-          {tr("Settings")}
-        </Item>
-        <Rule />
-        <Item phone={phone} onClick={() => startSignOut(() => signOutAction())}>
-          {tr("Sign out")}
-        </Item>
+        <Item onClick={go(onSettings)}>{tr("Settings")}</Item>
+        <div role="separator" className="-mx-1.5 my-1.5 h-px bg-line" />
+        <Item onClick={() => startSignOut(() => signOutAction())}>{tr("Sign out")}</Item>
       </div>
     </div>,
     document.body,
   );
 }
 
-const Rule = () => <div role="separator" className="-mx-1.5 my-1.5 h-px bg-line" />;
-
 /** One line of the account menu: the pointer resting on it gives it the focus, so the arrow keys go on from there. */
-function Item({
-  phone = false,
-  trailing,
-  current = false,
-  onClick,
-  children,
-}: {
-  phone?: boolean;
-  /** A mark of what waits there, at the end of the line. */
-  trailing?: React.ReactNode;
-  current?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
+function Item({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -706,12 +630,9 @@ function Item({
       onClick={onClick}
       onPointerMove={(e) => e.pointerType === "mouse" && e.currentTarget.focus({ preventScroll: true })}
       onPointerLeave={(e) => e.pointerType === "mouse" && e.currentTarget.closest<HTMLElement>('[role="menu"]')?.focus({ preventScroll: true })}
-      aria-current={current ? "page" : undefined}
-      className={`flex w-full items-center gap-3 rounded-sm px-2.5 text-left text-body font-medium text-ink outline-none focus:bg-surface-3 active:bg-line ${phone ? "h-11" : "h-9 pointer-coarse:h-11"}`}
+      className="flex h-9 w-full items-center rounded-sm px-2.5 text-left text-body font-medium text-ink outline-none focus:bg-surface-3 active:bg-line pointer-coarse:h-11"
     >
       <span className="min-w-0 flex-1 truncate">{children}</span>
-      {trailing}
-      {current && <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-ink" />}
     </button>
   );
 }

@@ -196,9 +196,10 @@ export function DragProvider({
     const edgeScroll = (ms: number) => {
       const el = scroller.current;
       const inside = !!el && el.scrollHeight > el.clientHeight;
-      // (on phones the window scrolls, under a bar as high as the page's own scroll padding)
-      const top = inside ? el.getBoundingClientRect().top : parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
-      const bottom = inside ? el.getBoundingClientRect().bottom : window.innerHeight;
+      // (on phones the window scrolls, between the bars that stand over it: the page's own scroll padding)
+      const kept = getComputedStyle(document.documentElement);
+      const top = inside ? el.getBoundingClientRect().top : parseFloat(kept.scrollPaddingTop) || 0;
+      const bottom = inside ? el.getBoundingClientRect().bottom : window.innerHeight - (parseFloat(kept.scrollPaddingBottom) || 0);
       const { y } = point.current;
       const from = press.current?.y ?? y;
       const up = top + EDGE - y;

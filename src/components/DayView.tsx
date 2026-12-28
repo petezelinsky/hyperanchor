@@ -181,8 +181,9 @@ const isTomorrow = (key: string, todayKey: string) => dayDiff(parseYmd(key), par
 
 /**
  * An empty day: one line on it, and "New task" (with Speak) as a card in the middle of the page; the first task is
- * written in that card's place. What the day could hold (`more`) hangs under the card without moving it: it comes a
- * moment after the page, and the page keeps still.
+ * written in that card's place. (Phones have both in the bar at the foot, and here only the line; it steps up from the
+ * keyboard.) What the day could hold (`more`) hangs under it without moving it: it comes a moment after the page, and the
+ * page keeps still.
  */
 function EmptyDay({ date, state, actions, onSpeak, more }: { date: string; state: TableState; actions: TableActions; onSpeak?: () => void; more: React.ReactNode }) {
   const { todayKey, composer } = state;
@@ -206,16 +207,20 @@ function EmptyDay({ date, state, actions, onSpeak, more }: { date: string; state
               : tr("Get a head start: add a task."),
         ];
   return (
-    // Phones: what is left of the screen between the two bars and the page's foot; computers: the work area. A little
-    // above the middle, where the eye rests.
-    <div className="mx-auto flex min-h-[calc(100dvh-172px-env(safe-area-inset-bottom))] w-full max-w-[792px] flex-col items-center justify-center px-3 pb-[calc(10dvh-48px)] md:h-full md:min-h-[320px] md:px-6 md:pb-[10dvh]">
-      <div className="relative w-full max-w-[400px] animate-rise">
+    // Phones: what is left of the screen between the page's head (112px) and the bar at its foot (66px, and 24 clear of
+    // it); computers: the work area. A little above the middle, where the eye rests.
+    <div className="mx-auto flex min-h-[calc(100dvh-202px-env(safe-area-inset-bottom))] w-full max-w-[792px] flex-col items-center justify-center px-4 pb-[calc(10dvh-48px)] md:h-full md:min-h-[320px] md:px-6 md:pb-[10dvh]">
+      <div className="relative w-full max-w-[400px] animate-rise transition-[translate] duration-(--duration-move) max-md:translate-y-[calc(var(--keys,0px)*-0.42)]">
         <h2 className="text-center text-headline font-semibold text-balance text-ink">{title}</h2>
-        <p className="mt-1 mb-6 text-center text-footnote text-balance text-ink-3">{line}</p>
-        {composer?.date === date ? (
-          <ComposerRow key={composer.nonce} composer={composer} actions={actions} sizing={state.sizing} />
-        ) : (
-          <NewTaskRow card onClick={() => actions.openComposer(date)} onSpeak={onSpeak} />
+        <p className="mt-1 text-center text-footnote text-balance text-ink-3">{line}</p>
+        {!state.bar && (
+          <div className="mt-6">
+            {composer?.date === date ? (
+              <ComposerRow key={composer.nonce} composer={composer} actions={actions} sizing={state.sizing} />
+            ) : (
+              <NewTaskRow card onClick={() => actions.openComposer(date)} onSpeak={onSpeak} />
+            )}
+          </div>
         )}
         {more && <div className="absolute inset-x-0 top-full animate-rise pt-2 pb-6">{more}</div>}
       </div>

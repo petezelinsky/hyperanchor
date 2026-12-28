@@ -288,6 +288,14 @@ export const NavAgentIcon = (p: IconProps) => (
   </NavSvg>
 );
 
+/** Search, in the phone's list of pages: a magnifier. */
+export const NavSearchIcon = (p: IconProps) => (
+  <NavSvg {...p}>
+    <circle cx="8.8" cy="8.8" r="5.4" />
+    <path d="m12.8 12.8 3.9 3.9" />
+  </NavSvg>
+);
+
 /** More: three dots, one above the other. */
 export const EllipsisVerticalIcon = ({ size = 16, className }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className={className}>

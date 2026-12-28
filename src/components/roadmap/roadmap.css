@@ -389,6 +389,11 @@
     align-items: flex-end;
     transition: bottom var(--duration-base) var(--ease-out);
   }
+  /* While the page stands aside for the list of pages (SidePanel) it is laid out in the page, not in the window: up to
+     where it was. */
+  [data-aside] :is(.rd-tools, .rd-sheet) {
+    translate: 0 calc(-1 * var(--below, 0px));
+  }
   .rd-tool {
     width: 44px;
     height: 44px;

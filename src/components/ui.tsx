@@ -654,20 +654,28 @@ export const SHEET_IN = "animate-[sheet-in_340ms_var(--ease-out)]";
 
 /** The page behind holds still while a window or a sheet is over it. */
 export function usePageHeld(on = true) {
-  useEffect(() => {
-    if (!on) return;
-    // The gutter stays, so locking the page doesn't shift it sideways where scrollbars take space.
-    const root = document.documentElement;
-    const s = root.style;
-    const { overflow, scrollbarGutter } = s;
+  useEffect(() => (on ? holdPage() : undefined), [on]);
+}
+/** How many things over the page hold it: one may open as another closes, and only the last to go lets it scroll again. */
+let holds = 0;
+let unheld = { overflow: "", scrollbarGutter: "" };
+/** The same for what isn't drawn by React's clock (the phone's side panel). Answers with the way to let go. */
+export function holdPage() {
+  // The gutter stays, so locking the page doesn't shift it sideways where scrollbars take space.
+  const root = document.documentElement;
+  const s = root.style;
+  if (!holds++) {
+    unheld = { overflow: s.overflow, scrollbarGutter: s.scrollbarGutter };
     const scrolls = root.scrollHeight > root.clientHeight;
     s.overflow = "hidden";
     if (scrolls) s.scrollbarGutter = "stable";
-    return () => {
-      s.overflow = overflow;
-      s.scrollbarGutter = scrollbarGutter;
-    };
-  }, [on]);
+  }
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    if (!--holds) Object.assign(s, unheld);
+  };
 }
 
 /** How far a sheet is pulled down before it closes (px), or how fast it is let go (px a ms). */

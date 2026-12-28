@@ -36,16 +36,19 @@ import { stepsOnOffer } from "./roadmap/usePlans";
 import { useGoals } from "./goals/useGoals";
 import { FocusIcon, PlusIcon } from "./icons";
 import { matches, PHONE, TOUCH, useMedia } from "./media";
+import { forgetDraft, PhoneBar, writeInBar } from "./PhoneBar";
 import { MonthView } from "./MonthView";
 import { appearOnRender, cancelLeaving, carryFlip, foldAway, followOnRender, playFlip, prepareFlip, pulseDayOnRender, reducedMotion, slideAway, unfoldOnRender } from "./motion";
 import { readObstacles, readPassed, readRested, readSizeGuesses, readWeekStart, savePassed, saveRested, saveWeekStart, withoutPasses, withPass, type Passed } from "./prefs";
 import { afterPress, watchPresses } from "./press";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsSheet, type SettingsTab } from "./SettingsSheet";
+import { SidePanel } from "./SidePanel";
 import { useSizeGuesses } from "./sizing";
 import { NotLoaded } from "./SyncStatus";
 import { AccountPanel, AppBar, DayCount, isPlanner, MiniMonth, Sidebar, type Head, type Nav, type Page, type View, type Way } from "./Sidebar";
-import type { Composer, Editing, Section, TableActions } from "./table/types";
+import { shortDay } from "./table/dayState";
+import type { Composer, Draft, Editing, Section, TableActions } from "./table/types";
 import { quoted, ToastPlace, useToast } from "./Toast";
 import { Button, isLayered, Modal, Popover, SegmentedControl } from "./ui";
 import { useHabits } from "./useHabits";
@@ -109,6 +112,9 @@ function keyOf(e: KeyboardEvent) {
   if (e.key.length !== 1 || e.key < "\u0080") return e.key.length === 1 ? e.key.toLowerCase() : e.key;
   return e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : (SIGNS[e.code] ?? e.key);
 }
+
+/** For a task written after another: its place is right under that one. */
+const behind = (id?: string) => (id ? (open: Task[]) => open.findIndex((t) => t.id === id) + 1 : undefined);
 
 /** The tasks on the page, as rows, from the top down (the ones in a group folding away don't count). */
 const rowsShown = () => [...document.querySelectorAll<HTMLElement>("main [data-task-row]")].filter((row) => !row.closest("main [inert]"));
@@ -176,8 +182,9 @@ export function TaskApp({ user: signedIn, account, voice, transcribe, version }:
   const tabs = useRef<BroadcastChannel>(undefined);
   const startAfresh = useCallback((word?: string) => {
     forgetSummaries();
+    forgetDraft(account);
     setStart(({ n }) => ({ n: n + 1, word }));
-  }, []);
+  }, [account]);
   useEffect(() => {
     const channel = new BroadcastChannel(`hyperanchor:erased:${account}`);
     channel.onmessage = () => startAfresh();
@@ -241,6 +248,9 @@ function TaskAppBody({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [composer, setComposer] = useState<Composer | null>(null);
+  // Phones: the bar at the foot is being written in, and the day picked for it in Week with that day's +.
+  const [barWriting, setBarWriting] = useState(false);
+  const [weekDay, setWeekDay] = useState<string | null>(null);
   // The task whose line for a new part is open (its menu's "Split into parts", or "Add a part").
   const [writingPart, setWritingPart] = useState<string | null>(null);
   // Just-completed tasks stay where they are for a moment (the tick plays) before moving to Completed.
@@ -300,8 +310,12 @@ function TaskAppBody({
   // The AI summary of Analytics: a sidebar on the right on a computer, a sheet on a phone, opened from the bar.
   const summary = useSummaryDock(onPhone, view === "analytics");
   const { show: showSummary } = summary;
-  // The account panel, opened from the sidebar's foot (computers) or the menu button in the bar (phones).
+  // Computers: the account's menu, by the button at the sidebar's foot it is opened from. Phones: the page has stepped
+  // aside for the list of pages, from the menu button in the bar.
   const [accountMenu, setAccountMenu] = useState<HTMLElement | null>(null);
+  const [aside, setAside] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLElement>(null);
   // What the AI has used today (the last answer stays while the next one loads): asked as the app opens, on a new day,
   // after speaking or a summary, each time Settings (its Usage line says what is left) or the AI summary opens, and on
   // coming back to the page after a while. The voice screen opens knowing whether there's anything left to speak with.
@@ -332,6 +346,7 @@ function TaskAppBody({
   useEffect(() => {
     setPicking(null);
     setAccountMenu(null);
+    setAside(false);
   }, [onPhone]);
   const { toast, notify, hush, gone: toastGone, said, say } = useToast();
   useEffect(() => {
@@ -599,12 +614,17 @@ function TaskAppBody({
     const has = (key: string) => monthOf(key).y === cal.y && monthOf(key).m === cal.m;
     return has(selected) ? selected : has(todayKey) ? todayKey : ymd(new Date(cal.y, cal.m, 1));
   }, [view, sections, selectedId, tasks, todayKey, selected, cal]);
-  const hasOpen = byDate(dayMeant).some((t) => !t.done);
+  // Phones: the day the bar at the foot is about, for a new task and for Focus: the one on screen; in Week the one picked
+  // with its +, or today; in Month the one marked, whose tasks are under the month.
+  const inWeek = (key: string | null) => !!key && sections.some((s) => s.date === key);
+  const barDay = !onPhone || !isPlanner(view) ? null : view !== "week" ? selected : inWeek(weekDay) ? weekDay! : inWeek(todayKey) ? todayKey : selected;
+  useEffect(() => setWeekDay(null), [view, selected]);
+  const hasOpen = byDate(barDay ?? dayMeant).some((t) => !t.done);
 
   // Latest state for stable callbacks and global listeners.
   const focusTask = focusQueue[0];
   const focusNext = focusQueue[1];
-  const current = { tasks, sections, spoken, editing, composer, selectedId, settling, view, selected, dayMeant, todayKey, earliest, completedOpen, focusOn, focusTask, focusNext, hasOpen };
+  const current = { tasks, sections, spoken, editing, composer, selectedId, settling, view, selected, dayMeant, barDay, todayKey, earliest, completedOpen, focusOn, focusTask, focusNext, hasOpen };
   const latest = useRef(current);
   latest.current = current;
 
@@ -791,15 +811,47 @@ function TaskAppBody({
       }, gone),
     [remember, remove],
   );
-  /** A task written by hand: at the top of its day, or right after the one written just before it (`after`). */
+  /** A task written by hand: at the top of its day, or `under` as many of its open tasks as it says. */
   const write = useCallback(
-    (task: Pick<Task, "title" | "date"> & Partial<Pick<Task, "goalId" | "size" | "sizeBy" | "split">>, after?: string) => {
-      const id = create({ description: "", done: false, position: placesOnTop(after ? (open) => open.findIndex((t) => t.id === after) + 1 : undefined)(task.date), ...task });
+    (task: Pick<Task, "title" | "date"> & Partial<Pick<Task, "goalId" | "size" | "sizeBy" | "split">>, under?: (open: Task[]) => number) => {
+      const id = create({ description: "", done: false, position: placesOnTop(under)(task.date), ...task });
       rememberAdded([id]);
       return id;
     },
     [create, placesOnTop, rememberAdded],
   );
+  /** The same for one that comes with its size (written on a line, or in the phone's bar). */
+  const writeDraft = useCallback(
+    ({ title, size, sizeBy, split }: Draft, date: string, under?: (open: Task[]) => number) => {
+      const big = size !== null && size >= SPLIT_FROM;
+      const id = write({ title, date, size, sizeBy: size === null ? null : sizeBy, split: big ? split : null }, under);
+      say(tr("Added “{title}”", { title }));
+      return id;
+    },
+    [write, say],
+  );
+  /**
+   * Phones: a task written in the bar at the foot goes to the end of its day's open ones, right above the bar, where the
+   * day has kept a place for it (as in the iPhone app). It comes in softly; what is under it makes room.
+   */
+  const addFromBar = useCallback(
+    (draft: Draft) => {
+      const { barDay } = latest.current;
+      if (!barDay) return;
+      prepareFlip();
+      appearOnRender(writeDraft(draft, barDay, (open) => open.length));
+    },
+    [writeDraft],
+  );
+  const writingInBar = useCallback((on: boolean) => {
+    // (what else is being written is kept, and the picked task let go, as with a tap elsewhere)
+    if (on) {
+      wrapUp.current();
+      setSelectedId(null);
+    }
+    prepareFlip();
+    setBarWriting(on);
+  }, []);
 
   /** The task the keys go on from as this one leaves its place: the next one like it in its group, or the one before. */
   const neighbour = useCallback((task: Task) => {
@@ -843,13 +895,10 @@ function TaskAppBody({
     const composerSubmit = (keepOpen: boolean) => {
       const c = latest.current.composer;
       if (!c) return;
-      const { size, sizeBy, split } = c.draft;
       const title = c.draft.title.trim();
       if (!title) return compose(null);
-      const big = size !== null && size >= SPLIT_FROM;
-      const id = write({ title, date: c.date, size, sizeBy: size === null ? null : sizeBy, split: big ? split : null }, c.after);
+      const id = writeDraft({ ...c.draft, title }, c.date, behind(c.after));
       compose(keepOpen ? newComposer(c.date, id) : null);
-      say(tr("Added “{title}”", { title }));
     };
     /**
      * Tasks just finished stay where they are while their ticks play, then go down to Done together; each new tick gives
@@ -1057,6 +1106,12 @@ function TaskAppBody({
         showView("goals");
       },
       openComposer: (date) => {
+        // Phones: it is written in the bar at the foot, whichever day it is for. (The keys go there within the tap itself:
+        // otherwise an iPhone keeps its keyboard to itself.)
+        if (latest.current.barDay) {
+          if (latest.current.view === "week") setWeekDay(date);
+          return writeInBar();
+        }
         // One already being written there goes on.
         if (latest.current.composer?.date === date) return void document.querySelector<HTMLElement>("[data-composer]")?.focus();
         wrapUp.current();
@@ -1068,7 +1123,7 @@ function TaskAppBody({
       composerSubmit,
       composerCancel: () => compose(null),
     };
-  }, [edit, typed, keepWords, write, remove, restore, notify, say, remember, undoThis, dayLabel, leave, callOff, openOf, placeBack, neighbour, showView, speech.act]);
+  }, [edit, typed, keepWords, writeDraft, remove, restore, notify, remember, undoThis, dayLabel, leave, callOff, openOf, placeBack, neighbour, showView, speech.act]);
   wrapUp.current = () => {
     actions.finishEdit();
     actions.composerSubmit(false);
@@ -1412,8 +1467,11 @@ function TaskAppBody({
   const speak = voice ? speakNow : undefined;
   /** A new task on the day it is meant for: in its place in Day and in Week; from any other page, on that day's page. */
   const newTask = useCallback(() => {
-    const { view, dayMeant } = latest.current;
+    const { view, dayMeant, barDay } = latest.current;
+    if (barDay) return actions.openComposer(barDay);
     if (view !== "day" && view !== "week") openDay(dayMeant);
+    // (phones: the bar comes with the page)
+    if (matches(PHONE)) return writeInBar();
     actions.openComposer(dayMeant);
   }, [actions, openDay]);
   // Today's AI tokens are used up: Speak gives way to a task written by hand (as N would open it).
@@ -1595,9 +1653,9 @@ function TaskAppBody({
   );
   /** Focus, on the day it is meant for, if something is left to do there. */
   const startFocus = useCallback(() => {
-    const { hasOpen, dayMeant } = latest.current;
+    const { hasOpen, dayMeant, barDay } = latest.current;
     if (!hasOpen) return;
-    openDay(dayMeant);
+    openDay(barDay ?? dayMeant);
     setFocus(true);
   }, [openDay, setFocus]);
 
@@ -1819,9 +1877,14 @@ function TaskAppBody({
 
   // ── Layout ──────────────────────────────────────────────────────────────────
   const sync = { saving: saving || goalStore.saving, waiting: waiting + goalStore.waiting, trouble: trouble ?? goalStore.trouble };
-  const tableState = { todayKey, goals: goalStore.goals, selectedId, editing, composer, sizing, writingPart };
+  const tableState = { todayKey, goals: goalStore.goals, selectedId, editing, composer, sizing, writingPart, bar: barDay ? { date: barDay, writing: barWriting } : null };
   const dayTasks = byDate(selected);
-  const openAccount = (button: HTMLElement) => setAccountMenu((a) => (a ? null : button));
+  const openAccount = (button: HTMLElement) => {
+    if (!onPhone) return setAccountMenu((a) => (a ? null : button));
+    menuButton.current = button;
+    wrapUp.current();
+    setAside(true);
+  };
   const goPage = (p: Page) => {
     // (Analytics, from Analytics: back to the period running now.)
     if (p === "analytics" && view === p) return goToday();
@@ -1987,7 +2050,12 @@ function TaskAppBody({
     <DragProvider scroller={scroller} onDrop={dropTask}>
       {/* Edge to edge: the sidebar on the left (computers, unless hidden), the work area beside it with its bar on top. */}
       {/* While Speak has the whole screen, or focus is up, the app behind it is out of reach of the keyboard and of assistive tech. */}
-      <div inert={speaking || !!focus} className="min-h-dvh bg-surface pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] md:flex md:h-dvh md:min-h-0">
+      {/* (On phones a finger that moves sideways is the page's own: a task's swipe, the list of pages.) */}
+      <div
+        ref={pageRef}
+        inert={speaking || !!focus || aside}
+        className="min-h-dvh bg-surface pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] max-md:touch-pan-y max-md:touch-pinch-zoom md:flex md:h-dvh md:min-h-0"
+      >
         {sidebar && (
           <Sidebar
             user={user}
@@ -2015,15 +2083,15 @@ function TaskAppBody({
               sidebar={sidebar}
               onShowSidebar={toggleSidebar}
               onAccount={openAccount}
-              accountOpen={!!accountMenu}
+              accountOpen={onPhone ? aside : !!accountMenu}
             />
             {unread && <NotLoaded why={unread} onRetry={reload} />}
             {/* Computers: the work area scrolls inside (Day and Agent keep the scroll bar's place, so nothing shifts when it comes).
-                Phones: the page scrolls, and ends clear of what the app says at the foot. What is brought into view stops
+                Phones: the page scrolls, and ends clear of the bar at the foot, or of what the app says there. What is brought into view stops
                 short of the top edge, and of the heads that stay there on the week board. */}
             <main
               ref={scroller}
-              className={`min-h-0 flex-1 overflow-x-clip pb-[calc(env(safe-area-inset-bottom)+72px)] md:scroll-pt-4 md:overflow-y-auto md:pb-0 md:has-[[data-board]]:scroll-pt-[84px] ${
+              className={`min-h-0 flex-1 overflow-x-clip pb-[calc(var(--foot,env(safe-area-inset-bottom)+48px)+24px)] md:scroll-pt-4 md:overflow-y-auto md:pb-0 md:has-[[data-board]]:scroll-pt-[84px] ${
                 view === "day" || view === "agent" ? "md:[scrollbar-gutter:stable]" : ""
               }`}
             >
@@ -2095,7 +2163,7 @@ function TaskAppBody({
                   onSelectDate={selectDate}
                   onOpenDay={openDay}
                   onOpenTask={openTask}
-                  onCreate={(date, title, after) => write({ title, date }, after)}
+                  onCreate={(date, title, after) => write({ title, date }, behind(after))}
                   onSpeak={speak}
                   completedOpen={completedOpen}
                   onCompletedOpen={showCompleted}
@@ -2163,6 +2231,22 @@ function TaskAppBody({
         </div>
       </div>
 
+      {onPhone && (
+        <PhoneBar
+          account={account}
+          date={barDay ?? selected}
+          day={barDay && view !== "day" ? shortDay(barDay, todayKey) : undefined}
+          shown={isPlanner(view)}
+          away={speaking || !!focus || aside}
+          sizing={sizing}
+          canFocus={hasOpen}
+          onFocus={startFocus}
+          onSpeak={speak}
+          onAdd={addFromBar}
+          onWriting={writingInBar}
+        />
+      )}
+
       {onMap && (
         <Moment
           goal={onMap}
@@ -2198,17 +2282,20 @@ function TaskAppBody({
             {monthPicker(false)}
           </Popover>
         ))}
-      {accountMenu && (
-        <AccountPanel
+      {accountMenu && <AccountPanel anchor={accountMenu} onSettings={() => setSheet("general")} onClose={() => setAccountMenu(null)} />}
+      {onPhone && (
+        <SidePanel
+          open={aside}
+          onOpen={setAside}
+          page={pageRef}
+          button={menuButton.current}
+          off={speaking || !!focus || !!sheet || searching || !!picking}
           user={user}
-          anchor={accountMenu}
-          phone={onPhone}
           view={view}
           agent={agentMark}
           onPage={goPage}
           onSettings={() => setSheet("general")}
           onSearch={() => setSearching(true)}
-          onClose={() => setAccountMenu(null)}
         />
       )}
       {sheet && (
