@@ -74,7 +74,7 @@
   font-size: 24px;
   font-weight: 400;
   line-height: 30px;
-  letter-spacing: -0.032em;
+  letter-spacing: calc(-0.032em + var(--sf));
   white-space: nowrap;
 }
 .i-goal p {
@@ -97,14 +97,13 @@
   font-size: 62px;
   font-weight: 200;
   line-height: 62px;
-  letter-spacing: -0.050em;
+  letter-spacing: calc(-0.050em + var(--sf));
   color: var(--ink);
   animation: i-figure 0.4s var(--out);
 }
 @keyframes i-figure {
   from {
     opacity: 0;
-    filter: blur(6px);
     transform: translateY(0.120em);
   }
 }
@@ -195,7 +194,7 @@
   color: #f2f2f2;
   font-size: 15px;
   line-height: 18.500px;
-  letter-spacing: -0.020em;
+  letter-spacing: calc(-0.020em + var(--sf));
 }
 .i-reached > div > i {
   position: absolute;
@@ -250,7 +249,7 @@
 .i-stop b {
   font-size: 17px;
   font-weight: 450;
-  letter-spacing: -0.020em;
+  letter-spacing: calc(-0.020em + var(--sf));
   color: color-mix(in srgb, var(--ink) 84%, var(--i-page));
 }
 .i-stop span {
@@ -353,7 +352,7 @@
   margin-top: 22px;
   font-size: 27px;
   line-height: 34px;
-  letter-spacing: -0.032em;
+  letter-spacing: calc(-0.032em + var(--sf));
   text-wrap: balance;
 }
 :is(.i-agent, .hp-says, .hp-turns) p em {
@@ -497,7 +496,7 @@
   min-width: 0;
   font-size: 15px;
   line-height: 19.500px;
-  letter-spacing: -0.014em;
+  letter-spacing: calc(-0.014em + var(--sf));
 }
 .i-notice b {
   font-weight: 600;
@@ -525,7 +524,7 @@
   display: block;
   font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.020em;
+  letter-spacing: calc(-0.020em + var(--sf));
 }
 .i-live span {
   font-size: 14px;
@@ -535,7 +534,7 @@
   font-size: 28px;
   font-style: normal;
   font-weight: 400;
-  letter-spacing: -0.030em;
+  letter-spacing: calc(-0.030em + var(--sf));
   font-variant-numeric: tabular-nums;
 }
 .i-live > i,
@@ -566,7 +565,7 @@
   font-size: 20px;
   font-style: normal;
   font-weight: 500;
-  letter-spacing: -0.020em;
+  letter-spacing: calc(-0.020em + var(--sf));
   font-variant-numeric: tabular-nums;
 }
 .i-island > b {
@@ -574,7 +573,7 @@
   margin-top: 8px;
   font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.020em;
+  letter-spacing: calc(-0.020em + var(--sf));
 }
 .i-island > i {
   position: static;
@@ -662,7 +661,7 @@
   .hp-says p {
     font-size: 23px;
     line-height: 29px;
-    letter-spacing: -0.030em;
+    letter-spacing: calc(-0.030em + var(--sf));
     text-wrap: balance;
   }
   .hp-week {
@@ -673,12 +672,12 @@
     font-size: 54px;
     font-weight: 200;
     line-height: 54px;
-    letter-spacing: -0.050em;
+    letter-spacing: calc(-0.050em + var(--sf));
   }
   .hp-week > b span {
     font-size: 16px;
     font-weight: 400;
-    letter-spacing: -0.012em;
+    letter-spacing: calc(-0.012em + var(--sf));
     color: var(--ink-2);
   }
 }
@@ -715,28 +714,53 @@
   font-weight: 600;
   color: var(--ink);
 }
+/* They come out from behind the phone once the page is on its way to it, and are gone again at its top. */
+.hp-sat {
+  --from: 330px;
+  opacity: 0;
+  transform: translateX(var(--from)) scale(0.880);
+  transition:
+    transform 0.45s var(--out),
+    opacity 0.2s;
+}
+:is(.hp-sat-b, .hp-sat-d) {
+  --from: -330px;
+}
+.hp-side[data-out] .hp-sat {
+  opacity: 1;
+  transform: none;
+  transition:
+    transform 0.95s var(--late) var(--rise),
+    opacity 0.4s var(--late);
+}
+.hp-sat-a {
+  --late: 0s;
+}
+.hp-sat-b {
+  --late: 0.070s;
+}
+.hp-sat-c {
+  --late: 0.160s;
+}
+.hp-sat-d {
+  --late: 0.230s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hp-side .hp-sat {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+@media (scripting: none) {
+  .hp-side .hp-sat {
+    opacity: 1;
+    transform: none;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .hp-rise {
     animation: hp-land 1.500s 0.250s var(--rise) backwards;
-  }
-  .hp-sat {
-    animation: hp-out 1.100s var(--when) var(--rise) backwards;
-  }
-  .hp-sat-a {
-    --when: 0.850s;
-    --from: 330px;
-  }
-  .hp-sat-b {
-    --when: 0.950s;
-    --from: -330px;
-  }
-  .hp-sat-c {
-    --when: 1.100s;
-    --from: 330px;
-  }
-  .hp-sat-d {
-    --when: 1.200s;
-    --from: -330px;
   }
 }
 /* (the phone comes up from under the window's edge) */
@@ -745,37 +769,6 @@
     transform: translateY(min(64vh, 640px));
   }
 }
-/* Nearer things go by faster: the upper two leave the lower two behind as the page goes on. */
-@media (prefers-reduced-motion: no-preference) and (width >= 70rem) {
-  @supports (animation-timeline: scroll()) {
-    .hp-sat {
-      animation:
-        hp-out 1.100s var(--when) var(--rise) backwards,
-        hp-drift linear both;
-      animation-timeline: auto, scroll();
-      animation-range: normal, 0 1300px;
-    }
-    :is(.hp-sat-a, .hp-sat-b) {
-      --drift: -76px;
-    }
-    :is(.hp-sat-c, .hp-sat-d) {
-      --drift: 64px;
-    }
-  }
-}
-@keyframes hp-drift {
-  to {
-    translate: 0 var(--drift);
-  }
-}
-/* (they come out from behind the phone) */
-@keyframes hp-out {
-  from {
-    opacity: 0;
-    transform: translateX(var(--from)) scale(0.840);
-  }
-}
-
 /* ── Speak ── */
 .hp-stage {
   position: relative;
@@ -835,32 +828,25 @@
 .hp-hear[data-phase="list"] .hp-found {
   opacity: 1;
 }
-.hp-said-toast {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  width: max-content;
-  height: 44px;
+.hp-found .i-toast {
   margin: 34px auto 0;
-  padding: 0 18px 0 20px;
-  border-radius: 22px;
-  background: var(--i-glass);
-  box-shadow: var(--i-glass-edge);
-  font-size: 14px;
-  opacity: 0;
-  transform: translateY(12px);
 }
-.hp-said-toast b {
-  padding-left: 13px;
-  border-left: 1px solid var(--i-picked-edge);
-  font-weight: 600;
-}
-.hp-hear[data-phase="list"] .hp-said-toast {
+.hp-hear[data-phase="list"] .i-toast {
   opacity: 1;
   transform: none;
   transition:
     opacity 0.3s 1.500s,
     transform 0.5s 1.500s var(--spring);
+}
+/* (its words come without the app's blur: see home.css) */
+:is(.hp-said, .i-told) [data-word] > span {
+  animation-name: hp-word-in;
+}
+@keyframes hp-word-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
 }
 
 /* ── The agent ── */
@@ -889,18 +875,15 @@
   align-items: center;
   opacity: 0;
   visibility: hidden;
-  filter: blur(8px);
   transform: translateY(8px);
   transition:
-    opacity 0.3s,
-    filter 0.3s,
+    opacity 0.24s,
     transform 0.3s,
-    visibility 0.3s;
+    visibility 0.24s;
 }
 .hp-turns > [data-on] {
   opacity: 1;
   visibility: visible;
-  filter: none;
   transform: none;
   transition-delay: 0.240s;
   transition-duration: 0.5s;
@@ -908,7 +891,7 @@
 .hp-turns p {
   font-size: 27px;
   line-height: 34px;
-  letter-spacing: -0.032em;
+  letter-spacing: calc(-0.032em + var(--sf));
   text-wrap: balance;
 }
 .hp-turns :is(.i-bars, .hp-slope) {
@@ -967,7 +950,7 @@
   font-size: 104px;
   font-weight: 200;
   line-height: 100px;
-  letter-spacing: -0.060em;
+  letter-spacing: calc(-0.060em + var(--sf));
   color: var(--ink);
   animation: i-figure 0.36s var(--out);
 }
@@ -1202,14 +1185,13 @@
   outline-offset: -1px;
   font-size: 23px;
   font-weight: 600;
-  letter-spacing: -0.028em;
+  letter-spacing: calc(-0.028em + var(--sf));
   white-space: nowrap;
   opacity: 0;
   transform: translateY(24px) scale(0.880);
   transition:
     transform 0.55s var(--rise),
-    opacity 0.3s,
-    filter 0.4s;
+    opacity 0.24s;
 }
 .hp-deck > [data-at="0"] {
   z-index: 3;
@@ -1228,7 +1210,6 @@
 }
 .hp-deck > :is([data-at="-1"], [data-at="-2"]) {
   z-index: 4;
-  filter: blur(10px);
   transform: translateY(-34px) scale(0.980);
 }
 .hp-deck > :not([data-at="0"], [data-at="-1"], [data-at="-2"]) > * {
@@ -1288,7 +1269,7 @@
   inset: 92px 0 auto;
   font-size: 21px;
   font-weight: 600;
-  letter-spacing: -0.014em;
+  letter-spacing: calc(-0.014em + var(--sf));
 }
 .i-lock > b {
   position: absolute;
@@ -1331,30 +1312,28 @@
   height: 8px;
 }
 
-/* ── The end ── */
-.hp-peek {
-  height: 292px;
-  margin-top: 26px;
+/* ── The end ──
+ * (The sign comes up from under the page's edge and stops with its tail still under it: it holds.) */
+.hp-sign {
+  height: 262px;
+  margin-top: 64px;
 }
-.hp-peek .i-face {
-  display: block;
-  --i-eye: #000;
+.hp-sign svg {
+  transform: translateY(290px);
+  transition: transform 1.200s var(--rise);
 }
-:root[data-theme="dark"] .hp-peek .i-face {
-  --i-eye: #0c0c0c;
+.hp-sign[data-seen] svg {
+  transform: none;
 }
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: view()) {
-    .hp-peek .i-face {
-      animation: hp-peek linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 60%;
-    }
+@media (prefers-reduced-motion: reduce) {
+  .hp-sign svg {
+    transform: none;
+    transition: none;
   }
 }
-@keyframes hp-peek {
-  from {
-    transform: translateY(190px);
+@media (scripting: none) {
+  .hp-sign svg {
+    transform: none;
   }
 }
 
@@ -1423,7 +1402,7 @@
   .hp-last {
     margin-top: 30px;
   }
-  .hp-peek {
+  .hp-sign {
     zoom: 0.780;
   }
 }

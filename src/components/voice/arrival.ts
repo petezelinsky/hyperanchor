@@ -110,9 +110,11 @@ export function endArrival() {
 /**
  * The sky becomes these rows of the list. `sky`: its stars as they stand (`SkyEngine.dots`); it has to be hidden right
  * after this, which draws them in its place. Answers how long it all takes (ms; 0: there was nothing to show it on).
- * `paper`: what the list stands on, where that isn't the page itself.
+ * `paper`: what the list stands on, where that isn't the page itself. `first`: the stars are all down before the words come
+ * up in their place, and go out as these do, so that no word is ever seen beside its own stars (the main page shows the
+ * list large, to people who see it for the first time).
  */
-export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLElement = document.body): number {
+export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLElement = document.body, first = false): number {
   if (reducedMotion() || document.hidden || !sky.length) return 0;
   const seen = rows
     .map((row) => ({ row, title: titleOf(row) }))
@@ -128,6 +130,7 @@ export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLE
   if (!seen.length) return 0;
   readyArrival();
   if (!layer || !(layer.gl || layer.ctx)) return endArrival(), 0;
+  const [near, wordsMs, melt, more, ragged] = first ? [1, 260, 200, 40, 24] : [NEAR, WORDS_MS, MELT, FLIGHT_MORE, RAGGED];
 
   // The stars in the titles' ink: one of another gray becomes as much fainter as it stands out less from the paper.
   const ink = getComputedStyle(seen[0].title).color;
@@ -157,40 +160,47 @@ export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLE
   const step = Math.min(ROW_APART, ROWS_APART / Math.max(1, seen.length - 1));
   let from = 0;
   let over = 220 + FADE;
+  // (the words' own movements: they are set off with the stars, in one frame)
+  const words: Animation[] = [];
   wanted.forEach((on, k) => {
     const mine = going.slice(from, (from += on.length)).sort((a, b) => a.x - b.x);
     const { row, title, box, scale } = seen[k];
     mine.forEach((s, i) => {
       const [tx, ty] = on[i];
       const far = Math.hypot(box.left + tx - s.x, box.top + ty - s.y);
-      Object.assign(s, { to: k, tx, ty, bend: far * 0.09 + (rnd() - 0.5) * 18, end: 0.72 + rnd() * 0.24, at: 60 + k * step + (tx / wide) * ACROSS + rnd() * RAGGED, life: FLIGHT + rnd() * FLIGHT_MORE });
-      over = Math.max(over, s.at + s.life + MELT);
+      Object.assign(s, { to: k, tx, ty, bend: far * 0.09 + (rnd() - 0.5) * 18, end: 0.72 + rnd() * 0.24, at: 60 + k * step + (tx / wide) * ACROSS + rnd() * ragged, life: FLIGHT + rnd() * more });
+      over = Math.max(over, s.at + s.life + melt);
     });
     // The words come up under the stars as these come down on them, first to last.
     const end = (on.at(-1)?.[0] ?? 1) / scale;
     const shown = `linear-gradient(90deg, #000 ${end}px, transparent ${end + EDGE}px) 0 0 / ${end + EDGE}px 100% no-repeat`;
     title.style.setProperty("-webkit-mask", shown);
     title.style.setProperty("mask", shown);
-    const delay = 60 + k * step + FLIGHT * NEAR;
-    const reveal = title.animate([{ maskPosition: `${-end - EDGE}px 0` }, { maskPosition: "0 0" }], { duration: WORDS_MS, delay, easing: "cubic-bezier(.3,.3,.4,1)", fill: "backwards" });
+    const delay = 60 + k * step + FLIGHT * near;
+    const reveal = title.animate([{ maskPosition: `${-end - EDGE}px 0` }, { maskPosition: "0 0" }], { duration: wordsMs, delay, easing: "cubic-bezier(.3,.3,.4,1)", fill: "backwards" });
     reveal.onfinish = reveal.oncancel = () => {
       title.style.removeProperty("-webkit-mask");
       title.style.removeProperty("mask");
     };
-    row.querySelector("[data-day]")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, delay: delay + WORDS_MS * 0.6, easing: "ease-out", fill: "backwards" });
+    words.push(reveal);
+    const day = row.querySelector("[data-day]")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, delay: delay + wordsMs * 0.6, easing: "ease-out", fill: "backwards" });
+    if (day) words.push(day);
   });
 
   layer.gl?.colors(new Float32Array([dark, dark, dark]));
   layer.gl?.room(stars.length);
   cancelAnimationFrame(raf);
   const titles = seen.map((r) => r.title);
-  draw(titles, stars, ink, 0);
+  draw(titles, stars, ink, 0, melt);
   let start = 0;
   const frame = (now: number) => {
     // (its clock starts with the first frame that is shown, whatever else the page had to do before it)
-    start ||= now;
+    if (!start) {
+      start = now;
+      for (const a of words) a.startTime = now;
+    }
     if (!layer || now - start > over) return endArrival();
-    draw(titles, stars, ink, now - start);
+    draw(titles, stars, ink, now - start, melt);
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
@@ -201,8 +211,8 @@ export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLE
 const LIGHTS = 10;
 const SIZES = [0.8, 1.2, 1.7, 2.4];
 
-/** Every star where it is `t` ms after they set off. */
-function draw(titles: HTMLElement[], stars: Star[], ink: string, t: number) {
+/** Every star where it is `t` ms after they set off; landed, it goes out within `melt`. */
+function draw(titles: HTMLElement[], stars: Star[], ink: string, t: number, melt: number) {
   const { gl, ctx, ratio } = layer!;
   // The page may be scrolled meanwhile: the stars land where the titles are now.
   const boxes = titles.map((title) => (title.isConnected ? title.getBoundingClientRect() : null));
@@ -224,7 +234,7 @@ function draw(titles: HTMLElement[], stars: Star[], ink: string, t: number) {
       x += dx * e - (dy / far) * aside;
       y += dy * e + (dx / far) * aside;
       r += (s.end - r) * e;
-      a = (a + (0.85 - a) * e) * (1 - clamp((age - s.life) / MELT, 0, 1));
+      a = (a + (0.85 - a) * e) * (1 - clamp((age - s.life) / melt, 0, 1));
     }
     if (a < 0.01) continue;
     if (gl) {

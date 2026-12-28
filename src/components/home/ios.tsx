@@ -48,9 +48,9 @@ const Dashed = ({ size = 16 }) => (
 );
 
 /** The status bar's three signs, as iOS 27 draws them: bars, waves, a full battery. */
-export function Status({ time = "9:41" }: { time?: string }) {
+export function Status({ time = "9:41", night }: { time?: string; night?: boolean }) {
   return (
-    <div className="i-status">
+    <div className="i-status" data-night={night || undefined}>
       <b>{time}</b>
       <i />
       <svg width="87.600" height="14.650" viewBox="0 0 87.600 14.650" fill="currentColor">
@@ -102,7 +102,7 @@ export function Face({ size = 24, line = false, glad = false, style, className =
   );
   return (
     <svg className={`i-face ${line ? "i-face-line" : ""} ${className}`} data-glad={glad || undefined} style={style} width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-      {line ? <path d={FACE} fill="none" stroke="currentColor" strokeWidth="1.600" transform="translate(1.067 1.067) scale(.9111)" /> : <path d={FACE} />}
+      {line ? <path d={FACE} fill="none" stroke="currentColor" strokeWidth={STROKE / 0.917} transform="translate(1 1) scale(.917)" /> : <path d={FACE} />}
       {eyes}
     </svg>
   );
@@ -113,28 +113,62 @@ export function Face({ size = 24, line = false, glad = false, style, className =
 const TABS = ["tasks", "goals", "agent", "profile"] as const;
 export type Tab = (typeof TABS)[number];
 
-/** The four pages at the foot; the one on screen stands on a plate, its sign full of ink. */
+/** The app's line, and one of its cards on the sign of Goals: `grown` out of its edge by so much. */
+const STROKE = 1.500;
+const card = (x: number, y: number, turn: number, grown: number) => ({
+  x: -5.450 - grown,
+  y: -7.200 - grown,
+  width: 10.900 + 2 * grown,
+  height: 14.400 + 2 * grown,
+  rx: 3.100 + grown,
+  transform: `translate(${x} ${y}) rotate(${turn})`,
+});
+const front = (grown: number) => card(8.350, 13.150, -7, grown);
+const back = (grown: number) => card(15.600, 10.800, 7, grown);
+
+/** The four pages at the foot, their signs as the app draws them (ios/Hyperanchor/Design/TabGlyph.swift); the one on screen stands on a plate, full of ink. */
 export function Tabs({ on, tap }: { on: Tab; tap?: Tab }) {
+  const box = { width: 24, height: 24, viewBox: "0 0 24 24", strokeLinejoin: "round" } as const;
+  const line = { ...box, fill: "none", stroke: "currentColor", strokeWidth: STROKE };
+  const full = { ...box, fill: "currentColor" };
+  const list = (color: string, more: number) =>
+    [9.250, 14.750].map((y) => (
+      <g key={y} stroke="none" fill={color}>
+        <circle cx="7.900" cy={y} r={1.080 + more / 2} />
+        <rect x={11.200 - (STROKE + more) / 2} y={y - (STROKE + more) / 2} width={5 + STROKE + more} height={STROKE + more} rx={(STROKE + more) / 2} />
+      </g>
+    ));
   const sign = {
-    tasks: (
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.600" strokeLinecap="round">
-        <rect x="3.800" y="3.800" width="16.400" height="16.400" rx="4.700" fill={on === "tasks" ? "currentColor" : "none"} />
-        <g stroke={on === "tasks" ? "var(--i-plate)" : "currentColor"} strokeWidth="1.750">
-          <path d="M7.700 9.300h.01M7.700 14.700h.01M11 9.300h5.300M11 14.700h5.300" />
-        </g>
-      </svg>
-    ),
-    goals: (
-      <svg width="24" height="24" viewBox="0 0 24 24" fill={on === "goals" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.600" strokeLinejoin="round">
-        <path d="M11.600 5.700c.2-1.300 1-2 2.300-1.800l5 .7c1.400.2 2.100 1 1.900 2.400l-1.400 9.500c-.2 1.400-1.100 2-2.400 1.800l-2.700-.4" />
-        <rect x="-4.850" y="-6.400" width="9.700" height="12.800" rx="2.100" transform="translate(8.700 12.600) rotate(-7.500)" fill={on === "goals" ? "currentColor" : "var(--i-page)"} />
-      </svg>
-    ),
+    tasks:
+      on === "tasks" ? (
+        <svg {...full}>
+          <rect x="3" y="3" width="18" height="18" rx="5.400" />
+          {list("var(--i-plate)", 0.100)}
+        </svg>
+      ) : (
+        <svg {...line}>
+          <rect x="3.750" y="3.750" width="16.500" height="16.500" rx="4.650" />
+          {list("currentColor", 0)}
+        </svg>
+      ),
+    goals:
+      on === "goals" ? (
+        <svg {...full}>
+          <rect {...back(0)} />
+          <rect {...front(STROKE * 0.950)} fill="var(--i-plate)" />
+          <rect {...front(0)} />
+        </svg>
+      ) : (
+        <svg {...line}>
+          <rect {...back(-STROKE / 2)} />
+          <rect {...front(-STROKE / 2)} fill="var(--i-page)" />
+        </svg>
+      ),
     agent: <Face line={on !== "agent"} />,
     profile: (
-      <svg width="24" height="24" viewBox="0 0 24 24" fill={on === "profile" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.600" strokeLinejoin="round">
-        <circle cx="12" cy="7.300" r="3.900" />
-        <path d="M4.700 18.400c0-2.900 3.200-4.900 7.300-4.900s7.300 2 7.300 4.900c0 1.200-.6 1.700-1.700 1.700H6.400c-1.100 0-1.700-.5-1.700-1.700Z" />
+      <svg {...line}>
+        <circle cx="12" cy="7.500" r="3.850" />
+        <path d="M4.550 18.600C4.550 15.975 7.500 14.350 12 14.350S19.450 15.975 19.450 18.600C19.450 19.650 18.925 20.250 17.800 20.250H6.200C5.075 20.250 4.550 19.650 4.550 18.600Z" />
       </svg>
     ),
   };
@@ -150,12 +184,13 @@ export function Tabs({ on, tap }: { on: Tab; tap?: Tab }) {
   );
 }
 
-/** The field at the foot, and Speak beside it. */
-export const Field = ({ words }: { words: string }) => (
+/** The field at the foot, and Speak beside it: a pinch of the sky in a round button of the same glass. */
+export const Field = ({ words, speak }: { words: string; speak?: boolean }) => (
   <div className="i-field">
     <span>{words}</span>
     <span>
-      <SkyMark size={26} />
+      <SkyMark size={23} />
+      <Finger on={!!speak} />
     </span>
   </div>
 );

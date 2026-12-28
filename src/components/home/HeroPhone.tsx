@@ -1,29 +1,86 @@
 "use client";
 
-import { useRef } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Face, Iphone, Status } from "./ios";
-import { AgentPage, DayPage, GoalsPage, Island, Notice, RoadPage } from "./pages";
+import { AgentPage, DayPage, GoalsPage, Island, Notice, RoadPage, Says } from "./pages";
 import { useFace, useRound, useSteps } from "./play";
+import { speechOf } from "./speech";
 import type { Words } from "./words";
 
-/** The way through the app: a call ticked off, a day of yoga, the road to every goal, the agent's advice, and round again. */
-const TOUR = [1700, 2000, 2900, 4700, 4950, 6100, 6400, 8000, 8300, 11000, 11250, 13300, 13600, 15200, 16600, 16850] as const;
-const [, TICK, TICKED, GONE, TO_GOALS, GOALS, DAY, DAYED, TURN, ROAD, TO_AGENT, AGENT, MOVE, MOVED, CALM, TO_DAY] = Array.from({ length: 17 }, (_, i) => i);
+/** The sky, the night and the voice come after the page: nobody waits for them. */
+const PhoneVoice = dynamic(() => import("./PhoneVoice"), { ssr: false });
+const LEAD = 1100;
 
 /**
- * The phone in the middle of the first screen, going through the iPhone app by itself, and what comes of the app outside
- * it at its sides: a message in the morning, the round in the Dynamic Island, the agent's word, a week of work.
+ * The way through the app: three things said out loud and there they are, one ticked off, a day of yoga, the road to every
+ * goal, the agent's advice, and round again. Each moment by how long after the one before it comes (ms); `talk`: how
+ * long the sentence takes to say, which is another time in every language.
+ */
+const story = (talk: number) => ({
+  speak: 1500,
+  night: 260,
+  press: LEAD + talk,
+  lands: 280,
+  clear: 2000,
+  tick: 1500,
+  ticked: 300,
+  gone: 900,
+  toGoals: 1300,
+  goals: 250,
+  day: 1150,
+  dayed: 300,
+  turn: 1600,
+  road: 300,
+  toAgent: 2900,
+  agent: 250,
+  move: 2050,
+  moved: 300,
+  calm: 1600,
+  toDay: 1500,
+  again: 250,
+});
+type Moment = keyof ReturnType<typeof story>;
+const MOMENTS = Object.keys(story(0)) as Moment[];
+
+/**
+ * The phone in the middle, going through the iPhone app by itself. What comes of the app outside it (the morning's
+ * reminder, Focus in the Dynamic Island, the agent's word, a week of work) comes out from behind it once the page is on
+ * its way down, and is gone again at its top: the first screen is the phone's alone.
  */
 export function HeroPhone({ w, label }: { w: Words; label: string }) {
   const box = useRef<HTMLDivElement>(null);
   const agent = useRef<HTMLDivElement>(null);
-  const { step, seen, still } = useSteps(box, TOUR, { rest: 500, share: 0.12, end: 0 });
+  const times = useMemo(() => {
+    let at = 0;
+    return Object.values(story(speechOf(w.said).press)).map((ms) => (at += ms));
+  }, [w.said]);
+  const { step, seen, still } = useSteps(box, times, { rest: 500, share: 0.12, end: 0 });
+  const is = (from: Moment, to?: Moment) => step > MOMENTS.indexOf(from) && !(to && step > MOMENTS.indexOf(to));
+  const [out, setOut] = useState(false);
+  useEffect(() => {
+    let raf = 0;
+    const look = () => {
+      raf = 0;
+      setOut(window.scrollY > 90 && box.current!.getBoundingClientRect().top < window.innerHeight * 0.500);
+    };
+    const ask = () => void (raf ||= requestAnimationFrame(look));
+    look();
+    window.addEventListener("scroll", ask, { passive: true });
+    window.addEventListener("resize", ask);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", ask);
+      window.removeEventListener("resize", ask);
+    };
+  }, []);
   const left = useRound(seen && !still, 25, 3);
   useFace(agent);
-  const page = step < GOALS || step >= TOUR.length ? "day" : step < ROAD ? "goals" : step < AGENT ? "road" : "agent";
+  const page = !is("goals") || is("again") ? "day" : is("agent") ? "agent" : is("road") ? "road" : "goals";
+  const day = !is("again");
   return (
     <div ref={box} className="hp-show" role="img" aria-label={label}>
-      <div className="hp-side i-part" aria-hidden="true">
+      <div className="hp-side i-part" aria-hidden="true" data-out={out || undefined}>
         <div className="hp-sat hp-sat-a">
           <Notice title={w.morning[0]} text={w.morning[1]} when="8:00" />
         </div>
@@ -33,9 +90,7 @@ export function HeroPhone({ w, label }: { w: Words; label: string }) {
         <div className="hp-sat hp-sat-c">
           <div ref={agent} className="hp-says">
             <Face size={74} />
-            <p>
-              {w.pace[0]} <em>{w.pace[1]}</em>
-            </p>
+            <Says words={w.full} />
           </div>
         </div>
         <div className="hp-sat hp-sat-d">
@@ -49,21 +104,31 @@ export function HeroPhone({ w, label }: { w: Words; label: string }) {
       </div>
       <div className="hp-rise" aria-hidden="true" inert>
         <Iphone>
-          <Status />
+          <Status night={is("night", "lands")} />
           <div className="i-pages">
             <div data-on={page === "day" || undefined}>
-              <DayPage w={w} touched={step === TICK} ticked={step >= TICKED && step < TOUR.length} gone={step >= GONE && step < TOUR.length} tap={step === TO_GOALS ? "goals" : undefined} />
+              <DayPage
+                w={w}
+                speak={is("speak", "night")}
+                came={day && is("lands")}
+                toast={is("lands", "tick")}
+                touched={is("tick", "ticked")}
+                ticked={day && is("ticked")}
+                gone={day && is("gone")}
+                tap={is("toGoals", "goals") ? "goals" : undefined}
+              />
             </div>
             <div data-on={page === "goals" || undefined}>
-              <GoalsPage w={w} done={step >= DAYED ? 12 : 11} touched={step === DAY} turning={step === TURN} />
+              <GoalsPage w={w} done={is("dayed") ? 12 : 11} touched={is("day", "dayed")} turning={is("turn", "road")} />
             </div>
             <div data-on={page === "road" || undefined}>
-              <RoadPage w={w} laid={step >= ROAD && step < TOUR.length} tap={step === TO_AGENT ? "agent" : undefined} />
+              <RoadPage w={w} laid={is("road") && day} tap={is("toAgent", "agent") ? "agent" : undefined} />
             </div>
             <div data-on={page === "agent" || undefined}>
-              <AgentPage w={w} awake={step >= AGENT} press={step === MOVE} moved={step >= MOVED} glad={step >= MOVED && step < CALM} tap={step === TO_DAY ? "tasks" : undefined} />
+              <AgentPage w={w} awake={is("agent")} press={is("move", "moved")} moved={is("moved")} glad={is("moved", "calm")} tap={is("toDay", "again") ? "tasks" : undefined} />
             </div>
           </div>
+          {is("night", "clear") && <PhoneVoice w={w} press={is("press")} lands={is("lands")} />}
         </Iphone>
       </div>
     </div>
@@ -71,7 +136,7 @@ export function HeroPhone({ w, label }: { w: Words; label: string }) {
 }
 
 /** What was done on the days of a week, and what is open: Analytics, small. */
-export const WeekBars = ({ days }: { days: string[] }) => (
+const WeekBars = ({ days }: { days: string[] }) => (
   <div className="hp-weekbars">
     {(
       [

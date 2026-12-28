@@ -7,7 +7,7 @@
 :is(.i-phone, .i-part) {
   font-size: 16px;
   line-height: 22px;
-  letter-spacing: -0.012em;
+  letter-spacing: calc(-0.012em + var(--sf));
   color: var(--ink);
   text-align: left;
   user-select: none;
@@ -60,6 +60,14 @@
   z-index: 20;
   height: 62px;
 }
+/* (over Speak's night) */
+.i-status {
+  transition: color 0.2s;
+}
+.i-status[data-night] {
+  color: #ededed;
+  transition-delay: 0.380s;
+}
 .i-status b {
   position: absolute;
   left: 34px;
@@ -69,7 +77,7 @@
   font-size: 17.500px;
   font-weight: 600;
   line-height: 23px;
-  letter-spacing: -0.01em;
+  letter-spacing: calc(-0.01em + var(--sf));
   font-variant-numeric: tabular-nums;
 }
 .i-status i {
@@ -113,7 +121,7 @@
   font-size: 22px;
   font-weight: 600;
   line-height: 28px;
-  letter-spacing: -0.028em;
+  letter-spacing: calc(-0.028em + var(--sf));
   white-space: nowrap;
 }
 .i-head > svg {
@@ -128,7 +136,7 @@
   font-size: 17px;
   font-style: normal;
   font-weight: 500;
-  letter-spacing: -0.02em;
+  letter-spacing: calc(-0.02em + var(--sf));
   color: var(--ink-3);
 }
 .i-head > .i-glass {
@@ -149,7 +157,7 @@
   box-shadow: var(--i-glass-edge);
   font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.012em;
+  letter-spacing: calc(-0.012em + var(--sf));
 }
 .i-list {
   position: absolute;
@@ -232,11 +240,19 @@
   white-space: nowrap;
   transition: color 0.24s;
 }
+/* (a box of its own: Safari doesn't mask a line's words, and Speak's stars would settle on letters that are there already) */
+.i-name > [data-title] {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
 .i-name small {
   display: block;
   font-size: 13px;
   line-height: 18px;
-  letter-spacing: -0.005em;
+  letter-spacing: calc(-0.005em + var(--sf));
   color: var(--ink-3);
 }
 .i-gap {
@@ -260,7 +276,7 @@
   font-size: 10.500px;
   font-weight: 600;
   line-height: 1;
-  letter-spacing: 0.02em;
+  letter-spacing: calc(0.02em + var(--sf));
   color: var(--ink-2);
 }
 .i-row[data-done] .i-name {
@@ -343,9 +359,10 @@
   position: absolute;
   inset: auto 16px 86px;
   display: flex;
-  gap: 9px;
+  gap: 10px;
 }
 .i-field > span {
+  position: relative;
   display: flex;
   align-items: center;
   flex: 1;
@@ -379,10 +396,7 @@
   width: 68px;
   height: 44px;
   border-radius: 22px;
-  color: var(--ink-2);
-  transition:
-    background-color 0.2s,
-    color 0.2s;
+  color: var(--ink-3);
 }
 .i-tabs > [data-on] {
   background: var(--i-plate);
@@ -465,7 +479,7 @@
   background: var(--i-key);
   font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: calc(-0.02em + var(--sf));
   white-space: nowrap;
   color: var(--ink);
   transition: transform 0.22s var(--spring);
@@ -489,5 +503,153 @@
   height: 34px;
   padding: 0 14px;
   font-size: 14px;
-  letter-spacing: -0.012em;
+  letter-spacing: calc(-0.012em + var(--sf));
+}
+
+/* ── What was just done, over the field ── */
+.i-toast {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: max-content;
+  height: 44px;
+  padding: 0 18px 0 20px;
+  border-radius: 22px;
+  background: var(--i-glass);
+  box-shadow: var(--i-glass-edge);
+  font-size: 14px;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(12px);
+}
+.i-toast b {
+  padding-left: 13px;
+  border-left: 1px solid var(--i-picked-edge);
+  font-weight: 600;
+}
+.i-screen .i-toast {
+  position: absolute;
+  inset: auto auto 169px 50%;
+  z-index: 6;
+  translate: -50% 0;
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+}
+.i-screen .i-toast[data-on] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.3s 1.100s,
+    transform 0.5s 1.100s var(--spring);
+}
+
+/* ── Speak: the night over the page (PhoneVoice.tsx). Everything stands where the app has it (SpeakRoom.swift). ── */
+.hp .i-night {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  background: none;
+  text-align: center;
+}
+.hp .i-night[data-dark] {
+  background: #141414;
+}
+.i-night[data-lands] {
+  opacity: 0;
+  transition: opacity 0.45s ease-in-out;
+}
+.i-night > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.i-sky {
+  position: absolute;
+  left: 20px;
+  top: 124px;
+  width: 400px;
+  height: 400px;
+}
+.i-told {
+  position: absolute;
+  inset: 552px 24px auto;
+  height: 240px;
+  --ground: #141414;
+}
+.i-prompt {
+  position: absolute;
+  inset: 0 0 auto;
+  display: grid;
+  gap: 8px;
+  text-wrap: balance;
+}
+.i-prompt b {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+  letter-spacing: calc(-0.018em + var(--sf));
+}
+.i-prompt span {
+  font-size: 16px;
+  line-height: 21px;
+  color: var(--ink-2);
+}
+.i-count {
+  position: absolute;
+  inset: auto 0 132px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.i-answers {
+  position: absolute;
+  inset: auto 0 66px;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.i-answers > span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 124px;
+  height: 50px;
+  padding: 0 24px;
+  border-radius: 25px;
+  background: var(--i-key);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: calc(-0.012em + var(--sf));
+  transition: transform 0.2s var(--spring);
+}
+.i-answers > :last-child {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.i-answers > :last-child .i-finger {
+  background: color-mix(in srgb, var(--on-primary) 32%, transparent);
+}
+.i-answers > [data-press] {
+  transform: scale(0.960);
+}
+:is(.i-prompt > *, .i-answers) {
+  animation: i-told 0.42s 0.480s ease-out backwards;
+}
+.i-prompt span {
+  animation-delay: 0.570s;
+}
+@keyframes i-told {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+:is(.i-told, .i-prompt, .i-count, .i-answers) {
+  transition: opacity 0.18s;
+}
+:is(.i-told, .i-prompt, .i-count, .i-answers)[data-off] {
+  opacity: 0;
 }
