@@ -20,8 +20,9 @@ import { ru } from "./locales/ru";
  *
  * Which language: chosen in Settings and kept on this device. Until a choice is made, a browser in Belarusian gets
  * Belarusian, and any other English. Dates follow it (dates.ts); so do numbers. The app itself is drawn in the browser
- * only, so the language is known before anything is on screen; the pages the server draws (sign-in, the legal pages)
- * stay in English.
+ * only, so the language is known before anything is on screen. The main page and sign-in are drawn by the server in the
+ * language the browser asks for, or the one picked there (`trIn`, `langAsked`); whoever goes on from there into the app
+ * keeps it. The legal pages stay in English.
  */
 export type Lang = "en" | "ru" | "pl" | "be";
 /** Each language by its own name, as Settings offers them. */
@@ -92,6 +93,19 @@ function counted(lang: Lang, n: number, one: string, other: string) {
   const form = r.select(n);
   // A fraction ("3.5 задачи") takes the form for a few.
   return typeset(form === "one" ? e[0] : form === "many" ? e[2] : e[1]);
+}
+
+/** `tr` in a language that is given, for the pages the server draws for whoever asks (the main page, sign-in). */
+export const trIn = (lang: Lang) => (text: string, vars?: Vars) => fill(word(lang, text), vars);
+
+/** The first of the four languages a browser lists (its Accept-Language header), else English. */
+export function langAsked(header: string | null): Lang {
+  const asked = (header ?? "").split(",").map((part) => {
+    const [tag, ...params] = part.trim().split(";");
+    const q = params.map((x) => /^\s*q=([\d.]+)/.exec(x)?.[1]).find(Boolean);
+    return { code: tag.split("-")[0].toLowerCase(), q: q ? Number(q) : 1 };
+  });
+  return asked.sort((a, b) => b.q - a.q).find((x): x is { code: Lang; q: number } => isLang(x.code))?.code ?? "en";
 }
 
 // ── The language on this device ──
