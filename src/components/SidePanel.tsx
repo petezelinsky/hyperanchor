@@ -104,8 +104,12 @@ export function SidePanel({
       const shape = p ? `inset(${c.top}px 0 ${c.below}px 0 round ${round}px)` : "";
       el.style.transform = x;
       if (shape !== c.said) el.style.clipPath = c.said = shape;
+      // (the bar at the page's foot goes along, inside the same corners)
       const bar = document.querySelector<HTMLElement>("[data-bar]");
-      if (bar) bar.style.transform = x;
+      if (bar) {
+        bar.style.transform = x;
+        bar.style.clipPath = p ? `inset(-100vh 0 0 0 round 0 0 ${round}px ${round}px)` : "";
+      }
       if (veil.current) {
         veil.current.style.transform = x;
         veil.current.style.opacity = String(p);
@@ -169,7 +173,8 @@ export function SidePanel({
   useEffect(
     () => () => {
       cancelAnimationFrame(frame.current);
-      document.querySelector<HTMLElement>("[data-bar]")?.style.removeProperty("transform");
+      const bar = document.querySelector<HTMLElement>("[data-bar]");
+      if (bar) bar.style.transform = bar.style.clipPath = "";
     },
     [],
   );
@@ -180,6 +185,8 @@ export function SidePanel({
   useEffect(() => {
     let g: { id: number; x: number; y: number; p: number; on: boolean; was: { x: number; t: number } } | null = null;
     const down = (e: PointerEvent) => {
+      // (a second finger doesn't leave the page halfway: the first goes on with it)
+      if (g?.on) return;
       if (e.pointerType !== "touch" || !e.isPrimary) return void (g = null);
       const { open, off } = latest.current;
       const from = e.target as Element;
@@ -282,7 +289,7 @@ export function SidePanel({
   );
 }
 
-const ROW = "press flex h-[52px] w-full items-center gap-4 rounded-full pr-3.5 pl-3 text-left text-[17px] leading-6 text-ink [--give:0.98]";
+const ROW = "press flex h-[52px] w-full items-center gap-4 rounded-full pr-3.5 pl-3 text-left text-[17px] leading-6 text-ink [--give:0.98] focus-visible:-outline-offset-2";
 
 function Pages({
   veil,

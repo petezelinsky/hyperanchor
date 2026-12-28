@@ -466,6 +466,11 @@
 [data-aside] {
   position: relative;
   z-index: 1;
+  will-change: transform;
+}
+/* (Safari leaves out part of a moved page that holds a box cut at the sides; the page itself is cut there meanwhile.) */
+[data-aside] main {
+  overflow: visible;
 }
 
 /* Where the system picks the colors (Windows' high contrast), fills and shadows are gone: outlines say what they said. */
