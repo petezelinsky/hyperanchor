@@ -1,14 +1,16 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { LANGS, trIn, type Lang } from "@/lib/i18n";
 import { APP_STORE } from "@/lib/site";
-import { Wordmark } from "../Brand";
+import { Mark } from "../Brand";
 import { ThemeSwitch } from "../ThemeSwitch";
 import { HeroPhone } from "./HeroPhone";
 import { HoldStill } from "./HoldStill";
 import { EnterLink, LangLink } from "./links";
 import { QrCode } from "./QrCode";
-import { AgentScene, DaysScene, EndFace, FocusScene, LockScene, RoadScene, SplitScene } from "./scenes";
+import { AgentScene, DaysScene, FocusScene, LockScene, RoadScene, SplitScene } from "./scenes";
+import { EndMark } from "./EndMark";
 import { Speak } from "./Speak";
 import { TopBar } from "./TopBar";
 import { wordsFor } from "./words";
@@ -32,16 +34,25 @@ function StoreBadge({ lang, label }: { lang: Lang; label: string }) {
   );
 }
 
-/** A sentence whose words come one after another: as the page opens, or as it goes by (home.css). */
+/**
+ * A sentence that is inked word by word as it goes by (home.css). The words stay in their line: only their color changes,
+ * so no browser takes them apart.
+ */
 const Told = ({ children: text }: { children: string }) =>
   text.split(" ").map((word, i) => (
-    <span key={i}>
+    <span key={i} className="hp-word" style={{ "--i": i } as CSSProperties}>
       {i > 0 && " "}
-      <span className="hp-word" style={{ "--i": i } as CSSProperties}>
-        {word}
-      </span>
+      {word}
     </span>
   ));
+
+/** The name with its sign, set on one line: the sign's stems stand on the letters' own line and reach as high and as low. */
+const Name = () => (
+  <Link href="/" aria-label="Hyperanchor" className="hp-name">
+    <Mark size={26} />
+    <span>hyperanchor</span>
+  </Link>
+);
 
 function Card({ area, night, title, text, children }: { area: string; night?: boolean; title: string; text: string; children: ReactNode }) {
   return (
@@ -60,48 +71,41 @@ function Card({ area, night, title, text, children }: { area: string; night?: bo
  *
  * The page and the app on it speak the reader's language: the iPhone app is in the same four since version 1.1.
  */
-export function Landing({ lang, inside = false }: { lang: Lang; inside?: boolean }) {
+export async function Landing({ lang, inside = false }: { lang: Lang; inside?: boolean }) {
   const tr = trIn(lang);
+  // On Apple's devices the page is set in their own San Francisco, which stands closer by itself (home.css, --sf).
+  const apple = /Mac OS X|iPhone|iPad/.test((await headers()).get("user-agent") ?? "");
   const w = wordsFor(lang);
   const enter = inside ? "/" : "/signin";
-  const get = (
-    <div className="hp-get">
-      <StoreBadge lang={lang} label={tr("Download on the App Store")} />
-      <p>
-        {tr("Free for now. iPhone, iPad and the web.")}{" "}
-        <EnterLink lang={lang} href={enter} className="hp-web">
-          {inside ? tr("Open the app") : tr("Or open it in the browser")}
-        </EnterLink>
-      </p>
-    </div>
-  );
   const calm = [
     [tr("Nothing turns red"), tr("What you didn’t finish waits until you want it.")],
     [tr("No streak to lose"), tr("Miss a day, and it moves to the end.")],
-    [tr("Nothing shouts"), tr("Every reminder is off until you turn it on.")],
+    [tr("No noise"), tr("Every reminder is off until you turn it on.")],
   ];
   return (
-    <div lang={lang} className="hp">
+    <div lang={lang} className={`hp ${apple ? "hp-sf" : ""}`}>
       <TopBar
+        name={<Name />}
         get={
           <a href={APP_STORE} className="hp-take">
             {tr("Get the app")}
           </a>
         }
-      >
-        <Wordmark href="/" size={22} />
-        <EnterLink lang={lang} href={enter} className="hp-enter">
-          {inside ? tr("Open the app") : tr("Sign in")}
-        </EnterLink>
-      </TopBar>
+        enter={
+          <EnterLink lang={lang} href={enter} className="hp-enter">
+            {inside ? tr("Open the app") : tr("Sign in")}
+          </EnterLink>
+        }
+      />
 
       <main>
         <section className="hp-hero">
-          <h1>
-            <Told>{tr("An anchor for your day")}</Told>
-          </h1>
-          <p className="hp-lead">{tr("A calm planner for people with ADHD, for anyone who wants to stick to a plan at last, and for days that keep drifting away.")}</p>
-          {get}
+          <h1>{tr("An anchor for your day")}</h1>
+          <p className="hp-lead">{tr("A calm planner for people with ADHD, and for anyone who needs a plan.")}</p>
+          <div className="hp-get">
+            <StoreBadge lang={lang} label={tr("Download on the App Store")} />
+            <p>{tr("Free for now")}</p>
+          </div>
           <HeroPhone w={w} label={tr("Hyperanchor on an iPhone")} />
         </section>
 
@@ -163,15 +167,14 @@ export function Landing({ lang, inside = false }: { lang: Lang; inside?: boolean
           <div className="hp-last">
             <StoreBadge lang={lang} label={tr("Download on the App Store")} />
             {/* From a computer the phone in one's hand is the way there. */}
-            <figure className="hp-qr">
+            <span className="hp-qr" role="img" aria-label={tr("Point your iPhone’s camera here")} title={tr("Point your iPhone’s camera here")}>
               <QrCode />
-              <figcaption>{tr("Point your iPhone’s camera here")}</figcaption>
-            </figure>
+            </span>
           </div>
           <EnterLink lang={lang} href={enter} className="hp-web">
             {inside ? tr("Open the app") : tr("Or open it in the browser")}
           </EnterLink>
-          <EndFace />
+          <EndMark />
         </section>
       </main>
 

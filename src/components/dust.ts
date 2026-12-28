@@ -20,8 +20,8 @@ export type CardShot = {
   words: Word[];
 };
 
-/** A word on the page: where it stands (its left edge and its middle line) and what it is set in. */
-export type Word = { text: string; x: number; y: number; font: string; spacing: string; color: string };
+/** A word on the page: where it stands (its left edge and its middle line), how wide it is and what it is set in. */
+export type Word = { text: string; x: number; y: number; wide: number; font: string; spacing: string; color: string };
 
 /** The words of `el`, each where the page put it (`scale`: how much smaller it is drawn than it was laid out). */
 export function wordsIn(el: Element, scale = 1): Word[] {
@@ -39,13 +39,13 @@ export function wordsIn(el: Element, scale = 1): Word[] {
       range.setStart(node, at);
       range.setEnd(node, at + m[0].length);
       const rects = range.getClientRects();
-      if (rects.length === 1) words.push({ text: m[0], x: rects[0].left, y: rects[0].top + rects[0].height / 2, font, spacing, color: cs.color });
+      if (rects.length === 1) words.push({ text: m[0], x: rects[0].left, y: rects[0].top + rects[0].height / 2, wide: rects[0].width, font, spacing, color: cs.color });
       else
         for (let i = 0; i < m[0].length; i++) {
           range.setStart(node, at + i);
           range.setEnd(node, at + i + 1);
           const c = range.getClientRects()[0];
-          if (c) words.push({ text: m[0][i], x: c.left, y: c.top + c.height / 2, font, spacing, color: cs.color });
+          if (c) words.push({ text: m[0][i], x: c.left, y: c.top + c.height / 2, wide: c.width, font, spacing, color: cs.color });
         }
     }
   }
@@ -60,8 +60,14 @@ export function drawWords(ctx: CanvasRenderingContext2D, words: Word[], x: numbe
     (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = w.spacing;
     ctx.fillStyle = w.color;
     // (the letters stand as far under the line's middle as the font rises higher over them than it goes down)
-    const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = ctx.measureText(w.text);
-    ctx.fillText(w.text, w.x - x, w.y - y + (up - down) / 2);
+    const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down, width } = ctx.measureText(w.text);
+    // (Safari sets a canvas's letters further apart than the page's: here a word is as wide as it is there)
+    const fit = width && w.wide ? w.wide / width : 1;
+    ctx.save();
+    ctx.translate(w.x - x, w.y - y + (up - down) / 2);
+    if (Math.abs(fit - 1) > 0.004) ctx.scale(fit, 1);
+    ctx.fillText(w.text, 0, 0);
+    ctx.restore();
   }
 }
 

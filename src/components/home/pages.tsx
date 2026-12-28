@@ -6,8 +6,11 @@ import type { Words } from "./words";
 
 // ── Tasks ──
 
-/** Today: two meetings from the calendar, the day's tasks, and the groups under them. `ticked`: the call is made. */
-export function DayPage({ w, touched, ticked, gone, tap }: { w: Words; touched?: boolean; ticked?: boolean; gone?: boolean; tap?: Tab }) {
+/**
+ * Today: a meeting from the calendar, the day's tasks, and the groups under them. `came`: what was said out loud is in the
+ * list, over the others, each with its day; `ticked`: the client has their answer.
+ */
+export function DayPage({ w, speak, came, toast, touched, ticked, gone, tap }: { w: Words; speak?: boolean; came?: boolean; toast?: boolean; touched?: boolean; ticked?: boolean; gone?: boolean; tap?: Tab }) {
   return (
     <>
       <div className="i-head">
@@ -20,21 +23,19 @@ export function DayPage({ w, touched, ticked, gone, tap }: { w: Words; touched?:
         </span>
       </div>
       <div className="i-list">
-        {w.meetings.map(([what, when]) => (
-          <div key={what} className="i-meet">
-            <span>{what}</span>
-            <span>{when}</span>
-          </div>
-        ))}
+        <div className="i-meet">
+          <span>{w.meeting[0]}</span>
+          <span>{w.meeting[1]}</span>
+        </div>
         <div className="i-tasks">
+          {came && w.found.map(([title, day, size]) => <Row key={title} title={title} day={day === w.today ? undefined : day} size={size} isNew />)}
           <Row title={w.yoga} under={w.yogaDay} size="S" />
           <div className="i-goes" data-gone={gone || undefined}>
             <div>
-              <Row title={w.call} size="S" touched={touched} done={ticked} />
+              <Row title={w.client} size="S" touched={touched} done={ticked} />
             </div>
           </div>
-          <Row title={w.draft} size="L" />
-          <Row title={w.walk} size="M" />
+          <Row title={w.slides} size="L" />
           <Row
             title={w.move}
             size="XL"
@@ -45,17 +46,24 @@ export function DayPage({ w, touched, ticked, gone, tap }: { w: Words; touched?:
               </span>
             }
           />
-          {w.rest.map(([title, size]) => (
-            <Row key={title} title={title} size={size} />
-          ))}
+          <Row title={w.bills} size="XS" />
         </div>
         <Chips words={w.groups} count={[1, 2, gone ? 3 : 2]} />
       </div>
-      <Field words={w.newTask} />
+      <Toast w={w} on={!!toast} />
+      <Field words={w.newTask} speak={speak} />
       <Tabs on="tasks" tap={tap} />
     </>
   );
 }
+
+/** What was just done, and the way back from it. */
+const Toast = ({ w, on }: { w: Words; on: boolean }) => (
+  <span className="i-toast" data-on={on || undefined}>
+    {w.added}
+    <b>{w.undo}</b>
+  </span>
+);
 
 // ── Goals ──
 
@@ -335,7 +343,7 @@ export const LiveCard = ({ w, left, ticked }: { w: Words; left: string; ticked?:
   <div className="i-live">
     <Circle size={26} done={ticked} />
     <div>
-      <b>{w.draft}</b>
+      <b>{w.slides}</b>
       <span>{w.thirdOf}</span>
     </div>
     <em>{left}</em>
@@ -348,7 +356,7 @@ export const Island = ({ w, left }: { w: Words; left: string }) => (
   <div className="i-island">
     <span>{w.thirdOf}</span>
     <em>{left}</em>
-    <b>{w.draft}</b>
+    <b>{w.slides}</b>
     <i />
     <div>
       <span>{w.later}</span>

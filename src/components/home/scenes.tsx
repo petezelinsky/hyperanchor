@@ -188,7 +188,7 @@ export function SplitScene({ w }: { w: Words }) {
           </div>
         </div>
       </div>
-      <Row title={w.call} size="S" />
+      <Row title={w.client} size="S" />
     </div>
   );
 }
@@ -236,7 +236,7 @@ export function FocusScene({ w }: { w: Words }) {
   const box = useRef<HTMLDivElement>(null);
   const { step, seen, still } = useSteps(box, [3400, 3700, 4700, 8200, 8500, 9500], { rest: 3200, end: 0 });
   const left = useRound(seen && !still, 25, 3);
-  const deck = [w.draft, w.call, w.walk];
+  const deck = [w.slides, w.client, w.bills];
   const gone = step >= 6 ? 2 : step >= 3 ? 1 : 0;
   const press = step === 1 || step === 4;
   const ticked = step === 2 || step === 5;
@@ -299,19 +299,6 @@ export function LockScene({ w }: { w: Words }) {
           </div>
         </div>
       </Iphone>
-    </div>
-  );
-}
-
-// ── The end ──
-
-/** The agent looks out from behind the page's lower edge, after whoever is there. */
-export function EndFace() {
-  const box = useRef<HTMLDivElement>(null);
-  useFace(box);
-  return (
-    <div ref={box} className="hp-peek" aria-hidden="true">
-      <Face size={420} />
     </div>
   );
 }
