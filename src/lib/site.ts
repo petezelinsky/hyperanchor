@@ -1,8 +1,8 @@
 import { headers } from "next/headers";
 import { isLang, langAsked, type Lang } from "./i18n";
 
-/** The iPhone and iPad app in the App Store. */
-export const APP_STORE = "https://apps.apple.com/us/iphone/search?term=hyperanchor";
+/** The iPhone and iPad app in the App Store: its own page, in the store of whoever comes (the address names no country). */
+export const APP_STORE = "https://apps.apple.com/app/id6849553321";
 /** The way there that goes on a code to scan and in print: /ios sends whoever comes to the App Store (app/ios/route.ts). */
 export const APP_LINK = "https://hyperanchor.app/ios";
 

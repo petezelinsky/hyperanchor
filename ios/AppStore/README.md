@@ -31,7 +31,7 @@ Split it (части большой задачи), One tick a day (цель по
 | Marketing URL | https://hyperanchor.app |
 | Privacy Policy URL | https://hyperanchor.app/privacy |
 | Copyright | 2026 Hyperanchor |
-| Age rating | 4+ (во всех вопросах анкеты — None / No: нет чата с людьми, нет открытого веба, нет рекламы, нет контента от других людей; AI работает только с задачами и целями самого человека: раскладывает сказанное и, когда попросят, пишет план) |
+| Age rating | 13+ (так решил владелец 29 декабря 2026: в Terms сайта минимум 13 лет; посчитанный рейтинг 4+, в последнем шаге анкеты «Override to Higher Age Rating». Во всех вопросах анкеты — None / No: нет чата с людьми, нет открытого веба, нет рекламы, нет контента от других людей; AI работает только с задачами и целями самого человека: раскладывает сказанное и, когда попросят, пишет план) |
 
 **Promotional text (≤170):**
 New: tasks that repeat, meetings from your calendar, and an Agent that notices what you miss. Say your day out loud, and it is planned. Free, with no ads.
