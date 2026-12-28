@@ -1,158 +1,202 @@
 import Link from "next/link";
+import type { CSSProperties, ReactNode } from "react";
 import { LANGS, trIn, type Lang } from "@/lib/i18n";
 import { APP_STORE } from "@/lib/site";
 import { Wordmark } from "../Brand";
 import { ThemeSwitch } from "../ThemeSwitch";
+import { HeroPhone } from "./HeroPhone";
+import { HoldStill } from "./HoldStill";
 import { EnterLink, LangLink } from "./links";
-import { Phone, type PhoneWords } from "./Phone";
 import { QrCode } from "./QrCode";
+import { AgentScene, DaysScene, EndFace, FocusScene, LockScene, RoadScene, SplitScene } from "./scenes";
+import { Speak } from "./Speak";
+import { TopBar } from "./TopBar";
+import { wordsFor } from "./words";
 import "./home.css";
+import "./ios.css";
+import "./scenes.css";
 
 /** The languages Apple draws its badge in, of the four here. */
 const BADGE: Partial<Record<Lang, string>> = { ru: "ru", pl: "pl" };
 
-/** "Download on the App Store": Apple's own badge, black on paper and white in the dark. */
+/** "Download on the App Store": Apple's own badge, black on paper and white on black. */
 function StoreBadge({ lang, label }: { lang: Lang; label: string }) {
   const file = BADGE[lang] ?? "en";
   return (
     <a href={APP_STORE} aria-label={label} className="hp-badge">
       {["black", "white"].map((tone) => (
         // eslint-disable-next-line @next/next/no-img-element -- a small drawing, nothing to resize
-        <img key={tone} src={`/app-store/${file}-${tone}.svg`} alt="" width={162} height={54} data-tone={tone} />
+        <img key={tone} src={`/app-store/${file}-${tone}.svg`} alt="" width={180} height={60} data-tone={tone} />
       ))}
     </a>
   );
 }
 
+/** A sentence whose words come one after another: as the page opens, or as it goes by (home.css). */
+const Told = ({ children: text }: { children: string }) =>
+  text.split(" ").map((word, i) => (
+    <span key={i}>
+      {i > 0 && " "}
+      <span className="hp-word" style={{ "--i": i } as CSSProperties}>
+        {word}
+      </span>
+    </span>
+  ));
+
+function Card({ area, night, title, text, children }: { area: string; night?: boolean; title: string; text: string; children: ReactNode }) {
+  return (
+    <article className={`hp-card hp-card-${area} ${night ? "hp-night" : ""}`} style={{ gridArea: area }}>
+      <h3>{title}</h3>
+      <p>{text}</p>
+      {children}
+    </article>
+  );
+}
+
 /**
- * hyperanchor.app for whoever isn't signed in: what Hyperanchor is, who it is for, and where to get it. One phone stands
- * still while the page goes by, as an anchor does, and plays on its screen what the words beside it say (Phone.tsx): a
- * calm day, tasks said out loud, a big one taken apart, one thing at a time, a quiet number on the icon, a missed day
- * brought along. On computers it stands beside the words; on phones they rise from behind it.
+ * hyperanchor.app for whoever isn't signed in. Everything stands on one axis: the promise, the way to get it, the iPhone
+ * app coming up from below with what it does around it; then why, in one breath; then its strongest pieces, each as
+ * large as it deserves. Black and white take turns, as in the App Store.
  *
- * The words are in the language of whoever reads them. On the phone's screen the app speaks English, as it does on an
- * iPhone; the tasks in it are in the reader's own language, as theirs would be.
+ * The page and the app on it speak the reader's language: the iPhone app is in the same four since version 1.1.
  */
 export function Landing({ lang, inside = false }: { lang: Lang; inside?: boolean }) {
   const tr = trIn(lang);
-  const words: PhoneWords = {
-    reply: tr("Reply to Anna"),
-    parcel: tr("Pick up the parcel"),
-    internet: tr("Pay for the internet"),
-    plants: tr("Water the plants"),
-    papers: tr("Sort out the papers"),
-    parts: [tr("Find the folder"), tr("Throw out the old ones"), tr("Scan the important ones"), tr("Put the rest away")],
-    said: tr("Buy oat milk today, call the dentist tomorrow, and on Friday book the tickets."),
-    milk: tr("Buy oat milk"),
-    dentist: tr("Call the dentist"),
-    tickets: tr("Book the tickets"),
-    tap: tr("Fix the tap"),
-    book: tr("Return the book"),
-  };
+  const w = wordsFor(lang);
+  const enter = inside ? "/" : "/signin";
   const get = (
-    <>
-      <div className="hp-get">
-        <StoreBadge lang={lang} label={tr("Download on the App Store")} />
-        <EnterLink lang={lang} href={inside ? "/" : "/signin"} className="hp-web">
+    <div className="hp-get">
+      <StoreBadge lang={lang} label={tr("Download on the App Store")} />
+      <p>
+        {tr("Free for now. iPhone, iPad and the web.")}{" "}
+        <EnterLink lang={lang} href={enter} className="hp-web">
           {inside ? tr("Open the app") : tr("Or open it in the browser")}
         </EnterLink>
-      </div>
-      <p className="hp-free">{tr("Free for now. iPhone, iPad and the web.")}</p>
-    </>
+      </p>
+    </div>
   );
-  const beats = [
-    { title: tr("Say it before it slips away"), text: tr("Talk the way you think. Your words turn into tasks, each one on its own day.") },
-    { title: tr("Start with the smallest piece"), text: tr("Is a task too big to begin? Hyperanchor offers to split it, and the first part is easy to do right now.") },
-    { title: tr("One thing on the screen"), text: tr("Focus shows a single task and a timer. Everything else waits behind it.") },
-    { title: tr("It reminds you quietly"), text: tr("A number on the icon and a widget on the Home Screen show what is left today. No stream of notifications.") },
-    { title: tr("Missed a day? That’s okay"), text: tr("Nothing turns red and nothing piles up on you. What was left waits, and one tap brings it to today.") },
-  ];
-  const facts = [
-    [tr("Free for now"), tr("No card needed")],
-    [tr("No ads"), tr("And no tracking")],
-    [tr("Works offline"), tr("Nothing gets lost")],
-    [tr("On every screen"), tr("iPhone, iPad and the web")],
+  const calm = [
+    [tr("Nothing turns red"), tr("What you didn’t finish waits until you want it.")],
+    [tr("No streak to lose"), tr("Miss a day, and it moves to the end.")],
+    [tr("Nothing shouts"), tr("Every reminder is off until you turn it on.")],
   ];
   return (
     <div lang={lang} className="hp">
-      <header className="hp-head">
-        <Wordmark href="/" size={24} />
-        <EnterLink lang={lang} href={inside ? "/" : "/signin"} className="hp-enter">
+      <TopBar
+        get={
+          <a href={APP_STORE} className="hp-take">
+            {tr("Get the app")}
+          </a>
+        }
+      >
+        <Wordmark href="/" size={22} />
+        <EnterLink lang={lang} href={enter} className="hp-enter">
           {inside ? tr("Open the app") : tr("Sign in")}
         </EnterLink>
-      </header>
+      </TopBar>
 
-      <main className="hp-stage">
-        <section className="hp-hero" data-beat="">
-          <div data-copy="">
-            <h1 className="arrive">{tr("An anchor for your day")}</h1>
-            <p className="hp-lead arrive [--at:90ms]">{tr("A calm planner for people with ADHD, for anyone who wants to stick to a plan at last, and for days that keep drifting away.")}</p>
-            <div className="arrive-sharp [--at:180ms]">{get}</div>
-          </div>
+      <main>
+        <section className="hp-hero">
+          <h1>
+            <Told>{tr("An anchor for your day")}</Told>
+          </h1>
+          <p className="hp-lead">{tr("A calm planner for people with ADHD, for anyone who wants to stick to a plan at last, and for days that keep drifting away.")}</p>
+          {get}
+          <HeroPhone w={w} label={tr("Hyperanchor on an iPhone")} />
         </section>
 
-        <div className="hp-beats">
-          {beats.map(({ title, text }, i) => (
-            <section key={title} className="hp-beat" data-beat="">
-              <div data-copy="">
-                <h2>{title}</h2>
-                <p>{text}</p>
-                {i === beats.length - 1 && (
-                  // (on phones the way there comes under the phone: `hp-again`)
-                  <div className="hp-last">
-                    <div>{get}</div>
-                    {/* From a computer the phone in one's hand is the way there. */}
-                    <figure className="hp-qr">
-                      <QrCode />
-                      <figcaption>{tr("Point your iPhone’s camera here")}</figcaption>
-                    </figure>
-                  </div>
-                )}
+        <section className="hp-why">
+          <h2>
+            <Told>{tr("You make a plan. By noon it has drifted away. Hyperanchor holds the day in place: one list, one next step, and no guilt about yesterday.")}</Told>
+          </h2>
+          <p>{tr("Made for ADHD. Good for everyone.")}</p>
+          <dl>
+            {calm.map(([what, more]) => (
+              <div key={what}>
+                <dt>{what}</dt>
+                <dd>{more}</dd>
               </div>
-            </section>
-          ))}
-        </div>
+            ))}
+          </dl>
+        </section>
 
-        <div className="hp-hold">
-          <div className="hp-stick">
-            <Phone words={words} label={tr("Hyperanchor on an iPhone")} />
+        <section className="hp-panel hp-night hp-speak">
+          <h2>{tr("Just say it.")}</h2>
+          <p>{tr("Talk the way you think. Your words turn into tasks, each one on its own day.")}</p>
+          <Speak w={w} />
+        </section>
+
+        <section className="hp-bento">
+          <Card area="agent" night title={tr("It notices for you.")} text={tr("The agent sees your days, and puts them right when you say yes.")}>
+            <div className="hp-pic" role="img" aria-label={`${w.full[0]} ${w.full[1]}`}>
+              <AgentScene w={w} />
+            </div>
+          </Card>
+          <Card area="days" title={tr("One tick a day.")} text={tr("30 days, 100, or your own number. A day you miss moves to the end.")}>
+            <DaysScene w={w} words={{ tick: tr("Tick the next day"), reached: tr("days. Reached!") }} />
+          </Card>
+          <Card area="road" title={tr("All goals. One road.")} text={tr("See what comes next, and when you get there.")}>
+            <div className="hp-pic" aria-hidden="true">
+              <RoadScene w={w} />
+            </div>
+          </Card>
+          <Card area="split" title={tr("Too big? Split it.")} text={tr("A task you can’t begin becomes small steps, and the first one is easy.")}>
+            <div className="hp-pic" aria-hidden="true">
+              <SplitScene w={w} />
+            </div>
+          </Card>
+          <Card area="focus" night title={tr("One thing at a time.")} text={tr("Focus hides everything else. The timer follows you to the Lock Screen.")}>
+            <div className="hp-pic" aria-hidden="true">
+              <FocusScene w={w} />
+            </div>
+          </Card>
+          <Card area="lock" title={tr("It reminds you quietly.")} text={tr("In the morning, in the evening, and before what has a time. Silent until you turn it on.")}>
+            <div className="hp-pic" aria-hidden="true" inert>
+              <LockScene w={w} />
+            </div>
+          </Card>
+        </section>
+
+        <section className="hp-panel hp-night hp-end">
+          <h2>{tr("Start with today.")}</h2>
+          <p>{tr("Free for now. No ads, no tracking, no card.")}</p>
+          <div className="hp-last">
+            <StoreBadge lang={lang} label={tr("Download on the App Store")} />
+            {/* From a computer the phone in one's hand is the way there. */}
+            <figure className="hp-qr">
+              <QrCode />
+              <figcaption>{tr("Point your iPhone’s camera here")}</figcaption>
+            </figure>
           </div>
-        </div>
+          <EnterLink lang={lang} href={enter} className="hp-web">
+            {inside ? tr("Open the app") : tr("Or open it in the browser")}
+          </EnterLink>
+          <EndFace />
+        </section>
       </main>
 
-      <div className="hp-foot">
-        <div className="hp-again">{get}</div>
-        <dl className="hp-facts">
-          {facts.map(([what, more]) => (
-            <div key={what}>
-              <dt>{what}</dt>
-              <dd>{more}</dd>
-            </div>
-          ))}
-        </dl>
-        <footer>
-          <div className="hp-links">
-            <nav aria-label={tr("Help and legal")}>
-              <Link href="/privacy">{tr("Privacy")}</Link>
-              <Link href="/terms">{tr("Terms")}</Link>
-              <Link href="/support">{tr("Support")}</Link>
-            </nav>
-            <nav aria-label={tr("Language")}>
-              {LANGS.map(({ code, name }) => (
-                <LangLink key={code} lang={code} on={code === lang}>
-                  {name}
-                </LangLink>
-              ))}
-            </nav>
-            <ThemeSwitch />
-          </div>
-          <p>
-            © 2026 Hyperanchor. {tr("Hyperanchor is a planner, not a medical product.")}
-            <br />
-            <span lang="en">Apple, the Apple logo, iPhone and iPad are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc.</span>
-          </p>
-        </footer>
-      </div>
+      <footer className="hp-foot">
+        <div>
+          <nav aria-label={tr("Help and legal")}>
+            <Link href="/privacy">{tr("Privacy")}</Link>
+            <Link href="/terms">{tr("Terms")}</Link>
+            <Link href="/support">{tr("Support")}</Link>
+          </nav>
+          <nav aria-label={tr("Language")}>
+            {LANGS.map(({ code, name }) => (
+              <LangLink key={code} lang={code} on={code === lang}>
+                {name}
+              </LangLink>
+            ))}
+          </nav>
+          <HoldStill stop={tr("Pause motion")} go={tr("Play motion")} />
+          <ThemeSwitch />
+        </div>
+        <p>
+          © 2026 Hyperanchor. {tr("Hyperanchor is a planner, not a medical product.")}{" "}
+          <span lang="en">Apple, the Apple logo, iPhone and iPad are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc.</span>
+        </p>
+      </footer>
     </div>
   );
 }

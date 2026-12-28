@@ -98,6 +98,9 @@ function counted(lang: Lang, n: number, one: string, other: string) {
 /** `tr` in a language that is given, for the pages the server draws for whoever asks (the main page, sign-in). */
 export const trIn = (lang: Lang) => (text: string, vars?: Vars) => fill(word(lang, text), vars);
 
+/** `trn` in a language that is given. */
+export const trnIn = (lang: Lang) => (n: number, one: string, other: string, vars?: Vars) => fill(counted(lang, n, one, other), { ...vars, n: format(lang, n) });
+
 /** The first of the four languages a browser lists (its Accept-Language header), else English. */
 export function langAsked(header: string | null): Lang {
   const asked = (header ?? "").split(",").map((part) => {

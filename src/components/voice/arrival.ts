@@ -110,8 +110,9 @@ export function endArrival() {
 /**
  * The sky becomes these rows of the list. `sky`: its stars as they stand (`SkyEngine.dots`); it has to be hidden right
  * after this, which draws them in its place. Answers how long it all takes (ms; 0: there was nothing to show it on).
+ * `paper`: what the list stands on, where that isn't the page itself.
  */
-export function skyIntoList(sky: Float32Array, rows: HTMLElement[]): number {
+export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLElement = document.body): number {
   if (reducedMotion() || document.hidden || !sky.length) return 0;
   const seen = rows
     .map((row) => ({ row, title: titleOf(row) }))
@@ -131,10 +132,10 @@ export function skyIntoList(sky: Float32Array, rows: HTMLElement[]): number {
   // The stars in the titles' ink: one of another gray becomes as much fainter as it stands out less from the paper.
   const ink = getComputedStyle(seen[0].title).color;
   const dark = lightness(ink);
-  const paper = lightness(getComputedStyle(document.body).backgroundColor);
+  const light = lightness(getComputedStyle(paper).backgroundColor);
   const stars: Star[] = [];
   for (let i = 0; i < sky.length; i += 5) {
-    const a = sky[i + 3] * clamp((sky[i + 4] - paper) / (dark - paper || 1), 0, 1);
+    const a = sky[i + 3] * clamp((sky[i + 4] - light) / (dark - light || 1), 0, 1);
     stars.push({ x: sky[i], y: sky[i + 1], r: sky[i + 2], a, to: -1, tx: 0, ty: 0, bend: 0, end: 0, at: rnd() * 220, life: FADE });
   }
 
