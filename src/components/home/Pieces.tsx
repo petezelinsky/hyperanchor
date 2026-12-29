@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clamp } from "../sky/noise";
-import { between, COUNT, dayAt, focus, goal, late, lighter, NARROW, type Piece, type Stage, voice, week, WIDE } from "./pieces";
+import { between, COUNT, dayAt, focus, goal, late, lighter, NARROW, type Piece, type Stage, voice, week, WIDE } from "./forms";
 import { useSeen, useStill } from "./play";
 
 /** The five things they show, how long each is looked at once it stands there, and how long the way to it takes (ms). */
