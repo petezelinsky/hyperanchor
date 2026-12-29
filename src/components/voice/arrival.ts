@@ -130,7 +130,7 @@ export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLE
   if (!seen.length) return 0;
   readyArrival();
   if (!layer || !(layer.gl || layer.ctx)) return endArrival(), 0;
-  const [near, wordsMs, melt, more, ragged] = first ? [1, 260, 200, 40, 24] : [NEAR, WORDS_MS, MELT, FLIGHT_MORE, RAGGED];
+  const [near, wordsMs, melt, more, ragged, flight] = first ? [1, 420, 340, 60, 30, 1500] : [NEAR, WORDS_MS, MELT, FLIGHT_MORE, RAGGED, FLIGHT];
 
   // The stars in the titles' ink: one of another gray becomes as much fainter as it stands out less from the paper.
   const ink = getComputedStyle(seen[0].title).color;
@@ -168,7 +168,7 @@ export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLE
     mine.forEach((s, i) => {
       const [tx, ty] = on[i];
       const far = Math.hypot(box.left + tx - s.x, box.top + ty - s.y);
-      Object.assign(s, { to: k, tx, ty, bend: far * 0.09 + (rnd() - 0.5) * 18, end: 0.72 + rnd() * 0.24, at: 60 + k * step + (tx / wide) * ACROSS + rnd() * ragged, life: FLIGHT + rnd() * more });
+      Object.assign(s, { to: k, tx, ty, bend: far * 0.09 + (rnd() - 0.5) * 18, end: 0.72 + rnd() * 0.24, at: 60 + k * step + (tx / wide) * ACROSS + rnd() * ragged, life: flight + rnd() * more });
       over = Math.max(over, s.at + s.life + melt);
     });
     // The words come up under the stars as these come down on them, first to last.
@@ -176,7 +176,7 @@ export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLE
     const shown = `linear-gradient(90deg, #000 ${end}px, transparent ${end + EDGE}px) 0 0 / ${end + EDGE}px 100% no-repeat`;
     title.style.setProperty("-webkit-mask", shown);
     title.style.setProperty("mask", shown);
-    const delay = 60 + k * step + FLIGHT * near;
+    const delay = 60 + k * step + flight * near;
     const reveal = title.animate([{ maskPosition: `${-end - EDGE}px 0` }, { maskPosition: "0 0" }], { duration: wordsMs, delay, easing: "cubic-bezier(.3,.3,.4,1)", fill: "backwards" });
     reveal.onfinish = reveal.oncancel = () => {
       title.style.removeProperty("-webkit-mask");

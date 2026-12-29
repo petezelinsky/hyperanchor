@@ -4,7 +4,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Sky } from "../sky/Sky";
 import { endArrival, skyIntoList } from "../voice/arrival";
 import { SpokenWords } from "../voice/SpokenWords";
-import { Finger } from "./ios";
 import { nightfall, type Room } from "./night";
 import { useTalk } from "./useTalk";
 import type { Words } from "./words";
@@ -12,8 +11,8 @@ import type { Words } from "./words";
 /** Where everything stands on a screen of 440 × 956 points (ios/Hyperanchor/Features/Voice/SpeakRoom.swift); `from`: the Speak button's middle. */
 const ROOM: Room = { width: 440, height: 957, from: { x: 399, y: 845 }, sky: { x: 220, y: 324 }, radius: 200 };
 const GROUND = "#141414";
-/** The night falls, and what to do here is read, before the first word is said (ms). */
-const LEAD = 1100;
+/** The night comes, and what to do here is read, before the first word is said (ms). */
+const LEAD = 2900;
 
 /**
  * Speak, on the phone: the night comes out of the button, the sky listens, the words come up under it, the line over the
@@ -62,7 +61,6 @@ export default function PhoneVoice({ w, press, lands }: { w: Words; press: boole
         <span>{w.cancel}</span>
         <span data-press={press || undefined}>
           {w.ready}
-          <Finger on={press && !lands} />
         </span>
       </div>
     </div>

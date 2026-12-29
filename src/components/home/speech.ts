@@ -8,7 +8,7 @@ const VOWEL = /[aeiouyąęóаеёиоуыэюяі]/i;
 /** How many syllables a word has: its vowels, near enough for a voice that is only acted out. */
 const syllables = (word: string) => Math.max(1, [...word].filter((c) => VOWEL.test(c)).length);
 
-export type Speech = {
+type Speech = {
   words: string[];
   /** When each word is there (ms since the sky began to listen). */
   heard: number[];
@@ -30,12 +30,12 @@ export function speechOf(sentence: string): Speech {
   let t = 650;
   for (const word of words) {
     const n = syllables(word);
-    for (let i = 0; i < n; i++) beats.push(t + i * 108);
-    t += n * 108 + 45;
+    for (let i = 0; i < n; i++) beats.push(t + i * 124);
+    t += n * 124 + 58;
     heard.push(t);
     if (/[,.]$/.test(word)) {
       sorted.push(t + 520);
-      t += 300;
+      t += 360;
     }
   }
   const press = t + 650;

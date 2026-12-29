@@ -26,13 +26,14 @@
   height: 1008.200px;
   zoom: var(--s, 1);
 }
-/* (what it stands over takes its shadow, from the metal's own edge) */
+/* (what it stands over takes its shadow, from the metal's own edge; its black edge is there before the picture has come) */
 .i-phone::before {
   content: "";
   position: absolute;
   inset: 11px;
   border-radius: 78px;
-  box-shadow: var(--i-shade, 0 60px 90px -46px rgba(0, 0, 0, 0.500), 0 18px 40px -24px rgba(0, 0, 0, 0.300));
+  background: #050505;
+  box-shadow: 0 50px 80px -48px rgba(0, 0, 0, 0.38), 0 18px 40px -28px rgba(0, 0, 0, 0.22);
 }
 .i-phone > img {
   position: absolute;
@@ -62,11 +63,11 @@
 }
 /* (over Speak's night) */
 .i-status {
-  transition: color 0.2s;
+  transition: color 0.6s;
 }
 .i-status[data-night] {
   color: #ededed;
-  transition-delay: 0.380s;
+  transition-delay: 0.9s;
 }
 .i-status b {
   position: absolute;
@@ -96,20 +97,20 @@
   top: 25.300px;
 }
 
-/* A page of the app, and the words at its head. */
+/* A page of the app. (One goes, and then the next one comes: never two texts over each other.) */
 .i-pages > * {
   position: absolute;
   inset: 0;
   opacity: 0;
   visibility: hidden;
-  background: var(--i-page);
   transition:
-    opacity 0.22s,
-    visibility 0.22s;
+    opacity 0.45s ease-in,
+    visibility 0s 0.45s;
 }
 .i-pages > [data-on] {
   opacity: 1;
   visibility: visible;
+  transition: opacity 0.8s 0.4s ease-out;
 }
 .i-head {
   position: absolute;
@@ -196,13 +197,6 @@
   background: var(--i-card);
   outline: 1px solid var(--line);
   outline-offset: -1px;
-  transition:
-    background-color 0.24s,
-    outline-color 0.24s;
-}
-.i-row[data-picked] {
-  background: var(--i-picked);
-  outline-color: var(--i-picked-edge);
 }
 .i-line {
   display: flex;
@@ -229,16 +223,12 @@
   flex: none;
   width: 30px;
 }
-.i-box > .i-finger {
-  left: 9px;
-}
 .i-name {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: color 0.24s;
 }
 /* (a box of its own: Safari doesn't mask a line's words, and Speak's stars would settle on letters that are there already) */
 .i-name > [data-title] {
@@ -279,28 +269,25 @@
   letter-spacing: calc(0.02em + var(--sf));
   color: var(--ink-2);
 }
-.i-row[data-done] .i-name {
-  color: var(--ink-3);
-}
 .i-circle .r {
   stroke: var(--check-ring);
-  transition: stroke 0.16s;
+  transition: stroke 0.6s;
 }
 .i-circle .a {
   stroke: var(--ink);
-  transition: stroke-dasharray 0.4s var(--out);
+  transition: stroke-dasharray 1.1s var(--go);
 }
 .i-circle .f {
   fill: var(--ink);
   transform: scale(0);
   transform-origin: 9px 9px;
-  transition: transform 0.3s var(--spring);
+  transition: transform 0.7s var(--come);
 }
 .i-circle .k {
   stroke: var(--i-page);
   stroke-dasharray: 14;
   stroke-dashoffset: 14;
-  transition: stroke-dashoffset 0.26s 0.08s var(--out);
+  transition: stroke-dashoffset 0.5s 0.3s var(--come);
 }
 .i-circle[data-done="true"] .f {
   transform: none;
@@ -380,6 +367,12 @@
   padding: 0;
   color: var(--ink);
 }
+/* (Speak is about to be pressed: its dots wake from the middle out, as under a pointer) */
+@media (prefers-reduced-motion: no-preference) {
+  .i-field [data-wakes] circle {
+    animation: sky-wake 1.4s ease-in-out backwards;
+  }
+}
 .i-tabs {
   position: absolute;
   inset: auto 0 30px;
@@ -397,38 +390,22 @@
   height: 44px;
   border-radius: 22px;
   color: var(--ink-3);
+  transition: background-color 0.8s;
 }
 .i-tabs > [data-on] {
   background: var(--i-plate);
+}
+.i-tabs svg {
+  grid-area: 1 / 1;
+  transition: opacity 0.8s;
+}
+.i-tabs svg + svg,
+.i-tabs [data-on] > svg:first-child {
+  opacity: 0;
+}
+.i-tabs [data-on] > svg + svg {
+  opacity: 1;
   color: var(--ink);
-}
-
-/* A finger where it touches. */
-.i-finger {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  z-index: 5;
-  width: 50px;
-  height: 50px;
-  margin: -25px 0 0 -25px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--ink) 18%, transparent);
-  animation: i-finger 0.6s var(--out) both;
-}
-@keyframes i-finger {
-  0% {
-    opacity: 0;
-    transform: scale(1.350);
-  }
-  40% {
-    opacity: 1;
-    transform: scale(0.8);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.100);
-  }
 }
 
 /* ── The agent ── */
@@ -438,7 +415,7 @@
 .i-face .i-eyes {
   fill: var(--i-eye, var(--i-page));
   transform: translate(calc(var(--x, 0) * 2.100px), calc(var(--y, 0) * 1.900px));
-  transition: transform 0.34s var(--out);
+  transition: transform 0.8s var(--come);
 }
 .i-face-line .i-eyes {
   fill: currentColor;
@@ -447,7 +424,6 @@
   transform: scaleY(var(--open, 1));
   transform-box: fill-box;
   transform-origin: 50% 50%;
-  transition: transform 0.1s ease-in-out;
 }
 .i-face .i-eyes path {
   fill: none;
@@ -455,6 +431,11 @@
   stroke-width: 1.700;
   stroke-linecap: round;
   opacity: 0;
+}
+.i-face .i-eyes :is(circle, path) {
+  transition:
+    transform 0.16s ease-in-out,
+    opacity 0.3s;
 }
 .i-face-line .i-eyes path {
   stroke: currentColor;
@@ -482,32 +463,18 @@
   letter-spacing: calc(-0.02em + var(--sf));
   white-space: nowrap;
   color: var(--ink);
-  transition: transform 0.22s var(--spring);
-}
-.i-key[data-press] {
-  transform: scale(0.95);
-}
-.i-key-ink {
-  background: var(--primary);
-  color: var(--on-primary);
-}
-.i-key-ink .i-finger {
-  background: color-mix(in srgb, var(--on-primary) 32%, transparent);
 }
 .i-key-bare {
   background: none;
   font-weight: 500;
   color: var(--ink-3);
 }
-.i-key-small {
-  height: 34px;
-  padding: 0 14px;
-  font-size: 14px;
-  letter-spacing: calc(-0.012em + var(--sf));
-}
 
 /* ── What was just done, over the field ── */
 .i-toast {
+  position: absolute;
+  inset: auto auto 169px 50%;
+  z-index: 6;
   display: flex;
   align-items: center;
   gap: 13px;
@@ -520,28 +487,17 @@
   font-size: 14px;
   white-space: nowrap;
   opacity: 0;
-  transform: translateY(12px);
+  translate: -50% 0;
+  transition: opacity 0.6s;
 }
 .i-toast b {
   padding-left: 13px;
   border-left: 1px solid var(--i-picked-edge);
   font-weight: 600;
 }
-.i-screen .i-toast {
-  position: absolute;
-  inset: auto auto 169px 50%;
-  z-index: 6;
-  translate: -50% 0;
-  transition:
-    opacity 0.2s,
-    transform 0.2s;
-}
-.i-screen .i-toast[data-on] {
+.i-toast[data-on] {
   opacity: 1;
-  transform: none;
-  transition:
-    opacity 0.3s 1.100s,
-    transform 0.5s 1.100s var(--spring);
+  transition: opacity 0.8s 2.2s;
 }
 
 /* ── Speak: the night over the page (PhoneVoice.tsx). Everything stands where the app has it (SpeakRoom.swift). ── */
@@ -557,7 +513,7 @@
 }
 .i-night[data-lands] {
   opacity: 0;
-  transition: opacity 0.45s ease-in-out;
+  transition: opacity 1.2s ease-in-out;
 }
 .i-night > canvas {
   position: absolute;
@@ -623,32 +579,25 @@
   font-size: 17px;
   font-weight: 600;
   letter-spacing: calc(-0.012em + var(--sf));
-  transition: transform 0.2s var(--spring);
+  transition: opacity 0.4s;
 }
 .i-answers > :last-child {
   background: var(--primary);
   color: var(--on-primary);
 }
-.i-answers > :last-child .i-finger {
-  background: color-mix(in srgb, var(--on-primary) 32%, transparent);
-}
 .i-answers > [data-press] {
-  transform: scale(0.960);
+  opacity: 0.6;
 }
 :is(.i-prompt > *, .i-answers) {
-  animation: i-told 0.42s 0.480s ease-out backwards;
-}
-.i-prompt span {
-  animation-delay: 0.570s;
+  animation: i-told 1s 1.3s ease-out backwards;
 }
 @keyframes i-told {
   from {
     opacity: 0;
-    transform: translateY(6px);
   }
 }
 :is(.i-told, .i-prompt, .i-count, .i-answers) {
-  transition: opacity 0.18s;
+  transition: opacity 0.5s;
 }
 :is(.i-told, .i-prompt, .i-count, .i-answers)[data-off] {
   opacity: 0;

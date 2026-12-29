@@ -35,12 +35,6 @@ export const Spark = ({ size = 15, w = 1.500 }) => (
     <path d="M12 2.500c.8 5.600 3.900 8.700 9.500 9.500-5.600.8-8.700 3.900-9.500 9.500-.8-5.600-3.900-8.700-9.500-9.500C8.100 11.200 11.200 8.100 12 2.500Z" />
   </Line>
 );
-export const Watch = ({ size = 15, w = 1.500 }) => (
-  <Line size={size} w={w}>
-    <circle cx="12" cy="13.800" r="8" />
-    <path d="M9.600 2.500h4.800M12 2.500v3.200M12 13.800l3-3.400" />
-  </Line>
-);
 const Dashed = ({ size = 16 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.600">
     <circle cx="8" cy="8" r="6.700" strokeDasharray="2.900 2.360" />
@@ -78,7 +72,7 @@ export function Iphone({ children, className = "" }: { children: ReactNode; clas
     <div className={`i-phone ${className}`}>
       <div className="i-screen">{children}</div>
       {/* eslint-disable-next-line @next/next/no-img-element -- its two sizes are ours */}
-      <img src="/iphone/frame.webp" srcSet="/iphone/frame-1x.webp 595w, /iphone/frame.webp 1190w" sizes="(width < 64rem) 420px, 460px" alt="" width={1190} height={2442} decoding="async" />
+      <img src="/iphone/frame.webp" srcSet="/iphone/frame-1x.webp 595w, /iphone/frame.webp 1190w" sizes="(width < 64rem) 420px, 460px" alt="" width={1190} height={2442} decoding="sync" fetchPriority="high" />
     </div>
   );
 }
@@ -111,7 +105,7 @@ export function Face({ size = 24, line = false, glad = false, style, className =
 // ── The bars ──
 
 const TABS = ["tasks", "goals", "agent", "profile"] as const;
-export type Tab = (typeof TABS)[number];
+type Tab = (typeof TABS)[number];
 
 /** The app's line, and one of its cards on the sign of Goals: `grown` out of its edge by so much. */
 const STROKE = 1.500;
@@ -127,76 +121,68 @@ const front = (grown: number) => card(8.350, 13.150, -7, grown);
 const back = (grown: number) => card(15.600, 10.800, 7, grown);
 
 /** The four pages at the foot, their signs as the app draws them (ios/Hyperanchor/Design/TabGlyph.swift); the one on screen stands on a plate, full of ink. */
-export function Tabs({ on, tap }: { on: Tab; tap?: Tab }) {
+export function Tabs({ on }: { on: Tab }) {
   const box = { width: 24, height: 24, viewBox: "0 0 24 24", strokeLinejoin: "round" } as const;
   const line = { ...box, fill: "none", stroke: "currentColor", strokeWidth: STROKE };
   const full = { ...box, fill: "currentColor" };
   const list = (color: string, more: number) =>
-    [9.250, 14.750].map((y) => (
+    [9.25, 14.75].map((y) => (
       <g key={y} stroke="none" fill={color}>
-        <circle cx="7.900" cy={y} r={1.080 + more / 2} />
-        <rect x={11.200 - (STROKE + more) / 2} y={y - (STROKE + more) / 2} width={5 + STROKE + more} height={STROKE + more} rx={(STROKE + more) / 2} />
+        <circle cx="7.9" cy={y} r={1.08 + more / 2} />
+        <rect x={11.2 - (STROKE + more) / 2} y={y - (STROKE + more) / 2} width={5 + STROKE + more} height={STROKE + more} rx={(STROKE + more) / 2} />
       </g>
     ));
-  const sign = {
-    tasks:
-      on === "tasks" ? (
-        <svg {...full}>
-          <rect x="3" y="3" width="18" height="18" rx="5.400" />
-          {list("var(--i-plate)", 0.100)}
-        </svg>
-      ) : (
-        <svg {...line}>
-          <rect x="3.750" y="3.750" width="16.500" height="16.500" rx="4.650" />
-          {list("currentColor", 0)}
-        </svg>
-      ),
-    goals:
-      on === "goals" ? (
-        <svg {...full}>
-          <rect {...back(0)} />
-          <rect {...front(STROKE * 0.950)} fill="var(--i-plate)" />
-          <rect {...front(0)} />
-        </svg>
-      ) : (
-        <svg {...line}>
-          <rect {...back(-STROKE / 2)} />
-          <rect {...front(-STROKE / 2)} fill="var(--i-page)" />
-        </svg>
-      ),
-    agent: <Face line={on !== "agent"} />,
-    profile: (
-      <svg {...line}>
-        <circle cx="12" cy="7.500" r="3.850" />
-        <path d="M4.550 18.600C4.550 15.975 7.500 14.350 12 14.350S19.450 15.975 19.450 18.600C19.450 19.650 18.925 20.250 17.800 20.250H6.200C5.075 20.250 4.550 19.650 4.550 18.600Z" />
-      </svg>
-    ),
+  // (each in line, and in ink)
+  const signs = {
+    tasks: [
+      <svg key="line" {...line}>
+        <rect x="3.75" y="3.75" width="16.5" height="16.5" rx="4.65" />
+        {list("currentColor", 0)}
+      </svg>,
+      <svg key="full" {...full}>
+        <rect x="3" y="3" width="18" height="18" rx="5.4" />
+        {list("var(--i-plate)", 0.1)}
+      </svg>,
+    ],
+    goals: [
+      <svg key="line" {...line}>
+        <rect {...back(-STROKE / 2)} />
+        <rect {...front(-STROKE / 2)} fill="var(--i-page)" />
+      </svg>,
+      <svg key="full" {...full}>
+        <rect {...back(0)} />
+        <rect {...front(STROKE * 0.95)} fill="var(--i-plate)" />
+        <rect {...front(0)} />
+      </svg>,
+    ],
+    agent: [<Face key="line" line />, <Face key="full" />],
+    profile: [
+      <svg key="line" {...line}>
+        <circle cx="12" cy="7.5" r="3.85" />
+        <path d="M4.55 18.6C4.55 15.975 7.5 14.35 12 14.35S19.45 15.975 19.45 18.6C19.45 19.65 18.925 20.25 17.8 20.25H6.2C5.075 20.25 4.55 19.65 4.55 18.6Z" />
+      </svg>,
+    ],
   };
   return (
     <div className="i-tabs">
       {TABS.map((tab) => (
         <span key={tab} data-on={tab === on || undefined}>
-          {sign[tab]}
-          <Finger on={tap === tab} />
+          {signs[tab]}
         </span>
       ))}
     </div>
   );
 }
 
-/** The field at the foot, and Speak beside it: a pinch of the sky in a round button of the same glass. */
-export const Field = ({ words, speak }: { words: string; speak?: boolean }) => (
+/** The field at the foot, and Speak beside it: a pinch of the sky in a round button of the same glass, which `wakes` before the night comes out of it. */
+export const Field = ({ words, wakes }: { words: string; wakes?: boolean }) => (
   <div className="i-field">
     <span>{words}</span>
-    <span>
+    <span data-wakes={wakes || undefined}>
       <SkyMark size={23} />
-      <Finger on={!!speak} />
     </span>
   </div>
 );
-
-/** A finger, for the moment it touches something. */
-export const Finger = ({ on }: { on: boolean }) => (on ? <i className="i-finger" /> : null);
 
 // ── Tasks ──
 
@@ -212,34 +198,28 @@ export const Circle = ({ done = false, part = 0, dashed = false, size = 18 }: { 
 
 export const Size = ({ children }: { children: ReactNode }) => <span className="i-size">{children}</span>;
 
-export type RowProps = { title: string; under?: string; size: string; day?: string; done?: boolean; touched?: boolean; chip?: ReactNode; picked?: boolean; isNew?: boolean; id?: string; children?: ReactNode };
-
-/** A task in its card. */
-export function Row({ title, under, size, day, done, touched = false, chip, picked, isNew, id, children }: RowProps) {
-  return (
-    <div className="i-row" data-row={id} data-done={done || undefined} data-picked={picked || undefined} data-new={isNew ? "" : undefined} data-tall={under ? "" : undefined}>
-      <div className="i-line">
-        <span className="i-box">
-          <Circle done={done} />
-          <Finger on={touched} />
+/** A task in its card. (`isNew`: Speak's stars settle on its title.) */
+export const Row = ({ title, under, size, day, chip, isNew }: { title: string; under?: string; size: string; day?: string; chip?: ReactNode; isNew?: boolean }) => (
+  <div className="i-row" data-new={isNew ? "" : undefined} data-tall={under ? "" : undefined}>
+    <div className="i-line">
+      <span className="i-box">
+        <Circle />
+      </span>
+      <span className="i-name">
+        <span data-title="">{title}</span>
+        {under && <small>{under}</small>}
+      </span>
+      {chip}
+      <i className="i-gap" />
+      {day && (
+        <span data-day="" className="i-day">
+          {day}
         </span>
-        <span className="i-name">
-          <span data-title="">{title}</span>
-          {under && <small>{under}</small>}
-        </span>
-        {chip}
-        <i className="i-gap" />
-        {day && (
-          <span data-day="" className="i-day">
-            {day}
-          </span>
-        )}
-        <Size>{size}</Size>
-      </div>
-      {children}
+      )}
+      <Size>{size}</Size>
     </div>
-  );
-}
+  </div>
+);
 
 /** The groups under the day's tasks. */
 export const Chips = ({ words, count }: { words: [string, string, string]; count: [number, number, number] }) => (

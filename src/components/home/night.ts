@@ -27,6 +27,8 @@ const SETTLES = 3.2;
 const FADES = 1.7;
 const GIVEN = 0.8;
 const OVER = 3.4;
+/** Here it comes more slowly than under a finger that waits for it, and by the time the sky listens it goes at the app's own pace. */
+const PACE = 0.28;
 
 /** Every movement here: from rest, and to rest. Quick off, and long in coming to a stop. */
 const comes = (x: number) => (x <= 0 ? 0 : 1 - (1 + x) * Math.exp(-x));
@@ -59,12 +61,13 @@ export function nightfall(canvas: HTMLCanvasElement, { width, height, from, sky,
   for (let x = (sky.x % PITCH) - PITCH; x < width + PITCH; x += PITCH) for (let y = (sky.y % PITCH) - PITCH; y < height + PITCH; y += PITCH) stars.push([x, y, Math.random()]);
 
   let raf = 0;
-  let start = 0;
+  let last = 0;
+  let time = 0;
   let near = 0;
   let over = false;
   const frame = (now: number) => {
-    start ||= now;
-    const time = (now - start) / 1000;
+    time += last ? (Math.min(100, now - last) / 1000) * (PACE + (1 - PACE) * smooth(0.45, 1.3, time)) : 0;
+    last = now;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, width, height);
     // The dark: whole up to its front, grain before it.

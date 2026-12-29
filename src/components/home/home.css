@@ -1,17 +1,18 @@
 /*
  * hyperanchor.app for whoever isn't signed in (Landing.tsx): the page itself. The app's parts on it are in ios.css, and
- * how they stand on the page in scenes.css. Black and white take turns: .hp-night is black in both themes, and what
- * stands in it takes the app's night colors with it.
+ * how they stand on the page in scenes.css. One column on one axis, white with a lot of room, and one night in the
+ * middle (.hp-night: black in both themes, with the app's night colors in it).
  */
 
 .hp {
-  --ground: #f2f2f2;
-  --paper: #ffffff;
-  --out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --spring: cubic-bezier(0.3, 1.250, 0.4, 1);
-  --rise: cubic-bezier(0.16, 1, 0.3, 1);
+  --ground: #ffffff;
+  --paper: #f5f5f5;
+  /* How things move here: what comes, and what goes from one place to another. Neither is quick, and nothing overshoots. */
+  --come: cubic-bezier(0.25, 0.6, 0.3, 1);
+  --go: cubic-bezier(0.5, 0, 0.2, 1);
   --side: clamp(20px, 5vw, 40px);
-  --round: 36px;
+  --column: calc(1080px + 2 * var(--side));
+  --round: 32px;
   /* How much wider everything is set in San Francisco, which stands closer by itself than Inter does (.hp-sf). */
   --sf: 0em;
   /* the app by day */
@@ -20,12 +21,11 @@
   --i-plate: #eaeaea;
   --i-chip: #f0f0f0;
   --i-key: #ebebeb;
-  --i-picked: #f1f1f1;
   --i-picked-edge: #d6d6d6;
   --i-road: #e3e3e3;
   --i-road-edge: #cfcfcf;
   --i-glass: linear-gradient(#fbfbfb, #ffffff);
-  --i-glass-edge: inset 0 0 0 0.750px rgba(0, 0, 0, 0.140), inset 0 1.500px 1px rgba(255, 255, 255, 0.900), 0 5px 14px -4px rgba(0, 0, 0, 0.070);
+  --i-glass-edge: inset 0 0 0 0.75px rgba(0, 0, 0, 0.14), inset 0 1.5px 1px rgba(255, 255, 255, 0.9), 0 5px 14px -4px rgba(0, 0, 0, 0.07);
   overflow-x: clip;
   background: var(--ground);
   color: var(--ink);
@@ -56,12 +56,11 @@
   --i-plate: #282828;
   --i-chip: #212121;
   --i-key: #262626;
-  --i-picked: #1e1e1e;
   --i-picked-edge: #3a3a3a;
   --i-road: #333333;
   --i-road-edge: #4a4a4a;
   --i-glass: linear-gradient(#333333, #2a2a2a);
-  --i-glass-edge: inset 0 0 0 0.750px rgba(255, 255, 255, 0.180), 0 5px 14px -4px rgba(0, 0, 0, 0.400);
+  --i-glass-edge: inset 0 0 0 0.75px rgba(255, 255, 255, 0.18), 0 5px 14px -4px rgba(0, 0, 0, 0.4);
 }
 .hp-night {
   background: #000000;
@@ -72,56 +71,43 @@
   font-weight: 600;
   text-wrap: balance;
 }
+.hp-whole {
+  display: inline-block;
+}
 .hp-sf {
   --sf: 0.013em;
 }
 
-/* ── The bar ── */
+/* ── The bar ──
+ * (three places: the way to the app, the name on the page's axis, signing in; the outer two are as wide as each other) */
 .hp-top {
   position: sticky;
   top: 0;
   z-index: 50;
-  height: 84px;
-  padding: 12px;
-  background: none;
-  pointer-events: none;
 }
-/* (three places: the way to the app, the name on the page's axis, signing in; the outer two are as wide as each other) */
-.hp-top > div {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  max-width: 1280px;
-  height: 60px;
-  margin: 0 auto;
-  padding: 0;
-  border-radius: 30px;
-  pointer-events: auto;
-  transition:
-    max-width 0.6s var(--rise),
-    padding 0.6s var(--rise);
-}
-.hp-top[data-off] > div {
-  max-width: 580px;
-  padding: 0 9px;
-}
-.hp-top > div::before {
+.hp-top::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: inherit;
-  background: color-mix(in srgb, var(--ground) 84%, transparent);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent),
-    0 14px 36px -18px rgba(0, 0, 0, 0.300);
-  backdrop-filter: blur(22px) saturate(1.800);
+  background: color-mix(in srgb, var(--ground) 92%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
   opacity: 0;
-  transition: opacity 0.3s;
+  transition: opacity 0.6s;
 }
-.hp-top[data-off] > div::before {
+.hp-top[data-off]::before {
   opacity: 1;
+}
+.hp-top > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  max-width: var(--column);
+  height: 68px;
+  margin: 0 auto;
+  padding: 0 var(--side);
 }
 .hp-name {
   display: flex;
@@ -129,7 +115,7 @@
   align-items: center;
   gap: 9px;
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
   line-height: 1;
   letter-spacing: calc(-0.035em + var(--sf));
@@ -152,22 +138,24 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 42px;
-  padding: 0 20px;
-  border-radius: 21px;
-  font-size: 15px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 18px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: calc(-0.010em + var(--sf));
+  letter-spacing: calc(-0.01em + var(--sf));
   text-decoration: none;
   white-space: nowrap;
   transition:
-    background-color 0.16s,
-    scale 0.2s var(--spring);
+    background-color 0.3s,
+    opacity 0.3s;
 }
 .hp-enter {
+  position: relative;
+  z-index: 1;
   grid-column: 3;
   justify-self: end;
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
   color: var(--ink);
 }
 .hp-take {
@@ -179,410 +167,328 @@
   grid-column: 1;
   justify-self: start;
   opacity: 0;
-  transition: opacity 0.26s;
+  transition: opacity 0.6s;
 }
 .hp-top[data-past] .hp-top-get {
   opacity: 1;
 }
 :is(.hp-enter, .hp-take, .hp-badge):active {
-  scale: 0.960;
+  opacity: 0.7;
 }
 
 /* ── The first screen ── */
 .hp-hero {
-  padding: clamp(26px, 5.200vh, 60px) var(--side) 0;
+  padding: clamp(36px, 6.4vh, 64px) var(--side) 0;
   text-align: center;
 }
 .hp-hero h1 {
-  max-width: 1100px;
-  margin: 0 auto;
-  font-size: clamp(42px, 5.900vw, 86px);
-  line-height: 1;
-  letter-spacing: calc(-0.050em + var(--sf));
+  font-size: clamp(38px, 2.2vw + 31px, 64px);
+  line-height: 1.04;
+  letter-spacing: calc(-0.045em + var(--sf));
 }
-.hp-lead {
-  max-width: 620px;
-  margin: clamp(16px, 1.700vw, 22px) auto 0;
-  font-size: clamp(17px, 1.400vw, 20px);
-  line-height: 1.450;
+:is(.hp-hero, .hp-speak) > p {
+  max-width: 32em;
+  margin: 16px auto 0;
+  font-size: clamp(17px, 1.35vw, 19px);
+  line-height: 1.45;
   letter-spacing: calc(-0.012em + var(--sf));
-  color: var(--ink-2);
+  color: var(--ink-3);
   text-wrap: balance;
 }
-.hp-get {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  margin-top: clamp(24px, 2.200vw, 32px);
-}
-.hp-get p {
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--ink-3);
+.hp-hero > p {
+  max-width: 24em;
 }
 .hp-badge {
-  flex: none;
-  border-radius: 10px;
-  transition: scale 0.2s var(--spring);
+  display: block;
+  width: max-content;
+  margin: 30px auto 0;
+  border-radius: 9px;
+  transition: opacity 0.3s;
 }
 .hp-badge img {
   display: block;
-  width: 174px;
-  height: 58px;
+  width: 156px;
+  height: 52px;
 }
 :root[data-theme="dark"] .hp-badge [data-tone="black"],
-.hp-night .hp-badge [data-tone="black"],
-:root:not([data-theme="dark"]) .hp :not(.hp-night, .hp-night *) > .hp-badge [data-tone="white"] {
+:root:not([data-theme="dark"]) .hp-badge [data-tone="white"] {
   display: none;
 }
-.hp-web {
-  font-weight: 500;
-  color: var(--ink);
-  text-decoration: underline;
-  text-decoration-color: var(--ink-4);
-  text-underline-offset: 4px;
-  transition: text-decoration-color 0.16s;
+:is(.hp-hero, .hp-end) > small {
+  display: block;
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-3);
 }
 
-/* ── Why ── */
+/* ── Why, in one breath ── */
 .hp-why {
-  max-width: 1120px;
+  max-width: 1160px;
   margin: 0 auto;
-  padding: clamp(104px, 12vw, 168px) var(--side) clamp(92px, 10vw, 136px);
+  padding: clamp(112px, 13vw, 184px) var(--side);
   text-align: center;
 }
 .hp-why h2 {
-  view-timeline: --told block;
-  font-size: clamp(33px, 5.100vw, 66px);
-  line-height: 1.080;
-  letter-spacing: calc(-0.045em + var(--sf));
+  font-size: clamp(27px, 3.05vw, 42px);
+  line-height: 1.2;
+  letter-spacing: calc(-0.035em + var(--sf));
 }
-.hp-why > p {
-  margin-top: clamp(28px, 3.500vw, 44px);
-  font-size: clamp(17px, 1.500vw, 21px);
-  line-height: 1.400;
+.hp-why h2 > span {
+  display: block;
   text-wrap: balance;
-  letter-spacing: calc(-0.012em + var(--sf));
-  color: var(--ink-3);
 }
-.hp-why dl {
+.hp-why h2 > span:first-child {
+  color: color-mix(in srgb, var(--ink) 42%, var(--ground));
+}
+
+/* ── Speak: the night ── */
+.hp-speak {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding-top: clamp(56px, 6vw, 84px);
+  overflow: hidden;
+  border-radius: var(--round);
+  text-align: center;
+}
+:is(.hp-speak, .hp-end) > h2 {
+  padding: 0 var(--side);
+  font-size: clamp(32px, 3.3vw, 46px);
+  line-height: 1.08;
+  letter-spacing: calc(-0.04em + var(--sf));
+}
+.hp-speak > p {
+  padding: 0 var(--side);
+}
+@media (width < 1160px) {
+  .hp-speak {
+    margin: 0 var(--side);
+  }
+}
+
+/* ── Six small things ── */
+.hp-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px;
-  margin-top: clamp(52px, 6vw, 84px);
+  gap: 16px;
+  max-width: var(--column);
+  margin: 0 auto;
+  padding: 16px var(--side) 0;
 }
-.hp-why dt {
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: calc(-0.018em + var(--sf));
+.hp-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 24px 30px;
+  border-radius: 28px;
+  background: var(--paper);
+  text-align: center;
 }
-.hp-why dd {
-  max-width: 260px;
-  margin: 6px auto 0;
-  font-size: 16px;
-  line-height: 23px;
+:root[data-theme="dark"] .hp-cards {
+  --i-card: #1c1c1c;
+}
+.hp-pic {
+  order: -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  height: 268px;
+}
+.hp-card h3 {
+  font-size: 19px;
+  line-height: 24px;
+  letter-spacing: calc(-0.022em + var(--sf));
+}
+.hp-card > p {
+  margin-top: 4px;
+  font-size: 15px;
+  line-height: 21px;
+  letter-spacing: calc(-0.008em + var(--sf));
   color: var(--ink-3);
   text-wrap: balance;
 }
 
-/* ── Black, from edge to edge ── */
-.hp-panel {
-  position: relative;
-  margin: 0 12px;
-  overflow: hidden;
-  border-radius: calc(var(--round) + 8px);
+/* ── The end: the icon to look for ── */
+.hp-end {
+  padding: clamp(112px, 13vw, 184px) var(--side) clamp(96px, 10vw, 136px);
   text-align: center;
 }
-:root[data-theme="dark"] .hp-panel {
-  background: #0c0c0c;
+/* (its shadow is a box's: with a filter Safari's engine left a black square in the page's corner until it was scrolled) */
+.hp-icon {
+  display: block;
+  width: 104px;
+  margin: 0 auto 32px;
+  border-radius: 26px;
+  box-shadow: 0 18px 40px -4px rgba(0, 0, 0, 0.12);
 }
-.hp-panel > h2 {
-  font-size: clamp(42px, 5.900vw, 86px);
-  line-height: 1;
-  letter-spacing: calc(-0.050em + var(--sf));
+:root[data-theme="dark"] .hp-icon {
+  box-shadow: none;
 }
-.hp-panel > p {
-  max-width: 600px;
-  margin: clamp(16px, 1.700vw, 22px) auto 0;
-  padding: 0 var(--side);
-  font-size: clamp(17px, 1.400vw, 20px);
-  line-height: 1.450;
-  letter-spacing: calc(-0.012em + var(--sf));
-  color: var(--ink-2);
-  text-wrap: balance;
-}
-.hp-speak {
-  padding: clamp(72px, 9vw, 128px) 0 0;
-}
-.hp-end {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: clamp(84px, 10vw, 150px) 0 0;
-}
-.hp-last {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  margin: 36px 0 18px;
-}
+/* (from a computer the phone in one's hand is the way there) */
 .hp-qr {
   display: none;
 }
 @media (width >= 64rem) and (pointer: fine) {
   .hp-qr {
     display: block;
+    width: 92px;
+    margin: 56px auto 0;
   }
-  .hp-qr svg {
-    display: block;
-    width: 84px;
-    height: 84px;
-    border-radius: 12px;
-    background: #fff;
-    color: #000;
-  }
-}
-
-/* ── The pieces ── */
-.hp-bento {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-template-areas:
-    "agent agent agent agent agent agent agent days days days days days"
-    "road road road road road split split split split split split split"
-    "focus focus focus focus focus focus focus lock lock lock lock lock";
-  gap: 16px;
-  max-width: 1304px;
-  margin: 0 auto;
-  padding: 16px 12px;
-}
-.hp-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  height: 700px;
-  overflow: hidden;
-  border-radius: var(--round);
-  background: var(--paper);
-  text-align: center;
-}
-.hp-card.hp-night {
-  background: #000000;
-}
-:root[data-theme="dark"] .hp-card.hp-night {
-  background: #0c0c0c;
-}
-.hp-card > h3 {
-  padding: 46px 28px 0;
-  font-size: clamp(34px, 3.500vw, 46px);
-  line-height: 1.040;
-  letter-spacing: calc(-0.045em + var(--sf));
-}
-.hp-card > p {
-  max-width: 420px;
-  margin: 12px auto 0;
-  padding: 0 28px;
-  font-size: 17px;
-  line-height: 24px;
-  letter-spacing: calc(-0.012em + var(--sf));
-  color: var(--ink-3);
-  text-wrap: balance;
-}
-.hp-pic {
-  position: relative;
-  flex: 1;
-  min-height: 0;
 }
 
 /* ── The foot ── */
 .hp-foot {
-  max-width: 1304px;
+  max-width: var(--column);
   margin: 0 auto;
-  padding: 22px 32px max(34px, env(safe-area-inset-bottom));
+  padding: 0 var(--side) max(36px, env(safe-area-inset-bottom));
   font-size: 13px;
+  text-align: center;
   color: var(--ink-3);
 }
 .hp-foot > div {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 28px;
+  justify-content: center;
+  gap: 0 36px;
 }
 .hp-foot nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 18px;
+  justify-content: center;
+  gap: 0 20px;
 }
 .hp-foot :is(a, .hp-still) {
-  padding: 10px 0;
-  color: var(--ink-2);
+  padding: 12px 0;
+  color: var(--ink-3);
   text-decoration: none;
+  transition: color 0.3s;
 }
 .hp-foot a[aria-current] {
   color: var(--ink);
-  font-weight: 600;
 }
 .hp-still {
   display: flex;
   align-items: center;
   gap: 7px;
-  margin-left: auto;
 }
 .hp-foot > p {
-  max-width: 860px;
-  margin-top: 10px;
-  font-size: 12px;
-  line-height: 18px;
+  max-width: 720px;
+  margin: 14px auto 0;
+  font-size: 11px;
+  line-height: 17px;
+  text-wrap: balance;
 }
 
 @media (hover: hover) {
   .hp-enter:hover {
-    background: color-mix(in srgb, var(--ink) 12%, transparent);
-  }
-  .hp-web:hover {
-    text-decoration-color: currentColor;
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
   }
   .hp-foot :is(a, .hp-still):hover {
     color: var(--ink);
   }
 }
 
-/* ── Phones and small tablets ── */
+/* ── Tablets, and then phones ── */
 @media (width < 64rem) {
-  .hp-bento {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "agent" "days" "split" "focus" "road" "lock";
-    gap: 12px;
-    padding: 12px;
-  }
-  .hp-card {
-    height: 640px;
+  .hp-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (width < 40rem) {
   .hp {
-    --round: 30px;
+    --side: 16px;
+    --round: 28px;
   }
-  .hp-top {
-    height: 72px;
-    padding: 8px;
+  .hp-hero {
+    padding-top: 28px;
+  }
+  .hp-hero h1 {
+    max-width: 8em;
+    margin: 0 auto;
   }
   .hp-top > div {
-    height: 56px;
-    padding: 0 8px;
-  }
-  .hp-top[data-off] > div {
-    padding: 0 8px;
-  }
-  .hp-top :is(.hp-enter, .hp-take) {
-    height: 40px;
-    padding: 0 15px;
+    height: 60px;
   }
   .hp-name {
     gap: 8px;
-    font-size: 20px;
+    font-size: 19px;
+    transition: transform 0.7s var(--go);
+  }
+  /* (between two buttons there is room for the sign alone: the letters go, and it takes the middle) */
+  .hp-name > span {
+    transition: opacity 0.4s;
+  }
+  .hp-top[data-past] .hp-name {
+    transform: translateX(calc(50% - 10.4px));
+  }
+  .hp-top[data-past] .hp-name > span {
+    opacity: 0;
+  }
+  .hp-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding-top: 12px;
+  }
+  .hp-pic {
+    height: 244px;
+  }
+}
+@media (width < 26rem) {
+  .hp-name {
+    gap: 7px;
+    font-size: 18px;
   }
   .hp-name svg {
     width: auto;
-    height: 24px;
+    height: 23px;
   }
-  /* (between two buttons there is room for the sign alone) */
-  .hp-name > span {
-    transition: opacity 0.2s;
-  }
-  .hp-top[data-past] .hp-name > span {
-    position: absolute;
-    opacity: 0;
-    visibility: hidden;
-  }
-  .hp-panel {
-    margin: 0 8px;
-  }
-  .hp-bento {
-    padding: 8px;
-    gap: 8px;
-  }
-  .hp-card {
-    height: 590px;
-  }
-  .hp-card-agent {
-    height: 640px;
-  }
-  .hp-card-focus {
-    height: 536px;
-  }
-  .hp-card > h3 {
-    padding-top: 36px;
-    font-size: 36px;
-  }
-  .hp-card > p {
-    font-size: 16px;
-    line-height: 23px;
-  }
-  .hp-why dl {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 26px;
-  }
-  .hp-foot {
-    padding: 18px 20px max(30px, env(safe-area-inset-bottom));
-  }
-  .hp-still {
-    margin-left: 0;
-  }
-}
-
-@media (width < 26rem) {
   .hp-top :is(.hp-enter, .hp-take) {
     padding: 0 13px;
-    font-size: 14px;
+    font-size: 13.5px;
+  }
+  .hp-card {
+    padding: 0 20px 28px;
   }
 }
 @media (width < 24rem) {
-  /* (signing in is a longer word there: beside it the sign says the name) */
-  :is(:lang(pl), :lang(be)) .hp-name > span {
-    display: none;
+  .hp-top :is(.hp-enter, .hp-take) {
+    padding: 0 11px;
   }
-  .hp-card-agent {
-    height: 690px;
+  .hp-enter:lang(pl) {
+    padding: 0 9px;
   }
 }
+/* (and where even one button leaves too little: in Polish it is a longer word) */
 @media (width < 21rem) {
   .hp-name > span {
     display: none;
   }
+  .hp-top[data-past] .hp-name {
+    transform: none;
+  }
+}
+@media (width < 22.4rem) {
+  .hp-name:lang(pl) > span {
+    display: none;
+  }
+  .hp-top[data-past] .hp-name:lang(pl) {
+    transform: none;
+  }
 }
 
 /* ── How it comes ──
+ * The words are there at once; the phone comes up to them, softly.
  * (Safari draws whatever is blurred, scaled or see-through as pictures of its own, and letters set so close come apart in
  * them: here nothing with words in it is any of these for longer than it takes to come.) */
 @media (prefers-reduced-motion: no-preference) {
-  .hp-hero h1 {
-    animation: hp-come 0.9s var(--rise) backwards;
-  }
-  .hp-lead {
-    animation: hp-come 0.9s 0.120s var(--rise) backwards;
-  }
-  .hp-get {
-    animation: hp-come 0.9s 0.220s var(--rise) backwards;
-  }
-  @supports (animation-timeline: view()) {
-    /* The sentence is inked word by word as it goes by. */
-    .hp-why h2 .hp-word {
-      animation: hp-ink linear both;
-      animation-timeline: --told;
-      animation-range: cover calc(16% + var(--i) * 1.250%) cover calc(23% + var(--i) * 1.250%);
-    }
+  .hp-hero > .hp-phone {
+    animation: hp-come 1.8s 0.15s var(--come) backwards;
   }
 }
 @keyframes hp-come {
   from {
     opacity: 0;
-    transform: translateY(18px);
-  }
-}
-@keyframes hp-ink {
-  from {
-    color: color-mix(in srgb, var(--ink) 14%, var(--ground));
+    transform: translateY(56px);
   }
 }
