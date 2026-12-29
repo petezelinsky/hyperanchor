@@ -12,6 +12,9 @@ export function wordsFor(lang: Lang) {
   const twelfth = { n: 12, total: 30 };
   return {
     today: tr("Today"),
+    // What it does, in five lines (Pieces.tsx), and the week under them, with today in its middle.
+    does: [tr("Say it out loud."), tr("Every task lands on its day."), tr("What’s too much moves to a quieter day."), tr("The goal gets closer every day."), tr("And now, just one thing.")],
+    week: [tr("Mon"), tr("Tue"), tr("Wed"), tr("Today"), tr("Fri"), tr("Sat"), tr("Sun")],
     date: tr("Mon, Dec 28"),
     meeting: [tr("Team call"), "11:00"],
     yoga: tr("30 days of yoga"),
@@ -60,21 +63,11 @@ export function wordsFor(lang: Lang) {
       [tr("Call the bank"), tr("Tomorrow"), "S"],
       [tr("Book the flights"), tr("Friday"), "M"],
     ],
-    // (and another day, for the night further down the page)
-    again: {
-      said: tr("Hand in the report tomorrow, book a doctor on Wednesday, and pick up the order on Saturday."),
-      found: [
-        [tr("Hand in the report"), tr("Tomorrow"), "L"],
-        [tr("Book a doctor"), tr("Wednesday"), "XS"],
-        [tr("Pick up the order"), tr("Saturday"), "S"],
-      ],
-    },
     // (on the phone: what to do there, how many tasks there are by now, and the two buttons)
     prompt: [tr("Say your tasks out loud"), tr("Each one lands on its day.")],
     counted: ["", ...[1, 2, 3].map((n) => trn(n, "{n} task in your list", "{n} tasks in your list"))],
     cancel: tr("Cancel"),
     ready: tr("Done|speaking"),
-    listening: tr("Listening…"),
   };
 }
 export type Words = ReturnType<typeof wordsFor>;
