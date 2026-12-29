@@ -72,7 +72,7 @@ export function Page({ lang, inside, apple }: { lang: Lang; inside: boolean; app
   const w = wordsFor(lang);
   const enter = inside ? "/" : "/signin";
   // (in two lines: the thing, and what it is for)
-  const promise = tr("An anchor for your day").split(" ");
+  const promise = tr("An anchor for your day").split(/\s+/);
   const badge = <StoreBadge lang={lang} label={tr("Download on the App Store")} />;
   return (
     <div lang={lang} className={`hp ${apple ? "hp-sf" : ""}`}>
