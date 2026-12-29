@@ -42,27 +42,25 @@ const Dashed = ({ size = 16 }) => (
 );
 
 /** The status bar's three signs, as iOS 27 draws them: bars, waves, a full battery. */
-export function Status({ time = "9:41", night }: { time?: string; night?: boolean }) {
-  return (
-    <div className="i-status" data-night={night || undefined}>
-      <b>{time}</b>
-      <i />
-      <svg width="87.600" height="14.650" viewBox="0 0 87.600 14.650" fill="currentColor">
-        <rect x="0" y="7.250" width="3.900" height="7.400" rx="1.750" />
-        <rect x="6" y="5.150" width="3.900" height="9.500" rx="1.750" />
-        <rect x="12" y="2.550" width="3.900" height="12.100" rx="1.750" />
-        <rect x="18" y="0" width="3.900" height="14.650" rx="1.750" />
-        <g transform="translate(28.800 0)" fill="none" stroke="currentColor" strokeWidth="3.050" strokeLinecap="round">
-          <path d="M1.560 4.850A12.250 12.250 0 0 1 18.240 4.850" />
-          <path d="M5.080 8.450A7.550 7.550 0 0 1 14.720 8.450" />
-          <path d="M8.150 11.750Q9.900 10.750 11.650 11.750L9.900 13.500Z" fill="currentColor" strokeWidth="2.200" strokeLinejoin="round" />
-        </g>
-        <rect x="56.100" y="0" width="28.400" height="14.650" rx="4.600" />
-        <path d="M85.450 4.750C86.850 5.200 87.600 6.200 87.600 7.330S86.850 9.450 85.450 9.900Z" />
-      </svg>
-    </div>
-  );
-}
+export const Status = () => (
+  <div className="i-status">
+    <b>9:41</b>
+    <i />
+    <svg width="87.600" height="14.650" viewBox="0 0 87.600 14.650" fill="currentColor">
+      <rect x="0" y="7.250" width="3.900" height="7.400" rx="1.750" />
+      <rect x="6" y="5.150" width="3.900" height="9.500" rx="1.750" />
+      <rect x="12" y="2.550" width="3.900" height="12.100" rx="1.750" />
+      <rect x="18" y="0" width="3.900" height="14.650" rx="1.750" />
+      <g transform="translate(28.800 0)" fill="none" stroke="currentColor" strokeWidth="3.050" strokeLinecap="round">
+        <path d="M1.560 4.850A12.250 12.250 0 0 1 18.240 4.850" />
+        <path d="M5.080 8.450A7.550 7.550 0 0 1 14.720 8.450" />
+        <path d="M8.150 11.750Q9.900 10.750 11.650 11.750L9.900 13.500Z" fill="currentColor" strokeWidth="2.200" strokeLinejoin="round" />
+      </g>
+      <rect x="56.100" y="0" width="28.400" height="14.650" rx="4.600" />
+      <path d="M85.450 4.750C86.850 5.200 87.600 6.200 87.600 7.330S86.850 9.450 85.450 9.900Z" />
+    </svg>
+  </div>
+);
 
 // ── The phone ──
 
@@ -174,11 +172,11 @@ export function Tabs({ on }: { on: Tab }) {
   );
 }
 
-/** The field at the foot, and Speak beside it: a pinch of the sky in a round button of the same glass, which `wakes` before the night comes out of it. */
-export const Field = ({ words, wakes }: { words: string; wakes?: boolean }) => (
+/** The field at the foot, and Speak beside it: a pinch of the sky in a round button of the same glass. */
+export const Field = ({ words }: { words: string }) => (
   <div className="i-field">
     <span>{words}</span>
-    <span data-wakes={wakes || undefined}>
+    <span>
       <SkyMark size={23} />
     </span>
   </div>
@@ -199,11 +197,11 @@ export const Circle = ({ done = false, part = 0, dashed = false, size = 18 }: { 
 export const Size = ({ children }: { children: ReactNode }) => <span className="i-size">{children}</span>;
 
 /** A task in its card. (`isNew`: Speak's stars settle on its title.) */
-export const Row = ({ title, under, size, day, chip, isNew }: { title: string; under?: string; size: string; day?: string; chip?: ReactNode; isNew?: boolean }) => (
-  <div className="i-row" data-new={isNew ? "" : undefined} data-tall={under ? "" : undefined}>
+export const Row = ({ title, under, size, day, chip, isNew, done }: { title: string; under?: string; size: string; day?: string; chip?: ReactNode; isNew?: boolean; done?: boolean }) => (
+  <div className="i-row" data-new={isNew ? "" : undefined} data-tall={under ? "" : undefined} data-done={done || undefined}>
     <div className="i-line">
       <span className="i-box">
-        <Circle />
+        <Circle done={done} />
       </span>
       <span className="i-name">
         <span data-title="">{title}</span>

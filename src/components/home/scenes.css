@@ -1,24 +1,100 @@
 /*
- * What the app's parts do on the main page (HeroPhone.tsx, SpeakScene.tsx, scenes.tsx): the phone on the first screen, the
- * sky in the night, and the small pictures on the cards. Sizes are the app's points; `zoom` makes them as large as needed.
+ * What the app's parts do on the main page (HeroPhones.tsx, SpeakScene.tsx, scenes.tsx, Wall.tsx): the phones on the first
+ * screen, the sky in the night, the small pictures on the cards, and the wall the page ends on. Sizes are the app's points;
+ * `zoom` makes them as large as needed.
  */
 
-/* ── The first screen's phone ── */
-.hp-phone {
-  --s: 0.78;
+/* ── The first screen's three phones ──
+ * (the day in the middle; what is said and what it comes to on its sides, a little smaller and lower) */
+.hp-phones {
+  --s: 0.88;
+  --aside: 0.76;
+  --gap: 40px;
+  --low: 60px;
+  margin-top: 44px;
+}
+.hp-phones > div {
   display: flex;
   justify-content: center;
-  margin-top: clamp(40px, 4.2vw, 60px);
+  align-items: flex-start;
+  gap: var(--gap);
+}
+.hp-day {
+  z-index: 1;
+}
+.hp .hp-phones > div > .hp-night {
+  --s: var(--aside);
+  margin-top: calc(var(--low) / var(--aside));
+  background: none;
+}
+@media (width >= 1600px) {
+  .hp-phones {
+    --s: 0.98;
+    --aside: 0.85;
+    --gap: 52px;
+  }
+}
+@media (width >= 1840px) {
+  .hp-phones {
+    --s: 1.06;
+    --aside: 0.92;
+    --gap: 60px;
+  }
+}
+@media (width < 1360px) {
+  .hp-phones {
+    --s: 0.78;
+    --aside: 0.68;
+    --gap: 32px;
+  }
+}
+@media (width < 1180px) {
+  .hp-phones {
+    --s: 0.66;
+    --aside: 0.57;
+    --gap: 26px;
+  }
+}
+@media (width < 1024px) {
+  .hp-phones {
+    --s: 0.5;
+    --aside: 0.43;
+    --gap: 20px;
+    --low: 40px;
+  }
 }
 .i-date {
   gap: 13px;
   padding: 0 14px;
 }
-.i-rules {
-  padding: 0 18px;
-}
 .i-tasks {
   padding-top: 8px;
+}
+
+/* What was said: the list makes room for it, and later closes up again. */
+.i-came {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 1.2s var(--go),
+    opacity 0.7s,
+    visibility 0s 1.2s;
+}
+.i-came[data-on] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 1.2s var(--go),
+    opacity 0.8s 0.3s;
+}
+.i-came > div {
+  min-height: 0;
+  margin: -1px;
+  padding: 1px;
+  overflow: hidden;
 }
 
 /* Goals */
@@ -192,10 +268,6 @@
 }
 
 /* The Roadmap */
-.i-roadpage {
-  position: absolute;
-  inset: 126px 0 0 16px;
-}
 .i-road {
   position: relative;
   text-align: left;
@@ -235,117 +307,37 @@
   font-weight: 600;
   color: var(--ink);
 }
-.i-here,
 .i-now {
   left: 54px;
-}
-.i-here b {
-  font-size: 19px;
-  font-weight: 600;
-  line-height: 26px;
-  color: var(--ink);
-}
-.i-here span {
-  font-size: 14px;
 }
 .i-now b {
   font-size: 15px;
   font-weight: 600;
   color: var(--ink);
 }
-.i-was b {
-  font-size: 15px;
-  font-weight: 400;
-  color: var(--ink-3);
-}
-/* It is laid from today upwards (--at: when, --for: how long; twice as slowly as in the app). On its card it is there
-   already, and only the way to the nearest goal is drawn. */
+/* (it is there already, and only the way to the nearest goal is drawn) */
 @media (prefers-reduced-motion: no-preference) {
   .hp-road .i-next {
     stroke-dasharray: 1 1;
     stroke-dashoffset: 1;
     opacity: 0;
   }
-  .hp-road [data-laid] .i-next {
+  .hp-road [data-drawn] .i-next {
     stroke-dashoffset: 0;
     opacity: 1;
     transition: stroke-dashoffset 2.4s cubic-bezier(0.4, 0, 0.2, 1);
   }
-  .i-roadpage .i-lay {
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: 1;
-    opacity: 0;
-  }
-  .i-roadpage [data-laid] .i-lay {
-    stroke-dashoffset: 0;
-    opacity: 1;
-    transition:
-      stroke-dashoffset calc(var(--for) * 2) calc(var(--at) * 2) cubic-bezier(0.4, 0, 0.2, 1),
-      opacity 0s calc(var(--at) * 2);
-  }
-  .i-roadpage .i-grow {
-    transform-box: fill-box;
-    transform-origin: 50% 100%;
-    transform: scaleY(0);
-  }
-  .i-roadpage [data-laid] .i-grow {
-    transform: none;
-    transition: transform 2.2s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-  .i-roadpage :is(.i-pop, .i-stop) {
-    opacity: 0;
-  }
-  .i-roadpage [data-laid] :is(.i-pop, .i-stop) {
-    opacity: 1;
-    transition: opacity 0.8s calc(var(--at) * 2);
-  }
 }
-:root[data-motion="paused"] .i-road :is(.i-lay, .i-grow, .i-pop, .i-stop) {
+:root[data-motion="paused"] .hp-road .i-next {
   opacity: 1;
-  transform: none;
   stroke-dashoffset: 0;
 }
 
-/* The agent's page */
-.i-agent {
-  position: absolute;
-  inset: 222px 16px auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
+/* The agent's days */
+.i-bars {
+  margin: 26px 0 30px;
 }
-.i-agent > p {
-  margin-top: 22px;
-  font-size: 27px;
-  line-height: 34px;
-  letter-spacing: calc(-0.032em + var(--sf));
-  text-wrap: balance;
-}
-.i-agent > p em {
-  display: block;
-  font-style: normal;
-  color: var(--ink-3);
-  text-wrap: balance;
-}
-/* (said yes to: what became of it stands where the question stood, and the two answers go) */
-.i-says {
-  display: grid;
-  align-items: center;
-}
-.i-says > span {
-  grid-area: 1 / 1;
-  transition: opacity 0.5s;
-}
-.i-says > span + span,
-.i-says[data-yes] > span:first-child {
-  opacity: 0;
-}
-.i-says[data-yes] > span + span {
-  opacity: 1;
-  transition-delay: 0.5s;
-}
-.i-agent > .i-bars {
+.i-bars {
   margin: 26px 0 30px;
 }
 .i-agent > div:last-child {
@@ -674,10 +666,70 @@
   margin-bottom: 8px;
 }
 
+/* ── The wall the page ends on ── */
+.hp-wall {
+  --tile: 104px;
+  display: grid;
+  grid-template-columns: repeat(21, var(--tile));
+  gap: calc(var(--tile) * 0.28);
+  justify-content: center;
+  /* (room for the ones that lie out of line: the mask cuts at the box) */
+  margin: -48px calc(-1 * var(--side));
+  padding: 48px 0;
+  mask: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent);
+}
+.hp-wall > i {
+  height: var(--tile);
+  border-radius: 25%;
+  background: #161616;
+  box-shadow: inset 0 0 0 1px #1e1e1e;
+}
+@media (height < 880px) {
+  .hp-wall {
+    --tile: 92px;
+  }
+}
+@media (height < 820px) {
+  .hp-wall {
+    --tile: 84px;
+  }
+}
+.hp-wall > svg {
+  z-index: 1;
+  width: var(--tile);
+  height: var(--tile);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hp-wall > i {
+    transform: translate(var(--x), var(--y)) rotate(var(--turn));
+    transition: transform 2.2s var(--late) var(--go);
+  }
+  .hp-wall[data-set] > i {
+    transform: none;
+  }
+}
+
 /* ── Phones ── */
 @media (width < 40rem) {
-  .hp-phone {
-    --s: min(0.72, calc((100vw - 56px) / 491.5px));
+  /* (the two on the sides look out from behind the day: their words would only be cut) */
+  .hp-phones {
+    --s: 0.6;
+    --aside: 0.5;
+    --gap: 0px;
+    --low: 46px;
+  }
+  .hp-says {
+    margin-right: -92px;
+  }
+  .hp-goal {
+    margin-left: -92px;
+  }
+  .hp-says :is(.i-told, .i-count, .i-answers),
+  .hp-goal :is(.i-status, .i-head, .i-goal-top, .i-goal > :is(h4, p), .i-goal-sum span, .i-goal-now, .i-reached :is(span, em, p)) {
+    visibility: hidden;
+  }
+  .hp-wall {
+    --tile: 76px;
   }
   .hp-stage {
     height: 470px;

@@ -17,7 +17,6 @@ export function wordsFor(lang: Lang) {
     yoga: tr("30 days of yoga"),
     yogaDay: tr("Day {n} of {total}", twelfth),
     yogaCard: tr("Day {n} of {total}|card", twelfth),
-    yogaHere: `${tr("Day {n} of {total}", twelfth)}, ${tr("under 30 min")}`,
     yogaNote: tr("Twenty minutes before breakfast."),
     client: tr("Reply to the client"),
     slides: tr("Prepare the presentation"),
@@ -39,27 +38,14 @@ export function wordsFor(lang: Lang) {
       [tr("Read 12 books this year"), tr("Dec 19")],
       [tr("Run 10 km without stopping"), tr("Oct 29")],
     ],
-    // From the farthest goal down to the nearest one.
+    saving: tr("Save $5,000 for Japan"),
+    // The nearest goals, the nearest one last.
     road: [
-      [tr("Save $5,000 for Japan"), tr("August"), days(246)],
-      [tr("Speak Polish at the market"), tr("May"), days(154)],
-      [tr("Half-marathon in April"), tr("April"), days(123)],
-      [tr("Draw a portrait a week"), tr("March"), days(93)],
       [tr("Portfolio site"), tr("February"), days(62)],
       [tr("50 push-ups in a row"), tr("Jan 31"), days(34)],
       [tr("30 days of yoga"), tr("Jan 15"), days(18)],
     ],
-    pushups: tr("Push-ups: 41"),
-    yesterday: tr("Yesterday"),
-    agent: tr("Agent"),
-    rules: tr("Rules"),
-    full: [`${tr("{day} is too full|near", { day: tr("Today") })}.`, trn(2, "Move “{title}” and {n} more?", "Move “{title}” and {n} more?", { title: tr("Plan the move") })],
-    moved: `${trn(3, "{n} task moved", "{n} tasks moved")}.`,
-    portrait: tr("Portrait 6: Tom"),
     days: [tr("Today"), tr("Tue"), tr("Wed"), tr("Thu"), tr("Fri"), tr("Sat"), tr("Sun")],
-    notNow: tr("Not now"),
-    move3: tr("Move {n}", { n: 3 }),
-    ask: tr("Ask for a plan"),
     thirdOf: tr("{done} of {total}", { done: 3, total: 8 }),
     later: tr("Later"),
     done: tr("Done"),
@@ -74,14 +60,21 @@ export function wordsFor(lang: Lang) {
       [tr("Call the bank"), tr("Tomorrow"), "S"],
       [tr("Book the flights"), tr("Friday"), "M"],
     ],
+    // (and another day, for the night further down the page)
+    again: {
+      said: tr("Hand in the report tomorrow, book a doctor on Wednesday, and pick up the order on Saturday."),
+      found: [
+        [tr("Hand in the report"), tr("Tomorrow"), "L"],
+        [tr("Book a doctor"), tr("Wednesday"), "XS"],
+        [tr("Pick up the order"), tr("Saturday"), "S"],
+      ],
+    },
     // (on the phone: what to do there, how many tasks there are by now, and the two buttons)
     prompt: [tr("Say your tasks out loud"), tr("Each one lands on its day.")],
     counted: ["", ...[1, 2, 3].map((n) => trn(n, "{n} task in your list", "{n} tasks in your list"))],
     cancel: tr("Cancel"),
     ready: tr("Done|speaking"),
     listening: tr("Listening…"),
-    added: trn(3, "Added {n} task", "Added {n} tasks"),
-    undo: tr("Undo"),
   };
 }
 export type Words = ReturnType<typeof wordsFor>;

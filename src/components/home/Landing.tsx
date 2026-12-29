@@ -3,15 +3,16 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { LANGS, trIn, type Lang } from "@/lib/i18n";
 import { APP_STORE } from "@/lib/site";
-import { AppIcon, Mark } from "../Brand";
+import { Mark } from "../Brand";
 import { ThemeSwitch } from "../ThemeSwitch";
-import { HeroPhone } from "./HeroPhone";
+import { HeroPhones } from "./HeroPhones";
 import { HoldStill } from "./HoldStill";
 import { EnterLink, LangLink } from "./links";
 import { QrCode } from "./QrCode";
 import { AgentScene, DaysScene, FocusScene, RemindScene, RoadScene, SplitScene } from "./scenes";
 import { Speak } from "./Speak";
 import { TopBar } from "./TopBar";
+import { Wall } from "./Wall";
 import { wordsFor } from "./words";
 import "./home.css";
 import "./ios.css";
@@ -56,15 +57,18 @@ const Card = ({ title, text, tried, children }: { title: string; text: string; t
 
 /**
  * hyperanchor.app for whoever isn't signed in. One column, one axis, and as little as says it: the promise, the way to get it
- * and the iPhone app at work; why, in one breath; speaking, the page's only night; six small things it does; and the icon to
- * look for in the App Store.
+ * and the iPhone app at work on three phones; why, in one breath; speaking, a night of its own; six small things it does; and
+ * the icon to look for, in the night the page ends in.
  *
  * The page and the app on it speak the reader's language: the iPhone app is in the same four since version 1.1.
  */
 export async function Landing({ lang, inside = false }: { lang: Lang; inside?: boolean }) {
-  const tr = trIn(lang);
   // On Apple's devices the page is set in their own San Francisco, which stands closer by itself (home.css, --sf).
-  const apple = /Mac OS X|iPhone|iPad/.test((await headers()).get("user-agent") ?? "");
+  return <Page lang={lang} inside={inside} apple={/Mac OS X|iPhone|iPad/.test((await headers()).get("user-agent") ?? "")} />;
+}
+
+export function Page({ lang, inside, apple }: { lang: Lang; inside: boolean; apple: boolean }) {
+  const tr = trIn(lang);
   const w = wordsFor(lang);
   const enter = inside ? "/" : "/signin";
   const badge = <StoreBadge lang={lang} label={tr("Download on the App Store")} />;
@@ -95,7 +99,7 @@ export async function Landing({ lang, inside = false }: { lang: Lang; inside?: b
           <p>{tr("A calm planner for people with ADHD, and for anyone who needs a plan.")}</p>
           {badge}
           <small>{tr("Free for now")}</small>
-          <HeroPhone w={w} label={tr("Hyperanchor on an iPhone")} />
+          <HeroPhones w={w} label={tr("Hyperanchor on an iPhone")} />
         </section>
 
         <section className="hp-why">
@@ -110,7 +114,7 @@ export async function Landing({ lang, inside = false }: { lang: Lang; inside?: b
         <section className="hp-speak hp-night">
           <h2>{tr("Just say it.")}</h2>
           <p>{tr("Your words turn into tasks, each one on its own day.")}</p>
-          <Speak w={w} />
+          <Speak w={{ ...w, ...w.again }} />
         </section>
 
         <section className="hp-cards">
@@ -134,11 +138,9 @@ export async function Landing({ lang, inside = false }: { lang: Lang; inside?: b
           </Card>
         </section>
 
-        <section className="hp-end">
-          <span className="hp-icon">
-            <AppIcon size={104} />
-          </span>
-          <h2>{tr("Start with today.")}</h2>
+        <section className="hp-end hp-night">
+          <Wall />
+          <h2>{tr("Everything falls into place.")}</h2>
           {badge}
           <small>{tr("Free for now. No ads, no tracking.")}</small>
           {/* From a computer the phone in one's hand is the way there. */}
@@ -148,7 +150,7 @@ export async function Landing({ lang, inside = false }: { lang: Lang; inside?: b
         </section>
       </main>
 
-      <footer className="hp-foot">
+      <footer className="hp-foot hp-night">
         <div>
           <nav aria-label={tr("Help and legal")}>
             <Link href="/privacy">{tr("Privacy")}</Link>

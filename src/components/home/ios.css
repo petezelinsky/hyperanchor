@@ -61,14 +61,6 @@
   z-index: 20;
   height: 62px;
 }
-/* (over Speak's night) */
-.i-status {
-  transition: color 0.6s;
-}
-.i-status[data-night] {
-  color: #ededed;
-  transition-delay: 0.9s;
-}
 .i-status b {
   position: absolute;
   left: 34px;
@@ -97,21 +89,7 @@
   top: 25.300px;
 }
 
-/* A page of the app. (One goes, and then the next one comes: never two texts over each other.) */
-.i-pages > * {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity 0.45s ease-in,
-    visibility 0s 0.45s;
-}
-.i-pages > [data-on] {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity 0.8s 0.4s ease-out;
-}
+/* The words at the head of a page. */
 .i-head {
   position: absolute;
   inset: 68px 16px auto 20px;
@@ -269,6 +247,10 @@
   letter-spacing: calc(0.02em + var(--sf));
   color: var(--ink-2);
 }
+/* (at some sizes its own box would shave a hair off it) */
+.i-circle {
+  overflow: visible;
+}
 .i-circle .r {
   stroke: var(--check-ring);
   transition: stroke 0.6s;
@@ -367,12 +349,6 @@
   padding: 0;
   color: var(--ink);
 }
-/* (Speak is about to be pressed: its dots wake from the middle out, as under a pointer) */
-@media (prefers-reduced-motion: no-preference) {
-  .i-field [data-wakes] circle {
-    animation: sky-wake 1.4s ease-in-out backwards;
-  }
-}
 .i-tabs {
   position: absolute;
   inset: auto 0 30px;
@@ -447,79 +423,12 @@
   opacity: 1;
 }
 
-/* ── Buttons ── */
-.i-key {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 44px;
-  padding: 0 20px;
-  border-radius: 22px;
-  background: var(--i-key);
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: calc(-0.02em + var(--sf));
-  white-space: nowrap;
-  color: var(--ink);
-}
-.i-key-bare {
-  background: none;
-  font-weight: 500;
-  color: var(--ink-3);
-}
-
-/* ── What was just done, over the field ── */
-.i-toast {
-  position: absolute;
-  inset: auto auto 169px 50%;
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  width: max-content;
-  height: 44px;
-  padding: 0 18px 0 20px;
-  border-radius: 22px;
-  background: var(--i-glass);
-  box-shadow: var(--i-glass-edge);
-  font-size: 14px;
-  white-space: nowrap;
-  opacity: 0;
-  translate: -50% 0;
-  transition: opacity 0.6s;
-}
-.i-toast b {
-  padding-left: 13px;
-  border-left: 1px solid var(--i-picked-edge);
-  font-weight: 600;
-}
-.i-toast[data-on] {
-  opacity: 1;
-  transition: opacity 0.8s 2.2s;
-}
-
-/* ── Speak: the night over the page (PhoneVoice.tsx). Everything stands where the app has it (SpeakRoom.swift). ── */
-.hp .i-night {
+/* ── Speak (PhoneVoice.tsx). Everything stands where the app has it (SpeakRoom.swift). ── */
+.i-night {
   position: absolute;
   inset: 0;
-  z-index: 12;
-  background: none;
-  text-align: center;
-}
-.hp .i-night[data-dark] {
   background: #141414;
-}
-.i-night[data-lands] {
-  opacity: 0;
-  transition: opacity 1.2s ease-in-out;
-}
-.i-night > canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  text-align: center;
 }
 .i-sky {
   position: absolute;
@@ -587,14 +496,6 @@
 }
 .i-answers > [data-press] {
   opacity: 0.6;
-}
-:is(.i-prompt > *, .i-answers) {
-  animation: i-told 1s 1.3s ease-out backwards;
-}
-@keyframes i-told {
-  from {
-    opacity: 0;
-  }
 }
 :is(.i-told, .i-prompt, .i-count, .i-answers) {
   transition: opacity 0.5s;

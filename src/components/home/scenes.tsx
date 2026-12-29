@@ -59,7 +59,7 @@ export function RoadScene({ w }: { w: Words }) {
   const { step } = useSteps(box, [500], { share: 0.5 });
   return (
     <div ref={box} className="hp-road i-part">
-      <Road w={w} laid={step > 0} far={3} brief />
+      <Road w={w} drawn={step > 0} />
     </div>
   );
 }
