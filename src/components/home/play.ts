@@ -57,7 +57,7 @@ export const useSeen = (ref: RefObject<Element | null>, share = 0.35) => useSigh
 /**
  * A story told in steps: how many of the moments in `times` (ms) have passed since `ref` came into sight. It waits at its
  * beginning; half out of sight it stops where it is and then goes on; gone, it is back at the beginning. After the last
- * step it rests `rest` ms and begins again (0: it stays). `end`: where it stands with reduced motion and before the page
+ * step it rests `rest` ms and begins again (0: it has been told, and stays as it ends). `end`: where it stands with reduced motion and before the page
  * is alive (else after its last step).
  */
 export function useSteps(ref: RefObject<Element | null>, times: readonly number[], { rest = 0, share = 0.35, end = times.length }: { rest?: number; share?: number; end?: number } = {}) {
@@ -72,7 +72,7 @@ export function useSteps(ref: RefObject<Element | null>, times: readonly number[
       at.current = to;
       setStep(to);
     };
-    go(sight === "none" ? 0 : at.current);
+    go(sight === "none" && (rest || at.current < times.length) ? 0 : at.current);
     if (sight !== "seen") return;
     const from = at.current;
     const past = from ? times[from - 1] : 0;
@@ -108,7 +108,7 @@ export function useFace(ref: RefObject<HTMLElement | null>, awake = true) {
         face.style.setProperty("--open", "0.367");
         open = window.setTimeout(() => face.style.setProperty("--open", "1"), 130);
         next();
-      }, 2600 + Math.random() * 3000);
+      }, 3200 + Math.random() * 3600);
     };
     next();
     const look = (e: PointerEvent) => {
@@ -146,11 +146,4 @@ export function useRound(running: boolean, minutes = 25, from = 3) {
     return () => clearInterval(id);
   }, [running, minutes]);
   return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-}
-
-/** The value as it was before it changed last. */
-export function useWas<T>(value: T) {
-  const kept = useRef<[T, T]>([value, value]);
-  if (kept.current[1] !== value) kept.current = [kept.current[1], value];
-  return kept.current[0];
 }

@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
+import { Told } from "./Found";
 import type { Words } from "./words";
 
 /** The sky and the voice are asked for once the page is near them. */
@@ -17,7 +18,7 @@ export function Speak({ w }: { w: Words }) {
   }, []);
   return (
     <div ref={box} className="hp-stage" role="img" aria-label={w.said}>
-      {near && <Scene w={w} />}
+      {near ? <Scene w={w} /> : <Told w={w} />}
     </div>
   );
 }

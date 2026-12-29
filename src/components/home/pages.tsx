@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
-import { Check, Chevron, Chips, Circle, Face, Field, Finger, Plus, Row, Spark, Tabs, type Tab } from "./ios";
+import { AppIcon } from "../Brand";
+import { Check, Chevron, Chips, Circle, Face, Field, Plus, Row, Spark } from "./ios";
 import type { Words } from "./words";
 
 /* The pages of the iPhone app the main page shows, each drawn from where its story stands. */
@@ -8,9 +9,9 @@ import type { Words } from "./words";
 
 /**
  * Today: a meeting from the calendar, the day's tasks, and the groups under them. `came`: what was said out loud is in the
- * list, over the others, each with its day; `ticked`: the client has their answer.
+ * list, over the others, each with its day.
  */
-export function DayPage({ w, speak, came, toast, touched, ticked, gone, tap }: { w: Words; speak?: boolean; came?: boolean; toast?: boolean; touched?: boolean; ticked?: boolean; gone?: boolean; tap?: Tab }) {
+export function DayPage({ w, speak, came, toast }: { w: Words; speak?: boolean; came?: boolean; toast?: boolean }) {
   return (
     <>
       <div className="i-head">
@@ -30,11 +31,7 @@ export function DayPage({ w, speak, came, toast, touched, ticked, gone, tap }: {
         <div className="i-tasks">
           {came && w.found.map(([title, day, size]) => <Row key={title} title={title} day={day === w.today ? undefined : day} size={size} isNew />)}
           <Row title={w.yoga} under={w.yogaDay} size="S" />
-          <div className="i-goes" data-gone={gone || undefined}>
-            <div>
-              <Row title={w.client} size="S" touched={touched} done={ticked} />
-            </div>
-          </div>
+          <Row title={w.client} size="S" />
           <Row title={w.slides} size="L" />
           <Row
             title={w.move}
@@ -48,11 +45,10 @@ export function DayPage({ w, speak, came, toast, touched, ticked, gone, tap }: {
           />
           <Row title={w.bills} size="XS" />
         </div>
-        <Chips words={w.groups} count={[1, 2, gone ? 3 : 2]} />
+        <Chips words={w.groups} count={[1, 2, 2]} />
       </div>
       <Toast w={w} on={!!toast} />
-      <Field words={w.newTask} speak={speak} />
-      <Tabs on="tasks" tap={tap} />
+      <Field words={w.newTask} wakes={speak} />
     </>
   );
 }
@@ -68,7 +64,7 @@ const Toast = ({ w, on }: { w: Words; on: boolean }) => (
 // ── Goals ──
 
 /** The days of a goal as small circles, ten in a row; today's has a heavier line. */
-export const Dots = ({ done, of = 30 }: { done: number; of?: number }) => (
+const Dots = ({ done, of = 30 }: { done: number; of?: number }) => (
   <span className="i-dots">
     {Array.from({ length: of }, (_, i) => (
       <i key={i} data-is={i < done ? "done" : i === done ? "now" : undefined} />
@@ -77,7 +73,7 @@ export const Dots = ({ done, of = 30 }: { done: number; of?: number }) => (
 );
 
 /** The card of a goal that is one small thing every day. */
-export const GoalCard = ({ w, done, touched }: { w: Words; done: number; touched?: boolean }) => (
+const GoalCard = ({ w, done }: { w: Words; done: number }) => (
   <div className="i-goal">
     <div className="i-goal-top">
       <span>{w.everyDay}</span>
@@ -93,7 +89,6 @@ export const GoalCard = ({ w, done, touched }: { w: Words; done: number; touched
     <div className="i-goal-now">
       <span className="i-box">
         <Circle size={20} done={done > 11} />
-        <Finger on={!!touched} />
       </span>
       <span>{done > 11 ? w.doneToday : w.forToday}</span>
       <em>{w.yogaCard}</em>
@@ -101,20 +96,17 @@ export const GoalCard = ({ w, done, touched }: { w: Words; done: number; touched
   </div>
 );
 
-export function GoalsPage({ w, done, touched, turning, tap }: { w: Words; done: number; touched?: boolean; turning?: boolean; tap?: Tab }) {
+export function GoalsPage({ w, done }: { w: Words; done: number }) {
   return (
     <>
       <div className="i-head">
         {w.goals}
-        <em>
-          {w.roadmap}
-          <Finger on={!!turning} />
-        </em>
+        <em>{w.roadmap}</em>
         <span className="i-glass">
           <Plus />
         </span>
       </div>
-      <GoalCard w={w} done={done} touched={touched} />
+      <GoalCard w={w} done={done} />
       <div className="i-goal i-goal-next">
         <Circle size={20} />
         <h4>{w.road[0][0]}</h4>
@@ -137,7 +129,6 @@ export function GoalsPage({ w, done, touched, turning, tap }: { w: Words; done: 
           </div>
         ))}
       </div>
-      <Tabs on="goals" tap={tap} />
     </>
   );
 }
@@ -155,15 +146,15 @@ const DRAWN = [1, 5];
 /**
  * All goals on one road: today at the foot of it, the nearest goal in ink, the later ones up the road and quiet, what is
  * behind you under today. It is laid from today upwards as it comes into sight (`data-laid`, scenes.css). `far`: how
- * many goals up the road it shows.
+ * many goals up the road it shows; `brief`: the goals and today alone, without the step in hand and what is behind.
  */
-export function Road({ w, laid = true, far = 7 }: { w: Words; laid?: boolean; far?: number }) {
+export function Road({ w, laid = true, far = 7, brief = false }: { w: Words; laid?: boolean; far?: number; brief?: boolean }) {
   const goals = w.road.slice(-far);
   const last = goals.length - 1;
   const near = last * TURN + 12;
   const here = near + 72;
-  const now = here + 62;
-  const end = now + 330;
+  const now = brief ? here : here + 62;
+  const end = now + (brief ? 17 : 330);
   const top = wide(last) / 2;
   const at = (ms: number, long = 340) => ({ "--at": `${ms}ms`, "--for": `${long}ms` }) as CSSProperties;
   const turn = (y: number, r = 17) => `M${AXIS} ${y + r}Q${AXIS} ${y} ${AXIS + r} ${y}H68`;
@@ -181,27 +172,26 @@ export function Road({ w, laid = true, far = 7 }: { w: Words; laid?: boolean; fa
               <path key={i} className="i-lay" pathLength="1" d={turn(i * TURN + 12)} strokeWidth={wide(last - i)} style={at(900 - i * 90)} />
             ),
           )}
-          <path className="i-lay" pathLength="1" d={`M${AXIS} ${now + 104}Q${AXIS} ${now + 90} ${AXIS + 14} ${now + 90}h20`} strokeWidth="10" style={at(0)} />
+          {!brief && <path className="i-lay" pathLength="1" d={`M${AXIS} ${now + 104}Q${AXIS} ${now + 90} ${AXIS + 14} ${now + 90}h20`} strokeWidth="10" style={at(0)} />}
         </g>
         <path className="i-grow" d={`M${AXIS - 5.700} ${now}L${AXIS - top} 28h${top * 2}L${AXIS + 5.700} ${now}L${AXIS + 4.400} ${end}h-8.800Z`} fill="var(--i-road)" />
-        <path className="i-lay" pathLength="1" d={`M${AXIS} ${now}V${near + 28}Q${AXIS} ${near} ${AXIS + 28} ${near}H67`} stroke="var(--ink)" strokeWidth="11" style={at(760, 820)} />
-        <g className="i-pop" style={at(1150)}>
-          <circle cx={AXIS} cy={here} r="15" fill="var(--i-page)" stroke="var(--ink)" strokeWidth="4.200" />
-        </g>
+        <path className="i-lay i-next" pathLength="1" d={`M${AXIS} ${now}V${near + 28}Q${AXIS} ${near} ${AXIS + 28} ${near}H67`} stroke="var(--ink)" strokeWidth="11" style={at(760, 820)} />
+        {!brief && (
+          <g className="i-pop" style={at(1150)}>
+            <circle cx={AXIS} cy={here} r="15" fill="var(--i-page)" stroke="var(--ink)" strokeWidth="4.2" />
+          </g>
+        )}
         <g className="i-pop" style={at(560)}>
           <circle cx={AXIS} cy={now} r="17" fill="var(--ink)" />
           <path d={`M${AXIS} ${now - 9.500}l7.200 17-7.200-3.900-7.200 3.900Z`} fill="var(--i-page)" stroke="var(--i-page)" strokeWidth="1.200" strokeLinejoin="round" />
         </g>
-        {[
-          [AXIS, now + 43],
-          [AXIS + 35, now + 90],
-        ].map(([x, y]) => (
+        {(brief ? [] : [[AXIS, now + 43], [AXIS + 35, now + 90]]).map(([x, y]) => (
           <g key={y} strokeLinejoin="round">
             <circle cx={x} cy={y} r="8.400" fill="var(--check-ring)" />
             <path d={`M${x - 3.500} ${y + 0.200}l2.500 2.500 4.600-5.200`} stroke="var(--i-page)" strokeWidth="1.700" />
           </g>
         ))}
-        <circle cx={AXIS} cy={now + 141} r="7.600" fill="var(--i-page)" stroke="var(--check-ring)" strokeWidth="1.900" />
+        {!brief && <circle cx={AXIS} cy={now + 141} r="7.6" fill="var(--i-page)" stroke="var(--check-ring)" strokeWidth="1.9" />}
       </svg>
       {goals.map(([title, when, days], i) => (
         <div key={title} className="i-stop" data-next={i === last || undefined} style={{ top: i * TURN, ...at(1180 - i * 90) }}>
@@ -210,30 +200,34 @@ export function Road({ w, laid = true, far = 7 }: { w: Words; laid?: boolean; fa
           <em>{days}</em>
         </div>
       ))}
-      <div className="i-stop i-here" style={{ top: here - 13, ...at(1250) }}>
-        <b>{w.yoga}</b>
-        <span>{w.yogaHere}</span>
-      </div>
       <div className="i-stop i-now" style={{ top: now - 11, ...at(640) }}>
         <b>{w.today}</b>
       </div>
-      <div className="i-stop i-now i-was" style={{ top: now + 32, ...at(420) }}>
-        <b>{w.pushups}</b>
-        <em>{w.yesterday}</em>
-      </div>
-      <div className="i-stop i-was" style={{ top: now + 79, ...at(300) }}>
-        <b>{w.shelf[0][0]}</b>
-        <span>{w.shelf[0][1]}</span>
-      </div>
-      <div className="i-stop i-now i-was" style={{ top: now + 130, ...at(200) }}>
-        <b>{w.portrait}</b>
-        <em>{w.today} →</em>
-      </div>
+      {!brief && (
+        <>
+          <div className="i-stop i-here" style={{ top: here - 13, ...at(1250) }}>
+            <b>{w.yoga}</b>
+            <span>{w.yogaHere}</span>
+          </div>
+          <div className="i-stop i-now i-was" style={{ top: now + 32, ...at(420) }}>
+            <b>{w.pushups}</b>
+            <em>{w.yesterday}</em>
+          </div>
+          <div className="i-stop i-was" style={{ top: now + 79, ...at(300) }}>
+            <b>{w.shelf[0][0]}</b>
+            <span>{w.shelf[0][1]}</span>
+          </div>
+          <div className="i-stop i-now i-was" style={{ top: now + 130, ...at(200) }}>
+            <b>{w.portrait}</b>
+            <em>{w.today} →</em>
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-export function RoadPage({ w, laid, tap }: { w: Words; laid: boolean; tap?: Tab }) {
+export function RoadPage({ w, laid }: { w: Words; laid: boolean }) {
   return (
     <>
       <div className="i-head">
@@ -246,7 +240,6 @@ export function RoadPage({ w, laid, tap }: { w: Words; laid: boolean; tap?: Tab 
       <div className="i-roadpage">
         <Road w={w} laid={laid} />
       </div>
-      <Tabs on="goals" tap={tap} />
     </>
   );
 }
@@ -254,7 +247,7 @@ export function RoadPage({ w, laid, tap }: { w: Words; laid: boolean; tap?: Tab 
 // ── The agent ──
 
 /** What it noticed and what it asks; said yes to, what became of it. */
-export const Says = ({ words: [says, asks], moved, yes }: { words: string[]; moved?: string; yes?: boolean }) => (
+const Says = ({ words: [says, asks], moved, yes }: { words: string[]; moved?: string; yes?: boolean }) => (
   <p className="i-says" data-yes={yes || undefined}>
     <span>
       {says} <em>{asks}</em>
@@ -287,7 +280,7 @@ export function DayBars({ days, moved }: { days: string[]; moved: boolean }) {
   );
 }
 
-export function AgentPage({ w, awake, press, moved, glad, tap }: { w: Words; awake: boolean; press?: boolean; moved: boolean; glad?: boolean; tap?: Tab }) {
+export function AgentPage({ w, awake, moved, glad }: { w: Words; awake: boolean; moved: boolean; glad?: boolean }) {
   return (
     <>
       <div className="i-head">
@@ -300,14 +293,10 @@ export function AgentPage({ w, awake, press, moved, glad, tap }: { w: Words; awa
         <DayBars days={w.days} moved={moved} />
         <div data-taken={moved || undefined}>
           <span className="i-key i-key-bare">{w.notNow}</span>
-          <span className="i-key" data-press={press || undefined}>
-            {w.move3}
-            <Finger on={!!press} />
-          </span>
+          <span className="i-key">{w.move3}</span>
         </div>
       </div>
       <Field words={w.ask} />
-      <Tabs on="agent" tap={tap} />
     </>
   );
 }
@@ -317,37 +306,12 @@ export function AgentPage({ w, awake, press, moved, glad, tap }: { w: Words; awa
 /** A message from the app, as iOS sets it. */
 export const Notice = ({ title, text, when }: { title: string; text: string; when: string }) => (
   <div className="i-notice">
-    <Logo />
+    <AppIcon size={42} />
     <div>
       <b>{title}</b>
       <span>{when}</span>
       <p>{text}</p>
     </div>
-  </div>
-);
-
-/** The app's icon. */
-export const Logo = () => (
-  <svg className="i-logo" viewBox="0 0 100 100" aria-hidden="true">
-    <rect width="100" height="100" rx="23" fill="#fff" />
-    <path
-      transform="translate(24 20) scale(.288)"
-      fill="#111"
-      d="M0 0L48 0L48 56L58 56A58 58 0 0 1 113.430 96.940A10 10 0 0 0 132.990 94L132.990 56L180.990 56L180.990 208L132.990 208L132.990 152L122.990 152A58 58 0 0 1 67.560 111.060A10 10 0 0 0 48 114L48 152L0 152Z"
-    />
-  </svg>
-);
-
-/** Focus on the Lock Screen: the task in hand, and what is left of the round. */
-export const LiveCard = ({ w, left, ticked }: { w: Words; left: string; ticked?: boolean }) => (
-  <div className="i-live">
-    <Circle size={26} done={ticked} />
-    <div>
-      <b>{w.slides}</b>
-      <span>{w.thirdOf}</span>
-    </div>
-    <em>{left}</em>
-    <i />
   </div>
 );
 
