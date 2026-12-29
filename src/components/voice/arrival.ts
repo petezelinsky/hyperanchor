@@ -112,9 +112,10 @@ export function endArrival() {
  * after this, which draws them in its place. Answers how long it all takes (ms; 0: there was nothing to show it on).
  * `paper`: what the list stands on, where that isn't the page itself. `first`: the stars are all down before the words come
  * up in their place, and go out as these do, so that no word is ever seen beside its own stars (the main page shows the
- * list large, to people who see it for the first time).
+ * list large, to people who see it for the first time). `night`: where on the page it is dark; a star is light while it is
+ * over that, and in ink everywhere else.
  */
-export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLElement = document.body, first = false): number {
+export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLElement = document.body, first = false, night?: (x: number, y: number) => boolean): number {
   if (reducedMotion() || document.hidden || !sky.length) return 0;
   const seen = rows
     .map((row) => ({ row, title: titleOf(row) }))
@@ -138,7 +139,7 @@ export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLE
   const light = lightness(getComputedStyle(paper).backgroundColor);
   const stars: Star[] = [];
   for (let i = 0; i < sky.length; i += 5) {
-    const a = sky[i + 3] * clamp((sky[i + 4] - light) / (dark - light || 1), 0, 1);
+    const a = sky[i + 3] * (night ? sky[i + 4] : clamp((sky[i + 4] - light) / (dark - light || 1), 0, 1));
     stars.push({ x: sky[i], y: sky[i + 1], r: sky[i + 2], a, to: -1, tx: 0, ty: 0, bend: 0, end: 0, at: rnd() * 220, life: FADE });
   }
 
@@ -187,11 +188,12 @@ export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLE
     if (day) words.push(day);
   });
 
-  layer.gl?.colors(new Float32Array([dark, dark, dark]));
+  // (in ink, and light)
+  layer.gl?.colors(new Float32Array([dark, dark, dark, 1, 1, 1]));
   layer.gl?.room(stars.length);
   cancelAnimationFrame(raf);
   const titles = seen.map((r) => r.title);
-  draw(titles, stars, ink, 0, melt);
+  draw(titles, stars, ink, 0, melt, night);
   let start = 0;
   const frame = (now: number) => {
     // (its clock starts with the first frame that is shown, whatever else the page had to do before it)
@@ -200,7 +202,7 @@ export function skyIntoList(sky: Float32Array, rows: HTMLElement[], paper: HTMLE
       for (const a of words) a.startTime = now;
     }
     if (!layer || now - start > over) return endArrival();
-    draw(titles, stars, ink, now - start, melt);
+    draw(titles, stars, ink, now - start, melt, night);
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
@@ -212,7 +214,7 @@ const LIGHTS = 10;
 const SIZES = [0.8, 1.2, 1.7, 2.4];
 
 /** Every star where it is `t` ms after they set off; landed, it goes out within `melt`. */
-function draw(titles: HTMLElement[], stars: Star[], ink: string, t: number, melt: number) {
+function draw(titles: HTMLElement[], stars: Star[], ink: string, t: number, melt: number, night?: (x: number, y: number) => boolean) {
   const { gl, ctx, ratio } = layer!;
   // The page may be scrolled meanwhile: the stars land where the titles are now.
   const boxes = titles.map((title) => (title.isConnected ? title.getBoundingClientRect() : null));
@@ -237,11 +239,12 @@ function draw(titles: HTMLElement[], stars: Star[], ink: string, t: number, melt
       a = (a + (0.85 - a) * e) * (1 - clamp((age - s.life) / melt, 0, 1));
     }
     if (a < 0.01) continue;
+    const light = night?.(x, y) ? 1 : 0;
     if (gl) {
-      gl.dot(x, y, r, 0, a);
+      gl.dot(x, y, r, light, a);
       continue;
     }
-    const group = Math.min(LIGHTS - 1, Math.floor(a * LIGHTS)) * SIZES.length + (r < 1 ? 0 : r < 1.45 ? 1 : r < 2 ? 2 : 3);
+    const group = (light * LIGHTS + Math.min(LIGHTS - 1, Math.floor(a * LIGHTS))) * SIZES.length + (r < 1 ? 0 : r < 1.45 ? 1 : r < 2 ? 2 : 3);
     const path = (groups[group] ??= new Path2D());
     path.moveTo(x, y);
     // (a line of no length draws nothing in some browsers, even with round ends)
@@ -252,9 +255,10 @@ function draw(titles: HTMLElement[], stars: Star[], ink: string, t: number, melt
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
   ctx.lineCap = "round";
-  ctx.strokeStyle = ink;
   groups.forEach((path, i) => {
-    ctx.globalAlpha = (Math.floor(i / SIZES.length) + 0.5) / LIGHTS;
+    const light = Math.floor(i / SIZES.length);
+    ctx.strokeStyle = light < LIGHTS ? ink : "#fff";
+    ctx.globalAlpha = ((light % LIGHTS) + 0.5) / LIGHTS;
     ctx.lineWidth = SIZES[i % SIZES.length] * 2;
     ctx.stroke(path);
   });

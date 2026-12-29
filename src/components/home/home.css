@@ -1,7 +1,7 @@
 /*
  * hyperanchor.app for whoever isn't signed in (Landing.tsx): the page itself. The app's parts on it are in ios.css, and
- * how they stand on the page in scenes.css. One column on one axis, white with a lot of room, and one night in the
- * middle (.hp-night: black in both themes, with the app's night colors in it).
+ * how they stand on the page in scenes.css. One column on one axis, white with a lot of room, a night in the middle and
+ * one at the end (.hp-night: black in both themes, with the app's night colors in it).
  */
 
 .hp {
@@ -61,6 +61,8 @@
   --i-road-edge: #4a4a4a;
   --i-glass: linear-gradient(#333333, #2a2a2a);
   --i-glass-edge: inset 0 0 0 0.75px rgba(255, 255, 255, 0.18), 0 5px 14px -4px rgba(0, 0, 0, 0.4);
+  --groove: #1c1c1c;
+  --thumb: #3a3a3a;
 }
 .hp-night {
   background: #000000;
@@ -85,6 +87,9 @@
   top: 0;
   z-index: 50;
 }
+.hp .hp-top.hp-night {
+  background: none;
+}
 .hp-top::before {
   content: "";
   position: absolute;
@@ -95,7 +100,9 @@
   -webkit-backdrop-filter: blur(20px) saturate(1.6);
   backdrop-filter: blur(20px) saturate(1.6);
   opacity: 0;
-  transition: opacity 0.6s;
+  transition:
+    opacity 0.6s,
+    background-color 0.6s;
 }
 .hp-top[data-off]::before {
   opacity: 1;
@@ -122,6 +129,7 @@
   color: var(--ink);
   text-decoration: none;
   white-space: nowrap;
+  transition: color 0.6s;
 }
 /* (the box of the small letters alone, from their line to their height: so they stand in the bar's middle whatever the
    font leaves over and under them, and on one line with the sign's stems) */
@@ -147,7 +155,8 @@
   text-decoration: none;
   white-space: nowrap;
   transition:
-    background-color 0.3s,
+    background-color 0.4s,
+    color 0.4s,
     opacity 0.3s;
 }
 .hp-enter {
@@ -178,30 +187,27 @@
 
 /* ── The first screen ── */
 .hp-hero {
-  padding: clamp(36px, 6.4vh, 64px) var(--side) 0;
+  padding: clamp(28px, 4.6vh, 48px) var(--side) 0;
   text-align: center;
 }
 .hp-hero h1 {
-  font-size: clamp(38px, 2.2vw + 31px, 64px);
+  font-size: clamp(39px, 2.6vw + 31px, 80px);
   line-height: 1.04;
   letter-spacing: calc(-0.045em + var(--sf));
 }
 :is(.hp-hero, .hp-speak) > p {
-  max-width: 32em;
-  margin: 16px auto 0;
+  max-width: 38em;
+  margin: 14px auto 0;
   font-size: clamp(17px, 1.35vw, 19px);
   line-height: 1.45;
   letter-spacing: calc(-0.012em + var(--sf));
   color: var(--ink-3);
   text-wrap: balance;
 }
-.hp-hero > p {
-  max-width: 24em;
-}
 .hp-badge {
   display: block;
   width: max-content;
-  margin: 30px auto 0;
+  margin: 26px auto 0;
   border-radius: 9px;
   transition: opacity 0.3s;
 }
@@ -211,7 +217,8 @@
   height: 52px;
 }
 :root[data-theme="dark"] .hp-badge [data-tone="black"],
-:root:not([data-theme="dark"]) .hp-badge [data-tone="white"] {
+.hp-night .hp-badge [data-tone="black"],
+:root:not([data-theme="dark"]) .hp :not(.hp-night) > .hp-badge [data-tone="white"] {
   display: none;
 }
 :is(.hp-hero, .hp-end) > small {
@@ -308,21 +315,16 @@
   text-wrap: balance;
 }
 
-/* ── The end: the icon to look for ── */
+/* ── The end: the icon to look for, in the night the page ends in ── */
 .hp-end {
-  padding: clamp(112px, 13vw, 184px) var(--side) clamp(96px, 10vw, 136px);
+  margin-top: clamp(96px, 11vw, 152px);
+  padding: clamp(80px, 8vw, 112px) var(--side) 52px;
+  overflow: hidden;
+  border-radius: 44px 44px 0 0;
   text-align: center;
 }
-/* (its shadow is a box's: with a filter Safari's engine left a black square in the page's corner until it was scrolled) */
-.hp-icon {
-  display: block;
-  width: 104px;
-  margin: 0 auto 32px;
-  border-radius: 26px;
-  box-shadow: 0 18px 40px -4px rgba(0, 0, 0, 0.12);
-}
-:root[data-theme="dark"] .hp-icon {
-  box-shadow: none;
+.hp-end > h2 {
+  margin-top: 52px;
 }
 /* (from a computer the phone in one's hand is the way there) */
 .hp-qr {
@@ -332,14 +334,21 @@
   .hp-qr {
     display: block;
     width: 92px;
-    margin: 56px auto 0;
+    margin: 38px auto 0;
+  }
+}
+/* (so that at the page's very end the icon is whole under the bar) */
+@media (width >= 64rem) and (height < 820px) {
+  .hp-end > h2 {
+    margin-top: 38px;
+  }
+  .hp-qr {
+    margin-top: 26px;
   }
 }
 
 /* ── The foot ── */
 .hp-foot {
-  max-width: var(--column);
-  margin: 0 auto;
   padding: 0 var(--side) max(36px, env(safe-area-inset-bottom));
   font-size: 13px;
   text-align: center;
@@ -400,8 +409,8 @@
     --side: 16px;
     --round: 28px;
   }
-  .hp-hero {
-    padding-top: 28px;
+  .hp-end {
+    border-radius: 34px 34px 0 0;
   }
   .hp-hero h1 {
     max-width: 8em;
@@ -478,12 +487,15 @@
 }
 
 /* ── How it comes ──
- * The words are there at once; the phone comes up to them, softly.
+ * The words are there at once; the phones come up to them, softly.
  * (Safari draws whatever is blurred, scaled or see-through as pictures of its own, and letters set so close come apart in
  * them: here nothing with words in it is any of these for longer than it takes to come.) */
 @media (prefers-reduced-motion: no-preference) {
-  .hp-hero > .hp-phone {
+  .hp-phones > div > * {
     animation: hp-come 1.8s 0.15s var(--come) backwards;
+  }
+  .hp-phones > div > .hp-night {
+    animation-delay: 0.4s;
   }
 }
 @keyframes hp-come {
