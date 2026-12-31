@@ -195,19 +195,25 @@
   text-align: center;
 }
 .hp-hero h1 {
-  font-size: min(calc(14.4 * var(--u)), 11.2vw, 108px);
+  font-size: min(calc(12 * var(--u)), 10.2vw, 92px);
   line-height: 0.98;
   letter-spacing: calc(-0.05em + var(--sf));
 }
 .hp-hero h1 > span {
   display: block;
 }
+/* (over the ring's lens: it must not take the edge off the words) */
+.hp-hero > :not(.hp-ring),
+.hp-why {
+  position: relative;
+  z-index: 1;
+}
 @media (width >= 2300px) and (height >= 1240px) {
   .hp-hero {
     --u: 10.4px;
   }
   .hp-hero h1 {
-    font-size: 138px;
+    font-size: 116px;
   }
 }
 :is(.hp-hero, .hp-app) > p {

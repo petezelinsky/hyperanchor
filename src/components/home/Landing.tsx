@@ -101,7 +101,7 @@ export function Page({ lang, inside, apple }: { lang: Lang; inside: boolean; app
           <h1>
             <span>{promise.slice(0, -3).join(" ")}</span> <span>{promise.slice(-3).join(" ")}</span>
           </h1>
-          <p>{tr("A calm planner for people with ADHD, and for anyone who needs a plan.")}</p>
+          <p>{tr("A calm planner for people with ADHD and beyond.")}</p>
           {badge}
           <small>{tr("Free for now")}</small>
           <Ring w={w} label={tr("What Hyperanchor does")} />

@@ -1,7 +1,8 @@
 /*
  * The ring of the first screen (Ring.tsx) and the cards on it (widgets.tsx). The reader stands inside it: the card in
- * front is the furthest away, and the ones at its sides come round toward them, out over the window's edges. Everything
- * here is in the ring's own points; `--k` makes all of it as large as the window has room for.
+ * front is the furthest away, and the ones at its sides come round toward them, out over the window's edges. It is seen as
+ * through a lens: what stands in front is sharp, what comes close is not. Everything here is in the ring's own points;
+ * `--k` makes all of it as large as the window has room for.
  */
 
 .hp-ring {
@@ -10,7 +11,8 @@
   --mark: var(--ink);
   position: relative;
   height: 384px;
-  margin: calc(5.6 * var(--u)) calc(-1 * var(--side)) 0;
+  /* (out to the window's edges, however large its own points are) */
+  margin: calc(5.6 * var(--u)) calc(-1 * var(--side) / var(--k)) 0;
   zoom: var(--k);
   touch-action: pan-y;
   cursor: grab;
@@ -21,7 +23,7 @@
 .hp-ring[data-held] {
   cursor: grabbing;
 }
-.hp-ring > div {
+.hp-round {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -74,6 +76,12 @@
     --k: 1.46;
   }
 }
+/* (a phone: small enough for the cards at its sides to be seen turning away) */
+@media (width < 40rem) and (height >= 690px) {
+  .hp-ring {
+    --k: 0.85;
+  }
+}
 /* …and a tablet held upright, which has the height for more. */
 @media (700px <= width < 1200px) and (height >= 1080px) {
   .hp-ring {
@@ -83,7 +91,7 @@
 
 /* It opens round the reader as they come. */
 @media (prefers-reduced-motion: no-preference) {
-  .hp-ring > div {
+  .hp-round {
     animation:
       hp-word-in 1.1s ease-out backwards,
       hp-ring-opens 2.2s var(--come) backwards;
@@ -103,20 +111,21 @@
   height: 430px;
   border-radius: 42px;
   background: var(--card);
-  box-shadow: 0 0 0 1px var(--edge), 0 32px 48px -36px rgba(0, 0, 0, 0.2);
-  transform-origin: 50% 58%;
+  box-shadow: 0 0 0 1px var(--edge), 0 8px 18px -10px rgba(0, 0, 0, 0.1), 0 44px 70px -34px rgba(0, 0, 0, 0.24);
+  /* (how high the eye is) */
+  transform-origin: 50% 64%;
   will-change: transform;
   --card: #ffffff;
   --edge: rgba(0, 0, 0, 0.08);
 }
 .hp .hp-w-gray {
-  --card: #f1f1f1;
+  --card: #f4f4f4;
   --edge: rgba(0, 0, 0, 0.02);
 }
 .hp .hp-w.hp-night {
   --card: #0a0a0a;
   --edge: rgba(255, 255, 255, 0);
-  box-shadow: 0 0 0 1px var(--edge), 0 32px 48px -36px rgba(0, 0, 0, 0.36);
+  box-shadow: 0 0 0 1px var(--edge), 0 8px 18px -10px rgba(0, 0, 0, 0.3), 0 44px 70px -34px rgba(0, 0, 0, 0.46);
 }
 :root[data-theme="dark"] .hp .hp-w {
   --card: #1b1b1b;
@@ -134,6 +143,83 @@
   outline: 3px solid var(--mark);
   outline-offset: 6px;
 }
+/* The light on them, as they turn in it (Ring.tsx): straight ahead there is none; to the side paper goes into the shade
+   toward its outer edge, and a gleam runs over the black. */
+.hp-w-light {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.02) 30%, rgba(0, 0, 0, 0.09));
+  will-change: transform, opacity;
+}
+.hp-night .hp-w-light {
+  /* (clear at both of its ends all the way down, slanted as it is) */
+  background: linear-gradient(103deg, transparent 24%, rgba(255, 255, 255, 0.045) 37%, rgba(255, 255, 255, 0.17) 50%, rgba(255, 255, 255, 0.045) 63%, transparent 76%);
+}
+.hp-w.hp-night > div {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1.5px 0 rgba(255, 255, 255, 0.13);
+}
+
+/* The lens: three panes a side, each further out and stronger than the one before, and no wider than it is needed: it ends
+   where the next one is at its full strength. (A pane's edge is a picture, lens.png, from full to clear with fine noise in
+   it: over a plain gradient every column would round its colors alike, and there would be stripes on the cards.) */
+.hp-lens {
+  position: absolute;
+  left: 0;
+  top: -240px;
+  bottom: -160px;
+  width: calc(50% - 132px);
+  pointer-events: none;
+  transition: opacity 0.8s;
+}
+/* (where it would cost too many frames, there is none) */
+.hp-ring[data-plain] .hp-lens {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.8s,
+    visibility 0s 0.8s;
+}
+.hp-lens-right {
+  left: auto;
+  right: 0;
+  transform: scaleX(-1);
+}
+/* (all of it in parts of the way from the front card to the window's edge: on a phone that is short) */
+.hp-lens > i {
+  position: absolute;
+  inset: 0 var(--from) 0 var(--to);
+  -webkit-backdrop-filter: blur(var(--soft));
+  backdrop-filter: blur(var(--soft));
+  mask: url("./lens.png") 100% 0 / var(--over) 96px repeat-y, linear-gradient(#000, #000) 0 0 / calc(100% - var(--over) + 1px) 100% no-repeat;
+}
+/* (and a grain nobody sees, over all of it: it keeps the soft shades from falling into steps) */
+.hp-lens::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("./grain.png") 0 0 / 96px;
+  mask: linear-gradient(transparent, #000 100px, #000 calc(100% - 100px), transparent);
+}
+.hp-lens > :nth-child(1) {
+  --soft: 1.2px;
+  --from: 9%;
+  --to: 28%;
+  --over: 50%;
+}
+.hp-lens > :nth-child(2) {
+  --soft: 3.6px;
+  --from: 34%;
+  --to: 6%;
+  --over: 55%;
+}
+.hp-lens > :nth-child(3) {
+  --soft: 9px;
+  --from: 63%;
+  --to: 0%;
+  --over: 78%;
+}
+
 .hp-w > div,
 .hp-w > div > div {
   position: absolute;
@@ -426,7 +512,6 @@
 }
 .hp-w-focus circle:last-child {
   stroke: var(--ink);
-  transition: stroke-dasharray 1s linear;
 }
 .hp-w-focus > div:nth-child(2) > b {
   position: absolute;
