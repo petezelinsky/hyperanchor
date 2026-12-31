@@ -5,6 +5,13 @@ import { trIn, trnIn, type Lang } from "@/lib/i18n";
  * screens are in the reader's own, and in the app's own words (ios/Locales; the sample tasks: ios/Hyperanchor/Data/
  * DemoWords.swift). Made on the server: the page doesn't carry the word lists.
  */
+/** December, as each language writes it: its name, and the letters its weeks go by. */
+function monthOf(lang: Lang) {
+  const said = (form: Intl.DateTimeFormatOptions, day: number) => new Intl.DateTimeFormat(lang, { ...form, timeZone: "UTC" }).format(new Date(Date.UTC(2026, 11, day)));
+  const name = said({ month: "long" }, 1);
+  return { month: name.charAt(0).toUpperCase() + name.slice(1), letters: [7, 8, 9, 10, 11, 12, 13].map((day) => said({ weekday: "narrow" }, day).toUpperCase()) };
+}
+
 export function wordsFor(lang: Lang) {
   const tr = trIn(lang);
   const trn = trnIn(lang);
@@ -12,9 +19,13 @@ export function wordsFor(lang: Lang) {
   const twelfth = { n: 12, total: 30 };
   return {
     today: tr("Today"),
-    // What it does, in five lines (Pieces.tsx), and the week under them, with today in its middle.
-    does: [tr("Say it out loud."), tr("Every task lands on its day."), tr("What’s too much moves to a quieter day."), tr("The goal gets closer every day."), tr("And now, just one thing.")],
-    week: [tr("Mon"), tr("Tue"), tr("Wed"), tr("Today"), tr("Fri"), tr("Sat"), tr("Sun")],
+    // The cards on the ring (widgets.tsx): what each is about, for whoever can't see it; and the words only they need.
+    cards: [tr("Say it out loud"), tr("Today"), tr("One tick a day."), tr("It reminds you quietly."), tr("All goals. One road."), tr("Day, week, month"), tr("One thing at a time."), tr("It notices for you.")],
+    speak: tr("Say it out loud"),
+    focus: tr("Focus"),
+    agent: [tr("Eight tasks today. Move three to quieter days?").split(/(?<=\.) /), [tr("Done. Today is lighter.")]],
+    move3: [tr("Not now"), tr("Move them")],
+    ...monthOf(lang),
     date: tr("Mon, Dec 28"),
     meeting: [tr("Team call"), "11:00"],
     yoga: tr("30 days of yoga"),

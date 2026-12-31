@@ -1,109 +1,8 @@
 /*
- * What moves on the main page: the thirty pieces of the first screen (Pieces.tsx), the app on three phones (Phones.tsx), the
- * small pictures on the cards (scenes.tsx) and the wall the page ends on (Wall.tsx). The app's parts are in its points;
+ * What moves on the main page: the app on three phones (Phones.tsx), the small pictures on the cards (scenes.tsx) and the
+ * wall the page ends on (Wall.tsx); the ring of the first screen has its own (ring.css). The app's parts are in its points;
  * `zoom` makes them as large as needed.
  */
-
-/* ── What it does, in thirty pieces (Pieces.tsx) ── */
-.hp-pieces {
-  max-width: 1240px;
-  margin: calc(7.6 * var(--u)) auto 0;
-}
-.hp-pieces svg {
-  display: block;
-  width: min(100%, calc(150 * var(--u)));
-  height: auto;
-  margin: 0 auto;
-  overflow: visible;
-  opacity: 0;
-  transition: opacity 1.2s;
-}
-.hp-pieces[data-live] svg {
-  opacity: 1;
-}
-@media (scripting: none) {
-  .hp-pieces svg {
-    opacity: 1;
-  }
-}
-.hp-pieces rect {
-  fill: var(--ink);
-}
-.hp-pieces text {
-  fill: var(--ink-3);
-  font-size: 14px;
-  letter-spacing: calc(-0.01em + var(--sf));
-  text-anchor: middle;
-}
-.hp-pieces [data-today] {
-  fill: var(--ink);
-  font-weight: 600;
-}
-:is(.hp-days-under, .hp-clock) {
-  opacity: 0;
-  transition: opacity 0.5s;
-}
-:is(.hp-days-under, .hp-clock)[data-on] {
-  opacity: 1;
-  transition: opacity 0.9s 1.1s;
-}
-.hp-clock > text:first-child {
-  fill: var(--ink);
-  font-size: 64px;
-  font-weight: 200;
-  letter-spacing: calc(-0.05em + var(--sf));
-  font-variant-numeric: tabular-nums;
-}
-[data-narrow] :is(.hp-days-under, .hp-clock) > text {
-  font-size: 12.5px;
-}
-[data-narrow] .hp-clock > text:first-child {
-  font-size: 46px;
-}
-.hp-caption {
-  display: grid;
-  margin-top: calc(3.6 * var(--u));
-  font-size: clamp(19px, 1.6vw, 23px);
-  font-weight: 500;
-  line-height: 1.35;
-  letter-spacing: calc(-0.02em + var(--sf));
-  text-wrap: balance;
-}
-.hp-caption > span {
-  grid-area: 1 / 1;
-  opacity: 0;
-  transition: opacity 0.4s;
-}
-.hp-caption > [data-on] {
-  opacity: 1;
-  transition: opacity 0.7s 0.5s;
-}
-.hp-steps {
-  display: flex;
-  justify-content: center;
-  margin-top: 8px;
-}
-.hp-steps > button {
-  display: grid;
-  place-items: center;
-  height: 32px;
-  padding: 0 4px;
-  cursor: pointer;
-}
-.hp-steps > button::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--ink) 18%, transparent);
-  transition:
-    width 0.7s var(--go),
-    background-color 0.7s;
-}
-.hp-steps > [aria-current]::before {
-  width: 22px;
-  background: var(--ink);
-}
 
 /* ── The app on three phones ──
  * (the day in the middle; what is said and what it comes to on its sides, a little smaller and lower) */
@@ -376,6 +275,7 @@
 .i-road > svg {
   position: absolute;
   inset: 0 auto auto 0;
+  overflow: visible;
 }
 .i-stop {
   position: absolute;

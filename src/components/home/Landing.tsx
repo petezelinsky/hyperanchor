@@ -8,14 +8,15 @@ import { ThemeSwitch } from "../ThemeSwitch";
 import { HoldStill } from "./HoldStill";
 import { EnterLink, LangLink } from "./links";
 import { Phones } from "./Phones";
-import { Pieces } from "./Pieces";
 import { QrCode } from "./QrCode";
+import { Ring } from "./Ring";
 import { AgentScene, DaysScene, FocusScene, RemindScene, RoadScene, SplitScene } from "./scenes";
 import { TopBar } from "./TopBar";
 import { Wall } from "./Wall";
 import { wordsFor } from "./words";
 import "./home.css";
 import "./ios.css";
+import "./ring.css";
 import "./scenes.css";
 
 /** The languages Apple draws its badge in, of the four here. */
@@ -57,8 +58,8 @@ const Card = ({ title, text, tried, children }: { title: string; text: string; t
 
 /**
  * hyperanchor.app for whoever isn't signed in. One column, one axis, and as little as says it: the promise, the way to get it
- * and what it does, told by thirty pieces and no app at all; why, in one breath; the iPhone app itself, on three phones; six
- * small things it does; and the icon to look for, in the night the page ends in.
+ * and what it does, on eight cards that stand round the reader; why, in one breath; six small things it does, in words as
+ * well; the iPhone app itself, on three phones; and the icon to look for, in the night the page ends in.
  *
  * The page and the app on it speak the reader's language: the iPhone app is in the same four since version 1.1.
  */
@@ -103,7 +104,7 @@ export function Page({ lang, inside, apple }: { lang: Lang; inside: boolean; app
           <p>{tr("A calm planner for people with ADHD, and for anyone who needs a plan.")}</p>
           {badge}
           <small>{tr("Free for now")}</small>
-          <Pieces says={w.does} days={w.week} one={w.client} label={tr("What Hyperanchor does")} />
+          <Ring w={w} label={tr("What Hyperanchor does")} />
         </section>
 
         <section className="hp-why">
@@ -113,12 +114,6 @@ export function Page({ lang, inside, apple }: { lang: Lang; inside: boolean; app
             </span>
             <span>{tr("Hyperanchor holds the day in place.")}</span>
           </h2>
-        </section>
-
-        <section className="hp-app">
-          <h2>{tr("Say it, and it’s a plan.")}</h2>
-          <p>{tr("This is Hyperanchor on an iPhone.")}</p>
-          <Phones w={w} label={tr("Hyperanchor on an iPhone")} />
         </section>
 
         <section className="hp-cards">
@@ -140,6 +135,12 @@ export function Page({ lang, inside, apple }: { lang: Lang; inside: boolean; app
           <Card title={tr("It reminds you quietly.")} text={tr("And only if you turn it on.")}>
             <RemindScene w={w} />
           </Card>
+        </section>
+
+        <section className="hp-app">
+          <h2>{tr("All of it on your iPhone.")}</h2>
+          <p>{tr("Say it, and it’s a plan.")}</p>
+          <Phones w={w} label={tr("Hyperanchor on an iPhone")} />
         </section>
 
         <section className="hp-end hp-night">

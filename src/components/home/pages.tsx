@@ -90,7 +90,7 @@ export const SpeakPage = ({ w, children }: { w: Words; children: ReactNode }) =>
 // ── Goals ──
 
 /** The days of a goal as small circles, ten in a row; today's has a heavier line. */
-const Dots = ({ done, of = 30 }: { done: number; of?: number }) => (
+export const Dots = ({ done, of = 30 }: { done: number; of?: number }) => (
   <span className="i-dots">
     {Array.from({ length: of }, (_, i) => (
       <i key={i} data-is={i < done ? "done" : i === done ? "now" : undefined} />

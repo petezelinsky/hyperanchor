@@ -12,18 +12,22 @@ const TICK = 50;
 
 /**
  * A sentence said to the sky, acted out (no microphone is ever asked for): how far it is by now (`t`, ms, from `lead` ms
- * after this began), what the sky hears of it, and its words as they are written down.
+ * after this began), what the sky hears of it, and its words as they are written down. It is said while `on`, each time
+ * from its beginning.
  */
-export function useTalk(said: string, lead = 0) {
+export function useTalk(said: string, lead = 0, on = true) {
   const speech = useMemo(() => speechOf(said), [said]);
   const began = useRef(0);
   const [t, setT] = useState(-lead);
   const engine = useRef<SkyEngine | null>(null);
   useEffect(() => {
+    if (!on) return;
     began.current = performance.now() + lead;
-    const id = setInterval(() => setT(performance.now() - began.current), TICK);
+    const say = () => setT(performance.now() - began.current);
+    say();
+    const id = setInterval(say, TICK);
     return () => clearInterval(id);
-  }, [speech, lead]);
+  }, [speech, lead, on]);
   const listen = useCallback<SkyListen>(() => {
     const now = performance.now() - began.current;
     const k = speech.beats.filter((at) => now >= at).length - 1;

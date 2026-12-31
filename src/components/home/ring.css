@@ -1,0 +1,497 @@
+/*
+ * The ring of the first screen (Ring.tsx) and the cards on it (widgets.tsx). The reader stands inside it: the card in
+ * front is the furthest away, and the ones at its sides come round toward them, out over the window's edges. Everything
+ * here is in the ring's own points; `--k` makes all of it as large as the window has room for.
+ */
+
+.hp-ring {
+  --k: 0.94;
+  /* (the page's own ink, whatever card it goes round) */
+  --mark: var(--ink);
+  position: relative;
+  height: 384px;
+  margin: calc(5.6 * var(--u)) calc(-1 * var(--side)) 0;
+  zoom: var(--k);
+  touch-action: pan-y;
+  cursor: grab;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hp-ring[data-held] {
+  cursor: grabbing;
+}
+.hp-ring > div {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+}
+
+/* As large as what the words leave of the window: computers, by their height… */
+@media (width >= 1000px) and (height >= 880px) {
+  .hp-ring {
+    --k: 1;
+  }
+}
+@media (height < 850px) {
+  .hp-ring {
+    --k: 0.91;
+  }
+}
+@media (height < 810px) {
+  .hp-ring {
+    --k: 0.875;
+  }
+}
+@media (height < 760px) {
+  .hp-ring {
+    --k: 0.8;
+  }
+}
+@media (height < 690px) {
+  .hp-ring {
+    --k: 0.74;
+  }
+}
+@media (width >= 1600px) and (height >= 960px) {
+  .hp-ring {
+    --k: 1.1;
+  }
+}
+@media (width >= 1800px) and (height >= 1040px) {
+  .hp-ring {
+    --k: 1.2;
+  }
+}
+@media (width >= 2300px) and (height >= 1240px) {
+  .hp-ring {
+    --k: 1.46;
+  }
+}
+/* (very wide: or the ring's other side would come into the window) */
+@media (width >= 2700px) {
+  .hp-ring {
+    --k: 1.46;
+  }
+}
+/* …and a tablet held upright, which has the height for more. */
+@media (700px <= width < 1200px) and (height >= 1080px) {
+  .hp-ring {
+    --k: 1.32;
+  }
+}
+
+/* It opens round the reader as they come. */
+@media (prefers-reduced-motion: no-preference) {
+  .hp-ring > div {
+    animation:
+      hp-word-in 1.1s ease-out backwards,
+      hp-ring-opens 2.2s var(--come) backwards;
+  }
+}
+@keyframes hp-ring-opens {
+  from {
+    transform: scale(0.74);
+  }
+}
+/* (where it stands on the ring is said in Ring.tsx) */
+.hp .hp-w {
+  position: absolute;
+  left: -170px;
+  top: -215px;
+  width: 340px;
+  height: 430px;
+  border-radius: 42px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--edge), 0 32px 48px -36px rgba(0, 0, 0, 0.2);
+  transform-origin: 50% 58%;
+  will-change: transform;
+  --card: #ffffff;
+  --edge: rgba(0, 0, 0, 0.08);
+}
+.hp .hp-w-gray {
+  --card: #f1f1f1;
+  --edge: rgba(0, 0, 0, 0.02);
+}
+.hp .hp-w.hp-night {
+  --card: #0a0a0a;
+  --edge: rgba(255, 255, 255, 0);
+  box-shadow: 0 0 0 1px var(--edge), 0 32px 48px -36px rgba(0, 0, 0, 0.36);
+}
+:root[data-theme="dark"] .hp .hp-w {
+  --card: #1b1b1b;
+  --edge: rgba(255, 255, 255, 0.05);
+}
+:root[data-theme="dark"] .hp .hp-w-gray {
+  --card: #131313;
+}
+:root[data-theme="dark"] .hp .hp-w.hp-night {
+  --card: #0c0c0c;
+  --edge: rgba(255, 255, 255, 0.11);
+}
+/* (reached by the keyboard, it is marked round the card in front) */
+.hp-ring:focus-visible [data-front] {
+  outline: 3px solid var(--mark);
+  outline-offset: 6px;
+}
+.hp-w > div,
+.hp-w > div > div {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.hp-w-top {
+  position: absolute;
+  inset: 25px 27px auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  white-space: nowrap;
+}
+.hp-w-top b {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  letter-spacing: calc(-0.026em + var(--sf));
+}
+:is(.hp-w-top span, .hp-w-voice time) {
+  font-size: 15px;
+  letter-spacing: calc(-0.008em + var(--sf));
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+.hp-w-keys {
+  position: absolute;
+  inset: auto 22px 22px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.hp-w-keys span {
+  height: 48px;
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  font-weight: 600;
+  line-height: 48px;
+  text-align: center;
+  transition: opacity 0.4s;
+}
+.hp-w-keys span:last-child {
+  background: var(--ink);
+  color: var(--card);
+}
+.hp-w-keys [data-press] {
+  opacity: 0.6;
+}
+
+/* A day, said out loud. */
+.hp-w-voice time {
+  position: absolute;
+  right: 27px;
+  top: 29px;
+}
+.hp-w-voice > div:not(.hp-w-top) {
+  position: absolute;
+  inset: 46px 34px auto;
+  height: 272px;
+}
+.hp-w-voice p {
+  position: absolute;
+  inset: 317px 27px auto;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 27px;
+  letter-spacing: calc(-0.02em + var(--sf));
+}
+.hp-w-voice > p > span {
+  opacity: 0;
+  transition: opacity 0.7s;
+}
+.hp-w-voice > p > [data-on] {
+  opacity: 1;
+}
+
+/* Today */
+.hp-w-today {
+  padding: 71px 14px 0;
+}
+.hp-w-today .i-line {
+  height: 56px;
+}
+.hp-w-today .i-row {
+  border-radius: 18px;
+}
+.hp-w-new {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 1.2s var(--go),
+    opacity 0.9s 0.35s;
+}
+.hp-w-new[data-on] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.hp-w-new > div {
+  min-height: 0;
+  margin: -1px;
+  padding: 1px;
+  overflow: hidden;
+}
+
+/* A goal of thirty days */
+.hp-w-goal > p {
+  position: absolute;
+  inset: 88px 27px auto 22px;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  color: var(--ink-2);
+}
+.hp-w-goal > p b {
+  font-size: 176px;
+  font-weight: 200;
+  line-height: 176px;
+  letter-spacing: calc(-0.065em + var(--sf));
+  color: var(--ink);
+}
+.hp-w-goal > p span {
+  font-size: 17px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hp-w-goal > p b {
+    animation: hp-word-in 0.9s;
+  }
+}
+.hp-w-goal .i-dots {
+  left: 27px;
+  top: auto;
+  bottom: 29px;
+  grid-template-columns: repeat(10, 21px);
+  gap: 8.400px;
+}
+.hp-w-goal .i-dots i {
+  height: 21px;
+}
+
+/* The morning */
+.hp-w-morning {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  padding-top: 52px;
+}
+.hp-w-morning > span {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.hp-w-morning > b {
+  margin-top: 6px;
+  font-size: 108px;
+  font-weight: 600;
+  line-height: 112px;
+  letter-spacing: calc(-0.055em + var(--sf));
+}
+.hp-w-morning > .i-notice {
+  position: absolute;
+  inset: auto 14px 14px;
+  padding: 16px 18px 17px 15px;
+  border-radius: 28px;
+  background: #ffffff;
+  opacity: 0;
+  transform: translateY(26px);
+  transition:
+    opacity 0.9s,
+    transform 1.3s var(--come);
+}
+:root[data-theme="dark"] .hp-w-morning > .i-notice {
+  background: #242424;
+}
+.hp-w-morning[data-on] > .i-notice {
+  opacity: 1;
+  transform: none;
+}
+
+/* The road */
+.hp-w-road {
+  --i-page: var(--card);
+}
+.hp-w-road > .i-road {
+  position: absolute;
+  left: 8px;
+  right: 6px;
+  bottom: 40px;
+  zoom: 1.130;
+}
+/* (when it will be is enough here; how many days that is, is said on the page's own road) */
+.hp-w-road .i-stop em {
+  display: none;
+}
+.hp-w-road .i-next {
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 2.4s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.2s;
+}
+.hp-w-road [data-drawn] .i-next {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+
+/* The month */
+.hp-w-month > div:last-child {
+  position: absolute;
+  inset: 78px 20px auto;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 11px;
+  text-align: center;
+}
+.hp-w-month > div > span {
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--ink-3);
+}
+.hp-w-month i {
+  position: relative;
+  height: 46px;
+  font-size: 17px;
+  font-style: normal;
+  line-height: 32px;
+  letter-spacing: calc(-0.02em + var(--sf));
+  font-variant-numeric: tabular-nums;
+}
+.hp-w-month i::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: calc(var(--n) * 6.500px);
+  height: 5px;
+  border-radius: 2.500px;
+  background: currentColor;
+  transform: translateX(-50%) scaleX(0);
+  transition: transform 0.9s calc(var(--i) * 28ms) var(--come);
+}
+.hp-w-month[data-on] i::after {
+  transform: translateX(-50%);
+}
+.hp-w-month [data-is="past"] {
+  color: color-mix(in srgb, var(--ink) 34%, var(--card));
+}
+.hp-w-month [data-is="now"] {
+  z-index: 0;
+  font-weight: 600;
+  color: var(--card);
+}
+.hp-w-month [data-is="now"]::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  z-index: -1;
+  width: 36px;
+  height: 36px;
+  margin-left: -18px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.hp-w-month [data-is="now"]::after {
+  background: var(--ink);
+}
+
+/* One thing, and its time */
+.hp-w-focus > div:nth-child(2) {
+  position: absolute;
+  left: 50%;
+  top: 76px;
+  width: 246px;
+  height: 246px;
+  margin-left: -123px;
+  text-align: center;
+}
+.hp-w-focus svg {
+  position: absolute;
+  inset: 0;
+}
+.hp-w-focus circle:first-child {
+  stroke: color-mix(in srgb, var(--ink) 15%, transparent);
+}
+.hp-w-focus circle:last-child {
+  stroke: var(--ink);
+  transition: stroke-dasharray 1s linear;
+}
+.hp-w-focus > div:nth-child(2) > b {
+  position: absolute;
+  inset: 78px 0 auto;
+  font-size: 68px;
+  font-weight: 200;
+  line-height: 68px;
+  letter-spacing: calc(-0.055em + var(--sf));
+  font-variant-numeric: tabular-nums;
+}
+.hp-w-focus > div:nth-child(2) > span {
+  position: absolute;
+  inset: 152px 30px auto;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink-3);
+  text-wrap: balance;
+}
+
+/* The agent */
+.hp-w-agent {
+  --i-eye: var(--card);
+}
+.hp-w-agent > .i-face {
+  position: absolute;
+  left: 50%;
+  top: 66px;
+  margin-left: -66px;
+}
+.hp-w-agent > p {
+  position: absolute;
+  inset: 246px 30px auto;
+  display: grid;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 27px;
+  letter-spacing: calc(-0.022em + var(--sf));
+  text-align: center;
+  text-wrap: balance;
+}
+.hp-w-agent > p i {
+  font-style: normal;
+}
+/* (one sentence is gone before the other comes) */
+.hp-w-agent > p span {
+  grid-area: 1 / 1;
+  transition: opacity 0.35s;
+}
+.hp-w-agent > p span:last-child,
+.hp-w-agent[data-on] > p span:first-child {
+  opacity: 0;
+}
+.hp-w-agent[data-on] > p span:last-child {
+  opacity: 1;
+  transition: opacity 0.8s 0.4s;
+}
+.hp-w-agent > :is(.i-face, p) {
+  transition: transform 1.1s var(--go);
+}
+.hp-w-agent[data-on] > :is(.i-face, p) {
+  transform: translateY(42px);
+}
+.hp-w-agent > .hp-w-keys {
+  transition: opacity 0.6s;
+}
+.hp-w-agent[data-on] > .hp-w-keys {
+  opacity: 0;
+}

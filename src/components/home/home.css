@@ -186,8 +186,9 @@
   opacity: 0.7;
 }
 
-/* ── The first screen ── */
-/* (the whole of it is on the screen at once: what the words and the badge leave is shared out by `--u`, a hundredth of it) */
+/* ── The first screen ──
+ * (the whole of it is on the screen at once: `--u` is a hundredth of what the window has beside the lines that are always
+ * as large; the ring under the words is in ring.css) */
 .hp-hero {
   --u: clamp(4.2px, calc((100svh - 236px) / 100), 8.4px);
   padding: calc(7.4 * var(--u)) var(--side) 0;
@@ -200,6 +201,14 @@
 }
 .hp-hero h1 > span {
   display: block;
+}
+@media (width >= 2300px) and (height >= 1240px) {
+  .hp-hero {
+    --u: 10.4px;
+  }
+  .hp-hero h1 {
+    font-size: 138px;
+  }
 }
 :is(.hp-hero, .hp-app) > p {
   max-width: 38em;
@@ -257,7 +266,7 @@
 
 /* ── The app itself ── */
 .hp-app {
-  padding: 0 var(--side) clamp(104px, 12vw, 168px);
+  padding: clamp(104px, 12vw, 168px) var(--side) 0;
   text-align: center;
 }
 :is(.hp-app, .hp-end) > h2 {
