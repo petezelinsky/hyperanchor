@@ -92,14 +92,17 @@ export function useSteps(ref: RefObject<Element | null>, times: readonly number[
 
 /**
  * The agent's face lives: it blinks now and then, and its eyes go to the pointer while that moves. (Their place is two
- * CSS variables on the face, --x and --y; when the pointer rests they are given back to the picture it stands in.)
+ * CSS variables on the face, --x and --y; when the pointer rests they are given back to the picture it stands in.) With
+ * `all`, several faces under `ref` are one, and take them from there.
  */
-export function useFace(ref: RefObject<HTMLElement | null>, awake = true) {
+export function useFace(ref: RefObject<HTMLElement | null>, awake = true, all = false) {
   const still = useStill();
   const seen = useSeen(ref, 0.050);
   useEffect(() => {
-    const face = ref.current?.querySelector<SVGElement>(".i-face");
-    if (!face || still || !seen || !awake) return;
+    const faces = ref.current?.querySelectorAll<SVGElement>(".i-face") ?? [];
+    const shown = faces[faces.length >> 1];
+    const face = all ? ref.current : shown;
+    if (!face || !shown || still || !seen || !awake) return;
     let blink = 0;
     let open = 0;
     let rest = 0;
@@ -113,7 +116,7 @@ export function useFace(ref: RefObject<HTMLElement | null>, awake = true) {
     next();
     const look = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
-      const { left, top, width, height } = face.getBoundingClientRect();
+      const { left, top, width, height } = shown.getBoundingClientRect();
       const dx = e.clientX - left - width / 2;
       const dy = e.clientY - top - height / 2;
       const far = Math.hypot(dx, dy) || 1;
@@ -134,7 +137,7 @@ export function useFace(ref: RefObject<HTMLElement | null>, awake = true) {
       face.style.removeProperty("--x");
       face.style.removeProperty("--y");
     };
-  }, [ref, still, seen, awake]);
+  }, [ref, still, seen, awake, all]);
 }
 
 /** Seconds left of a round of `minutes`, as the app writes them, counted down while it is in sight. */

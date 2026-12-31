@@ -202,9 +202,8 @@
 .hp-hero h1 > span {
   display: block;
 }
-/* (over the ring's lens: it must not take the edge off the words) */
-.hp-hero > :not(.hp-ring),
-.hp-why {
+/* (over the ring, whose cards come up beside the words) */
+.hp-hero > :not(.hp-ring) {
   position: relative;
   z-index: 1;
 }
