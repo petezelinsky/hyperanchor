@@ -1,16 +1,18 @@
 /*
  * The ring of the first screen (Ring.tsx) and the cards on it (widgets.tsx). The reader stands inside it: the card in
  * front is the furthest away, and the ones at its sides come round toward them, out over the window's edges. Everything
- * here is in the ring's own points; `--k` makes all of it as large as the window has room for.
+ * here is in the ring's own points; `--k` makes all of it as large as the window has room for (always so many 34ths: a strip
+ * of a card is 34 wide, and has to begin where a pixel does, or each would be drawn a little differently).
  */
 
 .hp-ring {
-  --k: 0.94;
+  --k: 0.82353;
   /* (the page's own ink, whatever card it goes round) */
   --mark: var(--ink);
   position: relative;
-  height: 384px;
-  margin: calc(5.6 * var(--u)) calc(-1 * var(--side)) 0;
+  height: 446px;
+  /* (out to the window's edges, however large its own points are) */
+  margin: calc(5.6 * var(--u)) calc(-1 * var(--side) / var(--k)) 0;
   zoom: var(--k);
   touch-action: pan-y;
   cursor: grab;
@@ -21,7 +23,7 @@
 .hp-ring[data-held] {
   cursor: grabbing;
 }
-.hp-ring > div {
+.hp-round {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -30,60 +32,71 @@
 /* As large as what the words leave of the window: computers, by their height… */
 @media (width >= 1000px) and (height >= 880px) {
   .hp-ring {
-    --k: 1;
+    --k: 0.85294;
   }
 }
 @media (height < 850px) {
   .hp-ring {
-    --k: 0.91;
+    --k: 0.79412;
   }
 }
 @media (height < 810px) {
   .hp-ring {
-    --k: 0.875;
+    --k: 0.76471;
   }
 }
 @media (height < 760px) {
   .hp-ring {
-    --k: 0.8;
+    --k: 0.70588;
   }
 }
 @media (height < 690px) {
   .hp-ring {
-    --k: 0.74;
+    --k: 0.64706;
   }
 }
 @media (width >= 1600px) and (height >= 960px) {
   .hp-ring {
-    --k: 1.1;
+    --k: 0.94118;
   }
 }
 @media (width >= 1800px) and (height >= 1040px) {
   .hp-ring {
-    --k: 1.2;
+    --k: 1.02941;
   }
 }
 @media (width >= 2300px) and (height >= 1240px) {
   .hp-ring {
-    --k: 1.46;
+    --k: 1.26471;
   }
 }
 /* (very wide: or the ring's other side would come into the window) */
 @media (width >= 2700px) {
   .hp-ring {
-    --k: 1.46;
+    --k: 1.26471;
   }
 }
-/* …and a tablet held upright, which has the height for more. */
+/* …a tablet held upright has the height for more… */
 @media (700px <= width < 1200px) and (height >= 1080px) {
   .hp-ring {
-    --k: 1.32;
+    --k: 1.14706;
+  }
+}
+/* …and phones by their width alone: their height changes as Safari puts its bar away, in the middle of a scroll. */
+@media (width < 40rem) {
+  .hp-ring {
+    --k: 0.73529;
+  }
+}
+@media (width < 408px) {
+  .hp-ring {
+    --k: 0.64706;
   }
 }
 
 /* It opens round the reader as they come. */
 @media (prefers-reduced-motion: no-preference) {
-  .hp-ring > div {
+  .hp-round {
     animation:
       hp-word-in 1.1s ease-out backwards,
       hp-ring-opens 2.2s var(--come) backwards;
@@ -94,20 +107,80 @@
     transform: scale(0.74);
   }
 }
-/* (where it stands on the ring is said in Ring.tsx) */
+/* A card has no box of its own: it is ten strips, one beside the other, its shadow, and what else is flat on it. (Where they
+   stand is said in round.ts.) */
 .hp .hp-w {
+  position: absolute;
+  left: 0;
+  top: 0;
+  --card: #ffffff;
+  --edge: rgba(0, 0, 0, 0.08);
+}
+/* (how high the eye is: 296 of the 438 points it is high with a hair of room all round, so that its edges are smooth) */
+.hp-strip {
+  position: absolute;
+  left: -21px;
+  top: -219px;
+  width: 42px;
+  height: 438px;
+  transform-origin: 50% 296.4px;
+  will-change: transform;
+}
+/* (its window goes a little over its neighbors' edges at both sides, and the outer ones have all of the room) */
+.hp-strip > div {
+  --from: 2.5px;
+  position: absolute;
+  inset: 4px 2.5px 4px var(--from);
+  overflow: hidden;
+}
+.hp-strip[data-end="left"] > div {
+  --from: 0px;
+}
+.hp-strip[data-end="right"] > div {
+  right: 0;
+}
+/* (and at rest in front, where it is flat, it isn't cut at all: one of its strips shows the whole card) */
+.hp-w[data-flat] > .hp-strip:not([data-mid]) {
+  visibility: hidden;
+}
+.hp-w[data-flat] > [data-mid] > div {
+  overflow: visible;
+}
+.hp-w-face {
+  position: absolute;
+  left: calc(4px - var(--from) - var(--i) * 34px);
+  top: 0;
+  width: 340px;
+  height: 430px;
+  overflow: hidden;
+  border-radius: 42px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.hp-w-face > div {
+  position: absolute;
+  inset: 0;
+}
+.hp-w-plane {
   position: absolute;
   left: -170px;
   top: -215px;
   width: 340px;
   height: 430px;
-  border-radius: 42px;
-  background: var(--card);
-  box-shadow: 0 0 0 1px var(--edge), 0 32px 48px -36px rgba(0, 0, 0, 0.2);
-  transform-origin: 50% 58%;
+  transform-origin: 50% 68%;
   will-change: transform;
-  --card: #ffffff;
-  --edge: rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+}
+/* (it begins well under the card, which isn't always as flat as it) */
+.hp-w-shadow::before {
+  content: "";
+  position: absolute;
+  inset: 16px;
+  border-radius: 28px;
+  box-shadow: 0 34px 50px -20px rgba(0, 0, 0, 0.2);
+}
+.hp-night > .hp-w-shadow::before {
+  box-shadow: 0 34px 50px -20px rgba(0, 0, 0, 0.36);
 }
 .hp .hp-w-gray {
   --card: #f1f1f1;
@@ -116,7 +189,7 @@
 .hp .hp-w.hp-night {
   --card: #0a0a0a;
   --edge: rgba(255, 255, 255, 0);
-  box-shadow: 0 0 0 1px var(--edge), 0 32px 48px -36px rgba(0, 0, 0, 0.36);
+  background: none;
 }
 :root[data-theme="dark"] .hp .hp-w {
   --card: #1b1b1b;
@@ -130,18 +203,10 @@
   --edge: rgba(255, 255, 255, 0.11);
 }
 /* (reached by the keyboard, it is marked round the card in front) */
-.hp-ring:focus-visible [data-front] {
+.hp-ring:focus-visible [data-front] > .hp-w-shadow::before {
   outline: 3px solid var(--mark);
-  outline-offset: 6px;
+  outline-offset: 23px;
 }
-.hp-w > div,
-.hp-w > div > div {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: inherit;
-}
-
 .hp-w-top {
   position: absolute;
   inset: 25px 27px auto;
@@ -157,7 +222,7 @@
   line-height: 26px;
   letter-spacing: calc(-0.026em + var(--sf));
 }
-:is(.hp-w-top span, .hp-w-voice time) {
+.hp-w-top span {
   font-size: 15px;
   letter-spacing: calc(-0.008em + var(--sf));
   font-variant-numeric: tabular-nums;
@@ -188,14 +253,11 @@
 }
 
 /* A day, said out loud. */
-.hp-w-voice time {
+.hp-w-sky > * {
   position: absolute;
-  right: 27px;
-  top: 29px;
-}
-.hp-w-voice > div:not(.hp-w-top) {
-  position: absolute;
-  inset: 46px 34px auto;
+  left: 34px;
+  top: 46px;
+  width: 272px;
   height: 272px;
 }
 .hp-w-voice p {
@@ -212,6 +274,11 @@
 }
 .hp-w-voice > p > [data-on] {
   opacity: 1;
+}
+@media (scripting: none) {
+  .hp-w-voice > p > span {
+    opacity: 1;
+  }
 }
 
 /* Today */
@@ -426,7 +493,6 @@
 }
 .hp-w-focus circle:last-child {
   stroke: var(--ink);
-  transition: stroke-dasharray 1s linear;
 }
 .hp-w-focus > div:nth-child(2) > b {
   position: absolute;

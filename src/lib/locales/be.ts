@@ -97,7 +97,7 @@ export const be: Dict = {
   "Day {n} of {total}|card": "Дзень {n}",
   "Until {date}": "Да {date}",
   "of {n} day": ["з {n} дня", "з {n} дзён", "з {n} дзён"],
-  "A calm planner for people with ADHD, and for anyone who needs a plan.": "Спакойны планавальнік для людзей з СДУГ і для ўсіх, каму патрэбны план.",
+  "A calm planner for people with ADHD and beyond.": "Спакойны планавальнік для людзей з СДУГ і не толькі.",
   "Free for now": "Пакуль бясплатна",
   "Reply to the client": "Адказаць кліенту",
   "Prepare the presentation": "Падрыхтаваць прэзентацыю",

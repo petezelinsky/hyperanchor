@@ -96,7 +96,7 @@ export const pl: Dict = {
   "Day {n} of {total}|card": "Dzień {n} z {total}",
   "Until {date}": "Do {date}",
   "of {n} day": ["z {n} dnia", "z {n} dni", "z {n} dni"],
-  "A calm planner for people with ADHD, and for anyone who needs a plan.": "Spokojny planer dla osób z ADHD i dla każdego, kto potrzebuje planu.",
+  "A calm planner for people with ADHD and beyond.": "Spokojny planer dla osób z ADHD i nie tylko.",
   "Free for now": "Na razie za darmo",
   "Reply to the client": "Odpisać klientowi",
   "Prepare the presentation": "Przygotować prezentację",

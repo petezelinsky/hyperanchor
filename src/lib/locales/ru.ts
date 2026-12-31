@@ -96,7 +96,7 @@ export const ru: Dict = {
   "Day {n} of {total}|card": "День {n}",
   "Until {date}": "До {date}",
   "of {n} day": ["из {n} дня", "из {n} дней", "из {n} дней"],
-  "A calm planner for people with ADHD, and for anyone who needs a plan.": "Спокойный планировщик для людей с СДВГ и для всех, кому нужен план.",
+  "A calm planner for people with ADHD and beyond.": "Спокойный планировщик для людей с СДВГ и не только.",
   "Free for now": "Пока бесплатно",
   "Reply to the client": "Ответить клиенту",
   "Prepare the presentation": "Подготовить презентацию",
