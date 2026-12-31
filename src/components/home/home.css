@@ -1,7 +1,9 @@
 /*
  * hyperanchor.app for whoever isn't signed in (Landing.tsx): the page itself. The app's parts on it are in ios.css, and
- * how they stand on the page in scenes.css. One column on one axis, white with a lot of room, a night in the middle and
- * one at the end (.hp-night: black in both themes, with the app's night colors in it).
+ * how they stand on the page in scenes.css. One column on one axis, white with a lot of room, and a night at the end
+ * (.hp-night: black in both themes, with the app's night colors in it).
+ * (Safari draws whatever is blurred, scaled or see-through as pictures of its own, and letters set so close come apart in
+ * them: here nothing with words in it is any of these for longer than it takes to come.)
  */
 
 .hp {
@@ -12,7 +14,6 @@
   --go: cubic-bezier(0.5, 0, 0.2, 1);
   --side: clamp(20px, 5vw, 40px);
   --column: calc(1080px + 2 * var(--side));
-  --round: 32px;
   /* How much wider everything is set in San Francisco, which stands closer by itself than Inter does (.hp-sf). */
   --sf: 0em;
   /* the app by day */
@@ -185,19 +186,33 @@
   opacity: 0.7;
 }
 
-/* ── The first screen ── */
+/* ── The first screen ──
+ * (the whole of it is on the screen at once: `--u` is a hundredth of what the window has beside the lines that are always
+ * as large; the ring under the words is in ring.css) */
 .hp-hero {
-  padding: clamp(28px, 4.6vh, 48px) var(--side) 0;
+  --u: clamp(4.2px, calc((100svh - 236px) / 100), 8.4px);
+  padding: calc(7.4 * var(--u)) var(--side) 0;
   text-align: center;
 }
 .hp-hero h1 {
-  font-size: clamp(39px, 2.6vw + 31px, 80px);
-  line-height: 1.04;
-  letter-spacing: calc(-0.045em + var(--sf));
+  font-size: min(calc(14.4 * var(--u)), 11.2vw, 108px);
+  line-height: 0.98;
+  letter-spacing: calc(-0.05em + var(--sf));
 }
-:is(.hp-hero, .hp-speak) > p {
+.hp-hero h1 > span {
+  display: block;
+}
+@media (width >= 2300px) and (height >= 1240px) {
+  .hp-hero {
+    --u: 10.4px;
+  }
+  .hp-hero h1 {
+    font-size: 138px;
+  }
+}
+:is(.hp-hero, .hp-app) > p {
   max-width: 38em;
-  margin: 14px auto 0;
+  margin: calc(3.3 * var(--u, 6.6px)) auto 0;
   font-size: clamp(17px, 1.35vw, 19px);
   line-height: 1.45;
   letter-spacing: calc(-0.012em + var(--sf));
@@ -207,7 +222,7 @@
 .hp-badge {
   display: block;
   width: max-content;
-  margin: 26px auto 0;
+  margin: calc(3.9 * var(--u, 6.6px)) auto 0;
   border-radius: 9px;
   transition: opacity 0.3s;
 }
@@ -249,28 +264,18 @@
   color: color-mix(in srgb, var(--ink) 42%, var(--ground));
 }
 
-/* ── Speak: the night ── */
-.hp-speak {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding-top: clamp(56px, 6vw, 84px);
-  overflow: hidden;
-  border-radius: var(--round);
+/* ── The app itself ── */
+.hp-app {
+  padding: clamp(104px, 12vw, 168px) var(--side) 0;
   text-align: center;
 }
-:is(.hp-speak, .hp-end) > h2 {
-  padding: 0 var(--side);
+:is(.hp-app, .hp-end) > h2 {
   font-size: clamp(32px, 3.3vw, 46px);
   line-height: 1.08;
   letter-spacing: calc(-0.04em + var(--sf));
 }
-.hp-speak > p {
-  padding: 0 var(--side);
-}
-@media (width < 1160px) {
-  .hp-speak {
-    margin: 0 var(--side);
-  }
+.hp-app > p {
+  margin-top: 12px;
 }
 
 /* ── Six small things ── */
@@ -280,7 +285,7 @@
   gap: 16px;
   max-width: var(--column);
   margin: 0 auto;
-  padding: 16px var(--side) 0;
+  padding: 0 var(--side);
 }
 .hp-card {
   display: flex;
@@ -407,14 +412,9 @@
 @media (width < 40rem) {
   .hp {
     --side: 16px;
-    --round: 28px;
   }
   .hp-end {
     border-radius: 34px 34px 0 0;
-  }
-  .hp-hero h1 {
-    max-width: 8em;
-    margin: 0 auto;
   }
   .hp-top > div {
     height: 60px;
@@ -437,7 +437,6 @@
   .hp-cards {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
-    padding-top: 12px;
   }
   .hp-pic {
     height: 244px;
@@ -483,24 +482,5 @@
   }
   .hp-top[data-past] .hp-name:lang(pl) {
     transform: none;
-  }
-}
-
-/* ── How it comes ──
- * The words are there at once; the phones come up to them, softly.
- * (Safari draws whatever is blurred, scaled or see-through as pictures of its own, and letters set so close come apart in
- * them: here nothing with words in it is any of these for longer than it takes to come.) */
-@media (prefers-reduced-motion: no-preference) {
-  .hp-phones > div > * {
-    animation: hp-come 1.8s 0.15s var(--come) backwards;
-  }
-  .hp-phones > div > .hp-night {
-    animation-delay: 0.4s;
-  }
-}
-@keyframes hp-come {
-  from {
-    opacity: 0;
-    transform: translateY(56px);
   }
 }

@@ -1,17 +1,17 @@
 /*
- * What the app's parts do on the main page (HeroPhones.tsx, SpeakScene.tsx, scenes.tsx, Wall.tsx): the phones on the first
- * screen, the sky in the night, the small pictures on the cards, and the wall the page ends on. Sizes are the app's points;
+ * What moves on the main page: the app on three phones (Phones.tsx), the small pictures on the cards (scenes.tsx) and the
+ * wall the page ends on (Wall.tsx); the ring of the first screen has its own (ring.css). The app's parts are in its points;
  * `zoom` makes them as large as needed.
  */
 
-/* ── The first screen's three phones ──
+/* ── The app on three phones ──
  * (the day in the middle; what is said and what it comes to on its sides, a little smaller and lower) */
 .hp-phones {
   --s: 0.88;
   --aside: 0.76;
   --gap: 40px;
   --low: 60px;
-  margin-top: 44px;
+  margin-top: clamp(40px, 4.4vw, 64px);
 }
 .hp-phones > div {
   display: flex;
@@ -275,6 +275,7 @@
 .i-road > svg {
   position: absolute;
   inset: 0 auto auto 0;
+  overflow: visible;
 }
 .i-stop {
   position: absolute;
@@ -339,14 +340,6 @@
 }
 .i-bars {
   margin: 26px 0 30px;
-}
-.i-agent > div:last-child {
-  display: flex;
-  gap: 2px;
-  transition: opacity 0.5s;
-}
-.i-agent > [data-taken] {
-  opacity: 0;
 }
 .i-bars {
   --u: 13.6px;
@@ -513,64 +506,8 @@
   color: #000;
 }
 
-/* ── Speak ── */
-.hp-stage {
-  position: relative;
-  height: 520px;
-}
-.hp-hear,
-.hp-hear-box {
-  position: absolute;
-  inset: 0;
-}
-.hp-sky {
-  position: absolute;
-  left: 50%;
-  top: 14px;
-  width: 340px;
-  height: 340px;
-  transform: translateX(-50%);
-}
-.hp-said {
-  position: absolute;
-  inset: 372px 0 auto;
-  width: min(520px, 100% - 48px);
-  margin: 0 auto;
-  transition: opacity 0.6s ease-in-out;
-}
-.hp-said > span {
-  position: absolute;
-  inset: 0 0 auto;
-  font-size: 20px;
-  line-height: 32px;
-  color: var(--ink-3);
-  opacity: 0;
-  transition: opacity 0.6s;
-}
-.hp-said > [data-on="true"] {
-  opacity: 1;
-}
-.hp-hear:not([data-phase="talk"]) .hp-said {
-  opacity: 0;
-}
-.hp-found {
-  position: absolute;
-  left: 50%;
-  top: 134px;
-  width: min(400px, 100vw - 72px);
-  transform: translateX(-50%);
-  opacity: 0;
-  transition: opacity 0.9s 0.3s;
-}
-.hp-hear[data-phase="list"] .hp-found {
-  opacity: 1;
-}
-.hp-hear[data-goes] .hp-found {
-  opacity: 0;
-  transition: opacity 0.8s;
-}
 /* (its words come without the app's blur: see home.css) */
-:is(.hp-said, .i-told) [data-word] > span {
+.i-told [data-word] > span {
   animation-name: hp-word-in;
   animation-duration: 0.9s;
 }
@@ -730,19 +667,6 @@
   }
   .hp-wall {
     --tile: 76px;
-  }
-  .hp-stage {
-    height: 470px;
-  }
-  .hp-sky {
-    width: 280px;
-    height: 280px;
-  }
-  .hp-said {
-    inset: 316px 0 auto;
-  }
-  .hp-found {
-    top: 108px;
   }
 }
 @media (width < 22rem) {

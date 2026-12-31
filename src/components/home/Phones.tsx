@@ -30,7 +30,7 @@ const story = (talk: number) => ({
 type Moment = keyof ReturnType<typeof story>;
 const MOMENTS = Object.keys(story(0)) as Moment[];
 
-export function HeroPhones({ w, label }: { w: Words; label: string }) {
+export function Phones({ w, label }: { w: Words; label: string }) {
   const box = useRef<HTMLDivElement>(null);
   const times = useMemo(() => {
     let at = 0;

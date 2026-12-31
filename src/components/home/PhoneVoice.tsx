@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Sky } from "../sky/Sky";
 import { endArrival, skyIntoList } from "../voice/arrival";
 import { SpokenWords } from "../voice/SpokenWords";
-import { LEAD } from "./HeroPhones";
+import { LEAD } from "./Phones";
 import { Answers, Prompt } from "./pages";
 import { useTalk } from "./useTalk";
 import type { Words } from "./words";
